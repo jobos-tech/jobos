@@ -354,13 +354,15 @@ def vaapi_usable(cfg: dict) -> bool:
     """Whether H.264 can be encoded through VA-API here: one short test encode.
 
     A device node can exist with no encoder behind it, so the test sends a few synthetic
-    pictures through the writer's own filters and encoder.
+    pictures through the writer's own filters and encoder. The pictures are 256 by 144: an
+    encoder has a smallest picture, 128 in either direction for a common family of chips,
+    and counts in whole blocks of 16, so a smaller test would fail where a screen encodes.
     """
     device = cfg.get("vaapi_device")
     if not device or not os.path.exists(device):
         return False
     command = [cfg["ffmpeg"], "-hide_banner", "-loglevel", "error", "-nostdin",
-               "-vaapi_device", device, "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=30",
+               "-vaapi_device", device, "-f", "lavfi", "-i", "testsrc2=size=256x144:rate=30",
                "-frames:v", "3", "-vf", "format=bgr0," + VAAPI_FILTERS,
                "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", str(cfg["video_qp"]),
                "-bf", "0", "-f", "null", "-"]

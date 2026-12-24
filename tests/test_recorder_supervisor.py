@@ -3,6 +3,7 @@ import errno
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -913,6 +914,30 @@ class Encoder(Case):
         self.assertEqual(command[command.index("-vaapi_device") + 1], self.cfg["vaapi_device"])
         self.assertEqual(command[command.index("-qp") + 1], "26")
         self.assertEqual(command[-3:], ["-f", "null", "-"])
+
+    def test_the_test_picture_is_one_that_an_encoder_with_a_smallest_size_takes(self):
+        """The encoder of a graphics chip has a smallest picture, counted in whole macroblocks
+        of 16 pixels. One common family takes nothing under 128 in either direction, so a
+        test picture of 72 rows, which it counts as 80, failed there for a reason that no
+        screen has."""
+        self.cfg["vaapi_device"] = os.path.join(self.tmp, "renderD128")
+        Path(self.cfg["vaapi_device"]).touch()
+        sizes = []
+
+        def encoder(command, **options):
+            size = [int(n) for n in re.search(r"size=(\d+)x(\d+)", " ".join(command)).groups()]
+            sizes.append(size)
+            counted = [-(-n // 16) * 16 for n in size]
+            return mock.Mock(returncode=0 if min(counted) >= 128 else 234)
+
+        with mock.patch.object(S.subprocess, "run", encoder):
+            self.assertTrue(S.vaapi_usable(self.cfg))
+        [(width, height)] = sizes
+        # Whole macroblocks, so that no encoder counts another size than the one given, and
+        # in the shape of a screen.
+        self.assertEqual((width % 16, height % 16), (0, 0))
+        self.assertGreaterEqual(min(width, height), 144)
+        self.assertEqual(width * 9, height * 16)
 
     def test_three_early_ends_of_vaapi_switch_the_run_to_libx264(self):
         writer = self.writer("vaapi")
