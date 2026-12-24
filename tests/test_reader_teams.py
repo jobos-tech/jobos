@@ -19,7 +19,6 @@ from tests import reader_chrome
 from tests import reader_teams_page as fixture
 
 TAB = "tab"
-NOW = 1798120000.0
 BASE = 1798000000000
 SINCE = BASE - 1
 """From when on messages are work, unless a test says otherwise: before every message."""
@@ -81,9 +80,6 @@ class Clock:
     def __init__(self):
         self.now = 500.0
         self.slept = []
-
-    def time(self):
-        return NOW + self.now - 500.0
 
     def monotonic(self):
         return self.now
@@ -243,7 +239,7 @@ class Case(unittest.TestCase):
         each has a waiting task, and every chat of the list was read ten seconds ago. `last`
         gives the newest message the server holds of a chat."""
         known = {entry["id"]: {"index": entry["index"], "section": entry["section"],
-                               "unread": entry["unread"], "read": NOW - 10,
+                               "unread": entry["unread"], "age": 10,
                                "last": (last or {}).get(entry["id"], "")}
                  for entry in self.teams.rows()}
         return {"known": known, "force": list(ids),
@@ -299,22 +295,25 @@ class WhichChats(Case):
         self.assertEqual([entry["id"] for entry in result["reads"]], [C, A])
         self.assertEqual(page.names(), READ + READ)
 
-    def test_the_plan_is_made_with_the_time_of_the_clock(self):
+    def test_the_plan_goes_by_the_ages_the_server_gave_and_by_no_clock_of_its_own(self):
         page = self.page(chat(A), chat(B))
         plan = self.plan(last={A: at(4), B: at(4)})
-        plan["known"][A]["read"] = NOW - 45
+        plan["known"][A]["age"] = 45
         teams.read(page, TAB, page.rows(), plan, SINCE, self.clock)
         self.assertEqual(page.opened, [], "the first chat was read 45 seconds ago")
-        self.clock.sleep(6)
+        self.clock.sleep(600)
         teams.read(page, TAB, page.rows(), plan, SINCE, self.clock)
-        self.assertEqual(page.opened, [A], "and now 51 seconds ago")
+        self.assertEqual(page.opened, [], "time that passes here changes no age")
+        plan["known"][A]["age"] = 51
+        teams.read(page, TAB, page.rows(), plan, SINCE, self.clock)
+        self.assertEqual(page.opened, [A])
 
-    def test_a_list_seen_for_the_first_time_has_its_top_and_the_longest_unread_read(self):
+    def test_a_list_seen_for_the_first_time_has_its_top_read_and_one_chat_below_it(self):
         page = self.page(*(chat(cid) for cid in (A, B, C, D, "19:e@thread.v2",
                                                   "19:f@thread.v2")))
         plan = {"known": {}, "force": [], "limits": {"reads": 4, "rotation": 3, "seconds": 40}}
         result = teams.read(page, TAB, page.rows(), plan, int(at(9)), self.clock)
-        self.assertEqual(page.opened, [A, B, C, D])
+        self.assertEqual(page.opened, [A, D, B, C], "the rotation's chat is the second read")
         self.assertEqual([entry["ok"] for entry in result["reads"]], [True] * 4)
 
     def test_the_list_is_given_as_it_was_listed_in_the_form_of_a_delivery(self):
@@ -742,7 +741,7 @@ class OnThePage(unittest.TestCase):
         self.chrome.show(fixture.page(listed, **options), hidden=hidden)
         self.seen = teams.look(self.chrome, TAB)
         known = {entry["id"]: {"index": entry["index"], "section": entry["section"],
-                               "unread": entry["unread"], "read": NOW - 10,
+                               "unread": entry["unread"], "age": 10,
                                "last": (last or {}).get(entry["id"], "")}
                  for entry in self.seen["rows"]}
         plan = {"known": known, "force": list(ids),

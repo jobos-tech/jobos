@@ -122,7 +122,7 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
     `known`, what it holds of each conversation; `force`, the conversations of waiting
     tasks; and `limits`, whose `seconds` are the time the reads of a pass may take. `since`,
     in milliseconds, is the moment from which on a message is work. `clock` is the `time`
-    module, or anything else with its `time`, `monotonic` and `sleep`.
+    module, or anything else with its `monotonic` and `sleep`.
 
     The answer has `list` and `reads` as a delivery to the server holds them. A read is
 
@@ -148,8 +148,7 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
     before it is kept, and the next chat is tried.
     """
     limits = plan["limits"]
-    picks = choose(listed, plan.get("known") or {}, plan.get("force") or [], clock.time(),
-                   limits)
+    picks = choose(listed, plan.get("known") or {}, plan.get("force") or [], limits)
     unread = {row["id"] for row in listed if row.get("unread")}
     started = clock.monotonic()
     reads: list[dict] = []
