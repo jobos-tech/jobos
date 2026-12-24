@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from jobos import files, paths, ring
+from jobos import files, logfile, paths, ring
 from jobos.client import describe, pairing, run
 from jobos.client.api import Api, Refused, Unreachable, computer_name
 from jobos.client.uploader import Uploader
@@ -226,6 +226,7 @@ def _run(args: argparse.Namespace) -> int:
     from jobos.client.recorder import AlreadyRunning, supervisor
 
     dirs = paths.prepare(paths.dirs())
+    logfile.replace_missing(dirs.state / "client.log")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     settings = supervisor.settings_path()
     try:

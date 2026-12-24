@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from jobos import files, paths, ring
+from jobos import files, logfile, paths, ring
 from jobos.server import run, running, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError
@@ -89,8 +89,10 @@ def _guarded(function):
 
 @_guarded
 def _run(args: argparse.Namespace) -> int:
+    dirs = paths.prepare(paths.dirs())
+    logfile.replace_missing(dirs.state / "server.log")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    return run.serve(paths.prepare(paths.dirs()), listen=args.listen)
+    return run.serve(dirs, listen=args.listen)
 
 
 @_guarded
