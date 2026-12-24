@@ -278,11 +278,14 @@ h2 {
   vector-effect: non-scaling-stroke;
 }
 
+/* A number is wider than its hour where the bar is narrow, and lies over the hours after
+   it, which show none. The last one of a day of 25 hours has none after it and is cut. */
 .hours {
   display: flex;
   margin-top: 0.25rem;
   color: var(--muted);
   font: 0.75rem/1 var(--mono);
+  overflow: hidden;
 }
 
 .hours li {
@@ -290,12 +293,17 @@ h2 {
   min-width: 0;
   height: 1.25rem;
   padding: 0.3125rem 0 0 0.25rem;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid transparent;
   white-space: nowrap;
 }
 
-/* Every hour has its line. On a narrow screen every sixth has its number, and from 44rem
-   every third. */
+/* On a narrow screen every sixth hour has its line and its number, and from 44rem every
+   third. From 75rem an hour is wider than a number, and every hour has its line. So no
+   line goes through a number. */
+.hours li:nth-child(6n + 1) {
+  border-left-color: var(--line);
+}
+
 .hours li:not(:nth-child(6n + 1)) span {
   display: none;
 }
@@ -424,6 +432,10 @@ main {
 }
 
 @media (min-width: 44rem) {
+  .hours li:nth-child(3n + 1) {
+    border-left-color: var(--line);
+  }
+
   .hours li:not(:nth-child(6n + 1)) span {
     display: inline;
   }
@@ -439,5 +451,11 @@ main {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     column-gap: 2.5rem;
     align-items: start;
+  }
+}
+
+@media (min-width: 75rem) {
+  .hours li {
+    border-left-color: var(--line);
   }
 }

@@ -203,6 +203,17 @@ class Files(unittest.TestCase):
         self.assertNotIn("86400", self.script)
         self.assertEqual(re.findall(r"\b24\s*\*|\*\s*24\b", self.script), [])
 
+    def test_every_time_is_written_as_the_readers_language_writes_it(self):
+        """The hours under the bars too. Written in one way for every reader, they would
+        say 15 beside a meeting at 3 PM."""
+        written = re.findall(r"new Intl\.DateTimeFormat\(([^,]+),", self.script)
+        self.assertEqual(written, ["undefined"] * 4, "a time, a time without seconds, an "
+                         "hour and a day, each in the browser's own language")
+        for other in ("getHours", "getMinutes", "getSeconds", "toLocale", "toISOString",
+                      "toTimeString", "hour12", "hourCycle"):
+            with self.subTest(other=other):
+                self.assertNotIn(other, self.script)
+
     def test_every_error_is_a_sentence_that_says_what_to_do(self):
         (block,) = re.findall(r"const SAYS = \{(.*?)\n  \};", self.script, re.DOTALL)
         says = {}

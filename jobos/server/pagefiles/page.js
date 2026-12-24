@@ -110,6 +110,7 @@
   const clock = new Intl.DateTimeFormat(undefined,
     { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const minutes = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+  const hourOf = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
   const longDay = new Intl.DateTimeFormat(undefined,
     { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
@@ -527,13 +528,14 @@
       return { client: client, bar: bar, now: now };
     });
     if (clients.length) {
-      /* The hours as this computer's clock shows them, also on a day of 23 or 25. */
+      /* The hours as this computer's clock shows them and as its language writes them,
+         like every other time on the page, also on a day of 23 or 25. */
       const hours = make("ol", "hours");
       hours.setAttribute("aria-hidden", "true");
       for (let hour = 0; hour < Math.round(length / 3600); hour += 1) {
         const item = make("li");
         item.appendChild(make("span", "",
-          two(new Date((state.start + hour * 3600) * 1000).getHours())));
+          hourOf.format(new Date((state.start + hour * 3600) * 1000))));
         hours.appendChild(item);
       }
       bars.appendChild(hours);
