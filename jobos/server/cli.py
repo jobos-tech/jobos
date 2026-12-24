@@ -11,9 +11,12 @@ import json
 import logging
 import sys
 import time
+from datetime import datetime
+from pathlib import Path
 
-from jobos import paths
-from jobos.server import run
+from jobos import files, paths, ring
+from jobos.server import run, timeline
+from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError
 
 
@@ -50,6 +53,21 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     revoke.add_argument("client", help="the client's identifier, as `jobos server clients` shows")
     revoke.set_defaults(run=_revoke)
 
+    recorded = actions.add_parser("timeline", help="show when a job was recorded")
+    recorded.add_argument("job")
+    recorded.add_argument("--json", action="store_true")
+    recorded.set_defaults(run=_timeline)
+
+    frame = actions.add_parser("frame", help="save the screen of a job at a moment as a picture")
+    frame.add_argument("job")
+    frame.add_argument("--at", metavar="WHEN",
+                       help="the moment: 2026-03-14T10:17:30 in this computer's time, or seconds "
+                            "since 1970 (default: the start of the newest recording)")
+    frame.add_argument("--client", help="which computer, when several recorded at that moment")
+    frame.add_argument("--width", type=int, help="scale the picture to this many pixels across")
+    frame.add_argument("-o", "--output", metavar="FILE", help="where to write the JPEG")
+    frame.set_defaults(run=_frame)
+
 
 def _store() -> Store:
     return Store(run.store_path(paths.prepare(paths.dirs())))
@@ -60,7 +78,7 @@ def _guarded(function):
     def command(args: argparse.Namespace) -> int:
         try:
             return function(args)
-        except (StoreError, ValueError) as error:
+        except (StoreError, timeline.TimelineError, ValueError) as error:
             print(f"jobos: {error}", file=sys.stderr)
             return 1
     return command
@@ -154,6 +172,77 @@ def _revoke(args: argparse.Namespace) -> int:
     print(f"{client.name} ({client.id}) is no longer paired. It stops recording when it next "
           "reaches the server.")
     return 0
+
+
+@_guarded
+def _timeline(args: argparse.Namespace) -> int:
+    store = _store()
+    try:
+        store.job(args.job)
+        stretches = timeline.stretches(store, args.job)
+        names = {client.id: client.name for client in store.clients()}
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(stretches, indent=2))
+        return 0
+    if not stretches:
+        print(f"Nothing is recorded for {args.job} yet.")
+        return 0
+    for stretch in stretches:
+        start, end = _local(stretch["start"]), _local(stretch["end"])
+        until = "%H:%M:%S" if start.date() == end.date() else "%Y-%m-%d %H:%M:%S"
+        print(f"{start:%Y-%m-%d %H:%M:%S} to {end.strftime(until)}"
+              f"  {names.get(stretch['client'], stretch['client']):24}"
+              f" {_megabytes(stretch['video_bytes'])} picture,"
+              f" {_megabytes(stretch['audio_bytes'])} sound")
+    return 0
+
+
+@_guarded
+def _frame(args: argparse.Namespace) -> int:
+    dirs = paths.prepare(paths.dirs())
+    store = Store(run.store_path(dirs))
+    try:
+        store.job(args.job)
+        if args.at is None:
+            pictures = store.segments(args.job, track=ring.VIDEO)
+            if args.client:
+                pictures = [segment for segment in pictures if segment["client"] == args.client]
+            if not pictures:
+                raise timeline.TimelineError("no_picture", "nothing is recorded for this job yet")
+            at = max(segment["start"] for segment in pictures)
+        else:
+            at = _moment(args.at)
+        picture = timeline.frame(store, Archive(dirs.data), args.job, at, args.client, args.width,
+                                 str(run.settings(dirs).get("ffmpeg") or "ffmpeg"))
+    finally:
+        store.close()
+    target = Path(args.output or f"{args.job}-{_local(at):%Y%m%dT%H%M%S}.jpg")
+    files.write_atomic(target, picture)
+    print(f"{target}  ({_local(at):%Y-%m-%d %H:%M:%S})")
+    return 0
+
+
+def _moment(text: str) -> int:
+    """Seconds since 1970 for a moment given as that number or as a date and time. A time
+    without an offset is this computer's own time."""
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return int(datetime.fromisoformat(text).astimezone().timestamp())
+    except ValueError:
+        raise ValueError(f"not a moment: {text} (try 2026-03-14T10:17:30)") from None
+
+
+def _local(seconds: float) -> datetime:
+    return datetime.fromtimestamp(seconds).astimezone()
+
+
+def _megabytes(count: int) -> str:
+    return f"{count / 1_000_000:.1f} MB"
 
 
 def _ago(seconds: float) -> str:

@@ -3,16 +3,22 @@ import http.client
 import io
 import json
 import os
+import shutil
 import stat
+import subprocess
 import tempfile
 import threading
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, paths
+from jobos import cli, paths, ring
 from jobos.server import run
+from jobos.server.archive import Archive
 from jobos.server.store import Store
+
+FFMPEG = shutil.which("ffmpeg")
 
 
 class ServerCommands(unittest.TestCase):
@@ -122,6 +128,99 @@ class Serving(unittest.TestCase):
                 thread.join(10)
             self.assertFalse(thread.is_alive())
             self.assertFalse((dirs.state / "server.json").exists())
+
+
+class WhatWasRecorded(unittest.TestCase):
+    """`jobos server timeline` and `frame`, on recordings that are filed by hand."""
+
+    T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name) / "home"
+        self.out = Path(tmp.name) / "out"
+        self.out.mkdir()
+        patch = mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.home)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.dirs = paths.prepare(paths.dirs())
+        self.store = Store(run.store_path(self.dirs))
+        self.addCleanup(self.store.close)
+        self.store.add_job("acme", "Acme Ltd")
+        self.client, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+
+    def run_command(self, *words):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(list(words))
+        return code, out.getvalue(), err.getvalue()
+
+    def index(self, track, start, size=1_500_000):
+        name = ring.segment_name(track, start)
+        self.store.record_segment(self.client.id, "acme", name, track, start, size, "0" * 64)
+        return name
+
+    def video(self, start):
+        """An archived video segment of four seconds, 320 by 240, made here."""
+        path = Archive(self.dirs.data).path("acme", self.client.id, self.index("v", start))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "testsrc=size=320x240:rate=5", "-t", "4", "-c:v", "libx264",
+                        "-preset", "ultrafast", "-g", "5", str(path)], check=True)
+
+    def test_the_timeline_lists_stretches_with_the_computers_name(self):
+        code, out, _ = self.run_command("server", "timeline", "acme")
+        self.assertEqual((code, out.strip()), (0, "Nothing is recorded for acme yet."))
+        self.index("v", self.T0)
+        self.index("a", self.T0, size=40_000)
+        self.index("v", self.T0 + 300)
+        self.index("v", self.T0 + 3000)
+        code, out, _ = self.run_command("server", "timeline", "acme")
+        lines = out.splitlines()
+        self.assertEqual((code, len(lines)), (0, 2))
+        self.assertIn("laptop", lines[0])
+        self.assertIn("3.0 MB picture, 0.0 MB sound", lines[0])
+        code, out, _ = self.run_command("server", "timeline", "acme", "--json")
+        self.assertEqual([(s["start"], s["end"]) for s in json.loads(out)],
+                         [(self.T0, self.T0 + 600), (self.T0 + 3000, self.T0 + 3300)])
+        code, _, err = self.run_command("server", "timeline", "nowhere")
+        self.assertEqual(code, 1)
+        self.assertIn("nowhere", err)
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_a_frame_is_saved_for_a_moment_or_for_the_newest_recording(self):
+        self.video(self.T0)
+        self.video(self.T0 + 300)
+        target = self.out / "now.jpg"
+        code, out, err = self.run_command("server", "frame", "acme", "-o", str(target))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(target.read_bytes()[:2], b"\xff\xd8")
+        self.assertIn(str(target), out)
+        newest = datetime.fromtimestamp(self.T0 + 300)
+        self.assertIn(f"({newest:%Y-%m-%d %H:%M:%S})", out, "the newest recording's start")
+
+        moment = datetime.fromtimestamp(self.T0 + 2).isoformat(timespec="seconds")
+        for at in (str(self.T0 + 2), moment):
+            target = self.out / f"{len(at)}.jpg"
+            code, _, err = self.run_command("server", "frame", "acme", "--at", at,
+                                            "--width", "160", "-o", str(target))
+            self.assertEqual((code, err), (0, ""), at)
+            self.assertEqual(target.read_bytes()[:2], b"\xff\xd8")
+
+        code, _, err = self.run_command("server", "frame", "acme", "--at", str(self.T0 + 200),
+                                        "-o", str(self.out / "none.jpg"))
+        self.assertEqual(code, 1)
+        self.assertIn("stopped", err)
+        self.assertFalse((self.out / "none.jpg").exists())
+        code, _, err = self.run_command("server", "frame", "acme", "--at", "teatime")
+        self.assertEqual(code, 1)
+        self.assertIn("not a moment", err)
+
+    def test_a_frame_of_a_job_without_recordings_is_refused_plainly(self):
+        code, _, err = self.run_command("server", "frame", "acme")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing is recorded", err)
 
 
 if __name__ == "__main__":
