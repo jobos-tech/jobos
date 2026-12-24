@@ -152,6 +152,15 @@ class Writer:
                 self.restarts += 1
 
 
+def runs(pid):
+    """Whether a process still runs. One that is dead and not yet collected does not."""
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return False
+    return state != "Z"
+
+
 def settings(root, **changes):
     """Recorder settings as a supervisor hands them over, with every path inside `root`."""
     state = root / "state"
@@ -856,11 +865,13 @@ class PortalSession(Desktop):
         self.portal = linux.Portal(self.dbus, self.glib)
         self.cast = self.portal.cast
         self.server = mock.Mock()
+        self.address = self.root / "runtime" / "holder.sock"
 
-    def hold(self, *events, interactive=False):
-        """Run the holder. Each time it enters the main loop, the next of `events` happens: a
+    def happening(self, events, holder):
+        """Call `holder`. Each time it enters the main loop, the next of `events` happens: a
         response of the portal as `(code, results)`, "timeout", "closed" for the desktop ending
-        the session, or the number of a signal sent to the holder. Returns what the holder said.
+        the session, or the number of a signal sent to the holder. Returns what `holder`
+        returned and what it said on its standard output.
         """
         coming = iter(events)
 
@@ -880,8 +891,22 @@ class PortalSession(Desktop):
         self.loop.run.side_effect = happen
         said = io.StringIO()
         with redirect_stdout(said):
-            linux.hold(self.portal, self.server, self.token, interactive)
-        return [json.loads(line) for line in said.getvalue().splitlines()]
+            result = holder()
+        return result, [json.loads(line) for line in said.getvalue().splitlines()]
+
+    def hold(self, *events, interactive=False):
+        return self.happening(events, lambda: linux.hold(
+            self.portal, self.server, self.token, interactive))[1]
+
+    def hold_program(self, mode, *events):
+        """The program `hold` run in this process, with the mocks as its D-Bus and GLib
+        bindings. Returns its exit code and what it said."""
+        bindings = {"dbus": self.dbus, "dbus.mainloop": self.dbus.mainloop,
+                    "dbus.mainloop.glib": self.dbus.mainloop.glib,
+                    "gi": mock.Mock(), "gi.repository": mock.Mock(GLib=self.glib)}
+        with mock.patch.dict(sys.modules, bindings):
+            return self.happening(events, lambda: linux.run_holder(
+                str(self.address), str(self.token), str(self.root / "paused"), mode))
 
     @staticmethod
     def opening(token):
@@ -945,6 +970,30 @@ class PortalSession(Desktop):
         self.assertEqual(said, [{"consent": "denied"}])
         self.assertEqual(list(self.token.parent.iterdir()), [])
 
+    def test_the_program_serves_on_a_socket_only_its_user_can_reach_and_removes_it(self):
+        served = []
+        self.glib.io_add_watch.side_effect = lambda *_: served.append(self.address.stat().st_mode)
+        code, said = self.hold_program("ask", *self.opening("first"), signal.SIGTERM)
+        self.assertEqual((code, said), (0, [{"consent": "granted"}]))
+        [mode] = served
+        self.assertTrue(stat.S_ISSOCK(mode))
+        self.assertEqual(stat.S_IMODE(mode), 0o600)
+        self.assertFalse(self.address.exists())
+        self.assertEqual(self.token.read_text(), "first")
+        self.assertFalse((self.root / "paused").exists())
+        # The signals of the bus arrive through the main loop that `serve` runs.
+        self.dbus.mainloop.glib.DBusGMainLoop.assert_called_once_with(set_as_default=True)
+        # "ask" shows the dialog, which has no deadline; "restore" has one for each call.
+        self.glib.timeout_add.assert_not_called()
+        self.hold_program("restore", *self.opening("second"), signal.SIGTERM)
+        self.assertEqual(self.glib.timeout_add.call_count, 3)
+
+    def test_the_program_tells_its_supervisor_why_it_failed(self):
+        self.dbus.SessionBus.side_effect = RuntimeError("no session bus")
+        code, said = self.hold_program("restore")
+        self.assertEqual((code, said), (1, [{"error": "no session bus"}]))
+        self.assertFalse(self.address.exists())
+
     def test_every_feeder_gets_a_connection_of_its_own_to_the_same_stream(self):
         # File descriptors really cross a socket here; there is no listener and no PipeWire.
         self.portal.session = "/session"
@@ -1005,12 +1054,21 @@ class Feeder(Desktop):
 
     def test_a_stream_without_a_first_byte_has_a_deadline_and_an_exit_code_of_its_own(self):
         self.assertEqual(linux.FIRST_PICTURE_SECONDS, 20)
-        self.program("gst-launch-1.0", "exec sleep 10")
+        self.program("gst-launch-1.0", "echo $$ > gstreamer; exec sleep 10")
         began = time.monotonic()
         self.assertEqual(self.encode(0.1), (linux.NO_PICTURE, b""))
         self.assertLess(time.monotonic() - began, 3)
+        # GStreamer does not stay behind, waiting for a source that never comes.
+        self.assertFalse(runs(int((self.facts / "gstreamer").read_text())))
         self.program("gst-launch-1.0", "exit 0")
         self.assertEqual(self.encode(5), (linux.NO_PICTURE, b""))
+
+    def test_a_holder_that_hangs_up_without_a_connection_is_a_fault_the_feeder_can_report(self):
+        ours, theirs = socket.socketpair()
+        with theirs:
+            ours.close()
+            with self.assertRaises(OSError):
+                linux.receive_remote(theirs)
 
     def test_pictures_of_another_size_end_the_feeder_before_they_reach_ffmpeg(self):
         large, small = self.key_frame(b"large"), self.key_frame(b"small")
@@ -1038,18 +1096,71 @@ class Feeder(Desktop):
             self.assertEqual(self.encode(5, out), (linux.NEW_FILE, b"before\n"))
 
 
-@linux_only
-class Programs(unittest.TestCase):
-    def test_a_feeder_that_finds_no_holder_asks_for_a_new_session(self):
-        with tempfile.TemporaryDirectory() as elsewhere:
-            command = recorder.helper(
-                "linux", "feed", os.path.join(elsewhere, "holder.sock"), 30, 2, 28, "veryfast")
-            done = subprocess.run(
-                command, cwd=elsewhere, env=recorder.helper_environment(dict(os.environ)),
-                capture_output=True, text=True, timeout=60)
-        self.assertEqual(done.returncode, linux.NO_PICTURE, done.stderr)
-        self.assertEqual(done.stdout, "")
-        self.assertIn("Wayland feeder:", done.stderr)
+class FeederProgram(Desktop):
+    """The program `feed`, started the way a supervisor starts it."""
+
+    def setUp(self):
+        super().setUp()
+        self.address = self.root / "runtime" / "holder.sock"
+        self.program("gst-launch-1.0", """
+            for argument; do
+                case "$argument" in fd=*) exec cat "/proc/self/fd/${argument#fd=}" ;; esac
+            done""")
+
+    def feeder(self):
+        started = subprocess.Popen(
+            recorder.helper("linux", "feed", self.address, 30, 2, 28, "veryfast"),
+            cwd=self.root, env=recorder.helper_environment(dict(os.environ)),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(started.kill)
+        return started
+
+    def fed(self, stream, read=True):
+        """A feeder that a holder gave a connection carrying `stream`. With `read` false,
+        nobody reads what the feeder writes."""
+        (self.facts / "connection").write_bytes(stream)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as holder:
+            holder.bind(str(self.address))
+            holder.listen()
+            holder.settimeout(20)
+            feeder = self.feeder()
+            if not read:
+                feeder.stdout.close()
+            with holder.accept()[0] as client:
+                linux.send_remote(client, os.open(self.facts / "connection", os.O_RDONLY), 46)
+        return feeder
+
+    def test_it_takes_a_connection_from_the_holder_and_writes_the_stream(self):
+        feeder = self.fed(b"encoded")
+        written, complaints = feeder.communicate(timeout=60)
+        self.assertEqual((feeder.returncode, written, complaints), (0, b"encoded", b""))
+
+    def test_without_a_holder_it_asks_for_a_new_session(self):
+        feeder = self.feeder()
+        written, complaints = feeder.communicate(timeout=60)
+        self.assertEqual((feeder.returncode, written), (linux.NO_PICTURE, b""))
+        self.assertIn(b"Wayland feeder:", complaints)
+
+    def test_gstreamer_does_not_outlive_a_feeder_that_is_killed(self):
+        self.program("gst-launch-1.0", "echo $$ > gstreamer; echo started; exec sleep 30")
+        feeder = self.fed(b"")
+        with feeder.stdout, feeder.stderr:
+            self.assertEqual(feeder.stdout.readline(), b"started\n")
+            gstreamer = int((self.facts / "gstreamer").read_text())
+            feeder.kill()
+            feeder.wait(timeout=60)
+        patience = time.monotonic() + 10
+        while runs(gstreamer) and time.monotonic() < patience:
+            time.sleep(0.05)
+        self.assertFalse(runs(gstreamer))
+
+    def test_a_reader_that_went_away_is_no_reason_for_a_new_session(self):
+        feeder = self.fed(bytes(200_000), read=False)
+        with feeder.stderr:
+            code, complaints = feeder.wait(timeout=60), feeder.stderr.read()
+        # It fails, but with neither of the exit codes that have the share opened again.
+        self.assertNotIn(code, (0, linux.NO_PICTURE, linux.NEW_FILE))
+        self.assertNotIn(b"Wayland feeder:", complaints)
 
 
 @linux_only
