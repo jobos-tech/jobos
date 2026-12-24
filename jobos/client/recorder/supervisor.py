@@ -953,6 +953,20 @@ class Ring:
 
 # -- entry ---------------------------------------------------------------------------------
 
+def cannot_start(cfg: dict) -> str | None:
+    """Why a recorder with these settings cannot work, in one line; None when it can.
+
+    Said before the start, and not by the first writer that fails once recording is allowed.
+    """
+    if cfg.get("capture") != "auto":
+        missing = [key for key in ("display", "far_source", "near_source") if not cfg.get(key)]
+        if missing:
+            return "without a capture module the settings must name: " + ", ".join(missing)
+    if shutil.which(cfg["ffmpeg"]) is None:
+        return f"cannot find ffmpeg ({cfg['ffmpeg']}): install it, or name it in the settings"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Records the screen and both sides of the sound of this computer into a "
@@ -1004,16 +1018,9 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(track_sizes(cfg["root"], budget_seconds=args.tracks_budget,
                                      ffprobe=ffprobe_for(cfg["ffmpeg"]))))
         return 0
-    if cfg.get("capture") != "auto":
-        missing = [key for key in ("display", "far_source", "near_source") if not cfg.get(key)]
-        if missing:
-            print("without a capture module the settings must name: " + ", ".join(missing),
-                  file=sys.stderr)
-            return 1
-    if shutil.which(cfg["ffmpeg"]) is None:
-        # Said now, and not by the first writer that fails to start once recording is allowed.
-        print(f"cannot find ffmpeg ({cfg['ffmpeg']}): install it, or name it in the settings",
-              file=sys.stderr)
+    reason = cannot_start(cfg)
+    if reason:
+        print(reason, file=sys.stderr)
         return 1
     return Ring(cfg).run()
 

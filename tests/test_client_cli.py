@@ -2,6 +2,9 @@ import contextlib
 import io
 import json
 import os
+import signal
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -228,6 +231,110 @@ class TwoComputers(unittest.TestCase):
         self.assertIn("the server refused", logged.output[0])
         self.assertIsNotNone(pairing.load(self.client_dirs))
         self.assertTrue(pairing.paired_flag(self.client_dirs).exists())
+
+    def recorder_that_ends(self, when):
+        """A stand-in for the supervisor. It has recorded two segments by the time the upload
+        loop starts, and its run ends once `when()` is true or it is told to stop."""
+        case = self
+
+        class Recorder:
+            def __init__(self, cfg):
+                self.cfg, self.stop_flag = cfg, False
+                case.recorder = self
+                case.recorded = [case.record("v", T0), case.record("v", T0 + 300)]
+
+            def run(self):
+                deadline = time.monotonic() + 10
+                while not (self.stop_flag or when()) and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                return 0
+        return Recorder
+
+    def test_run_records_and_delivers_in_one_program(self):
+        from jobos.client.recorder import supervisor
+        self.assertEqual(self.join()[0], 0)
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        with mock.patch.object(supervisor, "Ring",
+                               self.recorder_that_ends(lambda: store.segments("acme"))), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None):
+            code, _, err = self.client("run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([found["name"] for found in store.segments("acme")][:1],
+                         self.recorded[:1])
+        self.assertEqual(self.recorder.cfg["root"], str(pairing.ring_dir(self.client_dirs)))
+        self.assertFalse([thread for thread in threading.enumerate()
+                          if thread.name == "uploader"], "the upload loop ended with the recorder")
+
+    def test_run_ends_with_an_error_when_the_upload_loop_dies(self):
+        from jobos.client.recorder import supervisor
+
+        def dies(stop, dirs):
+            raise RuntimeError("a fault in the loop")
+
+        with mock.patch.object(supervisor, "Ring", self.recorder_that_ends(lambda: False)), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None), \
+                mock.patch.object(client_run, "upload_until", dies), \
+                self.assertLogs("jobos.client", level="ERROR") as logged:
+            code, _, _ = self.client("run")
+        self.assertEqual(code, 1)
+        self.assertTrue(self.recorder.stop_flag, "the recorder was told to stop")
+        self.assertIn("the upload loop ended", logged.output[0])
+
+    def test_run_says_at_once_what_keeps_the_recorder_from_working(self):
+        from jobos.client.recorder import supervisor
+        settings = self.client_dirs.config / "recorder.json"
+        settings.write_text(json.dumps({"ffmpeg": str(self.client_home / "no-such-ffmpeg")}),
+                            encoding="utf-8")
+        # A recorder that is started all the same must not run on for the length of the tests.
+        started = mock.Mock(side_effect=AssertionError("the recorder was started"))
+        with mock.patch.object(supervisor, "Ring", started):
+            code, _, err = self.client("run")
+            self.assertEqual(code, 1)
+            self.assertIn("cannot find ffmpeg", err)
+            self.assertIn(str(settings), err)
+            settings.write_text("[1, 2]", encoding="utf-8")
+            code, _, err = self.client("run")
+            self.assertEqual(code, 1)
+            self.assertIn("cannot read", err)
+        started.assert_not_called()
+
+    def test_the_ring_is_where_the_recorders_settings_put_it(self):
+        elsewhere = self.client_home / "other disk" / "ring"
+        (self.client_dirs.config / "recorder.json").write_text(
+            json.dumps({"root": str(elsewhere)}), encoding="utf-8")
+        self.assertEqual(pairing.ring_dir(self.client_dirs), elsewhere)
+        self.record("v", T0)
+        self.assertTrue((elsewhere / ring.segment_name("v", T0)).exists())
+        self.assertIn(str(elsewhere), self.client("status")[1])
+
+    @unittest.skipIf(os.name == "nt", "on Windows the recorder is stopped through a named event")
+    def test_stop_ends_the_recorder_the_status_file_names(self):
+        self.assertIn("No recorder runs", self.client("stop")[1])
+
+        root = pairing.ring_dir(self.client_dirs)
+        root.mkdir(parents=True, exist_ok=True)
+        # The command line of the stand-in names the package, as a recorder's does.
+        recorder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                                     "jobos.client.recorder"])
+        self.addCleanup(recorder.kill)
+        (root / "status.json").write_text(json.dumps({"pid": recorder.pid}), encoding="utf-8")
+        threading.Timer(0.3, recorder.wait).start()   # as its parent, take its exit status
+        code, out, _ = self.client("stop")
+        self.assertEqual((code, out.strip()), (0, "The recorder has ended."))
+        self.assertEqual(recorder.wait(5), -signal.SIGTERM)
+
+    @unittest.skipIf(os.name == "nt", "on Windows the recorder is stopped through a named event")
+    def test_stop_leaves_another_program_with_the_recorders_old_number_alone(self):
+        root = pairing.ring_dir(self.client_dirs)
+        root.mkdir(parents=True, exist_ok=True)
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(other.wait, 5)
+        self.addCleanup(other.kill)
+        (root / "status.json").write_text(json.dumps({"pid": other.pid}), encoding="utf-8")
+        code, out, _ = self.client("stop")
+        self.assertEqual((code, out.strip()), (0, "No recorder runs on this computer."))
+        self.assertIsNone(other.poll(), "the other program still runs")
 
     def wait_for(self, condition, seconds=10):
         deadline = time.monotonic() + seconds

@@ -5,8 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import signal
+import subprocess
 import sys
 import threading
+import time
 
 from jobos import files, paths, ring
 from jobos.client import pairing, run
@@ -37,6 +41,11 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     pause.set_defaults(run=_pause)
     resume = actions.add_parser("resume", help="allow recording again")
     resume.set_defaults(run=_resume)
+
+    record = actions.add_parser("run", help="record this computer and send the recordings")
+    record.set_defaults(run=_run)
+    stop = actions.add_parser("stop", help="end the recorder that runs on this computer")
+    stop.set_defaults(run=_stop)
 
     upload = actions.add_parser("upload", help="send finished recordings to the server")
     upload.add_argument("--once", action="store_true",
@@ -159,6 +168,107 @@ def _upload(args: argparse.Namespace) -> int:
     print(f"Sent {len(done.sent)} recordings ({_size(done.sent_bytes)}); "
           f"{done.waiting} are waiting.")
     return 0
+
+
+def _run(args: argparse.Namespace) -> int:
+    """The recorder and the upload loop in one program, until it is told to end.
+
+    The recorder has the main thread, because it is the one that takes the signals. It records
+    only while this computer is paired and not paused, so the program may be started before
+    either and left running.
+    """
+    from jobos.client.recorder import supervisor
+
+    dirs = paths.prepare(paths.dirs())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    settings = supervisor.settings_path()
+    try:
+        cfg = supervisor.load_config(settings)
+    except (OSError, ValueError) as error:
+        print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
+        return 1
+    reason = supervisor.cannot_start(cfg)
+    if reason:
+        print(f"jobos: {reason} ({settings})", file=sys.stderr)
+        return 1
+
+    recorder = supervisor.Ring(cfg)
+    stop, broken = threading.Event(), []
+
+    def deliver() -> None:
+        try:
+            run.upload_until(stop, dirs)
+        except BaseException:
+            # Recording on without delivering would fill the ring unseen. End the program
+            # instead, so that whoever started it sees it end and can start it again.
+            run.log.exception("the upload loop ended; the recorder stops with it")
+            broken.append(True)
+            recorder.stop_flag = True
+
+    uploader = threading.Thread(target=deliver, name="uploader", daemon=True)
+    uploader.start()
+    try:
+        code = recorder.run()
+    finally:
+        stop.set()
+        uploader.join(30)
+    return 1 if broken else code
+
+
+STOP_SECONDS = 30
+"""How long `jobos client stop` waits for the recorder to close its files."""
+
+
+def _stop(args: argparse.Namespace) -> int:
+    dirs = paths.dirs()
+    deadline = time.monotonic() + STOP_SECONDS
+    if sys.platform == "win32":
+        # Windows has no signal one program can send another. The recorder waits on a named
+        # event instead, which exists for as long as the recorder runs.
+        from jobos.client.recorder import windows
+
+        found = False
+        while windows.request_stop():
+            found = True
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        still = found and windows.request_stop()
+    else:
+        pid = _recorder_pid(dirs)
+        found = pid is not None
+        if found:
+            os.kill(pid, signal.SIGTERM)
+        while found and _recorder_pid(dirs) == pid and time.monotonic() < deadline:
+            time.sleep(0.25)
+        still = found and _recorder_pid(dirs) == pid
+    if not found:
+        print("No recorder runs on this computer.")
+        return 0
+    if still:
+        print(f"jobos: the recorder did not end within {STOP_SECONDS} seconds", file=sys.stderr)
+        return 1
+    print("The recorder has ended.")
+    return 0
+
+
+def _recorder_pid(dirs: paths.Dirs) -> int | None:
+    """The process that the recorder's status file names, if it still runs and is JobOS.
+
+    A status file outlives a recorder that was killed, and its number may by then belong to
+    another program, which must not be sent a signal. So the program's own command line is
+    asked for and has to name this package.
+    """
+    status = files.read_json(pairing.ring_dir(dirs) / "status.json")
+    pid = status.get("pid") if isinstance(status, dict) else None
+    if not isinstance(pid, int) or pid <= 1:
+        return None
+    try:
+        command = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True,
+                                 text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return pid if "jobos" in command else None
 
 
 def _job(known: pairing.Pairing) -> str:

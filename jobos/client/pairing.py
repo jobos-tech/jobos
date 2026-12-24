@@ -34,7 +34,14 @@ def paused_flag(dirs: paths.Dirs) -> Path:
 
 
 def ring_dir(dirs: paths.Dirs) -> Path:
-    return dirs.data / "ring"
+    """The ring: where the recorder writes its segments and the uploader finds them.
+
+    The recorder's settings file may name another place than the default, and whoever reads
+    the ring has to look where the recorder writes.
+    """
+    named = files.read_json(dirs.config / "recorder.json")
+    root = named.get("root") if isinstance(named, dict) else None
+    return Path(root) if root else dirs.data / "ring"
 
 
 def load(dirs: paths.Dirs) -> Pairing | None:
