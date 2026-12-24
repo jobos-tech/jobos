@@ -144,8 +144,18 @@ class Desk(unittest.TestCase):
                 time.sleep(0.01)
 
     def late(self, made, seconds=0.1):
-        """A wait that lasts and that no redraw ends; what the redraw says afterward."""
+        """A wait that lasts and that no redraw ends; what the redraw says afterward.
+
+        Where the wait looks at the windows, it lasts until the first tool was asked and
+        `seconds` more. The look begins when the redraw's thread is run again after its
+        pause, and a busy computer runs it late: a wait of a fixed time can be over before
+        that, and then nothing was looked at."""
+        looks, before = made.word == "x11", len(self.calls())
+        deadline = time.monotonic() + 30
         with made.during():
+            while looks and len(self.calls()) == before:
+                self.assertLess(time.monotonic(), deadline, "the windows were not looked at")
+                time.sleep(0.005)
             time.sleep(seconds)
         self.settled()
         return made.word
