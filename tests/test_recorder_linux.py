@@ -1163,10 +1163,27 @@ class FeederProgram(Desktop):
         self.assertNotIn(b"Wayland feeder:", complaints)
 
 
-@linux_only
-@needs_ffmpeg
-class SegmentFiles(unittest.TestCase):
-    """What a real ffmpeg makes of the arguments, fed with a generated stream."""
+def cutting_ffmpeg(capture, directory, period):
+    """The ffmpeg of a writer whose feeder lasts: the capture module's arguments for the
+    stream, then files cut on the clock and flushed every second."""
+    _, arguments = capture.video_arguments()
+    return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *arguments,
+            "-f", "segment", "-segment_time", str(period), "-segment_atclocktime", "1",
+            "-reset_timestamps", "1", "-strftime", "1",
+            "-segment_format_options", "flush_packets=1:cluster_time_limit=1000",
+            str(directory / "v-%Y%m%dT%H%M%S.mkv")]
+
+
+def packets(path):
+    shown = subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "packet=stream_index,size,pts_time,flags",
+        "-of", "json", str(path)])
+    return json.loads(shown)["packets"]
+
+
+class Encoders(unittest.TestCase):
+    """A ring directory and a capture module on a Wayland session, for real encoders to be
+    tried on generated pictures."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -1176,32 +1193,24 @@ class SegmentFiles(unittest.TestCase):
         self.capture, _ = recorder_of(settings(Path(directory.name)))
         self.capture.session = ("5", "wayland")
 
-    def video_writer(self, period):
-        """The ffmpeg of a writer whose feeder lasts: the capture module's arguments for the
-        stream, then files cut on the clock and flushed every second."""
-        _, arguments = self.capture.video_arguments()
-        return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *arguments,
-                "-f", "segment", "-segment_time", str(period), "-segment_atclocktime", "1",
-                "-reset_timestamps", "1", "-strftime", "1",
-                "-segment_format_options", "flush_packets=1:cluster_time_limit=1000",
-                str(self.ring / "v-%Y%m%dT%H%M%S.mkv")]
+    def cut(self, stream):
+        """Have ffmpeg cut files from `stream`. Returns the packets of each file in turn."""
+        subprocess.run(cutting_ffmpeg(self.capture, self.ring, 300), input=stream, check=True,
+                       timeout=60, env=dict(os.environ, TZ="UTC"))
+        return [packets(self.ring / segment.name) for segment in ring.list_segments(self.ring)]
 
-    @staticmethod
-    def packets(path):
-        shown = subprocess.check_output([
-            "ffprobe", "-v", "error", "-show_entries", "packet=stream_index,size,pts_time,flags",
-            "-of", "json", str(path)])
-        return json.loads(shown)["packets"]
+
+@linux_only
+@needs_ffmpeg
+class SegmentFiles(Encoders):
+    """What a real ffmpeg makes of the arguments, fed with a generated stream."""
 
     def test_a_bare_h264_stream_and_two_absent_devices_make_readable_files(self):
         # A generated stream has no times of its own, like the feeder's output.
         stream = subprocess.check_output([
             "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=30",
             "-frames:v", "30", "-c:v", "libx264", "-tune", "zerolatency", "-f", "h264", "-"])
-        subprocess.run(self.video_writer(300), input=stream, check=True, timeout=30,
-                       env=dict(os.environ, TZ="UTC"))
-        [video] = ring.list_segments(self.ring)
-        self.assertEqual(len(self.packets(self.ring / video.name)), 30)
+        self.assertEqual(sum(len(file) for file in self.cut(stream)), 30)
 
         with mock.patch.object(linux, "defaults", return_value=("", "")):
             inputs = self.capture.audio_inputs()
@@ -1212,7 +1221,7 @@ class SegmentFiles(unittest.TestCase):
                         "-ac", "1", "-t", "1", "-f", "matroska", str(sound)],
                        check=True, timeout=30)
         sizes = {}
-        for packet in self.packets(sound):
+        for packet in packets(sound):
             index = packet["stream_index"]
             sizes[index] = sizes.get(index, 0) + int(packet["size"])
         self.assertEqual(sorted(sizes), [0, 1])
@@ -1224,8 +1233,8 @@ class SegmentFiles(unittest.TestCase):
             "-t", "6", "-c:v", "libx264", "-tune", "zerolatency", "-g", "15",
             "-flush_packets", "1", "-f", "h264", "-"], stdout=subprocess.PIPE)
         self.addCleanup(screen.kill)
-        writer = subprocess.Popen(self.video_writer(2), stdin=screen.stdout,
-                                  env=dict(os.environ, TZ="UTC"))
+        writer = subprocess.Popen(cutting_ffmpeg(self.capture, self.ring, 2),
+                                  stdin=screen.stdout, env=dict(os.environ, TZ="UTC"))
         self.addCleanup(writer.kill)
         screen.stdout.close()
         written, grew_at, waits = 0, None, []
@@ -1243,15 +1252,59 @@ class SegmentFiles(unittest.TestCase):
         self.assertGreaterEqual(len(segments), 3)
         count = 0
         for segment in segments:
-            packets = self.packets(self.ring / segment.name)
-            count += len(packets)
+            file = packets(self.ring / segment.name)
+            count += len(file)
             # Every file begins with a key frame at time zero.
-            self.assertEqual(float(packets[0]["pts_time"]), 0)
-            self.assertTrue(packets[0]["flags"].startswith("K"), packets[0])
+            self.assertEqual(float(file[0]["pts_time"]), 0)
+            self.assertTrue(file[0]["flags"].startswith("K"), file[0])
         self.assertEqual(count, 180)
         # The first file begins when the stream does; every later one on the clock.
         for earlier, later in zip(segments[1:], segments[2:]):
             self.assertAlmostEqual(later.start - earlier.start, 2, delta=1)
+
+
+@linux_only
+class FeederPipeline(Encoders):
+    """The feeder's own GStreamer pipeline, with a generated picture in place of a screen."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not shutil.which("gst-launch-1.0") or not shutil.which("gst-inspect-1.0"):
+            raise unittest.SkipTest("needs GStreamer")
+        for element in ("videotestsrc", "videorate", "videoconvert", "x264enc", "h264parse"):
+            if subprocess.run(["gst-inspect-1.0", "--exists", element]).returncode:
+                raise unittest.SkipTest(f"needs GStreamer's {element}")
+
+    @staticmethod
+    def stream(width, height):
+        """Two seconds of a picture of that size, with a key frame every half second, as the
+        pipeline writes them. Everything after the source is the feeder's."""
+        after_the_source = linux.pipeline(0, 0, 30, 0.5, 28, "veryfast")
+        after_the_source = after_the_source[after_the_source.index("!"):]
+        return subprocess.check_output(
+            ["gst-launch-1.0", "-q", "videotestsrc", "num-buffers=60", "!",
+             f"video/x-raw,width={width},height={height},framerate=30/1", *after_the_source],
+            stdin=subprocess.DEVNULL, timeout=120)
+
+    def test_every_key_frame_brings_a_description_which_changes_with_the_size(self):
+        small, large = self.stream(128, 72), self.stream(160, 90)
+        described = linux.DESCRIPTION.findall(small)
+        self.assertEqual(len(described), 4)
+        self.assertEqual(len(set(described)), 1)
+        self.assertNotEqual(linux.DESCRIPTION.search(large)[1], described[0])
+
+    @needs_ffmpeg
+    def test_ffmpeg_makes_files_of_the_stream_with_every_picture_dated(self):
+        files_cut = self.cut(self.stream(128, 72))
+        pictures = [packet for file in files_cut for packet in file]
+        self.assertEqual(len(pictures), 60)
+        self.assertEqual(sum(packet["flags"].startswith("K") for packet in pictures), 4)
+        for file in files_cut:
+            self.assertEqual(float(file[0]["pts_time"]), 0)
+            self.assertTrue(file[0]["flags"].startswith("K"), file[0])
+        if len(files_cut) == 1:
+            # At thirty pictures a second the last of sixty is dated 59/30 s.
+            self.assertAlmostEqual(float(pictures[-1]["pts_time"]), 59 / 30, places=2)
 
 
 if __name__ == "__main__":
