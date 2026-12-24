@@ -29,7 +29,9 @@ frame until it is asked for one. A headless page is always visible and draws all
 `show` therefore makes the page under test behave as a hidden one unless it is told not to:
 the page reports itself hidden, and its animation frames wait until `frame` is called, one
 call for one frame. A step is then the only thing that moves the page, and a test says
-exactly when something is drawn.
+exactly when something is drawn. A page can say later that the person has brought it to the
+front, by defining `document.visibilityState` and `document.hidden` anew; its frames stay
+the test's to ask for.
 
 What a headless page cannot show: `click` and `key` send the events a pointer and a key
 would cause, made by a script and not by the browser's own input.
@@ -163,8 +165,9 @@ HIDDEN = r"""
     const now = performance.now();
     for (const [, callback] of waiting.splice(0)) callback(now);
   };
-  Object.defineProperty(document, 'visibilityState', {get: () => 'hidden'});
-  Object.defineProperty(document, 'hidden', {get: () => true});
+  Object.defineProperty(document, 'visibilityState',
+                        {get: () => 'hidden', configurable: true});
+  Object.defineProperty(document, 'hidden', {get: () => true, configurable: true});
 })();
 """
 

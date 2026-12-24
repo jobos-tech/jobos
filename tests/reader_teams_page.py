@@ -27,6 +27,10 @@ How it behaves, which is what the reader's waits and retries are for:
   unread, or read where it is unread. With `menu="second"` the first right click opens
   nothing, and with `menu="bare"` the menu lacks that item.
 
+- With `shown_when` the person brings the tab to the front at one moment, and from then on
+  the page says that it is shown: `opened`, when the messages of a chat that was clicked
+  are drawn; `older`, when older messages are; `menu`, when a menu is.
+
 `window.fixture` in the page is for the tests: `opened` lists the chats that were clicked,
 `pressed` the menu items, `controls` the chats whose button was clicked,
 `receive(id, message)` lets a new message arrive, and `mark(id)` marks a chat unread as the
@@ -114,7 +118,7 @@ def chats() -> list:
 
 def page(listed: list | None = None, menu: str = "first", open_frames: int = 2,
          load_frames: int = 1, lag_frames: int = 0, side_pane: bool = False,
-         pinned: bool = False) -> str:
+         pinned: bool = False, shown_when: str = "") -> str:
     """The page's HTML, with `listed` (or `chats()`) as its chats."""
     listed = chats() if listed is None else listed
     sections = []
@@ -124,6 +128,7 @@ def page(listed: list | None = None, menu: str = "first", open_frames: int = 2,
     data = {"chats": listed, "menu": menu, "openFrames": open_frames,
             "loadFrames": load_frames, "lagFrames": lag_frames,
             "sidePane": at(90) if side_pane else "", "pinned": pinned,
+            "shownWhen": shown_when,
             "sections": [{"type": kind, "label": LABELS.get(kind, kind)} for kind in sections]}
     # Nothing of the data may end the script element it stands in.
     return _HTML.replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
@@ -158,6 +163,15 @@ function make(tag, attributes, ...children) {
   for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
   node.append(...children);
   return node;
+}
+
+// The person brings the tab to the front. What a hidden tab says of itself is set up by
+// the test's browser, and is set anew here.
+function comeToFront(when) {
+  if (DATA.shownWhen !== when) return;
+  Object.defineProperty(document, 'visibilityState',
+                        {get: () => 'visible', configurable: true});
+  Object.defineProperty(document, 'hidden', {get: () => false, configurable: true});
 }
 
 function pane() {
@@ -240,6 +254,7 @@ function open() {
   if (state.step >= DATA.openFrames + state.lag) {
     state.wanted = null;
     newest(chat);
+    comeToFront('opened');
   }
 }
 
@@ -300,6 +315,7 @@ function older(chat, view) {
   state.loading = null;
   show(chat, view);
   view.scrollTop = top + count * ROW;
+  comeToFront('older');
 }
 
 function scroll() {
@@ -346,6 +362,7 @@ function drawMenu() {
     menu.append(item);
   }
   document.body.append(menu);
+  comeToFront('menu');
 }
 
 document.addEventListener('keydown', (event) => {

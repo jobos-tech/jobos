@@ -13,8 +13,13 @@ unread", though. So the click that opens a chat says whether the chat's row was 
 unread at that instant, the row is looked at again after the read, and a mark that the read
 took is given back through the menu the person uses: a right click on the chat, then the
 one item with that label. No other item is ever clicked, and a menu without it is closed
-with Escape. In a tab the person does see, opening a chat marks it read, so nothing is
-opened there.
+with Escape.
+
+In a tab the person does see, opening a chat marks it read, and a click or a key goes into
+whatever the person is doing there. The person can come to the reader's tab at any moment,
+so every step that acts asks first whether the page is hidden: the scripts that click and
+scroll ask for themselves, and before each click and each key of the browser the page is
+asked. From the first answer that it is not, the pass opens no further chat.
 
 A hidden tab draws nothing by itself, and the application finishes showing a chat it has
 switched to only when a frame is drawn. So a frame is asked for after each click and each
@@ -101,7 +106,12 @@ class _Failed(Exception):
 
 
 class _Shown(Exception):
-    """The page does not say that it is hidden, so no chat is opened in it."""
+    """The page does not say that it is hidden, and the chat at hand was not read yet."""
+
+
+class _Watch:
+    """Whether the page was found shown at some step of a pass."""
+    shown = False
 
 
 def look(browser, tab) -> dict:
@@ -150,8 +160,11 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
     - `{"id", "skipped": True}` for a chat whose turn came after the time was used up. It
       was not opened, and that is no failure.
 
-    `shown` is true when the page did not say that it is hidden. No chat is opened from
-    then on, and the chats that were not reached are left out of `reads`.
+    `shown` is true when the page did not say that it is hidden at some step that would
+    have acted in it. No chat is opened from then on, and the chats that were not reached
+    are left out of `reads`. So is the chat at hand where its messages were not read yet.
+    Where they were, its read is given as far as it came, and its `mark` is `lost` where a
+    mark was to be given back and could not.
 
     A fault of the browser fails the read it happens in and not the pass: what was read
     before it is kept, and the next chat is tried.
@@ -162,24 +175,26 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
     unread = {row["id"] for row in rows if row.get("unread")}
     started = clock.monotonic()
     reads: list[dict] = []
-    shown = False
+    watch = _Watch()
     for pick in picks:
         if clock.monotonic() - started > float(limits["seconds"]):
             reads.append({"id": pick["id"], "skipped": True})
             continue
         try:
-            reads.append(_chat(browser, tab, pick, pick["id"] in unread, since, clock))
+            reads.append(_chat(browser, tab, pick, pick["id"] in unread, since, clock, watch))
         except _Shown:
-            shown = True
+            watch.shown = True
+        if watch.shown:
             break
     given = [{key: row.get(key) for key in ("id", "title", "section", "index", "unread")}
              for row in rows]
-    return {"list": given, "reads": reads, "shown": shown}
+    return {"list": given, "reads": reads, "shown": watch.shown}
 
 
-def _chat(browser, tab, pick: dict, listed_unread: bool, since: int, clock) -> dict:
+def _chat(browser, tab, pick: dict, listed_unread: bool, since: int, clock, watch) -> dict:
     """One chat's read, with the care for a mark the read may take. `listed_unread` says
-    that the list of this pass drew the chat unread."""
+    that the list of this pass drew the chat unread. `watch` is told when a step finds the
+    page shown."""
     cid = pick["id"]
     try:
         opened = browser.evaluate(tab, scripts.OPEN, cid)
@@ -187,7 +202,8 @@ def _chat(browser, tab, pick: dict, listed_unread: bool, since: int, clock) -> d
         # A step that ran out of time can have run in the page all the same, so the click
         # may be made. What it saw is lost, and the list is all there is to go by.
         code = _code(error)
-        return _failed(cid, code, _keep_mark(browser, tab, cid, clock) if listed_unread else "")
+        mark = _keep_mark(browser, tab, cid, clock, watch) if listed_unread else ""
+        return _failed(cid, code, mark)
     answer = opened["answer"]
     if answer == "shown":
         raise _Shown()
@@ -199,7 +215,8 @@ def _chat(browser, tab, pick: dict, listed_unread: bool, since: int, clock) -> d
     # nothing changes, and the newest message in the pane stays what it was.
     before = opened["newest"] if answer == "clicked" else ""
     try:
-        found = _messages(browser, tab, cid, pick.get("last") or "", since, clock, before)
+        found = _messages(browser, tab, cid, pick.get("last") or "", since, clock, before,
+                          watch)
         failed = ""
     except _Failed as failure:
         failed = str(failure)
@@ -208,7 +225,7 @@ def _chat(browser, tab, pick: dict, listed_unread: bool, since: int, clock) -> d
     # The click is made by now, whatever came of the read. Where it saw the row drawn
     # unread, the read may have taken a mark, so the mark is looked after. A mark that the
     # person set after the list was looked at is seen that way as well.
-    mark = _keep_mark(browser, tab, cid, clock) if opened["unread"] else ""
+    mark = _keep_mark(browser, tab, cid, clock, watch) if opened["unread"] else ""
     if failed:
         return _failed(cid, failed, mark)
     return {"id": cid, "ok": True, "title": found["title"], "complete": found["complete"],
@@ -220,7 +237,8 @@ def _failed(cid: str, error: str, mark: str = "") -> dict:
     return {"id": cid, "ok": False, "error": error, **({"mark": mark} if mark else {})}
 
 
-def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str) -> dict:
+def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str,
+              watch) -> dict:
     """What is new in the chat that was just clicked: its title, its messages, and whether
     the read reached back to what is known. `before` is the id of the newest message that
     the pane held before the click, or "" where nothing has to change."""
@@ -228,7 +246,8 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str)
     why_not = _wait_open(browser, tab, cid, clock, OPEN_SECONDS, before)
     if why_not:
         raise _Failed(why_not)
-    browser.evaluate(tab, scripts.BOTTOM)
+    if browser.evaluate(tab, scripts.BOTTOM) == "shown":
+        raise _Shown()
     browser.frame(tab)
     clock.sleep(SETTLE)
 
@@ -253,6 +272,10 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str)
         if not oldest or int(oldest) <= reach:
             break
         moved = browser.evaluate(tab, scripts.UP)
+        if moved == "shown":
+            # The read is given as far as it came, with its gap open.
+            watch.shown = True
+            break
         browser.frame(tab)
         clock.sleep(UP_SETTLE)
         settled = not _wait_open(browser, tab, cid, clock, UP_SECONDS)
@@ -309,7 +332,7 @@ def _wait_open(browser, tab, cid: str, clock, seconds: float, before: str = "") 
     return why_not
 
 
-def _keep_mark(browser, tab, cid: str, clock) -> str:
+def _keep_mark(browser, tab, cid: str, clock, watch) -> str:
     """After the click on a chat whose row was drawn unread: its mark, given back where
     the read took it.
 
@@ -327,20 +350,26 @@ def _keep_mark(browser, tab, cid: str, clock) -> str:
             return "lost"
         if after["unread"]:
             return ""
-        return "restored" if _mark_unread(browser, tab, cid, clock) else "lost"
+        return "restored" if _mark_unread(browser, tab, cid, clock, watch) else "lost"
     except Exception as error:
         _code(error)
         return "lost"
 
 
-def _mark_unread(browser, tab, cid: str, clock) -> bool:
+def _mark_unread(browser, tab, cid: str, clock, watch) -> bool:
     """Mark a chat unread through the application's own menu, as the person does. True when
-    the chat is drawn unread afterward and no menu is left open."""
+    the chat is drawn unread afterward and no menu is left open.
+
+    Neither click is made in a page that does not say that it is hidden, and a menu that
+    is open then stays open: the person is in the tab, and Escape would be their key.
+    """
     if not SAFE_ID.fullmatch(cid):
         return False
     try:
         found = "none"
         for _ in range(MENU_CLICKS):
+            if not _hidden(browser, tab, watch):
+                return False
             browser.click(tab, scripts.ROW_SELECTOR % cid, right=True)
             for _ in range(MENU_LOOKS):
                 _frame(browser, tab)
@@ -351,12 +380,14 @@ def _mark_unread(browser, tab, cid: str, clock) -> bool:
             if found != "none":
                 break
         if found != "tagged":
-            browser.key(tab, "Escape")
+            _close_menu(browser, tab, watch)
+            return False
+        if not _hidden(browser, tab, watch):
             return False
         browser.click(tab, scripts.MARKED_ITEM)
     except Exception as error:
         _code(error)
-        _escape(browser, tab)
+        _escape(browser, tab, watch)
         return False
     state = None
     for _ in range(MARK_LOOKS):
@@ -366,14 +397,29 @@ def _mark_unread(browser, tab, cid: str, clock) -> bool:
             return True
         clock.sleep(MARK_EVERY)
     if state and state["menu"]:
-        browser.key(tab, "Escape")
+        _close_menu(browser, tab, watch)
     return False
 
 
-def _escape(browser, tab) -> None:
+def _hidden(browser, tab, watch) -> bool:
+    """Whether the page says that it is hidden, asked before every click and every key.
+    A page that does not is remembered in `watch`."""
+    if browser.evaluate(tab, scripts.HIDDEN) is True:
+        return True
+    watch.shown = True
+    return False
+
+
+def _close_menu(browser, tab, watch) -> None:
+    """Press Escape to close a menu, unless the page is shown."""
+    if _hidden(browser, tab, watch):
+        browser.key(tab, "Escape")
+
+
+def _escape(browser, tab, watch) -> None:
     """Close a menu that a failed step may have left open, if the browser still answers."""
     try:
-        browser.key(tab, "Escape")
+        _close_menu(browser, tab, watch)
     except Exception as error:
         _code(error)
 

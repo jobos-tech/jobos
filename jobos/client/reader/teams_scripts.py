@@ -11,7 +11,9 @@ of the application's build and change with it.
 
 No script types, sends or changes a setting. `OPEN` clicks a chat's title in the list, which
 is how a chat comes to be read, and never a button, a link or another control of the row.
-`MARK_ITEM` only finds the menu item that the reader then asks its browser to click.
+`MARK_ITEM` only finds the menu item that the reader then asks its browser to click. The
+scripts that click or scroll do neither in a page that does not say that it is hidden: the
+person is in that tab then.
 """
 
 from __future__ import annotations
@@ -184,18 +186,26 @@ STATE = r"""(id) => {""" + _NEWEST + _PANE + r"""
   };
 }"""
 
-# Scroll the message pane to its end, where the newest messages are. `none` where the page
-# does not hold exactly one pane.
+# Whether the page says that it is hidden. The reader asks this before every click and
+# every key that it makes through its browser. The script does nothing else.
+HIDDEN = r"""() => document.visibilityState === 'hidden'"""
+
+# Scroll the message pane to its end, where the newest messages are. `shown`, and nothing
+# is scrolled, where the page does not say that it is hidden; `none` where the page does
+# not hold exactly one pane.
 BOTTOM = r"""() => {""" + _PANE + r"""
+  if (document.visibilityState !== 'hidden') return 'shown';
   if (!pane) return 'none';
   pane.scrollTop = pane.scrollHeight;
   return 'ok';
 }"""
 
 # Scroll the message pane up by 85 hundredths of its height, so that the application loads
-# older messages. `top` says that the pane stood at its top already, `none` that the page
-# does not hold exactly one pane.
+# older messages. `top` says that the pane stood at its top already, `shown` that the page
+# does not say that it is hidden, in which case nothing is scrolled, and `none` that the
+# page does not hold exactly one pane.
 UP = r"""() => {""" + _PANE + r"""
+  if (document.visibilityState !== 'hidden') return 'shown';
   if (!pane) return 'none';
   const before = pane.scrollTop;
   pane.scrollTop = Math.max(0, before - Math.round(pane.clientHeight * 0.85));

@@ -524,6 +524,49 @@ class Scrolling(InThePage):
         self.assertEqual(self.run_in_page(scripts.BOTTOM), "none")
         self.assertEqual(self.run_in_page(scripts.UP), "none")
 
+    def test_in_a_page_that_is_shown_nothing_is_scrolled(self):
+        self.show(hidden=False)
+        self.assertEqual(self.run_in_page(scripts.BOTTOM), "shown",
+                         "that the page is shown is said before anything else")
+        self.assertEqual(self.run_in_page(scripts.UP), "shown")
+        CHROME.click(TAB, scripts.ROW_SELECTOR % BEN)       # the person opens a chat
+        for _ in range(20):
+            self.frames()
+            if self.run_in_page(scripts.STATE, BEN) == state(True, 0, at(59)):
+                break
+        place = """(top) => {
+            const view = document.querySelector('[data-tid=message-pane-list-viewport]');
+            if (top !== null) view.scrollTop = top;
+            return view.scrollTop;
+        }"""
+        self.assertEqual(self.run_in_page(place, 120), 120)
+        self.assertEqual(self.run_in_page(scripts.BOTTOM), "shown")
+        self.assertEqual(self.run_in_page(place), 120)
+        self.assertEqual(self.run_in_page(scripts.UP), "shown")
+        self.assertEqual(self.run_in_page(place), 120)
+
+    def test_the_page_is_asked_whether_it_is_hidden(self):
+        self.show()
+        self.assertIs(self.run_in_page(scripts.HIDDEN), True)
+        self.show(hidden=False)
+        self.assertIs(self.run_in_page(scripts.HIDDEN), False)
+
+    def test_a_tab_the_person_brings_to_the_front_says_that_it_is_shown_from_then_on(self):
+        self.show(shown_when="older")
+        self.open(BEN)
+        self.assertEqual(self.run_in_page(scripts.UP), "ok")
+        self.frames()
+        self.assertIs(self.run_in_page(scripts.HIDDEN), True, "the older messages still load")
+        self.frames()
+        self.assertIs(self.run_in_page(scripts.HIDDEN), False)
+        self.assertEqual(self.run_in_page(scripts.LIST)["visibility"], "visible")
+        top = "() => document.querySelector('[data-tid=message-pane-list-viewport]').scrollTop"
+        before = self.run_in_page(top)
+        self.assertEqual(self.run_in_page(scripts.UP), "shown")
+        self.assertEqual(self.run_in_page(scripts.BOTTOM), "shown")
+        self.assertEqual(self.run_in_page(top), before)
+        self.assertEqual(self.run_in_page(scripts.OPEN, ADA)["answer"], "shown")
+
 
 class TheUnreadMark(InThePage):
     def test_a_row_says_whether_it_is_drawn_unread_and_whether_a_menu_is_open(self):
