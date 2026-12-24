@@ -1,5 +1,6 @@
 import contextlib
 import dataclasses
+import errno
 import io
 import json
 import logging
@@ -14,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, paths, ring
+from jobos import cli, files, paths, ring
 from jobos.client import cli as client_cli
 from jobos.client import pairing
 from jobos.client import run as client_run
@@ -356,6 +357,93 @@ class TwoComputers(unittest.TestCase):
         _, out, _ = self.client("leave")
         self.assertIn("The server could not be told, so it still lists this computer as paired; "
                       "`jobos server revoke` ends the pairing there.", out)
+
+    def join_that_cannot_be_saved(self, job="acme"):
+        """Pair for `job` on a computer whose disk is full by the time the pairing is saved:
+        the first of its files, which holds the token, is written, and the next is not.
+        Returns what `join` returns and what the server answered to the pairing."""
+        write, pair, answers = files.write_json, client_cli.Api.pair, []
+
+        def full(path, value, private=False):
+            if Path(path) == pairing.recorded_for_file(self.client_dirs):
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            return write(path, value, private=private)
+
+        def noted(api, code, name):
+            answers.append(pair(api, code, name))
+            return answers[-1]
+
+        with mock.patch.object(files, "write_json", full), \
+                mock.patch.object(client_cli.Api, "pair", noted):
+            code, out, err = self.join(job)
+        [made] = answers
+        return code, out, err, made
+
+    def test_a_pairing_that_cannot_be_saved_keeps_the_computer_unpaired(self):
+        code, out, err, made = self.join_that_cannot_be_saved()
+        self.assertEqual((code, out), (1, ""))
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertTrue(err.startswith("jobos: the pairing could not be saved ([Errno 28] No "
+                                       "space left on device: "), err)
+        self.assertTrue(err.rstrip().endswith(
+            "). This computer was not paired. The code is used up: make a new one to try "
+            "again."), err)
+        self.assertIsNone(pairing.load(self.client_dirs))
+        self.assertFalse(pairing.settings_file(self.client_dirs).exists(),
+                         "the file that was written is removed")
+        self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
+        self.assertIn("Not paired.", self.client("status")[1])
+        # The token is of no use to anybody, and is kept and shown nowhere all the same.
+        self.assertNotIn(made["token"], out + err)
+        kept = [path for path in self.client_home.parent.rglob("*")
+                if path.is_file() and made["token"].encode() in path.read_bytes()]
+        self.assertEqual(kept, [])
+
+    def test_a_pairing_that_cannot_be_saved_is_ended_on_the_server(self):
+        """The server made the pairing before this computer found that it cannot keep it.
+        Nothing will ever use it, and the server is told."""
+        code, out, err, made = self.join_that_cannot_be_saved()
+        self.assertEqual(code, 1)
+        failed = self.paired_on_the_server()
+        self.assertEqual((failed.id, failed.job), (made["client"], "acme"))
+        self.assertIsNotNone(failed.left_at, "the server knows that this pairing has ended")
+        self.assertIsNone(failed.revoked_at)
+        self.assertNotIn("could not be told", out + err)
+
+    def test_a_server_that_cannot_be_told_of_a_pairing_that_was_not_saved_is_said_so(self):
+        asked = []
+        with mock.patch.object(client_cli.Api, "leave",
+                               lambda server, token: asked.append((server, token)) or False):
+            code, out, err, made = self.join_that_cannot_be_saved()
+        self.assertEqual(code, 1)
+        self.assertEqual(asked, [(self.url, made["token"])],
+                         "the server is told with the token of the pairing it just made")
+        self.assertIn("the pairing could not be saved", err)
+        self.assertTrue(err.rstrip().endswith(
+            " make a new one to try again. The server could not be told, so it still lists "
+            "this computer as paired; `jobos server revoke` ends the pairing there."), err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertNotIn(made["token"], out + err)
+        self.assertIsNone(pairing.load(self.client_dirs))
+
+    def test_what_was_written_of_a_pairing_and_cannot_be_removed_is_left_to_leave(self):
+        """A disk that takes no file may give none up either. The file with the token is
+        then still there, and the command that removes a pairing is named."""
+        with mock.patch.object(pairing, "clear",
+                               side_effect=PermissionError(errno.EACCES, "Permission denied")):
+            code, out, err, made = self.join_that_cannot_be_saved()
+        self.assertEqual((code, out), (1, ""))
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertTrue(err.rstrip().endswith(
+            " make a new one to try again. What was written of the pairing could not be "
+            "removed ([Errno 13] Permission denied); `jobos client leave` removes it."), err)
+        self.assertIsNotNone(self.paired_on_the_server().left_at, "the server is told")
+        code, out, err = self.client("leave")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("could not be told", out)
+        self.assertIsNone(pairing.load(self.client_dirs))
 
     def test_joining_can_fail_in_ways_a_person_understands(self):
         self.server("job", "add", "acme")

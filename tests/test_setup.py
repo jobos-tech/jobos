@@ -6,6 +6,7 @@ a stand-in, and the clock is one that the tests move, so that no test waits.
 """
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -25,7 +26,7 @@ from pathlib import Path
 from unittest import mock
 
 import jobos
-from jobos import cli, hermes, paths, ring, setup
+from jobos import cli, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing
 from jobos.client import run as client_run
@@ -540,6 +541,34 @@ class OnOneComputer(Computer):
         [made] = self.records().clients()
         self.assertIsNotNone(made.left_at, "the server made the pairing and knows it has ended")
         self.assertTrue(left.exists(), "and the recording is where it was")
+        self.assertNotIn("afterward", out, "no summary of what was not done")
+
+    def test_a_pairing_that_cannot_be_saved_ends_the_setup(self):
+        """The disk is full by the time the pairing is saved: its first file is written, and
+        the next is not. The server has made the pairing by then, and is told that it has
+        ended."""
+        write = files.write_json
+
+        def full(path, value, private=False):
+            if Path(path) == pairing.recorded_for_file(self.dirs):
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            return write(path, value, private=private)
+
+        with mock.patch.object(files, "write_json", full):
+            code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", err)
+        said = err.strip().splitlines()
+        self.assertEqual(len(said), 2, err)
+        self.assertTrue(said[0].startswith("jobos: the pairing could not be saved ([Errno 28] "
+                                           "No space left on device: "), err)
+        self.assertIn("This computer was not paired.", said[0])
+        self.assertTrue(said[1].startswith("jobos: this computer is not paired"), err)
+        self.assertEqual(self.starts.roles, ["server"], "the recorder is not started")
+        self.assertIsNone(pairing.load(self.dirs))
+        self.assertFalse(pairing.settings_file(self.dirs).exists())
+        [made] = self.records().clients()
+        self.assertIsNotNone(made.left_at, "the server made the pairing and knows it has ended")
         self.assertNotIn("afterward", out, "no summary of what was not done")
 
     def test_a_recording_that_no_picture_can_be_cut_from_is_said_to_be_one(self):

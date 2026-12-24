@@ -94,24 +94,51 @@ def _join(args: argparse.Namespace) -> int:
     try:
         aside, where = run.set_aside(dirs, made)
     except OSError as error:
-        # The server made the pairing a moment ago, and nothing will ever use it. It is told
-        # so with the token that came with the pairing, which is kept nowhere.
-        told = Api.leave(made.server, made.token)
-        print("jobos: a recording that was made for an earlier pairing could not be moved out "
-              f"of the ring ({error}), and it must not be sent for {_job(made)}. This computer "
-              "was not paired. The code is used up: make a new one, and try again once the "
-              "recorder has closed its files."
-              + ("" if told else " The server could not be told, so it still lists this "
-                                 "computer as paired; `jobos server revoke` ends the pairing "
-                                 "there."), file=sys.stderr)
-        return 1
-    pairing.save(dirs, made)
+        return _not_paired(
+            made, "a recording that was made for an earlier pairing could not be moved out of "
+                  f"the ring ({error}), and it must not be sent for {_job(made)}",
+            "make a new one, and try again once the recorder has closed its files")
+    try:
+        pairing.save(dirs, made)
+    except OSError as error:
+        # The first of the pairing's files holds the token, and none of a pairing that is
+        # not in force may stay. The note of whom the ring was recorded for is left as it
+        # is: if it was written, it names this server and job, and so does whatever
+        # `set_aside` left in the ring.
+        left = ""
+        try:
+            pairing.clear(dirs)
+        except OSError as kept:
+            left = (f" What was written of the pairing could not be removed ({kept}); `jobos "
+                    "client leave` removes it.")
+        return _not_paired(made, f"the pairing could not be saved ({error})",
+                           "make a new one to try again", left)
     print(f"This computer now records for {_job(made)}. Recordings go to {made.server}.")
     if aside:
         whose = f"made for {before['job']}" if before else "made before this pairing"
         print(f"{_recordings(aside)} that {_was(aside)} {whose} and never sent "
               f"{_was(aside)} moved to {where}. Nothing there is sent to this server.")
     return 0
+
+
+_NOT_TOLD = ("The server could not be told, so it still lists this computer as paired; "
+             "`jobos server revoke` ends the pairing there.")
+"""What is said of a server that was to learn that a pairing has ended, and did not."""
+
+
+def _not_paired(made: pairing.Pairing, why: str, again: str, more: str = "") -> int:
+    """End a pairing that the server has made and that this computer cannot take up, and
+    say so in one line. Returns the status of the command.
+
+    The server made the pairing a moment ago, and nothing will ever use it. It is told so
+    with the token that came with the pairing, which is kept nowhere. `why` is what kept the
+    computer from the pairing, `again` what the person does about the code, which is used
+    up, and `more` a sentence to follow these.
+    """
+    told = Api.leave(made.server, made.token)
+    print(f"jobos: {why}. This computer was not paired. The code is used up: {again}.{more}"
+          + ("" if told else f" {_NOT_TOLD}"), file=sys.stderr)
+    return 1
 
 
 def _recordings(segments: list) -> str:
@@ -150,8 +177,7 @@ def _leave(args: argparse.Namespace) -> int:
     else:
         print(f"This computer no longer records for {_job(known)}.")
     if not told:
-        print("The server could not be told, so it still lists this computer as paired; "
-              "`jobos server revoke` ends the pairing there.")
+        print(_NOT_TOLD)
     if left:
         print(f"{_recordings(left)} that {_was(left)} not sent {'is' if len(left) == 1 else 'are'} "
               f"still in {root}. `jobos client leave --delete-recordings` deletes "
