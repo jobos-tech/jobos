@@ -93,6 +93,7 @@ class Share(unittest.TestCase):
             ("review it", "Please review it.", 1.0, "the same two words, free"),
             ("review it", "I will preview it", 0.5, "only its first word inside a longer one"),
             ("review it", "review items", 0.5, "only its last word inside a longer one"),
+            ("review it", "Preview it, then review it", 1.0, "once inside longer words, once free"),
             ("...and now", "Well...and now.", 1.0, "a draft that begins with a mark, after a word"),
             ("and now...", "and now...really", 1.0, "one that ends with a mark, before a word"),
             ("...and now", "Well...and nowhere", 0.5, "its mark after a word, its end inside one"),
@@ -517,7 +518,9 @@ class DifferentWork(Case):
 
 class OwnWords(Case):
     """A message that carries no draft is the one draft that waits in its conversation, but
-    only where it quotes the message that draft's task was filed for."""
+    only where it quotes the message that draft's task was filed for. A quote is read as it
+    is shown: the name of whoever is quoted, sometimes a time, and the quoted words, which
+    may be cut short."""
 
     JOIN = "Will you join the review on Friday?"
     QUOTED = taken(1, "quoted", 0.1)     # `OWN` has one of the ten words of `REPLY`
@@ -548,31 +551,70 @@ class OwnWords(Case):
         self.assertEqual(self.answer(message(said, quote=ASKED), waiting),
                          taken(1, "quoted", 0.0), "it quotes the message of the task")
 
-    def test_a_quote_ties_from_twenty_letters_and_digits(self):
-        numbers = "Is it 12345678 and 123456789 again?"
-        for about, quote, expected, why in (
-            (ASKED, "Can you send me the figur", self.QUOTED, "twenty letters"),
-            (ASKED, "Can you send me the figu", None, "nineteen letters, 24 characters"),
-            (numbers, "it 12345678 and 1234567", self.QUOTED, "twenty letters and digits"),
-            (numbers, "it 12345678 and 123456", None, "nineteen letters and digits"),
+    def test_a_quote_shows_a_message_whatever_stands_around_its_beginning(self):
+        """A message is known in a quote by its head: its first whole words, as few as have
+        twenty letters and digits. The head of `ASKED` is `Can you send me the figures`."""
+        deploy = "Did everything deploy correctly?"
+        for about, quote, why in (
+            (ASKED, f"Ada Example\n{ASKED}", "the name, then the question"),
+            (ASKED, f"Ada Example 10:14\n{ASKED}", "the name, a time in digits, the question"),
+            (ASKED, f"{ASKED}\nAda Example, 10:14", "the question, then the name and a time"),
+            (deploy, f"Ada Example\n{deploy}", "a question of four words under a name of two"),
+            (ASKED, "Ada Example\nCan you send me the figures for the quar…",
+             "the question cut off after its head"),
+            (ASKED, "Can you send me the figures of last year, please", "other words after it"),
+            (words(7) + " and other things", words(10), "a quote that goes on otherwise"),
+            (words(6) + " and other things", words(10), "and does so one word earlier"),
+            (f"{ASKED} {words(40)}", ASKED, "the beginning of a long message"),
         ):
             with self.subTest(why):
                 said = message(OWN, quote=quote)
-                self.assertEqual(self.answer(said, [draft(1, about=about)]), expected)
+                self.assertEqual(self.answer(said, [draft(1, about=about)]), self.QUOTED)
 
-    def test_the_message_of_the_task_carries_the_quote_as_a_draft_is_carried(self):
+    def test_a_quote_shows_a_message_only_by_its_whole_head_in_one_run(self):
         numbers = "Is it 1234567890 and 0987654321 again?"
+        for about, quote, why in (
+            (ASKED, "Can you send me the figur", "cut off inside its head, after 20 letters"),
+            (ASKED, "Can you send me the figu", "cut off one letter earlier"),
+            (ASKED, "You can send me the figures for the quarterly report today?",
+             "the words of its head in another order"),
+            (ASKED, "Can you please send me the figures for the quarterly report today?",
+             "a word between the words of its head"),
+            (ASKED, "Ada ExampleCan you send me the figures", "a name that runs into its head"),
+            (ASKED, "Can you send me the figures10:14", "a time that runs on from its head"),
+            (numbers, "1234567890 and 0987654", "words from the middle of the message"),
+            (numbers, "1234567890 and 098765", "and one digit fewer of them"),
+        ):
+            with self.subTest(why):
+                said = message(OWN, quote=quote)
+                self.assertIsNone(self.answer(said, [draft(1, about=about)]))
+
+    def test_the_head_ends_with_the_word_that_reaches_twenty_letters_and_digits(self):
         for about, quote, expected, why in (
-            (words(7) + " and other things", words(10), self.QUOTED, "seven tenths of its words"),
-            (words(6) + " and other things", words(10), None, "six tenths of its words"),
-            (f"{ASKED} {words(40)}", ASKED, self.QUOTED, "a part of a long message"),
-            (numbers, "1234567890 and 0987654", None, "two of its three words, one cut short"),
+            (ASKED, "Can you send me the figures", self.QUOTED, "a word from 15 letters to 22"),
+            (ASKED, "Can you send me the", None, "the 15 letters before that word"),
+            (self.JOIN, "Will you join the review", self.QUOTED, "a word that ends on the 20th"),
+            (self.JOIN, "Will you join the", None, "the 14 letters before that word"),
         ):
             with self.subTest(why):
                 said = message(OWN, quote=quote)
                 self.assertEqual(self.answer(said, [draft(1, about=about)]), expected)
 
-    def test_a_quote_that_another_message_carries_as_well_ties_to_neither(self):
+    def test_a_message_of_fewer_than_twenty_letters_and_digits_is_shown_by_no_quote(self):
+        """It has no head, so an answer that quotes it leaves its task open."""
+        for about, expected, why in (
+            ("Is build 880 green today?", self.QUOTED, "twenty letters and digits"),
+            ("Is build 88 green today?", None, "nineteen letters and digits"),
+            ("Is build_88 green today?", None, "nineteen, and an underscore, which is neither"),
+            ("Can you review?", None, "a short question"),
+            ("", None, "a message without words"),
+            (None, None, "a message that was stored without its words"),
+        ):
+            with self.subTest(why):
+                said = message(OWN, quote=f"Ada Example\n{about}")
+                self.assertEqual(self.answer(said, [draft(1, about=about)]), expected)
+
+    def test_a_quote_that_shows_another_message_as_well_ties_to_neither(self):
         waiting = [draft(1)]
         task = task_of(waiting[0])
         for others, expected, why in (
@@ -582,15 +624,27 @@ class OwnWords(Case):
              "the others say other things, and one has no words"),
             ([task, stored(1, f"{ASKED} I need them by noon.")], None, "the words once more"),
             ([stored(1, ASKED)], None, "the same words in another message"),
+            ([task, stored(1, "Can you send me the figures for last year as well?")], None,
+             "another message with the same beginning"),
+            ([task, stored(1, "CAN YOU SEND ME THE FIGURES?")], None, "that beginning in capitals"),
+            ([task, stored(1, "Can you send me the figure?")], self.QUOTED,
+             "a beginning that differs in its last word"),
+            ([task, stored(1, "Can you send me?")], self.QUOTED,
+             "a short message, every word of which is in the quote"),
+            ([task, stored(1, "The figures for the quarterly report are late.")], None,
+             "a message whose beginning stands later in the quote"),
         ):
             with self.subTest(why):
                 said = message(OWN, quote=ASKED)
                 self.assertEqual(self.answer(said, waiting, others), expected)
 
-    def test_another_message_carries_the_quote_from_seven_tenths_of_its_words(self):
+    def test_another_message_is_shown_by_its_own_head(self):
+        """The head of a message that begins `word0 word1 word2 word3` is those four words."""
         waiting = [draft(1, about=f"{words(10)} please")]
         for text, expected in ((f"{words(7)} and so on", None),
-                               (f"{words(6)} and so on", self.QUOTED)):
+                               (f"{words(6)} and so on", None),
+                               (f"{words(4)} and so on", None),
+                               (f"{words(3)} and so on", self.QUOTED)):
             with self.subTest(text=text):
                 others = [task_of(waiting[0]), stored(1, text)]
                 said = message(OWN, quote=words(10))
@@ -682,22 +736,25 @@ class WithoutSpaces(Case):
         self.assertIsNone(self.answer(message(self.TWO, conversation=ADA), [draft(1, self.TWO)]),
                           "a sentence of two parts is two words, however long it is")
 
-    def test_a_quote_is_measured_by_its_characters_and_carried_by_its_parts(self):
-        for about, expected, why in (
-            ("请问你能不能把数字发给我，我明天上午在公司，谢谢。", taken(1, "quoted", 0.0),
-             "two parts of the message, twenty characters"),
-            ("请问你能不能把数字发给我，明天上午在公司，谢谢。", None,
-             "two parts of the message, nineteen characters"),
+    def test_a_quote_shows_a_message_by_the_parts_that_begin_it(self):
+        """The head of a message is whole parts there, as few as have twenty characters."""
+        long = "请问你明天上午能不能把季度报告的数字发给我，谢谢。"      # parts of 21 and 2 characters
+        two = "请问你能不能把数字发给我，我明天上午在公司，谢谢。"       # parts of 12, 8 and 2
+        short = "请问你能不能把数字发给我，明天上午在公司。"             # 19 characters in all
+        tied = taken(1, "quoted", 0.0)
+        for about, quote, expected, why in (
+            (long, f"Ada Example\n{long}", tied, "a first part of 21 characters, under a name"),
+            (long, long[:21], tied, "that part alone"),
+            (long, long[:20], None, "that part, cut one character short"),
+            (long, long[:19], None, "and cut two characters short"),
+            (two, two[:21], tied, "two parts that have twenty characters between them"),
+            (two, two[:12], None, "the first of those two parts"),
+            (short, short, None, "a message of nineteen characters, quoted whole"),
         ):
             with self.subTest(why):
-                said = message("好的，马上。", quote=about.rsplit("，", 1)[0])
+                said = message("好的，马上。", quote=quote)
                 waiting = [draft(1, self.ONE, about=about)]
                 self.assertEqual(self.answer(said, waiting), expected)
-        about = "请问你明天上午能不能把季度报告的数字发给我，谢谢。"
-        for letters in (20, 19):
-            with self.subTest("a part cut short is no part of the message", letters=letters):
-                said = message("好的，马上。", quote=about[:letters])
-                self.assertIsNone(self.answer(said, [draft(1, self.ONE, about=about)]))
 
 
 if __name__ == "__main__":

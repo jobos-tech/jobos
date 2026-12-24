@@ -26,8 +26,8 @@ MOVED_WORDS = 8
 it was written for. A short reply reads the same about anything. A trial value."""
 
 QUOTE_LETTERS = 20
-"""The fewest letters and digits of a quote that tie the person's message to the message it
-quotes."""
+"""The fewest letters and digits of the beginning of a message by which a quote is tied to
+that message."""
 
 _WORD = re.compile(r"\w+")
 
@@ -80,8 +80,9 @@ def answered(message, drafts, others=()) -> dict | None:
 
     `message` is the new message, `{"conversation", "title", "id", "sent", "text",
     "quote"}`: `sent` in milliseconds, `title` the title of the conversation it was sent in,
-    `text` the message without the reply it quotes, and `quote` the words of that quoted
-    reply, or `""`.
+    `text` the message without the reply it quotes, and `quote` what was read of that
+    quoted reply, or `""`: the quoted words, which may be cut short, and with them the name
+    of whoever is quoted and sometimes a time.
 
     `drafts` are the drafts that are `ready` or `superseded`, each `{"id", "conversation",
     "text", "created", "state", "replaced", "asked"}`: `created` and `replaced` in
@@ -114,11 +115,15 @@ def answered(message, drafts, others=()) -> dict | None:
       the one written for its conversation, if that is one draft, and otherwise none.
     - A message that carries no draft is one only as an answer in the person's own words:
       exactly one draft that counts was written for the message's conversation, and the
-      message quotes the message that draft's task was filed for. The quote has
-      `QUOTE_LETTERS` letters and digits or more, that message carries the quote as a
-      draft is carried, no other message of the conversation does, and the person's
-      message has a letter or a digit of its own besides the quote. `share` is then what
-      the message carries of the draft, which may be nothing.
+      message quotes the message that draft's task was filed for. A quote shows a message
+      by that message's beginning, its first whole words up to `QUOTE_LETTERS` letters and
+      digits: they stand in the quote as one run, in their order, whatever stands before
+      and after them. The quote shows the task's message and no other message of the
+      conversation, and the person's message has a letter or a digit of its own besides
+      the quote. `share` is then what the message carries of the draft, which may be
+      nothing. A message with fewer letters and digits than `QUOTE_LETTERS`, such as "Can
+      you review?", is shown by no quote, so an answer to it in the person's own words
+      leaves its task open, which is the cheaper of the two mistakes.
     - A message that names other work than a draft is not that draft, in whichever of the
       two ways it was found. The message on one side, and the draft with the message its
       task was filed for on the other, then name identifiers of one kind (pull requests by
@@ -183,16 +188,36 @@ def _quoted(message, stood, others) -> dict | None:
 
 def _quotes(message, draft, others) -> bool:
     """Whether a message quotes the message a draft's task was filed for and says something
-    of its own. The quote must be long enough, the task's message must carry it as a draft
-    is carried, and no other message of the conversation may: a quote that two messages
-    carry ties the answer to neither."""
+    of its own. The quote must show that message and no other message of the conversation:
+    a quote that shows two messages ties the answer to neither."""
     quote, asked = message["quote"], draft["asked"]
-    if not _letters(message["text"]) or _letters(quote) < QUOTE_LETTERS:
+    if not _letters(message["text"]) or not _shows(quote, asked["text"]):
         return False
-    if share(quote, asked["text"]) < MATCH:
-        return False
-    return not any(share(quote, other["text"]) >= MATCH
+    return not any(_shows(quote, other["text"])
                    for other in others if other["id"] != asked["id"])
+
+
+def _shows(quote: str | None, text: str | None) -> bool:
+    """Whether a quote shows the message `text`: the words of the message's head stand in
+    the quote as one run, in their order. What stands before and after them in the quote
+    does not matter, because a quote is read with the name of whoever is quoted and may end
+    before the quoted words do."""
+    head, wording = _head(text), _wording(quote)
+    return bool(head) and any(wording[at:at + len(head)] == head
+                              for at in range(len(wording)))
+
+
+def _head(text: str | None) -> list:
+    """The beginning by which a message is known in a quote: its first words, as few as have
+    `QUOTE_LETTERS` letters and digits between them, case set aside. A text with fewer in
+    all has no head, and the list is empty."""
+    head, letters = [], 0
+    for word in _wording(text):
+        head.append(word)
+        letters += _letters(word)
+        if letters >= QUOTE_LETTERS:
+            return head
+    return []
 
 
 def _other_work(draft, text: str) -> bool:
