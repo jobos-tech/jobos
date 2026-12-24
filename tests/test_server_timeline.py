@@ -1,3 +1,4 @@
+import hashlib
 import http.client
 import json
 import shutil
@@ -180,6 +181,91 @@ class Stretches(TimelineCase):
         got = timeline.stretches(self.store, "acme", start=T0 + 300, end=T0 + 600)
         self.assertEqual([(s["client"], s["start"]) for s in got], [(two.id, T0 + 300)])
         self.assertEqual(timeline.stretches(self.store, "acme", start=T0 + 9000), [])
+
+
+class ReportedEnds(unittest.TestCase):
+    """What the server believes of the end that a client reports for a segment."""
+
+    def reported(self, start, said):
+        try:
+            return timeline.reported_end(start, said)
+        except Exception as error:
+            self.fail(f"a text of {len(said)} characters that begins {said[:16]!r} raised "
+                      f"{error!r}")
+
+    def test_a_text_that_is_longer_than_a_time_is_no_end(self):
+        """Python refuses to read a number from more than a few thousand digits, so a text
+        of that length must not reach the conversion."""
+        self.assertIsNone(self.reported(T0, "9" * 5000))
+        self.assertIsNone(self.reported(T0, str(T0 + 5).zfill(4301)))
+
+    def test_twelve_digits_are_judged_by_the_range_and_thirteen_are_not(self):
+        # The period that begins here reaches from the last numbers of twelve digits to
+        # the first of thirteen, so the same range would take both.
+        start = 999_999_999_990
+        self.assertEqual(ring.period_end(start), 1_000_000_000_200)
+        self.assertEqual(self.reported(start, "999999999999"), 999_999_999_999)
+        self.assertIsNone(self.reported(start, "1000000000000"))
+        self.assertIsNone(self.reported(start, "999999999989"), "it lies before the start")
+        self.assertIsNone(self.reported(100_000_000_200, "999999999999"),
+                          "it lies long after the period")
+
+    def test_a_digit_that_is_no_ascii_digit_is_no_end(self):
+        """A superscript two is a digit as `str.isdigit` sees it, and `int` refuses it."""
+        self.assertTrue("\N{SUPERSCRIPT TWO}".isdigit())
+        self.assertIsNone(self.reported(T0, "\N{SUPERSCRIPT TWO}"))
+        self.assertIsNone(self.reported(T0, f"{T0 + 5}\N{SUPERSCRIPT TWO}"))
+        self.assertEqual(self.reported(T0, str(T0 + 5)), T0 + 5)
+
+
+class EndsOfDeliveries(TimelineCase):
+    """A segment that is delivered with an end that is no time, through the listener."""
+
+    NAME = ring.segment_name("v", T0)
+
+    def setUp(self):
+        super().setUp()
+        self.client, self.token = self.store.pair(self.store.invite("acme"), "tower", "linux")
+        self.server = make_server(Service(self.store, self.archive, "owner"))
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+
+    def deliver(self, data, ended=None):
+        """Deliver `data` in one piece as the picture segment that begins at `T0`, with
+        `ended` as the header's value. Returns the status and the answer."""
+        headers = {"Authorization": f"Bearer {self.token}",
+                   "Content-Range": f"bytes 0-{len(data) - 1}/{len(data)}",
+                   "X-JobOS-SHA256": hashlib.sha256(data).hexdigest()}
+        if ended is not None:
+            headers["X-JobOS-Ended"] = ended
+        connection = http.client.HTTPConnection(*self.server.server_address[:2], timeout=30)
+        self.addCleanup(connection.close)
+        connection.request("PUT", f"/v1/segments/{self.NAME}", body=data, headers=headers)
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+
+    def test_an_end_that_is_no_time_costs_the_delivery_nothing(self):
+        recorded = b"recorded" * 100
+        without = self.deliver(recorded)
+        self.assertEqual(without, (201, {"complete": True, "received": len(recorded)}))
+        cases = ("9" * 5000, "1000000000000", "\N{SUPERSCRIPT TWO}",
+                 f"{T0 + 5}\N{SUPERSCRIPT TWO}")
+        for index, said in enumerate(cases):
+            with self.subTest(said=said[:16], length=len(said)):
+                # Other bytes each time, so that every case is a delivery of its own.
+                data = recorded + bytes([index])
+                self.assertEqual(self.deliver(data, ended=said),
+                                 (201, {"complete": True, "received": len(data)}),
+                                 "it is answered as a delivery without the header")
+                self.assertEqual(
+                    self.archive.path("acme", self.client.id, self.NAME).read_bytes(), data)
+                row = self.store.segment(self.client.id, self.NAME)
+                self.assertIsNotNone(row, "the file is in the archive and has no row")
+                self.assertEqual((row["bytes"], row["ended"]), (len(data), None))
+        # An end that can be true is kept as before.
+        self.assertEqual(self.deliver(recorded + b"last", ended=str(T0 + 170))[0], 201)
+        self.assertEqual(self.store.segment(self.client.id, self.NAME)["ended"], T0 + 170)
 
 
 class CuttingProgram(unittest.TestCase):

@@ -24,6 +24,12 @@ were seen. The file of the period before goes on until then. So a segment that b
 this long after the one before it ended still continues it, and the picture of a moment may be
 in a file that began in the period before, or in one whose name is this much later."""
 
+END_DIGITS = 12
+"""The longest text that is read as the end of a recording. The last second that a segment's
+name can give, the end of the year 9999, is a number of twelve digits in seconds since 1970.
+The bound is on the text because Python refuses to make a number of a text of several
+thousand digits."""
+
 
 class TimelineError(Exception):
     """A question the recordings cannot answer. `code` is a stable word for the caller."""
@@ -38,14 +44,15 @@ def reported_end(start: int, said: str | None) -> int | None:
     """The end a client reports for the segment that began at `start`, if it can be true.
 
     `said` is the text of the request's header. None when there is none, when it is not a
-    whole number of seconds, or when it lies before the start or after the period's end
-    and the `LATE_SECONDS` that the next file may take to open. The screen of a moment is
-    looked for no further past a period than that, so a later end would name a time for
-    which no picture can be found; a file that was written long after its period, as on a
-    computer that slept with it open, gives such an end. An end that is not believed costs
-    the segment nothing: the timeline reads it as it reads a segment of an older client.
+    whole number of seconds in at most `END_DIGITS` ASCII digits, or when it lies before
+    the start or after the period's end and the `LATE_SECONDS` that the next file may take
+    to open. The screen of a moment is looked for no further past a period than that, so a
+    later end would name a time for which no picture can be found; a file that was written
+    long after its period, as on a computer that slept with it open, gives such an end. An
+    end that is not believed costs the segment nothing: the timeline reads it as it reads
+    a segment of an older client.
     """
-    if said is None or not (said.isascii() and said.isdigit()):
+    if said is None or len(said) > END_DIGITS or not (said.isascii() and said.isdigit()):
         return None
     end = int(said)
     if not start <= end <= ring.period_end(start) + LATE_SECONDS:
