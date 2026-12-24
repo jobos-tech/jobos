@@ -107,8 +107,11 @@ def _join(args: argparse.Namespace) -> int:
 
 def _recordings(segments: list) -> str:
     """`1 recording (2.0 KB)` or `3 recordings (6.0 KB)`."""
-    size = _size(sum(segment.size for segment in segments))
-    return f"{len(segments)} recording{'' if len(segments) == 1 else 's'} ({size})"
+    return _counted(len(segments), sum(segment.size for segment in segments))
+
+
+def _counted(count: int, size: int) -> str:
+    return f"{count} recording{'' if count == 1 else 's'} ({_size(size)})"
 
 
 def _was(segments: list) -> str:
@@ -160,7 +163,7 @@ def _status(args: argparse.Namespace) -> int:
     if found["paused"]:
         print("Recording is paused. `jobos client resume` allows it again.")
     held = found["ring"]
-    print(f"{held['segments']} recordings ({_size(held['bytes'])}) in the ring at "
+    print(f"{_counted(held['segments'], held['bytes'])} in the ring at "
           f"{pairing.ring_dir(dirs)}.")
     return 0
 
@@ -201,8 +204,8 @@ def _upload(args: argparse.Namespace) -> int:
         return 1
     finally:
         api.close()
-    print(f"Sent {len(done.sent)} recordings ({_size(done.sent_bytes)}); "
-          f"{done.waiting} are waiting.")
+    print(f"Sent {_counted(len(done.sent), done.sent_bytes)}; "
+          f"{done.waiting} {'is' if done.waiting == 1 else 'are'} waiting.")
     return 0
 
 
@@ -258,8 +261,7 @@ def _run(args: argparse.Namespace) -> int:
     try:
         last = run.deliver_the_rest(dirs)
         if last is not None and last.sent:
-            run.log.info("sent %d segments, %d bytes; %d waiting", len(last.sent),
-                         last.sent_bytes, last.waiting)
+            run.log.info("%s", run.sent(last))
     except (Unreachable, Refused, OSError) as error:
         run.log.warning("the last recordings stay in the ring until the next start: %s", error)
     return code

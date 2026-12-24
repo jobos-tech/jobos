@@ -115,6 +115,13 @@ def set_aside(dirs: paths.Dirs, new: pairing.Pairing) -> tuple[list[ring.Segment
     return moved, where if moved else None
 
 
+def sent(done: Pass) -> str:
+    """The log's line for a pass that delivered something."""
+    count = len(done.sent)
+    return (f"sent {count} segment{'' if count == 1 else 's'}, {done.sent_bytes} bytes; "
+            f"{done.waiting} waiting")
+
+
 def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET) -> Pass | None:
     """One pass for a recorder that has ended, which also sends the files it wrote last.
 
@@ -190,8 +197,7 @@ class _Loop:
             uploader = Uploader(self.api, pairing.ring_dir(dirs), uploaded_file(dirs))
             self.last = uploader.run_once(budget_seconds=PASS_BUDGET)
             if self.last.sent:
-                log.info("sent %d segments, %d bytes; %d waiting", len(self.last.sent),
-                         self.last.sent_bytes, self.last.waiting)
+                log.info("%s", sent(self.last))
             if time.monotonic() - self.reported >= self.report_every:
                 self.api.status(report(dirs, self.last))
                 self.reported = time.monotonic()

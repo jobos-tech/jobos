@@ -116,7 +116,7 @@ class TwoComputers(unittest.TestCase):
 
         code, out, _ = self.client("status")
         self.assertIn(f"Paired with {self.url}, recording for Acme Ltd.", out)
-        self.assertIn("2 recordings", out)
+        self.assertIn("2 recordings (", out)
         code, out, _ = self.client("status", "--json")
         shown = json.loads(out)
         self.assertEqual(shown["pairing"]["job"]["slug"], "acme")
@@ -167,7 +167,9 @@ class TwoComputers(unittest.TestCase):
         self.assertTrue(aside[unsent].parent.name.endswith("-acme"))
 
         newer = self.record("v", T0 + 900)
-        self.assertIn("Sent 1 recording", self.client("upload", "--once")[1])
+        code, out, _ = self.client("upload", "--once")
+        self.assertIn("Sent 1 recording (2.0 KB); 0 are waiting.", out)
+        self.assertIn("1 recording (2.0 KB) in the ring", self.client("status")[1])
         store = Store(server_run.store_path(self.server_dirs))
         self.addCleanup(store.close)
         self.assertEqual([found["name"] for found in store.segments("globex")], [newer])
