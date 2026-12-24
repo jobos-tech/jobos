@@ -175,6 +175,8 @@ class Computer(unittest.TestCase):
         self.allows = True      # whether the person allows the recording when asked
         self.gate = "recording"
         self.recorder_says = None
+        self.picture = None     # what the recorder says the picture's newest files hold, if
+                                # it says so: an older recorder does not
         self.served = False     # whether this test has started a server
         for patch in (
                 mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.home)}),
@@ -262,9 +264,11 @@ class Computer(unittest.TestCase):
             return
         root = pairing.ring_dir(self.dirs)
         root.mkdir(parents=True, exist_ok=True)
-        written = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock.now))
-        (root / "status.json").write_text(
-            json.dumps(dict(self.recorder_says, written_at=written)), encoding="utf-8")
+        says = dict(self.recorder_says,
+                    written_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock.now)))
+        if self.picture is not None:
+            says["video"] = dict(says["video"], newest_bytes=self.picture)
+        (root / "status.json").write_text(json.dumps(says), encoding="utf-8")
 
     def hermes_is_installed(self):
         """Put a stand-in for the `hermes` command on this computer. Returns its agent's
@@ -798,6 +802,34 @@ class OnOneComputer(Computer):
         self.assertEqual(self.person.progressed, [])
         self.assertIsNotNone(pairing.load(self.dirs), "what was achieved stays")
 
+    def test_the_recorder_is_waited_for_until_it_has_written_a_picture(self):
+        """The writers of a recorder run from the moment their programs are started. The
+        first picture may be written much later, and nothing is recorded until then."""
+        self.picture = -1
+        self.clock.after(20, lambda: setattr(self, "picture", 0))
+        self.clock.after(40, lambda: setattr(self, "picture", 181_000))
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, NOW + 40, "until the picture was there, and no longer")
+        self.assertInOrder(out, ["Waiting for the recorder to record.",
+                                 "The recorder is recording the screen and the sound.",
+                                 "`jobos server frame acme-ltd`"])
+        self.assertNotIn("no picture of the screen", out)
+
+    def test_a_recorder_that_writes_no_picture_in_its_minute_is_not_said_to_record(self):
+        self.picture = -1
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, NOW + setup.WAIT_SECONDS,
+                         "the minute a recorder has, and no waiting for a recording")
+        self.assertInOrder(out, ["Waiting for the recorder to record.",
+                                 "The recorder has started, and no picture of the screen has "
+                                 "been written yet.", "`jobos client status` says later",
+                                 "What you may need afterward"])
+        self.assertNotIn("is recording", out)
+        self.assertNotIn("arrives", out)
+        self.assertEqual(self.person.progressed, [])
+
     def test_a_recorder_that_does_not_come_up_is_said_not_to_run(self):
         self.starts.forgets.add("client")
         code, out, err = self.first_run(job="Acme Ltd", yes=True)
@@ -1270,6 +1302,22 @@ class WhatTheStatusSays(unittest.TestCase):
         self.assertEqual([setup.records(status, NOW + 5) for status in cases[1:]],
                          [False, False, False, False, True, False, False, False, True, False,
                           False, False, False])
+
+    def test_a_recorder_does_not_record_before_it_has_written_a_picture(self):
+        def wrote(size, **more):
+            return self.status(video={"state": "running", "newest_bytes": size}, **more)
+
+        cases = [wrote(-1), wrote(0), wrote(1), wrote(250_000),
+                 wrote(250_000, audio={"state": "running", "newest_bytes": -1}),
+                 # An older recorder does not tell the size, and is judged as it was.
+                 self.status(), wrote(None), wrote("much")]
+        for status in cases:
+            with self.subTest(status):
+                said = describe.lines(status, NOW + 5)[0]
+                self.assertEqual(setup.records(status, NOW + 5),
+                                 said == "The recorder is recording the screen and the sound.")
+        self.assertEqual([setup.records(status, NOW + 5) for status in cases],
+                         [False, False, True, True, True, True, True, True])
 
 
 class ShortNames(unittest.TestCase):

@@ -62,6 +62,18 @@ def runs(status: object, now: float) -> bool:
     return at is not None and now - at <= STALE_SECONDS
 
 
+def no_picture_yet(status: dict) -> bool:
+    """Whether the writer of the picture has written nothing so far.
+
+    A writer is `running` from the moment its programs are started, and on a slow computer
+    the first picture is written a minute after that. The writer's status tells the size of
+    its newest files as `newest_bytes`, which is below 1 until then. A status that tells no
+    such number, as an older recorder writes it, is taken to have a picture.
+    """
+    size = (status.get("video") or {}).get("newest_bytes")
+    return isinstance(size, (int, float)) and size < 1
+
+
 def lines(status: object, now: float, system: str = sys.platform) -> list[str]:
     """The state of the recorder in sentences: whether it runs, whether it records and why
     not, what it reports as wrong, and what it had to delete."""
@@ -88,6 +100,9 @@ def lines(status: object, now: float, system: str = sys.platform) -> list[str]:
         if idle:
             said = [f"The recorder runs, but the {' and the '.join(idle)} "
                     f"{'are' if len(idle) > 1 else 'is'} not being written at the moment."]
+        elif no_picture_yet(status):
+            said = ["The recorder has started, and no picture of the screen has been written "
+                    "yet."]
         else:
             said = ["The recorder is recording the screen and the sound."]
     elif gate == "consent_needed":

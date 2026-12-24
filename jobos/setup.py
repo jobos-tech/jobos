@@ -200,10 +200,12 @@ def pairing_line(text: str) -> tuple[str, str] | None:
 def records(status: object, now: float) -> bool:
     """Whether the recorder that wrote `status` is writing the picture and the sound at the
     moment `now`. These are the conditions under which `describe.lines` says that it is
-    recording."""
+    recording: a recorder whose writers run and which has written no picture yet does not
+    record so far."""
     return (describe.runs(status, now) and _gate(status) == "recording"
             and all((status.get(track) or {}).get("state") == "running"
-                    for track in ("video", "audio")))
+                    for track in ("video", "audio"))
+            and not describe.no_picture_yet(status))
 
 
 def _gate(status: dict) -> str:

@@ -59,6 +59,50 @@ class Lines(unittest.TestCase):
         self.assertEqual(describe.lines(status(), NOW),
                          ["The recorder is recording the screen and the sound."])
 
+    def wrote(self, size, **more):
+        """The status of a recorder whose writers run, and which tells what the newest files
+        of the picture hold."""
+        found = status(**more)
+        found["video"]["newest_bytes"] = size
+        return found
+
+    def test_a_recorder_that_has_written_no_picture_yet_is_not_said_to_record(self):
+        """A writer runs from the moment its programs are started, and the first picture may
+        be written much later. Until then the newest files of the picture hold nothing."""
+        for size in (-1, 0):
+            self.assertEqual(
+                describe.lines(self.wrote(size), NOW),
+                ["The recorder has started, and no picture of the screen has been written "
+                 "yet."], size)
+        for size in (1, 250_000):
+            self.assertEqual(describe.lines(self.wrote(size), NOW),
+                             ["The recorder is recording the screen and the sound."], size)
+
+    def test_the_sound_is_not_judged_by_what_it_has_written(self):
+        found = self.wrote(250_000)
+        found["audio"]["newest_bytes"] = -1
+        self.assertEqual(describe.lines(found, NOW),
+                         ["The recorder is recording the screen and the sound."])
+
+    def test_a_status_that_tells_no_size_of_the_picture_reads_as_before(self):
+        """An older recorder writes no such number."""
+        found = status()
+        self.assertNotIn("newest_bytes", found["video"])
+        self.assertEqual(describe.lines(found, NOW),
+                         ["The recorder is recording the screen and the sound."])
+        for told in (None, "much"):
+            self.assertEqual(describe.lines(self.wrote(told), NOW),
+                             ["The recorder is recording the screen and the sound."], told)
+
+    def test_a_picture_that_is_not_written_for_another_reason_is_told_by_that_reason(self):
+        self.assertIn("The screen is locked", self.said(self.wrote(-1, gate="locked")))
+        said = self.said(self.wrote(-1, video="waiting"))
+        self.assertIn("the picture is not being written", said)
+        self.assertNotIn("has started", said)
+        said = self.said(self.wrote(-1, error="Windows gave no picture of the screen."))
+        self.assertIn("no picture of the screen has been written yet. It reports: Windows gave",
+                      said)
+
     def test_a_track_that_is_not_written_is_named(self):
         self.assertIn("the picture is not being written", self.said(status(video="waiting")))
         self.assertIn("the sound is not being written", self.said(status(audio="idle")))
