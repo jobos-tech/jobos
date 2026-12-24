@@ -40,6 +40,7 @@ import json
 import logging
 import re
 import socket
+import socketserver
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -419,9 +420,22 @@ class _Counted:
         return data
 
 
+class Listener(ThreadingHTTPServer):
+    """The server's listener, which binds without a question to the resolver.
+
+    `HTTPServer` has the resolver name the address it binds, for a `server_name` that nothing
+    of JobOS reads, and does not listen until the answer is there. A resolver that is slow
+    about a loopback address would hold every start of the server for as long.
+    """
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def make_server(service: Service, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
     """A listener for `service`. Port 0 takes any free port; `server_address` says which."""
     handler = type("Handler", (Handler,), {"service": service})
-    server = ThreadingHTTPServer((host, port), handler)
+    server = Listener((host, port), handler)
     server.daemon_threads = True
     return server

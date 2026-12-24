@@ -7,6 +7,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos import ring
 from jobos.server import retention, timeline
@@ -78,6 +79,19 @@ class ListenerCase(unittest.TestCase):
             headers["X-JobOS-Ended"] = str(ended)
         return self.ask("PUT", f"/v1/segments/{name}", body=piece if first is not None else b"",
                         token=token, connection=connection, headers=headers)
+
+
+class Listening(ListenerCase):
+    def test_a_listener_is_made_without_a_question_to_the_resolver(self):
+        """`HTTPServer` has the resolver name the address it binds, for an attribute that
+        nothing here reads. Until the resolver has answered, the server does not listen."""
+        asked = AssertionError("the resolver was asked")
+        with mock.patch.object(socket, "getfqdn", side_effect=asked), \
+                mock.patch.object(socket, "gethostbyaddr", side_effect=asked):
+            server = make_server(self.service)
+        self.addCleanup(server.server_close)
+        self.assertEqual((server.server_name, server.server_port), server.server_address[:2])
+        self.assertTrue(server.daemon_threads)
 
 
 class Pairing(ListenerCase):
