@@ -226,7 +226,18 @@ def _run(args: argparse.Namespace) -> int:
     finally:
         stop.set()
         uploader.join(30)
-    return 1 if broken else code
+    if broken:
+        return 1
+    # The recorder has closed its files. Without this pass the last minutes it recorded
+    # would stay here until the next start.
+    try:
+        last = run.deliver_the_rest(dirs)
+        if last is not None and last.sent:
+            run.log.info("sent %d segments, %d bytes; %d waiting", len(last.sent),
+                         last.sent_bytes, last.waiting)
+    except (Unreachable, Refused, OSError) as error:
+        run.log.warning("the last recordings stay in the ring until the next start: %s", error)
+    return code
 
 
 STOP_SECONDS = 30

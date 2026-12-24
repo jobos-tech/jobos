@@ -49,8 +49,12 @@ class Uploader:
         self.keep_seconds = keep_seconds
         """How long a delivered segment stays in the ring before it is removed."""
 
-    def run_once(self, budget_seconds: float | None = None) -> Pass:
+    def run_once(self, budget_seconds: float | None = None,
+                 quiet: float = ring.QUIET) -> Pass:
         """Send what is finished and not yet delivered; remove what is delivered.
+
+        The newest segment of a track counts as finished once it has not grown for `quiet`
+        seconds. A caller that knows the recorder has ended passes 0.
 
         With a budget the pass stops starting new segments once that much time has gone by, so
         that a large backlog does not keep the caller from its other duties; `waiting` says
@@ -68,7 +72,7 @@ class Uploader:
         if gone:
             self._remember(delivered)
 
-        finished = ring.closed(segments, self.clock())
+        finished = ring.closed(segments, self.clock(), quiet)
         # Sound first: it is small, and the server can work on it before the pictures arrive.
         finished.sort(key=lambda s: (s.track != ring.AUDIO, s.start, s.track))
         pending = [s for s in finished

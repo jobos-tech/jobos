@@ -21,6 +21,10 @@ REPORT_EVERY = 60.0
 PASS_BUDGET = 60.0
 """Seconds one pass may spend sending before the loop looks at its other duties."""
 
+LAST_PASS_BUDGET = 20.0
+"""Seconds the pass after the recorder's end may spend sending. What it leaves goes with the
+next start."""
+
 _WAITS = (15.0, 30.0, 60.0, 120.0, 300.0)
 """How long to wait after the first, second, ... failure in a row to reach the server."""
 
@@ -46,6 +50,25 @@ def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
         "waiting": last.waiting if last is not None else None,
         "recorder": files.read_json(pairing.ring_dir(dirs) / "status.json"),
     }
+
+
+def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET) -> Pass | None:
+    """One pass for a recorder that has ended, which also sends the files it wrote last.
+
+    While a recorder runs, the newest file of each track is open, and a pass leaves it alone
+    until it has been still for a while. A recorder that has ended has closed its files, so
+    there is nothing to wait for. None when this computer is not paired. Raises what a pass
+    raises; the files stay in the ring then.
+    """
+    current = pairing.load(dirs)
+    if current is None:
+        return None
+    api = Api(current.server, current.token)
+    try:
+        uploader = Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs))
+        return uploader.run_once(budget_seconds=budget_seconds, quiet=0.0)
+    finally:
+        api.close()
 
 
 def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTERVAL,

@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import logging
 import os
 import signal
 import subprocess
@@ -16,7 +17,7 @@ from jobos import cli, paths, ring
 from jobos.client import cli as client_cli
 from jobos.client import pairing
 from jobos.client import run as client_run
-from jobos.client.api import Refused
+from jobos.client.api import Refused, Unreachable
 from jobos.server import run as server_run
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -47,6 +48,19 @@ class TwoComputers(unittest.TestCase):
         self.assertTrue(ready.wait(10))
         running = json.loads((self.server_dirs.state / "server.json").read_text())
         self.url = f"http://127.0.0.1:{running['port']}"
+
+        # `jobos client run` sets up logging for its process. Here that process is the test
+        # run, so what one test set up is taken down again before the next.
+        root = logging.getLogger()
+        handlers, level = root.handlers[:], root.level
+        self.addCleanup(root.setLevel, level)
+        self.addCleanup(lambda: [root.removeHandler(handler) for handler in root.handlers[:]
+                                 if handler not in handlers])
+
+    def assertNoComplaint(self, err):
+        """The log goes to the terminal with the errors; no line there is one."""
+        self.assertNotIn("jobos:", err)
+        self.assertNotIn("Traceback", err)
 
     def at(self, home):
         return mock.patch.dict(os.environ, {"JOBOS_HOME": str(home)})
@@ -234,7 +248,8 @@ class TwoComputers(unittest.TestCase):
 
     def recorder_that_ends(self, when):
         """A stand-in for the supervisor. It has recorded two segments by the time the upload
-        loop starts, and its run ends once `when()` is true or it is told to stop."""
+        loop starts, and its run ends once `when()` is true or it is told to stop. As it ends
+        it closes a third, which it wrote until that moment."""
         case = self
 
         class Recorder:
@@ -247,6 +262,8 @@ class TwoComputers(unittest.TestCase):
                 deadline = time.monotonic() + 10
                 while not (self.stop_flag or when()) and time.monotonic() < deadline:
                     time.sleep(0.02)
+                case.last = case.record("v", T0 + 600)
+                os.utime(pairing.ring_dir(case.client_dirs) / case.last)
                 return 0
         return Recorder
 
@@ -259,7 +276,9 @@ class TwoComputers(unittest.TestCase):
                                self.recorder_that_ends(lambda: store.segments("acme"))), \
                 mock.patch.object(supervisor, "cannot_start", lambda cfg: None):
             code, out, err = self.client("run")
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(code, 0)
+        self.assertNoComplaint(err)
+        self.assertIn("sent ", err, "the log of what was delivered goes to the terminal")
         # A person who starts it in a terminal is told that it runs, how to see what it does
         # and how to end it: the recorder itself writes to its log and not to the terminal.
         self.assertIn("jobos client status", out)
@@ -269,6 +288,47 @@ class TwoComputers(unittest.TestCase):
         self.assertEqual(self.recorder.cfg["root"], str(pairing.ring_dir(self.client_dirs)))
         self.assertFalse([thread for thread in threading.enumerate()
                           if thread.name == "uploader"], "the upload loop ended with the recorder")
+
+    def test_run_delivers_what_the_recorder_wrote_last_before_it_ends(self):
+        """A running recorder's newest file is open, so the loop leaves it alone until it has
+        been still for a while. Once the recorder has ended nothing is written any more, and
+        the file goes to the server then, not at the next start."""
+        from jobos.client.recorder import supervisor
+        self.assertEqual(self.join()[0], 0)
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        with mock.patch.object(supervisor, "Ring",
+                               self.recorder_that_ends(lambda: store.segments("acme"))), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None):
+            code, _, err = self.client("run")
+        self.assertEqual(code, 0)
+        self.assertNoComplaint(err)
+        self.assertIn(self.last, [found["name"] for found in store.segments("acme")])
+
+    def test_run_ends_as_the_recorder_did_on_a_computer_that_is_not_paired(self):
+        from jobos.client.recorder import supervisor
+        with mock.patch.object(supervisor, "Ring", self.recorder_that_ends(lambda: True)), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None):
+            code, _, err = self.client("run")
+        self.assertEqual(code, 0)
+        self.assertNoComplaint(err)
+        self.assertTrue((pairing.ring_dir(self.client_dirs) / self.last).exists())
+
+    def test_run_ends_as_the_recorder_did_when_the_last_files_cannot_be_delivered(self):
+        from jobos.client.recorder import supervisor
+        self.assertEqual(self.join()[0], 0)
+
+        def away(dirs, **more):
+            raise Unreachable("the server at http://127.0.0.1:1 does not answer")
+
+        with mock.patch.object(supervisor, "Ring", self.recorder_that_ends(lambda: True)), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None), \
+                mock.patch.object(client_run, "deliver_the_rest", away), \
+                self.assertLogs("jobos.client", level="WARNING") as logged:
+            code, _, _ = self.client("run")
+        self.assertEqual(code, 0)
+        self.assertIn("stay in the ring", logged.output[-1])
+        self.assertTrue((pairing.ring_dir(self.client_dirs) / self.last).exists())
 
     def test_run_ends_with_an_error_when_the_upload_loop_dies(self):
         from jobos.client.recorder import supervisor

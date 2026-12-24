@@ -97,6 +97,12 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(done.sent, [growing])
         self.assertEqual(done.removed, [], "the newest of a track stays in the ring")
 
+    def test_a_pass_that_knows_the_recorder_has_ended_does_not_wait(self):
+        growing = self.segment("v", T0, age=2)
+        done = self.uploader().run_once(quiet=0.0)
+        self.assertEqual(done.sent, [growing])
+        self.assertEqual(done.removed, [], "the newest of a track stays in the ring")
+
     def test_a_second_pass_sends_nothing_again(self):
         self.segment("v", T0)
         self.uploader().run_once()
