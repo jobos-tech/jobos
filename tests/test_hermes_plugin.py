@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -217,7 +218,8 @@ class Tools(unittest.TestCase):
 
     def video(self, client, start, source="testsrc"):
         """An archived video segment of four seconds, 320 by 240, made here."""
-        path = Archive(self.dirs.data).path("acme", client.id, self.index(client, "v", start))
+        path = Archive(self.dirs.data).path(
+            client.job, client.id, self.index(client, "v", start, job=client.job))
         path.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
                         f"{source}=size=320x240:rate=5", "-t", "4", "-c:v", "libx264",
@@ -325,11 +327,14 @@ class Tools(unittest.TestCase):
         answer = self.call("jobos_screen", at=local(self.t0 + 2), width=160)
         path = Path(answer["path"])
         self.assertEqual(path.read_bytes()[:2], b"\xff\xd8")
-        self.assertEqual(path.parent, tools.pictures_dir())
-        self.assertEqual(path.parent.parent, self.tmp)
+        # In the directory of the agent's job. No computer was named, so the file is not
+        # named after one.
+        self.assertEqual(path, tools.pictures_dir() / "acme" / f"screen-{self.t0 + 2}.jpg")
+        self.assertEqual(tools.pictures_dir().parent, self.tmp)
         self.assertEqual(answer["at"], local(self.t0 + 2))
         if os.name == "posix":
-            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+            for where in (path.parent, tools.pictures_dir()):
+                self.assertEqual(where.stat().st_mode & 0o777, 0o700)
 
         newest = self.call("jobos_screen")
         self.assertEqual(newest["at"], local(self.t0 + ring.PERIOD), "the newest recording")
@@ -353,7 +358,9 @@ class Tools(unittest.TestCase):
             self.assertEqual(Path(answer["path"]).read_bytes()[:2], b"\xff\xd8")
         # Without a moment, the newest recording of the named computer is meant.
         self.video(self.laptop, self.t0 + ring.PERIOD)
-        self.assertEqual(self.call("jobos_screen", computer="tower")["at"], local(self.t0))
+        newest = self.call("jobos_screen", computer="tower")
+        self.assertEqual(newest["at"], local(self.t0))
+        self.assertEqual(Path(newest["path"]).name, f"{tower.id}-{self.t0}.jpg")
         refused = self.call("jobos_screen", computer="nobody")
         self.assertIn("nobody", refused["error"])
         self.assertEqual(sorted(refused["computers"]), ["laptop", "tower"])
@@ -388,6 +395,8 @@ class Tools(unittest.TestCase):
         for at, client in ((before + 2, self.laptop), (self.t0 + 2, again)):
             answer, by_name = self.screen(computer="laptop", at=local(at))
             self.assertEqual(answer.get("at"), local(at))
+            # The file is named after the newest pairing of the name, whichever recorded.
+            self.assertEqual(Path(answer["path"]).name, f"{again.id}-{at}.jpg")
             self.assertEqual(by_name, self.screen(computer=client.id, at=local(at))[1])
 
         # The timeline names the computer, whichever pairing recorded the stretch.
@@ -421,6 +430,40 @@ class Tools(unittest.TestCase):
         self.assertEqual(refused.get("computers"), ["laptop"], "each name once")
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_two_jobs_and_two_computers_never_write_the_same_file(self):
+        """A file was named after the job and the computer, with every character that a file
+        name may not hold replaced. Two names that differ only in such characters became
+        one, and so did a job and a computer whose names join to the same text."""
+        self.store.add_job("acme-ltd", "Acme Ltd")
+        ours, _ = self.store.pair(self.store.invite("acme"), "ltd-laptop", "linux")
+        theirs, _ = self.store.pair(self.store.invite("acme-ltd"), "laptop", "linux")
+        desk, _ = self.store.pair(self.store.invite("acme"), "front desk", "linux")
+        twin, _ = self.store.pair(self.store.invite("acme"), "front_desk", "windows")
+        recorded = (ours, theirs, desk, twin)
+        for client, source in zip(recorded, ("testsrc", "smptebars", "testsrc2", "rgbtestsrc")):
+            self.video(client, self.t0, source=source)
+        taken = []      # the file and the picture of each, all of the same second
+        for client in recorded:
+            answer, picture = self.screen(settings=self.settings | {"job": client.job},
+                                          computer=client.name, at=local(self.t0 + 2))
+            self.assertIsNotNone(picture, answer)
+            taken.append((Path(answer["path"]), picture))
+        self.assertEqual(len({picture for _, picture in taken}), 4, "the screens differ")
+        with self.subTest("each picture has a file of its own"):
+            self.assertEqual(len({path for path, _ in taken}), 4)
+        with self.subTest("no picture was written over by a later one"):
+            for path, picture in taken:
+                self.assertEqual(path.read_bytes(), picture, path)
+        with self.subTest("a file is in its job's directory, named after its computer"):
+            self.assertEqual([path for path, _ in taken], [
+                tools.pictures_dir() / client.job / f"{client.id}-{self.t0 + 2}.jpg"
+                for client in recorded])
+        with self.subTest("an agent that lists its job's pictures sees no other job's"):
+            self.assertEqual(sorted(tools.pictures_dir().iterdir()), [
+                tools.pictures_dir() / "acme", tools.pictures_dir() / "acme-ltd"])
+            self.assertEqual(list((tools.pictures_dir() / "acme-ltd").iterdir()), [taken[1][0]])
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_old_pictures_are_dropped_when_a_new_one_is_written(self):
         self.video(self.laptop, self.t0)
         where = tools.pictures_dir()
@@ -447,7 +490,7 @@ class Tools(unittest.TestCase):
         theirs = where.stat().st_uid + 1
         with mock.patch.object(os, "getuid", lambda: theirs):
             refused = self.call("jobos_screen", at=local(self.t0 + 1))
-        self.assertIn(str(where), refused["error"])
+        self.assertIn(f"{where} is not a directory of this account", refused.get("error", ""))
         self.assertNotIn("path", refused)
 
         shutil.rmtree(where)
@@ -455,7 +498,7 @@ class Tools(unittest.TestCase):
         elsewhere.mkdir()
         where.symlink_to(elsewhere, target_is_directory=True)
         refused = self.call("jobos_screen")
-        self.assertIn(str(where), refused["error"])
+        self.assertIn(f"{where} is not a directory of this account", refused.get("error", ""))
         self.assertEqual(list(elsewhere.iterdir()), [], "nothing is written through a link")
 
     def test_a_picture_that_is_no_longer_kept_is_said_so_with_the_setting(self):
@@ -553,6 +596,120 @@ class Tools(unittest.TestCase):
     def test_a_handler_never_raises(self):
         with mock.patch.object(tools.Server, "clients", side_effect=RuntimeError("a fault")):
             self.assertEqual(self.call("jobos_computers"), {"error": "RuntimeError: a fault"})
+
+
+class Pictures(unittest.TestCase):
+    """Where the plugin puts a picture for the agent to look at."""
+
+    AT = 1_765_432_100      # a moment, in seconds since 1970
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        # The plugin writes pictures into the temporary directory, which here is the test's.
+        patch = mock.patch.object(tempfile, "tempdir", str(self.tmp))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.top = self.tmp / "jobos-screens"
+
+    def test_each_job_has_a_directory_and_each_computer_a_name_of_its_own(self):
+        laptop, tower = "c_0123456789ab", "c_ba9876543210"
+        written = {tools._keep(b"the laptop", "acme", self.AT, laptop): b"the laptop",
+                   tools._keep(b"the tower", "acme", self.AT, tower): b"the tower",
+                   tools._keep(b"the one there is", "acme", self.AT, None): b"the one there is",
+                   tools._keep(b"another job's", "globex", self.AT, None): b"another job's"}
+        self.assertEqual(sorted(written), [self.top / "acme" / f"{laptop}-{self.AT}.jpg",
+                                           self.top / "acme" / f"{tower}-{self.AT}.jpg",
+                                           self.top / "acme" / f"screen-{self.AT}.jpg",
+                                           self.top / "globex" / f"screen-{self.AT}.jpg"])
+        for path, picture in written.items():
+            self.assertEqual(path.read_bytes(), picture, path)
+        self.assertEqual(tools.pictures_dir(), self.top)
+        self.assertEqual(sorted(found.name for found in self.top.iterdir()), ["acme", "globex"])
+        if os.name == "posix":
+            for where in (self.top, self.top / "acme", self.top / "globex"):
+                self.assertEqual(where.stat().st_mode & 0o777, 0o700, where)
+
+    def test_a_name_that_is_not_safe_in_a_path_is_refused_and_not_rewritten(self):
+        for job in ("../elsewhere", "acme/..", "acme/sub", "", ".", "..", "Acme", "acme ltd",
+                    "acme_ltd", "acme.", "-acme", "acme\n", "a" * 64):
+            with self.subTest(job=job):
+                with self.assertRaises(tools.Failed) as refused:
+                    tools._keep(b"a picture", job, self.AT, None)
+                self.assertIn(f"The setting `job` is {job!r}", str(refused.exception))
+                self.assertIn("hermes plugins config jobos", str(refused.exception))
+        for client in ("../c_1", "c_1/2", "c 1", "", "c.1", "c_1\n", "c" * 65):
+            with self.subTest(client=client):
+                with self.assertRaises(tools.Failed) as refused:
+                    tools._keep(b"a picture", "acme", self.AT, client)
+                self.assertIn(repr(client), str(refused.exception))
+        self.assertEqual(list(self.tmp.iterdir()), [], "something was written all the same")
+        # The control: the longest names that are safe are taken.
+        try:
+            kept = tools._keep(b"a picture", "a" * 63, self.AT, "c" * 64)
+        except tools.Failed as refused:
+            self.fail(f"a name that is safe in a path was refused: {refused}")
+        self.assertEqual(kept, self.top / ("a" * 63) / f"{'c' * 64}-{self.AT}.jpg")
+
+    def test_old_pictures_are_dropped_for_the_job_that_writes_a_new_one(self):
+        def aged(path, seconds):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"\xff\xd8")
+            os.utime(path, (time.time() - seconds, time.time() - seconds))
+            return path
+
+        long_ago = tools.KEEP_SECONDS + 60
+        old, recent = aged(self.top / "acme" / "old.jpg", long_ago), \
+            aged(self.top / "acme" / "recent.jpg", 60)
+        theirs = aged(self.top / "globex" / "old.jpg", long_ago)
+        # The directory above the jobs' can hold what a plugin of an earlier version wrote
+        # there for every job. Its old pictures go as well, and nothing else in it does.
+        left, lately = aged(self.top / "acme-laptop-1.jpg", long_ago), \
+            aged(self.top / "acme-laptop-2.jpg", 60)
+        notes = aged(self.top / "notes.txt", long_ago)
+        tools._keep(b"a picture", "acme", self.AT, None)
+        self.assertEqual({path.name: path.exists()
+                          for path in (old, recent, left, lately, notes)},
+                         {"old.jpg": False, "recent.jpg": True, "acme-laptop-1.jpg": False,
+                          "acme-laptop-2.jpg": True, "notes.txt": True})
+        self.assertTrue(theirs.exists(), "another job's pictures are that job's to drop")
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX permissions")
+    def test_the_directory_of_a_job_is_checked_as_the_one_above_it(self):
+        """Other accounts can write to the temporary directory. What holds for the directory
+        of all pictures holds for each job's: it is this account's alone, or nothing is
+        written."""
+        mine = self.top / "acme"
+        mine.mkdir(parents=True)
+        for where in (self.top, mine):
+            os.chmod(where, 0o755)      # as an earlier run under another umask may have left it
+        tools._keep(b"a picture", "acme", self.AT, None)
+        self.assertEqual([where.stat().st_mode & 0o777 for where in (self.top, mine)],
+                         [0o700, 0o700])
+
+        really = os.lstat
+
+        def of_another_account(path):
+            found = really(path)
+            if Path(path) != mine:
+                return found
+            return types.SimpleNamespace(st_mode=found.st_mode, st_uid=found.st_uid + 1)
+
+        with mock.patch.object(tools.os, "lstat", of_another_account), \
+                self.assertRaises(tools.Failed) as refused:
+            tools._keep(b"a picture", "acme", self.AT + 1, None)
+        self.assertIn(f"{mine} is not a directory of this account", str(refused.exception))
+        self.assertFalse((mine / f"screen-{self.AT + 1}.jpg").exists())
+
+        shutil.rmtree(mine)
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        mine.symlink_to(elsewhere, target_is_directory=True)
+        with self.assertRaises(tools.Failed) as refused:
+            tools._keep(b"a picture", "acme", self.AT + 2, None)
+        self.assertIn(f"{mine} is not a directory of this account", str(refused.exception))
+        self.assertEqual(list(elsewhere.iterdir()), [], "nothing is written through a link")
 
 
 class Wired(unittest.TestCase):

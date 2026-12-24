@@ -14,6 +14,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import stat
 import tempfile
 import time
@@ -374,7 +375,9 @@ def screen(settings: dict, args: dict) -> dict:
             raise _several(server, failed.more.get("clients", [])) from None
         raise
     name = pairings[0]["name"] if pairings else None
-    path = _keep(picture, server.job, at, name)
+    # The file is named after the pairing that was asked for. Where a name stands for
+    # several pairings and the server took the one that recorded, it is the newest of them.
+    path = _keep(picture, server.job, at, chosen[-1] if chosen else None)
     answer = {"path": str(path), "at": _local(at),
               "note": "A JPEG file. Look at it with your image tool."}
     if name is not None:
@@ -418,32 +421,49 @@ def _several(server: Server, identifiers: list) -> Failed:
 
 
 def pictures_dir() -> Path:
-    """Where pictures are written for the agent to look at: a directory of this account alone
-    in the temporary directory."""
+    """Where pictures are written for the agent to look at, those of each job in a directory
+    of its own: a directory of this account alone in the temporary directory."""
     return Path(tempfile.gettempdir()) / "jobos-screens"
 
 
-def _keep(picture: bytes, job: str, at: int, computer: str | None) -> Path:
-    """Write a picture where the agent's image tool can read it, and drop the old ones."""
-    where = pictures_dir()
-    where.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if os.name == "posix":
-        # Other accounts can write to the temporary directory. A directory or a link of this
-        # name that one of them made first would hand it the job's screens.
-        found = os.lstat(where)
-        if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
-            raise Failed(f"{where} is not a directory of this account, so no picture is "
-                         "written there. Remove it, or have its owner remove it.")
-        os.chmod(where, 0o700)
+def _keep(picture: bytes, job: str, at: int, client: str | None) -> Path:
+    """Write a picture where the agent's image tool can read it, and drop the old ones.
+
+    The file is `<job>/<client>-<at>.jpg` under `pictures_dir()`: the job's short name, the
+    identifier of the pairing, or `screen` where the server chose the computer, and the
+    moment in seconds since 1970. An agent that lists the pictures of its job therefore
+    sees no other job's, and no two computers write the same file. The job and the
+    identifier become part of the path as they are. One that is not safe there is refused
+    and not rewritten: rewriting is what makes two names one.
+    """
+    # What the server takes for the short name of a job, and what it makes an identifier of.
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", job):
+        raise Failed(f"The setting `job` is {job!r}, which is not the short name of a job "
+                     "(lower-case letters, digits and hyphens), so no picture is written "
+                     "under it. Set this agent's job with: hermes plugins config jobos")
+    if client is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", client):
+        raise Failed(f"The server names a computer {client!r}, which is not an identifier "
+                     "that a file can be named after, so no picture is written.")
     limit = time.time() - KEEP_SECONDS
-    for old in where.glob("*.jpg"):
-        try:
-            if old.stat().st_mtime < limit:
-                old.unlink()
-        except OSError:
-            pass
-    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in f"{job}-{computer or 'screen'}")
-    path = where / f"{safe}-{datetime.fromtimestamp(at):%Y%m%dT%H%M%S}.jpg"
+    for where in (pictures_dir(), pictures_dir() / job):
+        where.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix":
+            # Other accounts can write to the temporary directory. A directory or a link of
+            # this name that one of them made first would hand it the job's screens.
+            found = os.lstat(where)
+            if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+                raise Failed(f"{where} is not a directory of this account, so no picture is "
+                             "written there. Remove it, or have its owner remove it.")
+            os.chmod(where, 0o700)
+        # Old pictures go from the job's directory, and from the one above it, where a
+        # plugin of an earlier version wrote the pictures of every job.
+        for old in where.glob("*.jpg"):
+            try:
+                if old.stat().st_mtime < limit:
+                    old.unlink()
+            except OSError:
+                pass
+    path = where / f"{client or 'screen'}-{int(at)}.jpg"
     temporary = path.with_suffix(f".{os.getpid()}.tmp")
     temporary.write_bytes(picture)
     os.replace(temporary, path)
