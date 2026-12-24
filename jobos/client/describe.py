@@ -16,6 +16,10 @@ STALE_SECONDS = 60
 ended without saying so."""
 
 START = "Start it with: jobos client run"
+START_AT_LOGIN = "Start it with: jobos client autostart on"
+"""How a recorder that does not run is started: by hand in a terminal or, where an entry
+starts it at login, through that entry. `jobos client run` beside an entry would run one
+recorder in a terminal now, and the entry would start another at the next login."""
 
 _NOT_RECORDING = {
     "unbound": "The recorder runs and waits for this computer to be paired.",
@@ -74,19 +78,26 @@ def no_picture_yet(status: dict) -> bool:
     return isinstance(size, (int, float)) and size < 1
 
 
-def lines(status: object, now: float, system: str = sys.platform) -> list[str]:
+def lines(status: object, now: float, system: str = sys.platform,
+          entry: bool = False) -> list[str]:
     """The state of the recorder in sentences: whether it runs, whether it records and why
-    not, what it reports as wrong, and what it had to delete."""
+    not, what it reports as wrong, and what it had to delete.
+
+    `entry` is whether the entry that starts the recorder at login is installed, which
+    decides the command that a recorder that does not run is said to start with. The caller
+    says it, and nothing is asked here.
+    """
+    start = START_AT_LOGIN if entry else START
     if not isinstance(status, dict) or not status:
-        return [f"The recorder has not run yet. {START}"]
+        return [f"The recorder has not run yet. {start}"]
     at = written(status)
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at is not None else None
     if _stopped(status):
-        return [f"The recorder is stopped{f' since {when}' if when else ''}. {START}"]
+        return [f"The recorder is stopped{f' since {when}' if when else ''}. {start}"]
     if not runs(status, now):
         last = f"its last report is from {when}" if when else "its report bears no time"
         return [f"The recorder is not running: {last}, and it did not say that it stopped. "
-                f"{START}"]
+                f"{start}"]
 
     capture = status.get("capture")
     if isinstance(capture, dict):

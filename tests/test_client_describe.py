@@ -48,6 +48,24 @@ class Lines(unittest.TestCase):
             describe.lines(status(video="stopped", audio="stopped"), NOW),
             [f"The recorder is stopped since {local}. Start it with: jobos client run"])
 
+    def test_a_recorder_that_does_not_run_is_started_as_its_caller_says_it_is_started_here(self):
+        """Where an entry starts the recorder at login, the command that starts what the
+        entry starts is named. `jobos client run` would run a second recorder there, in a
+        terminal, beside the one that the entry starts at the next login."""
+        never, stopped = None, status(video="stopped", audio="stopped")
+        silent = status(written=NOW - 3600)
+        for found in (never, stopped, silent):
+            [by_hand] = describe.lines(found, NOW, entry=False)
+            [at_login] = describe.lines(found, NOW, entry=True)
+            self.assertTrue(by_hand.endswith(". Start it with: jobos client run"), by_hand)
+            self.assertEqual(at_login, by_hand.replace("jobos client run",
+                                                       "jobos client autostart on"))
+            self.assertEqual(describe.lines(found, NOW), [by_hand],
+                             "a caller that does not say is told what every caller was told")
+        self.assertEqual(describe.lines(status(), NOW, entry=True),
+                         ["The recorder is recording the screen and the sound."],
+                         "a recorder that runs is not told how to start")
+
     def test_a_recorder_that_fell_silent_is_not_said_to_run(self):
         said = self.said(status(written=NOW - 3600))
         self.assertIn("The recorder is not running", said)

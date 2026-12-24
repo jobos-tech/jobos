@@ -203,7 +203,11 @@ def _status(args: argparse.Namespace) -> int:
         print("Not paired. Pair this computer with: jobos client join SERVER CODE")
     else:
         print(f"Paired with {known.server}, recording for {_job(known)}.")
-    for line in describe.lines(found["recorder"], time.time()):
+    now = time.time()
+    # Only a recorder that does not run is told how to start, and only then is the system
+    # asked whether an entry starts it.
+    entry = not describe.runs(found["recorder"], now) and _starts_at_login()
+    for line in describe.lines(found["recorder"], now, entry=entry):
         print(line)
     if found["paused"]:
         print("Recording is paused. `jobos client resume` allows it again.")
@@ -211,6 +215,15 @@ def _status(args: argparse.Namespace) -> int:
     print(f"{_counted(held['segments'], held['bytes'])} in the ring at "
           f"{pairing.ring_dir(dirs)}.")
     return 0
+
+
+def _starts_at_login() -> bool:
+    """Whether the entry that starts the recorder at login is installed. A system on which
+    that cannot be asked reads as one without the entry."""
+    try:
+        return bool(autostart.status("client")["installed"])
+    except (autostart.Unsupported, autostart.Failed):
+        return False
 
 
 def _pause(args: argparse.Namespace) -> int:

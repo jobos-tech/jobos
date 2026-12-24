@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, files, paths, ring
+from jobos import autostart, cli, files, paths, ring
 from jobos.client import api as client_api
 from jobos.client import cli as client_cli
 from jobos.client import pairing
@@ -56,6 +56,14 @@ class TwoComputers(unittest.TestCase):
         running = json.loads((self.server_dirs.state / "server.json").read_text())
         self.url = f"http://127.0.0.1:{running['port']}"
 
+        # `jobos client status` asks whether an entry starts the recorder at login, which
+        # is a question to the system that runs the tests. A stand-in answers it: no entry,
+        # unless a test says otherwise.
+        self.entry, self.asked = False, []
+        asks = mock.patch.object(autostart, "status", self.autostart_status)
+        asks.start()
+        self.addCleanup(asks.stop)
+
         # `jobos client run` sets up logging for its process. Here that process is the test
         # run, so what one test set up is taken down again before the next.
         root = logging.getLogger()
@@ -63,6 +71,15 @@ class TwoComputers(unittest.TestCase):
         self.addCleanup(root.setLevel, level)
         self.addCleanup(lambda: [root.removeHandler(handler) for handler in root.handlers[:]
                                  if handler not in handlers])
+
+    def autostart_status(self, role):
+        """The stand-in for `autostart.status`: whether `self.entry` says that the entry is
+        installed, or what it says the asking fails with."""
+        self.asked.append(role)
+        if isinstance(self.entry, Exception):
+            raise self.entry
+        return {"installed": self.entry, "running": None, "how": "the stand-in's entry",
+                "detail": "The stand-in says nothing."}
 
     def assertNoComplaint(self, err):
         """The log goes to the terminal with the errors; no line there is one."""
@@ -1148,6 +1165,54 @@ class TwoComputers(unittest.TestCase):
         self.assertIn("The screen is locked", self.client("status")[1])
         self.recorder_status(video={"state": "stopped"}, audio={"state": "stopped"})
         self.assertIn("The recorder is stopped", self.client("status")[1])
+
+    def recorder_line(self):
+        """What `jobos client status` says of the recorder."""
+        code, out, err = self.client("status")
+        self.assertEqual((code, err), (0, ""))
+        [line] = [line for line in out.splitlines() if line.startswith("The recorder ")]
+        return line
+
+    def test_status_names_the_command_that_starts_the_recorder_as_it_is_started_here(self):
+        """Where an entry starts the recorder at login, `jobos client run` would run a second
+        recorder in a terminal beside it. What starts the entry's recorder is `jobos client
+        autostart on`."""
+        ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        for begins, said in (
+                ("The recorder has not run yet.", None),
+                ("The recorder is stopped since ",
+                 {"video": {"state": "stopped"}, "audio": {"state": "stopped"}}),
+                ("The recorder is not running: ", {"written_at": ago})):
+            if said is not None:
+                self.recorder_status(**said)
+            for entry, command in ((False, "jobos client run"),
+                                   (True, "jobos client autostart on")):
+                with self.subTest(begins, entry=entry):
+                    self.entry, self.asked = entry, []
+                    line = self.recorder_line()
+                    self.assertTrue(line.startswith(begins), line)
+                    self.assertTrue(line.endswith(f". Start it with: {command}"), line)
+                    self.assertEqual(self.asked, ["client"], "the recorder's entry is asked")
+
+    def test_a_system_that_cannot_be_asked_about_the_entry_reads_as_one_without_it(self):
+        for refusal in (autostart.Unsupported("JobOS knows no way of starting a program at "
+                                              "login on this system."),
+                        autostart.Failed("the program `systemctl` was not found")):
+            with self.subTest(refusal):
+                self.entry = refusal
+                self.assertEqual(self.recorder_line(), "The recorder has not run yet. Start it "
+                                                       "with: jobos client run")
+
+    def test_status_asks_about_the_entry_only_where_it_names_a_command_that_starts(self):
+        """Asking may start a tool of the system. A recorder that runs needs no start, and
+        the status for a program says no sentence at all."""
+        self.entry = True
+        self.recorder_status()
+        self.assertEqual(self.recorder_line(),
+                         "The recorder is recording the screen and the sound.")
+        self.recorder_status(video={"state": "stopped"}, audio={"state": "stopped"})
+        self.assertEqual(self.client("status", "--json")[0], 0)
+        self.assertEqual(self.asked, [])
 
     def answering(self, **answer):
         """A stand-in for the recorder's side of `allow`: it answers the request it finds."""
