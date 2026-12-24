@@ -2,7 +2,8 @@
 
 No test here reaches a real service manager. The programs that a way of starting at login
 calls are one stand-in script in a temporary directory, and that directory is the whole `PATH`
-while a test runs. The account's home and JobOS's directories are temporary too.
+while a test runs. The registry of Windows is a stand-in object, and nothing is started. The
+account's home and JobOS's directories are temporary too.
 """
 
 import contextlib
@@ -22,8 +23,9 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import autostart, cli, files, paths
+from jobos.client import cli as client_cli
 from jobos.client import pairing
-from jobos.client.recorder import supervisor
+from jobos.client.recorder import supervisor, windows
 from jobos.server import run, running
 
 PYTHON = sys.executable
@@ -782,6 +784,261 @@ class Launchd(Fixture):
         found = autostart.status("client")
         self.assertEqual((found["installed"], found["running"]), (True, True))
         self.assertIn(f"{AGENT}.client is installed", found["detail"])
+
+
+class Registry:
+    """A stand-in for the `winreg` module: the values under one account's keys."""
+
+    HKEY_CURRENT_USER = "HKEY_CURRENT_USER"
+    KEY_READ, KEY_SET_VALUE, REG_SZ = 0x20019, 0x0002, 1
+
+    def __init__(self):
+        self.keys = {}
+        self.changes = []
+        self.refuses = False
+
+    def missing(self):
+        return FileNotFoundError(2, "The system cannot find the file specified")
+
+    @contextlib.contextmanager
+    def OpenKey(self, root, path, reserved=0, access=KEY_READ):
+        if self.refuses:
+            raise PermissionError(13, "Access is denied")
+        if root != self.HKEY_CURRENT_USER or path not in self.keys:
+            raise self.missing()
+        yield path, access
+
+    @contextlib.contextmanager
+    def CreateKey(self, root, path):
+        if self.refuses:
+            raise PermissionError(13, "Access is denied")
+        self.keys.setdefault(path, {})
+        yield path, self.KEY_SET_VALUE
+
+    def QueryValueEx(self, key, name):
+        if name not in self.keys[key[0]]:
+            raise self.missing()
+        return self.keys[key[0]][name], self.REG_SZ
+
+    def SetValueEx(self, key, name, reserved, kind, value):
+        if key[1] != self.KEY_SET_VALUE or kind != self.REG_SZ:
+            raise PermissionError(13, "Access is denied")
+        self.keys[key[0]][name] = value
+        self.changes.append(("set", name))
+
+    def DeleteValue(self, key, name):
+        if key[1] != self.KEY_SET_VALUE:
+            raise PermissionError(13, "Access is denied")
+        if name not in self.keys[key[0]]:
+            raise self.missing()
+        del self.keys[key[0]][name]
+        self.changes.append(("delete", name))
+
+
+RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
+START_DETACHED = autostart._detached
+
+
+class RunKey(Fixture):
+    """Windows: a value of the account's `Run` key."""
+
+    SYSTEM = "win32"
+    TOOLS = ()
+
+    def setUp(self):
+        super().setUp()
+        self.registry = Registry()
+        # Beside the running Python, in a directory whose name has a blank as on Windows.
+        scripts = self.tmp / "Program Files" / "Python"
+        scripts.mkdir(parents=True)
+        for name in ("python.exe", "pythonw.exe"):
+            (scripts / name).write_text("a stand-in for the program", encoding="utf-8")
+        self.python = str(scripts / "python.exe")
+        self.pythonw = str(scripts / "pythonw.exe")
+        self.started = []
+        for patch in (mock.patch.object(autostart, "_winreg", lambda: self.registry),
+                      mock.patch.object(autostart, "_detached", self.started.append),
+                      mock.patch.object(autostart, "POLL_SECONDS", 0.01)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def value(self, name):
+        return self.registry.keys.get(RUN, {}).get(name)
+
+    def test_on_writes_the_value_and_starts_the_role(self):
+        said = autostart.on("server")
+        self.assertEqual(self.registry.keys, {
+            RUN: {"JobOS server": f'"{self.pythonw}" -m jobos server run'}})
+        self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "server", "run"]])
+        self.assertIn('The value "JobOS server" of the registry key HKCU\\' + RUN
+                      + " is installed", said)
+        self.assertIn("the server starts when you log in", said)
+        self.assertIn("was started now", said)
+        self.assertIn(f"writes what it would print to {paths.dirs().state / 'server.log'}", said)
+
+    def test_the_recorders_value_runs_the_recorder(self):
+        autostart.on("client")
+        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
+        self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "client", "run"]])
+
+    def test_the_command_line_is_written_as_windows_takes_it_apart(self):
+        for words, line in (
+                (["C:\\Python\\pythonw.exe", "-m", "jobos", "server", "run"],
+                 "C:\\Python\\pythonw.exe -m jobos server run"),
+                (["C:\\Program Files\\Python 3\\pythonw.exe", "-m", "jobos", "--home",
+                  "D:\\a second copy\\", "client", "run"],
+                 '"C:\\Program Files\\Python 3\\pythonw.exe" -m jobos --home '
+                 '"D:\\a second copy\\\\" client run'),
+                (["100%", 'the "new" one', ""], '100% "the \\"new\\" one" ""')):
+            self.assertEqual(autostart._windows_line(words), line)
+
+    def test_the_role_is_started_apart_from_the_terminal_and_without_its_streams(self):
+        """A program that Windows starts at login has no streams, and writes to its log
+        instead. One that `on` starts is to behave the same."""
+        words = [self.pythonw, "-m", "jobos", "server", "run"]
+        with mock.patch.object(subprocess, "Popen") as popen:
+            START_DETACHED(words)
+        popen.assert_called_once()
+        (started,), options = popen.call_args
+        self.assertEqual(started, words)
+        # DETACHED_PROCESS and CREATE_NEW_PROCESS_GROUP.
+        self.assertEqual(options.pop("creationflags"), 0x00000008 | 0x00000200)
+        self.assertEqual(options, {"close_fds": True, "cwd": str(self.home)})
+        with mock.patch.object(subprocess, "Popen", side_effect=FileNotFoundError(2, "gone")):
+            with self.assertRaises(autostart.Failed) as failed:
+                START_DETACHED(words)
+        self.assertIn(self.pythonw, str(failed.exception))
+
+    def test_without_pythonw_nothing_is_installed(self):
+        os.unlink(self.pythonw)
+        with self.assertRaises(autostart.Unsupported) as refused:
+            autostart.on("server")
+        self.assertIn("pythonw.exe", str(refused.exception))
+        self.assertIn("jobos server run", str(refused.exception))
+        self.assertEqual((self.registry.keys, self.started), ({}, []))
+
+    def test_on_a_second_time_changes_nothing_and_says_that_the_entry_is_there(self):
+        autostart.on("client")
+        self.recorder_runs()
+        said = autostart.on("client")
+        self.assertEqual(self.registry.changes, [("set", "JobOS client")])
+        self.assertEqual(len(self.started), 1)
+        self.assertIn('"JobOS client"', said)
+        self.assertIn("is already installed", said)
+
+    def test_a_role_that_runs_already_is_not_started_a_second_time(self):
+        self.recorder_runs()
+        said = autostart.on("client")
+        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
+        self.assertEqual(self.started, [])
+        self.assertIn("was left alone", said)
+        self.assertIn("at the next login", said)
+
+    def test_off_removes_the_value_and_asks_the_recorder_to_end_until_it_has(self):
+        autostart.on("client")
+        self.recorder_runs()
+        asked = mock.Mock(side_effect=[True, True, True, False, False])
+        with mock.patch.object(windows, "request_stop", asked):
+            said = autostart.off("client")
+        self.assertEqual(self.registry.keys, {RUN: {}})
+        self.assertEqual(asked.call_count, 4, "it asked until there was no recorder to ask")
+        self.assertIn('The value "JobOS client"', said)
+        self.assertIn("is removed", said)
+
+    def test_off_says_so_when_the_recorder_does_not_end(self):
+        autostart.on("client")
+        self.recorder_runs()
+        with mock.patch.object(windows, "request_stop", return_value=True), \
+                mock.patch.object(client_cli, "STOP_SECONDS", 0.05):
+            with self.assertRaises(autostart.Failed) as failed:
+                autostart.off("client")
+        self.assertIn("the recorder did not end within 0.05 seconds", str(failed.exception))
+        self.assertIsNone(self.value("JobOS client"), "it no longer starts at login, though")
+
+    def test_off_ends_the_server_as_the_stop_command_does(self):
+        thread = self.server_runs()
+        autostart.on("server")
+        self.assertEqual(self.started, [], "the server ran already")
+        autostart.off("server")
+        self.assertEqual(self.registry.keys, {RUN: {}})
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertIsNone(running.find(paths.dirs()))
+
+    def test_off_says_what_keeps_the_server_from_ending(self):
+        autostart.on("server")
+        for answer, said in (
+                ({"side_effect": running.Refused("the server at 127.0.0.1:8760 stays")},
+                 "the server at 127.0.0.1:8760 stays"),
+                ({"return_value": False}, "the server did not end within 15 seconds")):
+            autostart.on("server")
+            with mock.patch.object(running, "stop", **answer):
+                with self.assertRaises(autostart.Failed) as failed:
+                    autostart.off("server")
+            self.assertIn(said, str(failed.exception))
+
+    def test_off_with_nothing_installed_says_so_and_ends_nothing(self):
+        self.recorder_runs()
+        with mock.patch.object(windows, "request_stop") as asked:
+            code, out, err = self.run_command("client", "autostart", "off")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn('"JobOS client"', out)
+        self.assertIn("is not installed", out)
+        self.assertEqual(self.registry.keys, {})
+        asked.assert_not_called()
+
+    def test_a_second_copy_has_a_value_of_its_own_that_passes_its_home_on(self):
+        first = self.tmp / "first copy"
+        digest = hashlib.sha256(str(first).encode("utf-8")).hexdigest()[:8]
+        with self.copy(first):
+            said = autostart.on("server")
+        self.assertIn(f'"JobOS server {digest}"', said)
+        self.assertEqual(self.registry.keys, {RUN: {
+            f"JobOS server {digest}": f'"{self.pythonw}" -m jobos --home "{first}" server run'}})
+        self.assertEqual(self.started, [
+            [self.pythonw, "-m", "jobos", "--home", str(first), "server", "run"]])
+
+    def test_two_copies_leave_each_others_values_and_roles_alone(self):
+        first = self.tmp / "first"
+        digest = hashlib.sha256(str(first).encode("utf-8")).hexdigest()[:8]
+        with self.copy(first):
+            theirs = self.server_runs()
+            self.recorder_runs()
+            for role in autostart.ROLES:
+                autostart.on(role)
+        for role in autostart.ROLES:
+            autostart.on(role)
+        with mock.patch.object(windows, "request_stop") as asked:
+            for role in autostart.ROLES:
+                self.assertIn("is removed", autostart.off(role))
+        self.assertEqual(sorted(self.registry.keys[RUN]),
+                         [f"JobOS client {digest}", f"JobOS server {digest}"])
+        asked.assert_not_called()
+        self.assertTrue(theirs.is_alive(), "the other copy's server was ended")
+        with self.copy(first):
+            self.assertIsNotNone(running.find(paths.dirs()))
+
+    def test_what_the_registry_refuses_is_said(self):
+        self.registry.refuses = True
+        with self.assertRaises(autostart.Failed) as failed:
+            autostart.on("server")
+        self.assertIn("Access is denied", str(failed.exception))
+        self.assertIn('"JobOS server"', str(failed.exception))
+        self.assertEqual(self.started, [])
+        code, out, err = self.run_command("server", "autostart", "on")
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err.startswith("jobos: "), err)
+        self.assertFalse(autostart.status("server")["installed"], "asking does not fail")
+
+    def test_status_says_whether_the_value_is_there_and_whether_the_role_runs(self):
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"], found["how"]), (
+            False, False, 'the value "JobOS client" of the registry key HKCU\\' + RUN))
+        self.assertEqual(self.registry.keys, {}, "asking makes no key")
+        autostart.on("client")
+        self.recorder_runs()
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"]), (True, True))
 
 
 class Elsewhere(Fixture):

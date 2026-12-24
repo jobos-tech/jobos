@@ -5,6 +5,7 @@ remove and describe an entry of the system's own way of starting a program for o
 
     Linux    a systemd user unit, `jobos-server.service` or `jobos-client.service`
     macOS    a launchd agent, `io.github.jobos-tech.jobos.server` or `...jobos.client`
+    Windows  a value of the account's `Run` key, `JobOS server` or `JobOS client`
 
 The entry runs a role as `PYTHON -m jobos ROLE run`, with the Python that runs this
 installation, so that nothing depends on a `jobos` command being found by the session that
@@ -19,8 +20,8 @@ Whether a role runs is read from what the role writes about itself and not from 
 because a person may have started it in a terminal. `on` starts no second copy of a role that
 runs that way, and `off` ends what the entry started.
 
-Other code calls `on`, `off` and `status`, and expects `Unsupported` and `Failed` of the first
-two.
+Other code calls `on`, `off` and `status`. The first two raise `Unsupported` or `Failed` when
+they cannot do what was asked.
 """
 
 from __future__ import annotations
@@ -59,6 +60,13 @@ AGENT = "io.github.jobos-tech.jobos"
 
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 """The `PATH` launchd gives an agent, which is where macOS keeps its own programs."""
+
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+"""The key of the account's registry whose values Windows runs at each login."""
+
+DETACHED = 0x00000008 | 0x00000200
+"""DETACHED_PROCESS and CREATE_NEW_PROCESS_GROUP: a process without the console of the
+terminal that started it, which a Ctrl-C in that terminal does not reach."""
 
 _UNIT = """[Unit]
 Description=JobOS {noun}
@@ -258,6 +266,8 @@ def _way(role: str):
         return _Systemd(role)
     if system == "darwin":
         return _Launchd(role)
+    if system == "win32":
+        return _RunKey(role)
     raise Unsupported(f"JobOS knows no way of starting a program at login on this system "
                       f"({system}). Start the {_NOUN[role]} by hand with: jobos {role} run")
 
@@ -505,3 +515,123 @@ class _Launchd:
             "System Settings and turn JobOS on in the list there), and once more when the "
             "first recording starts (choose Allow).",
         ]
+
+
+# -- Windows ---------------------------------------------------------------------------------
+
+def _winreg():
+    """The module for the registry, which only a Python on Windows has."""
+    import winreg
+
+    return winreg
+
+
+def _windows_line(words: list[str]) -> str:
+    """A command as one line that Windows takes apart into the same words again: a word with
+    a blank in it stands in quotation marks, and a quotation mark is escaped."""
+    return subprocess.list2cmdline(words)
+
+
+def _detached(words: list[str]) -> None:
+    """Start a program that goes on when this one and its terminal are gone.
+
+    It gets no console and none of this program's streams, as a program has none that
+    Windows starts at login. So a role started here writes to its log file as it will then.
+    """
+    try:
+        subprocess.Popen(words, creationflags=DETACHED, close_fds=True, cwd=str(Path.home()))
+    except OSError as error:
+        raise Failed(f"{words[0]} could not be started: {error}") from None
+
+
+class _RunKey:
+    """A value of the `Run` key in the account's part of the registry.
+
+    Windows runs the value's command at each login and keeps no account of what became of it.
+    So there is nothing to ask whether the entry started a role, and `off` ends the role
+    itself, the way `jobos ROLE stop` does.
+    """
+
+    def __init__(self, role: str) -> None:
+        self.role = role
+        suffix = _suffix()
+        self.name = f"JobOS {role}{' ' + suffix if suffix else ''}"
+        self.how = f'the value "{self.name}" of the registry key HKCU\\{RUN_KEY}'
+
+    def words(self) -> list[str]:
+        """The role through `pythonw.exe`, the Python that opens no console window."""
+        return [str(Path(_python()).with_name("pythonw.exe")), *command(self.role)[1:]]
+
+    def ready(self) -> None:
+        pythonw = self.words()[0]
+        if not os.path.exists(pythonw):
+            raise Unsupported(
+                f"There is no {pythonw}, which is what starts a program at login without a "
+                f"console window. Start the {_NOUN[self.role]} by hand with: jobos {self.role} "
+                "run")
+
+    def value(self) -> str | None:
+        """The command line the registry has for this entry; None when it has none."""
+        winreg = _winreg()
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+                return str(winreg.QueryValueEx(key, self.name)[0])
+        except FileNotFoundError:
+            return None
+
+    def exists(self) -> bool:
+        return self.value() is not None
+
+    installed = exists
+
+    def current(self) -> bool:
+        return self.value() == _windows_line(self.words())
+
+    def active(self) -> bool:
+        return False
+
+    def install(self, start: bool, active: bool) -> None:
+        winreg = _winreg()
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            winreg.SetValueEx(key, self.name, 0, winreg.REG_SZ, _windows_line(self.words()))
+        if start:
+            _detached(self.words())
+
+    def remove(self) -> None:
+        winreg = _winreg()
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0,
+                                winreg.KEY_SET_VALUE) as key:
+                winreg.DeleteValue(key, self.name)
+        except FileNotFoundError:
+            pass
+        self.stop()
+
+    def stop(self) -> None:
+        """End the role of this installation, if it runs."""
+        if self.role == "server":
+            from jobos.server import running
+
+            try:
+                ended = running.stop(paths.dirs())
+            except running.Refused as refused:
+                raise Failed(str(refused)) from None
+            if ended is False:
+                raise Failed(f"the server did not end within {running.STOP_SECONDS} seconds")
+            return
+        # The event that ends a recorder belongs to the login and not to one copy of JobOS, so
+        # it is set only when it is this copy's recorder that runs.
+        if not runs("client"):
+            return
+        from jobos.client import cli
+        from jobos.client.recorder import windows
+
+        deadline = time.monotonic() + cli.STOP_SECONDS
+        while windows.request_stop():
+            if time.monotonic() >= deadline:
+                raise Failed(f"the recorder did not end within {cli.STOP_SECONDS} seconds")
+            time.sleep(POLL_SECONDS)
+
+    def notes(self) -> list[str]:
+        log = paths.dirs().state / f"{self.role}.log"
+        return [f"It runs without a window, and writes what it would print to {log}."]
