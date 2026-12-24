@@ -11,6 +11,8 @@ How it behaves, which is what the reader's waits and retries are for:
   nothing a click or a scroll starts is seen before the next frame.
 - A click on a chat takes a mark the person set on it (`marked`), and leaves a chat unread
   that has new messages (`unread`).
+- A chat with `control="button"` draws its title inside a button of the row. A click on that
+  button opens nothing: it does something of its own, which the page records.
 - The header takes the conversation's id one frame after the click and shows a busy mark;
   the messages come `open_frames` frames after the click.
 - The pane holds sixteen messages at most. Scrolled near its top it shows a busy mark, and
@@ -21,7 +23,8 @@ How it behaves, which is what the reader's waits and retries are for:
   nothing, and with `menu="bare"` the menu lacks that item.
 
 `window.fixture` in the page is for the tests: `opened` lists the chats that were clicked,
-`pressed` the menu items, and `receive(id, message)` lets a new message arrive.
+`pressed` the menu items, `controls` the chats whose button was clicked, and
+`receive(id, message)` lets a new message arrive.
 """
 
 from __future__ import annotations
@@ -59,10 +62,11 @@ def message(number: int, author: str = "Ada Example", text: str | None = None, *
 
 def chat(cid: str, title: str, messages=(), section: str = "chats", **more) -> dict:
     """A chat of the list. `unread` says that it has new messages, `marked` that the person
-    marked it unread, `badge` a count beside its title, and `value` the row's value where it
-    is not the plain one."""
+    marked it unread, `badge` a count beside its title, `value` the row's value where it
+    is not the plain one, and `control` the control its title is drawn in (`button`)."""
     return {"id": cid, "title": title, "messages": list(messages), "section": section,
-            "value": "chat|" + cid, "unread": False, "marked": False, "badge": 0, **more}
+            "value": "chat|" + cid, "unread": False, "marked": False, "badge": 0,
+            "control": "", **more}
 
 
 def chats() -> list:
@@ -137,7 +141,7 @@ const DATA = __DATA__;
 const SHOWN = 16, BATCH = 6, NEAR = 100, ROW = 40;
 const state = {frames: 0, wanted: null, step: 0, open: null, low: 0, high: 0, loading: null,
                menu: null, drawn: null, rights: 0};
-const fixture = window.fixture = {opened: [], pressed: [], state};
+const fixture = window.fixture = {opened: [], pressed: [], controls: [], state};
 const titles = new Map();
 const chatOf = (id) => DATA.chats.find((chat) => chat.id === id);
 
@@ -161,9 +165,17 @@ function pane() {
 // count on some. The click that opens a chat is heard inside the row, not on the row.
 function drawRow(chat) {
   const title = make('span', {}, chat.title);
+  let drawn = title;
+  if (chat.control === 'button') {
+    drawn = make('button', {type: 'button'}, title);
+    drawn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      fixture.controls.push(chat.id);
+    });
+  }
   const initials = chat.title.split(' ').map((word) => word[0]).join('');
   const inner = make('div', {}, make('span', {role: 'img', 'aria-label': chat.title}, initials),
-                     make('div', {}, title));
+                     make('div', {}, drawn));
   if (chat.badge) inner.append(make('span', {}, String(chat.badge)));
   inner.addEventListener('click', () => choose(chat));
   const row = make('div', {role: 'treeitem', 'data-item-type': 'chat', 'aria-level': '2',

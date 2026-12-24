@@ -22,6 +22,8 @@ CHROME = None
 
 PRESSED = "() => window.fixture.pressed"
 OPENED = "() => window.fixture.opened"
+CONTROLS = "() => window.fixture.controls"
+NOBODY = "19:nobody@thread.v2"
 TAGGED = ("() => [...document.querySelectorAll('[data-jobos-mark]')]"
           ".map((item) => item.innerText)")
 
@@ -64,7 +66,7 @@ class InThePage(NeedsChrome):
 
     def open(self, cid):
         """Open a chat as a read does, up to its messages."""
-        self.assertEqual(self.run_in_page(scripts.OPEN, cid), "clicked")
+        self.assertEqual(self.run_in_page(scripts.OPEN, cid)["answer"], "clicked")
         self.frames(2)
         self.assertEqual(self.run_in_page(scripts.STATE, cid),
                          {"open": True, "pane": True, "busy": 0})
@@ -169,7 +171,7 @@ class OpeningAChat(InThePage):
         self.show()
         closed = {"open": False, "pane": False, "busy": -1}
         self.assertEqual(self.run_in_page(scripts.STATE, BEN), closed)
-        self.assertEqual(self.run_in_page(scripts.OPEN, BEN), "clicked")
+        self.assertEqual(self.run_in_page(scripts.OPEN, BEN)["answer"], "clicked")
         self.assertEqual(self.run_in_page(scripts.STATE, BEN), closed,
                          "nothing is drawn before a frame")
         self.frames()
@@ -185,9 +187,121 @@ class OpeningAChat(InThePage):
     def test_a_chat_that_is_open_is_not_clicked_again_and_one_not_listed_is_absent(self):
         self.show()
         self.open(BEN)
-        self.assertEqual(self.run_in_page(scripts.OPEN, BEN), "open")
-        self.assertEqual(self.run_in_page(scripts.OPEN, "19:nobody@thread.v2"), "absent")
+        self.assertEqual(self.run_in_page(scripts.OPEN, BEN)["answer"], "open")
+        self.assertEqual(self.run_in_page(scripts.OPEN, NOBODY)["answer"], "absent")
         self.assertEqual(self.run_in_page(OPENED), [BEN])
+
+    def test_the_answer_says_what_the_row_and_the_pane_showed_before_the_click(self):
+        self.show()
+        self.assertEqual(self.run_in_page(scripts.OPEN, ADA),
+                         {"answer": "clicked", "unread": True, "newest": ""},
+                         "a mark the person set, and no chat open yet")
+        self.frames(2)
+        self.assertEqual(self.run_in_page(scripts.OPEN, RELEASE),
+                         {"answer": "clicked", "unread": True, "newest": at(2)})
+        self.frames(2)
+        self.assertEqual(self.run_in_page(scripts.OPEN, RELEASE),
+                         {"answer": "open", "unread": True, "newest": at(12)},
+                         "the newest message, and not the one that is being sent")
+        self.assertEqual(self.run_in_page(scripts.OPEN, NOBODY),
+                         {"answer": "absent", "unread": False, "newest": at(12)})
+        self.assertEqual(self.run_in_page(scripts.OPEN, ADA),
+                         {"answer": "clicked", "unread": False, "newest": at(12)},
+                         "the first click took the mark")
+
+    def test_what_the_click_itself_changes_is_not_in_the_answer(self):
+        self.show()
+        self.open(BEN)
+        # An application that answers a click at once, before any frame is drawn.
+        self.run_in_page("""(id) => {
+            const row = [...document.querySelectorAll('[role=treeitem][data-item-type=chat]')]
+                .find((item) => item.getAttribute('data-fui-tree-item-value').endsWith(id));
+            row.addEventListener('click', () => {
+                row.querySelector('span:not([role])').style.fontWeight = '400';
+                document.querySelector('[data-tid=message-pane-list-viewport]')
+                    .replaceChildren();
+            }, true);
+        }""", ADA)
+        self.assertEqual(self.run_in_page(scripts.OPEN, ADA),
+                         {"answer": "clicked", "unread": True, "newest": at(59)})
+        self.assertEqual(self.run_in_page(scripts.ROW, ADA)["unread"], False)
+
+    def test_a_title_that_stands_in_a_button_of_the_row_is_not_clicked(self):
+        listed = fixture.chats()
+        listed[1]["control"] = "button"
+        CHROME.show(fixture.page(listed))
+        CHROME.frame(TAB)
+        self.assertEqual(self.run_in_page(scripts.LIST)["rows"][1]["title"], "Ada Example")
+        self.assertEqual(self.run_in_page(scripts.OPEN, ADA),
+                         {"answer": "unsure", "unread": True, "newest": ""})
+        self.frames(3)
+        self.assertEqual(self.run_in_page(OPENED), [])
+        self.assertEqual(self.run_in_page(CONTROLS), [], "and the button was not clicked")
+        self.assertEqual(self.run_in_page(scripts.ROW, ADA)["unread"], True)
+        # The pointer shows what a click there would have done.
+        CHROME.click(TAB, "[role=treeitem][data-item-type=chat] button")
+        self.assertEqual((self.run_in_page(CONTROLS), self.run_in_page(OPENED)), ([ADA], []))
+
+        # A chat that is open already needs no click, whatever its title stands in.
+        listed[1]["control"] = ""
+        CHROME.show(fixture.page(listed))
+        CHROME.frame(TAB)
+        self.open(ADA)
+        self.run_in_page("""() => {
+            const title = document.querySelectorAll('[role=treeitem][data-item-type=chat]')[1]
+                .querySelector('span:not([role])');
+            const around = document.createElement('button');
+            title.replaceWith(around);
+            around.append(title);
+        }""")
+        self.assertEqual(self.run_in_page(scripts.OPEN, ADA)["answer"], "open")
+        self.assertEqual(self.run_in_page(scripts.OPEN, RELEASE)["answer"], "clicked")
+
+    def test_every_kind_of_control_is_known_and_what_is_no_control_is_clicked(self):
+        wrap = """(how) => {
+            const row = document.querySelector('[role=treeitem][data-item-type=chat]');
+            const title = row.querySelector('span:not([role])');
+            const around = document.createElement(how.tag);
+            for (const [name, value] of Object.entries(how.set)) around.setAttribute(name, value);
+            if (how.where === 'around the row') {
+                row.replaceWith(around);
+                around.append(row);
+            } else if (how.where === 'as the title') {
+                around.textContent = title.textContent;
+                title.replaceWith(around);
+            } else {
+                title.replaceWith(around);
+                around.append(title);
+            }
+        }"""
+        controls = [("button", {}), ("a", {"href": "#"}), ("input", {}), ("textarea", {}),
+                    ("select", {}), ("div", {"role": "button"}), ("div", {"role": "link"}),
+                    ("div", {"role": "menuitem"}), ("div", {"role": "checkbox"}),
+                    ("div", {"role": "switch"}), ("div", {"contenteditable": "true"}),
+                    ("button", {}, "as the title")]
+        others = [("a", {}), ("div", {}), ("div", {"role": "presentation"}),
+                  ("div", {"contenteditable": "false"}),
+                  ("div", {"role": "button"}, "around the row")]
+        for tag, attributes, *where in controls + others:
+            how = {"tag": tag, "set": attributes, "where": (where or ["around the title"])[0]}
+            with self.subTest(how):
+                self.show()
+                self.run_in_page(wrap, how)
+                expected = "unsure" if (tag, attributes, *where) in controls else "clicked"
+                self.assertEqual(self.run_in_page(scripts.OPEN, RELEASE)["answer"], expected)
+                self.assertEqual(self.run_in_page(OPENED),
+                                 [] if expected == "unsure" else [RELEASE])
+
+    def test_a_row_without_any_title_text_is_clicked_as_a_row(self):
+        self.show()
+        self.run_in_page("""() => {
+            const row = document.querySelector('[role=treeitem][data-item-type=chat]');
+            row.addEventListener('click', () => window.fixture.opened.push('the row itself'));
+            row.firstChild.replaceChildren(row.querySelector('[role=img]'));
+        }""")
+        self.assertEqual(self.run_in_page(scripts.OPEN, RELEASE),
+                         {"answer": "clicked", "unread": False, "newest": ""})
+        self.assertEqual(self.run_in_page(OPENED), ["the row itself"])
 
     def test_a_chat_whose_id_ends_as_another_ones_does_is_not_taken_for_it(self):
         listed = fixture.chats()
@@ -206,8 +320,10 @@ class OpeningAChat(InThePage):
 
     def test_in_a_page_that_is_shown_nothing_is_clicked(self):
         self.show(hidden=False)
-        self.assertEqual(self.run_in_page(scripts.OPEN, BEN), "shown")
-        self.assertEqual(self.run_in_page(scripts.OPEN, "19:nobody@thread.v2"), "shown")
+        self.assertEqual(self.run_in_page(scripts.OPEN, ADA),
+                         {"answer": "shown", "unread": True, "newest": ""})
+        self.assertEqual(self.run_in_page(scripts.OPEN, NOBODY),
+                         {"answer": "shown", "unread": False, "newest": ""})
         self.frames(3)
         self.assertEqual(self.run_in_page(OPENED), [])
         self.assertEqual(self.run_in_page(scripts.STATE, BEN)["open"], False)

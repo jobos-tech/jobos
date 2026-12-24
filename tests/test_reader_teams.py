@@ -53,6 +53,11 @@ def message(number, context=False):
             "context": context}
 
 
+def opened(answer, unread=False, newest=""):
+    """What the click on a chat answers."""
+    return {"answer": answer, "unread": unread, "newest": newest}
+
+
 def chat(cid, numbers=range(5), views=None, **more):
     """A chat of the stand-in with the messages `numbers`. `views` are the messages on the
     page at each place of the pane, the newest place first, where not all are there at once.
@@ -60,7 +65,8 @@ def chat(cid, numbers=range(5), views=None, **more):
     `unread` says that the list draws it unread, and `mark` what a click does to that:
     `hand` takes it at once, as with a mark the person set, `late` takes it but draws it once
     more, and without either it stays, as with new messages. `frames` is how many frames
-    the chat needs to open, and `stuck` that scrolling up brings nothing."""
+    the chat needs to open, `stuck` that scrolling up brings nothing, and `control` that
+    the row's title stands in a control."""
     return {"id": cid, "title": "Chat " + cid[3:4], "section": "chats", "unread": False,
             "views": [list(view) for view in views or [numbers]], **more}
 
@@ -165,20 +171,29 @@ class Teams:
                 "host": "teams.example.com", "rows": self.rows()}
 
     def _open(self, cid):
+        entry = self.chats.get(cid)
+        found = {"unread": bool(entry and entry["unread"]), "newest": self._newest()}
         if self.visibility != "hidden":
-            return "shown"
-        if cid not in self.chats:
-            return "absent"
+            return opened("shown", **found)
+        if entry is None:
+            return opened("absent", **found)
         if self.header == cid:
-            return "open"
-        entry = self.chats[cid]
+            return opened("open", **found)
+        if entry.get("control"):
+            return opened("unsure", **found)
         self.opened.append(cid)
         self.header, self.loading, self.place = cid, entry.get("frames", 1), 0
         if entry.get("mark") == "hand":
             entry["unread"] = False
         elif entry.get("mark") == "late":
             self.late.add(cid)
-        return "clicked"
+        return opened("clicked", **found)
+
+    def _newest(self):
+        """The id of the newest message that the pane holds now."""
+        entry = self.chats.get(self.header)
+        there = entry["views"][self.place] if entry and not self.loading else []
+        return at(max(there)) if there else ""
 
     def _state(self, cid):
         there = self.header == cid
@@ -363,6 +378,14 @@ class ReadingAChat(Case):
         result = teams.read(page, TAB, listed, plan, SINCE, self.clock)
         self.assertEqual(result["reads"][0], {"id": A, "ok": False, "error": "absent"})
         self.assertEqual(page.names(), ["open"] + READ)
+
+    def test_a_chat_whose_title_stands_in_a_control_is_not_clicked_and_fails_as_unsure(self):
+        page = self.page(chat(A, control=True, unread=True, mark="hand"), chat(B))
+        result = self.read(A, B, last={B: at(4)})
+        self.assertEqual(result["reads"][0], {"id": A, "ok": False, "error": "unsure"})
+        self.assertEqual(page.opened, [B], "the next chat is read all the same")
+        self.assertTrue(page.chats[A]["unread"], "nothing was clicked, so its mark stands")
+        self.assertEqual(page.names(), ["row", "open"] + READ)
 
     def test_a_chat_is_open_when_its_header_its_pane_and_no_busy_mark_are_there(self):
         page = self.page(chat(A))
@@ -583,7 +606,7 @@ class AShownPage(Case):
 
     def test_a_page_that_comes_to_be_shown_ends_the_reads_there(self):
         page = self.page(chat(A), chat(B), chat(C))
-        page.answers["open"] = [None, "shown"]
+        page.answers["open"] = [None, opened("shown")]
         result = self.read(A, B, C, last={A: at(4)})
         self.assertEqual([entry["id"] for entry in result["reads"]], [A])
         self.assertEqual((result["shown"], page.opened), (True, [A]))
@@ -856,6 +879,18 @@ class OnThePage(unittest.TestCase):
                          [("key", "Escape")])
         self.chrome.frame(TAB)
         self.assertEqual(self.in_page(scripts.ROW, fixture.ADA), {"unread": False, "menu": False})
+
+    def test_a_chat_whose_title_stands_in_a_button_is_not_opened_and_the_next_one_is(self):
+        listed = fixture.chats()
+        listed[1]["control"] = "button"
+        result = self.read(fixture.ADA, fixture.RELEASE, listed=listed,
+                           last={fixture.RELEASE: fixture.at(9)})
+        self.assertEqual(result["reads"][0], {"id": fixture.ADA, "ok": False, "error": "unsure"})
+        self.assertEqual([entry["id"] for entry in result["reads"][1]["messages"]],
+                         [fixture.at(12)])
+        self.assertEqual(self.in_page("() => window.fixture.opened"), [fixture.RELEASE])
+        self.assertEqual(self.in_page("() => window.fixture.controls"), [])
+        self.assertEqual(self.in_page(scripts.ROW, fixture.ADA)["unread"], True)
 
     def test_in_a_page_that_is_shown_nothing_is_opened(self):
         result = self.read(fixture.ADA, fixture.BEN, hidden=False)

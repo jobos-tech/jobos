@@ -9,9 +9,9 @@ The scripts go by the marks the application puts on its page for other programs:
 script says below which ones it needs. No script uses a class name: class names are products
 of the application's build and change with it.
 
-No script types, sends or changes a setting. `OPEN` clicks a chat in the list, which is how
-a chat comes to be read, and `MARK_ITEM` only finds the menu item that the reader then asks
-its browser to click.
+No script types, sends or changes a setting. `OPEN` clicks a chat's title in the list, which
+is how a chat comes to be read, and never a button, a link or another control of the row.
+`MARK_ITEM` only finds the menu item that the reader then asks its browser to click.
 """
 
 from __future__ import annotations
@@ -38,6 +38,19 @@ _IS_MESSAGE = r"""
   const isMessage = (mid) => /^""" + MESSAGE_ID + r"""$/.test(mid || '');
 """
 
+# The id of the newest message that a message pane holds, and '' where it holds none or
+# there is no pane.
+_NEWEST = _IS_MESSAGE + r"""
+  const newestIn = (pane) => {
+    let newest = '';
+    for (const row of pane ? pane.querySelectorAll('[data-tid=chat-pane-message]') : []) {
+      const mid = row.dataset.mid || '';
+      if (isMessage(mid) && (!newest || Number(mid) > Number(newest))) newest = mid;
+    }
+    return newest;
+  };
+"""
+
 # A chat's row in the list is a tree item of the type `chat` whose value ends with a bar
 # and the conversation's id.
 _ROW_OF = r"""
@@ -56,6 +69,21 @@ _TITLE_OF = r"""
       if (text.data.trim() && around && !around.closest('[role=img], svg')) return around;
     }
     return null;
+  };
+"""
+
+# Whether an element stands in a control of its row, the element itself included: a button,
+# a link that leads somewhere, a field of a form, an element with the role of a button, a
+# link, a menu item, a checkbox or a switch, or anything that can be edited. A click there
+# does whatever the control does, which need not be to open the chat.
+_IN_CONTROL = r"""
+  const inControl = (element, row) => {
+    const controls = 'button, a[href], input, textarea, select, [role=button], [role=link], '
+      + '[role=menuitem], [role=checkbox], [role=switch]';
+    for (let around = element; around && around !== row; around = around.parentElement) {
+      if (around.isContentEditable || around.matches(controls)) return true;
+    }
+    return false;
   };
 """
 
@@ -106,17 +134,30 @@ LIST = r"""() => {""" + _TITLE_OF + _BOLD + _CUT + r"""
 }"""
 
 # Open the chat of one conversation by a click on its title in the list, made by the script
-# and not by a pointer. The answer is `clicked`; `open` when the chat is open already, which
-# is when an element with the id `chat-header-<conversation>` exists; `absent` when the list
-# has no such row; and `shown` when the page does not say that it is hidden. Opening a chat
-# in a tab the person sees marks the chat read, so nothing is clicked there.
-OPEN = r"""(id) => {""" + _ROW_OF + _TITLE_OF + r"""
-  if (document.visibilityState !== 'hidden') return 'shown';
+# and not by a pointer, and say what was found: `{answer, unread, newest}`.
+#
+# `answer` is `clicked`; `open` when the chat is open already, which is when an element with
+# the id `chat-header-<conversation>` exists; `absent` when the list has no such row;
+# `shown` when the page does not say that it is hidden; and `unsure` when the title stands
+# in a control of the row. Opening a chat in a tab the person sees marks the chat read, and
+# a click on a control does what the control does, so nothing is clicked in either case. A
+# row without any title text is clicked as a row.
+#
+# `unread` says whether the row was drawn unread, and `newest` is the id of the newest
+# message in the message pane, or '': both as they were before the click, so that the
+# reader can tell afterward what the click has changed.
+OPEN = r"""(id) => {""" + _ROW_OF + _TITLE_OF + _BOLD + _NEWEST + _IN_CONTROL + r"""
   const row = rowOf(id);
-  if (!row) return 'absent';
-  if (document.getElementById('chat-header-' + id)) return 'open';
-  (titleOf(row) || row).click();
-  return 'clicked';
+  const title = row ? titleOf(row) : null;
+  const pane = document.querySelector('[data-tid=message-pane-list-viewport]');
+  const found = (answer) => ({answer, unread: bold(title), newest: newestIn(pane)});
+  if (document.visibilityState !== 'hidden') return found('shown');
+  if (!row) return found('absent');
+  if (document.getElementById('chat-header-' + id)) return found('open');
+  if (title && inControl(title, row)) return found('unsure');
+  const seen = found('clicked');
+  (title || row).click();
+  return seen;
 }"""
 
 # Whether the chat of one conversation is open and has finished loading: `open` says that

@@ -141,8 +141,10 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
       message that is not newer than `since`. The first read of a chat gives every message
       after `since` and the newest older ones, at most `CONTEXT` of them.
     - `{"id", "ok": False, "error"}` for a chat that could not be read. The word is
-      `absent`, `not_open`, `wrong_chat` or `no_pane`, or the code of the browser's fault.
-      It has a `mark` as well where the mark was restored or lost all the same.
+      `absent`, `not_open`, `wrong_chat` or `no_pane`; `unsure` for a chat whose title in
+      the list stands in a button, a link or another control, so that no click on it is
+      safe; or the code of the browser's fault. It has a `mark` as well where the mark was
+      restored or lost all the same.
     - `{"id", "skipped": True}` for a chat whose turn came after the time was used up. It
       was not opened, and that is no failure.
 
@@ -181,11 +183,13 @@ def _chat(browser, tab, pick: dict, was_unread: bool, since: int, clock) -> dict
     # A row that cannot be looked at before the read fails the read here, before anything
     # is clicked: a mark that nobody watched could not be given back.
     before = browser.evaluate(tab, scripts.ROW, cid) if was_unread else None
-    answer = browser.evaluate(tab, scripts.OPEN, cid)
+    answer = browser.evaluate(tab, scripts.OPEN, cid)["answer"]
     if answer == "shown":
         raise _Shown()
-    if answer == "absent":
-        return {"id": cid, "ok": False, "error": "absent"}
+    if answer in ("absent", "unsure"):
+        # Nothing was clicked: the list has no such chat, or the chat's title stands in a
+        # control of its row.
+        return {"id": cid, "ok": False, "error": answer}
     try:
         found = _messages(browser, tab, cid, pick.get("last") or "", since, clock)
         failed = ""
