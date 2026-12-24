@@ -4,7 +4,8 @@ No test here compiles anything or needs a Mac. `swiftc`, `codesign` and `uname` 
 scripts in a temporary directory, which is the whole `PATH` while a build runs, beside links
 to the few programs of the system that the build script uses. The script runs on a copy of
 the application's sources, so that nothing is written into the repository, and the command
-`jobos client helper build` runs for an account whose home is a temporary directory.
+`jobos client helper build` runs for an account whose home is a temporary directory. So does
+the step of `jobos setup` that offers the build.
 """
 
 import contextlib
@@ -21,9 +22,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, programs
+from jobos import cli, programs, setup
 from jobos.client import cli as client_cli
-from jobos.client.recorder import macos, macos_build, supervisor
+from jobos.client.recorder import macos, macos_build, needs, supervisor
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "jobos" / "client" / "recorder" / "macos_app"
@@ -378,8 +379,8 @@ NOT_BUILT = "jobos: the helper application was not built: its build script ended
 
 
 @with_a_shell
-class Build(AMac):
-    """`jobos client helper build`, on a Mac whose tools are the stand-ins."""
+class AMacWithTools(AMac):
+    """A Mac whose tools are the stand-ins, and whose `PATH` holds nothing else."""
 
     def setUp(self):
         super().setUp()
@@ -406,6 +407,10 @@ class Build(AMac):
         """What a directory holds in which the application was built, and nothing else."""
         return {"JobOS.app/Contents/Info.plist": (SOURCES / "Info.plist").read_bytes(),
                 "JobOS.app/Contents/MacOS/JobOS": f"{program}\n".encode()}
+
+
+class Build(AMacWithTools):
+    """`jobos client helper build`."""
 
     def outside(self):
         """All that the test's directory holds outside the account's home, but for the
@@ -540,6 +545,171 @@ class Build(AMac):
         self.assertIn("build it with `jobos client helper build`", self.checked())
         self.assertEqual(self.build()[0], 0)
         self.assertEqual(self.checked(), f"ok       the helper application: {self.program}")
+
+
+class Person:
+    """The terminal's stand-in for the setup. What is said is printed. A question is
+    answered from a list, in order, by a part of the text of one choice; None presses Enter,
+    and an answer may be a function that does something first and returns the answer."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.questions = []
+
+    def interactive(self):
+        return True
+
+    def say(self, text=""):
+        print(text)
+
+    def choose(self, question, choices, default=0):
+        print(question)
+        self.questions.append((question, list(choices), default))
+        if not self.answers:
+            raise AssertionError(f"a question that nobody expected: {question}")
+        answer = self.answers.pop(0)
+        answer = answer() if callable(answer) else answer
+        if answer is None:
+            return default
+        [chosen] = [index for index, choice in enumerate(choices) if answer in choice]
+        return chosen
+
+
+OFFER = ("Build the helper application now?", ["Yes.", "No."], 0)
+WHAT_NOW = ("JobOS installs nothing itself. What now?",
+            ["I have installed it: check again.", "Go on without it."], 1)
+
+
+class TheSetupsOffer(AMacWithTools):
+    """Step 4 of `jobos setup` on a Mac without the helper application."""
+
+    def setUp(self):
+        super().setUp()
+        self.looks = 0
+        self.also = []              # what else the recorder needs here
+        self.found_once_built = True
+        as_on_a_mac = needs._macos
+
+        def check(cfg, system):
+            """Of what a Mac is checked for, the helper application alone is real here."""
+            self.assertEqual(system, "darwin")
+            self.looks += 1
+            self.assertLess(self.looks, 6, "the needs are checked over and over")
+            [helper] = [need for need in as_on_a_mac(cfg, None) if need.what == needs.HELPER]
+            if not self.found_once_built:
+                helper = needs.Need(needs.HELPER, False, "it is nowhere")
+            return [needs.Need("ffmpeg", True, "/usr/bin/ffmpeg"), helper, *self.also]
+
+        patch = mock.patch.object(needs, "check", check)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def step(self, answers=(), yes=False, **changes):
+        """Take the step with a person who gives `answers`: whether the setup goes on, what
+        was printed and what went to the errors."""
+        self.person = Person(answers)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, changes), contextlib.chdir(self.home), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            goes_on = setup.Setup(self.person, None, job="Acme Ltd", yes=yes,
+                                  system="darwin").check()
+        self.assertEqual(self.person.answers, [], "every answer was asked for")
+        return goes_on, out.getvalue(), err.getvalue()
+
+    def assertInOrder(self, text, parts):
+        at = 0
+        for part in parts:
+            found = text.find(part, at)
+            self.assertNotEqual(found, -1, f"{part!r} is missing or comes too early in:\n{text}")
+            at = found + len(part)
+
+    def test_the_build_is_offered_and_what_it_built_is_found(self):
+        for answer in ("Yes", None):                    # None: Enter takes the default
+            with self.subTest(answer):
+                shutil.rmtree(self.own, ignore_errors=True)
+                self.looks = 0
+                goes_on, out, err = self.step([answer])
+                self.assertEqual((goes_on, err), (True, ""))
+                self.assertEqual(self.person.questions, [OFFER])
+                self.assertInOrder(out, [
+                    f"missing  the helper application: it is not at {self.program}; build it "
+                    "with `jobos client helper build`\n",
+                    "1 of 2 missing.", OFFER[0],
+                    "Building the JobOS helper application. This takes about a minute.\n",
+                    f"The helper application is at {self.app}.\n",
+                    "`jobos client allow` asks now.\n",
+                    "This computer has what the recorder needs.\n"])
+                self.assertEqual(tree(self.own), self.fresh())
+                self.assertEqual(self.looks, 2, "checked again after the build, and no more")
+
+    def test_where_nobody_is_asked_the_application_is_built(self):
+        goes_on, out, err = self.step(yes=True)
+        self.assertEqual((goes_on, err), (True, ""))
+        self.assertEqual(self.person.questions, [])
+        self.assertInOrder(out, ["Building the JobOS helper application.",
+                                 "This computer has what the recorder needs."])
+        self.assertTrue(self.program.is_file())
+
+    def test_a_person_who_declines_is_asked_what_now_as_for_any_missing_need(self):
+        goes_on, out, err = self.step(["No", "check again", "No", "Go on without"])
+        self.assertEqual((goes_on, err), (True, ""))
+        self.assertEqual(self.person.questions, [OFFER, WHAT_NOW, OFFER, WHAT_NOW])
+        self.assertEqual(self.tools.calls(), [], "nothing was built")
+        self.assertFalse(self.own.exists())
+        self.assertNotIn("has what the recorder needs", out)
+
+    def test_a_build_that_fails_is_shown_and_the_setup_goes_on_without(self):
+        goes_on, out, err = self.step(yes=True, STAND_IN_FAILS="swiftc")
+        self.assertEqual(goes_on, True)
+        self.assertEqual(err, f"the stand-in for swiftc fails\n{NOT_BUILT}\n")
+        self.assertNotIn("has what the recorder needs", out)
+        self.assertEqual(self.looks, 1, "nothing changed that a second look could find")
+        self.assertEqual(list(self.own.iterdir()), [])
+
+    def test_after_a_build_that_failed_the_person_can_have_it_built_again(self):
+        def repairs_it():
+            del os.environ["STAND_IN_FAILS"]
+            return "check again"
+
+        goes_on, out, err = self.step(["Yes", repairs_it, "Yes"], STAND_IN_FAILS="codesign")
+        self.assertEqual(goes_on, True)
+        self.assertEqual(self.person.questions, [OFFER, WHAT_NOW, OFFER])
+        self.assertEqual(err, f"the stand-in for codesign fails\n{NOT_BUILT}\n")
+        self.assertInOrder(out, [f"The helper application is at {self.app}.",
+                                 "This computer has what the recorder needs."])
+        self.assertEqual(tree(self.own), self.fresh())
+
+    def test_a_build_that_ends_well_and_does_not_bring_it_is_not_tried_again(self):
+        self.found_once_built = False
+        for answers, yes in (((), True), (["Yes", "check again", "Go on without"], False)):
+            with self.subTest(yes=yes):
+                self.looks = 0
+                goes_on, out, _ = self.step(answers, yes=yes)
+                self.assertEqual(goes_on, True)
+                self.assertEqual(len(self.tools.calls()), 3, "one build")
+                self.assertEqual(out.count("Building the JobOS helper application."), 1)
+                self.assertEqual(self.person.questions, [OFFER, WHAT_NOW, WHAT_NOW][:len(answers)])
+
+    def test_what_else_is_missing_does_not_keep_the_build_from_being_offered(self):
+        self.also = [needs.Need("ffmpeg's libopus", False, "this ffmpeg lacks it")]
+        goes_on, out, err = self.step(["Yes", "Go on without"])
+        self.assertEqual((goes_on, err), (True, ""))
+        self.assertEqual(self.person.questions, [OFFER, WHAT_NOW])
+        self.assertInOrder(out, ["2 of 3 missing.", f"The helper application is at {self.app}.",
+                                 "missing  ffmpeg's libopus: this ffmpeg lacks it\n",
+                                 "1 of 3 missing."])
+        self.assertEqual(out.count("missing  the helper application"), 1)
+
+    def test_nothing_is_offered_where_the_application_is_not_what_is_missing(self):
+        self.program.parent.mkdir(parents=True)
+        self.program.touch()
+        goes_on, out, _ = self.step()
+        self.assertEqual((goes_on, self.person.questions), (True, []))
+        self.assertIn("This computer has what the recorder needs.", out)
+        self.also = [needs.Need("ffmpeg's libopus", False, "this ffmpeg lacks it")]
+        goes_on, _, _ = self.step(["Go on without"])
+        self.assertEqual((goes_on, self.person.questions), (True, [WHAT_NOW]))
+        self.assertEqual(self.tools.calls(), [])
 
 
 if __name__ == "__main__":

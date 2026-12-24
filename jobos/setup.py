@@ -339,11 +339,13 @@ class Setup:
     def check(self) -> bool:
         """Step 4: what the recorder needs on this computer, as `jobos client check` lists
         it. Nothing is installed here: what is missing is shown with what brings it, and the
-        person has it checked again or goes on without. False when the recorder's settings
-        cannot be read."""
-        from jobos.client.recorder import needs, supervisor
+        person has it checked again or goes on without. The one thing that is built here, if
+        the person wants it, is the helper application for macOS, as `jobos client helper
+        build` builds it. False when the recorder's settings cannot be read."""
+        from jobos.client.recorder import macos_build, needs, supervisor
 
         settings = supervisor.settings_path()
+        built = False       # whether the helper application was built in this step
         while True:
             try:
                 cfg = supervisor.load_config(settings)
@@ -360,6 +362,14 @@ class Setup:
                                   f"{need.detail}")
             self.terminal.say(f"{len(missing)} of {len(found)} missing. The recorder starts "
                               "all the same, and records once they are there.")
+            # A build that ended well is not tried a second time: what it did not bring
+            # then, it would not bring now. One that failed can be, once the person has
+            # removed what kept it.
+            if not built and any(need.what == needs.HELPER for need in missing):
+                if self.offer("Build the helper application now?", ["Yes.", "No."]) == 0:
+                    built = macos_build.build(None, self.system) == 0
+                    if built:
+                        continue
             again = self.offer("JobOS installs nothing itself. What now?", [
                 "I have installed it: check again.", "Go on without it."], 1) == 0
             if not again:

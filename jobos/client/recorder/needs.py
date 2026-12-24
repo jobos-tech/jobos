@@ -29,6 +29,11 @@ class Need:
     """Where it is, when found; what to do about it, when not."""
 
 
+HELPER = "the helper application"
+"""What the need for the helper application of macOS is called. It is the one need that
+JobOS can bring itself, with `jobos client helper build`."""
+
+
 def check(cfg: dict, system: str = sys.platform) -> list[Need]:
     """What the recorder with the settings `cfg` needs on this computer, found or not."""
     ffmpeg = programs.find(cfg["ffmpeg"], system)
@@ -133,7 +138,7 @@ def _macos(cfg: dict, ffmpeg: str | None) -> list[Need]:
     needs = [Need("macOS 15 or later", recent,
                   release if recent else f"this is macOS {release or 'of an unknown version'}")]
     app = macos.app_program(cfg)
-    needs.append(Need("the helper application", os.path.exists(app),
+    needs.append(Need(HELPER, os.path.exists(app),
                       app if os.path.exists(app) else
                       f"it is not at {app}; build it with `jobos client helper build`"))
     return needs + _can(ffmpeg, "encoders", {"h264_videotoolbox": "to encode the pictures",
