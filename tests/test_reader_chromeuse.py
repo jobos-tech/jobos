@@ -1,0 +1,1405 @@
+"""The caller of the browser tool, with a stand-in for the tool's program.
+
+The stand-in is a program that a test writes into a temporary directory. It notes how it was
+started and answers from a table. No test starts a browser or the real tool, and the home
+directory in which the tool's files are looked for is a temporary one.
+"""
+
+import base64
+import contextlib
+import inspect
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import paths
+from jobos.client.reader import browser, redraw
+from jobos.client.reader.browser import Browser, BrowserError, ChromeUse, Tab
+
+FAKE = '''"""A stand-in for the browser tool, which answers from a table.
+
+Every start is appended to `calls.jsonl` beside this file: the arguments, the environment,
+the working directory and what stood on standard input. `table.json` holds the answers. The
+first entry whose `when` opens the command answers, if the tab it names, where it names one,
+is the tab of the command. An entry with `first` answers only that many times.
+"""
+import json
+import os
+import sys
+import time
+
+here = os.path.dirname(os.path.abspath(__file__))
+
+
+def read(name, default):
+    try:
+        with open(os.path.join(here, name), encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return default
+
+
+words = sys.argv[1:]
+with open(os.path.join(here, "calls.jsonl"), "a", encoding="utf-8") as log:
+    log.write(json.dumps({"argv": words, "env": dict(os.environ), "cwd": os.getcwd(),
+                          "stdin": sys.stdin.read(), "pid": os.getpid()}) + "\\n")
+table = read("table.json", {})
+if words == ["--version"]:
+    print(table.get("version", "chrome-use 1.5.318"))
+    print("Faults are reported at https://example.com/faults")
+    sys.exit(table.get("version_exit", 0))
+if words[:1] != ["--json"]:
+    print("the stand-in is asked with --json first", file=sys.stderr)
+    sys.exit(64)
+command, tab = words[1:], None
+if command[:1] == ["--tab"]:
+    tab, command = command[1], command[2:]
+used = read("used.json", {})
+answer = {}
+for place, entry in enumerate(table.get("answers", [])):
+    when = entry.get("when", [])
+    if command[:len(when)] != when or entry.get("tab", tab) != tab:
+        continue
+    if used.get(str(place), 0) >= entry.get("first", 1 << 30):
+        continue
+    used[str(place)] = used.get(str(place), 0) + 1
+    with open(os.path.join(here, "used.json"), "w", encoding="utf-8") as file:
+        json.dump(used, file)
+    answer = entry
+    break
+sys.stderr.write(answer.get("early", ""))
+sys.stderr.flush()
+time.sleep(answer.get("sleep", 0))
+if command[:1] == ["screenshot"] and answer.get("shot", True):
+    with open(command[1], "wb") as image:
+        image.write(b"not a picture")
+if "raw" in answer:
+    sys.stdout.buffer.write(bytes.fromhex(answer["raw"]))
+elif "error" in answer:
+    said = {"success": False, "error": answer["error"]}
+    if "code" in answer:
+        said["code"] = answer["code"]
+    print(json.dumps(said))
+else:
+    print(json.dumps(answer.get("say", {"success": True, "data": answer.get("data", {})})))
+sys.stderr.write(answer.get("stderr", ""))
+sys.exit(answer.get("exit", 1 if "error" in answer else 0))
+'''
+
+GUID = "5f0c9d3e-7a41-4b6e-9d52-0c1e8a7b9f10"
+"""The part of the address of the tool's connection that cannot be guessed. Whoever reads the
+address can drive the browser, so nothing the caller says may hold it."""
+
+NOTED = "connection-cdp-url"
+"""A name for the file in which the tool notes that address. The caller reads the file of the
+tool's directory whose name ends in `-cdp-url`."""
+
+FORBIDDEN = ("--force", "--activate", "--front", "--open-profile-window", "bringToFront")
+"""What the caller never asks for: a tab that is not its own, or anything shown to the person."""
+
+UNRECORDED = ("The tabs of this session could not be recorded before reconnecting: access "
+              "is denied.")
+
+
+def row(ref, url="https://chat.example.com/", title="Chat", group=7, **more):
+    """One tab of the session, as the tool's two lists show it."""
+    number = int(ref[1:])
+    return dict({"ref": ref, "url": url, "title": title, "group": group,
+                 "target": f"TARGET{number}", "chrome": 800 + number}, **more)
+
+
+def listing(*rows):
+    """The table's answers for the session's own list and for the list of every tab."""
+    own = [dict({"tabId": tab["ref"], "targetId": tab["target"], "type": "page",
+                 "url": tab.get("stale", tab["url"]), "title": tab["title"],
+                 "active": tab.get("active", False)},
+                **({"discarded": True} if tab.get("asleep") else {})) for tab in rows]
+    every = [{"handle": "chrome-tab:500", "chromeTabId": 500, "groupId": 3,
+              "url": "https://example.com/own", "title": "The person's own tab"}]
+    for tab in rows:
+        if tab.get("unlisted"):
+            continue
+        shown = {"handle": f"chrome-tab:{tab['chrome']}", "chromeTabId": tab["chrome"],
+                 "targetId": tab["target"], "url": tab["url"], "title": tab["title"],
+                 "discarded": tab.get("discarded", False)}
+        if tab["group"] is not None:
+            shown["groupId"] = tab["group"]
+        every.append(shown)
+    return [{"when": ["tab", "list", "--full"], "data": {"tabs": own}},
+            {"when": ["tab", "list", "--all"], "data": {"browserTabs": every}}]
+
+
+def page(value=None, kind=None, **more):
+    """The tool's answer to a script: what it returned, or the kind of its exception."""
+    said = {"ok": True, "value": value} if kind is None else {"ok": False, "kind": kind}
+    return dict({"when": ["eval", "--stdin"], "data": {"result": json.dumps(said)}}, **more)
+
+
+def failure(action, *arguments, **named):
+    """The `BrowserError` that `action` raises."""
+    try:
+        action(*arguments, **named)
+    except BrowserError as error:
+        return error
+    raise AssertionError("no BrowserError was raised")
+
+
+class Listening:
+    """A port of this computer that accepts connections, as the tool's connection to the
+    browser does while the browser runs with the tool's extension."""
+
+    def __init__(self):
+        self.socket = socket.socket()
+        self.socket.bind(("127.0.0.1", 0))
+        self.socket.listen(64)
+        self.socket.settimeout(0.05)
+        self.port = self.socket.getsockname()[1]
+        self._over = threading.Event()
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+        self._thread.start()
+
+    def _serve(self):
+        while not self._over.is_set():
+            try:
+                connection, _ = self.socket.accept()
+            except OSError:
+                continue
+            connection.close()
+
+    def close(self):
+        if not self._over.is_set():
+            self._over.set()
+            self._thread.join()
+            self.socket.close()
+
+
+class Drawn:
+    """Stands where the redraw of a still window stands, and notes the waits it is put
+    around: how many starts of the tool there had been when each began and ended."""
+
+    def __init__(self, starts):
+        self.word, self.count, self.spans, self._starts = "x11", 0, [], starts
+
+    @contextlib.contextmanager
+    def during(self):
+        began = self._starts()
+        try:
+            yield
+        finally:
+            self.count += 2
+            self.spans.append((began, self._starts()))
+
+    def look(self):
+        return self.word
+
+
+class Tool(unittest.TestCase):
+    """A computer with the stand-in for the tool, and a browser that is connected."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.fake = self.tmp / "fake_tool.py"
+        self.fake.write_text(FAKE, encoding="utf-8")
+        self.home = self.tmp / "home"
+        (self.home / ".chrome-use").mkdir(parents=True)
+        self.dirs = paths.Dirs(*(self.tmp / "jobos" / name
+                                 for name in ("config", "data", "state")))
+        self.listening = Listening()
+        self.addCleanup(self.listening.close)
+        self.secret = f"ws://127.0.0.1:{self.listening.port}/{GUID}"
+        self.address_file = self.home / ".chrome-use" / NOTED
+        self.address_file.write_text(self.secret + "\n", encoding="utf-8")
+        # What a system needs of its own variables, and three that must not arrive.
+        self.env = dict({name: os.environ[name] for name in browser.SYSTEM
+                         if name in os.environ},
+                        JOBOS_TEST_MARK="of the test's own environment",
+                        AGENT_BROWSER_SESSION="another", CHROME_USE_AUTO_UPGRADE="1")
+        self.installed = True
+        patch = mock.patch.object(browser, "program", self.program)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.nothing_forbidden)
+        self.table()
+
+    def program(self, given=None, env=None, platform=None, home=None):
+        if not self.installed:
+            return None
+        return [sys.executable, "-S", "-E", str(self.fake)]
+
+    def made(self, **more):
+        """A caller for the job `acme`. Nothing is drawn again unless a test says so."""
+        options = {"dirs": self.dirs, "home": self.home, "env": self.env,
+                   "redraw": redraw.Redraw(env={}, platform="none")}
+        return ChromeUse("acme", **dict(options, **more))
+
+    def started(self, *rows, answers=(), **more):
+        """A caller whose session has the tabs `rows`, and the tab its first `open` gave."""
+        self.table(*answers, *listing(*(rows or (row("t1"),))))
+        made = self.made(**more)
+        tab = made.open("about:blank")
+        self.forget()
+        return made, tab
+
+    def table(self, *answers, **more):
+        (self.tmp / "table.json").write_text(json.dumps(dict({"answers": answers}, **more)),
+                                             encoding="utf-8")
+        (self.tmp / "used.json").unlink(missing_ok=True)
+
+    def calls(self):
+        try:
+            lines = (self.tmp / "calls.jsonl").read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return []
+        return [json.loads(line) for line in lines]
+
+    def asked(self, *opening):
+        """What the tool was asked to do, in its order: each command line without the
+        `--json` it must begin with, the question for the version left out. With `opening`,
+        only the commands that begin so, whichever tab they name."""
+        asked = []
+        for call in self.calls():
+            if call["argv"] == ["--version"]:
+                continue
+            self.assertEqual(call["argv"][0], "--json", call["argv"])
+            words = call["argv"][1:]
+            command = words[2:] if words[:1] == ["--tab"] else words
+            if command[:len(opening)] == list(opening):
+                asked.append(words)
+        return asked
+
+    def forget(self):
+        self.nothing_forbidden()
+        (self.tmp / "calls.jsonl").unlink(missing_ok=True)
+
+    def nothing_forbidden(self):
+        for call in self.calls():
+            for word in FORBIDDEN:
+                self.assertNotIn(word, call["argv"])
+
+    def shown(self, error):
+        """Everything of an error that a log or a message could come to hold."""
+        self.assertIsNone(error.__context__, "an error the caller met is not carried along")
+        self.assertIsNone(error.__cause__)
+        return "\n".join((error.message, str(error), repr(error), repr(error.args),
+                          "".join(traceback.format_exception(error))))
+
+    def assert_no_address(self, text):
+        for part in (GUID, GUID[:8], GUID[-12:], str(self.listening.port)):
+            self.assertNotIn(part, text)
+
+
+class Interface(Tool):
+    def test_it_has_the_interfaces_methods_with_the_interfaces_arguments(self):
+        for name in ("tabs", "open", "close", "load", "evaluate", "frame", "click", "key",
+                     "end"):
+            with self.subTest(method=name):
+                self.assertEqual(inspect.signature(getattr(ChromeUse, name)),
+                                 inspect.signature(getattr(Browser, name)))
+
+    def test_it_starts_without_a_deadline_with_nothing_counted_and_without_a_start(self):
+        made = self.made()
+        self.assertIsNone(made.deadline)
+        self.assertEqual(made.frames, browser.new_frames("off:system"))
+        self.assertEqual(made.session, "jobos-acme")
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(made.directory.exists(), "nothing is written before the first step")
+
+
+class Program(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.home = self.tmp / "home"
+        self.none = mock.patch.object(browser, "places", lambda *given: [self.tmp / "none"])
+
+    def put(self, *parts):
+        path = self.tmp.joinpath(*parts)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n", encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def test_a_path_that_is_given_is_the_program(self):
+        given = self.put("given", "a-chrome-use")
+        self.put("home", ".local", "bin", "chrome-use")
+        self.assertEqual(browser.program(given, {"PATH": ""}, "linux", self.home), [str(given)])
+        self.assertEqual(browser.program(str(given), {}, "linux", self.home), [str(given)])
+        # A path that was given and holds nothing is not replaced by another program.
+        self.assertIsNone(browser.program(self.tmp / "gone", {"PATH": ""}, "linux", self.home))
+        self.assertIsNone(browser.program(self.tmp, {"PATH": ""}, "linux", self.home))
+
+    @unittest.skipUnless(os.name == "posix", "a program without a suffix is a POSIX program")
+    def test_without_one_the_path_of_the_environment_is_searched_first(self):
+        on_path = self.put("bin", "chrome-use")
+        self.put("home", ".local", "bin", "chrome-use")
+        self.assertEqual(browser.program(None, {"PATH": str(self.tmp / "bin")}, "linux",
+                                         self.home), [str(on_path)])
+        # The path of JobOS's own environment is not the one that is searched.
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "bin")}), self.none:
+            self.assertIsNone(browser.program(None, {}, "linux", self.home))
+            self.assertIsNone(browser.program(None, {"PATH": ""}, "linux", self.home))
+
+    def test_then_the_places_the_tools_installer_uses(self):
+        installed = self.put("home", ".local", "bin", "chrome-use")
+        for platform in ("linux", "darwin"):
+            self.assertEqual(browser.program(None, {"PATH": ""}, platform, self.home),
+                             [str(installed)])
+        self.assertEqual(browser.places("linux", self.home, {}),
+                         [self.home / ".local" / "bin" / "chrome-use",
+                          Path("/usr/local/bin/chrome-use")])
+        self.assertEqual(browser.places("darwin", self.home, {}),
+                         browser.places("linux", self.home, {}))
+        local = self.tmp / "local"
+        self.assertEqual(browser.places("win32", self.home, {"LOCALAPPDATA": str(local)}),
+                         [local / "Programs" / "chrome-use" / "chrome-use.exe"])
+        self.assertEqual(browser.places("win32", self.home, {}),
+                         [self.home / "AppData" / "Local" / "Programs" / "chrome-use"
+                          / "chrome-use.exe"])
+        there = self.put("local", "Programs", "chrome-use", "chrome-use.exe")
+        self.assertEqual(browser.program(None, {"PATH": "", "LOCALAPPDATA": str(local)},
+                                         "win32", self.home), [str(there)])
+
+    def test_nowhere_is_no_program(self):
+        with self.none:
+            self.assertIsNone(browser.program(None, {"PATH": ""}, "linux", self.home))
+            self.assertIsNone(browser.program(None, {}, "win32", self.home))
+
+
+class Environment(unittest.TestCase):
+    SWITCHES = {
+        "AGENT_BROWSER_KEEP_HIDDEN": "1", "AGENT_BROWSER_NO_AUTO_OPEN": "1",
+        "CHROME_USE_NO_BROWSER_SCAN": "1", "CHROME_USE_NO_UPDATE_CHECK": "1",
+        "CHROME_USE_NO_UPDATE_NOTICE": "1", "CHROME_USE_AUTO_UPGRADE": "0",
+        "AGENT_BROWSER_NO_UPDATE_CHECK": "1", "AGENT_BROWSER_NO_SKILL": "1",
+        "AGENT_BROWSER_SITES_NO_AUTO_UPDATE": "1", "AGENT_BROWSER_NO_REPORT_HINTS": "1",
+        "AGENT_BROWSER_TIMING": "0", "AGENT_BROWSER_GROUP_CLEANUP_MS": "0"}
+    OWN = {"PATH": "/opt/own/bin", "HOME": "/home/you", "JOBOS_HOME": "/srv/jobos",
+           "DISPLAY": ":7", "LANG": "another", "AGENT_BROWSER_KEEP_HIDDEN": "0",
+           "AGENT_BROWSER_SESSION": "another", "CHROME_USE_AUTO_UPGRADE": "1",
+           "AGENT_BROWSER_EXECUTABLE_PATH": "/x", "AGENT_BROWSER_DEDICATED_WINDOW": "1",
+           "SYSTEMROOT": "C:\\Windows", "LOCALAPPDATA": "C:\\Users\\you\\AppData\\Local"}
+
+    def test_it_is_the_persons_home_the_switches_and_the_session_and_nothing_else(self):
+        home = Path("/home/you")
+        for platform in ("linux", "darwin"):
+            with self.subTest(platform=platform):
+                self.assertEqual(
+                    browser.environment("jobos-acme", home, self.OWN, platform),
+                    dict(self.SWITCHES, PATH="/usr/bin:/bin", HOME=str(home), LANG="C.UTF-8",
+                         AGENT_BROWSER_SESSION="jobos-acme"))
+        self.assertNotIn("AGENT_BROWSER_SESSION",
+                         browser.environment(None, home, self.OWN, "linux"))
+
+    def test_on_windows_the_systems_own_variables_come_along(self):
+        home = Path("C:/Users/you")
+        system = {"SYSTEMROOT": "C:\\Windows", "SYSTEMDRIVE": "C:", "PATH": "C:\\Windows",
+                  "PATHEXT": ".EXE", "TEMP": "C:\\Temp", "TMP": "C:\\Temp",
+                  "USERPROFILE": "C:\\Users\\you", "USERNAME": "you",
+                  "APPDATA": "C:\\Users\\you\\AppData\\Roaming",
+                  "LOCALAPPDATA": "C:\\Users\\you\\AppData\\Local",
+                  "PROGRAMFILES": "C:\\Program Files", "PROGRAMDATA": "C:\\ProgramData",
+                  "COMPUTERNAME": "DESK"}
+        self.assertEqual(set(browser.SYSTEM), set(system))
+        own = dict(self.OWN, **system)
+        self.assertEqual(browser.environment("jobos-acme", home, own, "win32"),
+                         dict(self.SWITCHES, **system, HOME=str(home), LANG="C.UTF-8",
+                              AGENT_BROWSER_SESSION="jobos-acme"))
+        # A variable the system does not have is not made up.
+        self.assertEqual(browser.environment(None, home, {"SYSTEMROOT": "C:\\Windows"},
+                                             "win32"),
+                         dict(self.SWITCHES, SYSTEMROOT="C:\\Windows", HOME=str(home),
+                              LANG="C.UTF-8"))
+
+
+class Names(unittest.TestCase):
+    def test_a_session_is_named_from_its_job(self):
+        self.assertEqual(browser.session_name("acme"), "jobos-acme")
+        self.assertEqual(browser.session_name("globex-2"), "jobos-globex-2")
+        self.assertNotEqual(browser.session_name("acme"), browser.session_name("globex"))
+
+    def test_a_name_that_could_not_stand_on_a_command_line_or_in_a_path_is_not_used(self):
+        for job in ("", "Acme Ltd", "../acme", "acme/b", "--force", "a" * 64, "acme\n", "-a"):
+            with self.subTest(job=job):
+                name = browser.session_name(job)
+                self.assertRegex(name, r"\Ajobos-[0-9a-f]{12}\Z")
+                self.assertEqual(name, browser.session_name(job))
+        self.assertNotEqual(browser.session_name("Acme Ltd"), browser.session_name("../acme"))
+
+
+class Versions(unittest.TestCase):
+    def test_the_version_is_the_second_word_of_the_first_line(self):
+        self.assertEqual(browser.version_of("chrome-use 1.5.318\nFaults: https://example.com"),
+                         (1, 5, 318))
+        self.assertEqual(browser.version_of("chrome-use 1.7.3\n"), (1, 7, 3))
+        self.assertEqual(browser.version_of("chrome-use 2.0"), (2, 0))
+        for said in ("", "chrome-use", "another 1.5.318", "chrome-use latest", "1.5.318",
+                     "chrome-use 1.5.318-beta", "a notice\nchrome-use 1.5.318", "chrome-use 1"):
+            with self.subTest(said=said):
+                self.assertIsNone(browser.version_of(said))
+
+    def test_versions_are_compared_as_numbers(self):
+        self.assertEqual(browser.MINIMUM, (1, 5, 318))
+        self.assertLess(browser.version_of("chrome-use 1.5.99"), browser.MINIMUM)
+        self.assertGreater(browser.version_of("chrome-use 1.10.2"), browser.MINIMUM)
+        self.assertLess(browser.version_of("chrome-use 1.5"), browser.MINIMUM)
+
+
+class Faults(unittest.TestCase):
+    def of(self, said, code=""):
+        return browser.fault("press a key", said, code)
+
+    def test_a_tab_that_is_not_the_sessions_is_refused(self):
+        for said in ("Refusing to act on `chrome-tab:812`: this session does not own it.",
+                     "Refusing to select `t4`: this session does not own it; ask its owner.",
+                     "The tab of t3 is gone. Refusing to act on it rather than guess."):
+            with self.subTest(said=said):
+                self.assertEqual(self.of(said), ("refused", browser.refusal().message))
+
+    def test_a_browser_that_is_not_connected_is_told_apart(self):
+        for said in ("The extension isn't connected yet.", "The browser is not connected.",
+                     "The browser at that address is not accepting connections.",
+                     "The extension is not running.",
+                     "The extension isn't installed.", "Disconnected from the browser.",
+                     "DISCONNECTED"):
+            with self.subTest(said=said):
+                code, message = self.of(said)
+                self.assertEqual(code, "not_connected")
+                self.assertIn("Chrome is closed", message)
+        code, message = self.of("profile not open: Chrome runs and shows no window.",
+                                "profile_not_open")
+        self.assertEqual(code, "not_connected")
+        self.assertIn("no open window", message)
+        self.assertEqual(self.of("Auto-launch failed: profile not open: no window")[0],
+                         "not_connected")
+
+    def test_a_step_the_tool_gave_up_for_time_is_a_matter_of_time(self):
+        for said, code in (("The capture timed out after 25000 ms.", ""),
+                           ("CDP error: Timeout after 8 s", ""), ("It took too long.", "timeout")):
+            with self.subTest(said=said):
+                found, message = self.of(said, code)
+                self.assertEqual(found, "deadline")
+                self.assertIn("press a key", message)
+
+    def test_a_scripts_exception_is_named_by_its_kind_whatever_the_page_says(self):
+        self.assertEqual(self.of("Evaluation error: TypeError: the page's own words"),
+                         ("script", browser.script_error("TypeError").message))
+        self.assertEqual(self.of("Evaluation error: SyntaxError: Unexpected token"),
+                         ("script", browser.script_error("SyntaxError").message))
+        for said in ("Evaluation error: Quarterly figures: are down", "Evaluation error",
+                     "Evaluation error: the page says it timed out and is not connected",
+                     "Evaluation error: Error in a tab this session does not own it"):
+            with self.subTest(said=said):
+                self.assertIn(self.of(said), (("script", browser.script_error().message),
+                                              ("script", browser.script_error("Error").message)))
+        self.assertEqual(self.of("Evaluation error: the page says it timed out")[0], "script")
+
+    def test_a_refusal_that_repeats_the_page_is_told_without_its_words(self):
+        for code in ("selector_ambiguous", "element_occluded", "stale_ref",
+                     "kept_ref_unverified"):
+            with self.subTest(code=code):
+                found, message = self.of("3 elements match: the page's own words, which are "
+                                         "not connected and timed out", code)
+                self.assertEqual(found, "failed")
+                self.assertNotIn("own words", message)
+                self.assertIn(code, message)
+
+    def test_anything_else_is_a_failure_in_the_tools_words_shortened_and_masked(self):
+        code, message = self.of("No element matches\n   the selector  #send.", "element_not_found")
+        self.assertEqual(code, "failed")
+        self.assertIn("press a key", message)
+        self.assertIn("No element matches the selector #send.", message)
+        secret = f"ws://127.0.0.1:43123/{GUID}"
+        for said in ("x" * 190 + " " + secret + " and more", secret + " " + "x" * 400,
+                     "y" * 600):
+            with self.subTest(said=said[:20]):
+                code, message = self.of(said)
+                self.assertEqual(code, "failed")
+                self.assertLess(len(message), 300)
+                for part in (GUID, GUID[:8], GUID[-12:], "43123"):
+                    self.assertNotIn(part, message)
+        self.assertEqual(self.of(json.dumps(None))[0], "failed")
+
+
+class Source(unittest.TestCase):
+    LITERAL = re.compile(r'atob\("([A-Za-z0-9+/=]*)"\)')
+
+    def argument_in(self, text):
+        (found,) = self.LITERAL.findall(text)
+        return json.loads(base64.b64decode(found, validate=True))
+
+    def test_the_argument_reaches_the_page_as_data_that_the_page_parses(self):
+        hostile = {"id": '19:abc"); document.title = "x"; ("', "n": [7, None, True, 1.5],
+                   "more": ["</script>", "`${a}`", "a\\b\nc", "\u2028", "\ud83d", "\u00e9"]}
+        text = browser.source("(a) => a.id", hostile)
+        self.assertEqual(self.argument_in(text), hostile)
+        for words in ("document.title", "</script>", "${a}", "19:abc", "\u2028", "\u00e9"):
+            self.assertNotIn(words, text)
+        text.encode("ascii")        # nothing of the argument stands in it as it is
+        # Whatever the argument, the source is the same but for one literal of letters,
+        # digits and three signs, which cannot end a string or begin a statement.
+        other = browser.source("(a) => a.id", [1, 2])
+        self.assertEqual(self.LITERAL.sub("X", text), self.LITERAL.sub("X", other))
+        self.assertNotEqual(text, other)
+        self.assertIn("JSON.parse(atob(", text)
+
+    def test_without_an_argument_the_script_is_given_none(self):
+        self.assertIsNone(self.argument_in(browser.source("() => 1", None)))
+
+    def test_the_script_stands_as_it_is_on_lines_of_its_own(self):
+        script = "async (a) => {\n  return a; // the script's last word"
+        self.assertIn("\n" + script + "\n", browser.source(script, 1))
+
+    def test_what_is_no_json_value_is_no_argument(self):
+        with self.assertRaises(TypeError):
+            browser.source("(a) => a", {1, 2})
+        with self.assertRaises(ValueError):
+            browser.source("(a) => a", float("nan"))
+
+
+class Connection(Tool):
+    def test_a_port_that_accepts_is_a_browser_that_is_connected(self):
+        self.assertTrue(browser.accepts(self.home))
+        # A tool that was installed under its earlier name keeps its files under that name.
+        earlier = self.tmp / "earlier"
+        (earlier / ".agent-browser").mkdir(parents=True)
+        (earlier / ".agent-browser" / NOTED).write_text(
+            f"ws://localhost:{self.listening.port}/{GUID}", encoding="utf-8")
+        self.assertTrue(browser.accepts(earlier))
+
+    def test_without_an_address_or_with_nobody_at_it_the_browser_is_not_connected(self):
+        self.assertFalse(browser.accepts(self.tmp / "nobody"))
+        self.listening.close()
+        self.assertFalse(browser.accepts(self.home), "the file outlived what wrote it")
+
+    def test_a_file_the_tool_keeps_for_one_profile_of_the_browser_is_not_the_one(self):
+        # Its name goes on after the same words, and its address is another one.
+        self.address_file.rename(self.address_file.with_name(NOTED + "-profile-b"))
+        self.assertFalse(browser.accepts(self.home))
+        self.assertEqual(failure(self.made().open, "about:blank").code, "not_connected")
+
+    def test_only_this_computer_is_ever_asked(self):
+        for said in (f"ws://192.0.2.7:{self.listening.port}/{GUID}", f"ws://example.com:80/{GUID}",
+                     f"http://127.0.0.1:{self.listening.port}/{GUID}", "", "not an address",
+                     f"ws://127.0.0.1/{GUID}",
+                     f"ws://127.0.0.1.example.com:{self.listening.port}/{GUID}"):
+            with self.subTest(said=said[:30]):
+                self.address_file.write_text(said, encoding="utf-8")
+                with mock.patch.object(browser.socket, "create_connection") as asked:
+                    self.assertFalse(browser.accepts(self.home))
+                asked.assert_not_called()
+        # A port that is none is no reason to fail.
+        self.address_file.write_text(f"ws://127.0.0.1:99999999/{GUID}", encoding="utf-8")
+        with mock.patch.object(browser.socket, "create_connection",
+                               side_effect=OverflowError) as asked:
+            self.assertFalse(browser.accepts(self.home))
+        self.assertEqual(asked.call_args.args[0], ("127.0.0.1", 99999999))
+        self.address_file.write_bytes(b"\xff\xfe\x00")
+        self.assertFalse(browser.accepts(self.home))
+
+    def test_a_step_without_a_connection_starts_nothing(self):
+        made, tab = self.started()
+        self.address_file.unlink()
+        for action, arguments in ((made.tabs, ()), (made.open, ("about:blank",)),
+                                  (made.close, (tab,)), (made.load, (tab, "about:blank")),
+                                  (made.evaluate, (tab, "() => 1")), (made.frame, (tab,)),
+                                  (made.click, (tab, "#send")), (made.key, (tab, "Escape")),
+                                  (made.end, ())):
+            with self.subTest(action=action.__name__):
+                error = failure(action, *arguments)
+                self.assertEqual(error.code, "not_connected")
+                self.assertIn("Chrome is closed", error.message)
+        self.assertEqual(self.calls(), [], "the tool would look for a browser by itself")
+
+    def test_the_tools_own_word_for_it_is_the_same_reason(self):
+        made, tab = self.started(answers=[
+            {"when": ["press"], "error": "The extension isn't connected yet."},
+            {"when": ["click"], "raw": "", "stderr": "error: the browser is not accepting "
+                                                     "connections\n", "exit": 1}])
+        self.assertEqual(failure(made.key, tab, "Escape").code, "not_connected")
+        self.assertEqual(failure(made.click, tab, "#send").code, "not_connected")
+
+
+class Finding(Tool):
+    def test_a_computer_without_the_tool_is_told_where_it_comes_from(self):
+        self.installed = False
+        made = self.made()
+        error = failure(made.open, "about:blank")
+        self.assertEqual(error.code, "not_installed")
+        self.assertIn("https://github.com/leeguooooo/chrome-use", error.message)
+        self.assertEqual(browser.PAGE, "https://github.com/leeguooooo/chrome-use")
+        self.assertEqual(self.calls(), [])
+        # It is looked for again at the next step: it may have been installed meanwhile.
+        self.installed = True
+        self.table(*listing(row("t1")))
+        self.assertEqual(made.open("about:blank").id, "t1")
+
+    def test_the_program_that_is_given_is_the_one_that_is_looked_for(self):
+        with mock.patch.object(browser, "program", return_value=None) as looked:
+            failure(self.made(program="/opt/tool/chrome-use", platform="darwin").open,
+                    "about:blank")
+        looked.assert_called_once_with("/opt/tool/chrome-use", self.env, "darwin", self.home)
+
+    def test_an_older_tool_is_not_used(self):
+        for version in ("1.5.317", "1.4.999", "0.9"):
+            with self.subTest(version=version):
+                self.table(version=f"chrome-use {version}")
+                made = self.made()
+                error = failure(made.open, "about:blank")
+                self.assertEqual(error.code, "too_old")
+                self.assertIn(version, error.message)
+                self.assertIn("1.5.318", error.message)
+                self.assertEqual([call["argv"] for call in self.calls()], [["--version"]])
+                self.forget()
+
+    def test_the_version_is_asked_once_in_a_closed_environment_without_a_session(self):
+        self.table(*listing(row("t1")), version="chrome-use 1.7.3")
+        made = self.made()
+        tab = made.open("about:blank")
+        made.key(tab, "Escape")
+        made.tabs()
+        versions = [call for call in self.calls() if call["argv"] == ["--version"]]
+        self.assertEqual(len(versions), 1)
+        self.assertEqual(self.calls()[0], versions[0], "before anything is asked of it")
+        self.assertNotIn("AGENT_BROWSER_SESSION", versions[0]["env"])
+        self.assertNotIn("JOBOS_TEST_MARK", versions[0]["env"])
+        self.assertEqual(versions[0]["env"]["CHROME_USE_NO_UPDATE_CHECK"], "1")
+
+    def test_a_tool_that_does_not_say_its_version_or_cannot_start_is_a_failure(self):
+        for more in ({"version": "a program of another kind"}, {"version_exit": 3}):
+            with self.subTest(more=more):
+                self.table(**more)
+                error = failure(self.made().open, "about:blank")
+                self.assertEqual(error.code, "failed")
+                self.assertIn("version", error.message)
+        missing = [str(self.tmp / "no-such-program")]
+        with mock.patch.object(browser, "program", return_value=missing):
+            error = failure(self.made().open, "about:blank")
+        self.assertEqual(error.code, "failed")
+        self.assertIn("could not be started", error.message)
+
+
+class Starts(Tool):
+    def test_every_start_has_json_first_the_closed_environment_and_a_directory_of_its_own(self):
+        self.table(page(1), *listing(row("t1")))
+        made = self.made()
+        with mock.patch.object(browser.subprocess, "run", wraps=subprocess.run) as ran, \
+                mock.patch.object(browser, "quiet", return_value={"close_fds": True}):
+            tab = made.open("https://chat.example.com/")
+            made.key(tab, "Escape")
+            made.evaluate(tab, "() => 1")
+        closed = browser.environment("jobos-acme", self.home, self.env, sys.platform)
+        self.assertGreater(len(ran.call_args_list), 6)
+        for call in ran.call_args_list[1:]:
+            command, options = call.args[0], call.kwargs
+            self.assertEqual(command[:4], self.program())
+            self.assertEqual(command[4], "--json", "after `--` it would be typed as text")
+            self.assertEqual(options["env"], closed)
+            self.assertEqual(Path(options["cwd"]), made.directory)
+            self.assertIs(options["close_fds"], True, "what keeps a window from opening")
+            self.assertGreater(options["timeout"], 0)
+            self.assertLessEqual(options["timeout"], 60)
+            if "eval" in command:
+                self.assertIsInstance(options["input"], bytes)
+            else:
+                self.assertEqual(options["stdin"], subprocess.DEVNULL)
+        self.assertEqual(ran.call_args_list[0].kwargs["env"],
+                         browser.environment(None, self.home, self.env, sys.platform))
+        self.assertEqual(made.directory, self.dirs.state / "reader" / "jobos-acme")
+        for call in self.calls():
+            self.assertNotIn("JOBOS_TEST_MARK", call["env"])
+            self.assertEqual(call["env"]["CHROME_USE_AUTO_UPGRADE"], "0")
+            self.assertEqual(call["env"]["AGENT_BROWSER_KEEP_HIDDEN"], "1")
+            self.assertTrue(os.path.samefile(call["cwd"], made.directory))
+            self.assertFalse(os.path.samefile(call["cwd"], os.getcwd()))
+            if call["argv"] != ["--version"]:
+                self.assertEqual(call["env"]["AGENT_BROWSER_SESSION"], "jobos-acme")
+                self.assertEqual(call["stdin"] != "", "eval" in call["argv"])
+
+    def test_the_directory_is_the_persons_alone_and_one_for_each_job(self):
+        self.table(*listing(row("t1")))
+        made = self.made()
+        made.open("about:blank")
+        self.assertTrue(made.directory.is_dir())
+        if os.name == "posix":
+            self.assertEqual(made.directory.stat().st_mode & 0o777, 0o700)
+        other = ChromeUse("globex", dirs=self.dirs, home=self.home, env=self.env,
+                          redraw=redraw.Redraw(env={}, platform="none"))
+        self.assertEqual(other.directory, self.dirs.state / "reader" / "jobos-globex")
+        self.assertEqual(other.session, "jobos-globex")
+
+    def test_no_window_is_opened_for_a_start_on_windows(self):
+        self.assertEqual(browser.quiet("posix"), {})
+        self.assertEqual(browser.quiet("nt"), {"creationflags": 0x08000000})
+        self.assertEqual(browser.quiet(), browser.quiet(os.name))
+        if os.name == "nt":
+            self.assertEqual(browser.quiet()["creationflags"], subprocess.CREATE_NO_WINDOW)
+
+    def test_what_the_tool_prints_beside_its_answer_does_no_harm(self):
+        made, tab = self.started(answers=[
+            {"when": ["press"], "raw": ("a notice \u00e9\n".encode() + b"\xff\xfe not text\n"
+                                        + b'{"success": true, "data": {}}\n').hex(),
+             "stderr": "a new version is there\n"},
+            {"when": ["click"], "raw": b'["not", "an", "answer"]\n'.hex()},
+            {"when": ["eval"], "say": {"success": True, "data": ["not", "an", "object"]}}])
+        made.key(tab, "Escape")
+        error = failure(made.click, tab, "#send")
+        self.assertEqual(error.code, "failed")
+        self.assertIn("click", error.message)
+        self.assertEqual(failure(made.evaluate, tab, "() => 1").code, "failed")
+        # The answer is the last line that is one, whatever stands before it.
+        lines = [json.dumps({"success": True, "data": {"result": json.dumps(said)}})
+                 for said in ({"ok": False, "kind": "TypeError"}, {"ok": True, "value": 5})]
+        self.table({"when": ["eval"], "raw": ("\n".join(lines) + "\n").encode().hex()},
+                   *listing(row("t1")))
+        self.assertEqual(made.evaluate(tab, "() => 5"), 5)
+
+    def test_the_tools_own_code_for_a_refusal_is_read(self):
+        made, tab = self.started(answers=[
+            {"when": ["click"], "code": "selector_ambiguous",
+             "error": "3 elements match: the page's own words, which are not connected"},
+            {"when": ["press"], "say": {"success": False, "error": {
+                "code": "element_occluded", "message": "the page's own words timed out"}}}])
+        for error in (failure(made.click, tab, ".row"), failure(made.key, tab, "Escape")):
+            self.assertEqual(error.code, "failed")
+            self.assertNotIn("own words", self.shown(error))
+
+    def test_an_answer_that_says_it_failed_or_a_start_that_ends_badly_is_a_failure(self):
+        made, tab = self.started(answers=[
+            {"when": ["press"], "say": {"ok": False, "error": {"code": "x", "message": "no"}}},
+            {"when": ["click"], "say": {"success": True, "data": {}}, "exit": 2},
+            {"when": ["tab", "close"], "say": {"success": False, "error": "It did not close."}}])
+        self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+        self.assertEqual(failure(made.click, tab, "#send").code, "failed")
+        error = failure(made.close, tab)
+        self.assertEqual(error.code, "failed")
+        self.assertIn("It did not close.", error.message)
+        self.assertIn("close a tab", error.message)
+
+
+class Tabs(Tool):
+    def test_before_the_first_tab_there_are_none_and_nothing_is_asked(self):
+        made = self.made()
+        self.assertEqual(made.tabs(), [])
+        self.assertEqual(self.calls(), [], "a list would begin a session, which opens a tab")
+
+    def test_the_first_tab_is_made_by_opening_its_address_and_the_group_is_named(self):
+        self.table(*listing(row("t1", url="https://chat.example.com/", title="Chat")))
+        made = self.made()
+        tab = made.open("https://chat.example.com/")
+        self.assertEqual(tab, Tab("t1", "https://chat.example.com/", "Chat", True))
+        self.assertEqual(self.asked(), [["open", "https://chat.example.com/"],
+                                        ["session", "name", "JobOS"],
+                                        ["tab", "list", "--full"],
+                                        ["tab", "list", "--all", "--limit", "500"]])
+        self.assertEqual(browser.GROUP, "JobOS")
+        self.assertEqual(made.tabs(), [tab])
+
+    def test_a_group_that_cannot_be_named_does_not_stop_the_reader(self):
+        self.table({"when": ["session", "name"], "error": "The group has no name."},
+                   *listing(row("t1")))
+        self.assertEqual(self.made().open("about:blank").id, "t1")
+
+    def test_the_first_tab_is_the_one_the_tool_names_or_the_one_the_session_is_on(self):
+        rows = (row("t1"), row("t2", url="https://mail.example.com/", active=True), row("t3"))
+        self.table(*listing(*rows))
+        self.assertEqual(self.made().open("https://mail.example.com/").id, "t2")
+        self.table({"when": ["open"], "data": {"tabId": "t3"}}, *listing(*rows))
+        self.assertEqual(self.made().open("https://mail.example.com/").id, "t3")
+        self.table(*listing(row("t1"), row("t2")))
+        self.assertEqual(self.made().open("about:blank").id, "t1")
+        self.table(*listing())
+        error = failure(self.made().open, "about:blank")
+        self.assertEqual(error.code, "failed")
+
+    def test_a_further_tab_is_a_new_tab_of_the_session(self):
+        made, first = self.started(row("t1"))
+        self.table({"when": ["tab", "new"], "data": {"tabId": "t2"}},
+                   *listing(row("t1"), row("t2", url="https://mail.example.com/", title="Mail")))
+        second = made.open("https://mail.example.com/")
+        self.assertEqual(second, Tab("t2", "https://mail.example.com/", "Mail", True))
+        self.assertEqual(self.asked(), [["tab", "new", "https://mail.example.com/"],
+                                        ["tab", "list", "--full"],
+                                        ["tab", "list", "--all", "--limit", "500"]])
+        self.assertEqual(made.tabs(), [first, second])
+        self.table({"when": ["tab", "new"], "data": {"tabId": "t9"}}, *listing(row("t1")))
+        self.assertEqual(failure(made.open, "about:blank").code, "failed")
+
+    def test_only_an_address_a_browser_loads_is_opened_or_loaded(self):
+        made, tab = self.started()
+        for url in ("file:///etc/passwd", "javascript:alert(1)", "--force", "chrome://settings"):
+            with self.subTest(url=url):
+                self.assertEqual(failure(made.open, url).code, "failed")
+                self.assertEqual(failure(made.load, tab, url).code, "failed")
+        self.assertEqual(self.asked("open"), [])
+        self.assertEqual(self.asked("tab", "new"), [])
+        self.assertEqual(failure(self.made().open, "data:text/html,x").code, "failed")
+        self.assertEqual(self.asked("open"), [])
+
+    def test_a_tab_the_browser_has_unloaded_is_listed_as_not_loaded(self):
+        made, _ = self.started(
+            row("t1"), row("t2", discarded=True), row("t3", unlisted=True),
+            row("t4", url="https://chat.example.com/now", title="Now",
+                stale="https://chat.example.com/then"), row("t5", asleep=True))
+        self.assertEqual(made.tabs(), [
+            Tab("t1", "https://chat.example.com/", "Chat", True),
+            Tab("t2", "https://chat.example.com/", "Chat", False),
+            Tab("t3", "https://chat.example.com/", "Chat", False),
+            # The address is the browser's own word for it where the browser lists the tab.
+            Tab("t4", "https://chat.example.com/now", "Now", True),
+            Tab("t5", "https://chat.example.com/", "Chat", False)])
+        self.assertEqual(self.asked(), [["tab", "list", "--full"],
+                                        ["tab", "list", "--all", "--limit", "500"]])
+
+    def test_a_list_that_is_not_one_gives_no_tabs(self):
+        made, _ = self.started()
+        self.table({"when": ["tab", "list", "--full"],
+                    "data": {"tabs": [7, {"tabId": "chrome-tab:5"}, {"tabId": None}, "t1"]}},
+                   {"when": ["tab", "list", "--all"], "data": {"browserTabs": "none"}})
+        self.assertEqual(made.tabs(), [])
+
+    def test_a_tab_is_loaded_and_closed_by_its_name(self):
+        made, tab = self.started(row("t1"), row("t2"))
+        made.load(tab, "https://mail.example.com/inbox")
+        self.assertEqual(self.asked("open"),
+                         [["--tab", "t1", "open", "https://mail.example.com/inbox"]])
+        made.close(tab)
+        self.assertEqual(self.asked("tab", "close"), [["tab", "close", "t1"]])
+
+    def test_after_its_last_tab_is_closed_the_session_begins_anew(self):
+        made, tab = self.started(row("t1"))
+        made.close(tab)
+        self.forget()
+        self.assertEqual(made.tabs(), [])
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(failure(made.key, tab, "Escape").code, "refused")
+        made.open("about:blank")
+        self.assertEqual(self.asked()[:2], [["open", "about:blank"], ["session", "name", "JobOS"]])
+
+    def test_a_session_whose_tabs_are_gone_begins_anew(self):
+        made, tab = self.started(row("t1"))
+        self.table(*listing())
+        self.assertEqual(made.tabs(), [])
+        self.table({"when": ["tab", "close"], "data": {"sessionClosed": True}},
+                   *listing(row("t1"), row("t2")))
+        made.open("about:blank")
+        self.assertEqual(self.asked("open"), [["open", "about:blank"]])
+        self.forget()
+        made.close(made.tabs()[0])
+        self.forget()
+        made.open("about:blank")
+        self.assertEqual(self.asked("open"), [["open", "about:blank"]],
+                         "the tool said that closing the tab ended the session")
+
+    def test_ending_closes_the_session_and_forgets_its_tabs(self):
+        made, tab = self.started()
+        made.end()
+        self.assertEqual(self.asked(), [["close"]])
+        self.assertEqual(made.tabs(), [])
+        self.assertEqual(failure(made.frame, tab).code, "refused")
+        self.assertEqual(self.asked(), [["close"]])
+        # A session an earlier run left is ended too, though this run has not begun one.
+        self.forget()
+        self.made().end()
+        self.assertEqual(self.asked(), [["close"]])
+
+    def test_a_session_that_could_not_be_ended_is_said_and_begun_anew(self):
+        made, tab = self.started(answers=[{"when": ["close"], "error": "A tab is still open."}])
+        error = failure(made.end)
+        self.assertEqual(error.code, "failed")
+        self.assertIn("A tab is still open.", error.message)
+        self.assertEqual(made.tabs(), [])
+
+
+class Refusals(Tool):
+    STEPS = (("close", ()), ("load", ("https://example.com/",)), ("evaluate", ("() => 1",)),
+             ("frame", ()), ("click", ("#send",)), ("click", ("#send", True)),
+             ("key", ("Escape",)))
+
+    def refused(self, made, tab):
+        for name, arguments in self.STEPS:
+            with self.subTest(step=name, tab=tab.id):
+                error = failure(getattr(made, name), tab, *arguments)
+                self.assertEqual((error.code, error.message),
+                                 ("refused", browser.refusal().message))
+
+    def test_a_tab_that_is_not_among_the_sessions_is_refused(self):
+        made, _ = self.started(row("t1"))
+        self.refused(made, Tab("t7", "https://example.com/", "", True))
+        for command in self.asked():
+            self.assertEqual(command[:2], ["tab", "list"], "it was looked for, and no more")
+        self.refused(self.made(), Tab("t1", "https://chat.example.com/", "Chat", True))
+
+    def test_a_name_the_tool_did_not_give_never_stands_on_a_command_line(self):
+        made, _ = self.started(row("t1"))
+        for name in ("--force", "chrome-tab:500", "t1 --force", "t", "T1", "", "t1\n", 1, None):
+            self.refused(made, Tab(name, "https://example.com/", "", True))
+        self.assertEqual(self.calls(), [])
+
+    def test_a_tab_the_person_took_out_of_the_group_is_refused(self):
+        made, tab = self.started(row("t1", group=7), row("t2", group=7))
+        for group in (9, None):
+            self.table(*listing(row("t1", group=group), row("t2", group=7)))
+            self.refused(made, tab)
+            for command in self.asked():
+                self.assertEqual(command, ["tab", "list", "--all", "--limit", "500"])
+            self.forget()
+        # Its group is the one it was first seen in, also after it was listed elsewhere.
+        self.assertEqual([found.id for found in made.tabs()], ["t1", "t2"])
+        self.forget()
+        self.refused(made, tab)
+        made.key(Tab("t2", "", "", True), "Escape")
+        self.assertEqual(self.asked("press"), [["--tab", "t2", "press", "Escape"]])
+
+    def test_a_tab_the_browser_does_not_list_or_never_had_in_a_group_keeps_its_place(self):
+        made, tab = self.started(row("t1", group=7), row("t2", group=None))
+        self.table(*listing(row("t1", unlisted=True), row("t2", group=4)))
+        made.key(tab, "Escape")
+        made.key(Tab("t2", "", "", True), "Enter")
+        self.assertEqual(self.asked("press"), [["--tab", "t1", "press", "Escape"],
+                                               ["--tab", "t2", "press", "Enter"]])
+        # The group is asked for where one is known, before the step and not instead of it.
+        self.assertEqual(self.asked()[0], ["tab", "list", "--all", "--limit", "500"])
+        self.assertEqual(len(self.asked()), 3)
+
+    def test_a_tab_that_is_gone_from_the_session_loses_its_group(self):
+        made, tab = self.started(row("t1", group=7))
+        self.table(*listing(row("t2", group=7)))
+        made.tabs()
+        self.table(*listing(row("t1", group=9), row("t2", group=7)))
+        self.assertEqual([found.id for found in made.tabs()], ["t1", "t2"])
+        self.forget()
+        made.key(tab, "Escape")
+        self.assertEqual(self.asked("press"), [["--tab", "t1", "press", "Escape"]],
+                         "the name stands for a tab that was first seen in the other group")
+
+    def test_the_tools_own_refusal_is_the_same_reason(self):
+        made, tab = self.started(answers=[
+            {"when": ["press"], "error": "Refusing to act on `t1`: this session does not own "
+                                         "it."}])
+        error = failure(made.key, tab, "Escape")
+        self.assertEqual((error.code, error.message), ("refused", browser.refusal().message))
+
+
+class Scripts(Tool):
+    def test_a_script_travels_on_standard_input_and_its_value_comes_back(self):
+        value = {"rows": [{"id": "1798119990123", "text": "caf\u00e9"}], "n": 2, "none": None}
+        made, tab = self.started(answers=[page(value)])
+        self.assertEqual(made.evaluate(tab, "(a) => rows(a)", {"chat": "19:abc"}), value)
+        (call,) = self.calls()[-1:]
+        self.assertEqual(call["argv"], ["--json", "--tab", "t1", "eval", "--stdin"])
+        self.assertEqual(call["stdin"], browser.source("(a) => rows(a)", {"chat": "19:abc"}))
+        self.assertNotIn("19:abc", " ".join(call["argv"]))
+        self.assertNotIn("19:abc", call["stdin"])
+
+    def test_a_value_of_any_size_and_a_value_that_is_none(self):
+        made, tab = self.started(answers=[page("m" * 2_000_000, first=1), page(None)])
+        self.assertEqual(made.evaluate(tab, "() => big()"), "m" * 2_000_000)
+        self.assertIsNone(made.evaluate(tab, "() => {}"))
+        self.table({"when": ["eval"], "data": {"result": json.dumps({"ok": True})}},
+                   *listing(row("t1")))
+        self.assertIsNone(made.evaluate(tab, "() => undefined"))
+
+    def test_a_lone_surrogate_in_what_the_page_returns_is_replaced(self):
+        made, tab = self.started(answers=[page({"text": "cut \ud83d", "\udc00key": ["\ud83d"]})])
+        value = made.evaluate(tab, "() => rows()")
+        self.assertEqual(value, {"text": "cut \ufffd", "\ufffdkey": ["\ufffd"]})
+        json.dumps(value, ensure_ascii=False).encode("utf-8")
+
+    def test_an_exception_in_the_script_is_named_by_its_kind_and_never_by_the_pages_words(self):
+        made, tab = self.started(answers=[
+            page(kind="TypeError", first=1), page(kind="Quarterly figures", first=1),
+            {"when": ["eval"], "first": 1,
+             "error": "Evaluation error: SyntaxError: the page's own words"},
+            {"when": ["eval"], "error": "Evaluation error: the page's own words"}])
+        wanted = (browser.script_error("TypeError"), browser.script_error(),
+                  browser.script_error("SyntaxError"), browser.script_error())
+        for want in wanted:
+            error = failure(made.evaluate, tab, "() => rows()")
+            self.assertEqual((error.code, error.message), ("script", want.message))
+            self.assertNotIn("own words", self.shown(error))
+            self.assertNotIn("Quarterly", self.shown(error))
+
+    def test_an_answer_that_is_not_the_scripts_is_a_failure(self):
+        for result in ("not json", json.dumps(["ok"]), json.dumps({"ok": "yes"}), 7, None,
+                       json.dumps({"value": 1})):
+            with self.subTest(result=result):
+                made, tab = self.started(answers=[{"when": ["eval"], "data": {"result": result}}])
+                error = failure(made.evaluate, tab, "() => 1")
+                self.assertEqual(error.code, "failed")
+                self.assertIn("run a script", error.message)
+
+    def test_a_script_has_its_own_time(self):
+        made, tab = self.started(answers=[page(1)])
+        with mock.patch.object(browser.subprocess, "run", wraps=subprocess.run) as ran:
+            made.evaluate(tab, "() => 1")
+            made.evaluate(tab, "() => 1", seconds=2.5)
+        limits = [call.kwargs["timeout"] for call in ran.call_args_list
+                  if "eval" in call.args[0]]
+        self.assertEqual(limits, [10.0, 2.5])
+
+
+class Frames(Tool):
+    def test_a_frame_is_a_picture_that_is_thrown_away(self):
+        made, tab = self.started()
+        took = made.frame(tab)
+        (asked,) = self.asked("screenshot")
+        self.assertEqual(asked[:3], ["--tab", "t1", "screenshot"])
+        picture = Path(asked[3])
+        self.assertEqual(len(asked), 4)
+        self.assertEqual(picture.suffix, ".jpg")
+        self.assertEqual(picture.parent.parent, made.directory,
+                         "what a page shows is not written where others may read")
+        self.assertFalse(picture.exists())
+        self.assertFalse(picture.parent.exists())
+        self.assertIsInstance(took, float)
+        self.assertGreater(took, 0)
+
+    def test_every_frame_is_counted_with_the_time_it_took(self):
+        made, tab = self.started(answers=[{"when": ["screenshot"], "first": 1},
+                                          {"when": ["screenshot"], "sleep": 0.4}])
+        times = [made.frame(tab), made.frame(tab), made.frame(tab, seconds=30)]
+        self.assertGreaterEqual(times[1], 0.4)
+        self.assertEqual(made.frames, {
+            "asked": 3, "late": sum(took > browser.LATE for took in times),
+            "worst": round(max(times), 3), "redraws": 0, "redraw": "off:system"})
+        self.assertGreaterEqual(made.frames["late"], 2)
+
+    def test_the_time_of_a_frame_is_the_time_of_the_picture_alone(self):
+        made, tab = self.started()
+        slow = listing(row("t1"))
+        slow[1]["sleep"] = 1.0      # the look at the tab's group, which comes before
+        self.table(*slow)
+        began = time.monotonic()
+        took = made.frame(tab)
+        self.assertGreaterEqual(time.monotonic() - began, 1.0)
+        self.assertLess(took, 1.0)
+
+    def test_a_frame_that_does_not_come_in_its_time_is_given_up_and_counted(self):
+        made, tab = self.started(answers=[{"when": ["screenshot"], "sleep": 30}])
+        began = time.monotonic()
+        error = failure(made.frame, tab, seconds=1.0)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual((error.code, error.message),
+                         ("deadline", "The tab drew no frame within 1 seconds."))
+        self.assertEqual((made.frames["asked"], made.frames["late"]), (1, 1))
+        self.assertGreaterEqual(made.frames["worst"], 1.0)
+        self.assertEqual(list(made.directory.iterdir()), [], "its file is thrown away too")
+
+    def test_a_frame_that_is_refused_or_fails_is_no_frame(self):
+        made, tab = self.started(answers=[{"when": ["screenshot"], "error": "It broke."}])
+        self.assertEqual(failure(made.frame, tab).code, "failed")
+        self.assertEqual(failure(made.frame, Tab("t9", "", "", True)).code, "refused")
+        made.deadline = time.monotonic() - 1
+        self.assertEqual(failure(made.frame, tab).code, "deadline")
+        self.assertEqual(made.frames["asked"], 0)
+        self.assertEqual(list(made.directory.iterdir()), [])
+
+    def test_a_still_window_is_drawn_again_while_a_frame_a_click_or_a_key_is_waited_for(self):
+        drawn = Drawn(lambda: len(self.calls()))
+        made, tab = self.started(answers=[{"when": ["get", "box"],
+                                           "data": {"centerX": 40, "centerY": 60}}],
+                                 redraw=drawn)
+        self.assertEqual(made.frames["redraw"], "x11")
+        self.assertEqual(drawn.spans, [], "a list or a load waits for no frame")
+        steps = ((made.frame, (tab,), ["screenshot"]), (made.click, (tab, "#send"), ["click"]),
+                 (made.key, (tab, "Escape"), ["press"]),
+                 (made.click, (tab, "[data-row]", True), ["mouse", "move"]))
+        for place, (step, arguments, opening) in enumerate(steps):
+            with self.subTest(step=opening):
+                step(*arguments)
+                self.assertEqual(len(drawn.spans), place + 1)
+                began, ended = drawn.spans[-1]
+                commands = [call["argv"] for call in self.calls()]
+                inside = [words[3:3 + len(opening)] for words in commands[began:ended]]
+                self.assertIn(opening, inside)
+                for words in commands[:began]:
+                    self.assertNotEqual(words[3:3 + len(opening)], opening)
+                self.assertEqual(made.frames["redraws"], 2 * (place + 1))
+        drawn.word = "off:window"
+        made.frame(tab)
+        self.assertEqual(made.frames["redraw"], "off:window")
+
+
+class Input(Tool):
+    def test_a_click_is_the_tools_click_on_the_selector(self):
+        made, tab = self.started()
+        selector = '[role=treeitem][data-value$="|19:abc@thread.v2"] > span'
+        made.click(tab, selector)
+        self.assertEqual(self.asked("click"), [["--tab", "t1", "click", selector]])
+        self.assertEqual(self.asked("mouse"), [])
+
+    def test_a_right_click_is_a_press_and_a_release_at_the_elements_center(self):
+        made, tab = self.started(answers=[
+            {"when": ["get", "box"], "first": 1,
+             "data": {"x": 100, "y": 200, "width": 81, "height": 30, "centerX": 141,
+                      "centerY": 215}},
+            {"when": ["get", "box"], "data": {"x": 10.5, "y": 20, "width": 100, "height": 31}}])
+        made.click(tab, "[data-row]", right=True)
+        self.assertEqual(self.asked()[-4:], [
+            ["--tab", "t1", "get", "box", "[data-row]"],
+            ["--tab", "t1", "mouse", "move", "141", "215"],
+            ["--tab", "t1", "mouse", "down", "right"], ["--tab", "t1", "mouse", "up", "right"]])
+        self.assertEqual(self.asked("click"), [])
+        self.forget()
+        # A tool that names no center gives the box, whose center it is.
+        made.click(tab, "[data-row]", right=True)
+        self.assertEqual(self.asked("mouse", "move"), [["--tab", "t1", "mouse", "move", "61",
+                                                        "36"]])
+
+    def test_a_right_click_without_a_place_on_the_page_presses_nothing(self):
+        for box in ({}, {"centerX": -4, "centerY": 20}, {"centerX": 40, "centerY": "60"},
+                    {"centerX": True, "centerY": 60}, {"x": 5, "y": 5, "width": None},
+                    {"centerX": float("inf"), "centerY": 1}, {"centerX": 40, "centerY": -0.5}):
+            with self.subTest(box=box):
+                made, tab = self.started(answers=[{"when": ["get", "box"], "data": box}])
+                error = failure(made.click, tab, "[data-row]", right=True)
+                self.assertEqual(error.code, "failed")
+                self.assertEqual(self.asked("mouse"), [])
+
+    def test_a_right_click_that_fails_on_its_way_goes_no_further(self):
+        made, tab = self.started(answers=[
+            {"when": ["get", "box"], "data": {"centerX": 40, "centerY": 60}},
+            {"when": ["mouse", "down"], "error": "It broke."}])
+        self.assertEqual(failure(made.click, tab, "[data-row]", right=True).code, "failed")
+        self.assertEqual(self.asked("mouse", "up"), [])
+
+    def test_a_selector_that_the_tool_would_read_as_an_option_is_not_passed(self):
+        made, tab = self.started()
+        for selector in ("--force", "-x", "", " --force", "   ", 7, None):
+            for right in (False, True):
+                with self.subTest(selector=selector, right=right):
+                    self.assertEqual(failure(made.click, tab, selector, right).code, "failed")
+        self.assertEqual(self.calls(), [])
+
+    def test_a_key_is_pressed_by_its_name(self):
+        made, tab = self.started()
+        for key in ("Escape", "Enter", "Control+a", "ArrowDown", "F5"):
+            made.key(tab, key)
+        self.assertEqual(self.asked("press"), [["--tab", "t1", "press", key] for key in
+                                               ("Escape", "Enter", "Control+a", "ArrowDown",
+                                                "F5")])
+        self.forget()
+        for key in ("--force", "-", "", "Escape --force", "a b", "+", "Control+", 7, None):
+            with self.subTest(key=key):
+                self.assertEqual(failure(made.key, tab, key).code, "failed")
+        self.assertEqual(self.calls(), [])
+
+
+class Time(Tool):
+    def test_at_the_deadline_every_step_ends_before_it_starts_anything(self):
+        made, tab = self.started()
+        made.deadline = time.monotonic()
+        for action, arguments, doing in (
+                (made.tabs, (), "list the tabs"), (made.open, ("about:blank",), "open a tab"),
+                (made.close, (tab,), "close a tab"),
+                (made.load, (tab, "about:blank"), "load a page"),
+                (made.evaluate, (tab, "() => 1"), "run a script"),
+                (made.frame, (tab,), "draw a frame"), (made.click, (tab, "#send"), "click"),
+                (made.click, (tab, "#send", True), "click"),
+                (made.key, (tab, "Escape"), "press a key"), (made.end, (), "end its session")):
+            with self.subTest(action=action.__name__):
+                error = failure(action, *arguments)
+                self.assertEqual((error.code, error.message),
+                                 ("deadline", browser.out_of_time(doing).message))
+        self.assertEqual(self.calls(), [])
+        made.deadline = None
+        made.key(tab, "Escape")
+        self.assertEqual(len(self.asked("press")), 1)
+
+    def test_a_caller_that_has_begun_nothing_ends_at_the_deadline_too(self):
+        made = self.made()
+        made.deadline = time.monotonic() - 5
+        self.assertEqual(failure(made.tabs).code, "deadline")
+        self.assertEqual(failure(made.open, "about:blank").code, "deadline")
+        self.assertEqual(self.calls(), [])
+
+    def test_a_step_is_cut_at_its_own_time_and_leaves_no_process_behind(self):
+        made, tab = self.started(answers=[page(1, sleep=30)])
+        began = time.monotonic()
+        error = failure(made.evaluate, tab, "() => 1", seconds=1.0)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual(error.code, "deadline")
+        self.assertIn("1 seconds", error.message)
+        self.assertIn("run a script", error.message)
+        self.assertNotEqual(error.message, browser.out_of_time("run a script").message)
+        self.gone("eval")
+
+    def test_a_step_is_cut_at_the_deadline_where_that_comes_first(self):
+        made, tab = self.started(answers=[{"when": ["press"], "sleep": 30}])
+        with mock.patch.object(browser.subprocess, "run", wraps=subprocess.run) as ran:
+            made.deadline = time.monotonic() + 1.0
+            began = time.monotonic()
+            error = failure(made.key, tab, "Escape")
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual((error.code, error.message),
+                         ("deadline", browser.out_of_time("press a key").message))
+        for call in ran.call_args_list:
+            self.assertLessEqual(call.kwargs["timeout"], 1.0)
+        self.gone("press")
+
+    def gone(self, word):
+        """No start of the tool that held `word` is still a process."""
+        for call in self.calls():
+            if word in call["argv"] and os.name == "posix":
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(call["pid"], 0)
+
+
+class Secret(Tool):
+    def test_the_address_of_the_tools_connection_is_in_nothing_the_caller_says(self):
+        tail = " " + "x" * 280
+        answers = (
+            {"error": f"cannot reach {self.secret} now"},
+            {"error": {"message": f"connect('{self.secret}') failed"}},
+            {"raw": "", "stderr": f"it stopped: {self.secret} refused\n", "exit": 101},
+            {"raw": f"connecting to {self.secret}\n".encode().hex(), "exit": 1},
+            # Cut to its last 300 characters, what the tool said would begin inside the
+            # address, where nothing shows that an address stands there.
+            {"raw": "", "stderr": self.secret + tail, "exit": 1},
+            {"error": "x" * 180 + " " + self.secret},
+            {"error": f"Evaluation error: Error: {self.secret}"},
+            {"error": f"Refusing to act on {self.secret}: this session does not own it."},
+            {"early": f"waiting for {self.secret}\n", "sleep": 30})
+        for answer in answers:
+            with self.subTest(answer=sorted(answer)):
+                made, tab = self.started(answers=[dict(answer, when=["press"])])
+                made.deadline = time.monotonic() + (1.0 if "sleep" in answer else 60)
+                error = failure(made.key, tab, "Escape")
+                self.assert_no_address(self.shown(error))
+                self.assert_no_address(json.dumps(made.describe()))
+                self.assert_no_address(json.dumps(made.frames))
+
+    def test_it_is_read_only_to_see_whether_it_accepts(self):
+        self.address_file.write_text(f"ws://127.0.0.1:1/{GUID}", encoding="utf-8")
+        made = self.made()
+        error = failure(made.open, "about:blank")
+        self.assertEqual(error.code, "not_connected")
+        self.assert_no_address(self.shown(error).replace("127.0.0.1:1/", ""))
+        self.assertNotIn(GUID, json.dumps(made.describe()))
+        self.assertNotIn(GUID, repr(vars(made)))
+
+
+class Repair(Tool):
+    """A session of the tool on Windows can refuse every command after the browser was
+    started anew, until its own background process is ended."""
+
+    def daemon(self, made):
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        (self.home / ".chrome-use" / f"{made.session}.pid").write_text(f"{process.pid}\n",
+                                                                      encoding="utf-8")
+        return process
+
+    def test_on_windows_its_process_is_ended_and_the_step_is_made_once_more(self):
+        made, tab = self.started(platform="win32", answers=[
+            {"when": ["press"], "first": 1, "error": UNRECORDED}])
+        process = self.daemon(made)
+        made.key(tab, "Escape")
+        self.assertIsNotNone(process.wait(30), "the session's process was not ended")
+        self.assertEqual(self.asked("press"), [["--tab", "t1", "press", "Escape"]] * 2)
+
+    def test_the_step_is_made_once_more_and_not_again(self):
+        made, tab = self.started(platform="win32", answers=[
+            {"when": ["press"], "error": UNRECORDED}])
+        process = self.daemon(made)
+        error = failure(made.key, tab, "Escape")
+        self.assertEqual(error.code, "failed")
+        self.assertIn("could not be recorded", error.message)
+        self.assertEqual(len(self.asked("press")), 2)
+        self.assertIsNotNone(process.wait(30))
+
+    def test_without_a_process_to_end_the_refusal_stands(self):
+        made, tab = self.started(platform="win32", answers=[
+            {"when": ["press"], "error": UNRECORDED}])
+        self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+        (self.home / ".chrome-use" / f"{made.session}.pid").write_text("no number")
+        self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+        self.assertEqual(len(self.asked("press")), 2)
+
+    def test_another_refusal_ends_no_process(self):
+        made, tab = self.started(platform="win32", answers=[
+            {"when": ["press"], "error": "It broke."}])
+        process = self.daemon(made)
+        self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+        self.assertEqual(len(self.asked("press")), 1)
+        self.assertIsNone(process.poll())
+
+    @unittest.skipIf(os.name == "nt", "the other systems are the subject")
+    def test_on_the_other_systems_nothing_is_ended(self):
+        for platform in ("linux", "darwin"):
+            with self.subTest(platform=platform):
+                made, tab = self.started(platform=platform, answers=[
+                    {"when": ["press"], "first": 1, "error": UNRECORDED}])
+                process = self.daemon(made)
+                self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+                self.assertEqual(len(self.asked("press")), 1)
+                self.assertIsNone(process.poll())
+
+
+class Describe(Tool):
+    def test_it_says_what_a_check_prints(self):
+        self.table(version="chrome-use 1.7.3")
+        made = self.made()
+        self.assertEqual(made.describe(), {
+            "program": " ".join(self.program()), "version": "1.7.3", "minimum": "1.5.318",
+            "connected": True, "session": "jobos-acme", "redraw": "off:system", "error": "",
+            "message": ""})
+        self.assertEqual([call["argv"] for call in self.calls()], [["--version"]],
+                         "nothing is asked of the browser, and no session is begun")
+        json.dumps(made.describe())
+
+    def test_it_says_what_is_missing_instead_of_failing(self):
+        made = self.made()
+        self.installed = False
+        found = made.describe()
+        self.assertEqual((found["program"], found["version"], found["error"]),
+                         (None, None, "not_installed"))
+        self.assertIn(browser.PAGE, found["message"])
+        self.installed = True
+        self.table(version="chrome-use 1.5.200")
+        found = self.made().describe()
+        self.assertEqual((found["version"], found["error"]), ("1.5.200", "too_old"))
+        self.assertIn("1.5.318", found["message"])
+        self.table(version="something else")
+        found = self.made().describe()
+        self.assertEqual((found["version"], found["error"]), (None, "failed"))
+        self.table()
+        self.listening.close()
+        found = self.made().describe()
+        self.assertEqual((found["version"], found["connected"], found["error"]),
+                         (None if sys.platform == "win32" else "1.5.318", False,
+                          "not_connected"))
+        self.assertIn("Chrome is closed", found["message"])
+
+    def test_it_says_what_the_redraw_finds_when_it_looks(self):
+        drawn = Drawn(lambda: 0)
+        drawn.look = lambda: "off:window"
+        made = self.made(redraw=drawn)
+        self.assertEqual(made.describe()["redraw"], "off:window")
+        self.assertEqual(made.frames["redraw"], "off:window")
+
+    def test_on_windows_the_tool_is_not_started_while_the_browser_is_not_connected(self):
+        self.listening.close()
+        found = self.made(platform="win32").describe()
+        self.assertEqual((found["version"], found["connected"], found["error"]),
+                         (None, False, "not_connected"))
+        self.assertEqual(self.calls(), [], "where the system blocks the program, each start "
+                                           "shows the person a message")
+
+
+if __name__ == "__main__":
+    unittest.main()
