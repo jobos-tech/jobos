@@ -1,6 +1,7 @@
 # Installs JobOS for the account that runs this, with uv (https://docs.astral.sh/uv/):
 #
-#   1. If there is no `uv` command, uv is installed first, by uv's own installer.
+#   1. If there is no `uv` command, and no uv in the directory that uv's own installer puts
+#      it into, uv is installed first, by that installer.
 #   2. `uv tool install` puts JobOS into uv's directory for tools.
 #   3. The installed `jobos` is asked for its version, and this says what to run next.
 #
@@ -41,15 +42,20 @@
 
         $uv = Find-Program "uv"
         if (-not $uv) {
+            # Where uv's installer puts uv. An earlier run may have put it there: the
+            # directory is on the PATH of terminals that were opened afterward, and of no
+            # other.
+            $uvDirs = @($env:XDG_BIN_HOME, (Join-Path (Join-Path $HOME ".local") "bin"))
+            $uv = Find-Program "uv" $uvDirs
+        }
+        if (-not $uv) {
             Write-Host "JobOS is installed with uv, which this computer does not have yet."
             Write-Host "Installing uv first, with its own installer from $installer"
             # In a PowerShell of its own, as uv's instructions run it.
             $shell = (Get-Process -Id $PID).Path
             & $shell -NoProfile -ExecutionPolicy Bypass -Command "irm '$installer' | iex"
             if ($LASTEXITCODE -ne 0) { throw "uv's installer from $installer failed" }
-            # uv is now on the PATH of terminals that are opened afterward, not of this one.
-            $homeBin = Join-Path (Join-Path $HOME ".local") "bin"
-            $uv = Find-Program "uv" @($env:XDG_BIN_HOME, $homeBin)
+            $uv = Find-Program "uv" $uvDirs
             if (-not $uv) { $uv = Find-Program "uv" }
             if (-not $uv) {
                 throw "uv was installed, but it is not found; try again in a new terminal"

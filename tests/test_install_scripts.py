@@ -99,15 +99,18 @@ class Stage(unittest.TestCase):
         self.install = f"uv tool install --upgrade {self.source}"
         self.installed = [self.install, "uv tool dir --bin", "jobos --version"]
 
-    def stand_in(self, name, directory):
-        """Put a stand-in for the program `name` into `directory`. Returns its file."""
+    def stand_in(self, name, directory, noted=None):
+        """Put a stand-in for the program `name` into `directory`. Returns its file. Its
+        calls are noted under the program's name, or under `noted` where two stand-ins for
+        one program have to be told apart."""
+        noted = noted or name
         if WINDOWS:
             path = directory / f"{name}.cmd"
-            path.write_text(f'@"{sys.executable}" "{self.program}" {name} %*\n',
+            path.write_text(f'@"{sys.executable}" "{self.program}" {noted} %*\n',
                             encoding="mbcs")
         else:
             path = directory / name
-            path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{self.program}" {name} "$@"\n',
+            path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{self.program}" {noted} "$@"\n',
                             encoding="utf-8")
             path.chmod(0o755)
         return path
@@ -194,6 +197,8 @@ class InstallSh(Stage):
         address = "https://uv.example.com/install.sh"
         for name, shell in SHELLS:
             with self.subTest(name):
+                # What the installer brought for the shell before this one is not there.
+                (self.tools / "uv").unlink(missing_ok=True)
                 code, out, err = self.run_script(shell, JOBOS_UV_INSTALLER=address,
                                                  STAND_IN_INSTALLS_TO=str(self.tools))
                 self.assertEqual((code, err), (0, ""))
@@ -219,6 +224,38 @@ class InstallSh(Stage):
         code, _, err = self.run_script(STAND_IN_INSTALLS_TO=str(self.bin))
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.calls(), [self.fetch, "installer"] + self.installed)
+
+    def test_a_uv_in_uvs_own_directory_is_used_and_nothing_is_fetched(self):
+        """An earlier run put uv there. The directory is on the `PATH` only of shells that
+        were opened afterward, so a second run in the same terminal, or one from a program
+        with a short `PATH`, does not find a `uv` command."""
+        self.stand_in("uv", self.tools)
+        self.stand_in("curl", self.bin)
+        self.stand_in("wget", self.bin)
+        for name, shell in SHELLS:
+            with self.subTest(name):
+                code, out, err = self.run_script(shell)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.calls(), self.installed)
+                self.assertNotIn("Installing uv", out)
+                self.assertIn(f'\n    "{self.tools}/jobos" setup\n', out)
+
+    def test_a_uv_where_its_installer_was_told_to_put_it_is_used_before_the_homes(self):
+        elsewhere = self.tmp / "other bin"
+        elsewhere.mkdir()
+        self.stand_in("uv", elsewhere)
+        self.stand_in("uv", self.tools, noted="the-uv-of-the-home")
+        self.stand_in("curl", self.bin)
+        code, _, err = self.run_script(XDG_BIN_HOME=str(elsewhere))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.calls(), self.installed)
+
+    def test_a_uv_on_the_path_is_used_before_one_in_uvs_own_directory(self):
+        self.stand_in("uv", self.bin)
+        self.stand_in("uv", self.tools, noted="the-uv-of-the-home")
+        code, _, err = self.run_script()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.calls(), self.installed)
 
     def test_wget_fetches_the_installer_where_there_is_no_curl(self):
         self.stand_in("wget", self.bin)
@@ -395,6 +432,35 @@ class InstallPs1(Stage):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), ["installer"] + self.installed)
 
+    def test_a_uv_in_uvs_own_directory_is_used_and_nothing_is_fetched(self):
+        """An earlier run put uv there. The directory is on the `PATH` only of terminals
+        that were opened afterward, so a second run in the same one finds no `uv`."""
+        self.stand_in("uv", self.tools)
+        code, out, err = self.run_script(JOBOS_UV_INSTALLER=self.installer())
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.fetched, [])
+        self.assertEqual(self.calls(), self.installed)
+        self.assertNotIn("Installing uv", out)
+        self.assertIn(f'\n    & "{self.jobos}" setup\n', out)
+
+    def test_a_uv_where_its_installer_was_told_to_put_it_is_used_before_the_homes(self):
+        elsewhere = self.tmp / "other bin"
+        elsewhere.mkdir()
+        self.stand_in("uv", elsewhere)
+        self.stand_in("uv", self.tools, noted="the-uv-of-the-home")
+        code, _, err = self.run_script(JOBOS_UV_INSTALLER=self.installer(),
+                                       XDG_BIN_HOME=str(elsewhere))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.fetched, [])
+        self.assertEqual(self.calls(), self.installed)
+
+    def test_a_uv_on_the_path_is_used_before_one_in_uvs_own_directory(self):
+        self.stand_in("uv", self.bin)
+        self.stand_in("uv", self.tools, noted="the-uv-of-the-home")
+        code, _, err = self.run_script()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.calls(), self.installed)
+
     def test_without_a_source_the_public_repository_is_installed(self):
         self.stand_in("uv", self.bin)
         code, _, err = self.run_script(JOBOS_SOURCE=None)
@@ -502,8 +568,23 @@ class WhatTheScriptsAre(unittest.TestCase):
             with self.subTest(name):
                 for part in ("tool install --upgrade", "tool dir --bin", "--version",
                              "jobos setup", "uv tool update-shell", REPOSITORY,
-                             f"https://astral.sh/uv/{name}"):
+                             f"https://astral.sh/uv/{name}", "XDG_BIN_HOME", ".local"):
                     self.assertIn(part, text)
+
+    def test_each_looks_into_uvs_own_directory_before_it_fetches_uvs_installer(self):
+        """What a run of a script shows where its shell is installed, held for both on
+        every system as far as their text can hold it: the directory is looked into twice,
+        and the first time comes before the fetch."""
+        for name, look, fetch in (
+                ("install.sh", "uv=$(installed_uv)", 'curl -LsSf "$installer"'),
+                ("install.ps1", '$uv = Find-Program "uv" $uvDirs', "irm '$installer'")):
+            with self.subTest(name):
+                code = "\n".join(line for line in self.texts[name].splitlines()
+                                 if not line.lstrip().startswith("#"))
+                self.assertEqual(code.count(look), 2)
+                self.assertEqual(code.count(fetch), 1)
+                self.assertLess(code.index(look), code.index(fetch))
+                self.assertGreater(code.rindex(look), code.index(fetch))
 
     def test_the_powershell_script_never_ends_the_powershell_it_is_pasted_into(self):
         """`exit` in text that `iex` evaluates closes the person's window. The script may

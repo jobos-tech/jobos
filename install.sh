@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs JobOS for the account that runs this, with uv (https://docs.astral.sh/uv/):
 #
-#   1. If there is no `uv` command, uv is installed first, by uv's own installer.
+#   1. If there is no `uv` command, and no uv in the directory that uv's own installer puts
+#      it into, uv is installed first, by that installer.
 #   2. `uv tool install` puts JobOS into uv's directory for tools.
 #   3. The installed `jobos` is asked for its version, and this says what to run next.
 #
@@ -22,6 +23,19 @@ fail() {
     exit 1
 }
 
+# Prints the uv in the directory that uv's installer puts it into, where there is one. An
+# earlier run may have put it there: the directory is on the PATH of shells that were opened
+# afterward, and of no other.
+installed_uv() {
+    for dir in "${XDG_BIN_HOME:-$HOME/.local/bin}" "$HOME/.local/bin"; do
+        if [ -x "$dir/uv" ]; then
+            printf '%s\n' "$dir/uv"
+            return 0
+        fi
+    done
+    return 1
+}
+
 # All of it is one function that the last line calls. A shell that is handed this text
 # through a pipe then runs nothing of a download that broke off, and no program started here
 # can take the rest of the text for its own input.
@@ -29,7 +43,7 @@ main() {
     from=${JOBOS_SOURCE:-git+https://github.com/jobos-tech/jobos}
     installer=${JOBOS_UV_INSTALLER:-https://astral.sh/uv/install.sh}
 
-    uv=$(command -v uv) || uv=
+    uv=$(command -v uv) || uv=$(installed_uv) || uv=
     if [ -z "$uv" ]; then
         echo "JobOS is installed with uv, which this computer does not have yet."
         echo "Installing uv first, with its own installer from $installer"
@@ -43,14 +57,7 @@ main() {
             fail "neither curl nor wget is here to fetch uv's installer from $installer"
         fi
         printf '%s\n' "$fetched" | sh || fail "uv's installer from $installer failed"
-        # uv is now on the PATH of shells that are opened afterward, not of this one.
-        for dir in "${XDG_BIN_HOME:-$HOME/.local/bin}" "$HOME/.local/bin"; do
-            if [ -x "$dir/uv" ]; then
-                uv=$dir/uv
-                break
-            fi
-        done
-        [ -n "$uv" ] || uv=$(command -v uv) ||
+        uv=$(installed_uv) || uv=$(command -v uv) ||
             fail "uv was installed, but it is not found; try again in a new terminal"
     fi
 
