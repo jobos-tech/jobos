@@ -17,9 +17,9 @@ screen that is still from the start gives `ddagrab` no first picture at all; tha
 GDI. ffmpeg has no input for what the computer plays, so the sound feeder reads both sides from
 WASAPI itself.
 
-One recorder runs per login session. It holds the mutex `RUNNING` for as long as it lives and
-stops when a process of the same session sets the event `STOP`, which is what `request_stop`
-does.
+One recorder runs per ring. It holds a mutex for as long as it lives and stops when a process
+of the same login session sets an event, which is what `request_stop` does. `names` makes
+the names of both from the ring's directory.
 
 The system's libraries, COM and the registry are reached through the standard library alone.
 They are loaded inside the functions that use them, so the module imports on every system.
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import hashlib
 import os
 import signal
 import subprocess
@@ -46,8 +47,9 @@ WINDOWS = sys.platform == "win32"
 
 RUNNING = "Local\\JobOS-recorder"
 STOP = "Local\\JobOS-recorder-stop"
-"""The names by which the processes of one login session find its recorder: a mutex that exists
-while the recorder runs, and an event that asks it to stop.
+"""How the names begin by which the processes of one login session find the recorder of a
+ring: a mutex that exists while the recorder runs, and an event that asks it to stop. `names`
+completes them for one ring.
 
 `Local\\` is the namespace of the session. Making and opening a name there needs no privilege,
 and each session has names of its own, so every person who is logged in can have a recorder."""
@@ -200,8 +202,21 @@ def own_job():
     return job      # a handle that nothing closes before the process ends
 
 
-def request_stop() -> bool:
-    """Ask the recorder of this login session to stop. Whether there was one to ask.
+def names(root) -> tuple[str, str]:
+    """The names of the mutex and of the stop event of the recorder whose ring is the
+    directory `root`.
+
+    Both end with the first eight hexadecimal digits of the SHA-256 of the directory's
+    absolute path. So each ring has one recorder, a second copy of JobOS in the same session
+    records beside the first, and a request to stop reaches the recorder of its own ring only.
+    """
+    ring = hashlib.sha256(os.path.abspath(root).encode()).hexdigest()[:8]
+    return f"{RUNNING}-{ring}", f"{STOP}-{ring}"
+
+
+def request_stop(root) -> bool:
+    """Ask the recorder of the ring in the directory `root` to stop. Whether there was one to
+    ask.
 
     Any process of the same person in the same session may call this. The recorder then closes
     its files and ends, which takes a few seconds. The answer is False once it has ended, so a
@@ -211,7 +226,7 @@ def request_stop() -> bool:
         return False
     # 0x0002 is EVENT_MODIFY_STATE, the one right that setting an event needs.
     event = function("kernel32", "OpenEventW", c_void_p, c_uint32, c_int, c_wchar_p)(
-        0x0002, 0, STOP)
+        0x0002, 0, names(root)[1])
     if not event:
         return False
     try:
@@ -250,14 +265,15 @@ class Capture(shared.Capture):
             function("kernel32", "GetCurrentProcess", c_void_p)(), BELOW_NORMAL)
 
     def claim(self):
-        """Be the one recorder of this session, and stop when `request_stop` asks for it."""
+        """Be the one recorder of this ring, and stop when `request_stop` asks for it."""
+        running, stop = names(self.cfg["root"])
         create = function("kernel32", "CreateMutexW", c_void_p, c_void_p, c_int, c_wchar_p)
-        self.mutex = create(None, 1, RUNNING)       # held until the process ends
+        self.mutex = create(None, 1, running)       # held until the process ends
         if last_error() == 183:                     # ERROR_ALREADY_EXISTS
             raise recorder.AlreadyRunning()
         # An event that stays set until it is reset by hand, and starts unset.
         event = function("kernel32", "CreateEventW", c_void_p, c_void_p, c_int, c_int,
-                         c_wchar_p)(None, 1, 0, STOP)
+                         c_wchar_p)(None, 1, 0, stop)
         wait = function("kernel32", "WaitForSingleObject", c_uint32, c_void_p, c_uint32)
 
         def watch():

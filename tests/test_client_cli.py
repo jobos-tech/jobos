@@ -754,6 +754,18 @@ class TwoComputers(unittest.TestCase):
                 self.assertEqual((code, out.strip(), err),
                                  (0, "No recorder runs on this computer.", ""))
 
+    def test_on_windows_stop_asks_the_recorder_of_its_own_ring(self):
+        """A second copy of JobOS in the same login session has a ring and a recorder of its
+        own, which this stop must not reach."""
+        from jobos.client.recorder import windows
+        asked = mock.Mock(side_effect=[True, False, False])
+        with mock.patch.object(client_cli, "_system", lambda: "win32"), \
+                mock.patch.object(windows, "request_stop", asked):
+            code, out, _ = self.client("stop")
+        self.assertEqual((code, out.strip()), (0, "The recorder has ended."))
+        self.assertEqual({call.args for call in asked.call_args_list},
+                         {(pairing.ring_dir(self.client_dirs),)})
+
     def recorder_status(self, **more):
         """The status file of a recorder that runs on the client and wrote it just now."""
         root = pairing.ring_dir(self.client_dirs)

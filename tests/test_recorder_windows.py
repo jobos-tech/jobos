@@ -8,6 +8,7 @@ Windows alone and use the real kernel; none of them reads the screen or the soun
 import array
 import contextlib
 import ctypes
+import hashlib
 import io
 import os
 import shutil
@@ -87,6 +88,7 @@ class WithCapture(unittest.TestCase):
         self.paired, self.paused = self.root / "paired", self.root / "paused"
         self.paired.touch()
         self.cfg = {
+            "root": str(self.root / "ring"),
             "state_dir": str(self.root / "state"), "pause_path": str(self.paused),
             "bound_path": str(self.paired), "python": "python.exe", "ffmpeg": "ffmpeg.exe",
             "fps": 15, "gop_seconds": 2, "video_crf": 28, "video_preset": "veryfast",
@@ -332,7 +334,24 @@ class OneRecorder(WithCapture):
         self.assertIn(("SetProcessShutdownParameters", (0x3FF, 0)), self.started)
         self.assertIn(("SetPriorityClass", (1, 0x4000)), self.started)
 
-    def test_a_recorder_takes_the_name_of_its_session_and_stops_when_asked(self):
+    def test_each_ring_has_names_of_its_own(self):
+        """A second copy of JobOS in one login session has a ring of its own. Its recorder
+        runs beside the first one's, and a stop of one does not reach the other."""
+        one, other = str(self.root / "one" / "ring"), str(self.root / "other" / "ring")
+        self.assertEqual(len({*W.names(one), *W.names(other)}), 4)
+        # The first eight hexadecimal digits of the SHA-256 of the directory's absolute path.
+        digits = hashlib.sha256(os.path.abspath(one).encode()).hexdigest()[:8]
+        self.assertRegex(digits, "^[0-9a-f]{8}$")
+        self.assertEqual(W.names(one), (f"Local\\JobOS-recorder-{digits}",
+                                        f"Local\\JobOS-recorder-stop-{digits}"))
+        # However the directory is named: by a relative path, an absolute one or a `Path`.
+        with contextlib.chdir(self.root):
+            absolute = os.path.join(os.getcwd(), "one", "ring")
+            for named in (os.path.join("one", "ring"), Path("one") / "ring",
+                          os.path.join("one", "..", "one", "ring"), Path(absolute)):
+                self.assertEqual(W.names(named), W.names(absolute), named)
+
+    def test_a_recorder_takes_the_names_of_its_ring_and_stops_when_asked(self):
         asked, stopped = threading.Event(), threading.Event()
         # A watcher that nobody asks waits for good, as it does in a recorder.
         self.system.answers["WaitForSingleObject"] = lambda event, how_long: asked.wait()
@@ -340,10 +359,9 @@ class OneRecorder(WithCapture):
         with mock.patch.object(W, "last_error", return_value=0), \
                 mock.patch.object(self.capture, "stop", stopped.set):
             self.capture.claim()
-            self.assertEqual(self.system.called("CreateMutexW"),
-                             [(None, 1, "Local\\JobOS-recorder")])
-            self.assertEqual(self.system.called("CreateEventW"),
-                             [(None, 1, 0, "Local\\JobOS-recorder-stop")])
+            running, stop = W.names(self.cfg["root"])
+            self.assertEqual(self.system.called("CreateMutexW"), [(None, 1, running)])
+            self.assertEqual(self.system.called("CreateEventW"), [(None, 1, 0, stop)])
             self.assertFalse(stopped.wait(0.05))
             asked.set()
             self.assertTrue(stopped.wait(30))
@@ -361,25 +379,30 @@ class OneRecorder(WithCapture):
         self.assertIn("a recorder already runs on this computer", str(refused.exception))
         self.assertEqual(self.system.called("CreateEventW"), [])
 
-    def test_asking_a_recorder_to_stop_sets_its_event(self):
+    def test_asking_a_recorder_to_stop_sets_the_event_of_its_ring(self):
         self.system.answers["OpenEventW"] = 77
         with mock.patch.object(W, "WINDOWS", True):
-            self.assertTrue(W.request_stop())
+            self.assertTrue(W.request_stop(self.cfg["root"]))
         self.assertEqual(self.system.calls, [
-            ("OpenEventW", (0x0002, 0, "Local\\JobOS-recorder-stop")),
+            ("OpenEventW", (0x0002, 0, W.names(self.cfg["root"])[1])),
             ("SetEvent", (77,)), ("CloseHandle", (77,))])
+        # The recorder of another ring waits on another event.
+        self.system.calls.clear()
+        with mock.patch.object(W, "WINDOWS", True):
+            W.request_stop(self.root / "other" / "ring")
+        self.assertNotEqual(self.system.called("OpenEventW")[0][2], W.names(self.cfg["root"])[1])
 
     def test_there_is_nobody_to_ask_where_no_recorder_runs(self):
         self.system.answers["OpenEventW"] = None
         with mock.patch.object(W, "WINDOWS", True):
-            self.assertFalse(W.request_stop())
+            self.assertFalse(W.request_stop(self.cfg["root"]))
         self.assertEqual([name for name, _ in self.system.calls], ["OpenEventW"])
         with mock.patch.object(W, "WINDOWS", False):
-            self.assertFalse(W.request_stop())
+            self.assertFalse(W.request_stop(self.cfg["root"]))
         self.assertEqual(len(self.system.calls), 1)
 
     def test_the_names_are_those_of_the_session_and_need_no_privilege(self):
-        for name in (W.RUNNING, W.STOP):
+        for name in (W.RUNNING, W.STOP, *W.names(self.cfg["root"])):
             self.assertTrue(name.startswith("Local\\"), name)
         self.assertNotEqual(W.RUNNING, W.STOP)
 
@@ -692,14 +715,14 @@ class Writer:
     def stop(self):
         pass
 
-windows.RUNNING, windows.STOP, state = sys.argv[1:4]
+ring, state = sys.argv[1:3]
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-capture = windows.Capture({"state_dir": state, "pause_path": state + "/paused"},
+capture = windows.Capture({"root": ring, "state_dir": state, "pause_path": state + "/paused"},
                           (Writer(), Writer()), None)
-if len(sys.argv) > 4:
+if len(sys.argv) > 3:
     beat = ("import sys, time\nfor _ in range(600):\n"
             "    open(sys.argv[1], 'a').write('x')\n    time.sleep(0.05)\n")
-    subprocess.Popen([sys.executable, "-B", "-c", beat, sys.argv[4]])
+    subprocess.Popen([sys.executable, "-B", "-c", beat, sys.argv[3]])
 print("ready", flush=True)
 while True:
     time.sleep(0.1)
@@ -708,22 +731,21 @@ while True:
 
 @unittest.skipUnless(sys.platform == "win32", "needs Windows")
 class OnWindows(unittest.TestCase):
-    """The real kernel, under names of the test's own, so that a recorder which runs in this
-    session is neither found nor stopped."""
+    """The real kernel, under the names of rings of the test's own, so that a recorder which
+    runs in this session is neither found nor stopped."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        name = f"Local\\JobOS-test-{uuid.uuid4().hex}"
-        self.names = (name, name + "-stop")
-        self.enterContext(mock.patch.object(W, "RUNNING", self.names[0]))
-        self.enterContext(mock.patch.object(W, "STOP", self.names[1]))
+        self.ring = self.root / "ring"
 
-    def start(self, *more, ready=True):
-        """A process that is a recorder as far as Windows can tell. It records nothing."""
+    def start(self, *more, ready=True, ring=None):
+        """A process that is the recorder of `ring` as far as Windows can tell. It records
+        nothing."""
         child = subprocess.Popen(
-            [sys.executable, "-B", "-c", RECORDER, *self.names, str(self.root), *more],
+            [sys.executable, "-B", "-c", RECORDER, str(ring or self.ring), str(self.root),
+             *more],
             env=recorder.helper_environment(dict(os.environ)), stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True)
 
@@ -736,21 +758,31 @@ class OnWindows(unittest.TestCase):
             self.fail(f"the recorder did not start: {end()}")
         return child
 
-    def test_one_recorder_runs_in_a_session_and_stops_when_asked(self):
-        self.assertFalse(W.request_stop())
+    def test_one_recorder_runs_for_a_ring_and_stops_when_asked(self):
+        self.assertFalse(W.request_stop(self.ring))
         first = self.start()
         second = self.start(ready=False)
         self.assertEqual(second.wait(60), 1)
         self.assertIn("a recorder already runs on this computer", second.stderr.read())
         self.assertIsNone(first.poll())
-        self.assertTrue(W.request_stop())
+        self.assertTrue(W.request_stop(self.ring))
         self.assertEqual(first.wait(60), 0)
         for _ in range(100):
-            if not W.request_stop():
+            if not W.request_stop(self.ring):
                 break
             time.sleep(0.1)
-        self.assertFalse(W.request_stop())
+        self.assertFalse(W.request_stop(self.ring))
         self.start()
+
+    def test_the_recorder_of_another_ring_runs_beside_it_and_is_not_stopped_with_it(self):
+        other = self.root / "other" / "ring"
+        first, second = self.start(), self.start(ring=other)
+        self.assertTrue(W.request_stop(self.ring))
+        self.assertEqual(first.wait(60), 0)
+        time.sleep(1)
+        self.assertIsNone(second.poll(), "the recorder of the other ring still runs")
+        self.assertTrue(W.request_stop(other))
+        self.assertEqual(second.wait(60), 0)
 
     def test_the_programs_a_recorder_started_end_with_it(self):
         beat = self.root / "beat"

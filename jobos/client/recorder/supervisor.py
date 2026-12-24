@@ -332,7 +332,7 @@ def claim(root: str):
     Returns the open file, which has to stay open for as long as the recorder runs. Only a
     lock that another process holds is taken for another recorder: a directory whose file
     system cannot lock raises the system's own `OSError`. None on Windows, where the capture
-    module claims a name of the login session instead.
+    module claims a name instead, which it makes from the same directory.
     """
     if os.name == "nt":
         return None

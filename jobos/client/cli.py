@@ -291,18 +291,20 @@ STOP_SECONDS = 30
 def _stop(args: argparse.Namespace) -> int:
     dirs = paths.dirs()
     deadline = time.monotonic() + STOP_SECONDS
-    if sys.platform == "win32":
+    if _system() == "win32":
         # Windows has no signal one program can send another. The recorder waits on a named
-        # event instead, which exists for as long as the recorder runs.
+        # event instead, which exists for as long as the recorder runs. The name is that of
+        # this ring, so the recorder of another copy of JobOS in the session is not asked.
         from jobos.client.recorder import windows
 
+        ring = pairing.ring_dir(dirs)
         found = False
-        while windows.request_stop():
+        while windows.request_stop(ring):
             found = True
             if time.monotonic() >= deadline:
                 break
             time.sleep(0.5)
-        still = found and windows.request_stop()
+        still = found and windows.request_stop(ring)
     else:
         pid = _recorder_pid(dirs)
         found = pid is not None
