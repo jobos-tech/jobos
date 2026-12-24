@@ -25,6 +25,11 @@ given a new session and not the old one.
 The portal hands out a restore token with every session it starts. The token is kept, so the
 person is asked once and later sessions open without the dialog.
 
+The module asks `loginctl` and `systemctl --user` about the session, `pactl` about the default
+sound devices, and `hyprctl` where Hyprland runs. The feeder runs `gst-launch-1.0` and needs
+GStreamer's PipeWire source and its x264 encoder. The setting `python` names the interpreter
+of both programs; for the holder it must be one that has `dbus` and `gi`.
+
 The state directory holds three files of this module:
 
     capture.json           the last `Capture.report`, for programs that wait for an answer

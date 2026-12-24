@@ -695,6 +695,21 @@ class Recording(Desktop):
         self.tick()
         self.assertEqual(len(self.holders), 1)
 
+    def test_a_holder_that_ends_without_a_word_denies_the_request_and_is_not_tried_again(self):
+        # As when its interpreter lacks the D-Bus bindings and it ends before it can answer.
+        self.wayland()
+        self.ask()
+        self.tick()
+        self.capture.holder.says.close()
+        status = self.tick()
+        self.assertEqual((status["consent_request"], status["consent"]), ("one", "denied"))
+        self.assertEqual((status["portal"], status["error"]),
+                         ("error", "the portal holder gave no answer"))
+        self.assertFalse(self.capture.request.exists())
+        self.assertTrue(self.stopped())
+        self.tick()
+        self.assertEqual(len(self.holders), 1)
+
     def test_one_feeder_serves_a_wayland_share_across_files_and_a_pause_ends_both(self):
         self.wayland()
         self.ask()
