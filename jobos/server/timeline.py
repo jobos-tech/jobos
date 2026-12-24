@@ -25,12 +25,6 @@ this long after the one before it ended still continues it, and the picture of a
 in a file that began in the period before, or in one whose name is this much later."""
 
 
-END_TOLERANCE = 60
-"""How much later than a file of its period can be open a segment's reported end may be and
-still be taken. A file that a writer closed late by less is believed; one that was written
-long after its period, as by a computer that slept with the file open, is not."""
-
-
 class TimelineError(Exception):
     """A question the recordings cannot answer. `code` is a stable word for the caller."""
 
@@ -44,15 +38,17 @@ def reported_end(start: int, said: str | None) -> int | None:
     """The end a client reports for the segment that began at `start`, if it can be true.
 
     `said` is the text of the request's header. None when there is none, when it is not a
-    whole number of seconds, or when it lies before the start or after the latest moment a
-    file of that period is written: the period's end, the `LATE_SECONDS` the next file may
-    take to open, and `END_TOLERANCE`. An end that is not believed costs the segment
-    nothing; the timeline then reads it as it reads a segment of an older client.
+    whole number of seconds, or when it lies before the start or after the period's end
+    and the `LATE_SECONDS` that the next file may take to open. The screen of a moment is
+    looked for no further past a period than that, so a later end would name a time for
+    which no picture can be found; a file that was written long after its period, as on a
+    computer that slept with it open, gives such an end. An end that is not believed costs
+    the segment nothing: the timeline reads it as it reads a segment of an older client.
     """
     if said is None or not (said.isascii() and said.isdigit()):
         return None
     end = int(said)
-    if not start <= end <= ring.period_end(start) + LATE_SECONDS + END_TOLERANCE:
+    if not start <= end <= ring.period_end(start) + LATE_SECONDS:
         return None
     return end
 

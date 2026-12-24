@@ -227,10 +227,12 @@ class Delivery(ListenerCase):
         self.assertEqual([found["ended"] for found in answer["segments"]], [T0 + 170])
 
     def test_an_end_that_cannot_be_true_is_not_kept_and_the_segment_is_taken(self):
-        latest = T0 + ring.PERIOD + timeline.LATE_SECONDS + 60
+        # The screen of a moment is looked for up to the late seconds past a period, so a
+        # later end would name a time for which no picture can be found.
+        latest = T0 + ring.PERIOD + timeline.LATE_SECONDS
         cases = [(None, None), ("soon", None), ("12.5", None), (f"{T0 + 170}.0", None),
                  (-5, None), (T0 - 1, None), (T0, T0), (latest, latest), (latest + 1, None),
-                 (10 ** 30, None)]
+                 (latest + 60, None), (10 ** 30, None)]
         for index, (sent, kept) in enumerate(cases):
             with self.subTest(sent=sent):
                 # Other bytes each time, so that every case is a delivery of its own. The
