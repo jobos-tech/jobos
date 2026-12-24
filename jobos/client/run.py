@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import logging
+import os
+import re
 import threading
 import time
+from pathlib import Path
 
 import jobos
 from jobos import files, paths, ring
 from jobos.client import pairing
 from jobos.client.api import Api, Refused, Unreachable, system_name
-from jobos.client.uploader import Pass, Uploader
+from jobos.client.uploader import Pass, Uploader, delivered
 
 INTERVAL = 15.0
 """Seconds between passes over the ring when there is nothing left to send."""
@@ -50,6 +53,66 @@ def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
         "waiting": last.waiting if last is not None else None,
         "recorder": files.read_json(pairing.ring_dir(dirs) / "status.json"),
     }
+
+
+def unsent(dirs: paths.Dirs) -> list[ring.Segment]:
+    """The segments in the ring that hold a recording and that no server has confirmed."""
+    root = pairing.ring_dir(dirs)
+    have = delivered(root, uploaded_file(dirs))
+    return [segment for segment in ring.list_segments(root)
+            if segment.name not in have and not ring.holds_nothing(root / segment.name)]
+
+
+def drop_delivered(dirs: paths.Dirs) -> None:
+    """Delete from the ring what a server has confirmed. For a pairing that has ended: the
+    uploader keeps the newest segment of each track in the ring, delivered or not."""
+    root = pairing.ring_dir(dirs)
+    for name in delivered(root, uploaded_file(dirs)):
+        _delete(root / name)
+
+
+def _delete(path: Path) -> None:
+    """Delete a file that nothing will send: a confirmed one is never sent again, and an empty
+    one never at all. So one that cannot be deleted now, being open on Windows, may stay."""
+    try:
+        files.remove(path)
+    except OSError:
+        pass
+
+
+def set_aside_dir(dirs: paths.Dirs) -> Path:
+    return dirs.data / "set-aside"
+
+
+def set_aside(dirs: paths.Dirs, new: pairing.Pairing) -> tuple[list[ring.Segment], Path | None]:
+    """Take an earlier pairing's recordings out of the ring before `new` becomes the pairing.
+
+    The ring is delivered to whatever server this computer is paired with. What is in it when
+    a pairing is made was recorded for the pairing before, and may go with the new one only
+    if that was for the same server and the same job. Otherwise what a server already has is
+    deleted, and the recordings no server has are moved to a directory of their own beside the
+    ring, where nothing sends them. A ring whose pairing is not known is treated as another's.
+
+    Returns the segments moved and where they are now, or `([], None)`. Raises `OSError` when a
+    file cannot be moved; nothing may be sent for `new` then.
+    """
+    root = pairing.ring_dir(dirs)
+    before = pairing.recorded_for(dirs)
+    if not ring.list_segments(root) or before == pairing.records_for(new):
+        return [], None
+    have = delivered(root, uploaded_file(dirs))
+    job = (before or {}).get("job", "")
+    stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
+    where = set_aside_dir(dirs) / f"{stamp}-{job if re.fullmatch('[a-z0-9-]+', job) else 'unknown'}"
+    moved = []
+    for segment in ring.list_segments(root):
+        if segment.name in have or ring.holds_nothing(root / segment.name):
+            _delete(root / segment.name)
+            continue
+        files.private_dir(where)
+        files.patiently(os.replace, root / segment.name, where / segment.name)
+        moved.append(segment)
+    return moved, where if moved else None
 
 
 def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET) -> Pass | None:

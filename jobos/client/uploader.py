@@ -174,6 +174,15 @@ class Uploader:
         files.write_json(self.state_file, delivered)
 
 
+def delivered(ring_dir: Path | str, state_file: Path | str) -> set[str]:
+    """The names of the segments in the ring that a server has confirmed as they are now."""
+    marks = files.read_json(state_file, default={})
+    if not isinstance(marks, dict):
+        return set()
+    return {segment.name for segment in ring.list_segments(ring_dir)
+            if marks.get(segment.name) == _mark(segment)}
+
+
 def _mark(segment: ring.Segment) -> list[int]:
     """What identifies the file that was delivered: a segment that changed afterwards no longer
     matches and is sent again."""

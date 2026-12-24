@@ -87,9 +87,32 @@ def _join(args: argparse.Namespace) -> int:
         api.close()
     made = pairing.Pairing(server=api.server, client=answer["client"], token=answer["token"],
                            job=answer["job"])
+    before = pairing.recorded_for(dirs)
+    try:
+        aside, where = run.set_aside(dirs, made)
+    except OSError as error:
+        print("jobos: a recording that was made for an earlier pairing could not be moved out "
+              f"of the ring ({error}), and it must not be sent for {_job(made)}. This computer "
+              "was not paired. The code is used up: make a new one, and try again once the "
+              "recorder has closed its files.", file=sys.stderr)
+        return 1
     pairing.save(dirs, made)
     print(f"This computer now records for {_job(made)}. Recordings go to {made.server}.")
+    if aside:
+        whose = f"made for {before['job']}" if before else "made before this pairing"
+        print(f"{_recordings(aside)} that {_was(aside)} {whose} and never sent "
+              f"{_was(aside)} moved to {where}. Nothing there is sent to this server.")
     return 0
+
+
+def _recordings(segments: list) -> str:
+    """`1 recording (2.0 KB)` or `3 recordings (6.0 KB)`."""
+    size = _size(sum(segment.size for segment in segments))
+    return f"{len(segments)} recording{'' if len(segments) == 1 else 's'} ({size})"
+
+
+def _was(segments: list) -> str:
+    return "was" if len(segments) == 1 else "were"
 
 
 def _leave(args: argparse.Namespace) -> int:
@@ -97,22 +120,24 @@ def _leave(args: argparse.Namespace) -> int:
     known = pairing.load(dirs)
     pairing.clear(dirs)
     root = pairing.ring_dir(dirs)
-    left = ring.list_segments(root)
+    # What the server has is of no use here any more. What it does not have is the person's
+    # to keep or to delete.
+    run.drop_delivered(dirs)
     if args.delete_recordings:
-        for segment in left:
+        for segment in ring.list_segments(root):
             try:
                 files.remove(root / segment.name)
             except OSError:
                 pass   # still being written; it is counted below as left
-        left = ring.list_segments(root)
+    left = run.unsent(dirs)
     if known is None:
         print("This computer was not paired.")
     else:
         print(f"This computer no longer records for {_job(known)}.")
     if left:
-        size = sum(segment.size for segment in left)
-        print(f"{len(left)} recordings ({_size(size)}) that were not sent are still in {root}. "
-              "`jobos client leave --delete-recordings` deletes them.")
+        print(f"{_recordings(left)} that {_was(left)} not sent {'is' if len(left) == 1 else 'are'} "
+              f"still in {root}. `jobos client leave --delete-recordings` deletes "
+              f"{'it' if len(left) == 1 else 'them'}.")
     return 0
 
 

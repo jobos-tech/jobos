@@ -126,13 +126,122 @@ class TwoComputers(unittest.TestCase):
         self.assertIn("laptop", out)
         self.assertRegex(out, r"reported \d+ s ago")
 
+        unsent = self.record("a", T0 + 300)
+        self.assertEqual([segment.name for segment in client_run.unsent(self.client_dirs)],
+                         [unsent], "the two that stay in the ring as its newest are delivered")
         code, out, _ = self.client("leave")
         self.assertIn("no longer records for Acme Ltd", out)
-        self.assertIn("2 recordings", out)
+        self.assertIn("1 recording (2.0 KB) that was not sent is still in", out)
+        self.assertEqual([s.name for s in ring.list_segments(pairing.ring_dir(self.client_dirs))],
+                         [unsent], "what the server has is not kept on this computer")
         self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
         code, out, _ = self.client("leave", "--delete-recordings")
         self.assertIn("was not paired", out)
         self.assertEqual(ring.list_segments(pairing.ring_dir(self.client_dirs)), [])
+
+    def set_aside(self):
+        """The recordings that were set aside, by name."""
+        return {path.name: path
+                for path in (self.client_dirs.data / "set-aside").rglob("*.mkv")}
+
+    def test_a_recording_made_for_one_job_is_never_sent_for_another(self):
+        self.assertEqual(self.join("acme")[0], 0)
+        sent = [self.record("v", T0), self.record("v", T0 + 300)]
+        self.assertIn("Sent 2 recordings", self.client("upload", "--once")[1])
+        unsent = self.record("v", T0 + 600)        # made for acme, and no server has it
+        original = (pairing.ring_dir(self.client_dirs) / unsent).read_bytes()
+        bare = ring.segment_name("a", T0 + 600)     # a start that got no sound
+        (pairing.ring_dir(self.client_dirs) / bare).write_bytes(b"\x1a\x45\xdf\xa3 header")
+        code, out, _ = self.client("leave")
+        self.assertEqual(code, 0)
+        self.assertIn("1 recording (2.0 KB) that was not sent", out, "the empty file is none")
+
+        code, out, err = self.join("globex")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("1 recording (2.0 KB) that was made for acme", out)
+        self.assertEqual(ring.list_segments(pairing.ring_dir(self.client_dirs)), [])
+        aside = self.set_aside()
+        self.assertEqual(list(aside), [unsent], "not what a server has, and not an empty file")
+        self.assertEqual(aside[unsent].read_bytes(), original)
+        self.assertIn(str(aside[unsent].parent), out)
+        self.assertTrue(aside[unsent].parent.name.endswith("-acme"))
+
+        newer = self.record("v", T0 + 900)
+        self.assertIn("Sent 1 recording", self.client("upload", "--once")[1])
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        self.assertEqual([found["name"] for found in store.segments("globex")], [newer])
+        self.assertEqual([found["name"] for found in store.segments("acme")], sent)
+
+    def test_a_pairing_the_server_ended_leaves_nothing_for_the_next_job_either(self):
+        """No `leave` ran: the upload loop forgot the server when the server said so."""
+        self.assertEqual(self.join("acme")[0], 0)
+        self.record("v", T0)
+        self.assertIn("Sent 1 recording", self.client("upload", "--once")[1])
+        unsent = self.record("v", T0 + 300)
+        pairing.clear(self.client_dirs)
+        self.assertEqual(self.join("globex")[0], 0)
+        self.assertEqual(ring.list_segments(pairing.ring_dir(self.client_dirs)), [])
+        self.assertEqual(list(self.set_aside()), [unsent])
+
+    def test_pairing_again_for_the_same_job_sends_what_was_left(self):
+        self.assertEqual(self.join("acme")[0], 0)
+        unsent = self.record("v", T0)
+        self.assertEqual(self.client("leave")[0], 0)
+        code, out, _ = self.join("acme")
+        self.assertEqual(code, 0)
+        self.assertNotIn("made for", out)
+        self.assertEqual(self.set_aside(), {})
+        self.assertIn("Sent 1 recording", self.client("upload", "--once")[1])
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        self.assertEqual([found["name"] for found in store.segments("acme")], [unsent])
+
+    def test_the_same_job_on_another_server_is_another_pairing(self):
+        self.assertEqual(self.join("acme")[0], 0)
+        unsent = self.record("v", T0)
+        self.assertEqual(self.client("leave")[0], 0)
+        noted = self.client_dirs.state / "recorded-for.json"
+        noted.write_text(json.dumps({"server": "http://tower:8760", "job": "acme"}))
+        self.assertEqual(self.join("acme")[0], 0)
+        self.assertEqual(list(self.set_aside()), [unsent])
+
+    def test_a_job_name_that_is_no_directory_name_does_not_choose_the_directory(self):
+        """The name came from a server once. It must not lead out of the directory."""
+        self.assertEqual(self.join("acme")[0], 0)
+        unsent = self.record("v", T0)
+        self.assertEqual(self.client("leave")[0], 0)
+        noted = self.client_dirs.state / "recorded-for.json"
+        noted.write_text(json.dumps({"server": self.url, "job": "../../outside"}))
+        self.assertEqual(self.join("acme")[0], 0)
+        aside = self.set_aside()
+        self.assertEqual(list(aside), [unsent])
+        self.assertEqual(aside[unsent].parent.parent, client_run.set_aside_dir(self.client_dirs))
+        self.assertTrue(aside[unsent].parent.name.endswith("-unknown"))
+
+    def test_recordings_whose_pairing_is_not_known_are_set_aside(self):
+        """A ring that was filled before JobOS kept a note of whom it records for."""
+        self.assertEqual(self.join("acme")[0], 0)
+        unsent = self.record("v", T0)
+        self.assertEqual(self.client("leave")[0], 0)
+        (self.client_dirs.state / "recorded-for.json").unlink()
+        self.assertEqual(self.join("acme")[0], 0)
+        aside = self.set_aside()
+        self.assertEqual(list(aside), [unsent])
+        self.assertTrue(aside[unsent].parent.name.endswith("-unknown"))
+
+    def test_a_recording_that_cannot_be_moved_keeps_the_computer_unpaired(self):
+        self.assertEqual(self.join("acme")[0], 0)
+        unsent = self.record("v", T0)
+        self.assertEqual(self.client("leave")[0], 0)
+        # Nothing can be moved to a directory that cannot be made.
+        client_run.set_aside_dir(self.client_dirs).write_text("in the way", encoding="utf-8")
+        code, _, err = self.join("globex")
+        self.assertEqual(code, 1)
+        self.assertIn("could not be moved", err)
+        self.assertIsNone(pairing.load(self.client_dirs), "or it would be sent for globex")
+        self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
+        self.assertTrue((pairing.ring_dir(self.client_dirs) / unsent).exists())
 
     def test_joining_can_fail_in_ways_a_person_understands(self):
         self.server("job", "add", "acme")
