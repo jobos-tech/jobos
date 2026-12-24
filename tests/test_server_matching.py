@@ -84,6 +84,27 @@ class Share(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(share(draft, message), expected)
 
+    def test_a_draft_is_held_whole_only_between_words(self):
+        """A text that stands inside longer words of the message is not held there: it
+        brings none of the draft's words with it."""
+        for draft, message, expected, why in (
+            ("OK", "Please book a room", 0.0, "inside a longer word"),
+            ("ok", "ok.", 1.0, "before a full stop"),
+            ("ok", "it is ok", 1.0, "at the end, after a space"),
+            ("ok", "ok ok", 1.0, "twice"),
+            ("ok", "bookkeeping is ok", 1.0, "once inside a word and once free"),
+            ("review it", "preview items", 0.0, "two words, each inside a longer one"),
+            ("review it", "Please review it.", 1.0, "the same two words, free"),
+            ("review it", "I will preview it", 0.5, "only its first word inside a longer one"),
+            ("review it", "review items", 0.5, "only its last word inside a longer one"),
+            ("...and now", "Well...and now.", 1.0, "a draft that begins with a mark, after a word"),
+            ("and now...", "and now...really", 1.0, "one that ends with a mark, before a word"),
+            ("...and now", "Well...and nowhere", 0.5, "its mark after a word, its end inside one"),
+            ("👍", "👍👍", 1.0, "a draft without a word is held wherever it stands"),
+        ):
+            with self.subTest(why):
+                self.assertEqual(share(draft, message), expected)
+
     def test_an_empty_text_on_either_side_carries_nothing(self):
         for draft, message in (("", "anything"), ("anything", ""), ("", ""), (" \n\t", "anything"),
                                ("anything", " \n\t"), (None, "anything"), ("anything", None),
@@ -207,6 +228,7 @@ class Carried(Case):
             (BRIEF, "Yes, that works. Thank you!", taken(1, "words")),
             ("Yes.", "yes", taken(1, "words")),
             ("Yes.", "No.", None),
+            ("OK", "Please book a room", None),
             ("👍", "Thanks 👍", taken(1, "words")),
             ("👍", "Thanks!", None),
         ):
@@ -489,22 +511,24 @@ class OwnWords(Case):
                 self.assertEqual(self.answer(message(said, quote=quote), [draft(1)]), expected)
 
     def test_a_quote_ties_from_twenty_letters_and_digits(self):
-        numbers = "Is it 1234567890 and 0987654321 again?"
+        numbers = "Is it 12345678 and 123456789 again?"
         for about, quote, expected, why in (
             (ASKED, "Can you send me the figur", self.QUOTED, "twenty letters"),
             (ASKED, "Can you send me the figu", None, "nineteen letters, 24 characters"),
-            (numbers, "1234567890 and 0987654", self.QUOTED, "twenty letters and digits"),
-            (numbers, "1234567890 and 098765", None, "nineteen letters and digits"),
+            (numbers, "it 12345678 and 1234567", self.QUOTED, "twenty letters and digits"),
+            (numbers, "it 12345678 and 123456", None, "nineteen letters and digits"),
         ):
             with self.subTest(why):
                 said = message(OWN, quote=quote)
                 self.assertEqual(self.answer(said, [draft(1, about=about)]), expected)
 
     def test_the_message_of_the_task_carries_the_quote_as_a_draft_is_carried(self):
+        numbers = "Is it 1234567890 and 0987654321 again?"
         for about, quote, expected, why in (
             (words(7) + " and other things", words(10), self.QUOTED, "seven tenths of its words"),
             (words(6) + " and other things", words(10), None, "six tenths of its words"),
             (f"{ASKED} {words(40)}", ASKED, self.QUOTED, "a part of a long message"),
+            (numbers, "1234567890 and 0987654", None, "two of its three words, one cut short"),
         ):
             with self.subTest(why):
                 said = message(OWN, quote=quote)
@@ -618,13 +642,22 @@ class WithoutSpaces(Case):
         self.assertIsNone(self.answer(message(self.TWO, conversation=ADA), [draft(1, self.TWO)]),
                           "a sentence of two parts is two words, however long it is")
 
-    def test_a_quote_is_measured_by_its_characters(self):
-        about = "请问你明天上午能不能把季度报告的数字发给我，谢谢。"
-        for letters, expected in ((20, taken(1, "quoted", 0.0)), (19, None)):
-            with self.subTest(letters=letters):
-                said = message("好的，马上。", quote=about[:letters])
+    def test_a_quote_is_measured_by_its_characters_and_carried_by_its_parts(self):
+        for about, expected, why in (
+            ("请问你能不能把数字发给我，我明天上午在公司，谢谢。", taken(1, "quoted", 0.0),
+             "two parts of the message, twenty characters"),
+            ("请问你能不能把数字发给我，明天上午在公司，谢谢。", None,
+             "two parts of the message, nineteen characters"),
+        ):
+            with self.subTest(why):
+                said = message("好的，马上。", quote=about.rsplit("，", 1)[0])
                 waiting = [draft(1, self.ONE, about=about)]
                 self.assertEqual(self.answer(said, waiting), expected)
+        about = "请问你明天上午能不能把季度报告的数字发给我，谢谢。"
+        for letters in (20, 19):
+            with self.subTest("a part cut short is no part of the message", letters=letters):
+                said = message("好的，马上。", quote=about[:letters])
+                self.assertIsNone(self.answer(said, [draft(1, self.ONE, about=about)]))
 
 
 if __name__ == "__main__":

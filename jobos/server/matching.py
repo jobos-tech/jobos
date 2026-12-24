@@ -46,21 +46,24 @@ _WORK = (
 def share(draft: str, message: str) -> float:
     """How much of `draft` the text `message` carries, from 0 to 1.
 
-    1 where the message holds the draft whole, with spaces and case set aside. Otherwise the
-    share of the draft's distinct words that occur in the message, whatever else it says and
-    in whatever order. An empty text carries nothing and is carried by nothing.
+    The share of the draft's distinct words that occur in the message, whatever else it says
+    and in whatever order, with spaces and case set aside. A message that holds the draft
+    whole has every word of it and so the share 1, provided the draft stands between words
+    there: a draft that stands inside longer words, as `ok` does in `book`, brings no word
+    with it. An empty text carries nothing and is carried by nothing.
 
     A word is a run of letters, digits and underscores. In a script that puts no spaces
     between words, a word is therefore what stands between two punctuation marks, often a
-    whole sentence. A draft without any word, such as an emoji, is carried only whole.
+    whole sentence. A draft without any word, such as an emoji, has no share to measure and
+    is carried only whole, by a message that holds it anywhere.
     """
     held, holding = _flat(draft), _flat(message)
     if not held:
         return 0.0    # an empty text would be found in every message
-    if held in holding:
-        return 1.0
     words = _words(held)
-    return len(words & _words(holding)) / len(words) if words else 0.0
+    if not words:
+        return 1.0 if held in holding else 0.0
+    return len(words & _words(holding)) / len(words)
 
 
 def answered(message, drafts, others=()) -> dict | None:
