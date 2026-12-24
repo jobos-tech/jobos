@@ -244,7 +244,18 @@ def _upload(args: argparse.Namespace) -> int:
     try:
         done = Uploader(api, pairing.ring_dir(dirs), run.uploaded_file(dirs)).run_once()
         api.status(run.report(dirs, done))
-    except (Unreachable, Refused) as error:
+    except Refused as refused:
+        # A pairing that the server has ended is forgotten here as the loop of `jobos
+        # client run` forgets it, or this computer would go on recording for a server that
+        # takes nothing.
+        how = run.forget_ended(dirs, known, refused)
+        if how:
+            print(f"jobos: {how}, and this computer no longer records for {_job(known)}.",
+                  file=sys.stderr)
+        else:
+            print(f"jobos: {refused}", file=sys.stderr)
+        return 1
+    except Unreachable as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
     finally:

@@ -31,6 +31,11 @@ next start."""
 _WAITS = (15.0, 30.0, 60.0, 120.0, 300.0)
 """How long to wait after the first, second, ... failure in a row to reach the server."""
 
+ENDED = {"revoked": "the server ended this computer's pairing",
+         "left": "this computer's pairing has ended on the server"}
+"""The server's words for refusing a pairing that has ended, by its owner's doing or by the
+computer's own leaving, and how each is told to the person."""
+
 log = logging.getLogger("jobos.client")
 
 
@@ -148,6 +153,24 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
         api.close()
 
 
+def forget_ended(dirs: paths.Dirs, current: pairing.Pairing, refused: Refused) -> str | None:
+    """Forget `current`, the pairing that a request was refused for, if the refusal says
+    that the pairing has ended on the server. With the pairing goes the flag that the
+    recorder watches, so recording stops too.
+
+    Returns how the pairing ended, as the beginning of a sentence, or None when nothing was
+    forgotten: the refusal says something else, or `current` is no longer the pairing of
+    this computer. What was refused is the pairing the request was made with. If the
+    computer has left and been paired anew since the request was made, another pairing is
+    on disk by now, and that one is not this refusal's to remove.
+    """
+    how = ENDED.get(refused.error)
+    if how is None or pairing.load(dirs) != current:
+        return None
+    pairing.clear(dirs)
+    return how
+
+
 def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTERVAL,
                  report_every: float = REPORT_EVERY) -> None:
     """Keep the ring delivered until `stop` is set.
@@ -210,17 +233,11 @@ class _Loop:
                 self.api.status(report(dirs, self.last))
                 self.reported = time.monotonic()
         except Refused as refused:
-            if refused.error not in ("revoked", "left"):
+            if refused.error not in ENDED:
                 raise
-            # What was refused is the pairing this pass was made with. If the computer has
-            # left and been paired anew since the pass began, another pairing is on disk
-            # by now, and that one is not this refusal's to remove.
-            if pairing.load(dirs) == current:
-                log.warning("%s; recording stops",
-                            "the server ended this computer's pairing"
-                            if refused.error == "revoked" else
-                            "this computer's pairing has ended on the server")
-                pairing.clear(dirs)
+            how = forget_ended(dirs, current, refused)
+            if how:
+                log.warning("%s; recording stops", how)
             return 0.0
         return 0.0 if self.last.waiting else self.interval
 

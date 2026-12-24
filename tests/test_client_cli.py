@@ -510,6 +510,78 @@ class TwoComputers(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("not paired", err)
 
+    def test_upload_once_forgets_a_pairing_that_the_server_has_ended(self):
+        """The loop of `jobos client run` forgets such a pairing at its next request. One
+        pass by hand learns the same from the server, and leaves this computer as the loop
+        would: not paired, with a recorder that no longer records."""
+        self.assertEqual(self.join()[0], 0)
+        unsent = self.record("v", T0)
+        self.assertEqual(self.server("revoke", self.paired_on_the_server().id)[0], 0)
+        self.assertIn("Paired with", self.client("status")[1])
+        code, out, err = self.client("upload", "--once")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "jobos: the server ended this computer's pairing, and this "
+                              "computer no longer records for Acme Ltd.\n")
+        self.assertIsNone(pairing.load(self.client_dirs))
+        self.assertFalse(pairing.paired_flag(self.client_dirs).exists(),
+                         "the flag is gone, and the recorder stops recording with it")
+        said = self.client("status")[1]
+        self.assertIn("Not paired.", said)
+        self.assertNotIn("Paired with", said)
+        self.assertEqual([segment.name for segment in client_run.unsent(self.client_dirs)],
+                         [unsent], "what was not sent is still the person's")
+        self.assertEqual(self.client("upload", "--once")[2],
+                         "jobos: this computer is not paired\n")
+
+    def test_upload_once_forgets_a_pairing_that_this_computer_has_left_on_the_server(self):
+        """`jobos client leave` tells the server first. Where it got no further than that,
+        the next pass learns from the server's refusal that the pairing is over."""
+        self.assertEqual(self.join()[0], 0)
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        store.leave(self.paired_on_the_server().id)
+        code, out, err = self.client("upload", "--once")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "jobos: this computer's pairing has ended on the server, and "
+                              "this computer no longer records for Acme Ltd.\n")
+        self.assertIsNone(pairing.load(self.client_dirs))
+        self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
+
+    def test_upload_once_keeps_a_pairing_that_failed_for_another_reason(self):
+        self.assertEqual(self.join()[0], 0)
+        known = pairing.load(self.client_dirs)
+        for change, said in (({"token": "not-the-token"}, "this request needs a client's token"),
+                             ({"server": "http://127.0.0.1:9"}, "did not answer")):
+            changed = dataclasses.replace(known, **change)
+            pairing.save(self.client_dirs, changed)
+            code, out, err = self.client("upload", "--once")
+            self.assertEqual((code, out), (1, ""), change)
+            self.assertTrue(err.startswith("jobos: "), err)
+            self.assertIn(said, err)
+            self.assertEqual(len(err.strip().splitlines()), 1, err)
+            self.assertNotIn("no longer records", err)
+            self.assertEqual(pairing.load(self.client_dirs), changed)
+            self.assertTrue(pairing.paired_flag(self.client_dirs).exists())
+
+    def test_upload_once_does_not_remove_a_pairing_that_was_made_since_its_pass_began(self):
+        """What was refused is the pairing the pass was made with. A computer that has left
+        and been paired anew in the meantime holds another, which stays."""
+        self.assertEqual(self.join()[0], 0)
+        since = dataclasses.replace(pairing.load(self.client_dirs), client="c_ba9876543210",
+                                    token="the token of the pairing made since")
+
+        def run_once(uploader, **more):
+            pairing.save(self.client_dirs, since)
+            raise Refused(410, {"error": "revoked",
+                                "message": "this client is no longer paired with the server"})
+
+        with mock.patch.object(client_run.Uploader, "run_once", run_once):
+            code, out, err = self.client("upload", "--once")
+        self.assertEqual((code, out, err),
+                         (1, "", "jobos: this client is no longer paired with the server\n"))
+        self.assertEqual(pairing.load(self.client_dirs), since)
+        self.assertTrue(pairing.paired_flag(self.client_dirs).exists())
+
     def test_the_loop_delivers_then_obeys_a_revocation(self):
         stop = threading.Event()
         with mock.patch.object(client_run, "_WAITS", (0.05,) * 5):
