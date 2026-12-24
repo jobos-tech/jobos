@@ -161,8 +161,9 @@ recordings are sent to.
 
 ## Hermes
 
-JobOS reaches the agent through a Hermes plugin (`integrations/hermes`), which uses only what
-Hermes documents for plugins:
+JobOS reaches the agent through a Hermes plugin (`jobos/hermes_plugin`, which `jobos hermes
+install` copies into an agent's `plugins` directory). It uses only what Hermes documents for
+plugins:
 
 | JobOS needs | Hermes provides |
 |---|---|
@@ -235,6 +236,6 @@ transcript made today can be made again better next year only if the sound is st
 | Start at login on the three systems | not started |
 | Timeline | stretches of recording and a picture at any moment, from the command line and the owner API; no clips, no page |
 | Extension points | not started |
-| Hermes plugin | not started |
+| Hermes plugin | tools for a job's computers, its timeline and the screen at a moment; Hermes 1.1.0 accepts and calls them; not used in a chat with a model yet; no commands, pages or model calls |
 | Meetings and transcripts | not started |
 | Memory, tasks | not started |

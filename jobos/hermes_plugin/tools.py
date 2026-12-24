@@ -1,0 +1,305 @@
+"""What runs when the model calls a tool.
+
+A handler takes the plugin's settings and the tool's arguments and returns JSON text. It never
+raises: what goes wrong is told in an `error` the agent can pass on, with what to do about it
+where that is known.
+
+Times in arguments and answers are this computer's local time, written as
+`2026-03-14T10:17:30`. The server and Hermes run on the same computer, so that is one clock.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import stat
+import tempfile
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from urllib.parse import quote, urlencode, urlsplit
+
+TIMEOUT = 45
+"""Seconds to wait for the server. Cutting a picture out of a recording can take half a
+minute on a slow disk."""
+
+NEWEST_DAYS = 2
+"""How far back the newest recording is looked for when no moment is given."""
+
+KEEP_SECONDS = 24 * 3600
+"""How long a picture stays in the directory for pictures before a later call removes it."""
+
+SILENT_SECONDS = 180
+"""A paired computer reports once a minute. What one said longer ago than this is no longer
+known to be so: it is off, asleep or offline, or JobOS does not run there."""
+
+
+class Failed(Exception):
+    """A question that cannot be answered. Its text is for the person; `more` adds fields."""
+
+    def __init__(self, message: str, **more):
+        super().__init__(message)
+        self.more = more
+
+
+def answering(handler):
+    """A handler that returns JSON text whatever happens in `handler`."""
+
+    def handle(settings: dict, args: dict) -> str:
+        try:
+            return json.dumps(handler(settings, args))
+        except Failed as failed:
+            return json.dumps({"error": str(failed), **failed.more})
+        except Exception as error:      # a tool must not raise into the agent
+            return json.dumps({"error": f"{type(error).__name__}: {error}"})
+
+    return handle
+
+
+class Server:
+    """The JobOS server on this computer, asked as the owner, for one job."""
+
+    def __init__(self, settings: dict):
+        self.job = str(settings.get("job") or "").strip()
+        if not self.job:
+            raise Failed("This agent has no job set. Set one with: hermes plugins config jobos")
+        self.address = str(settings.get("server") or "").strip().rstrip("/")
+        url = urlsplit(self.address)
+        try:
+            self.host, self.port = url.hostname, url.port or 80
+        except ValueError:      # a port that is no number
+            self.host = None
+        if url.scheme != "http" or not self.host:
+            raise Failed(f"The setting `server` is {self.address!r}, which is not an address "
+                         "like http://127.0.0.1:8760.")
+        token_file = str(settings.get("token_file") or "").strip()
+        if not token_file:
+            raise Failed("The setting `token_file` is empty. `jobos hermes install` sets it.")
+        try:
+            self.token = Path(token_file).expanduser().read_text(encoding="utf-8").strip()
+        except OSError as error:
+            raise Failed(f"The owner token cannot be read from {token_file}: {error}") from None
+
+    def get(self, path: str, **query) -> bytes:
+        """The body of a successful answer. `path` is below the job's own address."""
+        given = {key: value for key, value in query.items() if value is not None}
+        target = path + ("?" + urlencode(given) if given else "")
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=TIMEOUT)
+        try:
+            connection.request("GET", target, headers={"Authorization": f"Bearer {self.token}"})
+            response = connection.getresponse()
+            body = response.read()
+        except OSError as error:
+            raise Failed(f"The JobOS server does not answer at {self.address} ({error}). "
+                         "Start it with: jobos server run") from None
+        finally:
+            connection.close()
+        if response.status == 200:
+            return body
+        try:
+            said = json.loads(body)
+        except ValueError:
+            said = {}
+        if not isinstance(said, dict):
+            said = {}
+        raise Failed(str(said.get("message") or f"the JobOS server answered {response.status}"),
+                     code=str(said.get("error") or response.status),
+                     **({"clients": said["clients"]} if "clients" in said else {}))
+
+    def about_job(self, what: str, **query) -> bytes:
+        return self.get(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", **query)
+
+    def check_job(self) -> None:
+        """Refuse a job the server does not have. The list of computers is asked of the server
+        as a whole, so a mistyped job would otherwise read as a job without computers."""
+        known = [job.get("slug") for job in json.loads(self.get("/v1/owner/jobs"))["jobs"]]
+        if self.job not in known:
+            raise Failed(f"The JobOS server has no job {self.job!r}. It has: "
+                         f"{', '.join(sorted(map(str, known))) or 'none'}. Set this agent's "
+                         "job with: hermes plugins config jobos")
+
+    def clients(self) -> list[dict]:
+        """The computers paired for this job whose pairing has not been ended."""
+        found = json.loads(self.get("/v1/owner/clients"))["clients"]
+        return [client for client in found
+                if client.get("job") == self.job and not client.get("revoked_at")]
+
+
+def _local(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _moment(text: str) -> int:
+    """Seconds since 1970 for a local date and time. A time with an offset keeps it."""
+    try:
+        return int(datetime.fromisoformat(text.strip()).astimezone().timestamp())
+    except ValueError:
+        raise Failed(f"`at` is {text!r}, which is not a moment like 2026-03-14T10:17:30.") from None
+
+
+def _dict(value: object) -> dict:
+    """`value` if it is a mapping, else an empty one. A report is what a computer sent."""
+    return value if isinstance(value, dict) else {}
+
+
+def state(status: object, age: float | None) -> str | None:
+    """What is known of a computer from its last report, `age` seconds old, as one word.
+
+    `stopped`: its recorder said that it stopped, which stays true however old the report
+    gets. `silent`: it has not reported for longer than `SILENT_SECONDS` and did not say that
+    it stopped. `paused`, `recording`, or the reason the recorder gives for recording nothing.
+    None for a computer that never reported or runs no recorder.
+    """
+    status = _dict(status)
+    recorder = _dict(status.get("recorder"))
+    if all(_dict(recorder.get(track)).get("state") == "stopped" for track in ("video", "audio")):
+        return "stopped"
+    if age is None:
+        return None
+    if age > SILENT_SECONDS:
+        return "silent"
+    if status.get("paused"):
+        return "paused"
+    gate = _dict(recorder.get("capture")).get("gate")
+    return gate if isinstance(gate, str) else None
+
+
+@answering
+def computers(settings: dict, args: dict) -> dict:
+    server = Server(settings)
+    server.check_job()
+    now = time.time()
+    listed = []
+    for client in sorted(server.clients(), key=lambda found: str(found.get("name"))):
+        seen = client.get("seen_at")
+        listed.append({
+            "name": client.get("name"),
+            "id": client.get("id"),
+            "system": client.get("system"),
+            "last_report": _local(seen) if seen else None,
+            "seconds_since_report": int(now - seen) if seen else None,
+            "state": state(client.get("status"), now - seen if seen else None),
+            "waiting_to_be_sent": _dict(client.get("status")).get("waiting"),
+        })
+    return {"job": server.job, "computers": listed}
+
+
+@answering
+def timeline(settings: dict, args: dict) -> dict:
+    server = Server(settings)
+    try:
+        last = date.fromisoformat(str(args["day"]).strip()) if args.get("day") else date.today()
+    except ValueError:
+        raise Failed(f"`day` is {args.get('day')!r}, which is not a day like 2026-03-14.") from None
+    try:
+        days = int(args.get("days") or 1)
+    except (TypeError, ValueError):
+        raise Failed("`days` is a whole number from 1 to 31.") from None
+    if not 1 <= days <= 31:
+        raise Failed("`days` is a whole number from 1 to 31.")
+    first = last - timedelta(days=days - 1)
+    start = int(datetime.combine(first, datetime.min.time()).astimezone().timestamp())
+    end = int(datetime.combine(last + timedelta(days=1), datetime.min.time())
+              .astimezone().timestamp())
+    names = {client.get("id"): client.get("name") for client in server.clients()}
+    found = json.loads(server.about_job("timeline", start=start, end=end))["stretches"]
+    stretches = [{
+        "computer": names.get(stretch["client"], stretch["client"]),
+        "from": _local(stretch["start"]),
+        # The end of the last five-minute recording of the stretch; the recording may have
+        # stopped anywhere within those five minutes.
+        "to": _local(min(stretch["end"], time.time())),
+        "minutes": round((min(stretch["end"], time.time()) - stretch["start"]) / 60),
+    } for stretch in found]
+    return {"job": server.job, "from_day": first.isoformat(), "to_day": last.isoformat(),
+            "stretches": stretches}
+
+
+@answering
+def screen(settings: dict, args: dict) -> dict:
+    server = Server(settings)
+    client = _client(server, args.get("computer"))
+    width = args.get("width")
+    if width is not None:
+        try:
+            width = int(width)
+        except (TypeError, ValueError):
+            raise Failed("`width` is a whole number of pixels.") from None
+    if args.get("at"):
+        at = _moment(str(args["at"]))
+    else:
+        since = int(time.time()) - NEWEST_DAYS * 24 * 3600
+        pictures = json.loads(server.about_job("segments", track="v", start=since))["segments"]
+        if client is not None:
+            pictures = [segment for segment in pictures if segment["client"] == client["id"]]
+        if not pictures:
+            raise Failed(f"Nothing was recorded in the last {NEWEST_DAYS} days. Give `at` for "
+                         "an older moment; jobos_timeline says when there are recordings.")
+        at = max(segment["start"] for segment in pictures)
+    try:
+        picture = server.about_job("frame", at=at, width=width,
+                                   client=client["id"] if client else None)
+    except Failed as failed:
+        if failed.more.get("code") == "several_clients":
+            names = {found.get("id"): found.get("name") for found in server.clients()}
+            raise Failed("More than one computer was recorded at that moment. Name one in "
+                         "`computer`.",
+                         computers=[names.get(one, one) for one in failed.more.get("clients", [])]
+                         ) from None
+        raise
+    path = _keep(picture, server.job, at, client["name"] if client else None)
+    answer = {"path": str(path), "at": _local(at),
+              "note": "A JPEG file. Look at it with your image tool."}
+    if client is not None:
+        answer["computer"] = client["name"]
+    return answer
+
+
+def _client(server: Server, named) -> dict | None:
+    """The computer the argument names, by its name or its identifier. None for no argument."""
+    if named is None or not str(named).strip():
+        return None
+    named = str(named).strip()
+    known = server.clients()
+    found = [client for client in known if named in (client.get("id"), client.get("name"))]
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        raise Failed(f"No computer named {named!r} is recorded for {server.job}.",
+                     computers=[client.get("name") for client in known])
+    raise Failed(f"More than one computer is named {named!r}. Give its identifier instead.",
+                 computers=[client.get("id") for client in found])
+
+
+def pictures_dir() -> Path:
+    """Where pictures are written for the agent to look at: a directory of this account alone
+    in the temporary directory."""
+    return Path(tempfile.gettempdir()) / "jobos-screens"
+
+
+def _keep(picture: bytes, job: str, at: int, computer: str | None) -> Path:
+    """Write a picture where the agent's image tool can read it, and drop the old ones."""
+    where = pictures_dir()
+    where.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name == "posix":
+        # Other accounts can write to the temporary directory. A directory or a link of this
+        # name that one of them made first would hand it the job's screens.
+        found = os.lstat(where)
+        if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+            raise Failed(f"{where} is not a directory of this account, so no picture is "
+                         "written there. Remove it, or have its owner remove it.")
+        os.chmod(where, 0o700)
+    limit = time.time() - KEEP_SECONDS
+    for old in where.glob("*.jpg"):
+        try:
+            if old.stat().st_mtime < limit:
+                old.unlink()
+        except OSError:
+            pass
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in f"{job}-{computer or 'screen'}")
+    path = where / f"{safe}-{datetime.fromtimestamp(at):%Y%m%dT%H%M%S}.jpg"
+    temporary = path.with_suffix(f".{os.getpid()}.tmp")
+    temporary.write_bytes(picture)
+    os.replace(temporary, path)
+    return path

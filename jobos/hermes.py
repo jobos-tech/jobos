@@ -1,0 +1,148 @@
+"""`jobos hermes ...`: connect a Hermes agent to a job.
+
+Hermes loads a plugin from the `plugins` directory of an agent's home. The JobOS plugin is a
+directory of this package, `jobos/hermes_plugin`, written to stand alone there. Installing it
+is copying that directory, enabling the plugin, and giving it the three settings it reads: the
+job, the server's address on this computer, and the file that holds the owner token.
+
+Hermes's own command is asked where the agent's home is, and it writes the settings, so both
+are right for every way Hermes can be installed. This command therefore needs `hermes` on the
+`PATH`, and it runs on the computer that runs the JobOS server, as the account that owns it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from jobos import files, hermes_plugin, paths
+from jobos.server import run
+from jobos.server.store import Store, StoreError
+
+PLUGIN = "jobos"
+"""The plugin's name in Hermes, as its manifest gives it."""
+
+
+def add_parser(commands: argparse._SubParsersAction) -> None:
+    hermes = commands.add_parser("hermes", help="connect a Hermes agent to a job")
+    actions = hermes.add_subparsers(dest="action", metavar="ACTION", required=True)
+
+    install = actions.add_parser(
+        "install", help="give a Hermes agent the tools that look into one job's recordings")
+    install.add_argument("job", help="the job the agent works for")
+    install.add_argument("--profile", metavar="NAME",
+                         help="the agent, as `hermes -p NAME` selects it (default: the agent "
+                              "that `hermes` uses when none is named)")
+    install.set_defaults(run=_install)
+
+
+class HermesFailed(Exception):
+    def __init__(self, words: tuple[str, ...], said: str):
+        super().__init__(f"`hermes {' '.join(words)}` failed: {said or 'it said nothing'}")
+
+
+def program() -> list[str] | None:
+    """The `hermes` command of this computer, or None when there is none on the `PATH`."""
+    found = shutil.which("hermes")
+    return [found] if found else None
+
+
+class Hermes:
+    """The `hermes` command, speaking for one agent."""
+
+    def __init__(self, command: list[str], profile: str | None = None):
+        self.command = command + (["-p", profile] if profile else [])
+
+    def ask(self, *words: str) -> str:
+        """What the command prints. Raises `HermesFailed` when it ends with an error."""
+        try:
+            done = subprocess.run(self.command + list(words), capture_output=True, text=True,
+                                  stdin=subprocess.DEVNULL, timeout=180)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise HermesFailed(words, str(error)) from None
+        if done.returncode != 0:
+            said = (done.stderr.strip() or done.stdout.strip()).splitlines()
+            raise HermesFailed(words, said[-1] if said else "")
+        return done.stdout
+
+    def home(self) -> Path:
+        """The agent's home: the directory of its `config.yaml`.
+
+        Only a whole path to a file of that name is taken for the answer. Anything else the
+        command may print, a notice before it for one, would otherwise name a directory that
+        the plugin is then copied into.
+        """
+        said = [line.strip() for line in self.ask("config", "path").splitlines() if line.strip()]
+        named = [Path(line) for line in said
+                 if Path(line).is_absolute() and Path(line).name == "config.yaml"]
+        if not named:
+            raise HermesFailed(("config", "path"),
+                               f"it named no config.yaml: {said[-1] if said else 'nothing'}")
+        return named[-1].parent
+
+
+def settings(dirs: paths.Dirs, job: str) -> dict[str, str]:
+    """What the plugin is told: the job, where the server answers on this computer, and the
+    file that holds the owner token. The owner is served on loopback only, whatever other
+    address the server listens on."""
+    run.owner_token(dirs)       # made on first use, so that the file is there to be read
+    listen = run.settings(dirs).get("listen") or run.DEFAULT_LISTEN
+    return {"job": job, "server": f"http://127.0.0.1:{run.parse_listen(listen)[1]}",
+            "token_file": str(dirs.config / "owner-token")}
+
+
+def copy_plugin(home: Path) -> Path:
+    """Put the plugin's files into the agent's `plugins` directory, replacing an older copy."""
+    source = Path(hermes_plugin.__file__).parent
+    target = home / "plugins" / PLUGIN
+    target.mkdir(parents=True, exist_ok=True)
+    wanted = {path.name: path for path in source.iterdir() if path.suffix in (".py", ".yaml")}
+    for old in target.iterdir():
+        if old.is_file() and old.suffix in (".py", ".yaml") and old.name not in wanted:
+            files.remove(old)       # a file an older version of the plugin had
+    for name, path in sorted(wanted.items()):
+        files.write_atomic(target / name, path.read_bytes())
+    return target
+
+
+def _install(args: argparse.Namespace) -> int:
+    dirs = paths.prepare(paths.dirs())
+    store = Store(run.store_path(dirs))
+    try:
+        job = store.job(args.job)
+    except StoreError as error:
+        print(f"jobos: {error}", file=sys.stderr)
+        return 1
+    finally:
+        store.close()
+
+    command = program()
+    if command is None:
+        print("jobos: the `hermes` command was not found. Install Hermes Agent first "
+              "(https://github.com/NousResearch/hermes-agent), then run this again.",
+              file=sys.stderr)
+        return 1
+    hermes = Hermes(command, args.profile)
+    try:
+        home = hermes.home()
+        if not home.is_dir():
+            who = f"the agent {args.profile}" if args.profile else "an agent"
+            print(f"jobos: Hermes names {home} as the home of {who}, and there is no such "
+                  "directory. `hermes profile list` shows the agents there are.",
+                  file=sys.stderr)
+            return 1
+        target = copy_plugin(home)
+        hermes.ask("plugins", "enable", PLUGIN)
+        for key, value in settings(dirs, job["slug"]).items():
+            hermes.ask("config", "set", f"plugins.entries.{PLUGIN}.settings.{key}", value)
+    except (HermesFailed, OSError) as error:
+        print(f"jobos: {error}", file=sys.stderr)
+        return 1
+    print(f"The Hermes agent at {home} has the JobOS tools for {job['name'] or job['slug']}: "
+          "jobos_computers, jobos_timeline and jobos_screen.")
+    print(f"The plugin is in {target}. A session that is started from now on has the tools; "
+          "a gateway that is running has them after `hermes gateway restart`.")
+    return 0

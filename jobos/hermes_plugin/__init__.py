@@ -1,0 +1,33 @@
+"""The JobOS plugin for Hermes Agent: tools that look into one job's recordings.
+
+Hermes loads this directory as a plugin once it has been copied into an agent's `plugins`
+directory, which `jobos hermes install` does. It is written to stand alone there: it imports
+nothing of JobOS and nothing outside the standard library, and reaches the JobOS server on
+this computer over HTTP with the owner token.
+
+One agent serves one job. The setting `job` names it, and no tool here takes a job as an
+argument, so an agent that works for one job has no tool that reaches another.
+"""
+
+from __future__ import annotations
+
+from . import schemas, tools
+
+SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": ""}
+"""The settings and their defaults, as `plugin.yaml` declares them."""
+
+
+def register(ctx) -> None:
+    def settings() -> dict:
+        # Read at every call, so that a change of the settings needs no restart.
+        return {key: ctx.get_config(key, default=default) for key, default in SETTINGS.items()}
+
+    def tool(schema: dict, handler) -> None:
+        def handle(args: dict, **kwargs) -> str:
+            return handler(settings(), args or {})
+
+        ctx.register_tool(name=schema["name"], toolset="jobos", schema=schema, handler=handle)
+
+    tool(schemas.COMPUTERS, tools.computers)
+    tool(schemas.TIMELINE, tools.timeline)
+    tool(schemas.SCREEN, tools.screen)

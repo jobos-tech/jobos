@@ -8,9 +8,9 @@ It is built as an extension of [Hermes Agent](https://github.com/NousResearch/he
 agent, its models and its chats are Hermes's, and JobOS adds what a job needs around them.
 
 **Status: early development.** What exists today is the recording side: a server, clients that
-record a computer and deliver the recordings to it, and commands that show when a job was
-recorded and cut a picture of the screen at any moment. The connection to Hermes, a page for the
-timeline, meetings and transcripts are not built yet. The table under
+record a computer and deliver the recordings to it, commands that show when a job was recorded
+and cut a picture of the screen at any moment, and tools that let a Hermes agent ask the same.
+A page for the timeline, meetings and transcripts are not built yet. The table under
 [Status](ARCHITECTURE.md#status) keeps the list.
 
 ## How it is built
@@ -160,6 +160,35 @@ proxy that terminates TLS. A client accepts an `https://` address and checks the
 which has not been tried against a real proxy yet. A paired computer holds a
 credential that can deliver recordings and cannot read any, and `jobos server revoke` ends a
 pairing from the server's side.
+
+## Giving a Hermes agent the recordings
+
+On the computer that runs the server, with Hermes Agent installed, and as the account that
+runs both:
+
+```
+jobos hermes install acme
+```
+
+This copies the JobOS plugin into the agent's `plugins` directory, enables it and sets it to
+the job. `--profile NAME` chooses another agent than the default one, as `hermes -p NAME`
+does. A session started afterwards has three tools:
+
+| Tool | What the agent learns |
+|---|---|
+| `jobos_computers` | which computers are recorded for the job, when each last reported, and whether it records |
+| `jobos_timeline` | when the job's computers were recorded on a day or over several days |
+| `jobos_screen` | the screen of a computer at a moment, as a JPEG file that the agent looks at with its image tool |
+
+An agent is set to one job, and no tool takes a job as an argument: an agent that works for one
+job has no tool that reaches another job's recordings. That keeps jobs apart by arrangement,
+not by a security boundary, since agents under one account can read the same files;
+[ARCHITECTURE.md](ARCHITECTURE.md#hermes) says what real separation takes. To change the job,
+run the command again or use `hermes plugins config jobos`.
+
+Tried with Hermes Agent 1.1.0 on Debian 13: `hermes plugins doctor` and `hermes plugins
+validate` accept the plugin, and Hermes loads it and calls the three tools. The tools have not
+been used in a chat with a model yet.
 
 ## What is recorded, and where it goes
 

@@ -21,3 +21,7 @@ version = { attr = "jobos.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["jobos*"]
+
+[tool.setuptools.package-data]
+# The manifest of the Hermes plugin, which `jobos hermes install` copies with the code.
+"jobos.hermes_plugin" = ["plugin.yaml"]

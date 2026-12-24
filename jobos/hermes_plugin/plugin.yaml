@@ -1,0 +1,29 @@
+name: jobos
+version: 0.0.1
+description: Look into a job's recordings - when its computers were recorded, and their screen at any moment
+manifest_version: 2
+api_version: 1
+license: MIT
+homepage: https://github.com/jobos-tech/jobos
+tags: [recording, screen, timeline]
+provides_tools:
+  - jobos_computers
+  - jobos_timeline
+  - jobos_screen
+config_schema:
+  job:
+    type: str
+    default: ""
+    required: true
+    label: Job
+    description: The job this agent works for, by its short name on the JobOS server (`jobos server job list`). The tools answer for this job and no other.
+  server:
+    type: str
+    default: "http://127.0.0.1:8760"
+    label: JobOS server
+    description: The address of the JobOS server on this computer.
+  token_file:
+    type: str
+    default: ""
+    label: Owner token file
+    description: The file that holds the server's owner token. `jobos hermes install` sets it.
