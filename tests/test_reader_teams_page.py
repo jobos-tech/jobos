@@ -575,6 +575,35 @@ class TheUnreadMark(InThePage):
         self.assertEqual(self.run_in_page(scripts.ROW, BEN), {"unread": False, "menu": False})
         self.assertIsNone(self.run_in_page(scripts.ROW, "19:nobody@thread.v2"))
 
+    def test_a_rows_place_is_its_box_in_whole_pixels_and_changes_when_the_list_moves(self):
+        self.show(moves=True)
+        self.run_in_page("""() => {
+            const list = document.getElementById('list');
+            list.style.padding = '0.6px 0 0 0.3px';
+            list.style.width = '240.4px';
+            for (const row of list.querySelectorAll('[data-item-type=chat]')) {
+                row.style.height = '30.7px';
+            }
+        }""")
+        box = """(value) => {
+            const row = document.querySelector('[data-fui-tree-item-value="' + value + '"]');
+            const box = row.getBoundingClientRect();
+            return [box.left, box.top, box.width, box.height];
+        }"""
+        exact = self.run_in_page(box, "chat|" + ADA)
+        self.assertTrue(all(number != round(number) for number in exact), exact)
+        before = self.run_in_page(scripts.PLACE, ADA)
+        self.assertEqual(before, dict(zip(("left", "top", "width", "height"),
+                                          (int(number + 0.5) for number in exact))))
+        self.assertIsNone(self.run_in_page(scripts.PLACE, NOBODY))
+        self.right_click(ADA)
+        self.assertEqual(self.run_in_page(scripts.PLACE, ADA), before,
+                         "nothing has moved before a frame is drawn")
+        self.frames()
+        after = self.run_in_page(scripts.PLACE, ADA)
+        self.assertEqual(after, {**before, "top": before["top"] + 31},
+                         "the chat that went to the top has moved this one down by a row")
+
     def test_opening_takes_a_mark_set_by_hand_and_leaves_new_messages_unread(self):
         self.show()
         self.open(ADA)
@@ -635,6 +664,43 @@ class TheUnreadMark(InThePage):
         self.assertEqual(self.run_in_page(scripts.MARK_ITEM, scripts.MARK_UNREAD), "absent")
         self.assertEqual(self.run_in_page(TAGGED), [])
         self.assertEqual(self.run_in_page(PRESSED), [])
+
+    def test_with_two_menus_on_the_page_no_item_is_tagged(self):
+        self.show(other_menu=True)
+        self.assertEqual(self.run_in_page(scripts.ROW, BEN), {"unread": False, "menu": True})
+        self.assertEqual(self.run_in_page(scripts.MARK_ITEM, scripts.MARK_UNREAD), "tagged",
+                         "the one menu there is, whatever it belongs to")
+        self.right_click(BEN)
+        self.frames()
+        self.assertEqual(self.run_in_page(scripts.MARK_ITEM, scripts.MARK_UNREAD), "absent")
+        self.assertEqual(self.run_in_page(TAGGED), [])
+        CHROME.key(TAB, "Escape")
+        self.frames()
+        self.assertEqual(self.run_in_page(scripts.MARK_ITEM, "mute"), "tagged")
+
+        # The menu of a chat that is drawn unread lacks the item, and the other menu has it.
+        self.right_click(RELEASE)
+        self.frames()
+        self.assertEqual(self.run_in_page(scripts.MARK_ITEM, scripts.MARK_UNREAD), "absent")
+        self.assertEqual(self.run_in_page(TAGGED), [])
+
+    def test_an_item_outside_the_menu_is_not_the_menus(self):
+        self.show()
+        self.run_in_page("""() => {
+            const stray = document.createElement('div');
+            stray.setAttribute('role', 'menuitem');
+            stray.textContent = 'Mark as unread';
+            stray.addEventListener('click', () => window.fixture.pressed.push('a stray item'));
+            document.body.prepend(stray);
+        }""")
+        self.assertEqual(self.run_in_page(scripts.MARK_ITEM, scripts.MARK_UNREAD), "none",
+                         "no menu is open")
+        self.assertEqual(self.run_in_page(TAGGED), [])
+        self.right_click(BEN)
+        self.frames()
+        self.assertEqual(self.run_in_page(scripts.MARK_ITEM, scripts.MARK_UNREAD), "tagged")
+        CHROME.click(TAB, scripts.MARKED_ITEM)
+        self.assertEqual(self.run_in_page(PRESSED), ["Mark as unread"])
 
     def test_a_menu_that_opens_only_at_the_second_right_click(self):
         self.show(menu="second")

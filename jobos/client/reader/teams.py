@@ -13,7 +13,9 @@ unread", though. So the click that opens a chat says whether the chat's row was 
 unread at that instant, the row is looked at again after the read, and a mark that the read
 took is given back through the menu the person uses: a right click on the chat, then the
 one item with that label. No other item is ever clicked, and a menu without it is closed
-with Escape.
+with Escape. The menu has to be that chat's: no menu may be open before the right click,
+and the chat's row must stand where it stood when the item is found, because a list that
+moved under the pointer has opened another chat's menu.
 
 In a tab the person does see, opening a chat marks it read, and a click or a key goes into
 whatever the person is doing there. The person can come to the reader's tab at any moment,
@@ -362,13 +364,21 @@ def _mark_unread(browser, tab, cid: str, clock, watch) -> bool:
 
     Neither click is made in a page that does not say that it is hidden, and a menu that
     is open then stays open: the person is in the tab, and Escape would be their key.
+
+    The right click is made only where no menu is open, so that the menu found afterward
+    is the one this click opened; a menu that was open before is left as it is. The item
+    is clicked only where the row stands where it stood before the right click.
     """
     if not SAFE_ID.fullmatch(cid):
         return False
     try:
-        found = "none"
+        found, place = "none", None
         for _ in range(MENU_CLICKS):
-            if not _hidden(browser, tab, watch):
+            row = browser.evaluate(tab, scripts.ROW, cid)
+            if not row or row["menu"]:
+                return False
+            place = browser.evaluate(tab, scripts.PLACE, cid)
+            if place is None or not _hidden(browser, tab, watch):
                 return False
             browser.click(tab, scripts.ROW_SELECTOR % cid, right=True)
             for _ in range(MENU_LOOKS):
@@ -379,7 +389,7 @@ def _mark_unread(browser, tab, cid: str, clock, watch) -> bool:
                 clock.sleep(MENU_EVERY)
             if found != "none":
                 break
-        if found != "tagged":
+        if found != "tagged" or browser.evaluate(tab, scripts.PLACE, cid) != place:
             _close_menu(browser, tab, watch)
             return False
         if not _hidden(browser, tab, watch):

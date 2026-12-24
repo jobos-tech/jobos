@@ -287,16 +287,32 @@ ROW = r"""(id) => {""" + _ROW_OF + _TITLE_OF + _BOLD + r"""
   return {unread: bold(titleOf(row)), menu: !!document.querySelector('[role=menu]')};
 }"""
 
-# Tag the one item (`[role=menuitem]`) of the open menu whose text is the label given, with
-# case and the space around it set aside, so that a click can be aimed at it and at nothing
-# else (`MARKED_ITEM`). The answer is `tagged`; `none` while the page shows no menu item at
-# all; and `absent` when no item, or more than one, has the label. A tag of an earlier call
-# is taken away first.
+# The place of one conversation's row in the list: the left, top, width and height of its
+# box on the page, in whole pixels, and null where the list has no such row. The reader
+# takes it before the right click on the row and again when the menu's item is found. A
+# list that has moved in between may have opened another chat's menu.
+PLACE = r"""(id) => {""" + _ROW_OF + r"""
+  const row = rowOf(id);
+  if (!row) return null;
+  const box = row.getBoundingClientRect();
+  const [left, top, width, height] = [box.left, box.top, box.width, box.height].map(Math.round);
+  return {left, top, width, height};
+}"""
+
+# Tag the one item (`[role=menuitem]`) of the open menu (`[role=menu]`) whose text is the
+# label given, with case and the space around it set aside, so that a click can be aimed at
+# it and at nothing else (`MARKED_ITEM`). The item is looked for inside the menu, and only
+# where the page shows exactly one menu: with two, nothing says which is the chat's. The
+# answer is `tagged`; `none` while no menu is open or the open one has no item yet; and
+# `absent` when no item of the menu, or more than one, has the label, or the page shows
+# more than one menu. A tag of an earlier call is taken away first.
 MARK_ITEM = r"""(label) => {
   for (const item of document.querySelectorAll('[data-jobos-mark]')) {
     item.removeAttribute('data-jobos-mark');
   }
-  const items = [...document.querySelectorAll('[role=menuitem]')];
+  const menus = document.querySelectorAll('[role=menu]');
+  if (menus.length > 1) return 'absent';
+  const items = menus.length ? [...menus[0].querySelectorAll('[role=menuitem]')] : [];
   if (!items.length) return 'none';
   const wanted = String(label).trim().toLowerCase();
   const found = items.filter(

@@ -29,7 +29,10 @@ ODD = '19:x"],[a@thread.v2'
 
 NAMES = {scripts.LIST: "list", scripts.OPEN: "open", scripts.STATE: "state",
          scripts.BOTTOM: "bottom", scripts.UP: "up", scripts.MESSAGES: "messages",
-         scripts.ROW: "row", scripts.MARK_ITEM: "item", scripts.HIDDEN: "hidden"}
+         scripts.ROW: "row", scripts.MARK_ITEM: "item", scripts.HIDDEN: "hidden",
+         scripts.PLACE: "place"}
+NOTHING = "nothing"
+"""In the answers a test gives the stand-in: the page answers null."""
 ROW = re.compile(re.escape(scripts.ROW_SELECTOR).replace("%s", "(.+)"))
 READ = ["open", "frame", "state", "bottom", "frame", "messages"]
 """The steps of a plain read."""
@@ -120,6 +123,8 @@ class Teams:
         self.kind_of_menu = menu        # first, second, never or bare
         self.visibility = "hidden"
         self.shows = None               # ("bottom", 1): shown from the first such step on
+        self.moves = False              # a right click moves the rows down by one
+        self.moved = 0
         self.panes = 1                  # how many message panes an open chat's page holds
         self.steps, self.answers, self.costs = [], {}, {}
         self.opened = []
@@ -169,12 +174,15 @@ class Teams:
     def evaluate(self, tab, script, argument=None, seconds=10.0):
         name = NAMES[script]
         answer = self._step(name, argument)
+        if answer == NOTHING:
+            return None
         return getattr(self, "_" + name)(argument) if answer is None else answer
 
     def click(self, tab, selector, right=False):
         self._step("click", selector, right)
         if right and ROW.fullmatch(selector):
             self.rights += 1
+            self.moved += self.moves
             opens = {"first": True, "second": self.rights > 1, "never": False, "bare": True}
             if opens[self.kind_of_menu]:
                 self.menu, self.tagged = ROW.fullmatch(selector).group(1), False
@@ -238,6 +246,12 @@ class Teams:
 
     def _hidden(self, _):
         return self.visibility == "hidden"
+
+    def _place(self, cid):
+        if cid not in self.chats:
+            return None
+        return {"left": 0, "top": 40 * (list(self.chats).index(cid) + self.moved),
+                "width": 240, "height": 40}
 
     def _bottom(self, _):
         if self.visibility != "hidden":
@@ -726,7 +740,7 @@ class ATabThatComesToTheFront(Case):
         self.assertEqual(result["reads"], [
             {"id": A, "ok": True, "title": "Chat a", "complete": True, "mark": "lost",
              "messages": [message(3), message(4)]}])
-        self.assertEqual(page.names(), READ + ["row", "hidden"])
+        self.assertEqual(page.names(), READ + ["row", "row", "place", "hidden"])
         self.assertEqual((page.clicks(), page.keys(), page.opened), ([], [], [A]))
 
     def test_before_the_click_on_the_item_neither_a_click_nor_escape_is_made(self):
@@ -734,7 +748,8 @@ class ATabThatComesToTheFront(Case):
         page.shows = ("hidden", 2)
         result = self.read(A, B, last={A: at(2)})
         self.assertEqual((result["shown"], result["reads"][0]["mark"]), (True, "lost"))
-        self.assertEqual(page.names()[-5:], ["hidden", "click", "frame", "item", "hidden"])
+        self.assertEqual(page.names()[-6:],
+                         ["hidden", "click", "frame", "item", "place", "hidden"])
         self.assertEqual(page.clicks(), [(scripts.ROW_SELECTOR % A, True)])
         self.assertEqual((page.keys(), page.menu, page.opened), ([], A, [A]),
                          "the menu stays open: a key would go into what the person is doing")
@@ -778,9 +793,10 @@ class TheUnreadMark(Case):
         self.assertEqual((found["ok"], found["mark"]), (True, "restored"))
         self.assertEqual(found["messages"], [message(3), message(4)])
         self.assertTrue(page.chats[A]["unread"])
-        self.assertEqual(page.names(), READ + ["row", "hidden", "click", "frame", "item",
-                                               "hidden", "click", "frame", "row"])
-        self.assertEqual(page.steps[-5], ("item", "Mark as unread"))
+        self.assertEqual(page.names(), READ + [
+            "row", "row", "place", "hidden", "click", "frame", "item", "place", "hidden",
+            "click", "frame", "row"])
+        self.assertEqual(page.steps[-6:-4], [("item", "Mark as unread"), ("place", A)])
         self.assertEqual((page.clicks(), page.keys()), ([self.RIGHT, self.ITEM], []))
         self.assert_a_frame_follows_every_click_and_scroll()
 
@@ -843,8 +859,9 @@ class TheUnreadMark(Case):
         self.assertEqual(self.one(A), {"id": A, "ok": False, "error": "deadline",
                                        "mark": "restored"})
         self.assertTrue(page.chats[A]["unread"])
-        self.assertEqual(page.names(), ["open", "row", "hidden", "click", "frame", "item",
-                                        "hidden", "click", "frame", "row"])
+        self.assertEqual(page.names(), ["open", "row", "row", "place", "hidden", "click",
+                                        "frame", "item", "place", "hidden", "click", "frame",
+                                        "row"])
 
         page_whose_click_runs_out_of_time(chat(A, unread=True, mark="hand"), menu="bare")
         self.assertEqual(self.one(A), {"id": A, "ok": False, "error": "deadline",
@@ -876,10 +893,44 @@ class TheUnreadMark(Case):
         page = self.page(chat(A, unread=True, mark="hand"), menu="second")
         self.assertEqual(self.one(A, last={A: at(2)})["mark"], "restored")
         self.assertEqual(page.clicks(), [self.RIGHT, self.RIGHT, self.ITEM])
-        self.assertEqual(page.names()[7:19], ["hidden", "click"] + ["frame", "item"] * 5)
-        self.assertEqual(page.names()[19:21], ["hidden", "click"])
+        before_a_right_click = ["row", "place", "hidden", "click"]
+        self.assertEqual(page.names()[7:21], before_a_right_click + ["frame", "item"] * 5)
+        self.assertEqual(page.names()[21:25], before_a_right_click,
+                         "the menu and the row's place are looked at anew")
         self.assertEqual(self.clock.slept, [0.25] + [0.4] * 5)
         self.assert_a_frame_follows_every_click_and_scroll()
+
+    def test_a_menu_that_is_open_before_the_right_click_is_not_taken_for_the_chats(self):
+        # Another chat's menu is open, and the right click opens none.
+        page = self.page(chat(A, unread=True, mark="hand"), chat(B), menu="never")
+        page.menu = B
+        self.assertEqual(self.one(A, last={A: at(2)})["mark"], "lost")
+        self.assertEqual((page.clicks(), page.keys()), ([], []))
+        self.assertEqual(page.names(), READ + ["row", "row"])
+        self.assertFalse(page.chats[B]["unread"], "the other chat was not marked")
+
+    def test_a_row_that_moved_between_the_right_click_and_the_menu_loses_the_mark(self):
+        page = self.page(chat(A, unread=True, mark="hand"), chat(B))
+        page.moves = True
+        found = self.one(A, last={A: at(2)})
+        self.assertEqual((found["ok"], found["mark"]), (True, "lost"))
+        self.assertEqual((page.clicks(), page.keys()), ([self.RIGHT], ["Escape"]))
+        self.assertEqual(page.names()[-6:], ["click", "frame", "item", "place", "hidden", "key"])
+        self.assertIsNone(page.menu)
+        self.assertFalse(page.chats[A]["unread"])
+
+    def test_a_row_without_a_place_is_not_clicked_and_one_that_went_gets_no_item_clicked(self):
+        cases = {"no row when the menu is looked for": ({"row": [None, NOTHING]}, [], []),
+                 "no place before the right click": ({"place": [NOTHING]}, [], []),
+                 "no place when the item is found": ({"place": [None, NOTHING]},
+                                                     [self.RIGHT], ["Escape"])}
+        for name, (answers, clicks, keys) in cases.items():
+            with self.subTest(name):
+                self.clock = Clock()
+                page = self.page(chat(A, unread=True, mark="hand"))
+                page.answers.update(answers)
+                self.assertEqual(self.one(A, last={A: at(2)})["mark"], "lost")
+                self.assertEqual((page.clicks(), page.keys()), (clicks, keys))
 
     def test_a_menu_that_never_opens_is_given_up_after_two_right_clicks(self):
         page = self.page(chat(A, unread=True, mark="hand"), menu="never")
@@ -1157,6 +1208,21 @@ class OnThePage(unittest.TestCase):
         self.assertEqual([step[1:] for step in self.chrome.log if step[0] in ("click", "key")],
                          [(scripts.ROW_SELECTOR % fixture.ADA, True)])
         self.assertEqual(self.in_page(scripts.ROW, fixture.ADA), {"unread": False, "menu": True})
+
+    def test_a_list_that_moves_under_the_menu_loses_the_mark_and_the_menu_is_closed(self):
+        result = self.read(fixture.ADA, last={fixture.ADA: fixture.at(2)}, moves=True)
+        self.assertEqual((result["reads"][0]["ok"], result["reads"][0]["mark"]), (True, "lost"))
+        self.assertEqual(self.in_page("() => window.fixture.pressed"), [])
+        self.assertEqual([step[1:] for step in self.chrome.log if step[0] in ("click", "key")],
+                         [(scripts.ROW_SELECTOR % fixture.ADA, True), ("Escape",)])
+        self.chrome.frame(TAB)
+        self.assertEqual(self.in_page(scripts.ROW, fixture.ADA), {"unread": False, "menu": False})
+
+    def test_beside_a_menu_that_is_open_already_nothing_is_clicked_for_the_mark(self):
+        result = self.read(fixture.ADA, last={fixture.ADA: fixture.at(2)}, other_menu=True)
+        self.assertEqual((result["reads"][0]["ok"], result["reads"][0]["mark"]), (True, "lost"))
+        self.assertEqual(self.in_page("() => window.fixture.pressed"), [])
+        self.assertEqual([step for step in self.chrome.log if step[0] in ("click", "key")], [])
 
     def test_in_a_page_that_is_shown_nothing_is_opened(self):
         result = self.read(fixture.ADA, fixture.BEN, hidden=False)

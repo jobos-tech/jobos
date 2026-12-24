@@ -27,6 +27,10 @@ How it behaves, which is what the reader's waits and retries are for:
   unread, or read where it is unread. With `menu="second"` the first right click opens
   nothing, and with `menu="bare"` the menu lacks that item.
 
+- With `moves`, the last chat of the first section goes to the top of it in the frame
+  after a right click, as a chat with a new message does, and the rows above it move down.
+- With `other_menu` the page holds an open menu from its first frame on that is no chat's,
+  with an item of the same label as the one that marks a chat unread.
 - With `shown_when` the person brings the tab to the front at one moment, and from then on
   the page says that it is shown: `opened`, when the messages of a chat that was clicked
   are drawn; `older`, when older messages are; `menu`, when a menu is.
@@ -118,7 +122,8 @@ def chats() -> list:
 
 def page(listed: list | None = None, menu: str = "first", open_frames: int = 2,
          load_frames: int = 1, lag_frames: int = 0, side_pane: bool = False,
-         pinned: bool = False, shown_when: str = "") -> str:
+         pinned: bool = False, shown_when: str = "", moves: bool = False,
+         other_menu: bool = False) -> str:
     """The page's HTML, with `listed` (or `chats()`) as its chats."""
     listed = chats() if listed is None else listed
     sections = []
@@ -128,7 +133,7 @@ def page(listed: list | None = None, menu: str = "first", open_frames: int = 2,
     data = {"chats": listed, "menu": menu, "openFrames": open_frames,
             "loadFrames": load_frames, "lagFrames": lag_frames,
             "sidePane": at(90) if side_pane else "", "pinned": pinned,
-            "shownWhen": shown_when,
+            "shownWhen": shown_when, "moves": moves, "otherMenu": other_menu,
             "sections": [{"type": kind, "label": LABELS.get(kind, kind)} for kind in sections]}
     # Nothing of the data may end the script element it stands in.
     return _HTML.replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
@@ -144,6 +149,7 @@ _HTML = r"""<!doctype html>
   [data-tid=message-pane-list-viewport] { height: 300px; overflow: auto; overflow-anchor: none; }
   [data-tid=chat-pane-message] { height: 40px; box-sizing: border-box; overflow: hidden; }
   [role=menu] { position: fixed; left: 260px; top: 10px; background: #fff; border: 1px solid; }
+  #other { top: 200px; }
   [role=menuitem] { padding: 4px 12px; }
 </style></head>
 <body>
@@ -153,7 +159,7 @@ _HTML = r"""<!doctype html>
 const DATA = __DATA__;
 const SHOWN = 16, BATCH = 6, NEAR = 100, ROW = 40;
 const state = {frames: 0, wanted: null, step: 0, lag: 0, open: null, low: 0, high: 0,
-               loading: null, menu: null, drawn: null, rights: 0};
+               loading: null, menu: null, drawn: null, rights: 0, moving: false};
 const fixture = window.fixture = {opened: [], pressed: [], controls: [], state};
 const titles = new Map();
 const chatOf = (id) => DATA.chats.find((chat) => chat.id === id);
@@ -219,6 +225,11 @@ function drawList() {
   }
   for (const chat of DATA.chats) {
     titles.get(chat.id).style.fontWeight = chat.unread || chat.marked ? '700' : '400';
+  }
+  if (state.moving) {
+    state.moving = false;
+    const group = tree.querySelector('[role=group]');
+    group.prepend(group.lastElementChild);
   }
 }
 
@@ -338,6 +349,7 @@ function ask(chat) {
   state.rights += 1;
   if (DATA.menu === 'second' && state.rights < 2) return;
   state.menu = {chat};
+  state.moving = DATA.moves;
 }
 
 function press(chat, label) {
@@ -349,13 +361,13 @@ function press(chat, label) {
 
 function drawMenu() {
   if (state.drawn === state.menu) return;
-  const old = document.querySelector('[role=menu]');
+  const old = document.getElementById('menu');
   if (old) old.remove();
   state.drawn = state.menu;
   if (!state.menu) return;
   const chat = state.menu.chat;
   const mark = chat.unread || chat.marked ? 'Mark as read' : 'Mark as unread';
-  const menu = make('div', {role: 'menu'});
+  const menu = make('div', {role: 'menu', id: 'menu'});
   for (const label of DATA.menu === 'bare' ? ['Mute', 'Hide'] : [mark, 'Mute', 'Hide']) {
     const item = make('div', {role: 'menuitem'}, label);
     item.addEventListener('click', () => press(chat, label));
@@ -363,6 +375,18 @@ function drawMenu() {
   }
   document.body.append(menu);
   comeToFront('menu');
+}
+
+// A menu that is no chat's, and that Escape does not close here.
+function drawOther() {
+  if (!DATA.otherMenu || document.getElementById('other')) return;
+  const menu = make('div', {role: 'menu', id: 'other'});
+  for (const label of ['Mark as unread', 'Mute']) {
+    const item = make('div', {role: 'menuitem'}, label);
+    item.addEventListener('click', () => fixture.pressed.push('other: ' + label));
+    menu.append(item);
+  }
+  document.body.append(menu);
 }
 
 document.addEventListener('keydown', (event) => {
@@ -389,6 +413,7 @@ function draw() {
   state.frames += 1;
   drawList();
   drawSide();
+  drawOther();
   if (state.wanted) open(); else if (state.open) scroll();
   drawMenu();
   requestAnimationFrame(draw);
