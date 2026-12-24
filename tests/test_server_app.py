@@ -1,0 +1,300 @@
+import hashlib
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from jobos.server.app import Refusal, Service, make_server
+from jobos.server.archive import Archive
+from jobos.server.store import Store
+
+NAME = "v-20260314T101500.mkv"
+OWNER = "owner-token-for-tests"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class ListenerCase(unittest.TestCase):
+    """A real listener on a free loopback port, with records and archive in a temporary place."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.store = Store(self.root / "server.db")
+        self.addCleanup(self.store.close)
+        self.archive = Archive(self.root)
+        self.service = Service(self.store, self.archive, OWNER)
+        self.server = make_server(self.service)
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True)
+        thread.start()
+        self.addCleanup(self.server.shutdown)
+        self.host, self.port = self.server.server_address[:2]
+        self.store.add_job("acme", "Acme Ltd")
+
+    def ask(self, method, path, body=None, token=None, headers=None, connection=None):
+        """One request. Returns `(status, answer)`."""
+        headers = dict(headers or {})
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if isinstance(body, dict):
+            body = json.dumps(body).encode()
+        own = connection is None
+        connection = connection or http.client.HTTPConnection(self.host, self.port, timeout=10)
+        try:
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            if own:
+                connection.close()
+
+    def paired(self, job="acme", name="laptop"):
+        status, answer = self.ask("POST", "/v1/pair", {
+            "code": self.store.invite(job), "name": name, "system": "linux"})
+        self.assertEqual(status, 201, answer)
+        return answer["client"], answer["token"]
+
+    def put(self, token, data, first=None, total=None, digest=None, name=NAME, piece=None,
+            connection=None):
+        total = len(data) if total is None else total
+        piece = data if piece is None else piece
+        if first is None:
+            content_range = f"bytes */{total}"
+        else:
+            content_range = f"bytes {first}-{first + len(piece) - 1}/{total}"
+        return self.ask("PUT", f"/v1/segments/{name}", body=piece if first is not None else b"",
+                        token=token, connection=connection, headers={
+                            "Content-Range": content_range,
+                            "X-JobOS-SHA256": digest or sha(data)})
+
+
+class Pairing(ListenerCase):
+    def test_health_needs_no_token(self):
+        status, answer = self.ask("GET", "/v1/health")
+        self.assertEqual((status, answer["ok"]), (200, True))
+
+    def test_a_code_gives_a_token_that_reports_status(self):
+        client, token = self.paired()
+        status, answer = self.ask("POST", "/v1/status", {"recorder": {"state": "recording"}},
+                                  token=token)
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(answer["job"], {"slug": "acme", "name": "Acme Ltd"})
+        self.assertEqual(self.store.client(client).status, {"recorder": {"state": "recording"}})
+
+    def test_a_wrong_code_is_refused(self):
+        status, answer = self.ask("POST", "/v1/pair", {"code": "AAAA-AAAA-AAAA", "name": "x",
+                                                       "system": "linux"})
+        self.assertEqual((status, answer["error"]), (403, "bad_code"))
+
+    def test_without_a_token_nothing_is_reported_or_stored(self):
+        for token in (None, "wrong"):
+            status, answer = self.ask("POST", "/v1/status", {}, token=token)
+            self.assertEqual((status, answer["error"]), (401, "unauthorized"))
+            status, answer = self.put(token, b"data", first=0)
+            self.assertEqual((status, answer["error"]), (401, "unauthorized"))
+        self.assertFalse((self.root / "incoming").exists())
+
+    def test_a_token_counts_only_as_a_bearer_token(self):
+        _, token = self.paired()
+        status, answer = self.ask("POST", "/v1/status", {},
+                                  headers={"Authorization": f"Basic {token}"})
+        self.assertEqual((status, answer["error"]), (401, "unauthorized"))
+
+    def test_a_revoked_client_is_told_so(self):
+        client, token = self.paired()
+        self.store.revoke(client)
+        status, answer = self.ask("POST", "/v1/status", {}, token=token)
+        self.assertEqual((status, answer["error"]), (410, "revoked"))
+        status, answer = self.put(token, b"data", first=0)
+        self.assertEqual((status, answer["error"]), (410, "revoked"))
+
+
+class Delivery(ListenerCase):
+    def setUp(self):
+        super().setUp()
+        self.client, self.token = self.paired()
+        self.data = bytes(range(256)) * 64
+
+    def stored(self):
+        return self.archive.path("acme", self.client, NAME)
+
+    def test_a_segment_sent_whole_is_archived_and_indexed(self):
+        status, answer = self.put(self.token, self.data, first=0)
+        self.assertEqual((status, answer), (201, {"complete": True, "received": len(self.data)}))
+        self.assertEqual(self.stored().read_bytes(), self.data)
+        row = self.store.segment(self.client, NAME)
+        self.assertEqual((row["job"], row["track"], row["bytes"], row["sha256"]),
+                         ("acme", "v", len(self.data), sha(self.data)))
+
+    def test_a_segment_sent_in_pieces_over_one_connection(self):
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=10)
+        self.addCleanup(connection.close)
+        status, answer = self.put(self.token, self.data, connection=connection)
+        self.assertEqual((status, answer), (200, {"complete": False, "received": 0}))
+        status, answer = self.put(self.token, self.data, first=0, piece=self.data[:5000],
+                                  connection=connection)
+        self.assertEqual((status, answer), (202, {"complete": False, "received": 5000}))
+        status, answer = self.put(self.token, self.data, first=5000, piece=self.data[5000:],
+                                  connection=connection)
+        self.assertEqual(status, 201, answer)
+        self.assertEqual(self.stored().read_bytes(), self.data)
+
+    def test_a_piece_out_of_step_learns_where_to_continue(self):
+        self.put(self.token, self.data, first=0, piece=self.data[:5000])
+        status, answer = self.put(self.token, self.data, first=9000, piece=self.data[9000:])
+        self.assertEqual((status, answer["error"], answer["received"]), (409, "out_of_step", 5000))
+        status, answer = self.put(self.token, self.data)
+        self.assertEqual(answer["received"], 5000)
+        status, answer = self.put(self.token, self.data, first=5000, piece=self.data[5000:])
+        self.assertEqual(status, 201, answer)
+
+    def test_a_segment_the_server_has_is_not_sent_again(self):
+        self.put(self.token, self.data, first=0)
+        status, answer = self.put(self.token, self.data)
+        self.assertEqual((status, answer), (200, {"complete": True, "received": len(self.data)}))
+        status, answer = self.put(self.token, self.data, first=0)
+        self.assertEqual((status, answer["complete"]), (200, True))
+
+    def test_damaged_bytes_are_refused_and_a_second_try_works(self):
+        damaged = b"X" + self.data[1:]
+        status, answer = self.put(self.token, self.data, first=0, piece=damaged)
+        self.assertEqual((status, answer["error"], answer["received"]), (422, "checksum", 0))
+        self.assertFalse(self.stored().exists())
+        self.assertIsNone(self.store.segment(self.client, NAME))
+        status, _ = self.put(self.token, self.data, first=0)
+        self.assertEqual(status, 201)
+
+    def test_a_changed_file_replaces_the_one_sent_before(self):
+        self.put(self.token, self.data, first=0)
+        longer = self.data + b"grown"
+        status, answer = self.put(self.token, longer)
+        self.assertEqual(answer, {"complete": False, "received": 0})
+        status, _ = self.put(self.token, longer, first=0)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.stored().read_bytes(), longer)
+        self.assertEqual(self.store.segment(self.client, NAME)["bytes"], len(longer))
+
+    def test_what_is_not_a_segment_is_refused(self):
+        for name in ("status.json", "..%2Fv-20260314T101500.mkv", "v-20260314T101500.mkv/x"):
+            status, answer = self.put(self.token, self.data, first=0, name=name)
+            self.assertEqual((status, answer["error"]), (400, "bad_name"), name)
+
+    def test_a_request_that_does_not_add_up_is_refused(self):
+        cases = {
+            "no range": {"X-JobOS-SHA256": sha(self.data)},
+            "body longer than its range": {"X-JobOS-SHA256": sha(self.data),
+                                           "Content-Range": "bytes 0-9/100"},
+            "body shorter than its range": {
+                "X-JobOS-SHA256": sha(self.data),
+                "Content-Range": f"bytes 0-{len(self.data)}/{len(self.data) + 1}"},
+            "no digest": {"Content-Range": f"bytes 0-{len(self.data) - 1}/{len(self.data)}"},
+            "digest malformed": {"X-JobOS-SHA256": "abc",
+                                 "Content-Range": f"bytes 0-{len(self.data) - 1}/{len(self.data)}"},
+        }
+        for why, headers in cases.items():
+            status, answer = self.ask("PUT", f"/v1/segments/{NAME}", body=self.data,
+                                      token=self.token, headers=headers)
+            self.assertEqual(status, 400, (why, answer))
+        self.assertFalse(self.stored().exists())
+
+    def test_a_refused_request_with_a_body_still_gets_its_answer(self):
+        status, answer = self.ask("PUT", f"/v1/segments/{NAME}", body=self.data * 20,
+                                  token="wrong", headers={
+                                      "Content-Range": f"bytes 0-{len(self.data) * 20 - 1}/"
+                                                       f"{len(self.data) * 20}",
+                                      "X-JobOS-SHA256": sha(self.data * 20)})
+        self.assertEqual((status, answer["error"]), (401, "unauthorized"))
+
+    def test_a_body_without_a_length_is_refused(self):
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=10)
+        self.addCleanup(connection.close)
+        connection.request("POST", "/v1/status", body=iter([b"{}"]),
+                           headers={"Authorization": f"Bearer {self.token}"})
+        response = connection.getresponse()
+        self.assertEqual((response.status, json.loads(response.read())["error"]),
+                         (411, "length_required"))
+
+    def test_segments_of_two_clients_of_a_job_are_kept_apart(self):
+        other, other_token = self.paired(name="desktop")
+        self.put(self.token, self.data, first=0)
+        twin = bytes(reversed(self.data))
+        self.put(other_token, twin, first=0)
+        self.assertEqual(self.stored().read_bytes(), self.data)
+        self.assertEqual(self.archive.path("acme", other, NAME).read_bytes(), twin)
+        self.assertEqual(len(self.store.segments("acme")), 2)
+
+
+class Owner(ListenerCase):
+    def test_the_owner_adds_a_job_invites_a_client_and_sees_it(self):
+        status, answer = self.ask("POST", "/v1/owner/jobs", {"slug": "beta", "name": "Beta"},
+                                  token=OWNER)
+        self.assertEqual((status, answer["job"]["slug"]), (201, "beta"))
+        status, answer = self.ask("GET", "/v1/owner/jobs", token=OWNER)
+        self.assertEqual([job["slug"] for job in answer["jobs"]], ["acme", "beta"])
+        status, answer = self.ask("POST", "/v1/owner/invites", {"job": "beta"}, token=OWNER)
+        self.assertEqual(status, 201, answer)
+        status, paired = self.ask("POST", "/v1/pair", {"code": answer["code"], "name": "pc",
+                                                       "system": "windows"})
+        self.assertEqual(paired["job"]["slug"], "beta")
+        status, answer = self.ask("GET", "/v1/owner/clients", token=OWNER)
+        self.assertEqual([(c["id"], c["job"], c["system"]) for c in answer["clients"]],
+                         [(paired["client"], "beta", "windows")])
+        self.assertNotIn("token", json.dumps(answer))
+
+    def test_the_owner_lists_a_jobs_segments_and_revokes_a_client(self):
+        client, token = self.paired()
+        data = b"segment"
+        self.put(token, data, first=0)
+        status, answer = self.ask("GET", "/v1/owner/jobs/acme/segments?track=v", token=OWNER)
+        self.assertEqual([(s["name"], s["client"]) for s in answer["segments"]], [(NAME, client)])
+        status, answer = self.ask("GET", "/v1/owner/jobs/acme/segments?track=a", token=OWNER)
+        self.assertEqual(answer["segments"], [])
+        status, answer = self.ask("POST", f"/v1/owner/clients/{client}/revoke", token=OWNER)
+        self.assertEqual(status, 200, answer)
+        self.assertIsNotNone(answer["client"]["revoked_at"])
+        self.assertEqual(self.ask("POST", "/v1/status", {}, token=token)[0], 410)
+
+    def test_owner_addresses_refuse_everyone_else(self):
+        _, client_token = self.paired()
+        for token in (None, "wrong", client_token):
+            status, answer = self.ask("GET", "/v1/owner/jobs", token=token)
+            self.assertEqual((status, answer["error"]), (401, "unauthorized"))
+        status, answer = self.ask("POST", "/v1/status", {}, token=OWNER)
+        self.assertEqual(status, 401, "the owner token is not a client's token")
+
+    def test_a_forwarded_request_is_not_local(self):
+        status, answer = self.ask("GET", "/v1/owner/jobs", token=OWNER,
+                                  headers={"X-Forwarded-For": "192.0.2.7"})
+        self.assertEqual((status, answer["error"]), (403, "owner_is_local"))
+
+    def test_the_owner_is_served_on_this_computer_only(self):
+        self.service.owner(f"Bearer {OWNER}", "127.0.0.1", False)
+        self.service.owner(f"Bearer {OWNER}", "::1", False)
+        for peer in ("192.0.2.7", "2001:db8::1", "not-an-address"):
+            with self.assertRaises(Refusal) as caught:
+                self.service.owner(f"Bearer {OWNER}", peer, False)
+            self.assertEqual(caught.exception.status, 403, peer)
+
+    def test_unknown_things_are_answered_plainly(self):
+        self.assertEqual(self.ask("GET", "/v1/nothing")[0], 404)
+        self.assertEqual(self.ask("GET", "/v1/owner/nothing", token=OWNER)[0], 404)
+        self.assertEqual(self.ask("GET", "/v1/owner/jobs/nowhere/segments", token=OWNER)[0], 404)
+        self.assertEqual(self.ask("POST", "/v1/owner/invites", {"job": "nowhere"}, token=OWNER)[0],
+                         404)
+        self.assertEqual(self.ask("POST", "/v1/owner/jobs", {"slug": "acme"}, token=OWNER)[0], 409)
+        self.assertEqual(self.ask("POST", "/v1/owner/jobs", {"slug": "Bad Name"}, token=OWNER)[0],
+                         400)
+        status, answer = self.ask("GET", "/v1/owner/jobs/acme/segments?start=soon", token=OWNER)
+        self.assertEqual((status, answer["error"]), (400, "bad_query"))
+        status, answer = self.ask("POST", "/v1/pair", body=b"not json")
+        self.assertEqual((status, answer["error"]), (400, "bad_json"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,322 @@
+"""The server's listener: what a client and the owner can ask over HTTP.
+
+For a client, with the token it got when it was paired:
+
+    POST /v1/pair                  use a pairing code (no token yet)
+    POST /v1/status                report what the recorder is doing
+    PUT  /v1/segments/<name>       deliver a segment, whole or in pieces
+
+For the owner, with the owner token and from this computer only:
+
+    GET  /v1/owner/jobs            POST /v1/owner/jobs
+    POST /v1/owner/invites
+    GET  /v1/owner/clients         POST /v1/owner/clients/<id>/revoke
+    GET  /v1/owner/jobs/<job>/segments
+
+Every answer is a JSON object. An error has `error`, a stable word, and `message`, a sentence.
+
+Delivering a segment: each request carries `Content-Range` and `X-JobOS-SHA256`, the digest of
+the whole file. `Content-Range: bytes */<total>` with an empty body asks where the upload
+stands; `bytes <first>-<last>/<total>` adds a piece, which must start where the upload stands.
+The answer says how much is `received` and whether the segment is `complete`.
+"""
+
+from __future__ import annotations
+
+import hmac
+import ipaddress
+import json
+import logging
+import re
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Callable
+from urllib.parse import parse_qs, urlsplit
+
+import jobos
+from jobos import ring
+from jobos.server.archive import Archive, ArchiveError
+from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError
+
+log = logging.getLogger("jobos.server")
+
+MAX_JSON_BYTES = 64 * 1024
+MAX_PIECE_BYTES = 64 * 1024 ** 2
+
+_RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
+
+# How refusals of the records and of the archive are answered.
+_STATUS = {
+    "bad_code": 403, "no_job": 404, "no_client": 404, "job_exists": 409,
+    "out_of_step": 409, "checksum": 422, "incomplete": 409,
+}
+
+
+class Refusal(Exception):
+    def __init__(self, status: int, error: str, message: str, **more: Any):
+        super().__init__(message)
+        self.status = status
+        self.body = {"error": error, "message": message, **more}
+
+
+class Service:
+    """The listener's work apart from HTTP itself: who may ask, and what is done."""
+
+    def __init__(self, store: Store, archive: Archive, owner_token: str,
+                 clock: Callable[[], float] = time.time):
+        self.store = store
+        self.archive = archive
+        self.owner_token = owner_token
+        self.clock = clock
+
+    # Who is asking
+
+    def client(self, authorization: str | None) -> Client:
+        client = self.store.client_by_token(_bearer(authorization))
+        if client is None:
+            raise Refusal(401, "unauthorized", "this request needs a client's token")
+        if client.revoked_at is not None:
+            raise Refusal(410, "revoked", "this client is no longer paired with the server")
+        return client
+
+    def owner(self, authorization: str | None, peer: str, forwarded: bool) -> None:
+        if not hmac.compare_digest(_bearer(authorization).encode(), self.owner_token.encode()):
+            raise Refusal(401, "unauthorized", "this request needs the owner token")
+        # The owner token is for programs on the server itself. A request that a proxy passed
+        # on comes from loopback too, so one that says it was forwarded is not taken as local.
+        try:
+            local = ipaddress.ip_address(peer).is_loopback and not forwarded
+        except ValueError:
+            local = False
+        if not local:
+            raise Refusal(403, "owner_is_local", "the owner is served on this computer only")
+
+    # What a client asks
+
+    def pair(self, body: dict) -> dict:
+        client, token = self.store.pair(str(body.get("code", "")), str(body.get("name", "")),
+                                        str(body.get("system", "")))
+        log.info("paired %s (%s, %s) with job %s", client.id, client.name, client.system,
+                 client.job)
+        return {"client": client.id, "token": token, "job": self._job(client.job),
+                "server": {"version": jobos.__version__}}
+
+    def status(self, client: Client, body: dict) -> dict:
+        self.store.report(client.id, body)
+        return {"ok": True, "job": self._job(client.job), "time": self.clock()}
+
+    def upload(self, client: Client, name: str, content_range: str | None, sha256: str | None,
+               length: int, source) -> tuple[int, dict]:
+        """One request of a segment's delivery. Returns the HTTP status and the answer."""
+        parsed = ring.parse_name(name)
+        match = _RANGE.match(content_range or "")
+        if parsed is None:
+            raise Refusal(400, "bad_name", "not a segment name")
+        if match is None:
+            raise Refusal(400, "bad_range", "Content-Range is `bytes <first>-<last>/<total>` "
+                                            "or `bytes */<total>`")
+        sha256 = (sha256 or "").lower()
+        total = int(match.group(3))
+        first = int(match.group(1)) if match.group(1) else None
+        if first is None and length:
+            raise Refusal(400, "bad_range", "a question about an upload has no body")
+        if first is not None and int(match.group(2)) - first + 1 != length:
+            raise Refusal(400, "bad_range", "Content-Range and Content-Length disagree")
+        if length > MAX_PIECE_BYTES:
+            raise Refusal(413, "too_large", "one piece is at most 64 MiB")
+
+        known = self.store.segment(client.id, name)
+        if known and known["sha256"] == sha256 and known["bytes"] == total:
+            return 200, {"complete": True, "received": total}
+        if first is None:
+            return 200, {"complete": False,
+                         "received": self.archive.received(client.id, name, sha256)}
+
+        held = self.archive.append(client.id, name, sha256, first, total, source, length)
+        if held < total:
+            return 202, {"complete": False, "received": held}
+        self.archive.finish(client.id, client.job, name, sha256, total)
+        self.store.record_segment(client.id, client.job, name, parsed[0], parsed[1], total, sha256)
+        return 201, {"complete": True, "received": total}
+
+    # What the owner asks
+
+    def jobs(self) -> dict:
+        return {"jobs": self.store.jobs()}
+
+    def add_job(self, body: dict) -> dict:
+        return {"job": self.store.add_job(str(body.get("slug", "")), body.get("name") or None)}
+
+    def invite(self, body: dict) -> dict:
+        job = str(body.get("job", ""))
+        return {"code": self.store.invite(job), "job": self._job(job),
+                "expires_in": PAIRING_SECONDS}
+
+    def clients(self) -> dict:
+        return {"clients": [_shown(client) for client in self.store.clients()]}
+
+    def revoke(self, identifier: str) -> dict:
+        return {"client": _shown(self.store.revoke(identifier))}
+
+    def segments(self, job: str, query: dict[str, list[str]]) -> dict:
+        self.store.job(job)
+
+        def number(key: str) -> int | None:
+            try:
+                return int(query[key][0]) if key in query else None
+            except ValueError:
+                raise Refusal(400, "bad_query", f"{key} is a whole number of seconds") from None
+
+        track = query.get("track", [None])[0]
+        return {"segments": self.store.segments(job, number("start"), number("end"), track)}
+
+    def _job(self, slug: str) -> dict:
+        job = self.store.job(slug)
+        return {"slug": job["slug"], "name": job["name"]}
+
+
+def _bearer(authorization: str | None) -> str:
+    scheme, _, token = (authorization or "").partition(" ")
+    return token.strip() if scheme.lower() == "bearer" else ""
+
+
+def _shown(client: Client) -> dict:
+    return {"id": client.id, "name": client.name, "system": client.system, "job": client.job,
+            "created_at": client.created_at, "seen_at": client.seen_at,
+            "status": client.status, "revoked_at": client.revoked_at}
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "jobos"
+    sys_version = ""
+    timeout = 120          # a peer that goes silent does not hold a thread for ever
+    service: Service       # set by `make_server`
+
+    def do_GET(self) -> None:
+        self._handle("GET")
+
+    def do_POST(self) -> None:
+        self._handle("POST")
+
+    def do_PUT(self) -> None:
+        self._handle("PUT")
+
+    def _handle(self, method: str) -> None:
+        self._unread = self._length()
+        try:
+            if self.headers.get("Transfer-Encoding"):
+                # Without a length there is no telling where this request ends.
+                self._unread = 1
+                raise Refusal(411, "length_required", "send Content-Length, not a chunked body")
+            status, body = self._route(method, urlsplit(self.path))
+        except (ConnectionError, TimeoutError):
+            # The peer went away in the middle of its request. What arrived of an upload is
+            # kept; there is nobody to answer.
+            self.close_connection = True
+            return
+        except Refusal as refusal:
+            status, body = refusal.status, refusal.body
+        except (StoreError, ArchiveError) as error:
+            status = _STATUS.get(error.code, 400)
+            body = {"error": error.code, "message": str(error)}
+            if getattr(error, "received", None) is not None:
+                body["received"] = error.received
+        except OSError as error:
+            # The disk is full or the archive cannot be written. The client keeps the segment
+            # and tries again later.
+            log.error("%s %s failed: %s", method, self.path, error)
+            status, body = 507, {"error": "storage", "message": "the server could not store this"}
+        except Exception:
+            log.exception("%s %s failed", method, self.path)
+            status, body = 500, {"error": "server", "message": "the server failed on this request"}
+        if self._unread:
+            # Part of the request was never read, so this connection cannot carry another.
+            self.close_connection = True
+        data = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        if self.close_connection:
+            self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _route(self, method: str, url) -> tuple[int, dict]:
+        service, path, headers = self.service, url.path, self.headers
+        authorization = headers.get("Authorization")
+
+        if (method, path) == ("GET", "/v1/health"):
+            return 200, {"ok": True, "version": jobos.__version__}
+        if (method, path) == ("POST", "/v1/pair"):
+            return 201, service.pair(self._json())
+        if (method, path) == ("POST", "/v1/status"):
+            return 200, service.status(service.client(authorization), self._json())
+        if method == "PUT" and path.startswith("/v1/segments/"):
+            client = service.client(authorization)
+            status, body = service.upload(
+                client, path.removeprefix("/v1/segments/"), headers.get("Content-Range"),
+                headers.get("X-JobOS-SHA256"), self._unread, _Counted(self))
+            return status, body
+
+        if path.startswith("/v1/owner/"):
+            forwarded = any(headers.get(name) for name in ("Forwarded", "X-Forwarded-For"))
+            service.owner(authorization, self.client_address[0], forwarded)
+            if (method, path) == ("GET", "/v1/owner/jobs"):
+                return 200, service.jobs()
+            if (method, path) == ("POST", "/v1/owner/jobs"):
+                return 201, service.add_job(self._json())
+            if (method, path) == ("POST", "/v1/owner/invites"):
+                return 201, service.invite(self._json())
+            if (method, path) == ("GET", "/v1/owner/clients"):
+                return 200, service.clients()
+            match = re.fullmatch(r"/v1/owner/clients/([^/]+)/revoke", path)
+            if method == "POST" and match:
+                return 200, service.revoke(match.group(1))
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/segments", path)
+            if method == "GET" and match:
+                return 200, service.segments(match.group(1), parse_qs(url.query))
+        raise Refusal(404, "not_found", "there is nothing at this address")
+
+    def _length(self) -> int:
+        try:
+            return max(0, int(self.headers.get("Content-Length", "0")))
+        except ValueError:
+            return 0
+
+    def _json(self) -> dict:
+        if self._unread > MAX_JSON_BYTES:
+            raise Refusal(413, "too_large", "this request is at most 64 KiB")
+        data = self.rfile.read(self._unread)
+        self._unread -= len(data)
+        try:
+            body = json.loads(data or b"{}")
+        except ValueError:
+            raise Refusal(400, "bad_json", "the request is not JSON") from None
+        if not isinstance(body, dict):
+            raise Refusal(400, "bad_json", "the request is not a JSON object")
+        return body
+
+    def log_message(self, format: str, *args: Any) -> None:
+        log.info("%s %s", self.address_string(), format % args)
+
+
+class _Counted:
+    """The request's body as a stream that keeps count of what is left unread."""
+
+    def __init__(self, handler: Handler):
+        self.handler = handler
+
+    def read(self, size: int) -> bytes:
+        size = min(size, self.handler._unread)
+        data = self.handler.rfile.read(size) if size else b""
+        self.handler._unread -= len(data)
+        return data
+
+
+def make_server(service: Service, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
+    """A listener for `service`. Port 0 takes any free port; `server_address` says which."""
+    handler = type("Handler", (Handler,), {"service": service})
+    server = ThreadingHTTPServer((host, port), handler)
+    server.daemon_threads = True
+    return server
