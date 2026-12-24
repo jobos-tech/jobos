@@ -7,7 +7,37 @@ import os
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+WINDOWS = os.name == "nt"
+
+PATIENCE = 20
+"""How often an action that Windows refuses is tried again, a tenth of a second apart."""
+
+
+def patiently(action: Callable[..., Any], *arguments: Any) -> Any:
+    """`action(*arguments)`, tried again for two seconds while Windows refuses it.
+
+    Windows does not replace or remove a file, and at times does not open one, while another
+    program has it open: a reader of the same file, a virus scanner, the search index. That is
+    over after a moment. Other systems do not refuse for this reason, so there the action runs
+    once.
+    """
+    for _ in range(PATIENCE if WINDOWS else 0):
+        try:
+            return action(*arguments)
+        except PermissionError:
+            time.sleep(0.1)
+    return action(*arguments)
+
+
+def remove(path: Path | str) -> bool:
+    """Delete a file. False when there was none."""
+    try:
+        patiently(os.unlink, path)
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def write_atomic(path: Path | str, data: bytes | str, private: bool = False) -> None:
@@ -31,26 +61,13 @@ def write_atomic(path: Path | str, data: bytes | str, private: bool = False) -> 
             out.write(data)
             out.flush()
             os.fsync(out.fileno())
-        _replace(temporary, path)
+        patiently(os.replace, temporary, path)   # after the close: Windows renames no open file
     except BaseException:
         try:
             os.unlink(temporary)
         except OSError:
             pass
         raise
-
-
-def _replace(source: str, target: Path) -> None:
-    # On Windows a replace fails while another process has the target open, which a reader or a
-    # virus scanner may for a moment. A short retry gets past that; elsewhere the first try works.
-    for attempt in range(20):
-        try:
-            os.replace(source, target)
-            return
-        except PermissionError:
-            if os.name != "nt" or attempt == 19:
-                raise
-            time.sleep(0.05)
 
 
 def private_dir(path: Path | str) -> Path:
@@ -83,7 +100,6 @@ def write_json(path: Path | str, value: Any, private: bool = False) -> None:
 def read_json(path: Path | str, default: Any = None) -> Any:
     """The file's content, or `default` when it does not exist or is not JSON."""
     try:
-        with open(path, encoding="utf-8") as source:
-            return json.load(source)
+        return json.loads(patiently(Path(path).read_text, "utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return default

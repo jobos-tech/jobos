@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO
 
-from jobos import ring
+from jobos import files, ring
 
 MAX_SEGMENT_BYTES = 4 * 1024 ** 3
 """Larger than any segment a recorder writes; a bound on what one upload may claim."""
@@ -119,12 +119,12 @@ class Archive:
                 for block in iter(lambda: held.read(_BLOCK), b""):
                     found.update(block)
             if found.hexdigest() != sha256:
-                part.unlink()
+                files.remove(part)
                 raise ArchiveError("checksum", "the bytes received are not the bytes announced",
                                    received=0)
             target = self.path(job, client, name)
             target.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(part, target)
+            files.patiently(os.replace, part, target)
             return target
 
 

@@ -54,52 +54,75 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
 
     A computer that is not paired waits and looks again, so that pairing it needs no restart.
     When the server says the pairing was ended, the computer forgets the server, which also
-    stops the recorder.
+    stops the recorder. A pass that fails, because the server is away or a file of this
+    computer cannot be read or written, is tried again later; nothing ends the loop but `stop`.
     """
-    api: Api | None = None
-    known: pairing.Pairing | None = None
-    failures = 0
-    reported = float("-inf")
-    last: Pass | None = None
+    loop = _Loop(dirs, interval, report_every)
     try:
         while not stop.is_set():
-            current = pairing.load(dirs)
-            if current != known:
-                if api is not None:
-                    api.close()
-                api = Api(current.server, current.token) if current else None
-                known, failures, reported, last = current, 0, float("-inf"), None
-            if api is None:
-                stop.wait(interval)
-                continue
-
-            wait = interval
             try:
-                uploader = Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs))
-                last = uploader.run_once(budget_seconds=PASS_BUDGET)
-                if last.sent:
-                    log.info("sent %d segments, %d bytes; %d waiting", len(last.sent),
-                             last.sent_bytes, last.waiting)
-                if time.monotonic() - reported >= report_every:
-                    api.status(report(dirs, last))
-                    reported = time.monotonic()
-                failures = 0
-                if last.waiting:
-                    wait = 0.0
-            except Refused as refused:
-                if refused.error == "revoked":
-                    log.warning("the server ended this computer's pairing; recording stops")
-                    pairing.clear(dirs)
-                    continue
-                failures += 1
-                wait = _WAITS[min(failures, len(_WAITS)) - 1]
-                log.warning("the server refused: %s; trying again in %d s", refused, wait)
+                wait = loop.step()
+                loop.failures = 0
             except Unreachable as unreachable:
-                failures += 1
-                wait = _WAITS[min(failures, len(_WAITS)) - 1]
-                if failures == 1:
+                wait = loop.failed()
+                if loop.failures == 1:
                     log.warning("%s; segments stay in the ring until it does", unreachable)
+            except Refused as refused:
+                wait = loop.failed()
+                log.warning("the server refused: %s; trying again in %d s", refused, wait)
+            except OSError as error:
+                # The disk is full, or another program holds a file this pass needs.
+                wait = loop.failed()
+                log.warning("a pass over the ring failed: %s; trying again in %d s", error, wait)
             stop.wait(wait)
     finally:
-        if api is not None:
-            api.close()
+        loop.close()
+
+
+class _Loop:
+    """What the loop carries from one pass to the next."""
+
+    def __init__(self, dirs: paths.Dirs, interval: float, report_every: float):
+        self.dirs, self.interval, self.report_every = dirs, interval, report_every
+        self.api: Api | None = None
+        self.known: pairing.Pairing | None = None
+        self.failures = 0
+        self.reported = float("-inf")
+        self.last: Pass | None = None
+
+    def step(self) -> float:
+        """One pass. Returns the seconds to wait before the next."""
+        dirs = self.dirs
+        current = pairing.load(dirs)
+        if current != self.known:
+            self.close()
+            self.api = Api(current.server, current.token) if current else None
+            self.known, self.reported, self.last = current, float("-inf"), None
+        if self.api is None:
+            return self.interval
+        try:
+            uploader = Uploader(self.api, pairing.ring_dir(dirs), uploaded_file(dirs))
+            self.last = uploader.run_once(budget_seconds=PASS_BUDGET)
+            if self.last.sent:
+                log.info("sent %d segments, %d bytes; %d waiting", len(self.last.sent),
+                         self.last.sent_bytes, self.last.waiting)
+            if time.monotonic() - self.reported >= self.report_every:
+                self.api.status(report(dirs, self.last))
+                self.reported = time.monotonic()
+        except Refused as refused:
+            if refused.error != "revoked":
+                raise
+            log.warning("the server ended this computer's pairing; recording stops")
+            pairing.clear(dirs)
+            return 0.0
+        return 0.0 if self.last.waiting else self.interval
+
+    def failed(self) -> float:
+        """Count a failed pass. Returns how long to wait after it."""
+        self.failures += 1
+        return _WAITS[min(self.failures, len(_WAITS)) - 1]
+
+    def close(self) -> None:
+        if self.api is not None:
+            self.api.close()
+            self.api = None

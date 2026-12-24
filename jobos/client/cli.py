@@ -8,7 +8,7 @@ import logging
 import sys
 import threading
 
-from jobos import paths, ring
+from jobos import files, paths, ring
 from jobos.client import pairing, run
 from jobos.client.api import Api, Refused, Unreachable, computer_name
 from jobos.client.uploader import Uploader
@@ -83,9 +83,9 @@ def _leave(args: argparse.Namespace) -> int:
     if args.delete_recordings:
         for segment in left:
             try:
-                (root / segment.name).unlink()
-            except FileNotFoundError:
-                pass
+                files.remove(root / segment.name)
+            except OSError:
+                pass   # still being written; it is counted below as left
         left = ring.list_segments(root)
     if known is None:
         print("This computer was not paired.")
@@ -128,10 +128,7 @@ def _pause(args: argparse.Namespace) -> int:
 
 
 def _resume(args: argparse.Namespace) -> int:
-    try:
-        pairing.paused_flag(paths.dirs()).unlink()
-    except FileNotFoundError:
-        pass
+    files.remove(pairing.paused_flag(paths.dirs()))
     print("Recording is allowed again.")
     return 0
 

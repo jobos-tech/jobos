@@ -13,6 +13,7 @@ from jobos import cli, paths, ring
 from jobos.client import cli as client_cli
 from jobos.client import pairing
 from jobos.client import run as client_run
+from jobos.client.api import Refused
 from jobos.server import run as server_run
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -173,6 +174,60 @@ class TwoComputers(unittest.TestCase):
                 self.wait_for(lambda: pairing.load(self.client_dirs) is None)
             self.assertIn("ended this computer's pairing", logged.output[0])
             self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
+
+    def test_the_loop_outlives_a_file_it_could_not_touch(self):
+        self.assertEqual(self.join()[0], 0)
+        name = self.record("v", T0)
+        real, refusals = client_run.Uploader.run_once, []
+
+        def run_once(uploader, **more):
+            if not refusals:
+                refusals.append(1)
+                raise PermissionError(13, "in use")
+            return real(uploader, **more)
+
+        stop = threading.Event()
+        with mock.patch.object(client_run, "_WAITS", (0.05,) * 5), \
+                mock.patch.object(client_run.Uploader, "run_once", run_once), \
+                self.assertLogs("jobos.client", level="WARNING") as logged:
+            loop = threading.Thread(target=client_run.upload_until, args=(stop, self.client_dirs),
+                                    kwargs={"interval": 0.05, "report_every": 0.0})
+            loop.start()
+            self.addCleanup(loop.join, 10)
+            self.addCleanup(stop.set)
+            store = Store(server_run.store_path(self.server_dirs))
+            self.addCleanup(store.close)
+            self.wait_for(lambda: store.segments("acme"))
+        self.assertEqual(store.segments("acme")[0]["name"], name)
+        self.assertIn("in use", logged.output[0])
+
+    def test_a_refusal_that_is_no_revocation_keeps_the_pairing(self):
+        self.assertEqual(self.join()[0], 0)
+        name = self.record("v", T0)
+        real, refusals = client_run.Uploader.run_once, []
+
+        def run_once(uploader, **more):
+            if not refusals:
+                refusals.append(1)
+                raise Refused(507, {"error": "storage", "message": "the server could not store"})
+            return real(uploader, **more)
+
+        stop = threading.Event()
+        with mock.patch.object(client_run, "_WAITS", (0.05,) * 5), \
+                mock.patch.object(client_run.Uploader, "run_once", run_once), \
+                self.assertLogs("jobos.client", level="WARNING") as logged:
+            loop = threading.Thread(target=client_run.upload_until, args=(stop, self.client_dirs),
+                                    kwargs={"interval": 0.05, "report_every": 0.0})
+            loop.start()
+            self.addCleanup(loop.join, 10)
+            self.addCleanup(stop.set)
+            store = Store(server_run.store_path(self.server_dirs))
+            self.addCleanup(store.close)
+            self.wait_for(lambda: store.segments("acme"))
+        self.assertEqual(store.segments("acme")[0]["name"], name)
+        self.assertIn("the server refused", logged.output[0])
+        self.assertIsNotNone(pairing.load(self.client_dirs))
+        self.assertTrue(pairing.paired_flag(self.client_dirs).exists())
 
     def wait_for(self, condition, seconds=10):
         deadline = time.monotonic() + seconds

@@ -54,7 +54,4 @@ def save(dirs: paths.Dirs, pairing: Pairing) -> None:
 def clear(dirs: paths.Dirs) -> None:
     """Forget the server. The flag goes first, so that recording stops even if the rest fails."""
     for path in (paired_flag(dirs), settings_file(dirs)):
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
+        files.remove(path)

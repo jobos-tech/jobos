@@ -109,9 +109,6 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         server.shutdown()
         server.server_close()
         store.close()
-        try:
-            running.unlink()
-        except FileNotFoundError:
-            pass
+        files.remove(running)
         log.info("JobOS server stopped")
     return 0
