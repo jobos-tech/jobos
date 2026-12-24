@@ -232,7 +232,7 @@ transcript made today can be made again better next year only if the sound is st
 | Client: uploader | built |
 | Client: recorder on Linux | records on X11 (tried with Xfce) and on Wayland (tried with GNOME) |
 | Client: recorder on Windows | records through GDI; Desktop Duplication has not run on a real graphics chip yet |
-| Client: recorder on macOS | the helper application builds and answers; no recording has been made yet |
+| Client: recorder on macOS | records, started from a terminal (tried on macOS 27.2 in a virtual machine); a start through launchd has not been tried |
 | Start at login on the three systems | not started |
 | Timeline | stretches of recording and a picture at any moment, from the command line and the owner API; no clips, no page |
 | Extension points | not started |

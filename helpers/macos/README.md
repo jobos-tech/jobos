@@ -10,6 +10,9 @@ segments.
 The application is one Swift file, [`JobOS.swift`](JobOS.swift), and uses nothing but the
 frameworks of macOS.
 
+Tried on macOS 27.2 on Apple silicon: the build with Xcode, the permissions for a recorder
+started in Terminal, and recordings. A start through launchd has not been tried.
+
 ## Building
 
 Build it on the Mac that is to be recorded. That Mac needs:
@@ -86,7 +89,11 @@ In both cases:
 
 1. macOS asks for the microphone. Choose Allow.
 2. macOS asks for the screen. Choose Open System Settings and turn the application on in the list
-   there. If macOS then offers Quit & Reopen, either answer is fine.
+   there; macOS wants your password for that. If it then offers Quit & Reopen, either answer is
+   fine.
+3. When the first recording starts, macOS asks once more: the application "is requesting to
+   bypass the system private window picker and directly access your screen and audio". Choose
+   Allow. The recording runs while this question is open.
 
 The program waits for up to five minutes and ends as soon as the screen is allowed. macOS shows
 its question for the screen only once. Run the command again if the screen is still not allowed:

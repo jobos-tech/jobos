@@ -34,7 +34,7 @@ exist so far.
 | Linux with X11 | `pactl`, `xdpyinfo` | Debian 13 with Xfce |
 | Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48 |
 | Windows | nothing | Windows 11 |
-| macOS 15 or later | a helper application that is built on the Mac ([`helpers/macos`](helpers/macos/README.md)) | the application builds; no recording has been made with it yet |
+| macOS 15 or later | a helper application that is built on the Mac ([`helpers/macos`](helpers/macos/README.md)) | macOS 27.2 on Apple silicon, in a virtual machine |
 
 `jobos client check` lists each of these as found or missing on the computer it runs on, and
 names the Debian and Ubuntu package that brings a missing one.
@@ -59,8 +59,9 @@ What the recorder works through comes from the system:
   gstreamer1.0-plugins-ugly python3-gi python3-dbus`. A GNOME desktop has most of these already.
 - **Windows:** `winget install Gyan.FFmpeg`, then open a new terminal: winget puts ffmpeg on the
   `PATH` of terminals opened afterward, not of the one it ran in.
-- **macOS:** an ffmpeg with VideoToolbox and Opus, and the helper application. Its
-  [README](helpers/macos/README.md) says how to build it and what macOS asks for.
+- **macOS:** an ffmpeg with VideoToolbox and Opus, which `brew install ffmpeg` brings, and the
+  helper application. Its [README](helpers/macos/README.md) says how to build it and what
+  macOS asks for.
 
 Then, on the computer that is to be recorded:
 
