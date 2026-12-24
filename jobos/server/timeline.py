@@ -118,10 +118,17 @@ def holding(store: Store, job: str, at: int,
     said when that was, and that began no file within `LATE_SECONDS` after the moment, did
     not record then and is not one of them.
 
+    One identifier as a bare text is a fault of the calling code and raises `TypeError`: a
+    text is a collection too, and would choose every client whose identifier is a part of
+    it.
+
     The picture of a moment (`frame`) and the recording that is played from it
     (`play.recording`) are both taken from these segments, so the two agree on the computer
     and on the file that are meant.
     """
+    if isinstance(clients, str):
+        raise TypeError("clients is a collection of client identifiers, as a list of one "
+                        "is, or None for every client, and not a text")
     # A segment reaches at most `LATE_SECONDS` past its period, so no earlier one can hold
     # the moment. Of one client's, the latest that began at or before the moment is the one
     # that was being written, if any was.

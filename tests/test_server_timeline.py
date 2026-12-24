@@ -324,6 +324,58 @@ class WithoutACut(TimelineCase):
         self.assertIn("stopped", str(caught.exception))
 
 
+class NamedClients(TimelineCase):
+    """What `clients` may be where a moment is asked for. Nothing is cut here."""
+
+    def raised(self, call, *args):
+        """The error that the call ends with, None when it ends with none."""
+        try:
+            call(*args)
+        except Exception as error:
+            return error
+        return None
+
+    def test_a_bare_text_is_refused_as_a_fault_of_the_caller(self):
+        """A text is a collection too, of its letters, and `in` asks of it whether an
+        identifier is a part of the text. So one text that holds two identifiers would
+        choose both of their clients."""
+        two, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.index(self.one, "v", T0)
+        self.index(two, "v", T0)
+        texts = (self.one.id, f"{self.one.id} {two.id}", "c_", "")
+        with mock.patch.object(timeline, "cut_frame", return_value=b"picture") as cut:
+            for text in texts:
+                # At a moment that was recorded, and at one that was not.
+                for at in (T0 + 2, T0 + 5000):
+                    with self.subTest(text=text, at=at - T0):
+                        error = self.raised(timeline.holding, self.store, "acme", at, text)
+                        self.assertIsInstance(error, TypeError)
+                        self.assertIn("a collection of client identifiers", str(error))
+                        error = self.raised(timeline.frame, self.store, self.archive, "acme",
+                                            at, text)
+                        self.assertIsInstance(error, TypeError)
+            cut.assert_not_called()
+
+    def test_a_list_of_one_chooses_that_client(self):
+        two, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        name = self.index(self.one, "v", T0)
+        self.index(two, "v", T0)
+        for client in (self.one, two):
+            with self.subTest(client=client.name):
+                found = timeline.holding(self.store, "acme", T0 + 2, [client.id])
+                self.assertEqual([(segment["client"], segment["name"]) for segment in found],
+                                 [(client.id, name)])
+                with mock.patch.object(timeline, "cut_frame", return_value=b"picture") as cut:
+                    self.assertEqual(timeline.frame(self.store, self.archive, "acme", T0 + 2,
+                                                    [client.id]), b"picture")
+                self.assertEqual(cut.call_args.args[0],
+                                 self.archive.path("acme", client.id, name))
+        # Any other collection of identifiers is taken as before.
+        for clients in ((two.id,), {two.id}, frozenset([two.id]), [self.one.id, two.id][1:]):
+            found = timeline.holding(self.store, "acme", T0 + 2, clients)
+            self.assertEqual([segment["client"] for segment in found], [two.id])
+
+
 @needs_ffmpeg
 class Frames(TimelineCase):
     def video(self, client, start, seconds=4, source="testsrc", ended=None):
