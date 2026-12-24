@@ -31,14 +31,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import shutil
 import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import Callable
 
-from jobos import ring
+from jobos import programs, ring
 from jobos.server import engines
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -114,12 +113,10 @@ class MeetingsError(Exception):
         self.code = code
 
 
-def ffprobe_for(ffmpeg: str) -> str:
-    """The `ffprobe` that belongs to an `ffmpeg`: the one beside it, else the one on the
-    `PATH`."""
-    program = Path(ffmpeg)
-    beside = program.with_name("ffprobe" + program.suffix)
-    return str(beside) if beside.exists() else "ffprobe"
+def probe_for(settings: dict | None) -> str:
+    """The `ffprobe` that sound is measured with: the one that belongs to the ffmpeg which
+    the server's `settings` name."""
+    return programs.ffprobe_for(str((settings or {}).get("ffmpeg") or "ffmpeg"))
 
 
 def _no_ffprobe(ffprobe: str) -> MeetingsError:
@@ -301,8 +298,8 @@ def listed(store: Store, job: str, start: int | None = None, end: int | None = N
     there had been none.
     """
     store.job(job)
-    ffprobe = ffprobe_for(str((settings or {}).get("ffmpeg") or "ffmpeg"))
-    if shutil.which(ffprobe) is None and store.unmeasured(1, job):
+    ffprobe = probe_for(settings)
+    if programs.find(ffprobe) is None and store.unmeasured(1, job):
         raise _no_ffprobe(ffprobe)
     missing = engines.choose(settings or {})[1]
     return [shown(meeting, missing) for meeting in store.meetings(job, start, end)]
@@ -327,7 +324,7 @@ class Pass:
         self.archive = archive
         self.clock = clock
         self.maker = maker
-        self.ffprobe = ffprobe_for(str((settings or {}).get("ffmpeg") or "ffmpeg"))
+        self.ffprobe = probe_for(settings)
         self._said = False
 
     def once(self, stop: threading.Event | None = None) -> dict:

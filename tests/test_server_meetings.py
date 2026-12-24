@@ -133,14 +133,6 @@ class Measuring(unittest.TestCase):
             meetings.measure(path, ffprobe=str(self.tmp / "no-such-program"))
         self.assertEqual(caught.exception.code, "no_ffprobe")
 
-    def test_ffprobe_is_the_one_beside_the_configured_ffmpeg(self):
-        for suffix in ("", ".exe"):
-            ffmpeg = self.tmp / ("ffmpeg" + suffix)
-            self.assertEqual(meetings.ffprobe_for(str(ffmpeg)), "ffprobe")
-            beside = self.tmp / ("ffprobe" + suffix)
-            beside.touch()
-            self.assertEqual(meetings.ffprobe_for(str(ffmpeg)), str(beside))
-            beside.unlink()
 
 
 class Judging(unittest.TestCase):
@@ -582,6 +574,17 @@ class Passing(PassCase):
         self.assertEqual(self.watch.once()["measured"], 24)
         self.assertEqual(self.spans(), [(3, 7)])
 
+    def test_sound_is_measured_with_the_ffprobe_that_was_found(self):
+        """On Windows that need not be one the system finds by its name, and it is the one
+        beside the ffmpeg that the settings name."""
+        found = {"ffmpeg": "/found/ffmpeg", "ffprobe": "/found/ffprobe"}
+        with mock.patch.object(meetings.programs, "find", found.get):
+            self.assertEqual(meetings.Pass(self.store, self.archive).ffprobe, "/found/ffprobe")
+        beside = self.root / "ffprobe"
+        beside.touch()
+        watch = meetings.Pass(self.store, self.archive, {"ffmpeg": str(self.root / "ffmpeg")})
+        self.assertEqual(watch.ffprobe, str(beside))
+
     def test_a_backlog_is_measured_newest_first_over_several_passes(self):
         self.hours(self.one, periods=3)
         with mock.patch.object(meetings, "MEASURE_SECONDS", 0):
@@ -825,6 +828,24 @@ class OwnerAddresses(Home):
         self.assertEqual((status, answer["error"]), (503, "no_ffprobe"))
         self.assertIn("ffprobe was not found on the server", answer["message"])
         status, answer = self.get("/v1/owner/jobs/acme/meetings")
+        self.assertEqual((status, answer), (200, {"meetings": []}))
+
+    def test_an_ffprobe_that_only_winget_links_is_not_a_missing_one(self):
+        """Right after ffmpeg was installed on Windows, the `PATH` of a server started in
+        that terminal does not have it."""
+        name = ring.segment_name("a", T0)
+        self.store.record_segment(self.laptop.id, "acme", name, "a", T0, 1000, "0" * 64)
+        nothing = self.home / "no-programs"
+        links = self.home / "Local" / "Microsoft" / "WinGet" / "Links"
+        for made in (nothing, links):
+            made.mkdir(parents=True)
+        link = links / "ffprobe.exe"
+        link.write_bytes(b"")
+        link.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(nothing),
+                                          "LOCALAPPDATA": str(self.home / "Local")}), \
+                mock.patch.object(meetings.programs, "sys", mock.Mock(platform="win32")):
+            status, answer = self.get("/v1/owner/jobs/acme/meetings")
         self.assertEqual((status, answer), (200, {"meetings": []}))
 
     def test_another_jobs_meeting_is_not_this_jobs(self):

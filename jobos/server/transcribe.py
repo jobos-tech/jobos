@@ -45,7 +45,7 @@ from datetime import datetime
 from pathlib import Path
 
 import jobos
-from jobos import files
+from jobos import files, programs
 from jobos.server import engines, meetings
 from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError
@@ -316,6 +316,14 @@ def turns(heard: dict[str, list[dict]], start: float) -> list[dict]:
     return found
 
 
+def tools(settings: dict) -> tuple[str, str]:
+    """The `ffmpeg` and the `ffprobe` that a meeting's sound is read with, each as it is
+    started: the ffmpeg that the server's `settings` name, found as `programs.find` finds
+    it, and the probe that belongs to it. One that is not found keeps its name."""
+    named = str(settings.get("ffmpeg") or "ffmpeg")
+    return programs.find(named) or named, programs.ffprobe_for(named)
+
+
 def make(task: dict, engine=None) -> dict:
     """The transcript of one meeting, as it is kept.
 
@@ -328,9 +336,7 @@ def make(task: dict, engine=None) -> dict:
         if engine is None:
             raise Failure(missing)
     meeting = task["meeting"]
-    ffmpeg = str(settings.get("ffmpeg") or "ffmpeg")
-    sound = join(task["segments"], meeting["start"], task["work"], ffmpeg,
-                 meetings.ffprobe_for(ffmpeg))
+    sound = join(task["segments"], meeting["start"], task["work"], *tools(settings))
     language, words = engines.language(settings), engines.words(settings)
     heard = {}
     for side in SIDES:

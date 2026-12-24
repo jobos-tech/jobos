@@ -221,6 +221,21 @@ class Joining(unittest.TestCase):
         self.assertGreater(peak(far, 0.5, 3.5), 1000)
         self.assertEqual((len(near), peak(near, 0, 4)), (len(far), 0))
 
+    def test_the_sound_is_read_with_the_programs_that_were_found(self):
+        """On Windows those need not be ones the system finds by their names."""
+        found = {"ffmpeg": "/found/ffmpeg", "ffprobe": "/found/ffprobe"}
+        with mock.patch.object(transcribe.programs, "find", found.get):
+            self.assertEqual(transcribe.tools({}), ("/found/ffmpeg", "/found/ffprobe"))
+        with mock.patch.object(transcribe.programs, "find", lambda name: None):
+            self.assertEqual(transcribe.tools({}), ("ffmpeg", "ffprobe"),
+                             "what is not found is named, so that the failure can say it")
+        named = self.tmp / "ffmpeg"
+        beside = self.tmp / "ffprobe"
+        for program in (named, beside):
+            program.write_bytes(b"")
+            program.chmod(0o755)
+        self.assertEqual(transcribe.tools({"ffmpeg": str(named)}), (str(named), str(beside)))
+
     def test_a_missing_ffmpeg_or_ffprobe_is_said_plainly(self):
         segment = self.segment(0, far=True)
         for program in ("ffmpeg", "ffprobe"):
@@ -381,6 +396,12 @@ class Making(unittest.TestCase):
         document = transcribe.make(self.task, engine)
         self.assertEqual(engine.calls, [("far.wav", None, []), ("near.wav", None, [])])
         self.assertEqual((document["language"], document["turns"]), (None, []))
+
+    def test_the_sound_is_read_with_the_ffmpeg_that_the_settings_name(self):
+        self.task["settings"] = {"ffmpeg": str(self.tmp / "no-such-ffmpeg")}
+        with self.assertRaises(transcribe.Failure) as caught:
+            transcribe.make(self.task, Engine(HEARD))
+        self.assertIn("no-such-ffmpeg was not found", str(caught.exception))
 
     def test_an_engine_that_gives_something_else_than_pieces_fails_the_transcript(self):
         with self.assertRaises(engines.EngineError) as caught:

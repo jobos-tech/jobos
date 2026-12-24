@@ -84,5 +84,36 @@ class Find(unittest.TestCase):
             self.assertIsNone(programs.find("ffmpeg"), "this system is the default")
 
 
+class Probe(unittest.TestCase):
+    """Which `ffprobe` goes with an `ffmpeg`."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.tmp = directory.name
+
+    def test_the_probe_beside_the_encoder_is_preferred(self):
+        with mock.patch.object(programs, "find", lambda name: None):
+            self.assertEqual(programs.ffprobe_for("ffmpeg"), "ffprobe")   # neither is found
+            for suffix in ("", ".exe"):
+                ffmpeg = os.path.join(self.tmp, "ffmpeg" + suffix)
+                self.assertEqual(programs.ffprobe_for(ffmpeg), "ffprobe")    # none beside it
+                beside = os.path.join(self.tmp, "ffprobe" + suffix)
+                Path(beside).touch()
+                self.assertEqual(programs.ffprobe_for(ffmpeg), beside)
+                os.remove(beside)
+
+    def test_a_name_is_looked_up_before_the_probe_is_looked_for_beside_it(self):
+        """The probe is the one beside the ffmpeg that was found, and else the one that is
+        found by its own name."""
+        links = os.path.join(self.tmp, "links")
+        os.mkdir(links)
+        found = {"ffmpeg": os.path.join(links, "ffmpeg.exe"), "ffprobe": "/elsewhere/ffprobe"}
+        with mock.patch.object(programs, "find", found.get):
+            self.assertEqual(programs.ffprobe_for("ffmpeg"), "/elsewhere/ffprobe")
+            Path(links, "ffprobe.exe").touch()
+            self.assertEqual(programs.ffprobe_for("ffmpeg"), os.path.join(links, "ffprobe.exe"))
+
+
 if __name__ == "__main__":
     unittest.main()

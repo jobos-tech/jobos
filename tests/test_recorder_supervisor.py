@@ -1341,6 +1341,15 @@ class EntryPoint(Case):
         started = made.call_args.args[0] if made.called else None
         return code, started, out.getvalue(), err.getvalue()
 
+    def test_the_tracks_are_sized_with_the_ffprobe_of_the_configured_ffmpeg(self):
+        """Not with whatever is called ffprobe: the two come as a pair, and on Windows the
+        system need not find either by its name."""
+        with mock.patch.object(S, "track_sizes", return_value={}) as sized, \
+                mock.patch.object(S.programs, "ffprobe_for", lambda ffmpeg: f"probe of {ffmpeg}"):
+            code, _started, out, _err = self.main("--root", self.root, "--tracks")
+        self.assertEqual((code, json.loads(out)), (0, {}))
+        self.assertEqual(sized.call_args.kwargs["ffprobe"], "probe of ffmpeg")
+
     def settings_file(self, value):
         path = os.path.join(self.tmp, "recorder.json")
         with open(path, "w", encoding="utf-8") as out:
@@ -1430,26 +1439,6 @@ class EntryPoint(Case):
              "--status"], capture_output=True, text=True, env=env, cwd=self.tmp, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), {"signal": ""})
-
-    def test_the_probe_beside_the_encoder_is_preferred(self):
-        with mock.patch.object(S.programs, "find", lambda name: None):
-            self.assertEqual(S.ffprobe_for("ffmpeg"), "ffprobe")    # neither is found here
-            for suffix in ("", ".exe"):
-                ffmpeg = os.path.join(self.tmp, "ffmpeg" + suffix)
-                self.assertEqual(S.ffprobe_for(ffmpeg), "ffprobe")      # none beside it
-                beside = os.path.join(self.tmp, "ffprobe" + suffix)
-                Path(beside).touch()
-                self.assertEqual(S.ffprobe_for(ffmpeg), beside)
-                os.remove(beside)
-        # A name is looked up first. The probe is the one beside the ffmpeg that was found,
-        # and else the one that is found by its own name.
-        links = os.path.join(self.tmp, "links")
-        os.mkdir(links)
-        found = {"ffmpeg": os.path.join(links, "ffmpeg.exe"), "ffprobe": "/elsewhere/ffprobe"}
-        with mock.patch.object(S.programs, "find", found.get):
-            self.assertEqual(S.ffprobe_for("ffmpeg"), "/elsewhere/ffprobe")
-            Path(links, "ffprobe.exe").touch()
-            self.assertEqual(S.ffprobe_for("ffmpeg"), os.path.join(links, "ffprobe.exe"))
 
     def test_every_command_line_starts_the_ffmpeg_that_was_found(self):
         """Where the program is not on the `PATH` of this process, as on Windows right

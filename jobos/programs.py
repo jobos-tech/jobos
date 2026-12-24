@@ -36,3 +36,15 @@ def find(name: str, platform: str | None = None) -> str | None:
     link = Path(local, "Microsoft", "WinGet", "Links",
                 name if Path(name).suffix else name + ".exe")
     return str(link) if link.is_file() else None
+
+
+def ffprobe_for(ffmpeg: str) -> str:
+    """The `ffprobe` that belongs to an `ffmpeg`, by which to start it: the one beside the
+    ffmpeg that `find` finds, else the one that is found by its own name.
+
+    Where there is neither, the answer is the bare name, so that whoever starts it can say
+    what is missing.
+    """
+    program = Path(find(ffmpeg) or ffmpeg)
+    beside = program.with_name("ffprobe" + program.suffix)
+    return str(beside) if beside.exists() else find("ffprobe") or "ffprobe"

@@ -520,14 +520,6 @@ def track_sizes(root: str, budget_seconds: float = TRACKS_BUDGET_SECONDS,
     return out
 
 
-def ffprobe_for(ffmpeg: str) -> str:
-    """The `ffprobe` that belongs to an `ffmpeg`: the one beside it, else the one that is
-    found by its own name."""
-    program = Path(programs.find(ffmpeg) or ffmpeg)
-    beside = program.with_name("ffprobe" + program.suffix)
-    return str(beside) if beside.exists() else programs.find("ffprobe") or "ffprobe"
-
-
 # -- one writer ----------------------------------------------------------------------------
 
 class Writer:
@@ -1118,7 +1110,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     if args.tracks:
         print(json.dumps(track_sizes(cfg["root"], budget_seconds=args.tracks_budget,
-                                     ffprobe=ffprobe_for(cfg["ffmpeg"]))))
+                                     ffprobe=programs.ffprobe_for(cfg["ffmpeg"]))))
         return 0
     reason = cannot_start(cfg)
     if reason:
