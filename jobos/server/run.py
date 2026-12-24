@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import secrets
@@ -56,6 +57,31 @@ def settings(dirs: paths.Dirs) -> dict:
     return files.read_json(dirs.config / "server.json", default={}) or {}
 
 
+def checked_settings(dirs: paths.Dirs) -> dict:
+    """The settings as the server reads them when it starts: those of `settings`, and no
+    settings where there is no file.
+
+    Raises `ValueError` for a file that is there and holds no settings: one that is not
+    JSON, or is JSON and not an object. `settings` reads such a file as no settings, which
+    is enough for a command that takes one value from it. A server that started that way
+    would run without the limit and the engine that its owner chose, and say nothing.
+    """
+    path = dirs.config / "server.json"
+    try:
+        found = json.loads(files.patiently(path.read_text, "utf-8"))
+    except FileNotFoundError:
+        return {}
+    except json.JSONDecodeError as error:
+        wrong = f"is not JSON (line {error.lineno}, column {error.colno}: {error.msg})"
+    except UnicodeDecodeError:
+        wrong = "is not text in UTF-8"
+    else:
+        if isinstance(found, dict):
+            return found
+        wrong = "is JSON and not an object: the settings are written between { and }"
+    raise ValueError(f"the settings file {path} {wrong}; correct the file or remove it")
+
+
 def owner_token(dirs: paths.Dirs) -> str:
     """The owner token, made on first use. It is a file only the owner's account can read; a
     program that can read it, such as the Hermes plugin, may ask the server for anything."""
@@ -106,8 +132,12 @@ def listener(service: Service, host: str, port: int):
 
 def serve(dirs: paths.Dirs, listen: str | None = None,
           stop: threading.Event | None = None, ready: threading.Event | None = None) -> int:
-    """Run the server until `stop` is set or the process is told to end."""
-    configured = settings(dirs)
+    """Run the server until `stop` is set or the process is told to end.
+
+    A settings file that cannot be read ends the start with the `ValueError` of
+    `checked_settings`, before the records are opened and before anything is listened on.
+    """
+    configured = checked_settings(dirs)
     listen = listen or configured.get("listen") or DEFAULT_LISTEN
     host, port = parse_listen(listen)
     keep_days = retention.keep_days(configured)
