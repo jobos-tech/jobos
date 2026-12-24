@@ -9,6 +9,7 @@ stand-ins that start no process. Only the last tests run a real ffmpeg, on a gen
 import io
 import json
 import os
+import select
 import shlex
 import shutil
 import signal
@@ -1176,6 +1177,98 @@ class FeederProgram(Desktop):
         # It fails, but with neither of the exit codes that have the share opened again.
         self.assertNotIn(code, (0, linux.NO_PICTURE, linux.NEW_FILE))
         self.assertNotIn(b"Wayland feeder:", complaints)
+
+
+HOLDER_LOOP = """
+import os, socket, sys
+from unittest import mock
+from gi.repository import GLib
+from jobos.client.recorder import linux
+
+dbus = mock.Mock(DBusException=RuntimeError)
+dbus.Dictionary.side_effect = lambda values, signature: values
+dbus.SessionBus.return_value.get_unique_name.return_value = ":1.23"
+portal = linux.Portal(dbus, GLib)
+portal.session = "/session"
+reading, writing = os.pipe()
+os.write(writing, b"stream")
+os.close(writing)
+portal.cast.OpenPipeWireRemote.return_value.take.return_value = reading
+# Said from inside the loop, when the signals are already being listened for.
+GLib.idle_add(lambda: print("serving", flush=True))
+if sys.argv[2:] == ["closed"]:
+    GLib.idle_add(lambda: portal.bus.add_signal_receiver.call_args.args[0]({}))
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+    server.bind(sys.argv[1])
+    server.listen()
+    print(portal.serve(server, 46), flush=True)
+"""
+
+
+@linux_only
+class HolderLoop(unittest.TestCase):
+    """`Portal.serve` on a real GLib main loop, in a process of its own as the holder is.
+
+    The bus stays a mock, so nothing here reaches a portal. The process is run by an
+    interpreter that has the GLib bindings, which need not be the one that runs the tests: a
+    recorder in a virtual environment starts its holder the same way.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        for python in (sys.executable, "/usr/bin/python3"):
+            try:
+                tried = subprocess.run([python, "-c", "from gi.repository import GLib"],
+                                       capture_output=True)
+            except OSError:
+                continue
+            if tried.returncode == 0:
+                cls.python = python
+                return
+        raise unittest.SkipTest("needs an interpreter with the GLib bindings (gi)")
+
+    def serving(self, *arguments):
+        """A holder that serves. Returns the process and the address of its socket."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        address = os.path.join(directory.name, "holder.sock")
+        holder = subprocess.Popen(
+            [self.python, "-B", "-c", HOLDER_LOOP, address, *arguments],
+            env=recorder.helper_environment(dict(os.environ)), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        for cleanup in (holder.stderr.close, holder.stdout.close, holder.wait, holder.kill):
+            self.addCleanup(cleanup)
+        ready = select.select([holder.stdout], [], [], 20)[0]
+        said = holder.stdout.readline() if ready else b""
+        if said != b"serving\n":
+            holder.kill()
+            self.fail(f"the holder did not serve: {said!r} {holder.stderr.read()!r}")
+        return holder, address
+
+    def outcome(self, holder):
+        said, complaints = holder.communicate(timeout=20)
+        self.assertEqual((holder.returncode, complaints), (0, b""))
+        return said.decode().strip()
+
+    def test_a_feeder_gets_its_connection_and_sighup_asks_for_a_new_session(self):
+        holder, address = self.serving()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as feeder:
+            feeder.settimeout(20)
+            feeder.connect(address)
+            fd, node = linux.receive_remote(feeder)
+        with os.fdopen(fd, "rb") as connection:
+            self.assertEqual((node, connection.read()), (46, b"stream"))
+        holder.send_signal(signal.SIGHUP)
+        self.assertEqual(self.outcome(holder), "reopen")
+
+    def test_sigterm_ends_the_serving(self):
+        holder, _ = self.serving()
+        holder.send_signal(signal.SIGTERM)
+        self.assertEqual(self.outcome(holder), "stop")
+
+    def test_the_desktop_ending_the_session_is_told_apart(self):
+        holder, _ = self.serving("closed")
+        self.assertEqual(self.outcome(holder), "closed")
 
 
 def cutting_ffmpeg(capture, directory, period):
