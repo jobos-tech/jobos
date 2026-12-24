@@ -55,7 +55,6 @@ import importlib.util
 import json
 import logging
 import math
-import shutil
 import subprocess
 import sys
 import threading
@@ -250,7 +249,8 @@ class FasterWhisper:
 
 
 class Command:
-    """A recognizer that is a program of the person's own choosing."""
+    """A recognizer that is a program of the person's own choosing. It is looked for as
+    `programs.find` looks for a program, and started by the path that was found."""
 
     name = "command"
     model = None
@@ -263,7 +263,7 @@ class Command:
         if not self.command:
             return ("The setting `transcribe.command` names no program. It is a list: the "
                     "recognizer's program, then the arguments it always gets.")
-        if shutil.which(self.command[0]) is None:
+        if programs.find(self.command[0]) is None:
             return (f"The recognizer {self.command[0]}, which the setting "
                     "`transcribe.command` names, was not found.")
         return None
@@ -271,8 +271,11 @@ class Command:
     def transcribe(self, path: Path | str, language: str | None = None,
                    words: list[str] | None = None) -> list[dict]:
         program = self.command[0]
+        # What `missing` found is what runs. On Windows that can be a program which the
+        # `PATH` of this process does not lead to, and its name alone would start nothing.
+        found = programs.find(program) or program
         try:
-            done = run([*self.command, str(path), language or ""])
+            done = run([found, *self.command[1:], str(path), language or ""])
         except OSError as error:
             raise EngineError(f"The recognizer {program} could not be started: "
                               f"{error}.") from None

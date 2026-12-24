@@ -16,6 +16,7 @@ from importlib import metadata
 from pathlib import Path
 from unittest import mock
 
+from jobos import programs
 from jobos.server import engines
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -351,6 +352,43 @@ class Command(unittest.TestCase):
         with self.assertRaises(engines.EngineError) as caught:
             engine.transcribe(self.tmp / "far.wav")
         self.assertIn("could not be started", str(caught.exception))
+
+    def started(self, engine, find, *more):
+        """Ask the engine what it is missing and for what it hears in a file, with `find`
+        in the place of `programs.find` and nothing started. Returns what it is missing,
+        and the commands that would have been started."""
+        started = []
+
+        def start(command):
+            started.append(command)
+            return subprocess.CompletedProcess(command, 0, "[]", "")
+
+        with mock.patch.object(programs, "find", find), \
+                mock.patch.object(engines, "run", start):
+            missing = engine.missing()
+            self.assertEqual(engine.transcribe(self.tmp / "far.wav", *more), [])
+        return missing, started
+
+    def test_the_program_is_found_as_jobos_finds_programs_and_started_by_that_path(self):
+        """As on Windows right after winget has installed the recognizer: the `PATH` of
+        the terminal that the server was started in does not lead to it, and it is found
+        among the links of winget."""
+        link = str(self.tmp / "Links" / "stand-in-recognizer.exe")
+        engine = engines.Command({"command": ["stand-in-recognizer", "-x"]})
+        missing, started = self.started(
+            engine, lambda name, platform=None: link if name == "stand-in-recognizer" else None,
+            "en")
+        self.assertIsNone(missing)
+        self.assertEqual(started, [[link, "-x", str(self.tmp / "far.wav"), "en"]])
+
+    def test_a_program_that_is_not_found_that_way_is_missing_and_started_by_its_name(self):
+        """The `PATH` alone does not decide: the Python that runs this is on it."""
+        engine = engines.Command({"command": [sys.executable, "-x"]})
+        missing, started = self.started(engine, lambda name, platform=None: None)
+        self.assertEqual(missing, f"The recognizer {sys.executable}, which the setting "
+                                  "`transcribe.command` names, was not found.")
+        # The start is then left to say what is wrong with the program.
+        self.assertEqual(started, [[sys.executable, "-x", str(self.tmp / "far.wav"), ""]])
 
 
 class Packaging(unittest.TestCase):
