@@ -221,9 +221,10 @@ class CuttingProgram(unittest.TestCase):
 
 @needs_ffmpeg
 class Frames(TimelineCase):
-    def video(self, client, start, seconds=4, source="testsrc"):
-        """An archived video segment of `seconds`, 320 by 240, made here."""
-        name = self.index(client, "v", start)
+    def video(self, client, start, seconds=4, source="testsrc", ended=None):
+        """An archived video segment of `seconds`, 320 by 240, made here. `ended` is the end
+        that its client reported, if it reported one."""
+        name = self.index(client, "v", start, ended=ended)
         path = self.archive.path("acme", client.id, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
@@ -312,6 +313,45 @@ class Frames(TimelineCase):
         self.assertEqual(error.more["clients"], sorted([self.one.id, two.id]))
         self.assertNotEqual(self.frame(T0 + 1, clients=[self.one.id]),
                             self.frame(T0 + 1, clients=[two.id]))
+
+    def test_a_computer_that_had_stopped_before_the_moment_does_not_have_to_be_told_apart(self):
+        """One computer stopped a minute before the moment and said so, and the other was
+        recording: there is one screen to show."""
+        two, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.video(self.one, T0, source="testsrc", ended=T0 + 4)
+        self.video(two, T0 + 62, source="smptebars", ended=T0 + 66)
+        picture = self.frame(T0 + 64)
+        self.assertEqual(picture[:2], b"\xff\xd8")
+        self.assertEqual(picture, self.frame(T0 + 64, clients=[two.id]))
+        self.assertIn("stopped", str(self.refused("no_picture", T0 + 64, clients=[self.one.id])))
+
+    def test_a_computer_whose_end_is_not_known_may_have_recorded_at_the_moment(self):
+        """An older client reports no end, and an end that cannot be true is not kept."""
+        two, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.video(self.one, T0, source="testsrc")
+        self.video(two, T0 + 62, source="smptebars", ended=T0 + 66)
+        error = self.refused("several_clients", T0 + 64)
+        self.assertEqual(error.more["clients"], sorted([self.one.id, two.id]))
+
+    def test_one_computer_that_had_stopped_before_the_moment_has_no_picture_of_it(self):
+        self.video(self.one, T0, ended=T0 + 4)
+        with mock.patch.object(timeline, "cut_frame", return_value=b"") as cut:
+            self.assertIn("stopped", str(self.refused("no_picture", T0 + 5)))
+            self.assertIn("stopped", str(self.refused("no_picture", T0 + 64)))
+            cut.assert_not_called()
+            # The second in which the file was last written may hold a picture still.
+            self.refused("no_picture", T0 + 4)
+            self.assertEqual(cut.call_count, 1)
+        self.assertEqual(self.frame(T0 + 3)[:2], b"\xff\xd8")
+
+    def test_a_computer_that_stopped_and_began_again_just_after_the_moment_shows_that(self):
+        self.video(self.one, T0, source="testsrc", ended=T0 + 4)
+        again = T0 + 6 + timeline.LATE_SECONDS
+        self.video(self.one, again, source="smptebars", ended=again + 4)
+        self.assertEqual(self.frame(T0 + 6), self.frame(again),
+                         "the first picture of the file that began within the late seconds")
+        self.assertNotEqual(self.frame(T0 + 6), self.frame(T0 + 3))
+        self.refused("no_picture", T0 + 5)      # the late seconds and one more before it
 
     def test_the_pairings_of_one_computer_are_looked_through_together(self):
         """A computer that was paired anew has its earlier recordings under another

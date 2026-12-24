@@ -107,8 +107,11 @@ def frame(store: Store, archive: Archive, job: str, at: int,
     `LATE_SECONDS` after. `clients` narrows the question to the pairings with these
     identifiers: one, to choose between computers when more than one recorded for the job
     around that time, or the several that one computer has had. Of those, one alone must
-    have recorded around the moment. A file that the server has deleted, because video is
-    kept for a limited time, is answered with the error `not_kept`.
+    have recorded around the moment. A pairing whose file was last written before the
+    moment, as far as its client said when that was, and that began no file within
+    `LATE_SECONDS` after the moment, did not record then and is not one of them. A file
+    that the server has deleted, because video is kept for a limited time, is answered with
+    the error `not_kept`.
     """
     # A segment reaches at most `LATE_SECONDS` past its period, so no earlier one can hold
     # the moment. Of one client's, the latest that began at or before the moment is the one
@@ -126,6 +129,14 @@ def frame(store: Store, archive: Archive, job: str, at: int,
     recorded = sorted(set(written) | set(following))
     if not recorded:
         raise TimelineError("no_picture", "nothing was recorded for this job at that moment")
+    # A file that was last written before the moment holds no picture of it, so a client
+    # with such a file and none that follows is not asked about, and nothing is cut from
+    # it. Only a client that reported the end says so. A file whose end is not known may
+    # reach the moment, and the cut finds out.
+    recorded = [client for client in recorded if client in following
+                or written[client]["ended"] is None or written[client]["ended"] >= at]
+    if not recorded:
+        raise TimelineError("no_picture", "the recording had stopped by that moment")
     if len(recorded) > 1:
         raise TimelineError("several_clients", "more than one computer recorded then; name one",
                             clients=recorded)
