@@ -40,6 +40,40 @@ def local(seconds):
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%dT%H:%M:%S")
 
 
+class Wire:
+    """A stand-in for `http.client.HTTPConnection` as the plugin uses it, which opens no
+    connection. It notes where every connection was meant to go and what every request
+    carried, and answers a request from `answers` by its path: a status and what to say,
+    as bytes or as something to write as JSON. It is the connection and the answer in one.
+    """
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.opened = []        # (host, port) of every connection the plugin made
+        self.asked = []         # (host, port, path, credential) of every request it sent
+
+    def __call__(self, host, port=None, timeout=None):
+        self.opened.append((host, port))
+        self.host, self.port = host, port
+        return self
+
+    def request(self, method, target, headers=None):
+        self.path = target.partition("?")[0]
+        self.asked.append((self.host, self.port, self.path,
+                           (headers or {}).get("Authorization")))
+
+    def getresponse(self):
+        self.status, said = self.answers.get(self.path, (404, {"error": "not_found"}))
+        self.body = said if isinstance(said, bytes) else json.dumps(said).encode()
+        return self
+
+    def read(self):
+        return self.body
+
+    def close(self):
+        pass
+
+
 class Manifest(unittest.TestCase):
     """`plugin.yaml` is read by Hermes and by the catalog; it has to say what the code does."""
 
@@ -438,6 +472,78 @@ class Tools(unittest.TestCase):
     def test_a_handler_never_raises(self):
         with mock.patch.object(tools.Server, "clients", side_effect=RuntimeError("a fault")):
             self.assertEqual(self.call("jobos_computers"), {"error": "RuntimeError: a fault"})
+
+
+class Wired(unittest.TestCase):
+    """The plugin with a stand-in for its connection, so that a test sees where a request
+    was meant to go and no request leaves, whatever the settings say."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.token_file = self.tmp / "owner-token"
+        self.token_file.write_text("the-owner-token\n", encoding="utf-8")
+        self.wire = Wire({"/v1/owner/jobs": (200, {"jobs": [{"slug": "acme"}]}),
+                          "/v1/owner/clients": (200, {"clients": []})})
+        patch = mock.patch.object(tools.http.client, "HTTPConnection", self.wire)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.settings = {"job": "acme", "server": "http://127.0.0.1:8760",
+                         "token_file": str(self.token_file)}
+
+    def call(self, name, change, **args):
+        context = Context(self.settings | change)
+        hermes_plugin.register(context)
+        return json.loads(context.tools[name][2](args))
+
+
+class OnThisComputerOnly(Wired):
+    """The owner token opens the whole server. The plugin sends it to this computer and
+    nowhere else, whatever the setting `server` says."""
+
+    ELSEWHERE = (
+        "http://192.0.2.7:8760",                # another computer, by its address
+        "http://tower:8760",                    # and by its name
+        "http://example.com",
+        "http://[2001:db8::7]:8760",
+        "http://0.0.0.0:8760",                  # every address is not this computer alone
+        "http://localhost.example.com:8760",    # names that only begin like this computer's
+        "http://127.0.0.1.example.com:8760",
+        "http://127.0.0.1@192.0.2.7:8760",      # the host is what follows the @
+        "http://[::ffff:192.0.2.7]:8760",
+        "http://[::ffff:127.0.0.1]:8760",       # not one of the three forms that are taken
+        "http://2130706433:8760")               # 127.0.0.1 written as one number
+
+    def test_an_address_that_is_not_loopback_is_refused_and_nothing_is_sent(self):
+        for address in self.ELSEWHERE:
+            for name, args in (("jobos_computers", {}), ("jobos_timeline", {}),
+                               ("jobos_screen", {}), ("jobos_meetings", {}),
+                               ("jobos_transcript", {"meeting": "m"})):
+                with self.subTest(address=address, tool=name), \
+                        mock.patch.object(Path, "read_text", autospec=True) as read:
+                    del self.wire.opened[:]
+                    refused = self.call(name, {"server": address}, **args)
+                    self.assertIn(repr(address), refused.get("error", ""))
+                    self.assertIn("not a loopback address", refused.get("error", ""))
+                    self.assertIn("jobos hermes install", refused.get("error", ""))
+                    self.assertEqual(self.wire.opened, [], "a connection was made")
+                    read.assert_not_called()        # the token file, which nothing else reads
+
+    def test_the_addresses_of_this_computer_are_asked_with_the_token(self):
+        for address, host in (("http://127.0.0.1:8760", "127.0.0.1"),
+                              ("http://127.8.9.10:8760", "127.8.9.10"),
+                              ("http://localhost:8760", "localhost"),
+                              ("http://LOCALHOST:8760/", "localhost"),
+                              ("http://[::1]:8760", "::1")):
+            with self.subTest(address=address):
+                del self.wire.asked[:]
+                self.assertEqual(self.call("jobos_computers", {"server": address}),
+                                 {"job": "acme", "computers": []})
+                self.assertEqual({(asked[0], asked[1]) for asked in self.wire.asked},
+                                 {(host, 8760)})
+                self.assertIn((host, 8760, "/v1/owner/clients", "Bearer the-owner-token"),
+                              self.wire.asked)
 
 
 if __name__ == "__main__":

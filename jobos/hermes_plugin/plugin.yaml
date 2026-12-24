@@ -23,7 +23,7 @@ config_schema:
     type: str
     default: "http://127.0.0.1:8760"
     label: JobOS server
-    description: The address of the JobOS server on this computer.
+    description: The address of the JobOS server on this computer. Only a loopback address is asked, such as http://127.0.0.1:8760, so that the owner token goes to no other computer.
   token_file:
     type: str
     default: ""

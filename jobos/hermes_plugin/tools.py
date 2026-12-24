@@ -11,6 +11,7 @@ Times in arguments and answers are this computer's local time, written as
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import os
 import stat
@@ -73,6 +74,14 @@ class Server:
         if url.scheme != "http" or not self.host:
             raise Failed(f"The setting `server` is {self.address!r}, which is not an address "
                          "like http://127.0.0.1:8760.")
+        # The owner token lets its holder ask the server for anything, and the setting is
+        # text that can be wrong or changed. So the token goes to this computer only, and
+        # a setting that points elsewhere is refused before the token is so much as read.
+        if not self._loopback(self.host):
+            raise Failed(f"The setting `server` is {self.address!r}, whose host is not a "
+                         "loopback address. The JobOS tools ask the server on this computer "
+                         "only, at an address like http://127.0.0.1:8760, and sent nothing. "
+                         "`jobos hermes install` sets it.")
         token_file = str(settings.get("token_file") or "").strip()
         if not token_file:
             raise Failed("The setting `token_file` is empty. `jobos hermes install` sets it.")
@@ -80,6 +89,20 @@ class Server:
             self.token = Path(token_file).expanduser().read_text(encoding="utf-8").strip()
         except OSError as error:
             raise Failed(f"The owner token cannot be read from {token_file}: {error}") from None
+
+    @staticmethod
+    def _loopback(host: str) -> bool:
+        """Whether `host` names this computer and no other: the name `localhost`, `::1`, or
+        an address in 127.0.0.0/8. Another way of writing one of these is not taken. What
+        `localhost` stands for is the system's to say, and is not looked into here."""
+        if host == "localhost":
+            return True
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        return (address == ipaddress.ip_address("::1")
+                or address in ipaddress.ip_network("127.0.0.0/8"))
 
     def get(self, path: str, **query) -> bytes:
         """The body of a successful answer. `path` is below the job's own address."""
