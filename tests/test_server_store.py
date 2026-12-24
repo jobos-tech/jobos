@@ -3,6 +3,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos.server import store as store_module
 from jobos.server.store import Store, StoreError
@@ -204,11 +205,171 @@ class Reopening(StoreCase):
         self.store.close()
         raw = sqlite3.connect(self.path)
         raw.execute("UPDATE meta SET value = '99' WHERE key = 'schema'")
+        raw.execute("ALTER TABLE pairings RENAME TO invitations")   # as a later JobOS might
         raw.commit()
+        before = list(raw.iterdump())
         raw.close()
         with self.assertRaises(StoreError) as caught:
             Store(self.path)
         self.assertEqual(caught.exception.code, "schema")
+        raw = sqlite3.connect(self.path)
+        after = list(raw.iterdump())
+        raw.close()
+        self.assertEqual(after, before, "a file this JobOS cannot read is not written to")
+
+
+SCHEMA_1 = """
+CREATE TABLE meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE jobs (
+    slug       TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE clients (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    system     TEXT NOT NULL,
+    job        TEXT NOT NULL REFERENCES jobs(slug),
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at REAL NOT NULL,
+    seen_at    REAL,
+    status     TEXT,
+    revoked_at REAL
+);
+CREATE TABLE pairings (
+    code_hash  TEXT PRIMARY KEY,
+    job        TEXT NOT NULL REFERENCES jobs(slug),
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    used_at    REAL
+);
+CREATE TABLE segments (
+    client      TEXT NOT NULL REFERENCES clients(id),
+    name        TEXT NOT NULL,
+    job         TEXT NOT NULL REFERENCES jobs(slug),
+    track       TEXT NOT NULL,
+    start       INTEGER NOT NULL,
+    bytes       INTEGER NOT NULL,
+    sha256      TEXT NOT NULL,
+    received_at REAL NOT NULL,
+    PRIMARY KEY (client, name)
+);
+CREATE INDEX segments_by_job_start ON segments (job, start);
+INSERT INTO meta (key, value) VALUES ('schema', '1');
+"""
+"""What made a file of schema 1. The package describes the newest schema and the steps that
+lead to it, so the first one is kept here, for the files that exist."""
+
+TABLES = ("meta", "jobs", "clients", "pairings", "segments")
+
+
+class Upgrading(unittest.TestCase):
+    """A file that an earlier JobOS wrote is brought up to date when it is opened."""
+
+    CLIENT = "c_0123456789ab"
+    START = 1773483300  # 2026-03-14 10:15:00 UTC
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "server.db"
+        raw = sqlite3.connect(self.path)
+        raw.execute("PRAGMA journal_mode = WAL")
+        raw.executescript(SCHEMA_1)
+        raw.execute("INSERT INTO jobs VALUES ('acme', 'Acme Ltd', 100.0)")
+        raw.execute("INSERT INTO clients VALUES (?, 'laptop', 'linux', 'acme', ?, 200.0, 250.0, "
+                    "'{\"paused\": false}', NULL)",
+                    (self.CLIENT, store_module.digest("token-of-schema-1")))
+        for name, track, size in (("v-20260314T101500.mkv", "v", 1000),
+                                  ("a-20260314T101500.mkv", "a", 10)):
+            raw.execute("INSERT INTO segments VALUES (?, ?, 'acme', ?, ?, ?, ?, 300.0)",
+                        (self.CLIENT, name, track, self.START, size, "0" * 64))
+        raw.commit()
+        raw.close()
+
+    def read(self, query, path=None):
+        raw = sqlite3.connect(path or self.path)
+        try:
+            return raw.execute(query).fetchall()
+        finally:
+            raw.close()
+
+    def columns(self, table):
+        return [column[1] for column in self.read(f"PRAGMA table_info({table})")]
+
+    def dump(self):
+        raw = sqlite3.connect(self.path)
+        try:
+            return list(raw.iterdump())
+        finally:
+            raw.close()
+
+    def test_the_file_gains_the_new_columns_and_keeps_its_rows(self):
+        before = {table: self.read(f"SELECT * FROM {table}")
+                  for table in ("jobs", "clients", "pairings", "segments")}
+        store = Store(self.path)
+        self.addCleanup(store.close)
+        self.assertEqual(self.read("SELECT value FROM meta WHERE key = 'schema'"),
+                         [(str(store_module.SCHEMA),)])
+        self.assertGreater(store_module.SCHEMA, 1)
+        self.assertLessEqual({"ended", "pruned_at"}, set(self.columns("segments")))
+        self.assertIn("left_at", self.columns("clients"))
+        for table, rows in before.items():
+            found = self.read(f"SELECT * FROM {table}")
+            self.assertEqual(len(found), len(rows), table)
+            for row, old in zip(found, rows):
+                self.assertEqual(row[:len(old)], old, "what the row held, it still holds")
+                self.assertEqual(set(row[len(old):]) - {None}, set(), "the new columns are empty")
+        client = store.client_by_token("token-of-schema-1")
+        self.assertEqual((client.id, client.name, client.job, client.seen_at, client.status),
+                         (self.CLIENT, "laptop", "acme", 250.0, {"paused": False}))
+        self.assertEqual([(s["name"], s["bytes"]) for s in store.segments("acme")],
+                         [("a-20260314T101500.mkv", 10), ("v-20260314T101500.mkv", 1000)])
+
+    def test_a_second_open_changes_nothing(self):
+        Store(self.path).close()
+        upgraded = self.dump()
+        Store(self.path).close()
+        self.assertEqual(self.dump(), upgraded)
+
+    def test_an_upgraded_file_has_the_columns_of_a_new_one(self):
+        Store(self.path).close()
+        new = self.path.with_name("new.db")
+        Store(new).close()
+        for table in TABLES:
+            self.assertEqual(self.read(f"PRAGMA table_info({table})"),
+                             self.read(f"PRAGMA table_info({table})", new), table)
+
+    def test_an_upgrade_that_fails_leaves_the_file_as_it_was(self):
+        before = self.dump()
+        failing = {store_module.SCHEMA: ["ALTER TABLE segments ADD COLUMN ended INTEGER",
+                                         "ALTER TABLE no_such_table ADD COLUMN nothing TEXT"]}
+        with mock.patch.dict(store_module._STEPS, failing):
+            with self.assertRaises(sqlite3.OperationalError):
+                Store(self.path)
+        self.assertEqual(self.dump(), before, "the column that was added went with the failure")
+        Store(self.path).close()
+        self.assertIn("ended", self.columns("segments"))
+
+    def test_programs_that_open_an_old_file_at_once_upgrade_it_once(self):
+        failed = []
+
+        def open_it():
+            try:
+                Store(self.path).close()
+            except Exception as error:
+                failed.append(error)
+
+        threads = [threading.Thread(target=open_it) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(failed, [])
+        self.assertEqual(self.columns("segments").count("ended"), 1)
 
 
 if __name__ == "__main__":

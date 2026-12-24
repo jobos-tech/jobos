@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-SCHEMA = 1
+SCHEMA = 2
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS clients (
     created_at REAL NOT NULL,
     seen_at    REAL,
     status     TEXT,
-    revoked_at REAL
+    revoked_at REAL,
+    left_at    REAL
 );
 CREATE TABLE IF NOT EXISTS pairings (
     code_hash  TEXT PRIMARY KEY,
@@ -68,9 +69,29 @@ CREATE TABLE IF NOT EXISTS segments (
     bytes       INTEGER NOT NULL,
     sha256      TEXT NOT NULL,
     received_at REAL NOT NULL,
+    ended       INTEGER,
+    pruned_at   REAL,
     PRIMARY KEY (client, name)
 );
 CREATE INDEX IF NOT EXISTS segments_by_job_start ON segments (job, start);
+"""
+
+_STEPS = {
+    2: [
+        # When the client last wrote the segment's file, which is where its recording ends.
+        "ALTER TABLE segments ADD COLUMN ended INTEGER",
+        # When the client ended its pairing from its own side.
+        "ALTER TABLE clients ADD COLUMN left_at REAL",
+        # When the server deleted the segment's file, because video is kept for a limited time.
+        "ALTER TABLE segments ADD COLUMN pruned_at REAL",
+    ],
+}
+"""What brings a file from the schema before to each later one, in the order it is applied.
+
+`_TABLES` describes the newest schema, which a new file gets at once. A column that is added
+there needs its statement here too, at the end of its table as `ALTER TABLE` puts it, so that
+an upgraded file and a new one are alike. A new table needs no step: opening a file creates
+the tables it lacks.
 """
 
 
@@ -122,15 +143,33 @@ class Store:
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA journal_mode = WAL")
         self._connection.execute("PRAGMA foreign_keys = ON")
+        try:
+            self._prepare()
+        except BaseException:
+            self.close()
+            raise
+
+    def _prepare(self) -> None:
+        """Create what a new file lacks and bring an older file up to date.
+
+        All of it is one transaction that also reads the file's schema number. So a file
+        that is refused, or whose upgrade fails, is left as it was, and of two programs that
+        open an older file at once the second finds it upgraded.
+        """
         with self._write() as db:
             for statement in filter(None, map(str.strip, _TABLES.split(";"))):
                 db.execute(statement)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
-        found = int(self._one("SELECT value FROM meta WHERE key = 'schema'")["value"])
-        if found != SCHEMA:
-            self.close()
-            raise StoreError("schema", f"{self.path} has schema {found}; this JobOS reads {SCHEMA}")
+            found = int(db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0])
+            if found > SCHEMA:
+                raise StoreError("schema", f"{self.path} has schema {found}, and this JobOS "
+                                           f"reads up to {SCHEMA}: a newer JobOS wrote it, "
+                                           "and that is the one to run")
+            for step in range(found + 1, SCHEMA + 1):
+                for statement in _STEPS[step]:
+                    db.execute(statement)
+            db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))
 
     @contextlib.contextmanager
     def _write(self):
