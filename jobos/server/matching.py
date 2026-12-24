@@ -47,10 +47,10 @@ def share(draft: str, message: str) -> float:
     """How much of `draft` the text `message` carries, from 0 to 1.
 
     The share of the draft's distinct words that occur in the message, whatever else it says
-    and in whatever order, with spaces and case set aside. A message that holds the draft
-    whole has every word of it and so the share 1, provided the draft stands between words
-    there: a draft that stands inside longer words, as `ok` does in `book`, brings no word
-    with it.
+    and in whatever order, with spaces and case set aside. Words count whole. A message that
+    holds the whole draft between words has every word of it and so the share 1, but where
+    the draft's text begins or ends inside a longer word of the message, as `ok` does in
+    `book`, that word of the draft is not in the message.
 
     A draft with fewer than two distinct words is not measured so, because one word stands
     in many messages that are not the draft. It is carried, with the share 1, only by a
@@ -116,14 +116,14 @@ def answered(message, drafts, others=()) -> dict | None:
     - A message that carries no draft is one only as an answer in the person's own words:
       exactly one draft that counts was written for the message's conversation, and the
       message quotes the message that draft's task was filed for. A quote shows a message
-      by that message's beginning, its first whole words up to `QUOTE_LETTERS` letters and
-      digits: they stand in the quote as one run, in their order, whatever stands before
-      and after them. The quote shows the task's message and no other message of the
-      conversation, and the person's message has a letter or a digit of its own besides
-      the quote. `share` is then what the message carries of the draft, which may be
-      nothing. A message with fewer letters and digits than `QUOTE_LETTERS`, such as "Can
-      you review?", is shown by no quote, so an answer to it in the person's own words
-      leaves its task open, which is the cheaper of the two mistakes.
+      by that message's beginning, its first whole words, as few as have `QUOTE_LETTERS`
+      letters and digits: they stand in the quote as one run, in their order, whatever
+      stands before and after them. The quote shows the task's message and no other
+      message of the conversation, and the person's message has a letter or a digit of its
+      own besides the quote. `share` is then what the message carries of the draft, which
+      may be nothing. A message with fewer letters and digits than `QUOTE_LETTERS`, such
+      as "Can you review?", is shown by no quote, so an answer to it in the person's own
+      words leaves its task open, which is the cheaper of the two mistakes.
     - A message that names other work than a draft is not that draft, in whichever of the
       two ways it was found. The message on one side, and the draft with the message its
       task was filed for on the other, then name identifiers of one kind (pull requests by
