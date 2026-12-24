@@ -16,8 +16,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"jobos {__version__}")
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
 
+    from jobos.client import cli as client_cli
     from jobos.server import cli as server_cli
     server_cli.add_parser(commands)
+    client_cli.add_parser(commands)
 
     show = commands.add_parser("paths", help="show where JobOS keeps its files")
     show.add_argument("--json", action="store_true", help="print the directories as JSON")
