@@ -31,6 +31,7 @@ def settings(dirs: paths.Dirs) -> dict:
 
     `listen`  the address to listen on, `HOST:PORT`
     `url`     the address clients are told to use, when it differs from `listen`
+    `ffmpeg`  the ffmpeg program to cut pictures with, when it is not on the `PATH`
     """
     return files.read_json(dirs.config / "server.json", default={}) or {}
 
@@ -76,10 +77,12 @@ def client_url(dirs: paths.Dirs, listen: str | None = None) -> str:
 def serve(dirs: paths.Dirs, listen: str | None = None,
           stop: threading.Event | None = None, ready: threading.Event | None = None) -> int:
     """Run the server until `stop` is set or the process is told to end."""
-    listen = listen or settings(dirs).get("listen") or DEFAULT_LISTEN
+    configured = settings(dirs)
+    listen = listen or configured.get("listen") or DEFAULT_LISTEN
     host, port = parse_listen(listen)
     store = Store(store_path(dirs))
-    service = Service(store, Archive(dirs.data), owner_token(dirs))
+    service = Service(store, Archive(dirs.data), owner_token(dirs),
+                      ffmpeg=str(configured.get("ffmpeg") or "ffmpeg"))
     server = make_server(service, host, port)
     stop = stop or threading.Event()
 

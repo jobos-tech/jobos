@@ -19,6 +19,12 @@ class Names(unittest.TestCase):
         local = datetime(2026, 3, 14, 12, 15, tzinfo=timezone(timedelta(hours=2)))
         self.assertEqual(ring.segment_name("v", local), "v-20260314T101500.mkv")
 
+    def test_a_segment_ends_where_the_clock_passes_the_next_period(self):
+        self.assertEqual(T0 % ring.PERIOD, 0)
+        self.assertEqual(ring.period_end(T0), T0 + ring.PERIOD)
+        self.assertEqual(ring.period_end(T0 + 143), T0 + ring.PERIOD, "a short first segment")
+        self.assertEqual(ring.period_end(T0 + ring.PERIOD - 1), T0 + ring.PERIOD)
+
     def test_a_track_is_one_lower_case_letter(self):
         for bad in ("", "V", "va", "1", "-"):
             with self.assertRaises(ValueError, msg=bad):

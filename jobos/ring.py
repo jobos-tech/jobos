@@ -62,6 +62,15 @@ def parse_name(name: str) -> tuple[str, int] | None:
     return track, timegm(moment.timetuple())
 
 
+def period_end(start: int) -> int:
+    """The latest moment a segment that starts at `start` can cover.
+
+    Segments are cut where the wall clock passes a multiple of the period. A recording that
+    begins between two such moments gets a shorter first segment; every later one is whole.
+    """
+    return (start // PERIOD + 1) * PERIOD
+
+
 @dataclass(frozen=True)
 class Segment:
     name: str
@@ -72,7 +81,7 @@ class Segment:
 
     @property
     def end(self) -> int:
-        return self.start + PERIOD
+        return period_end(self.start)
 
 
 def list_segments(root: Path | str) -> list[Segment]:

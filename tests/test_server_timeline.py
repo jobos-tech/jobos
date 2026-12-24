@@ -1,0 +1,191 @@
+import http.client
+import json
+import shutil
+import struct
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from jobos import ring
+from jobos.server import timeline
+from jobos.server.app import Service, make_server
+from jobos.server.archive import Archive
+from jobos.server.store import Store
+
+T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
+FFMPEG = shutil.which("ffmpeg")
+needs_ffmpeg = unittest.skipUnless(FFMPEG, "needs ffmpeg")
+
+
+def jpeg_size(data):
+    """Width and height of a JPEG, read from its frame header."""
+    at = 2
+    while at < len(data):
+        marker, length = struct.unpack(">HH", data[at:at + 4])
+        if 0xFFC0 <= marker <= 0xFFC3:
+            height, width = struct.unpack(">HH", data[at + 5:at + 9])
+            return width, height
+        at += 2 + length
+    raise ValueError("no frame header")
+
+
+class TimelineCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.store = Store(self.root / "server.db")
+        self.addCleanup(self.store.close)
+        self.archive = Archive(self.root)
+        self.store.add_job("acme")
+        self.one, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+
+    def index(self, client, track, start, size=100):
+        name = ring.segment_name(track, start)
+        self.store.record_segment(client.id, client.job, name, track, start, size, "0" * 64)
+        return name
+
+
+class Stretches(TimelineCase):
+    def test_segments_without_a_gap_are_one_stretch(self):
+        for step in range(3):
+            self.index(self.one, "v", T0 + 300 * step, size=1000)
+            self.index(self.one, "a", T0 + 300 * step, size=10)
+        self.assertEqual(timeline.stretches(self.store, "acme"), [{
+            "client": self.one.id, "start": T0, "end": T0 + 900,
+            "video_bytes": 3000, "audio_bytes": 30}])
+
+    def test_a_missing_period_starts_a_new_stretch(self):
+        self.index(self.one, "v", T0)
+        self.index(self.one, "v", T0 + 600)
+        got = timeline.stretches(self.store, "acme")
+        self.assertEqual([(s["start"], s["end"]) for s in got],
+                         [(T0, T0 + 300), (T0 + 600, T0 + 900)])
+
+    def test_a_recording_that_began_within_a_period_joins_the_next_period(self):
+        self.index(self.one, "v", T0 + 143)
+        self.index(self.one, "v", T0 + 300)
+        [stretch] = timeline.stretches(self.store, "acme")
+        self.assertEqual((stretch["start"], stretch["end"]), (T0 + 143, T0 + 600))
+
+    def test_two_recordings_within_one_period_are_one_stretch(self):
+        self.index(self.one, "v", T0 + 10)
+        self.index(self.one, "v", T0 + 200)
+        [stretch] = timeline.stretches(self.store, "acme")
+        self.assertEqual((stretch["start"], stretch["end"]), (T0 + 10, T0 + 300))
+
+    def test_each_computer_has_its_own_stretches_and_a_range_narrows_them(self):
+        two, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.index(self.one, "v", T0)
+        self.index(two, "v", T0 + 300)
+        self.index(two, "a", T0 + 3000)
+        got = timeline.stretches(self.store, "acme")
+        self.assertEqual([(s["client"], s["start"]) for s in got],
+                         [(self.one.id, T0), (two.id, T0 + 300), (two.id, T0 + 3000)])
+        got = timeline.stretches(self.store, "acme", start=T0 + 300, end=T0 + 600)
+        self.assertEqual([(s["client"], s["start"]) for s in got], [(two.id, T0 + 300)])
+        self.assertEqual(timeline.stretches(self.store, "acme", start=T0 + 9000), [])
+
+
+@needs_ffmpeg
+class Frames(TimelineCase):
+    def video(self, client, start, seconds=4, source="testsrc"):
+        """An archived video segment of `seconds`, 320 by 240, made here."""
+        name = self.index(client, "v", start)
+        path = self.archive.path("acme", client.id, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"{source}=size=320x240:rate=5", "-t", str(seconds), "-c:v", "libx264",
+                        "-preset", "ultrafast", "-g", "5", str(path)], check=True)
+        return path
+
+    def frame(self, at, **more):
+        return timeline.frame(self.store, self.archive, "acme", at, ffmpeg=FFMPEG, **more)
+
+    def refused(self, code, at, **more):
+        with self.assertRaises(timeline.TimelineError) as caught:
+            self.frame(at, **more)
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception
+
+    def test_the_screen_at_a_moment_is_a_jpeg_of_the_recorded_size(self):
+        self.video(self.one, T0)
+        picture = self.frame(T0 + 2)
+        self.assertEqual(picture[:2], b"\xff\xd8")
+        self.assertEqual(jpeg_size(picture), (320, 240))
+
+    def test_a_width_scales_the_picture(self):
+        self.video(self.one, T0)
+        self.assertEqual(jpeg_size(self.frame(T0 + 1, width=160)), (160, 120))
+
+    def test_pictures_differ_from_moment_to_moment(self):
+        self.video(self.one, T0)
+        self.assertNotEqual(self.frame(T0), self.frame(T0 + 3))
+
+    def test_no_picture_where_nothing_was_recorded(self):
+        self.video(self.one, T0)
+        self.refused("no_picture", T0 - 1)             # before the recording
+        error = self.refused("no_picture", T0 + 300)   # the next period, never recorded
+        self.assertIn("nothing was recorded", str(error))
+        error = self.refused("no_picture", T0 + 100)   # the file ended after four seconds
+        self.assertIn("stopped", str(error))
+
+    def test_the_later_of_two_recordings_in_a_period_covers_its_own_moments(self):
+        self.video(self.one, T0, source="testsrc")
+        self.video(self.one, T0 + 100, source="smptebars")
+        early, late = self.frame(T0 + 1), self.frame(T0 + 101)
+        self.assertNotEqual(early, late)
+        self.refused("no_picture", T0 + 50)   # between the two
+
+    def test_two_computers_at_one_moment_have_to_be_told_apart(self):
+        two, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.video(self.one, T0, source="testsrc")
+        self.video(two, T0, source="smptebars")
+        error = self.refused("several_clients", T0 + 1)
+        self.assertEqual(error.more["clients"], sorted([self.one.id, two.id]))
+        self.assertNotEqual(self.frame(T0 + 1, client=self.one.id),
+                            self.frame(T0 + 1, client=two.id))
+
+    def test_a_missing_ffmpeg_is_said_plainly(self):
+        self.video(self.one, T0)
+        with self.assertRaises(timeline.TimelineError) as caught:
+            timeline.frame(self.store, self.archive, "acme", T0 + 1,
+                           ffmpeg=str(self.root / "no-such-program"))
+        self.assertEqual(caught.exception.code, "no_ffmpeg")
+
+    def test_the_owner_gets_stretches_and_pictures_over_http(self):
+        self.video(self.one, T0)
+        server = make_server(Service(self.store, self.archive, "owner", ffmpeg=FFMPEG))
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+
+        def get(path, token="owner"):
+            connection = http.client.HTTPConnection(*server.server_address[:2], timeout=30)
+            self.addCleanup(connection.close)
+            connection.request("GET", path, headers={"Authorization": f"Bearer {token}"})
+            response = connection.getresponse()
+            return response.status, response.getheader("Content-Type"), response.read()
+
+        status, kind, body = get("/v1/owner/jobs/acme/timeline")
+        self.assertEqual((status, kind), (200, "application/json"))
+        self.assertEqual(json.loads(body)["stretches"][0]["start"], T0)
+
+        status, kind, body = get(f"/v1/owner/jobs/acme/frame?at={T0 + 1}&width=160")
+        self.assertEqual((status, kind), (200, "image/jpeg"))
+        self.assertEqual(jpeg_size(body), (160, 120))
+
+        for path, expected in ((f"/v1/owner/jobs/acme/frame?at={T0 + 200}", (404, "no_picture")),
+                               ("/v1/owner/jobs/acme/frame", (400, "bad_query")),
+                               (f"/v1/owner/jobs/acme/frame?at={T0}&width=9", (400, "bad_query")),
+                               (f"/v1/owner/jobs/nowhere/frame?at={T0}", (404, "no_job"))):
+            status, kind, body = get(path)
+            self.assertEqual((status, json.loads(body)["error"]), expected, path)
+        status, _, _ = get(f"/v1/owner/jobs/acme/frame?at={T0 + 1}", token="wrong")
+        self.assertEqual(status, 401)
+
+
+if __name__ == "__main__":
+    unittest.main()

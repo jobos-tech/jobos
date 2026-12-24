@@ -12,8 +12,11 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/invites
     GET  /v1/owner/clients         POST /v1/owner/clients/<id>/revoke
     GET  /v1/owner/jobs/<job>/segments
+    GET  /v1/owner/jobs/<job>/timeline        stretches of recording
+    GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG
 
-Every answer is a JSON object. An error has `error`, a stable word, and `message`, a sentence.
+Every answer but a picture is a JSON object. An error has `error`, a stable word, and
+`message`, a sentence.
 
 Delivering a segment: each request carries `Content-Range` and `X-JobOS-SHA256`, the digest of
 the whole file. `Content-Range: bytes */<total>` with an empty body asks where the upload
@@ -35,6 +38,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import jobos
 from jobos import ring
+from jobos.server import timeline
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError
 
@@ -49,6 +53,7 @@ _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
 _STATUS = {
     "bad_code": 403, "no_job": 404, "no_client": 404, "job_exists": 409,
     "out_of_step": 409, "checksum": 422, "incomplete": 409,
+    "no_picture": 404, "several_clients": 409, "no_ffmpeg": 503, "timeout": 504,
 }
 
 
@@ -63,11 +68,12 @@ class Service:
     """The listener's work apart from HTTP itself: who may ask, and what is done."""
 
     def __init__(self, store: Store, archive: Archive, owner_token: str,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, ffmpeg: str = "ffmpeg"):
         self.store = store
         self.archive = archive
         self.owner_token = owner_token
         self.clock = clock
+        self.ffmpeg = ffmpeg
 
     # Who is asking
 
@@ -160,19 +166,36 @@ class Service:
 
     def segments(self, job: str, query: dict[str, list[str]]) -> dict:
         self.store.job(job)
-
-        def number(key: str) -> int | None:
-            try:
-                return int(query[key][0]) if key in query else None
-            except ValueError:
-                raise Refusal(400, "bad_query", f"{key} is a whole number of seconds") from None
-
         track = query.get("track", [None])[0]
-        return {"segments": self.store.segments(job, number("start"), number("end"), track)}
+        return {"segments": self.store.segments(job, _number(query, "start"),
+                                                _number(query, "end"), track)}
+
+    def timeline(self, job: str, query: dict[str, list[str]]) -> dict:
+        self.store.job(job)
+        return {"stretches": timeline.stretches(self.store, job, _number(query, "start"),
+                                                _number(query, "end"))}
+
+    def frame(self, job: str, query: dict[str, list[str]]) -> bytes:
+        self.store.job(job)
+        at = _number(query, "at")
+        if at is None:
+            raise Refusal(400, "bad_query", "at, the moment in seconds since 1970, is required")
+        width = _number(query, "width")
+        if width is not None and not 16 <= width <= 7680:
+            raise Refusal(400, "bad_query", "width is between 16 and 7680 pixels")
+        client = query.get("client", [None])[0]
+        return timeline.frame(self.store, self.archive, job, at, client, width, self.ffmpeg)
 
     def _job(self, slug: str) -> dict:
         job = self.store.job(slug)
         return {"slug": job["slug"], "name": job["name"]}
+
+
+def _number(query: dict[str, list[str]], key: str) -> int | None:
+    try:
+        return int(query[key][0]) if key in query else None
+    except ValueError:
+        raise Refusal(400, "bad_query", f"{key} is a whole number") from None
 
 
 def _bearer(authorization: str | None) -> str:
@@ -217,9 +240,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         except Refusal as refusal:
             status, body = refusal.status, refusal.body
-        except (StoreError, ArchiveError) as error:
+        except (StoreError, ArchiveError, timeline.TimelineError) as error:
             status = _STATUS.get(error.code, 400)
-            body = {"error": error.code, "message": str(error)}
+            body = {"error": error.code, "message": str(error), **getattr(error, "more", {})}
             if getattr(error, "received", None) is not None:
                 body["received"] = error.received
         except OSError as error:
@@ -233,16 +256,19 @@ class Handler(BaseHTTPRequestHandler):
         if self._unread:
             # Part of the request was never read, so this connection cannot carry another.
             self.close_connection = True
-        data = json.dumps(body).encode("utf-8")
+        if isinstance(body, bytes):
+            data, kind = body, "image/jpeg"
+        else:
+            data, kind = json.dumps(body).encode("utf-8"), "application/json"
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
 
-    def _route(self, method: str, url) -> tuple[int, dict]:
+    def _route(self, method: str, url) -> tuple[int, dict | bytes]:
         service, path, headers = self.service, url.path, self.headers
         authorization = headers.get("Authorization")
 
@@ -273,9 +299,10 @@ class Handler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/v1/owner/clients/([^/]+)/revoke", path)
             if method == "POST" and match:
                 return 200, service.revoke(match.group(1))
-            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/segments", path)
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/(segments|timeline|frame)", path)
             if method == "GET" and match:
-                return 200, service.segments(match.group(1), parse_qs(url.query))
+                answer = getattr(service, match.group(2))(match.group(1), parse_qs(url.query))
+                return 200, answer
         raise Refusal(404, "not_found", "there is nothing at this address")
 
     def _length(self) -> int:
