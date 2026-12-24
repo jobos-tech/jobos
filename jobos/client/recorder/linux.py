@@ -1016,4 +1016,12 @@ if __name__ == "__main__":
     programs = {"hold": run_holder, "feed": feed}
     if len(sys.argv) < 2 or sys.argv[1] not in programs:
         sys.exit("usage: python -m jobos.client.recorder.linux hold|feed ARGUMENT...")
-    sys.exit(programs[sys.argv[1]](*sys.argv[2:]))
+    try:
+        code = programs[sys.argv[1]](*sys.argv[2:])
+    except KeyboardInterrupt:
+        # Ctrl-C in the terminal that started the recorder reaches this program together
+        # with the supervisor, which ends it in that same moment anyway. On the way here the
+        # program has let go of what it held: the holder its session and its socket, the
+        # feeder its pipeline. A traceback in the recorder's log would say nothing.
+        code = 0
+    sys.exit(code)

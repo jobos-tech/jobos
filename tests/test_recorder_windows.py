@@ -425,6 +425,23 @@ class Feeders(unittest.TestCase):
         sound.assert_called_once_with(out)
         screen.assert_not_called()
 
+    def test_an_interrupt_ends_a_feeder_without_a_traceback(self):
+        """Ctrl-C that reaches a feeder is raised in its loop. The feeder then ends as when
+        the supervisor ends it, which closes its output; the encoder that reads it closes
+        the file. The program still ends by the exit that takes its code from here."""
+        screen = ("screen", "ffmpeg.exe", "1920", "1080", "0", "15", "gdigrab")
+        for argv, loop in ((("sound",), "feed_sound"), (screen, "feed_screen")):
+            with self.subTest(loop), mock.patch.object(W, "own_job"), \
+                    mock.patch.object(W, loop, side_effect=KeyboardInterrupt), \
+                    mock.patch.object(W.sys, "stdout", mock.Mock()), \
+                    mock.patch.object(W.sys, "stderr", mock.Mock()):
+                try:
+                    code = W.main(argv)
+                except KeyboardInterrupt:
+                    self.fail("the interrupt went on through the feeder, to end it with a "
+                              "traceback in the recorder's log")
+                self.assertEqual(code, 0)
+
     def test_other_arguments_are_refused_before_anything_is_done(self):
         for argv in ((), ("paint",), ("sound", "loud"), ("screen", "ffmpeg.exe"),
                      ("screen", "ffmpeg.exe", "wide", "1080", "0", "15", "ddagrab")):

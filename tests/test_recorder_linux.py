@@ -153,6 +153,14 @@ class Writer:
                 self.restarts += 1
 
 
+def started_by_a_recorder():
+    """Runs in a helper before its program, where a test sends it an interrupt. A recorder
+    takes interrupts itself, so what it starts begins with the system's way for them. A test
+    run does not always: one in the background of a shell ignores interrupts, and whatever
+    it starts would ignore them too."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 def runs(pid):
     """Whether a process still runs. One that is dead and not yet collected does not."""
     try:
@@ -1229,7 +1237,8 @@ class FeederProgram(Desktop):
         started = subprocess.Popen(
             recorder.helper("linux", "feed", self.address, 30, 2, 28, "veryfast"),
             cwd=self.root, env=recorder.helper_environment(dict(os.environ)),
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            preexec_fn=started_by_a_recorder)
         self.addCleanup(started.kill)
         return started
 
@@ -1272,6 +1281,23 @@ class FeederProgram(Desktop):
             time.sleep(0.05)
         self.assertFalse(runs(gstreamer))
 
+    def test_an_interrupt_from_the_terminal_ends_the_feeder_without_a_traceback(self):
+        """Ctrl-C in the terminal that started the recorder reaches every process of it at
+        once: the recorder, which stops its feeder anyway, and the feeder itself."""
+        self.program("gst-launch-1.0", "echo $$ > gstreamer; echo started; exec sleep 30")
+        feeder = self.fed(b"")
+        with feeder.stdout, feeder.stderr:
+            self.assertEqual(feeder.stdout.readline(), b"started\n")
+            gstreamer = int((self.facts / "gstreamer").read_text())
+            feeder.send_signal(signal.SIGINT)
+            code, complaints = feeder.wait(timeout=60), feeder.stderr.read()
+        self.assertEqual((code, complaints), (0, b""))
+        # Its end is the end of ffmpeg's input, and GStreamer went with it.
+        patience = time.monotonic() + 10
+        while runs(gstreamer) and time.monotonic() < patience:
+            time.sleep(0.05)
+        self.assertFalse(runs(gstreamer))
+
     def test_a_reader_that_went_away_is_no_reason_for_a_new_session(self):
         feeder = self.fed(bytes(200_000), read=False)
         with feeder.stderr:
@@ -1279,6 +1305,85 @@ class FeederProgram(Desktop):
         # It fails, but with neither of the exit codes that have the share opened again.
         self.assertNotIn(code, (0, linux.NO_PICTURE, linux.NEW_FILE))
         self.assertNotIn(b"Wayland feeder:", complaints)
+
+
+PORTAL = {
+    "dbus/mainloop/__init__.py": "",
+    "dbus/mainloop/glib.py": "def DBusGMainLoop(set_as_default=False):\n    pass\n",
+    "dbus/__init__.py": '''\"\"\"A stand-in for the D-Bus binding, on a real GLib main loop.
+
+Its portal answers every call of an opening at once, as a desktop does that restores a
+share. With a file named in PORTAL_ASKS it answers none, as while its dialog is open, and
+makes that file when it is asked.
+\"\"\"
+import os
+from pathlib import Path
+
+from gi.repository import GLib
+
+ObjectPath, UInt32 = str, int
+ANSWERS = {"CreateSession": {"session_handle": "/session"}, "SelectSources": {},
+           "Start": {"streams": [(46, {})], "restore_token": "new"}}
+
+
+class DBusException(Exception):
+    pass
+
+
+def Dictionary(values, signature=None):
+    return values
+
+
+class SessionBus:
+    def __init__(self):
+        self.receivers = []
+
+    def get_unique_name(self):
+        return ":1.23"
+
+    def get_object(self, name, path, introspect=True):
+        return self
+
+    def add_signal_receiver(self, receiver, **match):
+        self.receivers.append(receiver)
+        return self
+
+    def remove(self):
+        pass
+
+
+class Remote:
+    \"\"\"A connection to the session's stream, as the portal hands one over.\"\"\"
+
+    def take(self):
+        reading, writing = os.pipe()
+        os.write(writing, b"stream")
+        os.close(writing)
+        return reading
+
+
+class Interface:
+    def __init__(self, bus, name):
+        self.bus = bus
+
+    def Close(self, timeout=None):
+        pass
+
+    def OpenPipeWireRemote(self, session, options, timeout=None):
+        return Remote()
+
+    def __getattr__(self, method):
+        def call(*arguments, reply_handler=None, error_handler=None):
+            asks = os.environ.get("PORTAL_ASKS")
+            if asks:
+                Path(asks).touch()
+                return
+            receiver = self.bus.receivers[-1]
+            GLib.idle_add(lambda: receiver(0, ANSWERS[method]) and False)
+        return call
+''',
+}
+"""The files of a stand-in for the D-Bus binding, by their names under an import path."""
 
 
 @linux_only
@@ -1292,23 +1397,77 @@ class HolderProgram(unittest.TestCase):
         self.root = Path(directory.name)
         self.address = self.root / "holder.sock"
 
-    def holder(self, bindings, mode="restore", python=sys.executable):
+    def with_glib(self):
+        """An interpreter that has the GLib bindings, as the one that runs a holder has."""
+        for python in (sys.executable, linux.SYSTEM_PYTHON):
+            try:
+                tried = subprocess.run([python, "-c", "from gi.repository import GLib"],
+                                       capture_output=True)
+            except OSError:
+                continue
+            if tried.returncode == 0:
+                return python
+        self.skipTest("needs an interpreter with the GLib bindings (gi)")
+
+    def holder(self, bindings, mode="restore", python=sys.executable, **environment):
         """A holder whose interpreter finds the files of `bindings`, by name, before any
         binding of its own."""
         for name, text in bindings.items():
             module = self.root / "bindings" / name
             module.parent.mkdir(parents=True, exist_ok=True)
             module.write_text(text)
-        env = recorder.helper_environment(dict(os.environ))
+        env = recorder.helper_environment(dict(os.environ, **environment))
         env["PYTHONPATH"] = os.pathsep.join([str(self.root / "bindings"), env["PYTHONPATH"]])
         started = subprocess.Popen(
             recorder.helper("linux", "hold", self.address, self.root / "portal-token",
                             self.root / "paused", mode, python=python),
             cwd=self.root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE)
+            stderr=subprocess.PIPE, bufsize=0, preexec_fn=started_by_a_recorder)
         for cleanup in (started.stderr.close, started.stdout.close, started.wait, started.kill):
             self.addCleanup(cleanup)
         return started
+
+    def serving(self):
+        """A holder that has opened its session and serves it."""
+        holder = self.holder(PORTAL, python=self.with_glib())
+        ready = select.select([holder.stdout], [], [], 20)[0]
+        said = holder.stdout.readline() if ready else b""
+        if said != b'{"consent": "granted"}\n':
+            holder.kill()
+            self.fail(f"the holder does not serve: {said!r} {holder.stderr.read()!r}")
+        # It says so before it serves. A feeder that got its connection was served from
+        # inside the loop, where the holder listens for signals as well.
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as feeder:
+            feeder.settimeout(20)
+            feeder.connect(str(self.address))
+            fd, node = linux.receive_remote(feeder)
+        with os.fdopen(fd, "rb") as connection:
+            self.assertEqual((node, connection.read()), (46, b"stream"))
+        return holder
+
+    def test_an_interrupt_from_the_terminal_ends_a_serving_holder_as_a_request_to_stop_does(self):
+        """Ctrl-C in the terminal that started the recorder reaches the holder as well. It
+        ends as when the supervisor ends it: the session closed, the socket gone, no word."""
+        for asked in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(asked.name):
+                holder = self.serving()
+                holder.send_signal(asked)
+                said, complaints = holder.communicate(timeout=60)
+                self.assertEqual((holder.returncode, said, complaints), (0, b"", b""))
+                self.assertFalse(self.address.exists())
+
+    def test_an_interrupt_while_the_dialog_is_open_ends_the_holder_without_a_traceback(self):
+        asked = self.root / "asked"
+        holder = self.holder(PORTAL, mode="ask", python=self.with_glib(), PORTAL_ASKS=str(asked))
+        patience = time.monotonic() + 20
+        while not asked.exists() and time.monotonic() < patience:
+            time.sleep(0.02)
+        self.assertTrue(asked.exists(), "the holder asked the portal for a session")
+        time.sleep(0.2)     # by now it waits for the answer
+        holder.send_signal(signal.SIGINT)
+        said, complaints = holder.communicate(timeout=60)
+        self.assertEqual((holder.returncode, said, complaints), (0, b"", b""))
+        self.assertFalse(self.address.exists())
 
     def test_an_interpreter_without_a_binding_answers_in_one_line_and_no_traceback(self):
         holder = self.holder({"dbus.py": "raise ModuleNotFoundError(\"No module named 'dbus'\", "

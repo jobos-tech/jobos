@@ -564,17 +564,24 @@ def main(argv=None) -> int:
     # The supervisor ends a feeder without a warning. The grabbing program must end with it.
     own_job()
     out = sys.stdout.buffer
-    if not screen:
-        return feed_sound(out)
-    ffmpeg, grabber = argv[1], argv[6]
-    width, height, turn, fps = map(int, argv[2:6])
-    shape = (width, height, turn)
-    still = None
-    if grabber == "ddagrab":
-        still = grab_command(ffmpeg, *shape, fps, "gdigrab", once=True)
-    size = (width & ~1) * (height & ~1) * 3 // 2        # one NV12 picture
-    return feed_screen(grab_command(ffmpeg, *shape, fps, grabber), size, out, still,
-                       lambda: display_mode() == shape)
+    try:
+        if not screen:
+            return feed_sound(out)
+        ffmpeg, grabber = argv[1], argv[6]
+        width, height, turn, fps = map(int, argv[2:6])
+        shape = (width, height, turn)
+        still = None
+        if grabber == "ddagrab":
+            still = grab_command(ffmpeg, *shape, fps, "gdigrab", once=True)
+        size = (width & ~1) * (height & ~1) * 3 // 2        # one NV12 picture
+        return feed_screen(grab_command(ffmpeg, *shape, fps, grabber), size, out, still,
+                           lambda: display_mode() == shape)
+    except KeyboardInterrupt:
+        # Ctrl-C in the terminal that started the recorder, where it reaches a feeder: the
+        # supervisor ends the feeder in that same moment anyway. Ending here closes the
+        # output, on which the encoder closes its file. Ctrl-Break needs no such care: no
+        # handler of Python's takes it, so Windows ends the process at once without a word.
+        return 0
 
 
 if __name__ == "__main__":
