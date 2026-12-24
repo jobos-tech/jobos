@@ -97,21 +97,23 @@ def stretches(store: Store, job: str, start: int | None = None,
     return found
 
 
-def frame(store: Store, archive: Archive, job: str, at: int,
-          clients: Collection[str] | None = None, width: int | None = None,
-          ffmpeg: str = "ffmpeg") -> bytes:
-    """The screen of the job's computer at the moment `at`, as a JPEG.
+def holding(store: Store, job: str, at: int,
+            clients: Collection[str] | None = None) -> list[dict]:
+    """The picture segments of the job that may hold the moment `at`, the likelier first:
+    the file that was being written then and, since that file may have ended just before,
+    the one that began within `LATE_SECONDS` after. Both are of one pairing.
 
-    It is the first picture recorded at or after the moment: from the file that was being
-    written then, or, where that file ended just before, from one that began within
-    `LATE_SECONDS` after. `clients` narrows the question to the pairings with these
-    identifiers: one, to choose between computers when more than one recorded for the job
-    around that time, or the several that one computer has had. Of those, one alone must
-    have recorded around the moment. A pairing whose file was last written before the
-    moment, as far as its client said when that was, and that began no file within
-    `LATE_SECONDS` after the moment, did not record then and is not one of them. A file
-    that the server has deleted, because video is kept for a limited time, is answered with
-    the error `not_kept`.
+    `clients` narrows the question to the pairings with these identifiers: one, to choose
+    between computers when more than one recorded for the job around that time, or the
+    several that one computer has had. Of those, one alone must have recorded around the
+    moment: the error is `several_clients` where more than one did, and `no_picture` where
+    none did. A pairing whose file was last written before the moment, as far as its client
+    said when that was, and that began no file within `LATE_SECONDS` after the moment, did
+    not record then and is not one of them.
+
+    The picture of a moment (`frame`) and the recording that is played from it
+    (`play.recording`) are both taken from these segments, so the two agree on the computer
+    and on the file that are meant.
     """
     # A segment reaches at most `LATE_SECONDS` past its period, so no earlier one can hold
     # the moment. Of one client's, the latest that began at or before the moment is the one
@@ -140,16 +142,29 @@ def frame(store: Store, archive: Archive, job: str, at: int,
     if len(recorded) > 1:
         raise TimelineError("several_clients", "more than one computer recorded then; name one",
                             clients=recorded)
-    for segment in (written.get(recorded[0]), following.get(recorded[0])):
-        if segment is not None:
-            if segment["pruned_at"] is not None:
-                raise TimelineError("not_kept", "the picture of that time is no longer kept; "
-                                    "the server's setting keep_video_days says for how many "
-                                    "days video stays")
-            path = archive.path(job, segment["client"], segment["name"])
-            picture = cut_frame(path, at - segment["start"], width, ffmpeg)
-            if picture:
-                return picture
+    return [segment for segment in (written.get(recorded[0]), following.get(recorded[0]))
+            if segment is not None]
+
+
+def frame(store: Store, archive: Archive, job: str, at: int,
+          clients: Collection[str] | None = None, width: int | None = None,
+          ffmpeg: str = "ffmpeg") -> bytes:
+    """The screen of the job's computer at the moment `at`, as a JPEG.
+
+    It is the first picture recorded at or after the moment, from the first of the files
+    that may hold the moment and has one (`holding`, which also says what `clients` is
+    for and which errors it answers with). A file that the server has deleted, because
+    video is kept for a limited time, is answered with the error `not_kept`.
+    """
+    for segment in holding(store, job, at, clients):
+        if segment["pruned_at"] is not None:
+            raise TimelineError("not_kept", "the picture of that time is no longer kept; "
+                                "the server's setting keep_video_days says for how many "
+                                "days video stays")
+        path = archive.path(job, segment["client"], segment["name"])
+        picture = cut_frame(path, at - segment["start"], width, ffmpeg)
+        if picture:
+            return picture
     raise TimelineError("no_picture", "the recording had stopped by that moment")
 
 

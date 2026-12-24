@@ -39,7 +39,7 @@ from typing import BinaryIO, Callable, Collection
 from jobos import files, programs, ring
 from jobos.server.archive import Archive
 from jobos.server.store import Store
-from jobos.server.timeline import LATE_SECONDS, TimelineError
+from jobos.server.timeline import LATE_SECONDS, TimelineError, holding
 
 log = logging.getLogger("jobos.server")
 
@@ -89,18 +89,18 @@ def recording(store: Store, archive: Archive, job: str, at: int,
     """The picture recording of the job that holds the moment `at`, with its sound, as an
     MP4 file.
 
-    The recording is chosen as `timeline.frame` chooses the file of a picture: the one that
-    was being written at the moment, or, where that one ended before it, the one that
-    began within `LATE_SECONDS` after, which is then played from its start. So whoever
-    played a file to its end asks for the moment at which it ended and gets the file that
-    follows. `clients` narrows the question to the pairings with these identifiers. The
-    errors are those of `frame` too: `no_picture`, `several_clients`, and `not_kept` for a
-    picture that the server has deleted.
+    The recording is one of the files from which `timeline.frame` takes the picture of the
+    moment (`timeline.holding`): the one that was being written at the moment, or, where
+    that one ended before it, the one that began within `LATE_SECONDS` after, which is
+    then played from its start. So whoever played a file to its end asks for the moment at
+    which it ended and gets the file that follows. `clients` narrows the question to the
+    pairings with these identifiers. The errors are those of `frame` too: `no_picture`,
+    `several_clients`, and `not_kept` for a picture that the server has deleted.
 
     `gone` is asked while the file is made and says whether the asker is still there. Once
     it is not, the making is ended and `ConnectionAbortedError` is raised.
     """
-    for segment in _holding(store, job, at, clients):
+    for segment in holding(store, job, at, clients):
         if segment["pruned_at"] is not None:
             raise TimelineError("not_kept", "the picture of that time is no longer kept; "
                                 "the server's setting keep_video_days says for how many "
@@ -120,29 +120,6 @@ def recording(store: Store, archive: Archive, job: str, at: int,
             return Recording(path, segment["start"], seconds, offset)
         files.remove(path)      # the file ended before the moment
     raise TimelineError("no_picture", "the recording had stopped by that moment")
-
-
-def _holding(store: Store, job: str, at: int, clients: Collection[str] | None) -> list[dict]:
-    """The picture segments that may hold the moment, the likelier first: the one that was
-    being written at it, and the one that began within `LATE_SECONDS` after."""
-    near = [segment for segment in store.segments(job, at - ring.PERIOD - LATE_SECONDS,
-                                                  at + LATE_SECONDS + 1, ring.VIDEO)
-            if clients is None or segment["client"] in clients]
-    written: dict[str, dict] = {}
-    following: dict[str, dict] = {}
-    for segment in near:
-        if segment["start"] <= at:
-            written[segment["client"]] = segment
-        else:
-            following.setdefault(segment["client"], segment)
-    recorded = sorted(set(written) | set(following))
-    if not recorded:
-        raise TimelineError("no_picture", "nothing was recorded for this job at that moment")
-    if len(recorded) > 1:
-        raise TimelineError("several_clients", "more than one computer recorded then; name one",
-                            clients=recorded)
-    return [segment for segment in (written.get(recorded[0]), following.get(recorded[0]))
-            if segment is not None]
 
 
 def _made(store: Store, archive: Archive, job: str, segment: dict, ffmpeg: str,

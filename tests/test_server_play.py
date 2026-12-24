@@ -342,6 +342,31 @@ class Moments(PlayCase):
         self.assertAlmostEqual(turns_white(self.play(T0, clients=[self.one.id]).path), 1.0,
                                delta=0.01)
 
+    def test_a_computer_that_had_stopped_before_the_moment_does_not_have_to_be_told_apart(self):
+        """As for a picture: one computer stopped a minute before the moment and said so,
+        and the other was recording, so there is one recording to play."""
+        other, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.picture(T0, turns=1, ended=T0 + 4)
+        self.picture(T0 + 62, turns=3, client=other, ended=T0 + 66)
+        made = self.play(T0 + 64)
+        self.assertEqual((made.start, made.at), (T0 + 62, 2.0))
+        self.assertAlmostEqual(turns_white(made.path), 3.0, delta=0.01)
+        self.assertEqual(self.play(T0 + 64, clients=[other.id]).start, T0 + 62)
+        self.assertIn("stopped", str(self.refused("no_picture", T0 + 64, clients=[self.one.id])))
+
+    def test_nothing_is_made_of_a_recording_that_had_stopped_before_the_moment(self):
+        """Where the computer said when its file was last written, a moment after that
+        costs no run of ffmpeg."""
+        self.picture(T0, ended=T0 + 4)
+        with mock.patch.object(play, "_made", return_value=None) as made:
+            self.assertIn("stopped", str(self.refused("no_picture", T0 + 5)))
+            self.assertIn("stopped", str(self.refused("no_picture", T0 + 64)))
+            made.assert_not_called()
+            # The second in which the file was last written may be in the file still.
+            self.refused("no_picture", T0 + 4)
+            self.assertEqual(made.call_count, 1)
+        self.assertEqual(self.play(T0 + 3).start, T0)
+
     def test_a_recording_whose_picture_is_no_longer_kept_is_answered_as_its_frame_is(self):
         self.picture(T0)
         self.sound(T0, far=(1, 1))
