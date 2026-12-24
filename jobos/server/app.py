@@ -17,6 +17,7 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; `client`,
                                               once or more, names the pairings to look in
     GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings
+    GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript
     POST /v1/owner/stop                       end the server
 
 Every answer but a picture is a JSON object. An error has `error`, a stable word, and
@@ -48,7 +49,7 @@ from urllib.parse import parse_qs, urlsplit
 import jobos
 from jobos import ring
 from jobos.server import timeline
-from jobos.server import meetings
+from jobos.server import meetings, transcribe
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError
 
@@ -67,7 +68,7 @@ _STATUS = {
     "bad_code": 403, "no_job": 404, "no_client": 404, "job_exists": 409,
     "out_of_step": 409, "checksum": 422, "incomplete": 409,
     "no_picture": 404, "several_clients": 409, "no_ffmpeg": 503, "timeout": 504,
-    "not_kept": 410,
+    "not_kept": 410, "no_meeting": 404, "no_ffprobe": 503,
 }
 
 
@@ -219,9 +220,17 @@ class Service:
         self.stopping.set()
         return {"ok": True}
 
-    def meetings(self, job: str, query: dict[str, list[str]]) -> dict:
+    settings: dict = {}
+    """The server's settings, which `run.serve` gives the service: whether a transcript can
+    be made here is read from them."""
+
+    def meetings(self, job: str, query: dict[str, list[str]],
+                 identifier: str | None = None) -> dict:
+        if identifier is not None:
+            return transcribe.shown(self.store, self.archive.root, job, identifier,
+                                    self.settings)
         return {"meetings": meetings.listed(self.store, job, _number(query, "start"),
-                                            _number(query, "end"))}
+                                            _number(query, "end"), self.settings)}
 
     def _job(self, slug: str) -> dict:
         job = self.store.job(slug)
@@ -278,7 +287,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         except Refusal as refusal:
             status, body = refusal.status, refusal.body
-        except (StoreError, ArchiveError, timeline.TimelineError) as error:
+        except (StoreError, ArchiveError, timeline.TimelineError,
+                meetings.MeetingsError) as error:
             status = _STATUS.get(error.code, 400)
             body = {"error": error.code, "message": str(error), **getattr(error, "more", {})}
             if getattr(error, "received", None) is not None:
@@ -367,9 +377,10 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and match:
                 answer = getattr(service, match.group(2))(match.group(1), parse_qs(url.query))
                 return 200, answer
-            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/meetings", path)
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/meetings(?:/([^/]+))?", path)
             if method == "GET" and match:
-                return 200, service.meetings(match.group(1), parse_qs(url.query))
+                return 200, service.meetings(match.group(1), parse_qs(url.query),
+                                             match.group(2))
         raise Refusal(404, "not_found", "there is nothing at this address")
 
     def _length(self) -> int:

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import jobos
 from jobos import files, paths
-from jobos.server import meetings, retention
+from jobos.server import meetings, retention, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -36,6 +36,21 @@ def settings(dirs: paths.Dirs) -> dict:
     `keep_video_days`  for how many days the archive keeps video, a whole number; 0 or no
                        setting keeps it for good. Older picture segments are deleted while
                        the server runs. Sound is kept whatever this says.
+
+    `transcribe`  how the transcripts of meetings are made: an object, every key of which is
+    optional as well. Sound is read with the `ffmpeg` above and the `ffprobe` beside it.
+
+    `engine`    `faster-whisper`, `command` or `off`. Without it `faster-whisper` is used
+                where that Python package is installed; where it is not, meetings are found
+                and listed without transcripts.
+    `model`     the model `faster-whisper` loads (default `small`)
+    `language`  a language code such as `en`; without it the engine decides
+    `words`     a list of names and terms that the recognizer should know
+    `command`   for the engine `command`: a list, the recognizer's program and the arguments
+                it always gets. It is run with two more, the path of a mono WAV file at
+                16 kHz and the language code (empty where none is set), and prints what it
+                hears as JSON: a list of `{"start": seconds, "end": seconds, "text": words}`
+                with times from the start of the file.
     """
     return files.read_json(dirs.config / "server.json", default={}) or {}
 
@@ -107,9 +122,13 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     thread = threading.Thread(target=server.serve_forever, args=(0.2,), daemon=True)
     thread.start()
     keeper = retention.start(store, service.archive, keep_days, stop)
-    # Meetings are found by a pass of its own, about once a minute, which ends with `stop`.
-    watch = threading.Thread(target=meetings.Pass(store, service.archive, configured).run,
-                             args=(stop,), name="jobos-meetings")
+    # Meetings are found by a pass of its own, about once a minute. It also has their
+    # transcripts made, one at a time in a child process, and ends both with `stop`.
+    service.settings = configured
+    maker = transcribe.Maker(store, service.archive, dirs.state, configured)
+    watch = threading.Thread(
+        target=meetings.Pass(store, service.archive, configured, maker=maker).run,
+        args=(stop,), name="jobos-meetings")
     watch.start()
     if ready is not None:
         ready.set()

@@ -1,0 +1,292 @@
+"""The engines of speech recognition: which one the settings choose, what each needs, and
+how each is called. No recognizer runs here: a stand-in module takes the place of the
+`faster-whisper` package, and a stand-in program that of a recognizer of the person's own."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tomllib
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos.server import engines
+
+RECOGNIZER = '''"""A stand-in for a recognizer. It notes how it was called in `called.json` beside
+itself, and then does what the file `mode` beside it says: print pieces, fail, or print
+something that is no list of pieces."""
+import json
+import sys
+from pathlib import Path
+
+here = Path(__file__).parent
+(here / "called.json").write_text(json.dumps(sys.argv[1:]))
+mode = (here / "mode").read_text() if (here / "mode").exists() else "pieces"
+if mode == "fails":
+    print("loading the model")
+    print("a line of noise", file=sys.stderr)
+    print("the model is not there", file=sys.stderr)
+    sys.exit(3)
+if mode == "silent":
+    sys.exit(4)
+if mode == "words":
+    print("this is not JSON")
+elif mode == "shape":
+    print(json.dumps([{"start": 1, "text": "no end"}]))
+else:
+    print(json.dumps([{"start": 0.5, "end": 2, "text": " Good morning."},
+                      {"start": 3, "end": 4.25, "text": "Shall we start?"}]))
+'''
+
+
+class Piece:
+    def __init__(self, start, end, text):
+        self.start, self.end, self.text = start, end, text
+
+
+def stand_in_package(calls):
+    """A module that takes the place of `faster_whisper` and notes how it is used."""
+    class WhisperModel:
+        def __init__(self, *args, **kwargs):
+            calls.append(("model", args, kwargs))
+
+        def transcribe(self, *args, **kwargs):
+            calls.append(("transcribe", args, kwargs))
+            # The package gives what it hears one piece at a time, as it gets to it.
+            return iter([Piece(0.0, 1.5, " Good morning."), Piece(2, 3, " Yes.")]), object()
+
+    module = types.ModuleType("faster_whisper")
+    module.WhisperModel = WhisperModel
+    return module
+
+
+class Choosing(unittest.TestCase):
+    def choose(self, **given):
+        return engines.choose({"transcribe": given})
+
+    def without_the_package(self):
+        return mock.patch.object(engines, "_importable", lambda name: False)
+
+    def test_the_engine_named_in_the_settings_is_used(self):
+        engine, missing = self.choose(engine="command", command=[sys.executable, "x.py"])
+        self.assertIsInstance(engine, engines.Command)
+        self.assertEqual((engine.name, engine.model, missing), ("command", None, None))
+        self.assertEqual(engine.command, [sys.executable, "x.py"])
+        with mock.patch.dict(sys.modules, {"faster_whisper": stand_in_package([])}):
+            engine, missing = self.choose(engine="faster-whisper", model="tiny")
+        self.assertIsInstance(engine, engines.FasterWhisper)
+        self.assertEqual((engine.name, engine.model, missing), ("faster-whisper", "tiny", None))
+
+    def test_without_a_choice_it_is_faster_whisper_with_the_small_model(self):
+        with mock.patch.dict(sys.modules, {"faster_whisper": stand_in_package([])}):
+            for settings in ({}, {"transcribe": {}}, {"transcribe": "yes"}, {"listen": "x:1"}):
+                engine, missing = engines.choose(settings)
+                self.assertEqual((engine.name, engine.model, missing),
+                                 ("faster-whisper", "small", None), settings)
+
+    def test_without_the_package_no_engine_is_chosen_and_the_line_that_installs_it_is_said(self):
+        with self.without_the_package():
+            for given in ({}, {"engine": "faster-whisper"}):
+                engine, missing = self.choose(**given)
+                self.assertIsNone(engine)
+                self.assertIn("No speech recognition is installed", missing)
+                self.assertIn("uv tool install --with faster-whisper ./jobos", missing)
+
+    def test_the_line_that_installs_is_for_the_python_that_runs_jobos(self):
+        with mock.patch.object(engines, "_importable", lambda name: name == "pip"):
+            self.assertEqual(engines.install_line(),
+                             f"{sys.executable} -m pip install faster-whisper"
+                             if " " not in sys.executable else
+                             f'"{sys.executable}" -m pip install faster-whisper')
+            with mock.patch.object(sys, "executable", "/opt/my tools/python"):
+                self.assertEqual(engines.install_line(),
+                                 '"/opt/my tools/python" -m pip install faster-whisper')
+        with self.without_the_package():
+            self.assertEqual(engines.install_line(),
+                             "uv tool install --with faster-whisper ./jobos")
+
+    def test_whether_a_package_can_be_imported_is_found_without_importing_it(self):
+        self.assertTrue(engines._importable("json"))
+        self.assertFalse(engines._importable("no_such_package_of_jobos"))
+        # A stand-in module has no specification, which the search for one refuses.
+        with mock.patch.dict(sys.modules, {"faster_whisper": types.ModuleType("stand_in")}):
+            self.assertTrue(engines._importable("faster_whisper"))
+
+    def test_recognition_can_be_turned_off(self):
+        engine, missing = self.choose(engine="off", command=[sys.executable])
+        self.assertIsNone(engine)
+        self.assertIn("turned off", missing)
+
+    def test_an_engine_that_is_not_known_is_named_with_those_that_are(self):
+        engine, missing = self.choose(engine="whisper")
+        self.assertIsNone(engine)
+        for word in ("'whisper'", "faster-whisper", "command", "off"):
+            self.assertIn(word, missing)
+
+    def test_a_command_that_names_no_program_or_one_that_is_not_there(self):
+        for command in (None, [], "recognize"):
+            engine, missing = self.choose(engine="command", command=command)
+            self.assertIsNone(engine)
+            self.assertIn("names no program", missing)
+        engine, missing = self.choose(engine="command", command=["no-such-recognizer", "-x"])
+        self.assertIsNone(engine)
+        self.assertIn("no-such-recognizer", missing)
+        self.assertIn("was not found", missing)
+
+    def test_the_language_and_the_words_of_the_settings(self):
+        settings = {"transcribe": {"language": "en", "words": ["Acme", "Globex", 7]}}
+        self.assertEqual(engines.language(settings), "en")
+        self.assertEqual(engines.words(settings), ["Acme", "Globex", "7"])
+        for settings in ({}, {"transcribe": {"language": "", "words": "Acme"}},
+                         {"transcribe": None}):
+            self.assertIsNone(engines.language(settings))
+            self.assertEqual(engines.words(settings), [])
+
+
+class FasterWhisper(unittest.TestCase):
+    def test_it_is_called_as_a_processor_needs_it(self):
+        calls = []
+        with mock.patch.dict(sys.modules, {"faster_whisper": stand_in_package(calls)}):
+            engine = engines.FasterWhisper({"model": "small"})
+            heard = engine.transcribe(Path("far.wav"), "en", ["Acme", "Globex"])
+            again = engine.transcribe("near.wav")
+        self.assertEqual(heard, [{"start": 0.0, "end": 1.5, "text": " Good morning."},
+                                 {"start": 2.0, "end": 3.0, "text": " Yes."}])
+        self.assertEqual(again, heard)
+        self.assertEqual(calls, [
+            ("model", ("small",), {"device": "cpu", "compute_type": "int8"}),
+            ("transcribe", ("far.wav",), {"language": "en", "vad_filter": True,
+                                          "initial_prompt": "Acme, Globex"}),
+            # The model is loaded once for both sides. Without a language the package
+            # decides, and without words it is told nothing.
+            ("transcribe", ("near.wav",), {"language": None, "vad_filter": True,
+                                           "initial_prompt": None})])
+
+    def test_the_package_is_imported_by_nothing_but_a_transcript_being_made(self):
+        """JobOS has to start, list meetings and say what is missing without the package,
+        and where the package is installed it must not be loaded by any of that."""
+        code = ("import sys\n"
+                "import jobos.cli, jobos.server.run, jobos.server.transcribe\n"
+                "from jobos.server import engines\n"
+                "engines.choose({})\n"
+                "engines.FasterWhisper({}).missing()\n"
+                "print('faster_whisper' in sys.modules)\n")
+        done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True,
+                              text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "False"), done.stderr)
+
+
+class Command(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.program = self.tmp / "recognizer.py"
+        self.program.write_text(RECOGNIZER, encoding="utf-8")
+        self.engine = engines.Command({"command": [sys.executable, str(self.program), "-x"]})
+
+    def mode(self, word):
+        (self.tmp / "mode").write_text(word, encoding="utf-8")
+
+    def test_the_program_gets_the_file_and_the_language_and_prints_the_pieces(self):
+        self.assertIsNone(self.engine.missing())
+        heard = self.engine.transcribe(self.tmp / "far.wav", "en", ["Acme"])
+        self.assertEqual(heard, [{"start": 0.5, "end": 2.0, "text": " Good morning."},
+                                 {"start": 3.0, "end": 4.25, "text": "Shall we start?"}])
+        called = json.loads((self.tmp / "called.json").read_text())
+        self.assertEqual(called, ["-x", str(self.tmp / "far.wav"), "en"])
+        # Without a language the program still gets two arguments, the second one empty.
+        self.engine.transcribe(self.tmp / "far.wav")
+        called = json.loads((self.tmp / "called.json").read_text())
+        self.assertEqual(called, ["-x", str(self.tmp / "far.wav"), ""])
+
+    def test_a_program_that_fails_is_said_with_its_last_word(self):
+        self.mode("fails")
+        with self.assertRaises(engines.EngineError) as caught:
+            self.engine.transcribe(self.tmp / "far.wav")
+        self.assertIn("ended with status 3: the model is not there", str(caught.exception))
+        self.mode("silent")
+        with self.assertRaises(engines.EngineError) as caught:
+            self.engine.transcribe(self.tmp / "far.wav")
+        self.assertIn("ended with status 4: it said nothing", str(caught.exception))
+
+    def test_a_program_that_prints_something_else_is_refused(self):
+        for mode, said in (("words", "did not print JSON"), ("shape", "`start`, `end`")):
+            self.mode(mode)
+            with self.assertRaises(engines.EngineError) as caught:
+                self.engine.transcribe(self.tmp / "far.wav")
+            self.assertIn(said, str(caught.exception))
+            self.assertIn(sys.executable, str(caught.exception))
+
+    def test_a_program_that_cannot_be_started_is_said(self):
+        engine = engines.Command({"command": [str(self.tmp / "no-such-program")]})
+        self.assertIn("was not found", engine.missing())
+        with self.assertRaises(engines.EngineError) as caught:
+            engine.transcribe(self.tmp / "far.wav")
+        self.assertIn("could not be started", str(caught.exception))
+
+
+class Packaging(unittest.TestCase):
+    def test_the_recognizer_is_an_optional_group_and_no_dependency(self):
+        project = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml")
+                                .read_text(encoding="utf-8"))["project"]
+        self.assertEqual(project["dependencies"], [])
+        self.assertEqual(project["optional-dependencies"], {"transcribe": ["faster-whisper"]})
+
+
+class Pieces(unittest.TestCase):
+    def test_what_an_engine_heard_is_a_list_of_pieces_with_seconds(self):
+        self.assertEqual(engines.pieces([{"start": 1, "end": 2.5, "text": "Yes.", "x": 1}],
+                                        "It"), [{"start": 1.0, "end": 2.5, "text": "Yes."}])
+        self.assertEqual(engines.pieces([], "It"), [])
+        self.assertEqual(engines.pieces([{"start": 2, "end": 2, "text": ""}], "It"),
+                         [{"start": 2.0, "end": 2.0, "text": ""}])
+        for wrong in ({"start": 0, "end": 1, "text": "x"}, "text", None, [["x"]], [None],
+                      [{"start": 0, "end": 1}], [{"start": "soon", "end": 1, "text": "x"}],
+                      [{"start": 0, "end": 1, "text": 5}], [{"start": 2, "end": 1, "text": "x"}],
+                      [{"start": -1, "end": 1, "text": "x"}],
+                      # Numbers, not words for them and not what stands in for a number.
+                      [{"start": 0, "end": "2.5", "text": "x"}],
+                      [{"start": False, "end": True, "text": "x"}],
+                      [{"start": 0, "end": float("inf"), "text": "x"}],
+                      [{"start": float("nan"), "end": 1, "text": "x"}]):
+            with self.assertRaises(engines.EngineError, msg=wrong) as caught:
+                engines.pieces(wrong, "The stand-in")
+            self.assertTrue(str(caught.exception).startswith("The stand-in did not give"))
+
+
+class Children(unittest.TestCase):
+    def test_a_program_that_is_waited_for_can_be_ended_from_elsewhere(self):
+        done = []
+        thread = threading.Thread(target=lambda: done.append(engines.run(
+            [sys.executable, "-c", "import time; print('up', flush=True); time.sleep(600)"])))
+        thread.start()
+        deadline = time.monotonic() + 20
+        while not engines._children and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(len(engines._children), 1)
+        # Whatever this test finds, the program does not outlive it.
+        self.addCleanup(lambda children=list(engines._children): [
+            child.kill() for child in children if child.poll() is None])
+        engines.stop_children()
+        thread.join(20)
+        self.assertFalse(thread.is_alive())
+        self.assertNotEqual(done[0].returncode, 0)
+        self.assertEqual(engines._children, set())
+
+    def test_a_program_that_ends_gives_what_it_printed(self):
+        done = engines.run([sys.executable, "-c",
+                            "import sys; print('out'); print('err', file=sys.stderr)"])
+        self.assertEqual((done.returncode, done.stdout.strip(), done.stderr.strip()),
+                         (0, "out", "err"))
+        engines.stop_children()      # nothing runs: nothing happens
+        with self.assertRaises(FileNotFoundError):
+            engines.run(["no-such-program-of-jobos"])
+
+
+if __name__ == "__main__":
+    unittest.main()

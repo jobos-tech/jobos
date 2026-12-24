@@ -17,7 +17,8 @@ found afterward from the sound it delivered, in three steps:
    becomes a meeting, widened by a period at each end (`found`).
 
 `Pass` does this in the running server about once a minute and brings the meetings in the
-records in line with what it finds. The numbers below were measured on real working days
+records in line with what it finds. Between its rounds it has the transcripts made
+(`jobos.server.transcribe`). The numbers below were measured on real working days
 against sound that was decoded and listened to. They are kept as they were measured.
 
 Two limits follow from reading sizes. A call taken somewhere else than on the recorded
@@ -30,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import shutil
 import subprocess
 import threading
 import time
@@ -37,6 +39,7 @@ from pathlib import Path
 from typing import Callable
 
 from jobos import ring
+from jobos.server import engines
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
@@ -99,6 +102,9 @@ second."""
 EVERY = 60.0
 """Seconds from one pass to the next."""
 
+TICK = 2.0
+"""Seconds from one look at the transcript that is being made to the next."""
+
 
 class MeetingsError(Exception):
     """Something the pass cannot do now. `code` is a stable word for the caller."""
@@ -116,24 +122,51 @@ def ffprobe_for(ffmpeg: str) -> str:
     return str(beside) if beside.exists() else "ffprobe"
 
 
+def _no_ffprobe(ffprobe: str) -> MeetingsError:
+    return MeetingsError("no_ffprobe", f"{ffprobe} was not found on the server; meetings are "
+                                       "found with it")
+
+
+def archived(path: Path | str) -> list[str]:
+    """The arguments that give `ffprobe` or `ffmpeg` one archived segment as its input.
+
+    A paired computer decides what bytes an archived file holds, so neither program is left
+    to find out what kind of file it has before it. A segment is Matroska and is read as
+    nothing else, from a file and from nowhere else. Left to guess, both take a file that
+    begins like a playlist for one, and open the files and addresses that it names.
+    """
+    return ["-f", "matroska", "-protocol_whitelist", "file", "-i", str(path)]
+
+
+def sides(streams: list[dict]) -> dict[int, str]:
+    """Which side each sound stream of a segment is, `far` or `near`, by the stream's index,
+    from what ffprobe says of the streams. The sides are told apart by the titles a recorder
+    gives the streams, not by their order, and a sound stream that is not titled `near`
+    counts as the far side."""
+    found = {}
+    for stream in streams:
+        if stream.get("codec_type") == "audio":
+            title = str((stream.get("tags") or {}).get("title") or "").lower()
+            found[stream.get("index")] = "near" if title == "near" else "far"
+    return found
+
+
 def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
     """`{"far": bytes, "near": bytes, "seconds": length}` of one sound segment, or None for a
     file that cannot be measured: one that is damaged, missing or without sound.
 
-    The sides are told apart by the titles a recorder gives the streams, not by their order,
-    and a sound stream that is not titled `near` counts as the far side. The length is what
-    the packets cover, from the first one's start to the last one's end. A writer that was
-    ended before it could close its file leaves no length in the header, and its packets
-    are all there.
+    The length is what the packets cover, from the first one's start to the last one's end.
+    A writer that was ended before it could close its file leaves no length in the header,
+    and its packets are all there.
     """
     command = [ffprobe, "-v", "error", "-show_entries",
                "stream=index,codec_type:stream_tags=title"
-               ":packet=stream_index,size,pts_time,duration_time", "-of", "json", str(path)]
+               ":packet=stream_index,size,pts_time,duration_time", "-of", "json",
+               *archived(path)]
     try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=PROBE_SECONDS)
     except FileNotFoundError:
-        raise MeetingsError("no_ffprobe", f"{ffprobe} was not found on the server; meetings "
-                                          "are found with it") from None
+        raise _no_ffprobe(ffprobe) from None
     except (OSError, subprocess.SubprocessError):
         return None
     if done.returncode != 0:
@@ -142,17 +175,11 @@ def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
         data = json.loads(done.stdout or "{}")
     except ValueError:
         return None
-    sides = {}
-    for stream in data.get("streams") or []:
-        if stream.get("codec_type") == "audio":
-            title = str((stream.get("tags") or {}).get("title") or "").lower()
-            sides[stream.get("index")] = "near" if title == "near" else "far"
-    if not sides:
-        return None
+    streams = sides(data.get("streams") or [])
     sizes = {"far": 0, "near": 0}
     first = last = None
     for packet in data.get("packets") or []:
-        side = sides.get(packet.get("stream_index"))
+        side = streams.get(packet.get("stream_index"))
         try:
             size, begins = int(packet["size"]), float(packet["pts_time"])
             ends = begins + float(packet.get("duration_time") or 0)
@@ -226,10 +253,11 @@ def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
     """The meetings in one client's measurements, oldest first, and where the first run
     begins that may still be going (None if none is).
 
-    A meeting is `start`, `end` and `sound`, a digest of the segments in between: when a
-    segment arrives late or is delivered again, the digest differs and the transcript is
-    made again. A run that may still be going is left out with all that follows it, so that
-    half a meeting is never taken for a whole one.
+    A meeting is `start`, `end` and `sound`: one SHA-256 over the names of the segments in
+    between and the SHA-256 of each. It says what a transcript of the meeting is made from.
+    When a segment arrives late or is delivered again with other bytes, it differs, and the
+    transcript is made again. A run that may still be going is left out with all that
+    follows it, so that half a meeting is never taken for a whole one.
     """
     pad = PAD_PERIODS * PERIOD
     meetings = []
@@ -241,22 +269,43 @@ def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
         for row in rows:
             if start <= row["start"] < end:
                 digest.update(f"{row['name']} {row['sha256']}\n".encode())
-        meetings.append({"start": start, "end": end, "sound": digest.hexdigest()[:16]})
+        meetings.append({"start": start, "end": end, "sound": digest.hexdigest()})
     return meetings, None
 
 
-def shown(meeting: dict) -> dict:
-    """A meeting as the commands and the owner's addresses give it."""
+def shown(meeting: dict, missing: str | None = None) -> dict:
+    """A meeting as the commands and the owner's addresses give it.
+
+    `transcript` says where its transcript stands: `ready`, `waiting`, `running`, `failed`
+    with the `reason`, or `unavailable` for a meeting that waits while no transcript can be
+    made. Its reason is then `missing`, the sentence that says what recognition lacks.
+    `input` is the hash of the sound the meeting is made of now (see `found`). A transcript
+    that is ready was made from exactly that, so whoever keeps something that was derived
+    from a transcript can tell by it whether the transcript is still the same one.
+    """
+    state, reason = meeting["state"], meeting["reason"]
+    if state == "waiting" and missing:
+        state, reason = "unavailable", missing
     return {"id": meeting["id"], "client": meeting["client"], "start": meeting["start"],
             "end": meeting["end"], "long": meeting["end"] - meeting["start"] > LONG,
-            "transcript": meeting["state"], "reason": meeting["reason"]}
+            "transcript": state, "reason": reason, "input": meeting["sound"]}
 
 
-def listed(store: Store, job: str, start: int | None = None,
-           end: int | None = None) -> list[dict]:
-    """The job's meetings that begin in `[start, end)`, oldest first, read from the records."""
+def listed(store: Store, job: str, start: int | None = None, end: int | None = None,
+           settings: dict | None = None) -> list[dict]:
+    """The job's meetings that begin in `[start, end)`, oldest first, read from the records.
+    The server's `settings` say whether a transcript can be made here at all.
+
+    Where the job has sound that is not measured and there is no `ffprobe` to measure it
+    with, that is said instead: a list without the meetings of that sound would read as if
+    there had been none.
+    """
     store.job(job)
-    return [shown(meeting) for meeting in store.meetings(job, start, end)]
+    ffprobe = ffprobe_for(str((settings or {}).get("ffmpeg") or "ffmpeg"))
+    if shutil.which(ffprobe) is None and store.unmeasured(1, job):
+        raise _no_ffprobe(ffprobe)
+    missing = engines.choose(settings or {})[1]
+    return [shown(meeting, missing) for meeting in store.meetings(job, start, end)]
 
 
 class Pass:
@@ -266,13 +315,18 @@ class Pass:
     Working them out again is safe to repeat. A meeting that is found as the records have
     it is not touched; one that a late segment extended, or joined with the next, is
     updated and its transcript is due again.
+
+    `maker` is what makes the transcripts (`jobos.server.transcribe.Maker`). The pass tells
+    it of meetings that changed or are gone, looks after it every `TICK` seconds, and ends
+    it when the pass ends.
     """
 
     def __init__(self, store: Store, archive: Archive, settings: dict | None = None,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, maker=None):
         self.store = store
         self.archive = archive
         self.clock = clock
+        self.maker = maker
         self.ffprobe = ffprobe_for(str((settings or {}).get("ffmpeg") or "ffmpeg"))
         self._said = False
 
@@ -319,14 +373,33 @@ class Pass:
                 done[what] += identifiers
                 for identifier in identifiers:
                     log.info("meeting %s of %s: %s", identifier, due["job"], what)
+                    if self.maker is not None and what != "added":
+                        # Its transcript was made from other sound, or for no meeting.
+                        self.maker.forget(due["job"], identifier)
         return done
 
-    def run(self, stop: threading.Event, every: float = EVERY) -> None:
-        """Pass after pass until `stop` is set. A pass that fails is logged, and the next
-        one is tried: the listener must not lose its meetings to one bad file."""
-        while not stop.is_set():
-            try:
-                self.once(stop)
-            except Exception as error:
-                log.exception("the pass for meetings failed: %s", error)
-            stop.wait(every)
+    def run(self, stop: threading.Event, every: float = EVERY, tick: float | None = None) -> None:
+        """Pass after pass until `stop` is set, with a look at the transcripts in between.
+        A pass that fails is logged, and the next one is tried: the listener must not lose
+        its meetings to one bad file."""
+        wait = every if self.maker is None else min(every, TICK if tick is None else tick)
+        if self.maker is not None:
+            self.maker.begin()
+        due = time.monotonic()
+        try:
+            while not stop.is_set():
+                if time.monotonic() >= due:
+                    due = time.monotonic() + every
+                    try:
+                        self.once(stop)
+                    except Exception as error:
+                        log.exception("the pass for meetings failed: %s", error)
+                if self.maker is not None:
+                    try:
+                        self.maker.tend()
+                    except Exception as error:
+                        log.exception("making transcripts failed: %s", error)
+                stop.wait(wait)
+        finally:
+            if self.maker is not None:
+                self.maker.end()

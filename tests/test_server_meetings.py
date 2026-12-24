@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -16,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, paths, ring
+from jobos import cli, files, paths, ring
 from jobos.server import meetings, run
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
@@ -113,6 +114,17 @@ class Measuring(unittest.TestCase):
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
                         "testsrc=size=64x48:rate=5", "-t", "1", str(picture)], check=True)
         self.assertIsNone(meetings.measure(picture), "a file without sound")
+
+    def test_a_file_that_is_a_script_for_ffmpeg_is_not_read_as_one(self):
+        """A paired computer decides what bytes its segments hold. Left to find out what a
+        file is, ffprobe takes this one for a list of files and measures the recording
+        that it names."""
+        real = self.tmp / ring.segment_name("a", T0)
+        sound_file(real, far=True, near=False, seconds=4)
+        script = self.tmp / ring.segment_name("a", T0 + P)
+        script.write_text(f"ffconcat version 1.0\nfile '{real.name}'\n", encoding="utf-8")
+        self.assertIsNone(meetings.measure(script))
+        self.assertGreater(meetings.measure(real)["far"], 1000)
 
     def test_a_missing_ffprobe_is_not_a_fault_of_the_file(self):
         path = self.tmp / "a.mkv"
@@ -253,7 +265,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(meetings.LONG, 90 * 60)
         for seconds, long in ((meetings.LONG, False), (meetings.LONG + P, True)):
             shown = meetings.shown({"id": "x", "client": "c", "start": T0, "end": T0 + seconds,
-                                    "state": "waiting", "reason": None})
+                                    "state": "waiting", "reason": None, "sound": "s"})
             self.assertEqual(shown["long"], long)
 
     def test_a_run_that_is_still_going_is_left_until_it_has_ended(self):
@@ -273,6 +285,7 @@ class Runs(unittest.TestCase):
         [before] = self.found((4, 5))[0]
         [same] = self.found((4, 5))[0]
         self.assertEqual(before, same)
+        self.assertRegex(before["sound"], "^[0-9a-f]{64}$")
         rows = quiet_hours(loud=(4, 5))
         rows[4]["sha256"] = "1" * 64
         [other] = meetings.found(rows, T0 + 86400)[0]
@@ -644,6 +657,10 @@ class Home(unittest.TestCase):
         self.addCleanup(self.store.close)
         self.store.add_job("acme", "Acme Ltd")
         self.laptop, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+        # A recognizer is set, so that what is said of a waiting meeting does not depend
+        # on what is installed where the tests run. It is never started here.
+        self.settings = {"transcribe": {"engine": "command", "command": [sys.executable]}}
+        files.write_json(self.dirs.config / "server.json", self.settings)
 
     def meeting(self, start, periods=3, client=None):
         """A meeting put into the records as a pass would."""
@@ -712,7 +729,25 @@ class Commands(Home):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), [{
             "id": identifier, "client": self.laptop.id, "start": T0, "end": T0 + 3 * P,
-            "long": False, "transcript": "waiting", "reason": None}])
+            "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16}])
+
+    def test_a_missing_ffprobe_is_said_instead_of_no_meetings(self):
+        name = ring.segment_name("a", T0)
+        self.store.record_segment(self.laptop.id, "acme", name, "a", T0, 1000, "0" * 64)
+        nothing = self.home / "no-programs"
+        nothing.mkdir()
+        with mock.patch.dict(os.environ, {"PATH": str(nothing)}):
+            code, out, err = self.run_command("server", "meetings", "acme")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.strip(), "jobos: ffprobe was not found on the server; meetings "
+                                      "are found with it")
+        # A job whose sound is all measured is listed, whatever is installed.
+        self.store.note_sound(self.laptop.id, "acme", name, T0, "0" * 64,
+                              {"far": 1, "near": 1, "seconds": 300.0})
+        with mock.patch.dict(os.environ, {"PATH": str(nothing)}):
+            code, out, err = self.run_command("server", "meetings", "acme")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("No meetings are found", out)
 
     def test_days_narrows_the_list_to_the_newest(self):
         now = int(time.time())
@@ -740,6 +775,7 @@ class OwnerAddresses(Home):
     def setUp(self):
         super().setUp()
         service = Service(self.store, Archive(self.dirs.data), "owner")
+        service.settings = self.settings
         self.server = make_server(service)
         self.addCleanup(self.server.server_close)
         threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
@@ -759,7 +795,7 @@ class OwnerAddresses(Home):
         self.assertEqual([m["id"] for m in answer["meetings"]], [first, second])
         self.assertEqual(answer["meetings"][0], {
             "id": first, "client": self.laptop.id, "start": T0, "end": T0 + 3 * P,
-            "long": False, "transcript": "waiting", "reason": None})
+            "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16})
         # As for the timeline: those that begin at or after `start` and before `end`.
         for query, expected in ((f"start={T0 + 1}", [second]), (f"end={T0 + 20 * P}", [first]),
                                 (f"start={T0}&end={T0 + 20 * P + 1}", [first, second]),
@@ -778,6 +814,18 @@ class OwnerAddresses(Home):
             self.assertTrue(answer["message"])
         status, _ = self.get("/v1/owner/jobs/acme/meetings", token="wrong")
         self.assertEqual(status, 401)
+
+    def test_a_missing_ffprobe_is_said_to_the_owner_instead_of_no_meetings(self):
+        name = ring.segment_name("a", T0)
+        self.store.record_segment(self.laptop.id, "acme", name, "a", T0, 1000, "0" * 64)
+        nothing = self.home / "no-programs"
+        nothing.mkdir()
+        with mock.patch.dict(os.environ, {"PATH": str(nothing)}):
+            status, answer = self.get("/v1/owner/jobs/acme/meetings")
+        self.assertEqual((status, answer["error"]), (503, "no_ffprobe"))
+        self.assertIn("ffprobe was not found on the server", answer["message"])
+        status, answer = self.get("/v1/owner/jobs/acme/meetings")
+        self.assertEqual((status, answer), (200, {"meetings": []}))
 
     def test_another_jobs_meeting_is_not_this_jobs(self):
         self.store.add_job("globex")
