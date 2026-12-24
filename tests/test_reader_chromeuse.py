@@ -11,6 +11,7 @@ import inspect
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -96,6 +97,39 @@ sys.stderr.write(answer.get("stderr", ""))
 sys.exit(answer.get("exit", 1 if "error" in answer else 0))
 '''
 
+LISTER = '''"""A stand-in for the program with which Windows lists its processes.
+
+Every start is appended to `asked.jsonl` beside this file. `tasks.json` holds what it prints,
+as hex, how long it waits before it prints, and how it ends. Where that names a program, the
+stand-in prints the line of a process of that program with the number it was asked about.
+"""
+import json
+import os
+import sys
+import time
+
+here = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(here, "asked.jsonl"), "a", encoding="utf-8") as log:
+    log.write(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ)}) + "\\n")
+with open(os.path.join(here, "tasks.json"), encoding="utf-8") as file:
+    told = json.load(file)
+time.sleep(told.get("sleep", 0))
+if "program" in told:
+    line = '"%s","%s","Console","1","12,345 K"\\r\\n' % (told["program"], sys.argv[2].split()[-1])
+    sys.stdout.buffer.write(line.encode("ascii"))
+sys.stdout.buffer.write(bytes.fromhex(told.get("raw", "")))
+sys.stdout.flush()
+sys.exit(told.get("exit", 0))
+'''
+
+TASKLIST = browser.TASKLIST
+"""The command with which Windows is asked, before any test puts the stand-in in its place."""
+
+NUMBER = 987654321
+"""A number for the file in which the tool notes its background process. Linux and macOS give
+no process a number this large, so that nothing would be ended even by a test that reached the
+real `os.kill`."""
+
 GUID = "5f0c9d3e-7a41-4b6e-9d52-0c1e8a7b9f10"
 """The part of the address of the tool's connection that cannot be guessed. Whoever reads the
 address can drive the browser, so nothing the caller says may hold it."""
@@ -153,6 +187,11 @@ def plain(value):
     return {"when": ["eval", "--stdin"], "raw": (line + "\n").encode("utf-8").hex()}
 
 
+def task(program, number=NUMBER):
+    """One process as `tasklist` prints it in CSV without a heading."""
+    return f'"{program}","{number}","Console","1","12,345 K"\r\n'
+
+
 def failure(action, *arguments, **named):
     """The `BrowserError` that `action` raises."""
     try:
@@ -189,6 +228,34 @@ class Listening:
             self._over.set()
             self._thread.join()
             self.socket.close()
+
+
+class Lister:
+    """Puts a stand-in where `tasklist` stands, in the temporary directory `self.tmp`."""
+
+    QUESTION = ["/FI", f"PID eq {NUMBER}", "/FO", "CSV", "/NH"]
+
+    def stand_in_for_the_lister(self):
+        (self.tmp / "fake_tasklist.py").write_text(LISTER, encoding="utf-8")
+        self.lister = (sys.executable, "-S", "-E", str(self.tmp / "fake_tasklist.py"))
+        patch = mock.patch.object(browser, "TASKLIST", self.lister)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.runs()
+
+    def runs(self, printed="", **more):
+        """What Windows says when it is asked: `printed`, or with `program` the line of a
+        process of that program."""
+        told = dict({"raw": printed.encode("utf-8").hex()}, **more)
+        (self.tmp / "tasks.json").write_text(json.dumps(told), encoding="utf-8")
+
+    def questions(self):
+        """The arguments of every start of the stand-in, in their order."""
+        try:
+            lines = (self.tmp / "asked.jsonl").read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return []
+        return [json.loads(line)["argv"] for line in lines]
 
 
 class Drawn:
@@ -594,6 +661,84 @@ class Source(unittest.TestCase):
             browser.source("(a) => a", {1, 2})
         with self.assertRaises(ValueError):
             browser.source("(a) => a", float("nan"))
+
+
+class Processes(Lister, unittest.TestCase):
+    """Which program runs under a number, as Windows is asked for it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.stand_in_for_the_lister()
+        self.env = dict({name: os.environ[name] for name in browser.SYSTEM
+                         if name in os.environ}, JOBOS_TEST_MARK="of the closed environment")
+
+    def of(self, number=NUMBER, **more):
+        try:
+            return browser.program_of(number, self.env, **more)
+        except Exception as error:
+            self.fail(f"the question raised {error!r}")
+
+    def test_the_question_is_one_start_of_tasklist_for_that_one_process(self):
+        self.assertEqual(TASKLIST, ("tasklist",))
+        self.runs(program="chrome-use.exe")
+        with mock.patch.object(browser.subprocess, "run", wraps=subprocess.run) as ran, \
+                mock.patch.object(browser, "quiet", return_value={"close_fds": True}):
+            self.assertEqual(self.of(), "chrome-use.exe")
+            self.assertEqual(self.of(4321), "chrome-use.exe")
+        self.assertEqual(self.questions(), [self.QUESTION,
+                                            ["/FI", "PID eq 4321", "/FO", "CSV", "/NH"]])
+        for call in ran.call_args_list:
+            self.assertEqual(tuple(call.args[0][:-5]), self.lister)
+            self.assertEqual(call.kwargs.get("env"), self.env)
+            self.assertEqual(call.kwargs.get("timeout"), 5)
+            self.assertEqual(call.kwargs.get("stdin"), subprocess.DEVNULL)
+            self.assertIs(call.kwargs.get("capture_output"), True)
+            self.assertIs(call.kwargs.get("close_fds"), True, "what keeps a window from opening")
+
+    def test_it_is_the_first_field_of_the_one_line_that_windows_prints(self):
+        self.runs(task("chrome-use.exe"))
+        self.assertEqual(self.of(), "chrome-use.exe")
+        self.runs(task("Another Program.EXE").replace("\r\n", "\n"))
+        self.assertEqual(self.of(), "Another Program.EXE")
+        self.runs(f'"chrome-use.exe","{NUMBER}"')
+        self.assertEqual(self.of(), "chrome-use.exe")
+
+    def test_no_such_process_is_no_program(self):
+        self.runs("INFO: No tasks are running which match the specified criteria.\r\n")
+        self.assertIsNone(self.of())
+
+    def test_an_answer_that_is_not_understood_is_no_program(self):
+        for printed in ("", "\r\n", "chrome-use.exe\r\n", f"chrome-use.exe,{NUMBER}\r\n",
+                        f'"","{NUMBER}","Console"\r\n', f'"chrome-use.exe","{NUMBER}" and more',
+                        '"chrome-use.exe","a number","Console"\r\n',
+                        # A line for another process, and more than the one line.
+                        task("chrome-use.exe", NUMBER + 1), task("chrome-use.exe", 98765432),
+                        task("chrome-use.exe") + task("chrome-use.exe"),
+                        task("chrome-use.exe") + "and a remark\r\n",
+                        "a remark\r\n" + task("chrome-use.exe")):
+            with self.subTest(printed=printed):
+                self.runs(printed)
+                self.assertIsNone(self.of())
+        (self.tmp / "tasks.json").write_text(json.dumps({"raw": b"\xff\xfe\x00".hex()}),
+                                             encoding="utf-8")
+        self.assertIsNone(self.of())
+
+    def test_a_tasklist_that_ended_badly_is_not_believed(self):
+        self.runs(task("chrome-use.exe"), exit=1)
+        self.assertIsNone(self.of())
+
+    def test_without_tasklist_there_is_no_answer(self):
+        with mock.patch.object(browser, "TASKLIST", (str(self.tmp / "no-such-program"),)):
+            self.assertIsNone(self.of())
+        self.assertEqual(self.questions(), [])
+
+    def test_an_answer_that_does_not_come_in_its_time_is_none(self):
+        self.runs(task("chrome-use.exe"), sleep=30)
+        began = time.monotonic()
+        self.assertIsNone(self.of(seconds=1.0))
+        self.assertLess(time.monotonic() - began, 20)
 
 
 class Connection(Tool):
@@ -1505,62 +1650,119 @@ class Secret(Tool):
         self.assertNotIn(GUID, repr(vars(made)))
 
 
-class Repair(Tool):
+class Repair(Lister, Tool):
     """A session of the tool on Windows can refuse every command after the browser was
-    started anew, until its own background process is ended."""
+    started anew, until its own background process is ended. No test here ends a process:
+    `os.kill` is replaced, and Windows is asked through a stand-in."""
 
-    def daemon(self, made):
-        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
-        self.addCleanup(process.wait)
-        self.addCleanup(process.kill)
-        (self.home / ".chrome-use" / f"{made.session}.pid").write_text(f"{process.pid}\n",
-                                                                      encoding="utf-8")
-        return process
+    REFUSED = {"when": ["press"], "error": UNRECORDED}
+
+    def setUp(self):
+        super().setUp()
+        self.stand_in_for_the_lister()
+        self.runs(program="fake_tool.py")
+        patch = mock.patch.object(browser.os, "kill")
+        self.kill = patch.start()
+        self.addCleanup(patch.stop)
+
+    def noted(self, made, said=f"{NUMBER}\n"):
+        """The tool's file for the number of the session's background process."""
+        self.assertIs(os.kill, self.kill, "no test may end a process")
+        (self.home / ".chrome-use" / f"{made.session}.pid").write_text(said, encoding="utf-8")
 
     def test_on_windows_its_process_is_ended_and_the_step_is_made_once_more(self):
-        made, tab = self.started(platform="win32", answers=[
-            {"when": ["press"], "first": 1, "error": UNRECORDED}])
-        process = self.daemon(made)
-        made.key(tab, "Escape")
-        self.assertIsNotNone(process.wait(30), "the session's process was not ended")
+        made, tab = self.started(platform="win32", answers=[dict(self.REFUSED, first=1)])
+        self.noted(made)
+        asked_before = []
+        self.kill.side_effect = lambda *given: asked_before.append(self.questions())
+        with mock.patch.object(browser.subprocess, "run", wraps=subprocess.run) as ran:
+            made.key(tab, "Escape")
+        self.kill.assert_called_once_with(NUMBER, signal.SIGTERM)
+        self.assertEqual(asked_before, [[self.QUESTION]],
+                         "Windows is asked which program it is before anything is ended")
         self.assertEqual(self.asked("press"), [["--tab", "t1", "press", "Escape"]] * 2)
+        # The question is asked from the closed environment of the tool's own starts.
+        (question,) = [call for call in ran.call_args_list if call.args[0][-1] == "/NH"]
+        self.assertEqual(question.kwargs["env"],
+                         browser.environment("jobos-acme", self.home, self.env, "win32"))
+        self.assertEqual(question.kwargs["timeout"], 5)
 
     def test_the_step_is_made_once_more_and_not_again(self):
-        made, tab = self.started(platform="win32", answers=[
-            {"when": ["press"], "error": UNRECORDED}])
-        process = self.daemon(made)
+        made, tab = self.started(platform="win32", answers=[self.REFUSED])
+        self.noted(made)
         error = failure(made.key, tab, "Escape")
         self.assertEqual(error.code, "failed")
         self.assertIn("could not be recorded", error.message)
         self.assertEqual(len(self.asked("press")), 2)
-        self.assertIsNotNone(process.wait(30))
+        self.kill.assert_called_once_with(NUMBER, signal.SIGTERM)
 
-    def test_without_a_process_to_end_the_refusal_stands(self):
-        made, tab = self.started(platform="win32", answers=[
-            {"when": ["press"], "error": UNRECORDED}])
-        self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
-        (self.home / ".chrome-use" / f"{made.session}.pid").write_text("no number")
-        self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+    def test_the_tools_program_is_known_by_its_file_name_with_case_set_aside(self):
+        made, tab = self.started(platform="win32", answers=[dict(self.REFUSED, first=1)])
+        self.noted(made)
+        self.runs(program="FAKE_Tool.PY")
+        made.key(tab, "Escape")
+        self.kill.assert_called_once_with(NUMBER, signal.SIGTERM)
         self.assertEqual(len(self.asked("press")), 2)
+
+    def test_a_process_that_is_not_the_tools_program_is_not_ended(self):
+        # The file can outlive its process, and the number can be another program's by now.
+        for told in ({"program": "chrome.exe"}, {"program": "fake_tool.py.exe"},
+                     {"program": "a_fake_tool.py"}, {"program": Path(sys.executable).name},
+                     {"printed": "INFO: No tasks are running which match the specified "
+                                 "criteria.\r\n"},
+                     {"printed": ""}, {"printed": task("fake_tool.py", NUMBER + 1)},
+                     {"printed": task("fake_tool.py") * 2}, {"program": "fake_tool.py", "exit": 1}):
+            with self.subTest(told=told):
+                made, tab = self.started(platform="win32", answers=[self.REFUSED])
+                self.noted(made)
+                self.runs(**told)
+                self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+                self.assertEqual(self.questions(), [self.QUESTION])
+                self.assertEqual(len(self.asked("press")), 1, "the refusal stands")
+                self.kill.assert_not_called()
+                (self.tmp / "asked.jsonl").unlink()
+
+    def test_without_tasklist_nothing_is_ended(self):
+        made, tab = self.started(platform="win32", answers=[self.REFUSED])
+        self.noted(made)
+        with mock.patch.object(browser, "TASKLIST", (str(self.tmp / "no-such-program"),)):
+            self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+        self.assertEqual(len(self.asked("press")), 1)
+        self.kill.assert_not_called()
+
+    def test_without_the_number_of_one_process_nothing_is_asked_or_ended(self):
+        made, tab = self.started(platform="win32", answers=[self.REFUSED])
+        self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+        # Zero and the numbers below it name groups of processes to the system, and the
+        # first process is never the tool's.
+        numbers = ("no number", "", "0", "1", "-4", "+7", "12 34", "007", "9" * 10)
+        for said in numbers:
+            self.noted(made, said)
+            self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
+        self.assertEqual(len(self.asked("press")), 1 + len(numbers))
+        self.assertEqual(self.questions(), [])
+        self.kill.assert_not_called()
 
     def test_another_refusal_ends_no_process(self):
         made, tab = self.started(platform="win32", answers=[
             {"when": ["press"], "error": "It broke."}])
-        process = self.daemon(made)
+        self.noted(made)
         self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
         self.assertEqual(len(self.asked("press")), 1)
-        self.assertIsNone(process.poll())
+        self.assertEqual(self.questions(), [])
+        self.kill.assert_not_called()
 
     @unittest.skipIf(os.name == "nt", "the other systems are the subject")
     def test_on_the_other_systems_nothing_is_ended(self):
         for platform in ("linux", "darwin"):
             with self.subTest(platform=platform):
-                made, tab = self.started(platform=platform, answers=[
-                    {"when": ["press"], "first": 1, "error": UNRECORDED}])
-                process = self.daemon(made)
+                made, tab = self.started(platform=platform,
+                                         answers=[dict(self.REFUSED, first=1)])
+                self.noted(made)
                 self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
                 self.assertEqual(len(self.asked("press")), 1)
-                self.assertIsNone(process.poll())
+                self.assertEqual(self.questions(), [])
+                self.kill.assert_not_called()
 
 
 class Describe(Tool):

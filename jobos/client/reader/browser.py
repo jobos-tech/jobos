@@ -231,6 +231,13 @@ _REPEATS_THE_PAGE = frozenset(("selector_ambiguous", "element_occluded", "stale_
 SCRIPT = "run a script"
 """What the step that runs a script is called in a sentence. `fault` knows the step by it."""
 
+TASKLIST = ("tasklist",)
+"""The command with which Windows is asked which program runs as a process."""
+
+_TASK = re.compile(r'"([^"\r\n]+)","([0-9]+)"(?:,.*)?')
+"""One process as `tasklist` prints it in CSV without a heading: the file name of its
+program, its number, and what else is said of it."""
+
 _REF = re.compile(r"t[0-9]+")
 _KEY = re.compile(r"[A-Za-z0-9]+(?:\+[A-Za-z0-9]+)*")
 _ADDRESS = re.compile(r"wss?://(127\.0\.0\.1|localhost|\[::1\]):(\d+)/")
@@ -354,6 +361,27 @@ def version_of(said: str) -> tuple[int, ...] | None:
             and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", words[1])):
         return tuple(int(part) for part in words[1].split("."))
     return None
+
+
+def program_of(number: int, env: Mapping[str, str], seconds: float = 5.0) -> str | None:
+    """The file name of the program that runs as the process `number` on Windows.
+
+    `tasklist` is asked for that one process and prints one line for it, in which the
+    program's file name stands first. None where it names no program for the number: there
+    is no such process, there is no `tasklist`, it ended badly or took longer than
+    `seconds`, or what it printed is not that line. `env` is the whole environment of its
+    start, and no console window opens for it.
+    """
+    try:
+        done = subprocess.run([*TASKLIST, "/FI", f"PID eq {number}", "/FO", "CSV", "/NH"],
+                              **dict(quiet(), capture_output=True, timeout=seconds,
+                                     stdin=subprocess.DEVNULL, env=dict(env)))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    row = _TASK.fullmatch(done.stdout.decode("utf-8", "replace").strip())
+    if done.returncode != 0 or row is None or int(row.group(2)) != number:
+        return None
+    return row.group(1)
 
 
 def fault(doing: str, said: str, code: str = "") -> tuple[str, str]:
@@ -847,8 +875,8 @@ class ChromeUse:
     def _end_daemon(self) -> bool:
         """End the background process of the tool's session, whose number the tool keeps in
         a file. That closes no tab: the next start of the tool makes a new background
-        process, which finds the session's tabs as they were. False where there was nothing
-        to end."""
+        process, which finds the session's tabs as they were. False where nothing was
+        ended. This runs on Windows only, after a start of the tool."""
         try:
             said = (self._home / ".chrome-use" / f"{self.session}.pid").read_text("ascii").strip()
         except (OSError, ValueError):
@@ -856,6 +884,13 @@ class ChromeUse:
         # Only the number of one process is taken. Zero and the numbers below it name
         # groups of processes to the system, and the first process is never the tool's.
         if not re.fullmatch(r"[1-9][0-9]{0,8}", said) or int(said) < 2:
+            return False
+        # The file can outlive its process, and Windows soon gives the number of a process
+        # that has ended to a new one. So the system is asked which program runs under the
+        # number, and nothing is ended but the tool's own program.
+        running = program_of(int(said), environment(self.session, self._home, self._env,
+                                                    self._platform))
+        if running is None or running.casefold() != Path(self._command[-1]).name.casefold():
             return False
         try:
             os.kill(int(said), signal.SIGTERM)      # Windows ends a process without asking it
