@@ -1,0 +1,116 @@
+"""The ring: a directory of recorded segments.
+
+A recorder writes one file per track and period, named by the track and the moment the file
+starts, in UTC:
+
+    v-20260314T101500.mkv    video
+    a-20260314T101500.mkv    audio
+
+Periods are cut on the wall clock, so the tracks line up and a name says what the file covers
+without opening it. This module knows the names and how to list a ring. It is used by the
+recorder that writes a ring, the uploader that empties it and the server that keeps the files.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from calendar import timegm
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+PERIOD = 300
+"""Seconds one segment covers."""
+
+VIDEO = "v"
+AUDIO = "a"
+
+QUIET = 60.0
+"""Seconds without growth after which the newest segment of a track counts as closed. A writer
+flushes about once a second, so a file that has been still this long is no longer written."""
+
+_NAME = re.compile(r"^([a-z])-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})\.mkv$")
+
+
+def segment_name(track: str, start: float | datetime) -> str:
+    """The file name of the segment of `track` that starts at `start`."""
+    if not re.fullmatch("[a-z]", track):
+        raise ValueError(f"a track is one lower-case letter, not {track!r}")
+    if isinstance(start, datetime):
+        moment = start.astimezone(timezone.utc)
+    else:
+        moment = datetime.fromtimestamp(int(start), timezone.utc)
+    return f"{track}-{moment:%Y%m%dT%H%M%S}.mkv"
+
+
+def parse_name(name: str) -> tuple[str, int] | None:
+    """`(track, start)` for a segment's file name, with the start in seconds since the epoch.
+
+    None for any other name, including one whose digits are not a date.
+    """
+    match = _NAME.match(name)
+    if not match:
+        return None
+    track, *numbers = match.groups()
+    year, month, day, hour, minute, second = map(int, numbers)
+    try:
+        moment = datetime(year, month, day, hour, minute, second)
+    except ValueError:
+        return None
+    return track, timegm(moment.timetuple())
+
+
+@dataclass(frozen=True)
+class Segment:
+    name: str
+    track: str
+    start: int
+    size: int
+    mtime: float
+
+    @property
+    def end(self) -> int:
+        return self.start + PERIOD
+
+
+def list_segments(root: Path | str) -> list[Segment]:
+    """Every segment in `root`, oldest first. Other files are ignored.
+
+    A ring is written and pruned while it is read, so a file that disappears between the listing
+    and the look at its size is left out instead of failing the read. A directory that does not
+    exist is an empty ring.
+    """
+    try:
+        names = os.listdir(root)
+    except FileNotFoundError:
+        return []
+    found = []
+    for name in names:
+        parsed = parse_name(name)
+        if parsed is None:
+            continue
+        try:
+            info = os.stat(os.path.join(root, name))
+        except FileNotFoundError:
+            continue
+        found.append(Segment(name, parsed[0], parsed[1], info.st_size, info.st_mtime))
+    found.sort(key=lambda s: (s.start, s.track))
+    return found
+
+
+def closed(segments: Iterable[Segment], now: float, quiet: float = QUIET) -> list[Segment]:
+    """The segments that their writer has finished, in the order given.
+
+    A segment is finished when a later one of the same track exists, or when it has not grown for
+    `quiet` seconds: recording stopped, was paused, or the screen was locked.
+    """
+    segments = list(segments)
+    newest: dict[str, int] = {}
+    for segment in segments:
+        newest[segment.track] = max(newest.get(segment.track, segment.start), segment.start)
+    return [
+        s for s in segments
+        if s.start < newest[s.track] or now - s.mtime >= quiet
+    ]

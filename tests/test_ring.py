@@ -1,0 +1,122 @@
+import os
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from jobos import ring
+
+T0 = 1773483300  # 2026-03-14 10:15:00 UTC
+
+
+class Names(unittest.TestCase):
+    def test_name_states_track_and_start_in_utc(self):
+        self.assertEqual(ring.segment_name("v", T0), "v-20260314T101500.mkv")
+        self.assertEqual(ring.segment_name("a", T0 + ring.PERIOD), "a-20260314T102000.mkv")
+
+    def test_name_from_an_aware_datetime_is_converted_to_utc(self):
+        local = datetime(2026, 3, 14, 12, 15, tzinfo=timezone(timedelta(hours=2)))
+        self.assertEqual(ring.segment_name("v", local), "v-20260314T101500.mkv")
+
+    def test_a_track_is_one_lower_case_letter(self):
+        for bad in ("", "V", "va", "1", "-"):
+            with self.assertRaises(ValueError, msg=bad):
+                ring.segment_name(bad, T0)
+
+    def test_parse_reverses_name(self):
+        for track in "vam":
+            self.assertEqual(ring.parse_name(ring.segment_name(track, T0)), (track, T0))
+
+    def test_parse_refuses_what_is_not_a_segment(self):
+        for name in (
+            "status.json",
+            "v-20260314T101500.mkv.part",
+            "v-20260314T101500.mp4",
+            "V-20260314T101500.mkv",
+            "v-2026-03-14T10:15:00.mkv",
+            "v-20261341T101500.mkv",   # month 13
+            "v-20260314T256000.mkv",   # hour 25
+            "../v-20260314T101500.mkv",
+            "dir/v-20260314T101500.mkv",
+        ):
+            self.assertIsNone(ring.parse_name(name), name)
+
+
+class Listing(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def put(self, track, start, size=10, mtime=None):
+        path = self.root / ring.segment_name(track, start)
+        path.write_bytes(b"x" * size)
+        if mtime is not None:
+            os.utime(path, (mtime, mtime))
+        return path
+
+    def test_a_missing_directory_is_an_empty_ring(self):
+        self.assertEqual(ring.list_segments(self.root / "absent"), [])
+
+    def test_segments_come_oldest_first_and_other_files_are_ignored(self):
+        self.put("v", T0 + 300)
+        self.put("a", T0 + 300, size=3)
+        self.put("v", T0)
+        (self.root / "status.json").write_text("{}")
+        (self.root / "v-20260314T101500.mkv.part").write_text("x")
+        got = ring.list_segments(self.root)
+        self.assertEqual([(s.track, s.start) for s in got],
+                         [("v", T0), ("a", T0 + 300), ("v", T0 + 300)])
+        self.assertEqual(got[1].size, 3)
+        self.assertEqual(got[0].end, T0 + 300)
+
+    def test_a_file_pruned_during_the_listing_is_left_out(self):
+        kept = self.put("v", T0)
+        gone = self.put("v", T0 + 300)
+        real_stat = os.stat
+
+        def stat(path, *args, **kwargs):
+            if os.fspath(path) == os.fspath(gone):
+                raise FileNotFoundError(path)
+            return real_stat(path, *args, **kwargs)
+
+        with mock.patch("jobos.ring.os.stat", stat):
+            got = ring.list_segments(self.root)
+        self.assertEqual([s.name for s in got], [kept.name])
+
+
+class Closed(unittest.TestCase):
+    def segment(self, track, start, mtime):
+        return ring.Segment(ring.segment_name(track, start), track, start, 10, mtime)
+
+    def test_a_segment_is_closed_as_soon_as_its_track_has_a_later_one(self):
+        # One second after the roll: the old files were written a moment ago and are closed
+        # all the same, because their writers have moved on.
+        now = T0 + 301
+        segments = [
+            self.segment("v", T0, now - 1),
+            self.segment("a", T0, now - 1),
+            self.segment("v", T0 + 300, now),
+            self.segment("a", T0 + 300, now),
+        ]
+        self.assertEqual([(s.track, s.start) for s in ring.closed(segments, now)],
+                         [("v", T0), ("a", T0)])
+
+    def test_the_newest_is_closed_once_it_stopped_growing(self):
+        now = T0 + 400
+        growing = self.segment("v", T0, now - 2)
+        still = self.segment("a", T0, now - ring.QUIET)
+        self.assertEqual(ring.closed([growing, still], now), [still])
+
+    def test_tracks_are_judged_separately(self):
+        now = T0 + 700
+        segments = [self.segment("v", T0, now - 5), self.segment("a", T0 + 300, now - 5)]
+        self.assertEqual(ring.closed(segments, now), [])
+
+    def test_nothing_in_nothing_out(self):
+        self.assertEqual(ring.closed([], 0), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
