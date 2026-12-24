@@ -1,0 +1,140 @@
+"""The archive: the server's copy of every recording, kept per job.
+
+    <data>/jobs/<job>/recordings/<client>/<YYYYMMDD>/<segment>
+    <data>/incoming/<client>/<segment>.<digest>.part
+
+A segment arrives in pieces. The pieces are appended to a file under `incoming` and the file is
+moved into place only when it is complete and its SHA-256 is the one the client announced, so
+the archive never holds a file that is half there or damaged on the way. An upload that stopped
+is continued from the size of its part file; nothing else has to be remembered about it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import BinaryIO
+
+from jobos import ring
+
+MAX_SEGMENT_BYTES = 4 * 1024 ** 3
+"""Larger than any segment a recorder writes; a bound on what one upload may claim."""
+
+_BLOCK = 256 * 1024
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_CLIENT = re.compile(r"^c_[0-9a-f]{6,32}$")
+_JOB = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+
+
+class ArchiveError(Exception):
+    """An upload that cannot be taken as it was sent. `code` is a stable word for the caller."""
+
+    def __init__(self, code: str, message: str, received: int | None = None):
+        super().__init__(message)
+        self.code = code
+        self.received = received
+
+
+class Archive:
+    def __init__(self, root: Path | str):
+        self.root = Path(root)
+        # Two requests for one upload must not write at once. A fixed set of locks, picked by
+        # the upload's name, does that without a table that grows with every segment received.
+        self._locks = [threading.Lock() for _ in range(64)]
+
+    def path(self, job: str, client: str, name: str) -> Path:
+        """Where the complete segment `name` of `client` is kept for `job`."""
+        _check(job, client, name)
+        _, start = ring.parse_name(name)
+        day = datetime.fromtimestamp(start, timezone.utc).strftime("%Y%m%d")
+        return self.root / "jobs" / job / "recordings" / client / day / name
+
+    def _part(self, client: str, name: str, sha256: str) -> Path:
+        return self.root / "incoming" / client / f"{name}.{sha256[:16]}.part"
+
+    def _lock(self, client: str, name: str) -> threading.Lock:
+        return self._locks[hash((client, name)) % len(self._locks)]
+
+    def received(self, client: str, name: str, sha256: str) -> int:
+        """How many bytes of this upload have arrived."""
+        _check(None, client, name, sha256)
+        try:
+            return self._part(client, name, sha256).stat().st_size
+        except FileNotFoundError:
+            return 0
+
+    def append(self, client: str, name: str, sha256: str, offset: int, total: int,
+               source: BinaryIO, length: int) -> int:
+        """Add `length` bytes read from `source` to the upload, at `offset`.
+
+        Returns the bytes now held. The piece must start exactly where the upload stands;
+        otherwise nothing is written and the error carries where it stands, so that the client
+        can go on from there.
+        """
+        _check(None, client, name, sha256)
+        if not 0 < total <= MAX_SEGMENT_BYTES:
+            raise ArchiveError("bad_size", "a segment has between 1 byte and 4 GiB")
+        if length < 0 or offset < 0 or offset + length > total:
+            raise ArchiveError("bad_range", "the piece does not lie within the segment")
+        part = self._part(client, name, sha256)
+        with self._lock(client, name):
+            held = self.received(client, name, sha256)
+            if offset != held:
+                raise ArchiveError("out_of_step", f"the upload stands at {held}", received=held)
+            part.parent.mkdir(parents=True, exist_ok=True)
+            with open(part, "ab") as out:
+                left = length
+                while left:
+                    block = source.read(min(_BLOCK, left))
+                    if not block:
+                        break
+                    out.write(block)
+                    left -= len(block)
+                held += length - left
+                if held == total:
+                    # The last piece: make the file durable before it can be moved into place.
+                    out.flush()
+                    os.fsync(out.fileno())
+            # A connection that broke mid-piece leaves a shorter part, which is still a valid
+            # place to continue from.
+            return held
+
+    def finish(self, client: str, job: str, name: str, sha256: str, total: int) -> Path:
+        """Check the complete upload and move it into the archive. Returns its path.
+
+        A segment of this name that is already there is replaced: the client sends a name again
+        only when its file changed after an earlier upload.
+        """
+        _check(job, client, name, sha256)
+        part = self._part(client, name, sha256)
+        with self._lock(client, name):
+            if self.received(client, name, sha256) != total:
+                raise ArchiveError("incomplete", "the upload is not complete")
+            found = hashlib.sha256()
+            with open(part, "rb") as held:
+                for block in iter(lambda: held.read(_BLOCK), b""):
+                    found.update(block)
+            if found.hexdigest() != sha256:
+                part.unlink()
+                raise ArchiveError("checksum", "the bytes received are not the bytes announced",
+                                   received=0)
+            target = self.path(job, client, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(part, target)
+            return target
+
+
+def _check(job: str | None, client: str, name: str, sha256: str | None = None) -> None:
+    """Refuse anything that could name a place outside the archive."""
+    if ring.parse_name(name) is None:
+        raise ArchiveError("bad_name", "not a segment name")
+    if not _CLIENT.match(client):
+        raise ArchiveError("bad_client", "not a client identifier")
+    if job is not None and not _JOB.match(job):
+        raise ArchiveError("bad_job", "not a job's short name")
+    if sha256 is not None and not _SHA256.match(sha256):
+        raise ArchiveError("bad_checksum", "SHA-256 is 64 lower-case hexadecimal digits")

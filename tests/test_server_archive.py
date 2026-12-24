@@ -1,0 +1,111 @@
+import hashlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+
+from jobos.server.archive import Archive, ArchiveError
+
+NAME = "v-20260314T101500.mkv"
+CLIENT = "c_0123456789ab"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class ArchiveCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.archive = Archive(self.root)
+        self.data = bytes(range(256)) * 40
+
+    def send(self, data, offset, digest=None, total=None, length=None):
+        digest = digest or sha(self.data)
+        total = len(self.data) if total is None else total
+        length = len(data) if length is None else length
+        return self.archive.append(CLIENT, NAME, digest, offset, total, io.BytesIO(data), length)
+
+    def refused(self, code, call, *args, **kwargs):
+        with self.assertRaises(ArchiveError) as caught:
+            call(*args, **kwargs)
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception
+
+
+class Uploads(ArchiveCase):
+    def test_a_segment_sent_in_pieces_lands_under_its_job_and_day(self):
+        self.assertEqual(self.send(self.data[:1000], 0), 1000)
+        self.assertEqual(self.send(self.data[1000:], 1000), len(self.data))
+        path = self.archive.finish(CLIENT, "acme", NAME, sha(self.data), len(self.data))
+        self.assertEqual(path, self.root / "jobs" / "acme" / "recordings" / CLIENT / "20260314" / NAME)
+        self.assertEqual(path.read_bytes(), self.data)
+        self.assertEqual(list((self.root / "incoming" / CLIENT).iterdir()), [])
+
+    def test_a_piece_out_of_step_is_refused_and_says_where_the_upload_stands(self):
+        self.send(self.data[:1000], 0)
+        error = self.refused("out_of_step", self.send, self.data[2000:3000], 2000)
+        self.assertEqual(error.received, 1000)
+        self.assertEqual(self.archive.received(CLIENT, NAME, sha(self.data)), 1000)
+
+    def test_a_piece_cut_short_by_the_connection_can_be_continued(self):
+        got = self.send(self.data[:700], 0, length=1000)   # 300 bytes never arrived
+        self.assertEqual(got, 700)
+        self.assertEqual(self.send(self.data[700:], 700), len(self.data))
+        self.archive.finish(CLIENT, "acme", NAME, sha(self.data), len(self.data))
+
+    def test_an_incomplete_upload_cannot_be_finished(self):
+        self.send(self.data[:1000], 0)
+        self.refused("incomplete", self.archive.finish, CLIENT, "acme", NAME, sha(self.data),
+                     len(self.data))
+
+    def test_damaged_bytes_are_thrown_away_and_the_upload_starts_again(self):
+        damaged = b"X" + self.data[1:]
+        self.send(damaged, 0)
+        error = self.refused("checksum", self.archive.finish, CLIENT, "acme", NAME, sha(self.data),
+                             len(self.data))
+        self.assertEqual(error.received, 0)
+        self.assertEqual(self.archive.received(CLIENT, NAME, sha(self.data)), 0)
+        self.assertFalse(self.archive.path("acme", CLIENT, NAME).exists())
+
+    def test_a_changed_file_of_the_same_name_replaces_the_first(self):
+        self.send(self.data, 0)
+        self.archive.finish(CLIENT, "acme", NAME, sha(self.data), len(self.data))
+        longer = self.data + b"more"
+        self.archive.append(CLIENT, NAME, sha(longer), 0, len(longer), io.BytesIO(longer),
+                            len(longer))
+        path = self.archive.finish(CLIENT, "acme", NAME, sha(longer), len(longer))
+        self.assertEqual(path.read_bytes(), longer)
+
+    def test_two_uploads_of_one_name_with_different_content_do_not_mix(self):
+        other = bytes(reversed(self.data))
+        self.send(self.data[:500], 0)
+        self.archive.append(CLIENT, NAME, sha(other), 0, len(other), io.BytesIO(other[:300]), 300)
+        self.assertEqual(self.archive.received(CLIENT, NAME, sha(self.data)), 500)
+        self.assertEqual(self.archive.received(CLIENT, NAME, sha(other)), 300)
+
+
+class Refusals(ArchiveCase):
+    def test_sizes_and_ranges_are_checked(self):
+        self.refused("bad_size", self.send, b"", 0, total=0)
+        self.refused("bad_size", self.send, b"x", 0, total=5 * 1024 ** 3)
+        self.refused("bad_range", self.send, self.data, 1)             # runs past the end
+        self.refused("bad_range", self.send, b"x", -1)
+
+    def test_nothing_can_name_a_place_outside_the_archive(self):
+        digest = sha(self.data)
+        for name in ("../v-20260314T101500.mkv", "status.json", "v-20260314T101500.mkv/..", ""):
+            self.refused("bad_name", self.archive.received, CLIENT, name, digest)
+        for client in ("..", "c_../../x", "C_0123456789AB", "", "c_"):
+            self.refused("bad_client", self.archive.received, client, NAME, digest)
+        for job in ("..", "a/b", "", "Acme"):
+            self.refused("bad_job", self.archive.path, job, CLIENT, NAME)
+        for bad in ("", "abc", "G" * 64, "../" + "a" * 61):
+            self.refused("bad_checksum", self.archive.received, CLIENT, NAME, bad)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
