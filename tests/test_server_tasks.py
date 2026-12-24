@@ -3,6 +3,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos.server import tasks as tasks_module
 from jobos.server.tasks import Tasks, TasksError
@@ -309,6 +310,71 @@ class Messages(TasksCase):
                 why = self.refused("bad_request", self.tasks.file, "acme", "c_1", body)
                 self.assertTrue(why.startswith("self"), why)
         self.assertEqual(self.count("messages"), 0)
+
+
+class Since(TasksCase):
+    """From which moment on a message is work is kept for the job and the application: the
+    newest moment that any delivery of them carried."""
+
+    def since(self, job="acme"):
+        return self.tasks.plan(job, "teams")["since"]
+
+    def test_no_moment_is_known_before_the_first_delivery(self):
+        self.assertEqual(self.since(), 0)
+        self.deliver()
+        self.assertEqual(self.since(), SINCE)
+        self.assertIs(type(self.since()), int)
+
+    def test_of_two_computers_the_one_switched_on_later_says_what_is_work(self):
+        """One computer was switched on at SINCE and the other 100 milliseconds later. A
+        message sent between the two moments is work for neither, in whichever order the
+        two deliver."""
+        early = {"client": "c_1", "since": SINCE}
+        late = {"client": "c_2", "since": SINCE + 100}
+        with self.subTest(first="the computer that was switched on earlier"):
+            self.assertEqual(self.deliver(read(said(40)), job="acme", **early)["filed"], 1)
+            self.assertEqual(self.since("acme"), SINCE)
+            self.assertEqual(self.deliver(read(said(50)), job="acme", **late)["filed"], 0,
+                             "a newer moment moves the kept one, and its delivery goes by it")
+            self.assertEqual(self.since("acme"), SINCE + 100)
+            self.assertEqual(self.deliver(read(said(60)), job="acme", **early)["filed"], 0,
+                             "an older moment changes nothing, and its delivery goes by "
+                             "the kept one")
+            self.assertEqual(self.since("acme"), SINCE + 100)
+        with self.subTest(first="the computer that was switched on later"):
+            self.assertEqual(self.deliver(job="globex", **late)["filed"], 0)
+            self.assertEqual(self.deliver(read(said(50)), job="globex", **early)["filed"], 0)
+            self.assertEqual(self.since("globex"), SINCE + 100)
+            self.assertEqual(self.deliver(read(said(60)), job="globex", **late)["filed"], 0)
+        for job in ("acme", "globex"):
+            with self.subTest(job=job):
+                rows = [said(100, "at the kept moment"), said(101, "after it")]
+                self.assertEqual(self.deliver(read(*rows), job=job, **early)["filed"], 1)
+                whole = self.whole(job=job)
+                self.assertEqual(whole["text"], "after it")
+                self.assertEqual([(m["id"], m["context"]) for m in whole["earlier"]][-3:],
+                                 [(str(SINCE + 50), True), (str(SINCE + 60), True),
+                                  (str(SINCE + 100), True)])
+
+    def test_a_pass_that_failed_moves_the_moment_as_well(self):
+        self.deliver(client="c_2", since=SINCE + 100, ok=False, error="not_connected")
+        self.assertEqual(self.since(), SINCE + 100)
+        self.assertEqual(self.deliver(read(said(50), said(101)))["filed"], 1)
+        stored = self.connection.execute("SELECT context FROM messages ORDER BY id").fetchall()
+        self.assertEqual([row["context"] for row in stored], [1, 0])
+
+    def test_the_moment_is_kept_for_each_job(self):
+        self.deliver(job="acme", since=SINCE + 100)
+        self.assertEqual(self.deliver(read(said(50)), job="globex")["filed"], 1)
+        self.assertEqual((self.since("acme"), self.since("globex"), self.since("initech")),
+                         (SINCE + 100, SINCE, 0))
+
+    def test_the_moment_is_kept_for_each_application(self):
+        with mock.patch.object(tasks_module, "SOURCES", ("teams", "mail")):
+            self.deliver(source="mail", since=SINCE + 100)
+            self.assertEqual(self.deliver(read(said(50)))["filed"], 1)
+            self.assertEqual((self.since(), self.tasks.plan("acme", "mail")["since"]),
+                             (SINCE, SINCE + 100))
 
 
 class Delivery(TasksCase):
@@ -943,7 +1009,7 @@ class Plan(TasksCase):
         return self.plan(job)["known"][chat]
 
     def test_the_plan_tells_what_the_list_said_of_each_conversation(self):
-        self.assertEqual(self.plan(), {"known": {}, "force": [],
+        self.assertEqual(self.plan(), {"since": 0, "known": {}, "force": [],
                                        "limits": {"reads": 5, "rotation": 3, "seconds": 40}})
         rows = [listed(), listed(OTHER_CHAT, 1, section="pinned", unread=True)]
         self.deliver(**{"list": rows})

@@ -28,11 +28,12 @@ which draft it is, if any. That draft becomes `sent` and its task is closed. Whi
 message is, is that function's judgment alone, and without the function no message closes a
 task.
 
-A reader keeps nothing itself. Before each pass it asks for a plan: what the server knows of
-each conversation, and which conversations it must read now. So a second computer of the same
-job, or a computer that was paired anew, goes on where the first one stopped. What each
-delivery says of the reader itself is kept as the health of that reader, and the few things
-somebody should hear of are kept as events.
+A reader keeps nothing itself but its switch. Before each pass it asks for a plan: from which
+moment on a message is work, what the server knows of each conversation, and in which
+conversations an answer of the person is awaited. So a second computer of the same job, or a
+computer that was paired anew, goes on where the first one stopped and files by the same
+moment. What each delivery says of the reader itself is kept as the health of that reader,
+and the few things somebody should hear of are kept as events.
 """
 
 from __future__ import annotations
@@ -95,8 +96,10 @@ _MESSAGE_ID = re.compile(r"[1-9][0-9]{12}")
 _MILLISECONDS = 10 ** 13  # every time in milliseconds that has 13 digits is below this
 _COUNT = 2 ** 31          # a count below this fits every column and every reader
 
-# Times are seconds since 1970 by the server's clock, with one exception: `messages.sent` is
-# the application's time in milliseconds. `conversations.read_at` is the moment at which the
+# Times are seconds since 1970 by the server's clock, with two exceptions, both in
+# milliseconds: `messages.sent` is the application's time, and `reader_since.since` is the
+# moment a reader was switched on, by the clock of its computer, which is held against the
+# times of messages and nothing else. `conversations.read_at` is the moment at which the
 # pass that last read the conversation began: the moment its delivery was filed, less the
 # seconds the pass took. No clock of another computer is kept, so that two computers of one
 # job whose clocks differ are planned for alike.
@@ -188,6 +191,12 @@ CREATE TABLE IF NOT EXISTS reader_events (
     detail       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS reader_events_by_job ON reader_events (job, id);
+CREATE TABLE IF NOT EXISTS reader_since (
+    job    TEXT NOT NULL,
+    source TEXT NOT NULL,
+    since  INTEGER NOT NULL,
+    PRIMARY KEY (job, source)
+);
 """
 
 # A conversation goes by the newest title that was given for it. A list or a read that gives
@@ -296,11 +305,12 @@ class Tasks:
         with self._write() as db:
             at = self.clock()
             self._health(db, reader, delivery, at)
+            since = self._since(db, job, delivery)
             # A pass that failed read nothing, so nothing it carries is taken for read.
             if delivery["ok"]:
                 self._listed(db, job, delivery)
                 for read in delivery["reads"]:
-                    counts = self._read(db, reader, delivery, read, at)
+                    counts = self._read(db, reader, delivery, read, at, since)
                     filed, closed = filed + counts[0], closed + counts[1]
         return {"ok": True, "filed": filed, "closed": closed}
 
@@ -340,6 +350,22 @@ class Tasks:
                    "error, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                    (*reader, at, kind, conversation, error, detail))
 
+    def _since(self, db, job: str, delivery: dict) -> int:
+        """Keep from which moment on a message is work, and answer that moment as it stands
+        with this delivery.
+
+        Each computer says when its reader was last switched on. The job goes by the newest
+        of those moments, so that two computers that were switched on at different times
+        file one message alike. A newer moment moves the kept one, also where its pass
+        failed, and an older one changes nothing.
+        """
+        key = (job, delivery["source"])
+        db.execute("INSERT INTO reader_since (job, source, since) VALUES (?, ?, ?) "
+                   "ON CONFLICT (job, source) DO UPDATE SET since = MAX(since, excluded.since)",
+                   (*key, delivery["since"]))
+        return db.execute("SELECT since FROM reader_since WHERE job = ? AND source = ?",
+                          key).fetchone()["since"]
+
     def _listed(self, db, job: str, delivery: dict) -> None:
         """Keep what the list of conversations shows of each. A conversation the list does
         not show keeps what was known of it."""
@@ -352,9 +378,10 @@ class Tasks:
                 (job, delivery["source"], row["id"], row["title"], row["section"], row["index"],
                  row["unread"]))
 
-    def _read(self, db, reader: tuple, delivery: dict, read: dict, at: float) -> tuple:
+    def _read(self, db, reader: tuple, delivery: dict, read: dict, at: float,
+              since: int) -> tuple:
         """File the messages of one conversation that was read. -> how many tasks that filed
-        and how many it closed."""
+        and how many it closed. A message that is not newer than `since` is no work."""
         if read["skipped"]:
             return 0, 0
         if read["mark"] == "lost":
@@ -376,7 +403,9 @@ class Tasks:
         # Every message of the read is stored before any is acted on, so that whatever is
         # asked about one of them sees the conversation as far as it is known. They are acted
         # on in the order they were sent, whatever order the read gave them in.
-        told = [(message, self._store(db, key, message)) for message in read["messages"]]
+        messages = [{**message, "context": message["context"] or message["sent"] <= since}
+                    for message in read["messages"]]
+        told = [(message, self._store(db, key, message)) for message in messages]
         filed = closed = 0
         for message, was in sorted(told, key=lambda pair: pair[0]["id"]):
             if message["own"]:
@@ -585,6 +614,10 @@ class Tasks:
     def plan(self, job: str, source: str) -> dict:
         """What a reader of the application `source` is told before a pass.
 
+        `since` is the moment from which a message is work, in milliseconds, as the server
+        holds it for the job: the newest moment at which one of its readers was switched on,
+        and 0 while no delivery has come.
+
         `known` holds for each conversation `{"index", "section", "unread", "age", "last"}`:
         its place, its section and its unread mark in the newest list that showed it (`index`
         is None where none gave one), the seconds since the pass that read it last began
@@ -597,6 +630,8 @@ class Tasks:
         if not isinstance(source, str) or source not in SOURCES:
             raise TasksError("bad_request", "source must be one of: " + ", ".join(SOURCES))
         with self._lock:
+            since = self._all("SELECT since FROM reader_since WHERE job = ? AND source = ?",
+                              (job, source))
             rows = self._all("SELECT * FROM conversations WHERE job = ? AND source = ?",
                              (job, source))
             force = self._all(
@@ -608,7 +643,8 @@ class Tasks:
         known = {row["id"]: {"index": row["position"], "section": row["section"],
                              "unread": bool(row["unread"]), "age": _age(row["read_at"], now),
                              "last": row["last"]} for row in rows}
-        return {"known": known, "force": [row["id"] for row in force], "limits": dict(LIMITS)}
+        return {"since": since[0]["since"] if since else 0, "known": known,
+                "force": [row["id"] for row in force], "limits": dict(LIMITS)}
 
     def reader(self, job: str) -> list[dict]:
         """The health of the job's readers, one for each computer and application.
@@ -806,14 +842,15 @@ def _delivery(body: Any) -> dict:
     own = {_name(_text(name, f"self[{number}]")) for number, name in enumerate(names)} - {""}
     if not own:
         _refuse("self must hold a name: without one the person's own messages become tasks")
-    # From this moment on a message is work. Without it everything would be, also what was
-    # said long before the reader was switched on.
+    # When the reader was last switched on, on the computer that delivers. Without such a
+    # moment everything would be work, also what was said long before.
     since = _whole_number(body.get("since"), "since", 1, _MILLISECONDS)
     frames = body.get("frames", {})
     if not isinstance(frames, dict):
         _refuse("frames must be an object")
     return {
         "source": body["source"],
+        "since": since,
         "ok": _flag(body.get("ok"), "ok"),
         "error": _text(body.get("error", ""), "error"),
         "detail": _text(body.get("detail", ""), "detail"),
@@ -821,7 +858,7 @@ def _delivery(body: Any) -> dict:
         "frames": _frames(frames),
         "list": [_listed(row, f"list[{number}]") for number, row
                  in enumerate(_rows(body.get("list", []), "list", LIST_LIMIT))],
-        "reads": [_reading(row, f"reads[{number}]", since, own) for number, row
+        "reads": [_reading(row, f"reads[{number}]", own) for number, row
                   in enumerate(_rows(body.get("reads", []), "reads", READS_LIMIT))],
     }
 
@@ -847,13 +884,13 @@ def _listed(row: dict, name: str) -> dict:
             "unread": _flag(row.get("unread", False), f"{name}.unread")}
 
 
-def _reading(row: dict, name: str, since: int, own: set[str]) -> dict:
+def _reading(row: dict, name: str, own: set[str]) -> dict:
     read = {"id": _named(row.get("id"), f"{name}.id"),
             "skipped": _flag(row.get("skipped", False), f"{name}.skipped")}
     if read["skipped"]:
         return read
     messages = _rows(row.get("messages", []), f"{name}.messages", MESSAGES_LIMIT)
-    told = (_message(message, f"{name}.messages[{number}]", since, own)
+    told = (_message(message, f"{name}.messages[{number}]", own)
             for number, message in enumerate(messages))
     return {**read, "ok": _flag(row.get("ok"), f"{name}.ok"),
             "title": _text(row.get("title", ""), f"{name}.title"),
@@ -862,7 +899,7 @@ def _reading(row: dict, name: str, since: int, own: set[str]) -> dict:
             "messages": [message for message in told if message is not None]}
 
 
-def _message(row: dict, name: str, since: int, own: set[str]) -> dict | None:
+def _message(row: dict, name: str, own: set[str]) -> dict | None:
     """A message as it is stored, or None for a row that is none: only a row with a settled
     id is looked at any further."""
     identifier = _text(row.get("id"), f"{name}.id")
@@ -884,8 +921,9 @@ def _message(row: dict, name: str, since: int, own: set[str]) -> dict | None:
         "files": files, "images": _whole_number(row.get("images", 0), f"{name}.images"),
         # The person's own messages are told from other people's by the name the chats show.
         "own": _name(author) in own,
-        # Context is what was there before the reader was switched on, and what the reader
-        # gives as there before. It is kept for whoever works on a later message.
-        "context": context or sent <= since,
+        # What the reader gives as there before it was switched on. Whether a message is
+        # older than the moment its job goes by is seen when the delivery is filed. Context
+        # is no work, and is kept for whoever works on a later message.
+        "context": context,
         "digest": hashlib.sha256(json.dumps([text, quote, files]).encode()).hexdigest(),
     }
