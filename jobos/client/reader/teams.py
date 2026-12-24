@@ -5,7 +5,7 @@ is new in each (`read`). Both go through the reader's browser, an object that ev
 script in the tab, makes the hidden tab draw a frame, clicks an element and presses a key.
 The scripts are in `teams_scripts`; which chats a pass opens is decided in `plan`.
 
-Three things shape the steps taken here.
+Four things shape the steps taken here.
 
 A read leaves no trace the person can see. Reading a chat in a hidden tab leaves its new
 messages unread. It can take away a mark the person set with the application's own "Mark as

@@ -26,7 +26,6 @@ How it behaves, which is what the reader's waits and retries are for:
 - A right click on a chat opens a menu at the next frame, whose first item marks the chat
   unread, or read where it is unread. With `menu="second"` the first right click opens
   nothing, and with `menu="bare"` the menu lacks that item.
-
 - With `moves`, the last chat of the first section goes to the top of it in the frame
   after a right click, as a chat with a new message does, and the rows above it move down.
 - With `other_menu` the page holds an open menu from its first frame on that is no chat's,
