@@ -218,6 +218,9 @@ def _run(args: argparse.Namespace) -> int:
 
     uploader = threading.Thread(target=deliver, name="uploader", daemon=True)
     uploader.start()
+    # The recorder writes to its log, so without this a terminal shows nothing at all.
+    print("The recorder runs until it is stopped: with `jobos client stop`, or with Ctrl-C "
+          "here.\n`jobos client status` says what it is doing.", flush=True)
     try:
         code = recorder.run()
     finally:

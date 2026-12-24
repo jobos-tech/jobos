@@ -258,8 +258,12 @@ class TwoComputers(unittest.TestCase):
         with mock.patch.object(supervisor, "Ring",
                                self.recorder_that_ends(lambda: store.segments("acme"))), \
                 mock.patch.object(supervisor, "cannot_start", lambda cfg: None):
-            code, _, err = self.client("run")
+            code, out, err = self.client("run")
         self.assertEqual((code, err), (0, ""))
+        # A person who starts it in a terminal is told that it runs, how to see what it does
+        # and how to end it: the recorder itself writes to its log and not to the terminal.
+        self.assertIn("jobos client status", out)
+        self.assertIn("jobos client stop", out)
         self.assertEqual([found["name"] for found in store.segments("acme")][:1],
                          self.recorded[:1])
         self.assertEqual(self.recorder.cfg["root"], str(pairing.ring_dir(self.client_dirs)))
@@ -289,8 +293,9 @@ class TwoComputers(unittest.TestCase):
         # A recorder that is started all the same must not run on for the length of the tests.
         started = mock.Mock(side_effect=AssertionError("the recorder was started"))
         with mock.patch.object(supervisor, "Ring", started):
-            code, _, err = self.client("run")
+            code, out, err = self.client("run")
             self.assertEqual(code, 1)
+            self.assertEqual(out, "", "nothing runs, so nothing is said to run")
             self.assertIn("cannot find ffmpeg", err)
             self.assertIn(str(settings), err)
             settings.write_text("[1, 2]", encoding="utf-8")
