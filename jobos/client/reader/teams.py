@@ -1,0 +1,366 @@
+"""Reading Teams chats on the web, in a tab the person does not see.
+
+A pass of the reader looks at the chat list (`look`), then opens a few chats and reads what
+is new in each (`read`). Both go through the reader's browser, an object that evaluates a
+script in the tab, makes the hidden tab draw a frame, clicks an element and presses a key.
+The scripts are in `teams_scripts`; which chats a pass opens is decided in `plan`.
+
+Three things shape the steps taken here.
+
+A read leaves no trace the person can see. Reading a chat in a hidden tab leaves its new
+messages unread. It can take away a mark the person set with the application's own "Mark as
+unread", though. So a chat that the list drew unread is looked at just before and just
+after its read, and a mark that the read took is given back through the menu the person
+uses: a right click on the chat, then the one item with that label. No other item is ever
+clicked, and a menu without it is closed with Escape. In a tab the person does see, opening
+a chat marks it read, so nothing is opened there.
+
+A hidden tab draws nothing by itself, and the application finishes showing a chat it has
+switched to only when a frame is drawn. So a frame is asked for after each click and each
+scroll.
+
+A message is a row whose id has 13 digits, which is the time the service received it in
+milliseconds. A message that is still being sent shows a longer number. Taken for the
+newest message of its chat, that number would hide every later message, so no such id is
+ever read or read after.
+
+Nothing here types, sends, reacts or changes a setting.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+
+from jobos.client.reader import teams_scripts as scripts
+from jobos.client.reader.plan import plan as choose
+
+OPEN_SECONDS = 9.0
+"""How long a chat may take to open after the click on it."""
+
+OPEN_AGAIN = 3.0
+"""Seconds after which a chat that has not opened yet gets one more frame."""
+
+OPEN_EVERY = 0.35
+"""Seconds between two looks at a chat that is opening or loading."""
+
+SETTLE = 0.25
+"""Seconds the pane is given after the scroll to its end, before its messages are read."""
+
+RETRY = 0.5
+"""Seconds before messages that could not be read are tried once more."""
+
+UP_STEPS = 8
+"""How many steps up a read takes at most to reach back to what is known already."""
+
+UP_SETTLE = 0.5
+"""Seconds the pane is given after a step up."""
+
+UP_SECONDS = 4.0
+"""How long older messages may take to load after a step up."""
+
+CONTEXT = 15
+"""How many of the newest older messages the first read of a chat gives with the new ones,
+so that whoever works on a new message sees what came before it."""
+
+MENU_CLICKS = 2
+"""Right clicks made for a chat's menu. Soon after the application has loaded, a right click
+can open no menu, and a second one does."""
+
+MENU_LOOKS = 5
+"""Looks for the menu's item after one right click."""
+
+MENU_EVERY = 0.4
+"""Seconds between two of those looks."""
+
+MARK_LATE = 0.5
+"""Seconds before a row that is still drawn unread after its read is looked at again: the
+list can draw a mark that the read took a moment late."""
+
+MARK_LOOKS = 10
+"""Looks at a row after the menu's item was clicked, until it is drawn unread."""
+
+MARK_EVERY = 0.5
+"""Seconds between two of those looks."""
+
+SAFE_ID = re.compile(r"[A-Za-z0-9:@._-]+")
+"""The conversation ids that are put into a selector. An id comes from the page, and one
+with a quote or a bracket in it would make the selector, and so the click, mean something
+else."""
+
+MESSAGE_ID = re.compile(r"\d{13}")
+
+
+class _Failed(Exception):
+    """A chat could not be read. The one argument is the word for why."""
+
+
+class _Shown(Exception):
+    """The page does not say that it is hidden, so no chat is opened in it."""
+
+
+def look(browser, tab) -> dict:
+    """The chat list as the page shows it now.
+
+    The answer has `rows`, one for each chat with `id`, `title`, `section`, `index` and
+    `unread`, and what tells a page of the application from any other page: `visibility`,
+    `title` and `host`. Only the chats the application has put on the page are listed: a
+    list so long that the application leaves part of it out until one scrolls is read as
+    far as it is there.
+
+    A frame is asked for first, because a hidden tab shows what has changed only then. A
+    frame that does not come in time is not waited for: the list says what is there.
+    """
+    _frame(browser, tab)
+    return browser.evaluate(tab, scripts.LIST)
+
+
+def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict:
+    """Open the chats this pass is to read, and give what is new in each.
+
+    `listed` is the `rows` of `look`. `plan` is what the server answered for this pass:
+    `known`, what it holds of each conversation; `force`, the conversations of waiting
+    tasks; and `limits`, whose `seconds` are the time the reads of a pass may take. `since`,
+    in milliseconds, is the moment from which on a message is work. `clock` is the `time`
+    module, or anything else with its `time`, `monotonic` and `sleep`.
+
+    The answer has `list` and `reads` as a delivery to the server holds them. A read is
+
+    - `{"id", "ok": True, "title", "complete", "mark", "messages"}`. `complete` is false
+      when the read stopped before it reached back to the newest message the server holds
+      (at a first read: to `since`) without having reached the top of the chat, so that
+      messages in between may be missing. `mark` is `restored` when the read took the
+      person's unread mark and gave it back, `lost` when it could not make sure that the
+      mark stands, and empty otherwise. A message has `id`, `author`, `sent` (the id as a
+      number), `text`, `quote`, `files`, `images` and `context`, which is true for a
+      message that is not newer than `since`. The first read of a chat gives every message
+      after `since` and the newest older ones, at most `CONTEXT` of them.
+    - `{"id", "ok": False, "error"}` for a chat that could not be read. The word is
+      `absent`, `not_open`, `wrong_chat` or `no_pane`, or the code of the browser's fault.
+      It has a `mark` as well where the mark was restored or lost all the same.
+    - `{"id", "skipped": True}` for a chat whose turn came after the time was used up. It
+      was not opened, and that is no failure.
+
+    `shown` is true when the page did not say that it is hidden. No chat is opened from
+    then on, and the chats that were not reached are left out of `reads`.
+
+    A fault of the browser fails the read it happens in and not the pass: what was read
+    before it is kept, and the next chat is tried.
+    """
+    limits = plan["limits"]
+    picks = choose(listed, plan.get("known") or {}, plan.get("force") or [], clock.time(),
+                   limits)
+    unread = {row["id"] for row in listed if row.get("unread")}
+    started = clock.monotonic()
+    reads: list[dict] = []
+    shown = False
+    for pick in picks:
+        if clock.monotonic() - started > float(limits["seconds"]):
+            reads.append({"id": pick["id"], "skipped": True})
+            continue
+        try:
+            reads.append(_chat(browser, tab, pick, pick["id"] in unread, since, clock))
+        except _Shown:
+            shown = True
+            break
+        except Exception as error:
+            reads.append({"id": pick["id"], "ok": False, "error": _code(error)})
+    rows = [{key: row.get(key) for key in ("id", "title", "section", "index", "unread")}
+            for row in listed if row.get("id")]
+    return {"list": rows, "reads": reads, "shown": shown}
+
+
+def _chat(browser, tab, pick: dict, was_unread: bool, since: int, clock) -> dict:
+    """One chat's read, with the care for a mark the read may take."""
+    cid = pick["id"]
+    # A row that cannot be looked at before the read fails the read here, before anything
+    # is clicked: a mark that nobody watched could not be given back.
+    before = browser.evaluate(tab, scripts.ROW, cid) if was_unread else None
+    answer = browser.evaluate(tab, scripts.OPEN, cid)
+    if answer == "shown":
+        raise _Shown()
+    if answer == "absent":
+        return {"id": cid, "ok": False, "error": "absent"}
+    try:
+        found = _messages(browser, tab, cid, pick.get("last") or "", since, clock)
+        failed = ""
+    except _Failed as failure:
+        failed = str(failure)
+    except Exception as error:
+        failed = _code(error)
+    # The click is made by now, whatever came of the read, so the mark is looked after.
+    mark = _keep_mark(browser, tab, cid, before, clock) if was_unread else ""
+    if failed:
+        return {"id": cid, "ok": False, "error": failed, **({"mark": mark} if mark else {})}
+    return {"id": cid, "ok": True, "title": found["title"], "complete": found["complete"],
+            "mark": mark, "messages": found["messages"]}
+
+
+def _messages(browser, tab, cid: str, last: str, since: int, clock) -> dict:
+    """What is new in the chat that was just clicked: its title, its messages, and whether
+    the read reached back to what is known."""
+    browser.frame(tab)
+    if not _wait_open(browser, tab, cid, clock, OPEN_SECONDS):
+        raise _Failed("not_open")
+    browser.evaluate(tab, scripts.BOTTOM)
+    browser.frame(tab)
+    clock.sleep(SETTLE)
+
+    floor = last if MESSAGE_ID.fullmatch(last) else ""
+    asked = {"id": cid, "after": floor}
+    seen = browser.evaluate(tab, scripts.MESSAGES, asked)
+    if seen.get("error"):
+        browser.frame(tab)
+        clock.sleep(RETRY)
+        seen = browser.evaluate(tab, scripts.MESSAGES, asked)
+        if seen.get("error"):
+            raise _Failed(seen["error"])
+    rows = {row["id"]: row for row in seen["rows"]}
+
+    # While the oldest message on the page is newer than what is known, the messages in
+    # between are above the page. The application loads them as the pane is scrolled up,
+    # and drops the newest meanwhile, so the rows of every step are put together.
+    reach = int(floor or since or 0)
+    oldest = seen["oldest"]
+    top = False
+    for _ in range(UP_STEPS):
+        if not oldest or int(oldest) <= reach:
+            break
+        moved = browser.evaluate(tab, scripts.UP)
+        browser.frame(tab)
+        clock.sleep(UP_SETTLE)
+        settled = _wait_open(browser, tab, cid, clock, UP_SECONDS)
+        more = browser.evaluate(tab, scripts.MESSAGES, asked)
+        if more.get("error"):
+            break
+        fresh = [row for row in more["rows"] if row["id"] not in rows]
+        rows.update((row["id"], row) for row in fresh)
+        if more["oldest"] and int(more["oldest"]) < int(oldest):
+            oldest = more["oldest"]
+        if not fresh:
+            # Nothing more has come. Where the pane stood at its top before this step and
+            # shows no busy mark now, that is the top of the chat, and nothing is missing.
+            top = moved == "top" and settled
+            break
+    complete = top or not oldest or int(oldest) <= reach
+
+    ordered = sorted(rows.values(), key=lambda row: int(row["id"]))
+    start = int(since or 0)
+    if not floor:
+        older = [row for row in ordered if int(row["id"]) <= start]
+        ordered = older[-CONTEXT:] + [row for row in ordered if int(row["id"]) > start]
+    messages = [{"id": row["id"], "author": row["author"], "sent": int(row["id"]),
+                 "text": row["text"], "quote": row["quote"], "files": row["files"],
+                 "images": row["images"], "context": int(row["id"]) <= start}
+                for row in ordered]
+    return {"title": seen["title"], "complete": complete, "messages": messages}
+
+
+def _wait_open(browser, tab, cid: str, clock, seconds: float) -> bool:
+    """Wait until the chat is open and shows no busy mark. False when `seconds` passed
+    first. A chat that is not there after `OPEN_AGAIN` seconds gets one more frame."""
+    started = clock.monotonic()
+    again = False
+    while clock.monotonic() - started < seconds:
+        state = browser.evaluate(tab, scripts.STATE, cid)
+        if state["open"] and state["pane"] and state["busy"] == 0:
+            return True
+        if not again and clock.monotonic() - started > OPEN_AGAIN:
+            browser.frame(tab)
+            again = True
+        clock.sleep(OPEN_EVERY)
+    return False
+
+
+def _keep_mark(browser, tab, cid: str, before: dict | None, clock) -> str:
+    """After the read of a chat that the list drew unread: its mark, given back where the
+    read took it. `before` is the chat's row just before the read.
+
+    The answer is empty when there is nothing to give back: the chat was read already when
+    its turn came, so the person has read it meanwhile, or it is still drawn unread, as it
+    is with new messages. Else it is `restored` or `lost`. A mark that cannot be given back
+    is said, and never fails the read.
+    """
+    if not before or not before.get("unread"):
+        return ""
+    try:
+        after = browser.evaluate(tab, scripts.ROW, cid)
+        if after and after["unread"]:
+            _frame(browser, tab)
+            clock.sleep(MARK_LATE)
+            after = browser.evaluate(tab, scripts.ROW, cid)
+        if after is None:
+            return "lost"
+        if after["unread"]:
+            return ""
+        return "restored" if _mark_unread(browser, tab, cid, clock) else "lost"
+    except Exception as error:
+        _code(error)
+        return "lost"
+
+
+def _mark_unread(browser, tab, cid: str, clock) -> bool:
+    """Mark a chat unread through the application's own menu, as the person does. True when
+    the chat is drawn unread afterward and no menu is left open."""
+    if not SAFE_ID.fullmatch(cid):
+        return False
+    try:
+        found = "none"
+        for _ in range(MENU_CLICKS):
+            browser.click(tab, scripts.ROW_SELECTOR % cid, right=True)
+            for _ in range(MENU_LOOKS):
+                _frame(browser, tab)
+                found = browser.evaluate(tab, scripts.MARK_ITEM, scripts.MARK_UNREAD)
+                if found != "none":
+                    break
+                clock.sleep(MENU_EVERY)
+            if found != "none":
+                break
+        if found != "tagged":
+            browser.key(tab, "Escape")
+            return False
+        browser.click(tab, scripts.MARKED_ITEM)
+    except Exception as error:
+        _code(error)
+        _escape(browser, tab)
+        return False
+    state = None
+    for _ in range(MARK_LOOKS):
+        _frame(browser, tab)
+        state = browser.evaluate(tab, scripts.ROW, cid)
+        if state and state["unread"] and not state["menu"]:
+            return True
+        clock.sleep(MARK_EVERY)
+    if state and state["menu"]:
+        browser.key(tab, "Escape")
+    return False
+
+
+def _escape(browser, tab) -> None:
+    """Close a menu that a failed step may have left open, if the browser still answers."""
+    try:
+        browser.key(tab, "Escape")
+    except Exception as error:
+        _code(error)
+
+
+def _frame(browser, tab) -> None:
+    """Ask for a frame, and go on without it when it does not come in time: the page has
+    often drawn all the same, and the next look at it tells."""
+    try:
+        browser.frame(tab)
+    except Exception as error:
+        if _code(error) != "deadline":
+            raise
+
+
+def _code(error: Exception) -> str:
+    """The reason code of a fault of the browser; a fault of any other kind is raised again.
+
+    The browser's errors carry a `code`, a word such as `deadline` or `not_connected`. That
+    is all this module needs to know of them, so it does not name their class.
+    """
+    code = getattr(error, "code", None)
+    if not isinstance(code, str):
+        raise error
+    return code
