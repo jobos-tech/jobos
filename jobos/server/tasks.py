@@ -1,16 +1,25 @@
-"""The records of what was read of a person's chats: messages, and the tasks made of them.
+"""The records of what was read of a person's chats: messages, tasks and drafts.
 
 A reader on the work computer delivers once a minute what it read of the person's chats. This
-module files each message once, however often it is read again, and makes one task of each new
-message from somebody else. It is rules over SQLite and nothing else: a delivery comes in as
-plain values, and rows go out.
+module files each message once, however often it is read again, makes one task of each new
+message from somebody else, and keeps the replies that are drafted for a task. It is rules over
+SQLite and nothing else: a delivery and a few requests come in as plain values, and rows go
+out.
 
 Every table carries the job's short name and every question is asked for one job, so that two
 jobs on one server never see each other's messages, also where the application gave both the
 same ids. Whether a job exists is for the caller to know.
 
-A task is one version of a message. Its state is `new` (filed and waiting), `working`,
-`ready` or `closed`.
+A task is one version of a message. Its state is `new` (filed and waiting), `working` (an
+agent has it), `ready` (a draft awaits the person) or `closed`, and a closed task says why:
+`no_reply` (there was nothing to send) or `dismissed` (the person said so). An edit of a
+message whose task still waits changes that task's words. An edit of one that was taken is a
+new version, and so a new task, because whoever took the first was given the old words.
+
+A draft is the reply the person is to send in the task's conversation. It is `ready` while it
+awaits the person and `superseded` from the moment it no longer does: a newer draft took its
+place, or its task was closed. A task has at most one draft that is ready, and a task is
+`ready` exactly while it has one.
 """
 
 from __future__ import annotations
@@ -43,6 +52,10 @@ PREVIEW = 200
 """How many characters of its message the list of tasks gives for each task."""
 
 STATES = ("new", "working", "ready", "closed")
+CARD_STATES = ("working", "blocked", "ended")
+"""What can be reported of the card on which an agent works on a task."""
+CLOSINGS = ("dismissed", "no_reply")
+"""Why a task can be closed on request."""
 
 # A message's id is the application's server time in milliseconds, which has 13 digits. The ids
 # of one conversation therefore sort as text in the order the messages were sent. A message
@@ -93,6 +106,18 @@ CREATE TABLE IF NOT EXISTS tasks (
     UNIQUE (job, source, conversation, message, version)
 );
 CREATE INDEX IF NOT EXISTS tasks_by_job_state ON tasks (job, state);
+CREATE TABLE IF NOT EXISTS drafts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    job          TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    task         INTEGER NOT NULL REFERENCES tasks(id),
+    conversation TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    state        TEXT NOT NULL,
+    created_at   REAL NOT NULL,
+    replaced_at  REAL
+);
+CREATE INDEX IF NOT EXISTS drafts_by_task ON drafts (task);
 """
 
 # A task with what the list says of it: the author and the words of its message and the title
@@ -179,8 +204,20 @@ class Tasks:
         filed = 0
         for message in read["messages"]:
             was = self._store(db, key, message)
-            if was == "new" and not message["own"]:
+            if message["own"]:
+                continue
+            if was == "new":
                 filed += self._version(db, key, message["id"], 1, at)
+            elif was in ("edited", "shown"):
+                # A task that still waits reads the stored message and so has the new words.
+                # Whoever took a task was given the old ones, so the new ones are a new task. A
+                # message that never was a task stays what it was.
+                latest = db.execute(
+                    "SELECT version, state FROM tasks WHERE job = ? AND source = ? "
+                    "AND conversation = ? AND message = ? ORDER BY version DESC LIMIT 1",
+                    (*key, message["id"])).fetchone()
+                if latest is not None and latest["state"] != "new":
+                    filed += self._version(db, key, message["id"], latest["version"] + 1, at)
         return filed
 
     def _store(self, db, key: tuple, message: dict) -> str:
@@ -225,6 +262,95 @@ class Tasks:
                           "version, state, filed_at) VALUES (?, ?, ?, ?, ?, 'new', ?)",
                           (*key, message, version, at)).rowcount
 
+    # The life of a task
+
+    def card(self, job: str, identifier: int | str, card: str | int, state: str,
+             note: str = "") -> dict:
+        """Take what is reported of the card on which an agent works on a task. -> the task.
+
+        `working` takes a task that waits. `blocked` changes no state. `ended` closes the task
+        as `no_reply`, unless a draft of it awaits the person: then the card is done and the
+        person's part is not, and the task stays `ready`. A note that is not empty replaces the
+        task's note. A task has one card: its id is kept from the first report on, and a report
+        from another card is refused. A report about a closed task changes nothing but the
+        note.
+        """
+        if not isinstance(state, str) or state not in CARD_STATES:
+            raise TasksError("bad_request", "state must be one of: " + ", ".join(CARD_STATES))
+        card = _text(str(card) if type(card) is int else card, "card").strip()
+        if not card:
+            raise TasksError("bad_request", "card must be the id of the card")
+        note = _text(note, "note")
+        with self._write() as db:
+            task = self._found(job, identifier)
+            if task["card"] not in (None, card):
+                raise TasksError("not_allowed", "this task has another card")
+            if note:
+                db.execute("UPDATE tasks SET note = ? WHERE id = ?", (note, task["id"]))
+            if task["state"] != "closed":
+                db.execute("UPDATE tasks SET card = ? WHERE id = ?", (card, task["id"]))
+                if state == "working" and task["state"] == "new":
+                    db.execute("UPDATE tasks SET state = 'working' WHERE id = ?", (task["id"],))
+                elif state == "ended" and task["state"] != "ready":
+                    self._close(db, task["id"], "no_reply", self.clock())
+            return _task(self._found(job, identifier))
+
+    def draft(self, job: str, identifier: int | str, text: str) -> dict:
+        """Store the reply the person is to send in the task's conversation, and make the task
+        `ready`. A draft of the task that awaited the person until now is superseded. The words
+        are not judged, beyond that there are some and not too many.
+
+        The draft is answered as `{"id", "task", "conversation", "state", "text", "created",
+        "replaced"}`, with both times in seconds by the server's clock.
+        """
+        text = _text(text, "text", TEXT_LIMIT)
+        if not text.strip():
+            raise TasksError("bad_request", "text must hold the words of the draft")
+        with self._write() as db:
+            task = self._found(job, identifier)
+            if task["state"] == "closed":
+                raise TasksError("not_allowed", "this task is closed and takes no draft")
+            at = self.clock()
+            self._retire(db, task["id"], at)
+            made = db.execute(
+                "INSERT INTO drafts (job, source, task, conversation, text, state, created_at) "
+                "VALUES (?, ?, ?, ?, ?, 'ready', ?)",
+                (job, task["source"], task["id"], task["conversation"], text, at)).lastrowid
+            db.execute("UPDATE tasks SET state = 'ready' WHERE id = ?", (task["id"],))
+            return _draft(db.execute("SELECT * FROM drafts WHERE id = ?", (made,)).fetchone())
+
+    def close(self, job: str, identifier: int | str, why: str, note: str = "") -> dict:
+        """Close a task on request. -> the task.
+
+        `dismissed` is the person's word and closes a task in any open state. `no_reply` is the
+        word of an agent that found nothing to send, which a task whose draft awaits the person
+        does not allow. Closing a closed task answers what it is and changes nothing.
+        """
+        if not isinstance(why, str) or why not in CLOSINGS:
+            raise TasksError("bad_request", "why must be one of: " + ", ".join(CLOSINGS))
+        note = _text(note, "note")
+        with self._write() as db:
+            task = self._found(job, identifier)
+            if task["state"] != "closed":
+                if why == "no_reply" and task["state"] == "ready":
+                    raise TasksError("not_allowed", "a draft of this task awaits the person, "
+                                                    "so it cannot be closed as no_reply")
+                if note:
+                    db.execute("UPDATE tasks SET note = ? WHERE id = ?", (note, task["id"]))
+                self._close(db, task["id"], why, self.clock())
+            return _task(self._found(job, identifier))
+
+    def _close(self, db, identifier: int, why: str, at: float) -> None:
+        """Close an open task."""
+        self._retire(db, identifier, at)
+        db.execute("UPDATE tasks SET state = 'closed', why = ?, closed_at = ? WHERE id = ?",
+                   (why, at, identifier))
+
+    def _retire(self, db, identifier: int, at: float) -> None:
+        """The draft of a task that awaited the person stops awaiting at this moment."""
+        db.execute("UPDATE drafts SET state = 'superseded', replaced_at = ? "
+                   "WHERE task = ? AND state = 'ready'", (at, identifier))
+
     # Asking
 
     def tasks(self, job: str, state: str | None = None) -> list[dict]:
@@ -251,8 +377,9 @@ class Tasks:
 
     def task(self, job: str, identifier: int | str) -> dict:
         """One task: what `tasks` lists of it, and with it `asked` (its message whole),
-        `earlier` (up to 25 messages of the conversation before it) and `later` (every message
-        after it), both in the order they were sent.
+        `earlier` (up to 25 messages of the conversation before it), `later` (every message
+        after it), both in the order they were sent, and `drafts` (its drafts as `draft`
+        answers one, oldest first).
 
         A message is `{"id", "author", "own", "sent", "text", "quote", "files", "images",
         "edited", "context"}`; `sent` is the application's time in milliseconds.
@@ -264,9 +391,11 @@ class Tasks:
             asked = self._all(where + "AND id = ?", key)
             earlier = self._all(where + "AND id < ? ORDER BY id DESC LIMIT ?", (*key, EARLIER))
             later = self._all(where + "AND id > ? ORDER BY id", key)
+            drafts = self._all("SELECT * FROM drafts WHERE task = ? ORDER BY id", (row["id"],))
         return {**_task(row), "asked": _said(asked[0]) if asked else None,
                 "earlier": [_said(message) for message in reversed(earlier)],
-                "later": [_said(message) for message in later]}
+                "later": [_said(message) for message in later],
+                "drafts": [_draft(draft) for draft in drafts]}
 
     def _found(self, job: str, identifier: int | str) -> sqlite3.Row:
         """The job's task of that number, or `not_found`."""
@@ -294,6 +423,12 @@ def _said(row: sqlite3.Row) -> dict:
             "sent": row["sent"], "text": row["text"], "quote": row["quote"],
             "files": json.loads(row["files"]), "images": row["images"],
             "edited": bool(row["edited"]), "context": bool(row["context"])}
+
+
+def _draft(row: sqlite3.Row) -> dict:
+    return {"id": row["id"], "task": row["task"], "conversation": row["conversation"],
+            "state": row["state"], "text": row["text"], "created": row["created_at"],
+            "replaced": row["replaced_at"]}
 
 
 def _name(name: str) -> str:
