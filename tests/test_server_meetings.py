@@ -672,6 +672,11 @@ class Home(unittest.TestCase):
             {"start": start, "end": start + periods * P, "sound": "0" * 16}])
         return done["added"][0]
 
+    def an_ffprobe(self):
+        """A computer on which every program is found, whatever is installed where the
+        tests run: unmeasured sound is then no reason to refuse the list of meetings."""
+        return mock.patch.object(meetings.programs, "find", lambda name: f"/found/{name}")
+
     def run_command(self, *words):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -691,7 +696,8 @@ class Commands(Home):
     def test_sound_that_no_server_has_looked_at_is_mentioned(self):
         name = ring.segment_name("a", T0)
         self.store.record_segment(self.laptop.id, "acme", name, "a", T0, 1000, "0" * 64)
-        code, out, _ = self.run_command("server", "meetings", "acme")
+        with self.an_ffprobe():
+            code, out, _ = self.run_command("server", "meetings", "acme")
         self.assertEqual(code, 0)
         self.assertIn("No meetings are found for acme yet.", out)
         self.assertIn("jobos server run", out)
@@ -827,7 +833,8 @@ class OwnerAddresses(Home):
             status, answer = self.get("/v1/owner/jobs/acme/meetings")
         self.assertEqual((status, answer["error"]), (503, "no_ffprobe"))
         self.assertIn("ffprobe was not found on the server", answer["message"])
-        status, answer = self.get("/v1/owner/jobs/acme/meetings")
+        with self.an_ffprobe():
+            status, answer = self.get("/v1/owner/jobs/acme/meetings")
         self.assertEqual((status, answer), (200, {"meetings": []}))
 
     def test_an_ffprobe_that_only_winget_links_is_not_a_missing_one(self):
