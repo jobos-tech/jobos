@@ -71,7 +71,8 @@ class Uploader:
         finished = ring.closed(segments, self.clock())
         # Sound first: it is small, and the server can work on it before the pictures arrive.
         finished.sort(key=lambda s: (s.track != ring.AUDIO, s.start, s.track))
-        pending = [s for s in finished if s.size and delivered.get(s.name) != _mark(s)]
+        pending = [s for s in finished
+                   if delivered.get(s.name) != _mark(s) and not self._holds_nothing(s)]
         done.waiting = len(pending)
         for segment in pending:
             if budget_seconds is not None and time.monotonic() - started >= budget_seconds:
@@ -131,7 +132,8 @@ class Uploader:
         return (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
 
     def _remove(self, segments: list[ring.Segment], delivered: dict) -> list[str]:
-        """Delete delivered segments, and empty ones, which hold nothing to deliver.
+        """Delete delivered segments, and those that hold nothing to deliver: a file without
+        a byte, or with a header and no picture or sound after it.
 
         Only a segment that has a later one of its track goes. The newest of a track is left
         alone even when it looks finished: a writer that was only held up, by a suspended
@@ -147,7 +149,7 @@ class Uploader:
                 continue
             is_delivered = (delivered.get(segment.name) == _mark(segment)
                             and now - segment.end >= self.keep_seconds)
-            if is_delivered or not segment.size:
+            if is_delivered or self._holds_nothing(segment):
                 try:
                     os.unlink(self.ring_dir / segment.name)
                 except FileNotFoundError:
@@ -156,6 +158,9 @@ class Uploader:
                     continue   # in use, on Windows; it goes on a later pass
                 removed.append(segment.name)
         return removed
+
+    def _holds_nothing(self, segment: ring.Segment) -> bool:
+        return ring.holds_nothing(self.ring_dir / segment.name)
 
     def _delivered(self) -> dict[str, list[int]]:
         found = files.read_json(self.state_file, default={})

@@ -31,6 +31,13 @@ QUIET = 60.0
 """Seconds without growth after which the newest segment of a track counts as closed. A writer
 flushes about once a second, so a file that has been still this long is no longer written."""
 
+CLUSTER = b"\x1f\x43\xb6\x75"
+"""The four bytes that open every cluster of a Matroska file. Pictures and sound are kept in
+clusters, so a file without one holds a header and nothing else."""
+
+HEADER_BYTES = 64 * 1024
+"""More than the header of a segment takes: a real one has a few hundred bytes."""
+
 _NAME = re.compile(r"^([a-z])-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})\.mkv$")
 
 
@@ -107,6 +114,22 @@ def list_segments(root: Path | str) -> list[Segment]:
         found.append(Segment(name, parsed[0], parsed[1], info.st_size, info.st_mtime))
     found.sort(key=lambda s: (s.start, s.track))
     return found
+
+
+def holds_nothing(path: Path | str) -> bool:
+    """Whether the segment at `path` holds no picture and no sound.
+
+    A writer that was started and got nothing to write, for one because the screen gave no
+    picture, leaves a file with its header alone. A file larger than any header is not read to
+    find out, and one that cannot be read is not said to hold nothing.
+    """
+    try:
+        if os.path.getsize(path) > HEADER_BYTES:
+            return False
+        with open(path, "rb") as file:
+            return CLUSTER not in file.read()
+    except OSError:
+        return False
 
 
 def closed(segments: Iterable[Segment], now: float, quiet: float = QUIET) -> list[Segment]:

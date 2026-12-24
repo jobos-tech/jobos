@@ -124,5 +124,35 @@ class Closed(unittest.TestCase):
         self.assertEqual(ring.closed([], 0), [])
 
 
+class HoldsNothing(unittest.TestCase):
+    """A segment whose writer got nothing to write is a header without a cluster."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "v-20260314T101500.mkv"
+
+    def holding(self, data):
+        self.path.write_bytes(data)
+        return not ring.holds_nothing(self.path)
+
+    def test_a_file_without_a_cluster_holds_nothing(self):
+        self.assertFalse(self.holding(b""))
+        self.assertFalse(self.holding(b"\x1a\x45\xdf\xa3" + bytes(582)))
+
+    def test_a_file_with_a_cluster_holds_something_however_small(self):
+        self.assertTrue(self.holding(b"\x1a\x45\xdf\xa3" + bytes(582) + ring.CLUSTER))
+        self.assertTrue(self.holding(bytes(ring.HEADER_BYTES - 4) + ring.CLUSTER))
+
+    def test_a_file_larger_than_any_header_is_not_read_to_find_out(self):
+        self.assertTrue(self.holding(bytes(ring.HEADER_BYTES + 1)))
+        with mock.patch("builtins.open", side_effect=AssertionError("the file was opened")):
+            self.assertFalse(ring.holds_nothing(self.path))
+
+    def test_a_file_that_cannot_be_read_is_not_said_to_hold_nothing(self):
+        self.assertFalse(ring.holds_nothing(self.path))
+        self.assertFalse(ring.holds_nothing(self.path.parent))
+
+
 if __name__ == "__main__":
     unittest.main()

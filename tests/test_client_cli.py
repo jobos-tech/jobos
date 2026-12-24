@@ -73,7 +73,7 @@ class TwoComputers(unittest.TestCase):
         root = pairing.ring_dir(self.client_dirs)
         root.mkdir(parents=True, exist_ok=True)
         name = ring.segment_name(track, start)
-        (root / name).write_bytes(os.urandom(size))
+        (root / name).write_bytes(ring.CLUSTER + os.urandom(size - len(ring.CLUSTER)))
         os.utime(root / name, (start + ring.PERIOD, start + ring.PERIOD))
         return name
 

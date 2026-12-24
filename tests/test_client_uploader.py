@@ -1,5 +1,7 @@
 import hashlib
 import os
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -14,11 +16,13 @@ from jobos.server.store import Store
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC
 NOW = T0 + 3600
+FFMPEG = shutil.which("ffmpeg")
 
 
 def content(name, size):
-    """Bytes that differ from one segment to the next, so a mix-up would show."""
-    return (hashlib.sha256(name.encode()).digest() * (size // 32 + 1))[:size]
+    """Bytes that differ from one segment to the next, so a mix-up would show. They begin as a
+    cluster of a recording begins, which is what tells a recording from a bare header."""
+    return (ring.CLUSTER + hashlib.sha256(name.encode()).digest() * (size // 32 + 1))[:size]
 
 
 class EndToEnd(unittest.TestCase):
@@ -228,6 +232,41 @@ class EndToEnd(unittest.TestCase):
         done = self.uploader().run_once()
         self.assertEqual((done.sent, done.removed), ([], [empty]))
         self.assertTrue((self.ring / kept).exists())
+
+    def test_a_segment_that_is_a_header_and_nothing_else_is_dropped_not_sent(self):
+        bare = ring.segment_name("v", T0)
+        (self.ring / bare).write_bytes(b"\x1a\x45\xdf\xa3" + bytes(582))
+        short = ring.segment_name("a", T0)
+        (self.ring / short).write_bytes(ring.CLUSTER + b"one second of sound")
+        newest = [self.segment(track, T0 + 300) for track in "va"]
+        done = self.uploader().run_once()
+        self.assertEqual(sorted(done.sent), sorted([short] + newest))
+        self.assertEqual(sorted(done.removed), sorted([bare, short]))
+        self.assertEqual([found["name"] for found in self.store.segments("acme", track="v")],
+                         [newest[0]], "the server was told of no picture that does not exist")
+
+    def test_a_bare_header_that_is_the_newest_of_its_track_waits_and_is_not_counted(self):
+        bare = ring.segment_name("v", T0)
+        (self.ring / bare).write_bytes(b"\x1a\x45\xdf\xa3" + bytes(582))
+        os.utime(self.ring / bare, (T0, T0))
+        done = self.uploader().run_once()
+        self.assertEqual((done.sent, done.removed, done.waiting), ([], [], 0))
+        self.assertTrue((self.ring / bare).exists(), "its writer may still have it open")
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_what_ffmpeg_leaves_when_it_got_no_picture_holds_nothing(self):
+        """The recorder's own case: a writer that was started and got nothing from its feeder."""
+        def written(seconds):
+            path = self.root / f"{seconds}.mkv"
+            picture = bytes(64 * 64 * 3 // 2) * (5 * seconds)
+            subprocess.run(
+                [FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "nv12",
+                 "-video_size", "64x64", "-framerate", "5", "-i", "-", "-c:v", "libx264",
+                 "-preset", "ultrafast", str(path)], input=picture, stderr=subprocess.DEVNULL)
+            return path
+        self.assertTrue(written(0).exists(), "ffmpeg leaves a file when it got nothing")
+        self.assertTrue(ring.holds_nothing(written(0)))
+        self.assertFalse(ring.holds_nothing(written(1)))
 
     def test_delivered_segments_can_be_kept_for_a_while(self):
         old = self.segment("v", T0)
