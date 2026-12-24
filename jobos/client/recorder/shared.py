@@ -35,6 +35,11 @@ RATE = 48000
 NO_PICTURE = 3
 """The exit code of a screen feeder that never got a picture."""
 
+CANNOT_GRAB = 7
+"""The exit code of a screen feeder whose grabbing program could not begin: it ended by itself
+before a picture had come from it. Another start would end the same way, so the capture module
+is told at once, where `NO_PICTURE` is said only after the time a still screen is given."""
+
 SLEPT_SECONDS = 5.0
 """A feeder whose loop stood still for longer than this ends: the computer was asleep. The
 supervisor then starts a new segment, so that the name of a file still says when its content
@@ -54,6 +59,11 @@ FIRST_SECONDS = 1.0
 
 AGAIN_SECONDS = 10.0
 """How often `still` is asked again while the grabbing program has delivered nothing yet."""
+
+UNABLE_SECONDS = 10.0
+"""How long after the feeder's start a grabbing program that ends by itself without a picture
+counts as one that could not begin. One that ends later was silent before a screen on which
+nothing changed, and has lost that screen: it is started again like any other."""
 
 QUALITY = (
     "-g", "600", "-force_key_frames", "expr:gte(t,n_forced*{gop})",
@@ -355,7 +365,7 @@ class Grabber:
 
 
 def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=(),
-                clock=time.monotonic, sleep=time.sleep):
+                clock=time.monotonic, sleep=time.sleep, strict=False):
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the
     last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
 
@@ -369,10 +379,15 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     first picture of a screen that does not change, for a grabber that delivers changes only.
     It also finds out a grabber that stays silent although the screen does change, which ends
     the loop with `NO_PICTURE` too.
+
+    `strict` is for a system that has another way of reading the screen. A grabber that ends by
+    itself within `UNABLE_SECONDS` of the feeder's start, before a picture has come from it,
+    is then not started again: the loop ends at once with `CANNOT_GRAB`. A picture that
+    `still` supplied meanwhile changes nothing in that.
     """
     grabber, seen, picture = Grabber(command, size), 0, None
-    good = last = checked = clock()
-    ask_at, given, restarts = good + FIRST_SECONDS, False, 0
+    began = good = last = checked = clock()
+    ask_at, given, restarts, grabbed = good + FIRST_SECONDS, False, 0, False
     try:
         while True:
             found, count = grabber.newest(seen, REPEAT_SECONDS)
@@ -383,10 +398,15 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
             if count != seen:
                 # The grabber delivers, so `still` has nothing left to do.
                 picture, seen, good, ask_at, restarts = found, count, now, None, 0
+                grabbed = True
             elif grabber.ended:
                 if final and grabber.process.wait() in final:
                     print(grabber.why(), file=sys.stderr, flush=True)
                     return grabber.process.returncode
+                if strict and not grabbed and now - began <= UNABLE_SECONDS:
+                    print("the screen is out of reach:", grabber.why(), file=sys.stderr,
+                          flush=True)
+                    return CANNOT_GRAB
                 # Another desktop is in front for a while, or the graphics driver restarted.
                 if now - good > LOST_SECONDS:
                     return 0 if picture else NO_PICTURE

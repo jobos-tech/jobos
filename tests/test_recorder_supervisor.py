@@ -1210,6 +1210,30 @@ class CaptureSeam(Case):
         self.assertEqual(len(children), 4)
         self.assertEqual((state["state"], state["restarts"], state["alive"]), ("running", 2, True))
 
+    def test_a_feeder_that_ended_by_itself_is_replaced_without_the_wait_of_a_standstill(self):
+        """A writer that stood still is started again only after `idle_retry_seconds`. A
+        feeder that ended by itself has said why with its exit code, which the capture
+        module is told: the pair is replaced on the pass that finds it ended."""
+        children = self.launcher()
+        made = self.capturing_ring(stall_seconds=10, idle_retry_seconds=30)
+        video = made.writers[0]
+        clock = [1000.0]
+        self.enterContext(mock.patch.object(S, "now", side_effect=lambda: clock[0]))
+        video.tick(True)
+        clock[0] += 11                          # a standstill: stopped, and due again at 1041
+        self.assertEqual(video.tick(True)["state"], "idle")
+        clock[0] += 29
+        self.assertEqual((video.tick(True)["state"], len(children)), ("waiting", 2))
+        clock[0] += 1
+        video.tick(True)
+        self.assertEqual(len(children), 4)
+        children[2].poll.return_value = 7       # the new feeder ends, with a status of its own
+        clock[0] += 5
+        state = video.tick(True)
+        self.assertEqual(made.capture.exits, [(7, "video")])
+        self.assertEqual((len(children), state["restarts"], state["alive"]), (6, 3, True))
+        self.assertIn("video: started (start 3)", self.log_text())
+
     def test_without_a_signal_no_child_is_started(self):
         children = self.launcher()
         made = self.capturing_ring()

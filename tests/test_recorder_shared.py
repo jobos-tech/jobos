@@ -8,6 +8,7 @@ import array
 import contextlib
 import io
 import itertools
+import os
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,18 @@ class Clock:
         self.step(self)
 
 
+class Looks:
+    """A clock on which one second passes between two looks at it, however long the code
+    under test really waits. `moments` are the looks so far."""
+
+    def __init__(self):
+        self.moments = []
+
+    def __call__(self):
+        self.moments.append(float(len(self.moments)))
+        return self.moments[-1]
+
+
 class Device(shared.Samples):
     """A side of the sound whose device delivers `value`, `rate` times a second."""
 
@@ -68,6 +81,19 @@ class Reader(io.BytesIO):
         if self.tell() >= self.limit:
             raise BrokenPipeError
         return super().write(data)
+
+
+class Until(io.BytesIO):
+    """The other end of a screen feeder's pipe: it is gone once it has been given `picture`."""
+
+    def __init__(self, picture):
+        super().__init__()
+        self.picture = picture
+
+    def write(self, data):
+        super().write(data)
+        if data == self.picture:
+            raise BrokenPipeError
 
 
 class Sound(unittest.TestCase):
@@ -148,6 +174,26 @@ SAYS_WHY = program("""
 FAILS = program("raise SystemExit(1)")
 SILENT = program("time.sleep(60)")
 AS_IT_IS = program("out.write(bytes([5]) * SIZE)")
+NO_DEVICE = program("""
+    print("no device for this screen", file=sys.stderr)
+    raise SystemExit(1)
+""")
+NO_DEVICE_WHEN_TOLD = """
+    import os
+    while not os.path.exists(sys.argv[1]):
+        time.sleep(0.01)
+    print("no device for this screen", file=sys.stderr)
+    raise SystemExit(1)
+"""
+LOSES_THE_SCREEN = """
+    import os
+    with open(sys.argv[1], "a") as starts:      # one letter for each start of this program
+        starts.write("x")
+    out.write(bytes([os.path.getsize(sys.argv[1])]) * SIZE)
+    out.flush()
+    print("lost the screen", file=sys.stderr)
+    raise SystemExit(1)
+"""
 
 
 class Screen(unittest.TestCase):
@@ -195,6 +241,96 @@ class Screen(unittest.TestCase):
                 mock.patch.object(shared, "REPEAT_SECONDS", 0.05):
             for grabber in (FAILS, SILENT):
                 self.assertEqual(self.feed(grabber, SIZE, io.BytesIO()), shared.NO_PICTURE)
+
+    def test_a_silent_grabber_has_twenty_seconds_for_its_first_picture(self):
+        clock = Looks()
+        with mock.patch.object(shared, "REPEAT_SECONDS", 0.01):
+            code = self.feed(SILENT, SIZE, io.BytesIO(), clock=clock)
+        self.assertEqual((code, shared.LOST_SECONDS, clock.moments[-1]),
+                         (shared.NO_PICTURE, 20.0, 21.0))
+
+    def test_a_grabber_that_ends_before_a_picture_is_started_again_until_the_time_is_over(self):
+        clock = Clock()
+        with mock.patch.object(shared, "Grabber", wraps=shared.Grabber) as made:
+            code = self.feed(NO_DEVICE, SIZE, io.BytesIO(), clock=clock, sleep=clock.sleep)
+        self.assertEqual(code, shared.NO_PICTURE)
+        self.assertGreater(made.call_count, 2)
+        self.assertGreater(clock.now, shared.LOST_SECONDS)
+        # What the program said is passed on once, at its first end.
+        self.assertEqual(self.said.getvalue(),
+                         "the screen is out of reach: no device for this screen\n")
+
+    def test_a_strict_feeder_ends_at_once_when_its_grabber_cannot_begin(self):
+        clock, out = Clock(), io.BytesIO()
+        with mock.patch.object(shared, "Grabber", wraps=shared.Grabber) as made:
+            code = self.feed(NO_DEVICE, SIZE, out, strict=True, clock=clock, sleep=clock.sleep)
+        self.assertEqual(code, shared.CANNOT_GRAB)
+        # A status of its own, which no feeder ends with for another reason.
+        self.assertNotIn(shared.CANNOT_GRAB, (0, 1, 2, shared.NO_PICTURE))
+        # At once: the program was not started again, and nothing was waited for.
+        self.assertEqual((made.call_count, clock.now, out.getvalue()), (1, 0.0, b""))
+        self.assertEqual(self.said.getvalue(),
+                         "the screen is out of reach: no device for this screen\n")
+
+    def test_a_strict_feeder_gives_a_silent_grabber_the_same_time(self):
+        clock = Looks()
+        with mock.patch.object(shared, "REPEAT_SECONDS", 0.01):
+            code = self.feed(SILENT, SIZE, io.BytesIO(), strict=True, clock=clock)
+        self.assertEqual((code, clock.moments[-1]), (shared.NO_PICTURE, 21.0))
+
+    def test_a_strict_feeder_starts_a_grabber_again_that_had_delivered(self):
+        clock, out = Clock(), Until(bytes([2]) * SIZE)      # the picture of the second start
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(shared, "Grabber", wraps=shared.Grabber) as made:
+            loses = program(LOSES_THE_SCREEN) + [os.path.join(directory, "starts")]
+            code = self.feed(loses, SIZE, out, strict=True, clock=clock, sleep=clock.sleep)
+        # Half a second after the feeder's start, which is the wait before the second start.
+        self.assertEqual((code, made.call_count, clock.now), (0, 2, 0.5))
+        self.assertEqual(self.said.getvalue(), "the screen is out of reach: lost the screen\n")
+
+    def test_a_picture_of_the_screen_as_it_is_does_not_stand_for_one_of_the_grabber(self):
+        """A grabber that takes longer to fail than the first look at the screen as it is:
+        the feeder has a picture by then, and the grabber still could not begin."""
+        clock, out = Clock(), io.BytesIO()
+
+        def started_a_second_ago():
+            now, clock.now = clock.now, max(clock.now, 1.0)
+            return now
+        with tempfile.TemporaryDirectory() as directory:
+            told = Path(directory, "told")
+            waits = program(NO_DEVICE_WHEN_TOLD) + [str(told)]
+
+            def look(*_):
+                told.touch()
+                return bytes([5]) * SIZE
+            with mock.patch.object(shared, "one_picture", side_effect=look):
+                code = self.feed(waits, SIZE, out, ["look"], strict=True,
+                                 clock=started_a_second_ago, sleep=clock.sleep)
+        self.assertEqual(code, shared.CANNOT_GRAB)
+        self.assertEqual(set(self.pictures(out)), {bytes([5]) * SIZE})
+
+    def test_a_grabber_that_ends_later_without_a_picture_is_started_again_as_ever(self):
+        """It had the screen and has lost it: nothing changed there while it ran."""
+        clock = Clock()
+        with tempfile.TemporaryDirectory() as directory:
+            told = Path(directory, "told")
+            waits = program(NO_DEVICE_WHEN_TOLD) + [str(told)]
+
+            def twelve_seconds_pass():
+                # Four with each look at the clock. Then the grabber ends, and time passes
+                # only while the feeder waits before it starts the grabber again.
+                now = clock.now
+                if now < 12.0:
+                    clock.now += 4.0
+                else:
+                    told.touch()
+                return now
+            with mock.patch.object(shared, "Grabber", wraps=shared.Grabber) as made:
+                code = self.feed(waits, SIZE, io.BytesIO(), strict=True,
+                                 clock=twelve_seconds_pass, sleep=clock.sleep)
+        self.assertEqual((shared.UNABLE_SECONDS, code), (10.0, shared.NO_PICTURE))
+        self.assertGreater(made.call_count, 2)
+        self.assertGreater(clock.now, shared.LOST_SECONDS)
 
     def test_a_screen_that_never_changed_yet_starts_with_its_present_picture(self):
         out = Reader(3 * SIZE)

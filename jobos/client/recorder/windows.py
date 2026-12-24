@@ -14,8 +14,11 @@ ffmpeg's `ddagrab` reads the screen through Desktop Duplication, which hands ove
 when the screen has changed. The screen feeder writes the last picture again meanwhile, so a
 file keeps growing and gets its keyframes although the screen is not grabbed at a fixed rate. A
 screen that is still from the start gives `ddagrab` no first picture at all; that one comes from
-GDI. ffmpeg has no input for what the computer plays, so the sound feeder reads both sides from
-WASAPI itself.
+GDI. A computer without a graphics chip, as many virtual machines are, has no Desktop
+Duplication: there `ddagrab` ends as soon as it is started. The screen feeder then ends with
+`CANNOT_GRAB`, and the next one reads the screen through GDI. Every start of the recorder
+tries Desktop Duplication first. ffmpeg has no input for what the computer plays, so the sound
+feeder reads both sides from WASAPI itself.
 
 One recorder runs per ring. It holds a mutex for as long as it lives and stops when a process
 of the same login session sets an event, which is what `request_stop` does. `names` makes
@@ -41,7 +44,7 @@ from ctypes import POINTER, byref, c_int, c_int64, c_uint32, c_ushort, c_void_p,
 
 from jobos.client import recorder
 from jobos.client.recorder import shared
-from jobos.client.recorder.shared import NO_PICTURE, QUALITY, RATE, feed_screen
+from jobos.client.recorder.shared import CANNOT_GRAB, NO_PICTURE, QUALITY, RATE, feed_screen
 
 WINDOWS = sys.platform == "win32"
 
@@ -360,16 +363,20 @@ class Capture(shared.Capture):
     def feeder_exit(self, code, writer="video"):
         """The video writer ended by itself, and its feeder with `code`.
 
-        A feeder that got no picture twice in a row makes the next one read the screen the
-        other way. An encoder of the graphics chip that failed within 20 seconds of its start
-        three times in a row gives way to x264 for the rest of the run.
+        A feeder whose grabbing program could not begin makes the next one read the screen
+        the other way, and so does a feeder that got no picture twice in a row. An encoder of
+        the graphics chip that failed within 20 seconds of its start three times in a row
+        gives way to x264 for the rest of the run.
         """
         if writer != "video":
             return
-        if code == NO_PICTURE:
+        if code in (NO_PICTURE, CANNOT_GRAB):
             self.misses += 1
-            self.error = "Windows gave no picture of the screen."
-            if self.misses >= 2:
+            if code == NO_PICTURE:
+                self.error = "Windows gave no picture of the screen."
+            # A program that could not begin will not begin the next time either. A screen
+            # of which no picture came in time gets a second feeder before the way changes.
+            if code == CANNOT_GRAB or self.misses >= 2:
                 self.misses = 0
                 self.grabber = "gdigrab" if self.grabber == "ddagrab" else "ddagrab"
             return
@@ -591,7 +598,7 @@ def main(argv=None) -> int:
             still = grab_command(ffmpeg, *shape, fps, "gdigrab", once=True)
         size = (width & ~1) * (height & ~1) * 3 // 2        # one NV12 picture
         return feed_screen(grab_command(ffmpeg, *shape, fps, grabber), size, out, still,
-                           lambda: display_mode() == shape)
+                           lambda: display_mode() == shape, strict=True)
     except KeyboardInterrupt:
         # Ctrl-C in the terminal that started the recorder, where it reaches a feeder: the
         # supervisor ends the feeder in that same moment anyway. Ending here closes the
