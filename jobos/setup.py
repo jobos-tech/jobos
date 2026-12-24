@@ -558,7 +558,7 @@ class Setup:
             start = mine[0]["start"]
             try:
                 picture = timeline.frame(store, Archive(self.dirs.data), self.slug, start,
-                                         self.known.client, None,
+                                         [self.known.client], None,
                                          str(run.settings(self.dirs).get("ffmpeg") or "ffmpeg"))
             except timeline.TimelineError as error:
                 self.terminal.say("The first recording has arrived, but no picture could be "

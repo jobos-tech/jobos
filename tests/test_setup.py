@@ -375,6 +375,17 @@ class OnOneComputer(Computer):
         self.assertIn("Ctrl-C", self.person.progressed[0])
         self.assertInOrder(out, ["This is your screen", "jobos client status"])
 
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_the_picture_is_asked_for_among_the_recordings_of_this_pairing(self):
+        """The pairings to look in are given as a collection of identifiers. One identifier
+        given as text is a collection too, of its letters, and must not be passed for one."""
+        self.clock.after(200, lambda: self.deliver(NOW + 3))
+        with mock.patch.object(setup.timeline, "frame", wraps=setup.timeline.frame) as cut:
+            code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("This is your screen", out)
+        self.assertEqual(cut.call_args.args[4], [pairing.load(self.dirs).client])
+
     def test_the_wait_for_the_first_recording_ends_by_itself(self):
         code, out, err = self.first_run(job="Acme Ltd", yes=True)
         self.assertEqual((code, err), (0, ""), "the recorder records, which was achieved")
