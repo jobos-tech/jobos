@@ -220,9 +220,20 @@ def _timeline(args: argparse.Namespace) -> int:
         until = "%H:%M:%S" if start.date() == end.date() else "%Y-%m-%d %H:%M:%S"
         print(f"{start:%Y-%m-%d %H:%M:%S} to {end.strftime(until)}"
               f"  {names.get(stretch['client'], stretch['client']):24}"
-              f" {_megabytes(stretch['video_bytes'])} picture,"
+              f" {_pictures(stretch)},"
               f" {_megabytes(stretch['audio_bytes'])} sound")
     return 0
+
+
+def _pictures(stretch: dict) -> str:
+    """What the timeline says of the pictures of a stretch: the megabytes that are kept,
+    and whether the server has deleted all of its pictures or the older ones."""
+    kept = f"{_megabytes(stretch['video_bytes'])} picture"
+    if not stretch["video_deleted"]:
+        return kept
+    if not stretch["video_bytes"]:
+        return "picture no longer kept"
+    return f"{kept} (older pictures no longer kept)"
 
 
 @_guarded

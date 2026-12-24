@@ -62,7 +62,34 @@ class Stretches(TimelineCase):
             self.index(self.one, "a", T0 + 300 * step, size=10)
         self.assertEqual(timeline.stretches(self.store, "acme"), [{
             "client": self.one.id, "start": T0, "end": T0 + 900,
-            "video_bytes": 3000, "audio_bytes": 30}])
+            "video_bytes": 3000, "video_deleted": 0, "audio_bytes": 30}])
+
+    def test_pictures_that_were_deleted_are_counted_apart_from_those_that_are_kept(self):
+        """The keeping pass deletes the file of an old picture and leaves its row, so that
+        the stretch is still shown. What a stretch holds is what the archive holds now."""
+        for step in range(4):
+            self.index(self.one, "v", T0 + 300 * step, size=1000 + step)
+            self.index(self.one, "a", T0 + 300 * step, size=10)
+
+        def sizes():
+            found = timeline.stretches(self.store, "acme")
+            self.assertEqual([(stretch["start"], stretch["end"]) for stretch in found],
+                             [(T0, T0 + 1200)], "the stretch is shown as before")
+            return tuple(found[0].get(key) for key in ("video_bytes", "video_deleted",
+                                                       "audio_bytes"))
+
+        def keep_from(start):
+            """A pass that deletes the pictures of the periods before the one at `start`."""
+            retention.prune(self.store, self.archive, 1, start + 86400)
+
+        self.assertEqual(sizes(), (4006, 0, 40), "none was deleted")
+        keep_from(T0 + 600)
+        self.assertEqual(sizes(), (1002 + 1003, 1000 + 1001, 40), "the two oldest were")
+        keep_from(T0 + 1200)
+        self.assertEqual(sizes(), (0, 4006, 40), "all four were")
+        # A picture that is delivered again has a file again.
+        self.index(self.one, "v", T0 + 300, size=700)
+        self.assertEqual(sizes(), (700, 4006 - 1001, 40))
 
     def test_a_missing_period_starts_a_new_stretch(self):
         self.index(self.one, "v", T0)

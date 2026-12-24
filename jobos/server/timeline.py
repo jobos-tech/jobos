@@ -70,13 +70,19 @@ def stretches(store: Store, job: str, start: int | None = None,
     a recorder that was stopped and started again shows as two stretches, also within one
     period. A segment whose end is not known is taken to reach the end of its period: the
     recording stopped somewhere in that period, and only the file itself knows where.
+
+    `video_bytes` and `audio_bytes` are what the archive holds of a stretch now, by the
+    records. `video_deleted` is the bytes of its pictures that the server has deleted,
+    because video is kept for a limited time, and 0 where it has deleted none.
     """
     by_client: dict[str, dict[int, dict]] = {}
     for segment in store.segments(job, start, end):
         period = by_client.setdefault(segment["client"], {}).setdefault(
-            segment["start"], {"video_bytes": 0, "audio_bytes": 0, "ended": None})
+            segment["start"], {"video_bytes": 0, "video_deleted": 0, "audio_bytes": 0,
+                               "ended": None})
         if segment["track"] == ring.VIDEO:
-            period["video_bytes"] += segment["bytes"]
+            kind = "video_deleted" if segment["pruned_at"] is not None else "video_bytes"
+            period[kind] += segment["bytes"]
         elif segment["track"] == ring.AUDIO:
             period["audio_bytes"] += segment["bytes"]
         if segment["ended"] is not None:
@@ -88,7 +94,7 @@ def stretches(store: Store, job: str, start: int | None = None,
         for begin in sorted(periods):
             if current is None or begin > current["end"] + LATE_SECONDS:
                 current = {"client": client, "start": begin, "end": begin,
-                           "video_bytes": 0, "audio_bytes": 0}
+                           "video_bytes": 0, "video_deleted": 0, "audio_bytes": 0}
                 found.append(current)
             # `known` is the latest end a client reported within this stretch. The picture
             # and the sound of a period are often named a second apart and so are counted
@@ -99,6 +105,7 @@ def stretches(store: Store, job: str, start: int | None = None,
             else:
                 known = current["end"] = max(known, ended)
             current["video_bytes"] += periods[begin]["video_bytes"]
+            current["video_deleted"] += periods[begin]["video_deleted"]
             current["audio_bytes"] += periods[begin]["audio_bytes"]
     found.sort(key=lambda stretch: (stretch["start"], stretch["client"]))
     return found
