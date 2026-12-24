@@ -350,10 +350,15 @@ class OneRecorder(WithCapture):
         self.assertEqual(self.system.called("WaitForSingleObject"), [(55, 0xFFFFFFFF)])
 
     def test_a_second_recorder_in_the_session_does_not_start(self):
+        # The refusal is the one a second recorder for a ring gets on the other systems, so
+        # whatever starts a recorder says it in the same words.
+        never = threading.Event()
+        # A recorder that went on would wait to be asked to stop, for as long as it runs.
+        self.system.answers["WaitForSingleObject"] = lambda event, how_long: never.wait()
         with mock.patch.object(W, "last_error", return_value=183), \
-                self.assertRaises(SystemExit) as refused:
+                self.assertRaises(recorder.AlreadyRunning) as refused:
             self.capture.claim()
-        self.assertIn("Another JobOS recorder", str(refused.exception))
+        self.assertIn("a recorder already runs on this computer", str(refused.exception))
         self.assertEqual(self.system.called("CreateEventW"), [])
 
     def test_asking_a_recorder_to_stop_sets_its_event(self):
@@ -719,7 +724,7 @@ class OnWindows(unittest.TestCase):
         first = self.start()
         second = self.start(ready=False)
         self.assertEqual(second.wait(60), 1)
-        self.assertIn("Another JobOS recorder", second.stderr.read())
+        self.assertIn("a recorder already runs on this computer", second.stderr.read())
         self.assertIsNone(first.poll())
         self.assertTrue(W.request_stop())
         self.assertEqual(first.wait(60), 0)

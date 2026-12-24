@@ -18,6 +18,7 @@ from jobos.client import cli as client_cli
 from jobos.client import pairing
 from jobos.client import run as client_run
 from jobos.client.api import Refused, Unreachable
+from jobos.client.recorder import AlreadyRunning, helper_environment
 from jobos.server import run as server_run
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -541,6 +542,68 @@ class TwoComputers(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("cannot read", err)
         started.assert_not_called()
+
+    def test_run_is_refused_in_one_line_while_a_recorder_runs(self):
+        """However the system keeps a second recorder out, the person reads the same line,
+        and nothing was started by then."""
+        from jobos.client.recorder import supervisor
+        deliver = mock.Mock(side_effect=AssertionError("the upload loop was started"))
+        with mock.patch.object(supervisor, "Ring", side_effect=AlreadyRunning()), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None), \
+                mock.patch.object(client_run, "upload_until", deliver):
+            code, out, err = self.client("run")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "jobos: a recorder already runs on this computer. "
+                              "`jobos client stop` ends it.\n")
+        deliver.assert_not_called()
+
+    def a_recorder(self):
+        """`jobos client run` as a program of its own, for the client's directories. It
+        records nothing: the computer is not paired."""
+        started = subprocess.Popen(
+            [sys.executable, "-B", "-m", "jobos", "client", "run"], cwd=self.client_home,
+            env=helper_environment(dict(os.environ, JOBOS_HOME=str(self.client_home))),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def end():
+            if started.poll() is None:
+                started.kill()
+            started.wait()
+            for pipe in (started.stdout, started.stderr):
+                pipe.close()
+        self.addCleanup(end)
+        return started
+
+    @unittest.skipUnless(os.name == "posix", "on Windows a second recorder is kept out by a "
+                                             "name of the login session, not by a file lock")
+    def test_a_second_run_ends_at_once_and_a_killed_one_keeps_nobody_out(self):
+        # Settings that load no capture module and name devices that do not exist; the
+        # program named as ffmpeg is never started, because nothing is recorded.
+        (self.client_dirs.config / "recorder.json").write_text(json.dumps({
+            "capture": "none", "display": ":7", "far_source": "far", "near_source": "near",
+            "ffmpeg": sys.executable}), encoding="utf-8")
+        status = pairing.ring_dir(self.client_dirs) / "status.json"
+
+        def has_the_ring(program):
+            return client_cli._read(status).get("pid") == program.pid
+
+        first = self.a_recorder()
+        self.wait_for(lambda: has_the_ring(first))
+        second = self.a_recorder()
+        out, err = second.communicate(timeout=20)
+        self.assertEqual((second.returncode, out, err), (
+            1, "", "jobos: a recorder already runs on this computer. "
+                   "`jobos client stop` ends it.\n"))
+        self.assertIsNone(first.poll(), "the running recorder was not disturbed")
+        self.assertTrue(has_the_ring(first), "and the status is still its own")
+        # A recorder that is killed cannot give up its claim. The system does that for it.
+        first.kill()
+        first.wait(30)
+        third = self.a_recorder()
+        self.wait_for(lambda: has_the_ring(third))
+        third.send_signal(signal.SIGTERM)
+        self.assertEqual(third.wait(60), 0)
+        self.assertNotIn("Traceback", third.stderr.read())
 
     def test_the_ring_is_where_the_recorders_settings_put_it(self):
         elsewhere = self.client_home / "other disk" / "ring"

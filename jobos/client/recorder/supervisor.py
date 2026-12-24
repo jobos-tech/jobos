@@ -42,7 +42,7 @@ import time
 from pathlib import Path
 
 from jobos import files, paths, ring
-from jobos.client.recorder import helper_environment
+from jobos.client.recorder import AlreadyRunning, helper_environment
 
 VERSION = "1"
 """The recorder's version, as the status file and the log state it."""
@@ -92,6 +92,10 @@ VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
 needs, and copies no pixels. The grabbed BGRX picture is then uploaded and converted to NV12
 on the GPU. The colors are tagged explicitly because the converted stream would otherwise
 keep the grab's RGB matrix tag on YUV data, which tells a player to decode the planes as RGB."""
+
+LOCK = "recorder.lock"
+"""The file beside the segments on which the running recorder holds a lock. It is empty, and
+it stays when the recorder ends: the lock is the claim, not the file."""
 
 TRACKS_CACHE = "tracks.json"
 """The file beside the segments that keeps each closed audio segment's bytes per side, so that
@@ -295,6 +299,35 @@ def desktop_signal(cfg: dict) -> str:
     if bound and not os.path.exists(bound):
         return ""
     return cfg["display"] if display_alive(cfg["display"], cfg.get("xauthority")) else ""
+
+
+def claim(root: str):
+    """Become the one recorder of the ring in the directory `root`, or raise `AlreadyRunning`.
+
+    The claim is an advisory lock on a file in that directory. The system gives the lock up
+    when the process ends, however it ends, so a recorder that was killed keeps nobody out.
+    The lock belongs to this one open file, which no program the recorder starts is given,
+    so a writer that outlives its recorder for a moment does not hold the ring either.
+
+    Returns the open file, which has to stay open for as long as the recorder runs. Only a
+    lock that another process holds is taken for another recorder: a directory whose file
+    system cannot lock raises the system's own `OSError`. None on Windows, where the capture
+    module claims a name of the login session instead.
+    """
+    if os.name == "nt":
+        return None
+    import fcntl
+
+    held = open(os.path.join(root, LOCK), "ab")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        held.close()
+        raise AlreadyRunning() from None
+    except OSError:
+        held.close()
+        raise
+    return held
 
 
 def vaapi_usable(cfg: dict) -> bool:
@@ -852,6 +885,9 @@ class Ring:
         mode = {} if WINDOWS else {"mode": 0o700}
         for directory in (cfg["root"], os.path.dirname(os.path.abspath(cfg["log_path"]))):
             os.makedirs(directory, exist_ok=True, **mode)
+        # First of all, so that a recorder which finds another one at work ends without
+        # having opened the log, loaded a capture module or written a status.
+        self.lock = claim(cfg["root"])
         self.logfh = open(cfg["log_path"], "a", encoding="utf-8")
         self.writers = ring_writers(cfg, self.logfh)
         self.capture = None
@@ -1061,7 +1097,12 @@ def main(argv: list[str] | None = None) -> int:
     if reason:
         print(reason, file=sys.stderr)
         return 1
-    return Ring(cfg).run()
+    try:
+        recorder = Ring(cfg)
+    except AlreadyRunning as refused:
+        print(refused, file=sys.stderr)
+        return 1
+    return recorder.run()
 
 
 if __name__ == "__main__":

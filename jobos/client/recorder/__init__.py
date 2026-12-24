@@ -26,6 +26,18 @@ import sys
 from pathlib import Path
 
 
+class AlreadyRunning(Exception):
+    """Raised where a recorder starts while another one runs for the same ring.
+
+    Two recorders would write the same segments and the same status file, so the one that
+    starts second ends before it writes anything. Whatever started it prints this text.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("a recorder already runs on this computer. "
+                         "`jobos client stop` ends it.")
+
+
 def helper(module: str, *arguments: object, python: str | None = None) -> list[str]:
     """The command that runs a capture module's own program, for the supervisor to start.
 

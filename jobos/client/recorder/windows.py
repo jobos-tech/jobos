@@ -254,7 +254,7 @@ class Capture(shared.Capture):
         create = function("kernel32", "CreateMutexW", c_void_p, c_void_p, c_int, c_wchar_p)
         self.mutex = create(None, 1, RUNNING)       # held until the process ends
         if last_error() == 183:                     # ERROR_ALREADY_EXISTS
-            sys.exit("Another JobOS recorder runs in this session.")
+            raise recorder.AlreadyRunning()
         # An event that stays set until it is reset by hand, and starts unset.
         event = function("kernel32", "CreateEventW", c_void_p, c_void_p, c_int, c_int,
                          c_wchar_p)(None, 1, 0, STOP)

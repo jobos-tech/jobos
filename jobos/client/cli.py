@@ -216,7 +216,7 @@ def _run(args: argparse.Namespace) -> int:
     only while this computer is paired and not paused, so the program may be started before
     either and left running.
     """
-    from jobos.client.recorder import supervisor
+    from jobos.client.recorder import AlreadyRunning, supervisor
 
     dirs = paths.prepare(paths.dirs())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -231,7 +231,11 @@ def _run(args: argparse.Namespace) -> int:
         print(f"jobos: {reason} ({settings})", file=sys.stderr)
         return 1
 
-    recorder = supervisor.Ring(cfg)
+    try:
+        recorder = supervisor.Ring(cfg)
+    except AlreadyRunning as refused:
+        print(f"jobos: {refused}", file=sys.stderr)
+        return 1
     stop, broken = threading.Event(), []
 
     def deliver() -> None:

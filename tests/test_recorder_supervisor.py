@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import io
 import json
 import os
@@ -15,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import ring
-from jobos.client.recorder import helper_environment
+from jobos.client.recorder import AlreadyRunning, helper_environment
 from jobos.client.recorder import supervisor as S
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC
@@ -135,6 +136,8 @@ class Case(unittest.TestCase):
         self.cfg.update(settings)
         made = S.Ring(self.cfg)
         self.addCleanup(made.logfh.close)
+        if made.lock:
+            self.addCleanup(made.lock.close)
         return made
 
     def capturing_ring(self, **settings):
@@ -490,9 +493,10 @@ class Status(Case):
         self.assertEqual((status["video"]["state"], status["audio"]["state"]), ("running", "idle"))
         self.assertEqual(status["max_bytes"], self.cfg["max_bytes"])
         self.assertEqual(status["pruned"], {"files": 0, "bytes": 0})
-        # No temporary file stays behind.
+        # No temporary file stays behind. The lock file is the running recorder's claim.
         self.assertEqual(sorted(os.listdir(self.root)),
-                         sorted(segment_files(self.root) + ["status.json"]))
+                         sorted(segment_files(self.root) + ["status.json"]
+                                + ([S.LOCK] if made.lock else [])))
 
     def test_the_status_names_the_profile_and_the_display(self):
         made = self.new_ring()
@@ -539,6 +543,57 @@ class Status(Case):
         for call in make.call_args_list:
             # No mode, by position or by name.
             self.assertEqual((len(call.args), "mode" in call.kwargs), (1, False), call)
+
+
+@unittest.skipUnless(os.name == "posix", "the ring is claimed by a file lock; on Windows the "
+                                         "capture module claims a name of the login session")
+class OneRecorderPerRing(Case):
+    """Two recorders for one ring would write the same segments and the same status file, so
+    a recorder that starts while another one runs is refused."""
+
+    def test_a_second_recorder_for_the_ring_is_refused_and_the_first_is_unharmed(self):
+        first = self.new_ring()
+        Path(self.cfg["status_path"]).write_text("the first one's", encoding="utf-8")
+        second = dict(self.cfg, capture="auto", log_path=os.path.join(self.tmp, "second.log"))
+        with mock.patch.object(S, "capture_module") as load, \
+                self.assertRaises(AlreadyRunning) as refused:
+            S.Ring(second)
+        self.assertEqual(str(refused.exception), "a recorder already runs on this computer. "
+                                                 "`jobos client stop` ends it.")
+        # It ended before it opened a log or loaded a capture module, and the status is still
+        # what the running recorder wrote.
+        load.assert_not_called()
+        self.assertFalse(os.path.exists(second["log_path"]))
+        self.assertEqual(Path(self.cfg["status_path"]).read_text(encoding="utf-8"),
+                         "the first one's")
+        # The first one still has the ring, and no program it starts is given the claim.
+        with self.assertRaises(AlreadyRunning):
+            S.Ring(dict(self.cfg))
+        self.assertFalse(os.get_inheritable(first.lock.fileno()))
+        # Once it has ended, the ring is free. The lock file stays and means nothing.
+        first.lock.close()
+        self.assertTrue(os.path.exists(os.path.join(self.root, S.LOCK)))
+        self.new_ring()
+
+    def test_another_ring_is_recorded_beside_the_first(self):
+        """The claim is on the ring, not on the account: a second copy of JobOS with
+        directories of its own records while the first one does."""
+        self.new_ring()
+        other = os.path.join(self.tmp, "other")
+        beside = S.Ring(dict(self.cfg, root=os.path.join(other, "ring"),
+                             log_path=os.path.join(other, "recorder.log")))
+        self.addCleanup(beside.logfh.close)
+        self.addCleanup(beside.lock.close)
+        self.assertTrue(os.path.exists(os.path.join(other, "ring", S.LOCK)))
+
+    def test_a_ring_that_cannot_be_locked_is_not_recorded_into(self):
+        """Only a lock that another recorder holds is taken for another recorder."""
+        import fcntl
+        with mock.patch.object(fcntl, "flock", side_effect=OSError(errno.ENOLCK, "no locks")), \
+                self.assertRaises(OSError) as failed:
+            S.claim(self.root)
+        self.assertNotIsInstance(failed.exception, AlreadyRunning)
+        S.claim(self.root).close()
 
 
 class OneListingPerPass(Case):
@@ -1289,6 +1344,16 @@ class EntryPoint(Case):
         code, _started, out, _err = self.main("--root", self.root, "--status", ffmpeg=False)
         self.assertEqual((code, out.strip()), (0, "{}"))
 
+    def test_a_recorder_that_is_refused_its_ring_ends_with_one_line(self):
+        err = io.StringIO()
+        with mock.patch.object(S, "Ring", side_effect=AlreadyRunning()), \
+                mock.patch.object(S.shutil, "which", lambda name: name), \
+                mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}), \
+                contextlib.redirect_stderr(err):
+            code = S.main([])
+        self.assertEqual((code, err.getvalue()), (
+            1, "a recorder already runs on this computer. `jobos client stop` ends it.\n"))
+
     def test_the_command_line_overrides_the_settings_file(self):
         path = self.settings_file({"segment_seconds": 60, "max_bytes": 5})
         code, started, _out, _err = self.main("--config", path, "--segment-seconds", "120",
@@ -1517,6 +1582,7 @@ class RealWriters(unittest.TestCase):
                                return_value=types.SimpleNamespace(Capture=Patterns)):
             made = S.Ring(cfg)
         self.addCleanup(made.logfh.close)
+        self.addCleanup(made.lock.close)
         self.addCleanup(lambda: [writer.stop() for writer in made.writers])
         video, audio = made.writers
 
