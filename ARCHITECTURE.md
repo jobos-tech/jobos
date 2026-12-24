@@ -91,17 +91,25 @@ reach its server keeps recording into the ring up to its size limit and catches 
 is reachable again. The client always dials out; the server never opens a connection to a client,
 so a client needs no open port, no tunnel and no inbound firewall rule.
 
+A recording is delivered only under the pairing it was made under. When a computer is paired
+anew, what is still in its ring goes to the new server only if the earlier pairing was with the
+same server for the same job. Otherwise the recordings that no server has are moved out of the
+ring, to a directory where nothing sends them.
+
 ### Capture per system
 
 | System | Screen | Sound | What the person grants |
 |---|---|---|---|
 | Linux, X11 | `ffmpeg` `x11grab` | PulseAudio or PipeWire: the default output's monitor and the default input | nothing |
-| Linux, Wayland | the ScreenCast portal, read through PipeWire | as X11 | the portal's screen-sharing dialog, once |
-| macOS | ScreenCaptureKit, through a small helper application | ScreenCaptureKit (system sound and microphone) | Screen Recording and Microphone for the helper |
+| Linux, Wayland | the ScreenCast portal, read through PipeWire by GStreamer | as X11 | the portal's screen-sharing dialog, once (`jobos client allow`) |
+| macOS | ScreenCaptureKit, through a small helper application | ScreenCaptureKit (system sound and microphone) | Screen & System Audio Recording, and Microphone: for the helper application, or for the terminal while the recorder is started by hand in one |
 | Windows | Desktop Duplication through `ffmpeg` `ddagrab`, GDI as a fallback | WASAPI: loopback of the default output, and the default microphone | nothing |
 
-Where a hardware H.264 encoder passes a test encode it is used (VA-API on X11, VideoToolbox on
-macOS, Quick Sync, NVENC or AMF on Windows); otherwise the encoder is x264.
+On X11 and on Windows a hardware H.264 encoder is used where it passes a test encode (VA-API;
+Quick Sync, NVENC or AMF), and x264 otherwise. On Wayland the encoder is GStreamer's x264. On
+macOS it is VideoToolbox, which encodes in software on a Mac without a hardware encoder.
+
+What each of these needs to be installed is listed, found or missing, by `jobos client check`.
 
 ## The server
 
@@ -112,7 +120,7 @@ The server listens on `127.0.0.1:8760` unless told otherwise. Two kinds of calle
 | Caller | Credential | May do |
 |---|---|---|
 | A client | its own token, issued when it is paired | report its status, upload segments, ask what the server already holds of its own uploads |
-| The owner | the owner token, a file in the server's data directory that only the owner's account can read | everything; accepted from loopback only |
+| The owner | the owner token, a file in the server's configuration directory that only the owner's account can read | everything; accepted from loopback only |
 
 A client token cannot read a recording, a transcript or anything about another client. It is a
 credential for delivering, not for reading. The owner API is not reachable from another machine at
@@ -206,7 +214,8 @@ terminal on the server.
 
 **No third-party Python packages in the server and the uploader.** A recorder is installed on
 computers that have nothing else of ours; the fewer parts, the fewer ways for an install to fail.
-`ffmpeg` is the one program JobOS expects to find.
+`ffmpeg` is the one program JobOS expects to find everywhere. Capture adds what the system
+makes necessary: GStreamer and the desktop's bindings on Wayland, a helper application on macOS.
 
 **Raw recordings are kept and everything else is derived.** Recognition and models improve; a
 transcript made today can be made again better next year only if the sound is still there.
@@ -216,13 +225,16 @@ transcript made today can be made again better next year only if the sound is st
 | Part | State |
 |---|---|
 | This design | written |
-| Package, command line, paths per system | not started |
-| Ring format library | not started |
-| Server: store, pairing, uploads | not started |
-| Client: uploader | not started |
-| Client: recorder on Linux, macOS, Windows | not started |
+| Package, command line, paths per system | built; its tests run on Linux, macOS and Windows |
+| Ring format library | built |
+| Server: store, pairing, uploads | built |
+| Client: uploader | built |
+| Client: recorder on Linux | records on X11 (tried with Xfce) and on Wayland (tried with GNOME) |
+| Client: recorder on Windows | records through GDI; Desktop Duplication has not run on a real graphics chip yet |
+| Client: recorder on macOS | the helper application builds and answers; no recording has been made yet |
 | Start at login on the three systems | not started |
-| Timeline | not started |
+| Timeline | stretches of recording and a picture at any moment, from the command line and the owner API; no clips, no page |
+| Extension points | not started |
 | Hermes plugin | not started |
 | Meetings and transcripts | not started |
 | Memory, tasks | not started |
