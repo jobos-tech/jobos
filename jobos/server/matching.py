@@ -50,20 +50,29 @@ def share(draft: str, message: str) -> float:
     and in whatever order, with spaces and case set aside. A message that holds the draft
     whole has every word of it and so the share 1, provided the draft stands between words
     there: a draft that stands inside longer words, as `ok` does in `book`, brings no word
-    with it. An empty text carries nothing and is carried by nothing.
+    with it.
+
+    A draft with fewer than two distinct words is not measured so, because one word stands
+    in many messages that are not the draft. It is carried, with the share 1, only by a
+    message that says the same and nothing else: the message's words, in their order, are
+    the draft's, or, for a draft without any word, such as an emoji, the two texts are equal
+    with spaces and case set aside. Any other message carries nothing of it.
+
+    An empty text carries nothing and is carried by nothing.
 
     A word is a run of letters, digits and underscores. In a script that puts no spaces
     between words, a word is therefore what stands between two punctuation marks, often a
-    whole sentence. A draft without any word, such as an emoji, has no share to measure and
-    is carried only whole, by a message that holds it anywhere.
+    whole sentence, and a draft of one such sentence is carried only by a message that is
+    that sentence.
     """
     held, holding = _flat(draft), _flat(message)
     if not held:
-        return 0.0    # an empty text would be found in every message
+        return 0.0    # two empty texts are equal, and neither says anything
     words = _words(held)
-    if not words:
-        return 1.0 if held in holding else 0.0
-    return len(words & _words(holding)) / len(words)
+    if len(words) >= 2:
+        return len(words & _words(holding)) / len(words)
+    same = _wording(held) == _wording(holding) if words else held == holding
+    return 1.0 if same else 0.0
 
 
 def answered(message, drafts, others=()) -> dict | None:
@@ -95,9 +104,10 @@ def answered(message, drafts, others=()) -> dict | None:
       person's to send at that moment: a ready one, or one that was replaced no earlier. A
       message is often read long after it was sent, and the draft may have been replaced
       meanwhile. Of a draft and its replacement exactly one stands at any moment.
-    - The message carries a draft from `MATCH` of its words (`share`). For a draft written
-      for the message's conversation that is enough. One written for another conversation
-      is known only by `MOVED_WORDS` distinct words or more, and only where the message's
+    - The message carries a draft from `MATCH` of its words (`share`), and a draft of fewer
+      than two distinct words only where it says nothing else. For a draft written for the
+      message's conversation that is enough. One written for another conversation is known
+      only by `MOVED_WORDS` distinct words or more, and only where the message's
       conversation is the person's chat with whoever asked: its title is the name of the
       author of the message the task was filed for, with spaces and case set aside.
     - The message is the one draft it carries best. Of several carried equally well it is
@@ -211,9 +221,14 @@ def _flat(text: str | None) -> str:
     return " ".join((text or "").split()).casefold()
 
 
+def _wording(text: str | None) -> list:
+    """The words of a text in the order they stand, case set aside."""
+    return _WORD.findall(_flat(text))
+
+
 def _words(text: str | None) -> frozenset:
     """The distinct words of a text, case set aside."""
-    return frozenset(_WORD.findall(_flat(text)))
+    return frozenset(_wording(text))
 
 
 def _letters(text: str | None) -> int:

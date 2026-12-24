@@ -89,10 +89,6 @@ class Share(unittest.TestCase):
         brings none of the draft's words with it."""
         for draft, message, expected, why in (
             ("OK", "Please book a room", 0.0, "inside a longer word"),
-            ("ok", "ok.", 1.0, "before a full stop"),
-            ("ok", "it is ok", 1.0, "at the end, after a space"),
-            ("ok", "ok ok", 1.0, "twice"),
-            ("ok", "bookkeeping is ok", 1.0, "once inside a word and once free"),
             ("review it", "preview items", 0.0, "two words, each inside a longer one"),
             ("review it", "Please review it.", 1.0, "the same two words, free"),
             ("review it", "I will preview it", 0.5, "only its first word inside a longer one"),
@@ -100,7 +96,6 @@ class Share(unittest.TestCase):
             ("...and now", "Well...and now.", 1.0, "a draft that begins with a mark, after a word"),
             ("and now...", "and now...really", 1.0, "one that ends with a mark, before a word"),
             ("...and now", "Well...and nowhere", 0.5, "its mark after a word, its end inside one"),
-            ("👍", "👍👍", 1.0, "a draft without a word is held wherever it stands"),
         ):
             with self.subTest(why):
                 self.assertEqual(share(draft, message), expected)
@@ -118,25 +113,59 @@ class Share(unittest.TestCase):
         self.assertEqual(share(words(10), words(7)), 0.7)
         self.assertEqual(share(words(20), words(14)), 0.7)
 
-    def test_a_draft_without_a_word_is_carried_only_whole(self):
-        self.assertEqual(share("👍", "Thanks 👍"), 1.0)
-        self.assertEqual(share("👍", "👍"), 1.0)
-        self.assertEqual(share("👍", "Thanks!"), 0.0)
-        self.assertEqual(share("👍", "👎"), 0.0)
-        self.assertEqual(share("...", "Wait... what?"), 1.0)
-        self.assertEqual(share("...", "Wait, what?"), 0.0)
+    def test_a_draft_of_one_word_is_carried_only_by_a_message_that_says_nothing_else(self):
+        """One word stands in many messages that are not the draft."""
+        for draft, message, expected, why in (
+            ("OK.", "ok!", 1.0, "the word with another mark and in other case"),
+            ("ok", "ok.", 1.0, "the word before a full stop"),
+            ("Yes.", " yes\n", 1.0, "the word with a space and a line break around it"),
+            ("ok", "ok, will do", 0.0, "words after it"),
+            ("ok", "it is ok", 0.0, "words before it"),
+            ("Yes.", "Yes, both of them", 0.0, "the first word of a longer answer"),
+            ("ok", "ok ok", 0.0, "the word twice"),
+            ("ok", "bookkeeping is ok", 0.0, "the word once inside a longer one and once free"),
+            ("Yes.", "No.", 0.0, "another word"),
+            ("no no", "No, no!", 1.0, "a draft that says its one word twice"),
+            ("no no", "no", 0.0, "that draft, and the word once"),
+            ("no no", "no no no", 0.0, "that draft, and the word three times"),
+        ):
+            with self.subTest(why):
+                self.assertEqual(share(draft, message), expected)
 
-    def test_a_draft_of_one_word(self):
-        self.assertEqual(share("Yes.", "Yes, both of them"), 1.0, "its one word is there")
-        self.assertEqual(share("Yes.", "No."), 0.0)
+    def test_a_draft_without_a_word_is_carried_only_by_a_message_that_is_the_same(self):
+        for draft, message, expected, why in (
+            ("👍", "👍", 1.0, "the emoji alone"),
+            ("👍", " 👍\n", 1.0, "the emoji with a space and a line break around it"),
+            ("👍", "Thanks 👍", 0.0, "the emoji after a word"),
+            ("👍", "👍👍", 0.0, "the emoji twice"),
+            ("👍", "👍!", 0.0, "the emoji and a mark"),
+            ("👍", "Thanks!", 0.0, "a word and no emoji"),
+            ("👍", "👎", 0.0, "another emoji"),
+            ("...", "...", 1.0, "three marks"),
+            ("...", "Wait... what?", 0.0, "the marks between words"),
+            ("...", "Wait, what?", 0.0, "other marks between words"),
+        ):
+            with self.subTest(why):
+                self.assertEqual(share(draft, message), expected)
+
+    def test_a_draft_of_two_different_words_is_measured_by_its_share(self):
+        for draft, message, expected, why in (
+            ("Yes, sure.", "Yes, both of them", 0.5, "one of its two words"),
+            ("Yes, sure.", "Sure, yes, both of them", 1.0, "both, among others, in another order"),
+        ):
+            with self.subTest(why):
+                self.assertEqual(share(draft, message), expected)
 
     def test_a_script_that_puts_no_spaces_between_words(self):
-        """What stands between two marks is one word there, so a sentence is carried whole
-        or not at all."""
-        self.assertEqual(share("我明天上午在公司。", "好的，我明天上午在公司。"), 1.0, "held whole")
-        self.assertEqual(share("我明天上午在公司。", "我今天上午在公司。"), 0.0, "one character changed")
-        self.assertEqual(share("我明天上午在公司，下午不在。", "我明天上午在公司，下午也在。"), 0.5,
-                         "one of its two parts")
+        """What stands between two marks is one word there. So a sentence of one part is a
+        draft of one word, and a longer one is carried part by part."""
+        one, two = "我明天上午在公司。", "我明天上午在公司，下午不在。"
+        self.assertEqual(share(one, "我明天上午在公司！"), 1.0, "one part, with another mark")
+        self.assertEqual(share(one, "好的，我明天上午在公司。"), 0.0, "one part, after another")
+        self.assertEqual(share(one, "我今天上午在公司。"), 0.0, "one character changed")
+        self.assertEqual(share(two, "好的，我明天上午在公司，下午不在。"), 1.0,
+                         "two parts, after another")
+        self.assertEqual(share(two, "我明天上午在公司，下午也在。"), 0.5, "one of its two parts")
 
 
 class Case(unittest.TestCase):
@@ -228,8 +257,10 @@ class Carried(Case):
             (BRIEF, "Yes, that works. Thank you!", taken(1, "words")),
             ("Yes.", "yes", taken(1, "words")),
             ("Yes.", "No.", None),
+            ("Yes.", "Yes, but not before Friday.", None),
             ("OK", "Please book a room", None),
-            ("👍", "Thanks 👍", taken(1, "words")),
+            ("👍", "👍", taken(1, "same")),
+            ("👍", "Thanks 👍", None),
             ("👍", "Thanks!", None),
         ):
             with self.subTest(draft=text[:20], said=said):
@@ -303,7 +334,7 @@ class ExactlyOne(Case):
 
     def test_two_drafts_carried_equally_well_in_one_conversation_are_neither(self):
         for first, second, said, why in (
-            ("Yes.", "Yes.", "Yes, both", "two short drafts of the same words"),
+            ("Yes.", "Yes.", "Yes!", "two short drafts of the same word"),
             (REPLY, REPLY, REPLY, "two drafts of the same text"),
             (REPLY, BRIEF, f"{BRIEF} {REPLY}", "a message that holds two drafts whole"),
             (REPLY, LONGER, LONGER, "one held whole, and every word of the other"),
@@ -510,6 +541,13 @@ class OwnWords(Case):
             with self.subTest(why):
                 self.assertEqual(self.answer(message(said, quote=quote), [draft(1)]), expected)
 
+    def test_a_message_that_only_begins_with_a_draft_of_one_word_is_an_answer_in_own_words(self):
+        waiting = [draft(1, "Yes.")]
+        said = "Yes, but not before Friday."
+        self.assertIsNone(self.answer(message(said), waiting), "it quotes nothing")
+        self.assertEqual(self.answer(message(said, quote=ASKED), waiting),
+                         taken(1, "quoted", 0.0), "it quotes the message of the task")
+
     def test_a_quote_ties_from_twenty_letters_and_digits(self):
         numbers = "Is it 12345678 and 123456789 again?"
         for about, quote, expected, why in (
@@ -625,7 +663,9 @@ class WithoutSpaces(Case):
     def test_a_draft_is_carried_whole_or_part_by_part(self):
         for text, said, expected, why in (
             (self.ONE, self.ONE, taken(1, "same"), "sent as written"),
-            (self.ONE, f"好的，{self.ONE}", taken(1, "words"), "held whole, after another part"),
+            (self.ONE, "我明天上午在公司！", taken(1, "words"), "its one part, with another mark"),
+            (self.ONE, f"好的，{self.ONE}", None, "its one part, after another part"),
+            (self.TWO, f"好的，{self.TWO}", taken(1, "words"), "its two parts, after another part"),
             (self.ONE, "我今天上午在公司。", None, "one character of its one part changed"),
             (self.TWO, "我明天上午在公司，下午也在。", None, "one of its two parts changed"),
             (self.TWO, "下午不在，我明天上午在公司。", taken(1, "words"), "its parts in another order"),
