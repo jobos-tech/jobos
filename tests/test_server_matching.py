@@ -591,5 +591,41 @@ class OwnWords(Case):
                          "a short draft from elsewhere is not carried here: the quote decides")
 
 
+class WithoutSpaces(Case):
+    """A script that puts no spaces between words. A word there is what stands between two
+    marks, and a letter is one of its characters."""
+
+    ONE = "我明天上午在公司。"                 # one part, which is one word
+    TWO = "我明天上午在公司，下午不在。"        # two parts
+
+    def test_a_draft_is_carried_whole_or_part_by_part(self):
+        for text, said, expected, why in (
+            (self.ONE, self.ONE, taken(1, "same"), "sent as written"),
+            (self.ONE, f"好的，{self.ONE}", taken(1, "words"), "held whole, after another part"),
+            (self.ONE, "我今天上午在公司。", None, "one character of its one part changed"),
+            (self.TWO, "我明天上午在公司，下午也在。", None, "one of its two parts changed"),
+            (self.TWO, "下午不在，我明天上午在公司。", taken(1, "words"), "its parts in another order"),
+        ):
+            with self.subTest(why):
+                self.assertEqual(self.answer(message(said), [draft(1, text)]), expected)
+
+    def test_elsewhere_the_parts_are_the_words_that_are_counted(self):
+        for parts, expected in ((8, taken(1, "same")), (7, None)):
+            with self.subTest(parts=parts):
+                text = "，".join("甲乙丙丁戊己庚辛"[:parts]) + "。"
+                elsewhere = message(text, conversation=ADA)
+                self.assertEqual(self.answer(elsewhere, [draft(1, text)]), expected)
+        self.assertIsNone(self.answer(message(self.TWO, conversation=ADA), [draft(1, self.TWO)]),
+                          "a sentence of two parts is two words, however long it is")
+
+    def test_a_quote_is_measured_by_its_characters(self):
+        about = "请问你明天上午能不能把季度报告的数字发给我，谢谢。"
+        for letters, expected in ((20, taken(1, "quoted", 0.0)), (19, None)):
+            with self.subTest(letters=letters):
+                said = message("好的，马上。", quote=about[:letters])
+                waiting = [draft(1, self.ONE, about=about)]
+                self.assertEqual(self.answer(said, waiting), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
