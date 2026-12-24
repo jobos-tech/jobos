@@ -18,3 +18,33 @@ asks it for the arguments and feeders of each writer, tells it when a feeder end
 on every pass whether recording is allowed now: the person is logged in at the screen, the
 screen is not locked, recording is not paused and this computer is paired with a server.
 """
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+
+def helper(module: str, *arguments: object, python: str | None = None) -> list[str]:
+    """The command that runs a capture module's own program, for the supervisor to start.
+
+    Some capture work has to be a process of its own (a feeder that the encoder reads from, the
+    holder of a screen-sharing session). Those programs are the capture modules themselves, run
+    with a verb: `helper("linux", "feed", address)`.
+    """
+    return [python or sys.executable, "-B", "-m", f"{__name__}.{module}", *map(str, arguments)]
+
+
+def helper_environment(env: dict[str, str]) -> dict[str, str]:
+    """`env` with the import path that lets a helper find this package.
+
+    An installed JobOS needs nothing. A checkout that is run in place is found through the
+    current directory of whoever started it, which a child started elsewhere would not have.
+    """
+    root = str(Path(__file__).resolve().parents[3])
+    known = env.get("PYTHONPATH", "")
+    if root not in known.split(os.pathsep):
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, [root, known]))
+    return env
+
