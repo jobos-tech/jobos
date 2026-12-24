@@ -13,6 +13,7 @@ import io
 import json
 import os
 import plistlib
+import signal
 import subprocess
 import sys
 import tempfile
@@ -299,6 +300,31 @@ class Feeders(unittest.TestCase):
         # Silence around them, on the clock: what the application sent is all there is to hear.
         self.assertEqual(([s for s in stereo[0::2] if s], [s for s in stereo[1::2] if s]),
                          ([7, 7, 7, 8], [9, 9]))
+
+    def test_an_interrupt_from_the_terminal_ends_the_feeder_without_a_traceback(self):
+        """Ctrl-C in the terminal that started the recorder reaches every process of it at
+        once: the recorder, which stops its feeders anyway, and the feeders themselves."""
+        program = self.program('#!/bin/sh\nexec sleep 30\n', b"")
+        with tempfile.TemporaryDirectory() as elsewhere, tempfile.TemporaryFile() as said:
+            # A group of its own, so that the script can be ended with it: unlike the
+            # application, the script does not watch the feeder and end when it does.
+            feeder = subprocess.Popen(recorder.helper("macos", "sound", program), cwd=elsewhere,
+                                      env=recorder.helper_environment(dict(os.environ)),
+                                      stdout=subprocess.PIPE, stderr=said,
+                                      start_new_session=True)
+            try:
+                # It writes silence on the clock, so the first samples say that it runs.
+                self.assertEqual(len(feeder.stdout.read(4)), 4)
+                feeder.send_signal(signal.SIGINT)
+                code = feeder.wait(timeout=20)
+            finally:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(feeder.pid, signal.SIGKILL)
+                feeder.wait()
+                feeder.stdout.close()
+            said.seek(0)
+            self.assertEqual(said.read(), b"")
+        self.assertEqual(code, 0)
 
     def feed(self, script, display=(1, 64, 48, 1.0), pictures=50):
         """Run the screen feeder until it ends or its reader goes away after so many pictures:

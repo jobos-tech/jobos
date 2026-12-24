@@ -319,7 +319,10 @@ def end(code):
 
 def main(argv):
     # Asked to stop, end at once. The application's process watches this one and ends with it.
-    signal.signal(signal.SIGTERM, lambda *_: end(0))
+    # An interrupt from the terminal reaches this process together with the recorder that
+    # started it, which is stopping it in that same moment.
+    for asked in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(asked, lambda *_: end(0))
     out = sys.stdout.buffer
     if argv[0] == "sound":
         shared.interleave(Sound(argv[1]).sides, out, clock)
