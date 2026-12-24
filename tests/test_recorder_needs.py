@@ -209,8 +209,9 @@ class OnAMac(Computer):
         found = self.check("darwin")
         self.assertEqual(self.missing("darwin"), ["macOS 15 or later", "the helper application"])
         self.assertIn("14.7", found["macOS 15 or later"].detail)
-        self.assertIn(f"it is not at {self.program}; ", found["the helper application"].detail)
-        self.assertIn("helpers/macos/build.sh", found["the helper application"].detail)
+        self.assertEqual(found["the helper application"].detail,
+                         f"it is not at {self.program}; build it with `jobos client helper "
+                         "build`")
 
     def test_a_missing_ffmpeg_names_homebrew(self):
         self.programs.discard("ffmpeg")

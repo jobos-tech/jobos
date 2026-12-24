@@ -3,24 +3,30 @@
 No test here compiles anything or needs a Mac. `swiftc`, `codesign` and `uname` are small
 scripts in a temporary directory, which is the whole `PATH` while a build runs, beside links
 to the few programs of the system that the build script uses. The script runs on a copy of
-the application's sources, so that nothing is written into the repository.
+the application's sources, so that nothing is written into the repository, and the command
+`jobos client helper build` runs for an account whose home is a temporary directory.
 """
 
 import contextlib
+import fnmatch
 import io
 import os
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from jobos import cli, programs
 from jobos.client import cli as client_cli
-from jobos.client.recorder import macos
+from jobos.client.recorder import macos, macos_build, supervisor
 
-SOURCES = Path(__file__).resolve().parents[1] / "helpers" / "macos"
+ROOT = Path(__file__).resolve().parents[1]
+SOURCES = ROOT / "jobos" / "client" / "recorder" / "macos_app"
 FILES = ("JobOS.swift", "Info.plist", "JobOS.entitlements", "build.sh")
 
 SH = shutil.which("sh")
@@ -55,6 +61,8 @@ STAND_INS = {
     fi
     shift
 done
+# A compiler may leave a file of its own in the directory it runs in.
+: > JobOS.o
 """,
     "codesign": """#!/bin/sh
 # A stand-in for codesign: it notes its arguments.
@@ -110,6 +118,46 @@ def tree(root):
             for path in sorted(root.rglob("*")) if path.is_file()}
 
 
+def built(sources, app, identity="-"):
+    """The calls that build the application at `app` from `sources` and sign it."""
+    return [
+        call("swiftc", "-O", "-swift-version", "5", "-target", "arm64-apple-macos15.0",
+             sources / "JobOS.swift", "-o", app / "Contents" / "MacOS" / "JobOS"),
+        call("codesign", "--force", "--timestamp=none", "--options", "runtime",
+             "--entitlements", sources / "JobOS.entitlements", "-s", identity, app),
+        call("codesign", "--verify", "--strict", app)]
+
+
+class Sources(unittest.TestCase):
+    """The files that the application is built from, as the package holds and ships them."""
+
+    def test_the_package_holds_the_four_files(self):
+        self.assertEqual(sorted(macos_build.SOURCES), sorted(FILES))
+        for name in FILES:
+            with self.subTest(name):
+                self.assertTrue((SOURCES / name).read_bytes())
+                self.assertEqual(macos_build.source(name).read_bytes(),
+                                 (SOURCES / name).read_bytes())
+
+    def test_their_directory_holds_nothing_else_and_is_no_package_of_its_own(self):
+        held = sorted(path.name for path in SOURCES.iterdir()
+                      if path.is_file() and not path.name.startswith("."))
+        self.assertEqual(held, sorted(FILES))
+
+    def test_the_project_ships_them_with_the_package(self):
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        setuptools = project["tool"]["setuptools"]
+        shipped = setuptools["package-data"]["jobos.client.recorder"]
+        for name in FILES:
+            with self.subTest(name):
+                self.assertTrue(any(fnmatch.fnmatchcase(f"macos_app/{name}", pattern)
+                                    for pattern in shipped), shipped)
+        # Data is shipped with a package that is itself shipped.
+        self.assertTrue((SOURCES.parent / "__init__.py").is_file())
+        self.assertTrue(any(fnmatch.fnmatchcase("jobos.client.recorder", pattern)
+                            for pattern in setuptools["packages"]["find"]["include"]))
+
+
 @with_a_shell
 class BuildScript(unittest.TestCase):
     """`build.sh`, run as a person runs it, on a Mac made of stand-ins."""
@@ -132,13 +180,7 @@ class BuildScript(unittest.TestCase):
         return done.returncode, done.stdout, done.stderr
 
     def built(self, app, identity="-"):
-        """The calls that build and sign the application at `app`."""
-        return [
-            call("swiftc", "-O", "-swift-version", "5", "-target", "arm64-apple-macos15.0",
-                 self.sources / "JobOS.swift", "-o", app / "Contents" / "MacOS" / "JobOS"),
-            call("codesign", "--force", "--timestamp=none", "--options", "runtime",
-                 "--entitlements", self.sources / "JobOS.entitlements", "-s", identity, app),
-            call("codesign", "--verify", "--strict", app)]
+        return built(self.sources, app, identity)
 
     def test_without_an_argument_the_application_is_written_beside_the_script(self):
         code, out, err = self.build()
@@ -249,14 +291,12 @@ class AMac(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def client(self, *words):
+        """Run `jobos client ...` as the person would, in their home directory."""
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with contextlib.chdir(self.home), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
             code = cli.main(["client", *words])
         return code, out.getvalue(), err.getvalue()
-
-
-class CheckAndAllow(AMac):
-    """What `jobos client check` and `jobos client allow` say about the application."""
 
     def checked(self):
         """The line of `jobos client check` about the helper application."""
@@ -265,18 +305,23 @@ class CheckAndAllow(AMac):
         [line] = [line for line in out.splitlines() if "the helper application" in line]
         return line
 
+
+class CheckAndAllow(AMac):
+    """What `jobos client check` and `jobos client allow` say about the application."""
+
     def test_check_names_the_place_where_the_application_is_or_is_missing(self):
-        self.assertTrue(self.checked().startswith(
-            f"missing  the helper application: it is not at {self.program}; "))
+        self.assertEqual(self.checked(),
+                         f"missing  the helper application: it is not at {self.program}; "
+                         "build it with `jobos client helper build`")
         self.program.parent.mkdir(parents=True)
         self.program.touch()
         self.assertEqual(self.checked(), f"ok       the helper application: {self.program}")
 
-    def test_allow_says_where_the_application_is_missing(self):
+    def test_allow_names_the_command_that_builds_the_missing_application(self):
         code, out, err = self.client("allow")
         self.assertEqual((code, out), (1, ""))
-        self.assertTrue(err.startswith(
-            f"jobos: the helper application is not at {self.program}. "), err)
+        self.assertEqual(err, f"jobos: the helper application is not at {self.program}. "
+                              "Build it with `jobos client helper build`.\n")
 
     @with_a_shell
     def test_allow_asks_through_the_application_that_is_found(self):
@@ -289,6 +334,212 @@ class CheckAndAllow(AMac):
                       out)
         self.assertEqual(self.program.with_name("JobOS.calls").read_text(encoding="utf-8"),
                          "JobOS \nJobOS state\n", "asked, and then asked what is allowed")
+
+
+class WithoutBuilding(AMac):
+    """What `jobos client helper` does where it builds nothing."""
+
+    def test_on_another_system_there_is_nothing_to_build(self):
+        self.assertEqual(macos_build._system(), sys.platform)
+        for system in ("linux", "win32"):
+            for words in ((), ("--to", str(self.home / "elsewhere"))):
+                with self.subTest(system, words=words), \
+                        mock.patch.object(macos_build, "_system", lambda: system):
+                    code, out, err = self.client("helper", "build", *words)
+                    self.assertEqual((code, out, err), (
+                        0, "Nothing to build: the helper application is needed on macOS "
+                           "only.\n", ""))
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_helper_takes_the_one_command_build(self):
+        for words in (("helper",), ("helper", "sign"), ("helper", "build", "more")):
+            with self.subTest(words), self.assertRaises(SystemExit) as left:
+                self.client(*words)
+            self.assertEqual(left.exception.code, 2)
+
+    def test_an_application_that_cannot_be_put_in_place_leaves_the_one_that_is_there(self):
+        target = self.home / "JobOS.app"
+        target.mkdir()
+        (target / "the one that is there").touch()
+        with self.assertRaises(OSError):
+            macos_build._put(self.home / "never built", target, self.home / "aside")
+        self.assertEqual(tree(self.home), {"JobOS.app/the one that is there": b""})
+        self.assertEqual([path.name for path in self.home.iterdir()], ["JobOS.app"])
+
+
+BUILT = """Building the JobOS helper application. This takes about a minute.
+The helper application is at {app}.
+{more}macOS asks for the screen and the microphone in its name when the recorder first starts:
+`jobos client allow` asks now.
+"""
+REPLACED = ("It replaces the one that was there, so macOS may ask for the screen and the "
+            "microphone again: an ad hoc signature stands for one exact build.\n")
+NOT_BUILT = "jobos: the helper application was not built: its build script ended with status 1."
+
+
+@with_a_shell
+class Build(AMac):
+    """`jobos client helper build`, on a Mac whose tools are the stand-ins."""
+
+    def setUp(self):
+        super().setUp()
+        self.tools = Tools(self.tmp)
+        os.environ.update(self.tools.environment())
+        for name in ("JOBOS_SIGN_IDENTITY", "STAND_IN_FAILS", "STAND_IN_BUILD",
+                     "STAND_IN_SYSTEM"):
+            os.environ.pop(name, None)
+        # The system's directory for temporary files is the test's too, so that it can be
+        # seen that the build keeps out of it.
+        (self.tmp / "temporary").mkdir()
+        for patch in (mock.patch.object(macos_build, "_system", lambda: "darwin"),
+                      mock.patch.object(tempfile, "tempdir", str(self.tmp / "temporary"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.app = self.own / "JobOS.app"
+
+    def build(self, *words, **changes):
+        """Run the command, with `changes` to the environment."""
+        with mock.patch.dict(os.environ, changes):
+            return self.client("helper", "build", *words)
+
+    def fresh(self, program="compiled by the stand-in"):
+        """What a directory holds in which the application was built, and nothing else."""
+        return {"JobOS.app/Contents/Info.plist": (SOURCES / "Info.plist").read_bytes(),
+                "JobOS.app/Contents/MacOS/JobOS": f"{program}\n".encode()}
+
+    def outside(self):
+        """All that the test's directory holds outside the account's home, but for the
+        notes of the stand-ins."""
+        return sorted(str(path) for path in self.tmp.rglob("*")
+                      if self.home not in path.parents
+                      and path not in (self.home, self.tools.noted))
+
+    def test_it_builds_the_application_into_the_applications_directory_of_the_account(self):
+        outside = self.outside()
+        self.assertFalse(self.own.exists(), "a home without that directory")
+        code, out, err = self.build()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, BUILT.format(app=self.app, more=""),
+                         "and nothing of what the script printed")
+        self.assertEqual(tree(self.home), {f"Applications/{name}": held
+                                           for name, held in self.fresh().items()})
+        self.assertEqual([path.name for path in self.own.iterdir()], ["JobOS.app"],
+                         "nothing is left of the build")
+        calls = self.tools.calls()
+        work = Path(re.fullmatch(r".* <-o> <(.+)/out/JobOS\.app/Contents/MacOS/JobOS>",
+                                 calls[0]).group(1))
+        self.assertEqual(work.parent, self.own, "it is built beside the place it is put at")
+        self.assertEqual(calls, built(work, work / "out" / "JobOS.app"))
+        self.assertEqual(self.outside(), outside, "nothing is written outside the home")
+
+    def test_a_second_build_replaces_the_first_and_says_that_macos_may_ask_again(self):
+        self.build(STAND_IN_BUILD="the first build")
+        for number, identity in enumerate((None, "", "-")):
+            with self.subTest(identity):
+                (self.app / "Contents" / "left by the build before").touch()
+                signing = {} if identity is None else {"JOBOS_SIGN_IDENTITY": identity}
+                code, out, err = self.build(STAND_IN_BUILD=f"build {number}", **signing)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(out, BUILT.format(app=self.app, more=REPLACED))
+                self.assertEqual(tree(self.own), self.fresh(f"build {number}"))
+                self.assertEqual([path.name for path in self.own.iterdir()], ["JobOS.app"])
+
+    def test_an_identity_of_the_persons_own_signs_the_build_and_keeps_what_was_allowed(self):
+        for _ in range(2):
+            code, out, err = self.build(JOBOS_SIGN_IDENTITY="JobOS signing")
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn("<-s> <JobOS signing> <", self.tools.calls()[1])
+        self.assertEqual(out, BUILT.format(app=self.app, more=""),
+                         "macOS keeps what was allowed for builds of one identity")
+
+    def test_a_build_that_fails_shows_what_the_script_said_and_puts_nothing_in_place(self):
+        for fails in ("swiftc", "codesign"):
+            with self.subTest(fails):
+                code, out, err = self.build(STAND_IN_FAILS=fails)
+                self.assertEqual(code, 1)
+                self.assertEqual(out, BUILT.splitlines(keepends=True)[0])
+                self.assertEqual(err, f"the stand-in for {fails} fails\n{NOT_BUILT}\n")
+                self.assertEqual(list(self.own.iterdir()), [])
+
+    def test_a_build_that_fails_leaves_the_application_that_is_there_as_it_was(self):
+        self.build(STAND_IN_BUILD="the first build")
+        before = tree(self.home)
+        code, _, err = self.build(STAND_IN_FAILS="codesign", STAND_IN_BUILD="the second build")
+        self.assertEqual(code, 1)
+        self.assertEqual(err, "the stand-in for codesign fails\n"
+                              f"{NOT_BUILT} The one at {self.app} is as it was.\n")
+        self.assertEqual(tree(self.home), before)
+        self.assertEqual(before, {f"Applications/{name}": held
+                                  for name, held in self.fresh("the first build").items()})
+        self.assertEqual([path.name for path in self.own.iterdir()], ["JobOS.app"])
+
+    def test_an_interrupted_build_leaves_the_application_that_is_there_and_nothing_else(self):
+        self.build()
+        before = tree(self.home)
+        with mock.patch.object(macos_build.subprocess, "run", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.build()
+        self.assertEqual(tree(self.home), before)
+        self.assertEqual([path.name for path in self.own.iterdir()], ["JobOS.app"])
+
+    def test_to_writes_into_the_directory_that_is_named_and_says_what_the_settings_need(self):
+        settings = supervisor.settings_path()
+        # A blank and a quotation mark in a name: the line for the settings is JSON.
+        for named, directory in ((str(self.home / "a place" / 'the "other" apps'),
+                                  self.home / "a place" / 'the "other" apps'),
+                                 ("~/more", self.home / "more"),
+                                 ("near", self.home / "near")):
+            with self.subTest(named):
+                code, out, err = self.build("--to", named)
+                self.assertEqual((code, err), (0, ""))
+                program = str(directory / "JobOS.app" / "Contents" / "MacOS" / "JobOS")
+                self.assertEqual(out, BUILT.format(app=directory / "JobOS.app", more=(
+                    "The recorder does not look there by itself. Its settings have to name "
+                    f"the application as `app`, in {settings}:\n"
+                    '    {"app": "%s"}\n' % program.replace('"', '\\"'))))
+                self.assertEqual(tree(directory), self.fresh())
+        self.assertFalse(settings.exists(), "the settings are the person's to change")
+        self.assertFalse(self.own.exists())
+
+    def test_to_a_directory_in_which_the_recorder_looks_needs_no_setting(self):
+        for directory in (self.of_the_mac, self.own):
+            with self.subTest(directory):
+                code, out, err = self.build("--to", str(directory))
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(out, BUILT.format(app=directory / "JobOS.app", more=""))
+
+    def test_a_place_that_cannot_be_written_to_is_named_with_what_the_system_said(self):
+        taken = self.home / "a file"
+        taken.write_text("no directory", encoding="utf-8")
+        code, _, err = self.build("--to", str(taken))
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("jobos: the helper application could not be built at "
+                                       f"{taken / 'JobOS.app'}: "), err)
+        self.assertEqual(err.count("\n"), 1)
+        self.assertEqual(tree(self.home), {"a file": b"no directory"})
+        self.assertEqual(self.tools.calls(), [])
+
+    def test_without_xcodes_command_line_tools_it_says_how_to_install_them(self):
+        for tool in ("swiftc", "codesign"):
+            with self.subTest(tool):
+                away = self.tmp / "away"
+                (self.tools.bin / tool).rename(away)
+                try:
+                    code, out, err = self.build()
+                finally:
+                    away.rename(self.tools.bin / tool)
+                self.assertEqual((code, out), (1, ""))
+                self.assertEqual(err, (
+                    "jobos: the helper application is built with Xcode's command line "
+                    f"tools, and `{tool}` was not found: install them with `xcode-select "
+                    "--install`, then run this again.\n"))
+                self.assertEqual(list(self.home.iterdir()), [], "nothing was changed")
+                self.assertEqual(self.tools.calls(), [])
+
+    def test_check_names_the_command_and_then_finds_what_it_built(self):
+        self.assertIn("build it with `jobos client helper build`", self.checked())
+        self.assertEqual(self.build()[0], 0)
+        self.assertEqual(self.checked(), f"ok       the helper application: {self.program}")
 
 
 if __name__ == "__main__":

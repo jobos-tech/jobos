@@ -135,8 +135,7 @@ def _macos(cfg: dict, ffmpeg: str | None) -> list[Need]:
     app = macos.app_program(cfg)
     needs.append(Need("the helper application", os.path.exists(app),
                       app if os.path.exists(app) else
-                      f"it is not at {app}; build it with helpers/macos/build.sh of the JobOS "
-                      "repository, whose README says how"))
+                      f"it is not at {app}; build it with `jobos client helper build`"))
     return needs + _can(ffmpeg, "encoders", {"h264_videotoolbox": "to encode the pictures",
                                             "libopus": "to encode the sound"})
 

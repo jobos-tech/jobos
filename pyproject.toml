@@ -30,3 +30,5 @@ include = ["jobos*"]
 [tool.setuptools.package-data]
 # The manifest of the Hermes plugin, which `jobos hermes install` copies with the code.
 "jobos.hermes_plugin" = ["plugin.yaml"]
+# The sources of the helper application for macOS, which `jobos client helper build` builds.
+"jobos.client.recorder" = ["macos_app/*"]

@@ -1,12 +1,16 @@
 #!/bin/sh
 # Build JobOS.app, the helper application of the recorder on macOS, and sign it.
 #
-#     sh helpers/macos/build.sh [DIRECTORY]
+#     sh build.sh [DIRECTORY]
 #
-# Run it on the Mac that is to be recorded, with Xcode's command line tools installed. The
-# application is written to DIRECTORY/JobOS.app, and to build/JobOS.app beside this script where
-# no directory is named. It is signed ad hoc, or with the code-signing identity that
-# JOBOS_SIGN_IDENTITY names; README.md says what difference that makes.
+# `jobos client helper build` runs this script, on the Mac that is to be recorded and with
+# Xcode's command line tools installed. The application is written to DIRECTORY/JobOS.app, and
+# to build/JobOS.app beside this script where no directory is named.
+#
+# It is signed ad hoc, or with the code-signing identity of your keychain that
+# JOBOS_SIGN_IDENTITY names. macOS ties what a person has allowed to the signature. An ad hoc
+# signature stands for one exact build, so the permissions have to be given again after a
+# build that differs; they stay for as long as every build is signed with one identity.
 set -eu
 
 # The oldest macOS whose ScreenCaptureKit delivers the microphone together with the screen.

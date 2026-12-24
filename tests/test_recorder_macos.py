@@ -26,7 +26,7 @@ from unittest import mock
 from jobos.client import recorder
 from jobos.client.recorder import macos, shared
 
-HELPER = Path(__file__).resolve().parents[1] / "helpers" / "macos"
+HELPER = Path(__file__).resolve().parents[1] / "jobos" / "client" / "recorder" / "macos_app"
 
 with_a_shell = unittest.skipUnless(os.name == "posix",
                                    "a shell script stands in for the application")
@@ -472,7 +472,7 @@ class OnAMac(unittest.TestCase):
     def test_the_built_application_says_what_macos_allows(self):
         program = HELPER / "build/JobOS.app/Contents/MacOS/JobOS"
         if not program.exists():
-            self.skipTest("helpers/macos/build.sh has not built the application")
+            self.skipTest("build.sh has not built the application beside itself")
         answer = json.loads(subprocess.run([str(program), "state"], capture_output=True,
                                            timeout=20, check=True).stdout)
         self.assertIsInstance(answer["screen"], bool)

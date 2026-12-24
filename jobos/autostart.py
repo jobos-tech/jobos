@@ -473,9 +473,8 @@ class _Launchd:
             raise Unsupported(
                 f"The helper application is not at {self.helper()}. macOS gives the permission "
                 "to record to that application, and the entry starts the recorder through it. "
-                "Build it as helpers/macos of the JobOS repository describes, then run `jobos "
-                "client autostart on` again. Until then, start the recorder by hand with: "
-                "jobos client run")
+                "Build it with `jobos client helper build`, then run `jobos client autostart "
+                "on` again. Until then, start the recorder by hand with: jobos client run")
 
     def exists(self) -> bool:
         return self.path.is_file()

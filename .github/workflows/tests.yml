@@ -52,8 +52,11 @@ jobs:
       # Compiles the helper application, so that an error in its Swift shows here, and lets
       # the test run that asks the built application what macOS allows.
       - if: runner.os == 'macOS'
-        run: sh helpers/macos/build.sh
+        run: sh jobos/client/recorder/macos_app/build.sh
       - run: python -B -m unittest -v
+      # The command a person runs for the helper application, with the runner's own compiler.
+      - if: runner.os == 'macOS'
+        run: python -B -m jobos client helper build
       # For the log: what the recorder finds of its needs where ffmpeg came from the package
       # manager the README names. A runner lacks some of them, which is no failure here.
       - shell: bash

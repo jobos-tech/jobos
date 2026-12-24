@@ -762,7 +762,8 @@ class Launchd(Fixture):
         with self.assertRaises(autostart.Unsupported) as refused:
             autostart.on("client")
         self.assertIn(f"The helper application is not at {self.own}. ", str(refused.exception))
-        self.assertIn("helpers/macos", str(refused.exception))
+        self.assertIn(" Build it with `jobos client helper build`, then run `jobos client "
+                      "autostart on` again. ", str(refused.exception))
         self.assertIn("jobos client run", str(refused.exception))
         self.assertFalse(self.plist(f"{AGENT}.client").exists())
         self.assertEqual(self.changes(), [])

@@ -17,6 +17,7 @@ from pathlib import Path
 from jobos import autostart, files, logfile, paths, ring
 from jobos.client import describe, pairing, run
 from jobos.client.api import Api, Refused, Unreachable, computer_name
+from jobos.client.recorder import macos_build
 from jobos.client.uploader import Uploader
 
 
@@ -56,6 +57,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     check = actions.add_parser("check", help="see whether this computer has what the recorder "
                                              "needs")
     check.set_defaults(run=_check)
+    macos_build.add_parser(actions)
 
     upload = actions.add_parser("upload", help="send finished recordings to the server")
     upload.add_argument("--once", action="store_true",
@@ -430,8 +432,8 @@ def _allow_macos(cfg: dict) -> int:
 
     app = macos.app_program(cfg)
     if not os.path.exists(app):
-        print(f"jobos: the helper application is not at {app}. It is built from "
-              "helpers/macos of the JobOS repository, whose README says how.", file=sys.stderr)
+        print(f"jobos: the helper application is not at {app}. Build it with `jobos client "
+              "helper build`.", file=sys.stderr)
         return 1
     print("macOS asks for the microphone, then for the screen. For the screen choose Open "
           "System Settings and turn the application on in the list there.", flush=True)

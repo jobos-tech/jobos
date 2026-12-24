@@ -1,9 +1,10 @@
 """Capture on macOS: the screen and both sides of the sound, through the helper application.
 
 macOS lets only an application that the person has allowed see the screen and hear the
-microphone. So a small application, JobOS.app (`helpers/macos`), does the capture with
-ScreenCaptureKit. It writes changed pictures only, and each side of the sound as its device
-delivers it. This module is the rest:
+microphone. So a small application, JobOS.app, does the capture with ScreenCaptureKit. Its
+sources are in `macos_app`, and `jobos client helper build` builds it (`macos_build`). It
+writes changed pictures only, and each side of the sound as its device delivers it. This
+module is the rest:
 
 - `Capture` is what the supervisor talks to. It decides when recording is allowed (the person is
   logged in at the screen, the screen is neither locked nor asleep, and macOS lets the application
@@ -65,7 +66,7 @@ def clock() -> float:
 
 def app_dirs() -> tuple[Path, Path]:
     """The directories in which the application is looked for: the Applications directory of
-    the person's account, which that account can write to, and the one of the Mac."""
+    the person's account, where `jobos client helper build` puts it, and the one of the Mac."""
     return Path.home() / "Applications", Path("/Applications")
 
 
