@@ -1,9 +1,12 @@
+import contextlib
 import hashlib
 import http.client
 import io
 import json
+import logging
 import os
 import socket
+import struct
 import tempfile
 import threading
 import time
@@ -119,6 +122,109 @@ class Listening(ListenerCase):
         self.addCleanup(first.server_close)
         with self.assertRaises(OSError):
             make_server(self.service, *first.server_address[:2]).server_close()
+
+
+class Errors(ListenerCase):
+    """What is left of a request whose handler ended by an error: lines in the log, and
+    nothing that is printed around it."""
+
+    def peer(self):
+        """A connection to the listener, and its own end as the listener names it."""
+        peer = socket.create_connection((self.host, self.port), timeout=60)
+        self.addCleanup(peer.close)
+        return peer, "%s:%s" % peer.getsockname()[:2]
+
+    def until(self, holds, seconds=60):
+        """Wait until `holds()` is true, for a minute at most. What it says then."""
+        deadline = time.monotonic() + seconds
+        while not holds() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return holds()
+
+    def ended_by(self, error, peer=("192.0.2.7", 50000)):
+        """What the listener leaves of a request of `peer` whose handler ended by `error`,
+        asked as `socketserver` asks: while the error is handled. The records of the log
+        about it, and what was printed."""
+        printed = io.StringIO()
+        with self.assertLogs("jobos.server", "INFO") as logs, \
+                contextlib.redirect_stderr(printed):
+            try:
+                raise error
+            except Exception:
+                self.server.handle_error(None, peer)
+        return logs.records, printed.getvalue()
+
+    def test_a_peer_that_resets_its_connection_leaves_one_line_and_no_traceback(self):
+        peer, name = self.peer()
+        printed = io.StringIO()
+
+        def about():
+            return [record for record in logs.records if name in record.getMessage()]
+
+        with self.assertLogs("jobos.server", "INFO") as logs, \
+                contextlib.redirect_stderr(printed):
+            # One request is answered first, so the listener is known to read this
+            # connection when it is reset.
+            peer.sendall(b"GET /v1/health HTTP/1.1\r\nHost: server\r\n\r\n")
+            answer = http.client.HTTPResponse(peer)
+            answer.begin()
+            self.assertEqual((answer.status, json.loads(answer.read())["ok"]), (200, True))
+            peer.sendall(b"GET /v1/hea")       # half a request, and then a reset
+            linger = struct.pack("hh" if os.name == "nt" else "ii", 1, 0)
+            peer.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+            peer.close()
+            self.until(lambda: about() or printed.getvalue())
+        self.assertEqual(printed.getvalue(), "", "it was printed around the log")
+        found = about()
+        self.assertEqual([(record.levelno, record.exc_info) for record in found],
+                         [(logging.INFO, None)], logs.output)
+        self.assertEqual(found[0].getMessage(),
+                         f"the connection from {name} broke off (ConnectionResetError)")
+
+    def test_a_fault_of_the_server_leaves_its_traceback_in_the_log(self):
+        peer, name = self.peer()
+        printed = io.StringIO()
+        with mock.patch.object(app.Handler, "do_GET",
+                               side_effect=RuntimeError("the handler failed")), \
+                self.assertLogs("jobos.server", "INFO") as logs, \
+                contextlib.redirect_stderr(printed):
+            peer.sendall(b"GET /v1/health HTTP/1.1\r\nHost: server\r\n\r\n")
+            # The listener closes the connection once it has noted the error.
+            self.assertEqual(peer.recv(1024), b"", "a request that failed was answered")
+        self.assertEqual(printed.getvalue(), "", "it was printed around the log")
+        found = [record for record in logs.records if name in record.getMessage()]
+        self.assertEqual([record.levelno for record in found], [logging.ERROR], logs.output)
+        self.assertEqual(found[0].getMessage(), f"a request from {name} failed")
+        self.assertIsNotNone(found[0].exc_info, "the log has no traceback of it")
+        self.assertIsInstance(found[0].exc_info[1], RuntimeError)
+        written = "\n".join(logs.output)
+        self.assertIn("Traceback (most recent call last):", written)
+        self.assertIn("RuntimeError: the handler failed", written)
+
+    def test_every_way_in_which_a_peer_ends_a_connection_is_one_line(self):
+        for error in (ConnectionResetError(104, "Connection reset by peer"),
+                      BrokenPipeError(32, "Broken pipe"), ConnectionAbortedError("aborted"),
+                      TimeoutError("timed out")):
+            with self.subTest(error=error):
+                found, printed = self.ended_by(error)
+                self.assertEqual(printed, "")
+                self.assertEqual([(record.levelno, record.exc_info) for record in found],
+                                 [(logging.INFO, None)])
+                self.assertEqual(found[0].getMessage(), "the connection from 192.0.2.7:50000 "
+                                                        f"broke off ({type(error).__name__})")
+
+    def test_any_other_error_is_a_fault_of_the_server(self):
+        """Among them the errors of the system that no peer causes, as a disk that is
+        full."""
+        for error in (OSError(28, "No space left on device"), ValueError("a fault"),
+                      KeyError("a fault")):
+            with self.subTest(error=error):
+                found, printed = self.ended_by(error)
+                self.assertEqual(printed, "")
+                self.assertEqual([record.levelno for record in found], [logging.ERROR])
+                self.assertIsNotNone(found[0].exc_info, "the log has no traceback of it")
+                self.assertIs(found[0].exc_info[1], error)
+                self.assertEqual(found[0].getMessage(), "a request from 192.0.2.7:50000 failed")
 
 
 class Pairing(ListenerCase):

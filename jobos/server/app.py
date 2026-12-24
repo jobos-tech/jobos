@@ -53,6 +53,7 @@ import os
 import re
 import socket
 import socketserver
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -499,6 +500,22 @@ class Listener(ThreadingHTTPServer):
             self.socket.setsockopt(level, name, value)
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address) -> None:
+        """Note in the log that the handler of a request ended by an error.
+        `socketserver` would print the traceback of every such error to standard error,
+        around the log.
+
+        A peer that resets its connection, closes it before it has read its answer or
+        falls silent ends its handler that way, and that is no fault of the server: it
+        leaves one line. Any other error is one, and leaves its traceback.
+        """
+        error = sys.exception()
+        if isinstance(error, (ConnectionError, TimeoutError)):
+            log.info("the connection from %s:%s broke off (%s)", *client_address[:2],
+                     type(error).__name__)
+        else:
+            log.exception("a request from %s:%s failed", *client_address[:2])
 
 
 def make_server(service: Service, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
