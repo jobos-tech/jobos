@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, paths, ring
-from jobos.server import retention, run
+from jobos.server import retention, run, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
@@ -477,6 +477,23 @@ class WhatWasRecorded(unittest.TestCase):
         code, _, err = self.run_command("server", "frame", "acme", "--client", "nobody",
                                         "-o", str(self.out / "none.jpg"))
         self.assertIn("there are: laptop, tower\n", err, "each name once")
+
+    @unittest.skipUnless(os.name == "posix", "the mode bits of a file mean nothing on Windows")
+    def test_a_frame_is_written_for_its_owner_alone(self):
+        """A picture of the screen is recorded content, wherever the person has it written."""
+        self.index("v", self.T0)
+        new, there = self.out / "new.jpg", self.out / "there.jpg"
+        there.write_bytes(b"what was there before")
+        there.chmod(0o664)
+        with mock.patch.object(timeline, "frame", return_value=b"\xff\xd8 a picture"):
+            for words in (("-o", str(new)), ("-o", str(there)), ()):
+                code, _, err = self.run_command("server", "frame", "acme", *words)
+                self.assertEqual((code, err), (0, ""), words)
+        written = sorted(self.out.iterdir())
+        self.assertEqual(len(written), 3, "the two that were named and one named by the command")
+        for path in written:
+            self.assertEqual(path.read_bytes(), b"\xff\xd8 a picture", path.name)
+            self.assertEqual(oct(stat.S_IMODE(path.stat().st_mode)), "0o600", path.name)
 
     def test_a_frame_that_is_no_longer_kept_is_refused_with_the_setting(self):
         self.index("v", self.T0)

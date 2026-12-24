@@ -243,7 +243,9 @@ def _frame(args: argparse.Namespace) -> int:
     finally:
         store.close()
     target = Path(args.output or f"{args.job}-{_local(at):%Y%m%dT%H%M%S}.jpg")
-    files.write_atomic(target, picture)
+    # A picture of the screen is recorded content, and may be written anywhere: it is for
+    # the account that asked for it, as the recordings are.
+    files.write_atomic(target, picture, private=True)
     print(f"{target}  ({_local(at):%Y-%m-%d %H:%M:%S})")
     return 0
 
