@@ -49,7 +49,7 @@ uv tool install ./jobos
 ```
 
 This puts the `jobos` command into uv's directory for tools. If the shell does not find it,
-`uv tool update-shell` adds that directory to the `PATH` of shells opened afterwards.
+`uv tool update-shell` adds that directory to the `PATH` of shells opened afterward.
 
 What the recorder works through comes from the system:
 
@@ -58,7 +58,7 @@ What the recorder works through comes from the system:
   gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
   gstreamer1.0-plugins-ugly python3-gi python3-dbus`. A GNOME desktop has most of these already.
 - **Windows:** `winget install Gyan.FFmpeg`, then open a new terminal: winget puts ffmpeg on the
-  `PATH` of terminals opened afterwards, not of the one it ran in.
+  `PATH` of terminals opened afterward, not of the one it ran in.
 - **macOS:** an ffmpeg with VideoToolbox and Opus, and the helper application. Its
   [README](helpers/macos/README.md) says how to build it and what macOS asks for.
 
@@ -172,7 +172,7 @@ jobos hermes install acme
 
 This copies the JobOS plugin into the agent's `plugins` directory, enables it and sets it to
 the job. `--profile NAME` chooses another agent than the default one, as `hermes -p NAME`
-does. A session started afterwards has three tools:
+does. A session started afterward has three tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -203,6 +203,6 @@ On the server the recordings of a job are files under `jobs/<job>/recordings` in
 directory. `jobos paths` prints where the directories are; setting `JOBOS_HOME` puts all of
 them under one directory, which is also how a second, separate copy runs on one account.
 
-## Licence
+## License
 
 MIT. See [LICENSE](LICENSE).

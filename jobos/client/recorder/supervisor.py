@@ -90,7 +90,7 @@ VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
                  "out_color_primaries=bt709:out_color_transfer=bt709")
 """The filters of the VA-API encoder. The crop makes both dimensions even, which 4:2:0 H.264
 needs, and copies no pixels. The grabbed BGRX picture is then uploaded and converted to NV12
-on the GPU. The colours are tagged explicitly because the converted stream would otherwise
+on the GPU. The colors are tagged explicitly because the converted stream would otherwise
 keep the grab's RGB matrix tag on YUV data, which tells a player to decode the planes as RGB."""
 
 TRACKS_CACHE = "tracks.json"

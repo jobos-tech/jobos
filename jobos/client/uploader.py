@@ -184,7 +184,7 @@ def delivered(ring_dir: Path | str, state_file: Path | str) -> set[str]:
 
 
 def _mark(segment: ring.Segment) -> list[int]:
-    """What identifies the file that was delivered: a segment that changed afterwards no longer
+    """What identifies the file that was delivered: a segment that changed afterward no longer
     matches and is sent again."""
     return [segment.size, int(segment.mtime * 1_000_000)]
 

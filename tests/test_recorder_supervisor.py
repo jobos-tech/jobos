@@ -20,6 +20,8 @@ from jobos.client.recorder import supervisor as S
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC
 TOOLS = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+FAR_ZONE = "XYZ-13"
+"""A time zone thirteen hours ahead of UTC, as the offset that every system's C library reads."""
 
 
 def put(root, track, start, size=10, mtime=None):
@@ -80,7 +82,7 @@ class FakeCapture:
 
 
 class Process:
-    """A child that ends as soon as it is signalled."""
+    """A child that ends as soon as it is signaled."""
 
     def __init__(self, events=None):
         self.pid = 2 ** 22 + 7
@@ -705,7 +707,7 @@ class Commands(Case):
 
     def test_the_writers_clock_is_utc_whatever_this_computers_zone(self):
         video, audio = self.writers()
-        with mock.patch.dict(os.environ, {"TZ": "XYZ-13"}):
+        with mock.patch.dict(os.environ, {"TZ": FAR_ZONE}):
             self.assertEqual((video._env()["TZ"], audio._env()["TZ"]), ("UTC", "UTC"))
 
     def test_a_child_finds_the_package_from_any_directory(self):
@@ -775,7 +777,7 @@ class Encoder(Case):
         self.cfg["video_encoder"] = encoder
         return S.Writer("video", "v", self.cfg, self.log)
 
-    def test_vaapi_keeps_the_cadence_and_converts_the_colours_on_the_gpu(self):
+    def test_vaapi_keeps_the_cadence_and_converts_the_colors_on_the_gpu(self):
         command = self.writer("vaapi").video_command("v.mkv")
         # ffmpeg wants the device opened before the input.
         self.assertLess(command.index("-vaapi_device"), command.index("-i"))
@@ -933,7 +935,7 @@ class CaptureSeam(Case):
     """What the supervisor asks of a capture module, with a fake in the module's place."""
 
     def launcher(self):
-        """Replaces `Popen`: children that end when they are signalled."""
+        """Replaces `Popen`: children that end when they are signaled."""
         children = []
 
         def launch(command, **kwargs):
@@ -1484,7 +1486,7 @@ class RealWriters(unittest.TestCase):
         began = time.time()
         # A zone far from UTC: a writer that named its files by this computer's clock would
         # be hours out.
-        with mock.patch.dict(os.environ, {"TZ": "XYZ-13"}):
+        with mock.patch.dict(os.environ, {"TZ": FAR_ZONE}):
             while time.time() - began < 5:
                 listing = made.listing()
                 states = [writer.tick(True, listing) for writer in made.writers]

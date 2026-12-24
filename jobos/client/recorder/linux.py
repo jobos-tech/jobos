@@ -89,7 +89,7 @@ FIRST_PICTURE_SECONDS = 20
 """How long a feeder waits for the first bytes of its stream."""
 
 RESTORE_SECONDS = 2
-"""How long opening a session from a saved token may take. A token that still holds is honoured
+"""How long opening a session from a saved token may take. A token that still holds is honored
 at once; a portal that takes longer is showing its dialog, which nobody asked for."""
 
 SYSTEM_PYTHON = "/usr/bin/python3"
@@ -691,7 +691,7 @@ class Portal:
         try:
             self.dbus.Interface(target, interface).Close(timeout=2)
         except self.dbus.DBusException:
-            pass    # A request that was cancelled may have closed its session already.
+            pass    # A request that was canceled may have closed its session already.
 
     def _call(self, method, *arguments, **options):
         """Call a portal method and wait for its response; return the results.

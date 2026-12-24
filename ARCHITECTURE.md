@@ -1,7 +1,7 @@
 # Architecture
 
 This document describes how JobOS is put together and why. It is a design that the code is being
-built towards; the table under [Status](#status) says which parts exist. Where the two disagree,
+built toward; the table under [Status](#status) says which parts exist. Where the two disagree,
 the code is right and this file has a bug.
 
 ## What JobOS does
@@ -170,7 +170,7 @@ plugins:
 | The agent can look things up in a job | plugin tools (`register_tool`) |
 | The person can ask for something by name | plugin slash commands, usable from every Hermes client and messaging channel |
 | Pages for the timeline, meetings and tasks | plugin routes and panes in the Desktop app and the Webapp |
-| Model calls outside a chat (for example to summarise a meeting) | the plugin model interface, which uses the provider and sign-in of the profile |
+| Model calls outside a chat (for example to summarize a meeting) | the plugin model interface, which uses the provider and sign-in of the profile |
 | A queue of tasks with priority that agents work through | the kanban board |
 | Recurring work | cron jobs |
 | A message to the person's phone | Hermes's own messaging gateway |

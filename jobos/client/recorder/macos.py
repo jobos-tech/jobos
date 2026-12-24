@@ -138,7 +138,7 @@ def main_screen() -> tuple[int, int, int, float]:
 
 def recorded_size(wide, high, scale) -> tuple[int, int]:
     """The recording's width and height for a screen of `wide` by `high` points with `scale`
-    pixels per point. Both are even: an NV12 picture has one colour sample for every two by two
+    pixels per point. Both are even: an NV12 picture has one color sample for every two by two
     pixels."""
     across = min(wide * scale, max(wide, ENOUGH_ACROSS))
     factor = min(across / wide, MOST[0] / wide, MOST[1] / high)

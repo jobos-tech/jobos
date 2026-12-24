@@ -41,7 +41,7 @@ def local(seconds):
 
 
 class Manifest(unittest.TestCase):
-    """`plugin.yaml` is read by Hermes and by the catalogue; it has to say what the code does."""
+    """`plugin.yaml` is read by Hermes and by the catalog; it has to say what the code does."""
 
     def setUp(self):
         self.lines = MANIFEST.read_text(encoding="utf-8").splitlines()

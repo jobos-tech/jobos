@@ -1045,7 +1045,7 @@ class PortalSession(Desktop):
         # No deadline for the dialog the person asked for; one for each call after it.
         self.assertEqual(self.glib.timeout_add.call_count, 3)
 
-    def test_cancelling_the_dialog_is_a_denial(self):
+    def test_canceling_the_dialog_is_a_denial(self):
         said = self.hold(*self.opening("unused")[:2], (1, {}), interactive=True)
         self.assertEqual(said, [{"consent": "denied"}])
         self.assertEqual(list(self.token.parent.iterdir()), [])

@@ -64,7 +64,7 @@ QUALITY = (
 
 Pictures come when the screen changes, so a keyframe every so many pictures would fall at no
 fixed time. The expression forces one every `gop` seconds of the stream instead, and `-g` is an
-upper bound that stays out of its way. The colour arguments name what the feeders deliver,
+upper bound that stays out of its way. The color arguments name what the feeders deliver,
 BT.709 in limited range, so that a player does not have to guess."""
 
 HIDDEN = {"creationflags": 0x08000000} if os.name == "nt" else {}
