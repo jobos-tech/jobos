@@ -607,7 +607,9 @@ class Setup:
         finally:
             store.close()
         target = self.dirs.state / f"{self.slug}-{_shown(start, '%Y%m%dT%H%M%S')}.jpg"
-        files.write_atomic(target, picture)
+        # A picture of the screen is recorded content: it is written for the account that
+        # set this computer up, as `jobos server frame` writes one.
+        files.write_atomic(target, picture, private=True)
         self.terminal.say("This is your screen as it was recorded at "
                           f"{_shown(start, '%H:%M:%S')}: {target}")
 

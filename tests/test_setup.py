@@ -13,6 +13,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -458,6 +459,32 @@ class OnOneComputer(Computer):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("This is your screen", out)
         self.assertEqual(cut.call_args.args[4], [pairing.load(self.dirs).client])
+
+    def mode_of_the_first_picture(self, there=None):
+        """Run the setup as far as its first picture, and return the mode of that file.
+        `there` is the mode of a file that has the picture's name before the setup runs."""
+        picture = self.dirs.state / f"acme-ltd-{clock_time(NOW + 3, '%Y%m%dT%H%M%S')}.jpg"
+        if there is not None:
+            picture.write_bytes(b"what was there before")
+            picture.chmod(there)
+        self.clock.after(200, lambda: self.deliver(NOW + 3, picture=False))
+        with mock.patch.object(setup.timeline, "frame", return_value=b"\xff\xd8 a picture"):
+            code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"This is your screen as it was recorded at "
+                      f"{clock_time(NOW + 3, '%H:%M:%S')}: {picture}", out)
+        self.assertEqual(picture.read_bytes(), b"\xff\xd8 a picture")
+        return oct(stat.S_IMODE(picture.stat().st_mode))
+
+    @unittest.skipUnless(os.name == "posix", "the mode bits of a file mean nothing on Windows")
+    def test_the_first_picture_is_written_for_its_owner_alone(self):
+        """A picture of the screen is recorded content, as the one is that `jobos server
+        frame` writes."""
+        self.assertEqual(self.mode_of_the_first_picture(), "0o600")
+
+    @unittest.skipUnless(os.name == "posix", "the mode bits of a file mean nothing on Windows")
+    def test_the_first_picture_is_for_its_owner_alone_where_a_file_was_open_to_others(self):
+        self.assertEqual(self.mode_of_the_first_picture(there=0o664), "0o600")
 
     def test_the_wait_for_the_first_recording_ends_by_itself(self):
         code, out, err = self.first_run(job="Acme Ltd", yes=True)
