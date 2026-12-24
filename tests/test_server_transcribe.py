@@ -105,6 +105,7 @@ def local(seconds, form="%H:%M:%S"):
 
 class Placing(unittest.TestCase):
     def test_the_first_segment_lies_where_its_name_says(self):
+        self.assertEqual(transcribe.RATE, 16000, "the rate recognizers take")
         self.assertEqual(transcribe.placed(None, 0), 0)
         self.assertEqual(transcribe.placed(None, 120 * RATE), 120 * RATE)
 
@@ -931,6 +932,28 @@ class WithThePass(MakerCase):
         done = self.watch.once()
         self.assertEqual((done["changed"], done["removed"]), ([first], [second]))
         self.assertIsNone(self.document(second))
+
+    def test_a_fault_in_making_transcripts_does_not_end_the_passes(self):
+        looks = []
+
+        def failing():
+            looks.append(time.monotonic())
+            raise RuntimeError("a fault")
+
+        self.maker.tend = failing
+        stop = threading.Event()
+        thread = threading.Thread(target=self.watch.run, args=(stop,),
+                                  kwargs={"every": 3600, "tick": 0.01})
+        with self.assertLogs("jobos.server", "ERROR") as logged:
+            thread.start()
+            deadline = time.monotonic() + 10
+            while len(looks) < 3 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            stop.set()
+            thread.join(30)
+        self.assertFalse(thread.is_alive())
+        self.assertGreaterEqual(len(looks), 3, "the pass went on after the fault")
+        self.assertIn("making transcripts failed: a fault", logged.output[0])
 
     def test_the_pass_tends_the_maker_between_its_rounds_and_ends_it_with_itself(self):
         for period in range(12):
