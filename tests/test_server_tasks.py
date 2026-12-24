@@ -1095,9 +1095,11 @@ class Edits(TasksCase):
                     (2, "new", None, self.clock.now))
                 self.assertEqual((older["id"], newer["message"]), (task, older["message"]))
                 self.assertEqual(self.tasks.task("acme", newer["id"])["drafts"], [])
-                same = ("state", "why", "note", "card", "filed", "closed", "version", "drafts")
                 now = self.tasks.task("acme", task)
-                self.assertEqual({key: now[key] for key in same}, {key: old[key] for key in same})
+                self.assertEqual(now, {**old, "asked": {**old["asked"], "edited": True}},
+                                 "but for the mark that its message was edited since")
+                self.assertEqual((old["text"], newer["text"]),
+                                 ("Please send the report.", "Please send the report today."))
 
     def test_each_edit_of_a_version_that_was_taken_files_the_next(self):
         self.brought("working")
@@ -1107,7 +1109,9 @@ class Edits(TasksCase):
         self.tasks.card("acme", self.whole()["id"], "card-2", "working")
         self.assertEqual(self.edit(text="Please send the report by ten."), 1)
         self.assertEqual(self.versions(), [(3, "new"), (2, "working"), (1, "working")])
-        self.assertEqual(self.whole()["text"], "Please send the report by ten.")
+        self.assertEqual([task["text"] for task in self.tasks.tasks("acme")],
+                         ["Please send the report by ten.", "Please send the report by noon.",
+                          "Please send the report."])
 
     def test_an_edit_of_a_message_that_never_was_a_task_files_nothing(self):
         """What was read as context first is no task, also when a later read gives it with
@@ -1120,12 +1124,100 @@ class Edits(TasksCase):
         stored = self.connection.execute("SELECT text, edited FROM messages").fetchall()
         self.assertEqual([tuple(row) for row in stored], [("Changed since.", 1)] * 2)
 
-    def test_an_edit_that_reads_as_context_changes_the_words_and_files_nothing(self):
+    def test_an_edit_that_reads_as_context_files_nothing(self):
         """A reader that was switched off and on again gives what came before as context."""
         self.brought("working")
         self.assertEqual(self.edit(since=SINCE + 100), 0)
         self.assertEqual(self.versions(), [(1, "working")])
-        self.assertEqual(self.whole()["text"], "Please send the report today.")
+        self.assertEqual(self.whole()["text"], "Please send the report.",
+                         "the task that was taken keeps the words it was taken with")
+        [stored] = self.connection.execute("SELECT text, edited FROM messages").fetchall()
+        self.assertEqual(tuple(stored), ("Please send the report today.", 1))
+
+    def test_an_edit_that_reads_as_context_still_changes_the_words_of_a_task_that_waits(self):
+        task = self.filed()
+        self.assertEqual(self.edit(since=SINCE + 100), 0)
+        [only] = self.tasks.tasks("acme")
+        self.assertEqual((only["id"], only["version"], only["state"], only["text"]),
+                         (task, 1, "new", "Please send the report today."))
+
+
+class Words(TasksCase):
+    """A task holds the words of its own version of a message."""
+
+    FIRST = {"author": "Ben Sample", "text": "Please send the report.", "quote": "The report",
+             "files": ["plan.pdf"], "images": 1}
+    SECOND = {"author": "B. Sample", "text": "Please send the budget.", "quote": "The budget",
+              "files": ["budget.pdf", "notes.txt"], "images": 3}
+
+    def setUp(self):
+        super().setUp()
+        self.answers = Answers()
+        self.tasks = Tasks(self.connection, threading.RLock(), self.clock, self.answers)
+
+    def words(self, asked):
+        return {key: asked[key] for key in self.FIRST}
+
+    def test_a_task_is_filed_with_the_words_of_its_message(self):
+        self.deliver(read({**said(5), **self.FIRST}))
+        [task] = self.tasks.tasks("acme")
+        self.assertEqual((task["author"], task["text"]), ("Ben Sample", "Please send the report."))
+        self.assertEqual(self.words(self.whole()["asked"]), self.FIRST)
+
+    def test_a_task_that_was_taken_keeps_its_words_when_its_message_is_edited(self):
+        self.deliver(read({**said(5), **self.FIRST}))
+        task = self.whole()["id"]
+        self.tasks.card("acme", task, "card-1", "working")
+        draft = self.tasks.draft("acme", task, "It is attached.")["id"]
+        before = self.tasks.task("acme", task)
+        self.assertEqual(self.deliver(read({**said(5), **self.SECOND}))["filed"], 1)
+        with self.subTest("the task of the first version"):
+            self.assertEqual(self.tasks.task("acme", task),
+                             {**before, "asked": {**before["asked"], "edited": True}})
+            self.assertEqual(self.words(before["asked"]), self.FIRST)
+        newer, older = self.tasks.tasks("acme")
+        with self.subTest("the list"):
+            self.assertEqual((older["id"], older["version"], older["author"], older["text"]),
+                             (task, 1, "Ben Sample", "Please send the report."))
+            self.assertEqual((newer["version"], newer["state"], newer["author"], newer["text"]),
+                             (2, "new", "B. Sample", "Please send the budget."))
+        with self.subTest("the task of the next version"):
+            asked = self.tasks.task("acme", newer["id"])["asked"]
+            self.assertEqual(self.words(asked), self.SECOND)
+            self.assertEqual((asked["id"], asked["sent"], asked["own"], asked["edited"]),
+                             (str(SINCE + 5), SINCE + 5, False, True))
+        with self.subTest("the drafts that are offered for a message of the person's own"):
+            second = self.tasks.draft("acme", newer["id"], "The budget is attached.")["id"]
+            self.deliver(read(own(50)))
+            [(_, drafts, _)] = self.answers.asked
+            asked = {"conversation": CHAT, "title": "Ben Sample", "id": str(SINCE + 5)}
+            self.assertEqual([(offered["id"], offered["asked"]) for offered in drafts], [
+                (draft, {**asked, "author": "Ben Sample", "text": "Please send the report."}),
+                (second, {**asked, "author": "B. Sample", "text": "Please send the budget."})])
+
+    def test_an_edit_replaces_the_words_of_a_task_that_nobody_has_taken(self):
+        self.deliver(read({**said(5), **self.FIRST}))
+        task = self.whole()["id"]
+        self.filed(6)
+        self.assertEqual(self.deliver(read({**said(5), **self.SECOND}))["filed"], 0)
+        [other, only] = self.tasks.tasks("acme")
+        self.assertEqual((only["id"], only["version"], only["state"], only["author"],
+                          only["text"]), (task, 1, "new", "B. Sample", "Please send the budget."))
+        asked = self.tasks.task("acme", task)["asked"]
+        self.assertEqual((self.words(asked), asked["edited"]), (self.SECOND, True))
+        self.assertEqual((other["author"], other["text"]),
+                         ("Ben Sample", "Please send the report."), "no other task takes them")
+
+    def test_every_version_keeps_the_words_it_was_filed_with(self):
+        self.deliver(read(said(5, "the first words")))
+        for number, words in enumerate(("the second words", "the third words"), 2):
+            self.tasks.card("acme", self.whole()["id"], f"card-{number}", "working")
+            self.assertEqual(self.deliver(read(said(5, words)))["filed"], 1)
+        self.assertEqual([(task["version"], task["text"]) for task in self.tasks.tasks("acme")],
+                         [(3, "the third words"), (2, "the second words"), (1, "the first words")])
+        self.assertEqual([self.tasks.task("acme", task["id"])["asked"]["text"]
+                          for task in self.tasks.tasks("acme")],
+                         ["the third words", "the second words", "the first words"])
 
 
 class Plan(TasksCase):

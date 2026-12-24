@@ -19,7 +19,9 @@ agent has it), `ready` (a draft awaits the person) or `closed`, and a closed tas
 `sent` (the person sent a draft), `answered` (the person answered without a draft),
 `no_reply` (there was nothing to send) or `dismissed` (the person said so). An edit of a
 message whose task still waits changes that task's words. An edit of one that was taken is a
-new version, and so a new task, because whoever took the first was given the old words.
+new version, and so a new task, because whoever took the first was given the old words. A
+task holds the words of its own version, so what is shown of a task, and what a draft of it
+is held against, is what its message said when the task was filed or last waited.
 
 A draft is the reply the person is to send in the task's conversation. It is `ready` while it
 awaits the person and `superseded` from the moment it no longer does: a newer draft took its
@@ -145,6 +147,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     conversation TEXT NOT NULL,
     message      TEXT NOT NULL,
     version      INTEGER NOT NULL,
+    author       TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    quote        TEXT NOT NULL,
+    files        TEXT NOT NULL,
+    images       INTEGER NOT NULL,
     state        TEXT NOT NULL,
     why          TEXT,
     note         TEXT NOT NULL DEFAULT '',
@@ -208,24 +215,20 @@ CREATE TABLE IF NOT EXISTS reader_since (
 # none leaves the title that is known.
 _TITLE = "title = CASE WHEN excluded.title != '' THEN excluded.title ELSE title END"
 
-# A task with what the list says of it: the author and the words of its message and the title
-# of its conversation.
+# A task with what the list says of it: the task itself, which holds the author and the words
+# of its version, and the title of its conversation.
 _TASK = (
-    "SELECT t.*, m.author, m.text, c.title FROM tasks t "
-    "LEFT JOIN messages m ON m.job = t.job AND m.source = t.source "
-    "AND m.conversation = t.conversation AND m.id = t.message "
+    "SELECT t.*, c.title FROM tasks t "
     "LEFT JOIN conversations c ON c.job = t.job AND c.source = t.source "
     "AND c.id = t.conversation WHERE t.job = ?")
 
 
 # The drafts that a message of the person's own may be: every one that awaits the person, or
 # did until a newer one took its place or its task was closed. Each comes with the message
-# its task was filed for and with the state of that task.
+# its task was filed for, in the words of that task's version, and with the state of the task.
 _DRAFTS = (
-    "SELECT d.*, t.message, t.state AS task_state, m.author, m.text AS asked, c.title "
+    "SELECT d.*, t.message, t.state AS task_state, t.author, t.text AS asked, c.title "
     "FROM drafts d JOIN tasks t ON t.id = d.task "
-    "LEFT JOIN messages m ON m.job = d.job AND m.source = d.source "
-    "AND m.conversation = d.conversation AND m.id = t.message "
     "LEFT JOIN conversations c ON c.job = d.job AND c.source = d.source "
     "AND c.id = d.conversation "
     "WHERE d.job = ? AND d.source = ? AND d.state IN ('ready', 'superseded') ORDER BY d.id")
@@ -259,7 +262,8 @@ class Tasks:
     all of the job and the application that are `ready` or `superseded`, each `{"id",
     "conversation", "text", "created", "state", "replaced", "asked"}`: both times are
     milliseconds, `replaced` is None for a ready one, and `asked` is the message its task was
-    filed for, `{"conversation", "title", "author", "id", "text"}`. `others` are the other
+    filed for, `{"conversation", "title", "author", "id", "text"}`, with the author and the
+    words of that task's version. `others` are the other
     stored messages of the message's conversation, the newest `OTHERS` at most, each `{"id",
     "text"}`, in the order they were sent. It is called inside the transaction that files the
     delivery, so a fault in it leaves nothing of that delivery.
@@ -428,17 +432,9 @@ class Tasks:
                     closed += self._offer(db, key, message, at)
                 continue
             if was == "new":
-                filed += self._version(db, key, message["id"], 1, at)
+                filed += self._version(db, key, message, 1, at)
             elif was == "edited":
-                # A task that still waits reads the stored message and so has the new words.
-                # Whoever took a task was given the old ones, so the new ones are a new task. A
-                # message that never was a task stays what it was.
-                latest = db.execute(
-                    "SELECT version, state FROM tasks WHERE job = ? AND source = ? "
-                    "AND conversation = ? AND message = ? ORDER BY version DESC LIMIT 1",
-                    (*key, message["id"])).fetchone()
-                if latest is not None and latest["state"] != "new":
-                    filed += self._version(db, key, message["id"], latest["version"] + 1, at)
+                filed += self._edited(db, key, message, at)
         # The reader is told both with its next plan: how long ago a conversation was read
         # decides whose turn it is, and its newest stored message is how far the server knows
         # it. A conversation was read when the pass that read it began, which is the moment
@@ -500,9 +496,9 @@ class Tasks:
         stored as it is, and nothing comes of it. `new` for the first read that gives a
         message whole, or `context` where that message is no work: a stored row that waited
         takes everything from that read. `edited` where the words, the quote or the file
-        names of a whole message differ from the stored ones, or `context` where that read
-        is no work: the message takes the words, and nothing else comes of it. Otherwise
-        `same`: a read that is not whole changes nothing of a stored message, whole or not.
+        names of a whole message differ from the stored ones: the message takes the new
+        ones. Otherwise `same`: a read that is not whole changes nothing of a stored message,
+        whole or not.
         """
         where = " WHERE job = ? AND source = ? AND conversation = ? AND id = ?"
         values = (*key, message["id"])
@@ -526,14 +522,39 @@ class Tasks:
                    "edited = 1" + where,
                    (message["text"], message["quote"], files, message["images"],
                     message["digest"], *values))
-        return "context" if message["context"] else "edited"
+        return "edited"
 
-    def _version(self, db, key: tuple, message: str, version: int, at: float) -> int:
-        """File one version of a message as a task that waits. A version exists once, and
-        filing it again changes nothing. -> 1 if it was filed, else 0."""
+    def _version(self, db, key: tuple, message: dict, version: int, at: float) -> int:
+        """File one version of a message as a task that waits, with the words of that
+        version. A version exists once, and filing it again changes nothing. -> 1 if it was
+        filed, else 0."""
         return db.execute("INSERT OR IGNORE INTO tasks (job, source, conversation, message, "
-                          "version, state, filed_at) VALUES (?, ?, ?, ?, ?, 'new', ?)",
-                          (*key, message, version, at)).rowcount
+                          "version, author, text, quote, files, images, state, filed_at) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)",
+                          (*key, message["id"], version, *_words(message), at)).rowcount
+
+    def _edited(self, db, key: tuple, message: dict, at: float) -> int:
+        """Take an edit of somebody else's message to the tasks of that message. -> how many
+        tasks that filed.
+
+        Nobody was given the words of a task that still waits, so that task takes the new
+        ones. Whoever took a task was given its words: the new ones are then the next
+        version, a task of its own, and every earlier version stays as it was. An edit that
+        reads as context files no version, and a message that never was a task stays none.
+        """
+        latest = db.execute(
+            "SELECT id, version, state FROM tasks WHERE job = ? AND source = ? "
+            "AND conversation = ? AND message = ? ORDER BY version DESC LIMIT 1",
+            (*key, message["id"])).fetchone()
+        if latest is None:
+            return 0
+        if latest["state"] == "new":
+            db.execute("UPDATE tasks SET author = ?, text = ?, quote = ?, files = ?, images = ? "
+                       "WHERE id = ?", (*_words(message), latest["id"]))
+            return 0
+        if message["context"]:
+            return 0
+        return self._version(db, key, message, latest["version"] + 1, at)
 
     # The life of a task
 
@@ -685,9 +706,9 @@ class Tasks:
 
         Each is `{"id", "state", "why", "note", "card", "filed", "closed", "source",
         "conversation", "title", "message", "version", "author", "text"}`: `message` is the id
-        of the message the task was filed for, `author` who wrote it, `text` the first
-        characters of its words, and `title` the title of its conversation. Times are seconds
-        since 1970 by the server's clock.
+        of the message the task was filed for, `author` who wrote it and `text` the first
+        characters of its words, both as the task's own version holds them, and `title` the
+        title of its conversation. Times are seconds since 1970 by the server's clock.
         """
         query, values = _TASK, [job]
         if state == "open":
@@ -702,12 +723,14 @@ class Tasks:
         return [_task(row) for row in self._all(query + order, values)]
 
     def task(self, job: str, identifier: int | str) -> dict:
-        """One task: what `tasks` lists of it, and with it `asked` (its message whole),
-        `earlier` (up to 25 messages of the conversation before it), `later` (every message
-        after it), both in the order they were sent, and `drafts` (its drafts as `draft`
-        answers one, oldest first). A draft the person sent says so in `sent`: `{"conversation",
-        "message", "share", "how"}`, the message of the person's own that it was, how much of
-        the draft that message carries, and how it was sent.
+        """One task: what `tasks` lists of it, and with it `asked` (the message of its version
+        whole: the author, the words, the quote, the file names and the pictures as the task
+        holds them, the rest as the message is stored), `earlier` (up to 25 messages of the
+        conversation before it), `later` (every message after it), both in the order they
+        were sent, and `drafts` (its drafts as `draft` answers one, oldest first). A draft
+        the person sent says so in `sent`: `{"conversation", "message", "share", "how"}`, the
+        message of the person's own that it was, how much of the draft that message carries,
+        and how it was sent.
 
         A message is `{"id", "author", "own", "sent", "text", "quote", "files", "images",
         "edited", "context"}`; `sent` is the application's time in milliseconds.
@@ -721,7 +744,7 @@ class Tasks:
             earlier = self._all(where + "AND id < ? ORDER BY id DESC LIMIT ?", (*key, EARLIER))
             later = self._all(where + "AND id > ? ORDER BY id", key)
             drafts = self._all("SELECT * FROM drafts WHERE task = ? ORDER BY id", (row["id"],))
-        return {**_task(row), "asked": _said(asked[0]) if asked else None,
+        return {**_task(row), "asked": _asked(asked[0], row) if asked else None,
                 "earlier": [_said(message) for message in reversed(earlier)],
                 "later": [_said(message) for message in later],
                 "drafts": [_draft(draft) for draft in drafts]}
@@ -744,7 +767,22 @@ def _task(row: sqlite3.Row) -> dict:
             "card": row["card"], "filed": row["filed_at"], "closed": row["closed_at"],
             "source": row["source"], "conversation": row["conversation"],
             "title": row["title"] or "", "message": row["message"], "version": row["version"],
-            "author": row["author"] or "", "text": (row["text"] or "")[:PREVIEW]}
+            "author": row["author"], "text": row["text"][:PREVIEW]}
+
+
+def _words(message: dict) -> tuple:
+    """What a task holds of its version of a message, as the message was read: the author,
+    the words, the quote, the file names and how many pictures."""
+    return (message["author"], message["text"], message["quote"],
+            json.dumps(message["files"], ensure_ascii=False), message["images"])
+
+
+def _asked(message: sqlite3.Row, task: sqlite3.Row) -> dict:
+    """The message a task was filed for, in the words of that task's version: what the task
+    holds of it, and the rest as the message is stored."""
+    return {**_said(message), "author": task["author"], "text": task["text"],
+            "quote": task["quote"], "files": json.loads(task["files"]),
+            "images": task["images"]}
 
 
 def _said(row: sqlite3.Row) -> dict:
@@ -772,8 +810,7 @@ def _offered(row: sqlite3.Row) -> dict:
             "created": round(row["created_at"] * 1000), "state": row["state"],
             "replaced": replaced,
             "asked": {"conversation": row["conversation"], "title": row["title"] or "",
-                      "author": row["author"] or "", "id": row["message"],
-                      "text": row["asked"] or ""}}
+                      "author": row["author"], "id": row["message"], "text": row["asked"]}}
 
 
 def _age(read_at: float | None, now: float) -> float | None:
