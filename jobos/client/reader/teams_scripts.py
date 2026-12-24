@@ -163,13 +163,16 @@ OPEN = r"""(id) => {""" + _ROW_OF + _TITLE_OF + _BOLD + _NEWEST + _IN_CONTROL + 
 # Whether the chat of one conversation is open and has finished loading: `open` says that
 # the header carries the conversation's id, `pane` that the message pane
 # (`[data-tid=message-pane-list-viewport]`) is there, and `busy` how many busy marks
-# (`[role=progressbar]`) the pane shows, or -1 without a pane.
-STATE = r"""(id) => {
+# (`[role=progressbar]`) the pane shows, or -1 without a pane. `newest` is the id of the
+# newest message in the pane, or '': the header takes a conversation's id before the pane
+# has changed, and by the newest message the reader sees that it has.
+STATE = r"""(id) => {""" + _NEWEST + r"""
   const pane = document.querySelector('[data-tid=message-pane-list-viewport]');
   return {
     open: !!document.getElementById('chat-header-' + id),
     pane: !!pane,
     busy: pane ? pane.querySelectorAll('[role=progressbar]').length : -1,
+    newest: newestIn(pane),
   };
 }"""
 

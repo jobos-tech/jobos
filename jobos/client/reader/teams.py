@@ -194,8 +194,11 @@ def _chat(browser, tab, pick: dict, listed_unread: bool, since: int, clock) -> d
         # Nothing was clicked: the list has no such chat, or the chat's title stands in a
         # control of its row.
         return _failed(cid, answer)
+    # After a click the pane has to change to this chat. Where the chat was open already
+    # nothing changes, and the newest message in the pane stays what it was.
+    before = opened["newest"] if answer == "clicked" else ""
     try:
-        found = _messages(browser, tab, cid, pick.get("last") or "", since, clock)
+        found = _messages(browser, tab, cid, pick.get("last") or "", since, clock, before)
         failed = ""
     except _Failed as failure:
         failed = str(failure)
@@ -216,11 +219,12 @@ def _failed(cid: str, error: str, mark: str = "") -> dict:
     return {"id": cid, "ok": False, "error": error, **({"mark": mark} if mark else {})}
 
 
-def _messages(browser, tab, cid: str, last: str, since: int, clock) -> dict:
+def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str) -> dict:
     """What is new in the chat that was just clicked: its title, its messages, and whether
-    the read reached back to what is known."""
+    the read reached back to what is known. `before` is the id of the newest message that
+    the pane held before the click, or "" where nothing has to change."""
     browser.frame(tab)
-    if not _wait_open(browser, tab, cid, clock, OPEN_SECONDS):
+    if not _wait_open(browser, tab, cid, clock, OPEN_SECONDS, before):
         raise _Failed("not_open")
     browser.evaluate(tab, scripts.BOTTOM)
     browser.frame(tab)
@@ -276,14 +280,21 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock) -> dict:
     return {"title": seen["title"], "complete": complete, "messages": messages}
 
 
-def _wait_open(browser, tab, cid: str, clock, seconds: float) -> bool:
+def _wait_open(browser, tab, cid: str, clock, seconds: float, before: str = "") -> bool:
     """Wait until the chat is open and shows no busy mark. False when `seconds` passed
-    first. A chat that is not there after `OPEN_AGAIN` seconds gets one more frame."""
+    first. A chat that is not there after `OPEN_AGAIN` seconds gets one more frame.
+
+    The header takes a conversation's id before the pane has changed to its messages, and
+    a read made in between would give the last chat's messages as this chat's. So with
+    `before`, the id of the newest message that the pane held before the click, the chat
+    is open only once the pane's newest message is another one.
+    """
     started = clock.monotonic()
     again = False
     while clock.monotonic() - started < seconds:
         state = browser.evaluate(tab, scripts.STATE, cid)
-        if state["open"] and state["pane"] and state["busy"] == 0:
+        if (state["open"] and state["pane"] and state["busy"] == 0
+                and (not before or state["newest"] != before)):
             return True
         if not again and clock.monotonic() - started > OPEN_AGAIN:
             browser.frame(tab)

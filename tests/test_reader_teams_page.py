@@ -68,8 +68,8 @@ class InThePage(NeedsChrome):
         """Open a chat as a read does, up to its messages."""
         self.assertEqual(self.run_in_page(scripts.OPEN, cid)["answer"], "clicked")
         self.frames(2)
-        self.assertEqual(self.run_in_page(scripts.STATE, cid),
-                         {"open": True, "pane": True, "busy": 0})
+        state = self.run_in_page(scripts.STATE, cid)
+        self.assertEqual((state["open"], state["pane"], state["busy"]), (True, True, 0))
         self.assertEqual(self.run_in_page(scripts.BOTTOM), "ok")
         self.frames()
 
@@ -169,20 +169,41 @@ class TheList(InThePage):
 class OpeningAChat(InThePage):
     def test_a_click_inside_the_row_opens_the_chat_some_frames_later(self):
         self.show()
-        closed = {"open": False, "pane": False, "busy": -1}
+        closed = {"open": False, "pane": False, "busy": -1, "newest": ""}
         self.assertEqual(self.run_in_page(scripts.STATE, BEN), closed)
         self.assertEqual(self.run_in_page(scripts.OPEN, BEN)["answer"], "clicked")
         self.assertEqual(self.run_in_page(scripts.STATE, BEN), closed,
                          "nothing is drawn before a frame")
         self.frames()
         self.assertEqual(self.run_in_page(scripts.STATE, BEN),
-                         {"open": True, "pane": True, "busy": 1})
+                         {"open": True, "pane": True, "busy": 1, "newest": ""})
         self.assertEqual(self.messages(BEN)["rows"], [], "the messages are not there yet")
         self.frames()
         self.assertEqual(self.run_in_page(scripts.STATE, BEN),
-                         {"open": True, "pane": True, "busy": 0})
-        self.assertEqual(self.run_in_page(scripts.STATE, ADA)["open"], False)
+                         {"open": True, "pane": True, "busy": 0, "newest": at(59)})
+        self.assertEqual(self.run_in_page(scripts.STATE, ADA),
+                         {"open": False, "pane": True, "busy": 0, "newest": at(59)},
+                         "the pane and its newest message are said whatever chat is asked for")
         self.assertEqual(self.run_in_page(OPENED), [BEN])
+
+    def test_the_header_can_carry_a_chats_id_while_the_pane_still_holds_the_last_chat(self):
+        self.show(lag_frames=2)
+        self.open(ADA)
+        self.assertEqual(self.run_in_page(scripts.OPEN, BEN),
+                         {"answer": "clicked", "unread": False, "newest": at(2)})
+        self.frames()
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN),
+                         {"open": True, "pane": True, "busy": 0, "newest": at(2)},
+                         "open by its header, and the newest message is still the last chat's")
+        self.assertEqual([row["id"] for row in self.messages(BEN)["rows"]],
+                         [at(0), at(1), at(2)],
+                         "read now, the last chat's messages would be taken for this chat's")
+        self.frames(2)
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN),
+                         {"open": True, "pane": True, "busy": 1, "newest": ""})
+        self.frames()
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN),
+                         {"open": True, "pane": True, "busy": 0, "newest": at(59)})
 
     def test_a_chat_that_is_open_is_not_clicked_again_and_one_not_listed_is_absent(self):
         self.show()

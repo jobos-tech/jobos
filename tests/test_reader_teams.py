@@ -40,17 +40,17 @@ def at(number):
     return str(BASE + number * 60_000)
 
 
-def row(number):
-    """A message as the page gives it."""
-    return {"id": at(number), "author": "Ada Example", "text": f"Message {number}",
-            "quote": "", "files": [], "images": 0}
+def row(number, shift=0):
+    """A message as the page gives it. `shift` is added to its id."""
+    return {"id": str(int(at(number)) + shift), "author": "Ada Example",
+            "text": f"Message {number}", "quote": "", "files": [], "images": 0}
 
 
-def message(number, context=False):
+def message(number, context=False, shift=0):
     """The same message as a read gives it."""
-    return {"id": at(number), "author": "Ada Example", "sent": BASE + number * 60_000,
-            "text": f"Message {number}", "quote": "", "files": [], "images": 0,
-            "context": context}
+    return {"id": str(int(at(number)) + shift), "author": "Ada Example",
+            "sent": int(at(number)) + shift, "text": f"Message {number}", "quote": "",
+            "files": [], "images": 0, "context": context}
 
 
 def opened(answer, unread=False, newest=""):
@@ -66,7 +66,8 @@ def chat(cid, numbers=range(5), views=None, **more):
     `hand` takes it at once, as with a mark the person set, `late` takes it but draws it once
     more, and without either it stays, as with new messages. `frames` is how many frames
     the chat needs to open, `stuck` that scrolling up brings nothing, and `control` that
-    the row's title stands in a control."""
+    the row's title stands in a control. `lag` is how many frames the pane goes on showing
+    the chat that was open before, under this chat's header."""
     return {"id": cid, "title": "Chat " + cid[3:4], "section": "chats", "unread": False,
             "views": [list(view) for view in views or [numbers]], **more}
 
@@ -106,11 +107,15 @@ class Teams:
     def __init__(self, clock, *chats, menu="first"):
         self.clock = clock
         self.chats = {entry["id"]: entry for entry in chats}
+        for shift, entry in enumerate(chats):
+            # No two chats share a message's id: the ids of the first chat are those of
+            # `at`, the second chat's are a millisecond later, and so on.
+            entry.setdefault("shift", shift)
         self.kind_of_menu = menu        # first, second, never or bare
         self.visibility = "hidden"
         self.steps, self.answers, self.costs = [], {}, {}
         self.opened = []
-        self.header, self.loading, self.place = None, 0, 0
+        self.header, self.pane, self.lag, self.loading, self.place = None, None, 0, 0, 0
         self.menu, self.rights, self.tagged, self.late = None, 0, False, set()
         self.sticks = True              # the menu item does mark the chat
         self.closes = True              # and the menu closes when it was clicked
@@ -139,7 +144,12 @@ class Teams:
 
     def frame(self, tab, seconds=3.0):
         self._step("frame")
-        self.loading = max(0, self.loading - 1)
+        if self.lag:
+            self.lag -= 1
+            if not self.lag:
+                self.pane, self.place = self.header, 0
+        else:
+            self.loading = max(0, self.loading - 1)
         return 0.01
 
     def evaluate(self, tab, script, argument=None, seconds=10.0):
@@ -182,29 +192,41 @@ class Teams:
         if entry.get("control"):
             return opened("unsure", **found)
         self.opened.append(cid)
-        self.header, self.loading, self.place = cid, entry.get("frames", 1), 0
+        self.header, self.lag, self.loading = cid, entry.get("lag", 0), entry.get("frames", 1)
+        if not self.lag:
+            self.pane, self.place = cid, 0
         if entry.get("mark") == "hand":
             entry["unread"] = False
         elif entry.get("mark") == "late":
             self.late.add(cid)
         return opened("clicked", **found)
 
+    def _busy(self):
+        """How many busy marks the pane shows. While it lags behind the header it shows
+        the last chat as it was, and no busy mark."""
+        return 0 if self.lag else self.loading
+
+    def _rows(self):
+        """The chat whose messages the pane holds, and their numbers."""
+        entry = self.chats.get(self.pane)
+        return entry, (entry["views"][self.place] if entry and not self._busy() else [])
+
     def _newest(self):
         """The id of the newest message that the pane holds now."""
-        entry = self.chats.get(self.header)
-        there = entry["views"][self.place] if entry and not self.loading else []
-        return at(max(there)) if there else ""
+        entry, there = self._rows()
+        return row(max(there), entry["shift"])["id"] if there else ""
 
     def _state(self, cid):
-        there = self.header == cid
-        return {"open": there, "pane": there, "busy": self.loading if there else -1}
+        there = self.header == cid and self.pane is not None
+        return {"open": self.header == cid, "pane": there,
+                "busy": self._busy() if there else -1, "newest": self._newest()}
 
     def _bottom(self, _):
         self.place = 0
         return "ok"
 
     def _up(self, _):
-        entry = self.chats[self.header]
+        entry = self.chats[self.pane]
         if entry.get("stuck"):
             return "ok"
         if self.place >= len(entry["views"]) - 1:
@@ -213,13 +235,17 @@ class Teams:
         return "ok"
 
     def _messages(self, asked):
-        if self.header != asked["id"] or self.loading:
+        if self.header != asked["id"] or self._busy():
             return {"error": "wrong_chat"}
-        entry = self.chats[self.header]
-        there = entry["views"][self.place]
+        if self.pane is None:
+            return {"error": "no_pane"}
+        # Whatever the pane holds is given under the header's chat, as the page does.
+        entry, there = self._rows()
         floor = int(asked["after"] or 0)
-        return {"title": entry["title"], "oldest": at(min(there)) if there else "",
-                "rows": [row(number) for number in there if int(at(number)) > floor]}
+        rows = [row(number, entry["shift"]) for number in there]
+        return {"title": self.chats[self.header]["title"],
+                "oldest": min((found["id"] for found in rows), default=""),
+                "rows": [found for found in rows if int(found["id"]) > floor]}
 
     def _row(self, cid):
         if cid not in self.chats:
@@ -367,9 +393,10 @@ class ReadingAChat(Case):
 
     def test_a_chat_that_is_open_already_is_read_as_any_other(self):
         page = self.page(chat(A))
-        page.header = A
+        page.header = page.pane = A
         self.assertEqual(self.one(A, last={A: at(2)})["messages"], [message(3), message(4)])
-        self.assertEqual((page.names(), page.opened), (READ, []))
+        self.assertEqual((page.names(), page.opened), (READ, []),
+                         "nothing was clicked, so the pane need not change")
 
     def test_a_chat_the_list_no_longer_has_is_absent_and_nothing_more_is_asked(self):
         page = self.page(chat(A), chat(B))
@@ -396,6 +423,26 @@ class ReadingAChat(Case):
         self.assertEqual(page.names(), ["open", "frame"] + ["state"] * 4
                          + ["bottom", "frame", "messages"])
         self.assertEqual(self.clock.slept, [0.35] * 3 + [0.25])
+
+    def test_after_a_click_a_chat_is_open_only_when_the_pane_shows_another_newest_message(self):
+        page = self.page(chat(A), chat(B))
+        # Open by its header, while the pane still holds the chat that was read before.
+        stale = {"open": True, "pane": True, "busy": 0, "newest": at(4)}
+        page.answers["state"] = [None, stale, stale]
+        result = self.read(A, B, last={A: at(2), B: at(2)})
+        self.assertEqual(page.names(), READ + ["open", "frame", "state", "state", "state",
+                                               "bottom", "frame", "messages"])
+        self.assertEqual(result["reads"][1]["messages"],
+                         [message(number, shift=1) for number in (2, 3, 4)],
+                         "the second chat's own messages, whose ids are a millisecond later")
+
+    def test_a_pane_that_keeps_the_last_chat_is_not_read_under_the_new_chats_id(self):
+        page = self.page(chat(A), chat(B, lag=3), chat(C))
+        result = self.read(A, B, C, last={A: at(2), C: at(2)})
+        self.assertEqual(result["reads"][1], {"id": B, "ok": False, "error": "not_open"})
+        self.assertEqual(page.names().count("messages"), 2, "one read for each other chat")
+        self.assertEqual(result["reads"][2]["messages"],
+                         [message(number, shift=2) for number in (2, 3, 4)])
 
     def test_a_chat_that_has_not_opened_after_three_seconds_gets_one_more_frame(self):
         page = self.page(chat(A, frames=2))
@@ -892,6 +939,19 @@ class OnThePage(unittest.TestCase):
         self.assertEqual(self.in_page("() => window.fixture.pressed"), ["Mark as unread"])
         self.chrome.frame(TAB)
         self.assertEqual(self.in_page(scripts.ROW, fixture.BEN)["unread"], True)
+
+    def test_a_header_that_changes_before_the_pane_does_is_waited_out(self):
+        result = self.read(fixture.ADA, fixture.BEN, last={fixture.BEN: fixture.at(55)},
+                           open_frames=1, lag_frames=1)
+        self.assertEqual([entry["id"] for entry in result["reads"][1]["messages"]],
+                         [fixture.at(number) for number in range(56, 60)])
+
+        # A pane that does not change in the frames a read asks for is not read at all.
+        result = self.read(fixture.ADA, fixture.BEN, open_frames=1, lag_frames=2)
+        self.assertEqual(len(result["reads"][0]["messages"]), 3)
+        self.assertEqual(result["reads"][1],
+                         {"id": fixture.BEN, "ok": False, "error": "not_open"},
+                         "and no message of the chat read before is given as this chat's")
 
     def test_a_gap_that_eight_steps_do_not_close_is_said(self):
         listed = fixture.chats()

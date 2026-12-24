@@ -14,7 +14,9 @@ How it behaves, which is what the reader's waits and retries are for:
 - A chat with `control="button"` draws its title inside a button of the row. A click on that
   button opens nothing: it does something of its own, which the page records.
 - The header takes the conversation's id one frame after the click and shows a busy mark;
-  the messages come `open_frames` frames after the click.
+  the messages come `open_frames` frames after the click. With `lag_frames`, a pane that
+  shows another chat goes on showing it for that many frames more, under the new header
+  and without a busy mark, and everything in the pane comes that much later.
 - The pane holds sixteen messages at most. Scrolled near its top it shows a busy mark, and
   `load_frames` frames later six older messages are there and the newest are gone; scrolled
   to its end it shows the newest again.
@@ -108,7 +110,7 @@ def chats() -> list:
 
 
 def page(listed: list | None = None, menu: str = "first", open_frames: int = 2,
-         load_frames: int = 1) -> str:
+         load_frames: int = 1, lag_frames: int = 0) -> str:
     """The page's HTML, with `listed` (or `chats()`) as its chats."""
     listed = chats() if listed is None else listed
     sections = []
@@ -116,7 +118,7 @@ def page(listed: list | None = None, menu: str = "first", open_frames: int = 2,
         if entry["section"] not in sections:
             sections.append(entry["section"])
     data = {"chats": listed, "menu": menu, "openFrames": open_frames,
-            "loadFrames": load_frames,
+            "loadFrames": load_frames, "lagFrames": lag_frames,
             "sections": [{"type": kind, "label": LABELS.get(kind, kind)} for kind in sections]}
     # Nothing of the data may end the script element it stands in.
     return _HTML.replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
@@ -140,8 +142,8 @@ _HTML = r"""<!doctype html>
 <script>
 const DATA = __DATA__;
 const SHOWN = 16, BATCH = 6, NEAR = 100, ROW = 40;
-const state = {frames: 0, wanted: null, step: 0, open: null, low: 0, high: 0, loading: null,
-               menu: null, drawn: null, rights: 0};
+const state = {frames: 0, wanted: null, step: 0, lag: 0, open: null, low: 0, high: 0,
+               loading: null, menu: null, drawn: null, rights: 0};
 const fixture = window.fixture = {opened: [], pressed: [], controls: [], state};
 const titles = new Map();
 const chatOf = (id) => DATA.chats.find((chat) => chat.id === id);
@@ -207,6 +209,7 @@ function choose(chat) {
   chat.marked = false;
   state.wanted = chat.id;
   state.step = 0;
+  state.lag = state.open && state.open !== chat.id ? DATA.lagFrames : 0;
 }
 
 function open() {
@@ -216,11 +219,13 @@ function open() {
     const title = make('span', {'data-tid': 'chat-title'}, chat.title);
     const header = make('div', {id: 'chat-header-' + chat.id}, title);
     document.getElementById('head').replaceChildren(header);
-    pane().replaceChildren(make('div', {role: 'progressbar'}, 'Loading'));
     state.open = chat.id;
     state.loading = null;
   }
-  if (state.step >= DATA.openFrames) {
+  if (state.step === 1 + state.lag) {
+    pane().replaceChildren(make('div', {role: 'progressbar'}, 'Loading'));
+  }
+  if (state.step >= DATA.openFrames + state.lag) {
     state.wanted = null;
     newest(chat);
   }
