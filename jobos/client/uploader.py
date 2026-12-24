@@ -111,8 +111,20 @@ class Uploader:
         # write is where the recording in this file ends.
         ended = int(before.st_mtime)
 
-        stands = self.api.upload_stands(segment.name, digest, total, ended)
+        stands = None
         checksum_failures = 0
+        while stands is None:
+            try:
+                stands = self.api.upload_stands(segment.name, digest, total, ended)
+            except Refused as refused:
+                # The server held as many bytes as the file has, but other ones, left by
+                # an earlier try, and has dropped them. This refusal counts as a try, as
+                # the refusal of a piece does, and the question is asked again.
+                if refused.error != "checksum":
+                    raise
+                checksum_failures += 1
+                if checksum_failures >= _CHECKSUM_TRIES:
+                    return False
         with open(path, "rb") as source:
             while not stands["complete"]:
                 source.seek(stands["received"])

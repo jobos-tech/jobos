@@ -1,4 +1,5 @@
 import hashlib
+import io
 import os
 import shutil
 import subprocess
@@ -203,6 +204,93 @@ class EndToEnd(unittest.TestCase):
                          "delivered, and no byte was sent again")
         self.assertEqual(self.archived(name).read_bytes(), original)
         self.assertEqual(self.store.segment(self.client.id, name)["ended"], T0 + ring.PERIOD)
+
+    def test_a_part_of_other_bytes_as_long_as_the_segment_does_not_end_the_pass(self):
+        """A try that was broken off left a part that holds as many bytes as the segment
+        has, and other ones. The question about the delivery makes the server check the
+        part, drop it and refuse. The segment is then sent from its first byte, and the
+        pass goes on to the segment after it."""
+        name = self.segment("v", T0, size=70_000)
+        after = self.segment("v", T0 + 300)
+        original = (self.ring / name).read_bytes()
+        other = bytes(len(original))
+        self.archive.append(self.client.id, name, hashlib.sha256(original).hexdigest(), 0,
+                            len(other), io.BytesIO(other), len(other))
+
+        pieces = []
+        api = Api(self.url, self.api.token)
+        self.addCleanup(api.close)
+        real = api.upload_piece
+        api.upload_piece = lambda *a: pieces.append((a[0], a[3])) or real(*a)
+        done = self.uploader(api, piece=30_000).run_once()
+        self.assertEqual((done.sent, done.waiting), ([name, after], 0))
+        self.assertEqual(pieces, [(name, 0), (name, 30_000), (name, 60_000), (after, 0)])
+        self.assertEqual(self.archived(name).read_bytes(), original)
+        self.assertEqual(self.archived(after).read_bytes(), content(after, 3000))
+
+    def test_a_question_that_is_always_refused_as_checksum_ends_its_segment_at_the_limit(self):
+        names = [self.segment("v", T0), self.segment("v", T0 + 300)]
+        asked, pieces = [], []
+
+        class Refusing(Api):
+            def upload_stands(self, name, *args):
+                asked.append(name)
+                if asked.count(name) > 9:
+                    raise Unreachable("the question was asked without an end")
+                raise Refused(422, {"error": "checksum", "received": 0})
+
+            def upload_piece(self, name, *args):
+                pieces.append(name)
+                return super().upload_piece(name, *args)
+
+        refusing = Refusing(self.url, self.api.token)
+        self.addCleanup(refusing.close)
+        done = self.uploader(refusing).run_once()
+        # Each is tried twice, as a segment whose pieces are refused is, and left for a
+        # later pass. This pass went on from the first to the second.
+        self.assertEqual(asked, [names[0]] * 2 + [names[1]] * 2)
+        self.assertEqual((done.sent, done.waiting, pieces), ([], 2, []))
+        self.assertEqual(sorted(found.name for found in self.ring.iterdir()), names)
+
+    def test_a_piece_that_is_always_refused_as_checksum_ends_its_segment_at_the_limit(self):
+        names = [self.segment("v", T0), self.segment("v", T0 + 300)]
+        pieces = []
+
+        class Damaging(Api):
+            def upload_piece(self, name, *args):
+                pieces.append((name, args[2]))
+                raise Refused(422, {"error": "checksum", "received": 0})
+
+        damaging = Damaging(self.url, self.api.token)
+        self.addCleanup(damaging.close)
+        done = self.uploader(damaging).run_once()
+        self.assertEqual(pieces, [(names[0], 0)] * 2 + [(names[1], 0)] * 2)
+        self.assertEqual((done.sent, done.waiting), ([], 2))
+
+    def test_a_refused_question_and_a_refused_piece_count_toward_one_limit(self):
+        name = self.segment("v", T0)
+        asked, pieces = [], []
+
+        class Damaging(Api):
+            """A server that holds a part of other bytes, reached over a connection that
+            damages the segment once more."""
+
+            def upload_stands(self, name, *args):
+                asked.append(name)
+                if len(asked) == 1:
+                    raise Refused(422, {"error": "checksum", "received": 0})
+                return {"complete": False, "received": 0}
+
+            def upload_piece(self, name, *args):
+                pieces.append((name, args[2]))
+                raise Refused(422, {"error": "checksum", "received": 0})
+
+        damaging = Damaging(self.url, self.api.token)
+        self.addCleanup(damaging.close)
+        done = self.uploader(damaging).run_once()
+        # Sent once from its first byte, not twice: the refused question was the first try.
+        self.assertEqual((asked, pieces), ([name] * 2, [(name, 0)]))
+        self.assertEqual((done.sent, done.waiting), ([], 1))
 
     def test_segments_delivered_before_a_failure_are_remembered(self):
         first = self.segment("a", T0)
