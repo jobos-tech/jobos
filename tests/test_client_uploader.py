@@ -172,6 +172,38 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(firsts, [60_000, 90_000], "only what was missing is sent")
         self.assertEqual(self.archived(name).read_bytes(), original)
 
+    def test_a_segment_that_the_server_failed_to_finish_is_delivered_by_the_next_pass(self):
+        """The server took the last piece and failed before it had archived the segment.
+        Every byte is there, so the client has nothing left to send: it asks, and the
+        server finishes what it holds."""
+        name = self.segment("v", T0, size=70_000)
+        original = (self.ring / name).read_bytes()
+        finish, failed = self.archive.finish, []
+
+        def failing_once(*arguments):
+            if not failed:
+                failed.append(arguments)
+                raise OSError("no space left on the device")
+            return finish(*arguments)
+
+        self.archive.finish = failing_once
+        with self.assertLogs("jobos.server", "ERROR"), self.assertRaises(Refused) as caught:
+            self.uploader(piece=30_000).run_once()
+        self.assertEqual(caught.exception.error, "storage")
+        self.assertFalse(self.archived(name).exists())
+        self.assertIsNone(self.store.segment(self.client.id, name))
+
+        pieces = []
+        api = Api(self.url, self.api.token)
+        self.addCleanup(api.close)
+        real = api.upload_piece
+        api.upload_piece = lambda *a: pieces.append(a) or real(*a)
+        done = self.uploader(api, piece=30_000).run_once()
+        self.assertEqual((done.sent, done.waiting, pieces), ([name], 0, []),
+                         "delivered, and no byte was sent again")
+        self.assertEqual(self.archived(name).read_bytes(), original)
+        self.assertEqual(self.store.segment(self.client.id, name)["ended"], T0 + ring.PERIOD)
+
     def test_segments_delivered_before_a_failure_are_remembered(self):
         first = self.segment("a", T0)
         second = self.segment("v", T0)

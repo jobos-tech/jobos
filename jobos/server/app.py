@@ -138,7 +138,13 @@ class Service:
 
     def upload(self, client: Client, name: str, content_range: str | None, sha256: str | None,
                length: int, source, ended: str | None = None) -> tuple[int, dict]:
-        """One request of a segment's delivery. Returns the HTTP status and the answer."""
+        """One request of a segment's delivery. Returns the HTTP status and the answer.
+
+        The segment is finished, which is checked against its digest, moved into the archive
+        and noted in the records, by the request after which every byte of it has arrived.
+        That is the last piece or, where the request that brought the last piece ended
+        before it had finished the segment, the question that follows it.
+        """
         parsed = ring.parse_name(name)
         match = _RANGE.match(content_range or "")
         if parsed is None:
@@ -162,12 +168,15 @@ class Service:
                 and known["bytes"] == total):
             return 200, {"complete": True, "received": total}
         if first is None:
-            return 200, {"complete": False,
-                         "received": self.archive.received(client.id, name, sha256)}
-
-        held = self.archive.append(client.id, name, sha256, first, total, source, length)
-        if held < total:
-            return 202, {"complete": False, "received": held}
+            held = self.archive.received(client.id, name, sha256)
+            # An upload that holds every byte and is asked about was left unfinished, and
+            # its client has nothing more to send: this request is the one that finishes it.
+            if not held or held != total:
+                return 200, {"complete": False, "received": held}
+        else:
+            held = self.archive.append(client.id, name, sha256, first, total, source, length)
+            if held < total:
+                return 202, {"complete": False, "received": held}
         self.archive.finish(client.id, client.job, name, sha256, total)
         self.store.record_segment(client.id, client.job, name, parsed[0], parsed[1], total, sha256,
                                   timeline.reported_end(parsed[1], ended))

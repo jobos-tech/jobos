@@ -1,5 +1,6 @@
 import hashlib
 import http.client
+import io
 import json
 import socket
 import tempfile
@@ -211,6 +212,73 @@ class Delivery(ListenerCase):
         self.assertEqual((status, answer), (200, {"complete": True, "received": len(self.data)}))
         status, answer = self.put(self.token, self.data, first=0)
         self.assertEqual((status, answer["complete"]), (200, True))
+
+    def left_in_the_part(self, data):
+        """Leave `data` as what has arrived of the segment, the way a request leaves it that
+        ended after it had written its bytes and before the segment was finished."""
+        self.archive.append(self.client, NAME, sha(self.data), 0, len(self.data),
+                            io.BytesIO(data), len(data))
+
+    def test_a_question_finishes_an_upload_that_holds_every_byte(self):
+        """The request that brought the last piece ended before the segment was archived.
+        The client has nothing left to send, so all it can do is ask."""
+        self.left_in_the_part(self.data)
+        self.assertFalse(self.stored().exists())
+        self.assertIsNone(self.store.segment(self.client, NAME))
+        status, answer = self.put(self.token, self.data, ended=T0 + 170)
+        self.assertEqual((status, answer), (201, {"complete": True, "received": len(self.data)}),
+                         "as the last piece is answered")
+        self.assertEqual(self.stored().read_bytes(), self.data)
+        row = self.store.segment(self.client, NAME)
+        self.assertEqual((row["job"], row["track"], row["start"], row["bytes"], row["sha256"]),
+                         ("acme", "v", T0, len(self.data), sha(self.data)))
+        self.assertEqual(row["ended"], T0 + 170, "the end that the question reported")
+        self.assertEqual(self.archive.received(self.client, NAME, sha(self.data)), 0)
+        status, answer = self.put(self.token, self.data)
+        self.assertEqual((status, answer), (200, {"complete": True, "received": len(self.data)}),
+                         "from then on the server has the segment")
+
+    def test_a_question_about_every_byte_of_other_bytes_is_answered_as_their_last_piece_is(self):
+        damaged = b"X" + self.data[1:]
+        refused = self.put(self.token, self.data, first=0, piece=damaged)
+        self.assertEqual((refused[0], refused[1]["error"]), (422, "checksum"))
+        self.left_in_the_part(damaged)
+        self.assertEqual(self.put(self.token, self.data, ended=T0 + 170), refused)
+        self.assertFalse(self.stored().exists())
+        self.assertIsNone(self.store.segment(self.client, NAME))
+        # What arrived is dropped, as after the piece, and the segment is taken from its start.
+        status, answer = self.put(self.token, self.data)
+        self.assertEqual((status, answer), (200, {"complete": False, "received": 0}))
+        status, _ = self.put(self.token, self.data, first=0)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.stored().read_bytes(), self.data)
+
+    def test_a_question_about_an_upload_that_lacks_bytes_finishes_nothing(self):
+        size = len(self.data)
+        status, answer = self.put(self.token, self.data, ended=T0 + 170)
+        self.assertEqual((status, answer), (200, {"complete": False, "received": 0}))
+        self.left_in_the_part(self.data[:-1])
+        status, answer = self.put(self.token, self.data, ended=T0 + 170)
+        self.assertEqual((status, answer), (200, {"complete": False, "received": size - 1}))
+        self.assertFalse(self.stored().exists())
+        self.assertIsNone(self.store.segment(self.client, NAME))
+        status, answer = self.put(self.token, self.data, first=size - 1, piece=self.data[-1:])
+        self.assertEqual((status, answer), (201, {"complete": True, "received": size}))
+
+    def test_a_question_about_another_size_than_the_upload_holds_finishes_nothing(self):
+        self.left_in_the_part(self.data)
+        size = len(self.data)
+        for total in (size - 1, size + 1):
+            status, answer = self.put(self.token, self.data, total=total)
+            self.assertEqual((status, answer), (200, {"complete": False, "received": size}), total)
+        self.assertFalse(self.stored().exists())
+        self.assertIsNone(self.store.segment(self.client, NAME))
+
+    def test_a_question_about_a_segment_of_no_bytes_finishes_nothing(self):
+        """Nothing has arrived, and nothing is all there is: that is no upload to finish."""
+        status, answer = self.put(self.token, b"")
+        self.assertEqual((status, answer), (200, {"complete": False, "received": 0}))
+        self.assertEqual(self.store.segments("acme"), [])
 
     def test_damaged_bytes_are_refused_and_a_second_try_works(self):
         damaged = b"X" + self.data[1:]
