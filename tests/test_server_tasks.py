@@ -1008,6 +1008,11 @@ class Plan(TasksCase):
     def known(self, chat=CHAT, job="acme"):
         return self.plan(job)["known"][chat]
 
+    def shown(self, chat=CHAT, job="acme"):
+        """What a plan tells of how the list showed a conversation."""
+        known = self.known(chat, job)
+        return known["index"], known["section"], known["unread"]
+
     def test_the_plan_tells_what_the_list_said_of_each_conversation(self):
         self.assertEqual(self.plan(), {"since": 0, "known": {}, "force": [],
                                        "limits": {"reads": 5, "rotation": 3, "seconds": 40}})
@@ -1019,21 +1024,80 @@ class Plan(TasksCase):
         self.assertIs(self.known()["unread"], False)
         self.assertIs(self.known(OTHER_CHAT)["unread"], True)
 
-    def test_a_newer_list_replaces_what_an_older_one_said(self):
+    def test_a_list_changes_only_the_title_of_a_conversation_that_is_stored(self):
         self.deliver(**{"list": [listed(), listed(OTHER_CHAT, 1)]})
-        self.deliver(**{"list": [listed(OTHER_CHAT, 0, section="pinned", unread=True),
-                                 listed(CHAT, 4)]})
-        self.assertEqual((self.known()["index"], self.known(OTHER_CHAT)),
-                         (4, {"index": 0, "section": "pinned", "unread": True, "age": None,
-                              "last": ""}))
-        self.deliver(**{"list": [listed(OTHER_CHAT, 2)]})
-        self.assertEqual(self.known(OTHER_CHAT),
-                         {"index": 2, "section": "chats", "unread": False, "age": None, "last": ""})
-        self.assertEqual(self.known()["index"], 4,
-                         "a conversation the list no longer shows keeps the place it had")
-        self.deliver(**{"list": [{"id": CHAT}]})
-        self.assertEqual(self.known(),
-                         {"index": None, "section": "", "unread": False, "age": None, "last": ""})
+        newer = [listed(OTHER_CHAT, 0, section="pinned", unread=True, title="Ada Example"),
+                 listed(CHAT, 4, title="")]
+        self.deliver(**{"list": newer})
+        self.assertEqual((self.shown(), self.shown(OTHER_CHAT)),
+                         ((0, "chats", False), (1, "chats", False)),
+                         "what the list showed when each was first seen")
+        titles = self.connection.execute("SELECT id, title FROM conversations ORDER BY id")
+        self.assertEqual([tuple(row) for row in titles],
+                         [(CHAT, "Ben Sample"), (OTHER_CHAT, "Ada Example")])
+
+    def test_a_change_in_the_list_stays_a_change_until_the_conversation_is_read(self):
+        """A list moves a conversation and shows it unread, and the pass has no read left
+        for it. The plan goes on telling what the list showed at its last read, so the next
+        pass finds the same change."""
+        first = [listed(CHAT, 0), listed(OTHER_CHAT, 1)]
+        self.deliver(read(said(5)), read(said(6), chat=OTHER_CHAT), **{"list": first})
+        moved = [listed(OTHER_CHAT, 0, section="pinned", unread=True), listed(CHAT, 1)]
+        for number in (7, 8):
+            self.deliver(read(said(number)), **{"list": moved})
+            self.assertEqual(self.shown(OTHER_CHAT), (1, "chats", False))
+            self.assertEqual(self.shown(), (1, "chats", False),
+                             "the one that was read is where the list shows it")
+        self.deliver(read(chat=OTHER_CHAT), **{"list": moved})
+        self.assertEqual(self.shown(OTHER_CHAT), (0, "pinned", True))
+
+    def test_a_read_that_failed_or_was_skipped_leaves_what_the_list_showed(self):
+        self.deliver(read(said(5)), **{"list": [listed(CHAT, 0)]})
+        moved = [listed(CHAT, 3, section="pinned", unread=True)]
+        self.deliver({**read(said(6)), "ok": False, "error": "not_open"}, **{"list": moved})
+        self.deliver({**read(said(7)), "skipped": True}, **{"list": moved})
+        self.assertEqual(self.shown(), (0, "chats", False))
+        self.assertEqual(self.deliver(read(said(8)), **{"list": moved})["filed"], 1)
+        self.assertEqual(self.shown(), (3, "pinned", True))
+
+    def test_a_read_of_a_conversation_that_the_list_does_not_show_leaves_what_was_shown(self):
+        self.deliver(read(said(5)), **{"list": [listed(CHAT, 2, section="pinned", unread=True)]})
+        self.deliver(read(said(6)), **{"list": [listed(OTHER_CHAT, 0)]})
+        self.assertEqual(self.shown(), (2, "pinned", True))
+        self.deliver(read(said(7)))
+        self.assertEqual(self.shown(), (2, "pinned", True), "nor does a delivery without a list")
+
+    def test_a_conversation_that_a_read_stored_first_takes_its_place_at_its_next_read(self):
+        self.deliver(read(said(5)))
+        self.assertEqual(self.shown(), (None, "", False))
+        now = [listed(CHAT, 2, unread=True)]
+        self.deliver(**{"list": now})
+        self.assertEqual(self.shown(), (None, "", False), "it is stored, so a list tells nothing")
+        self.deliver(read(said(6)), **{"list": now})
+        self.assertEqual(self.shown(), (2, "chats", True))
+
+    def test_what_the_list_showed_is_kept_for_one_conversation_of_one_job(self):
+        self.deliver(read(said(5)), job="globex")
+        self.deliver(read(said(5)), read(said(6), chat=OTHER_CHAT), job="acme")
+        self.deliver(read(said(7)), job="acme",
+                     **{"list": [listed(CHAT, 3, section="pinned", unread=True)]})
+        self.assertEqual((self.shown(job="acme"), self.shown(OTHER_CHAT, "acme"),
+                          self.shown(job="globex")),
+                         ((3, "pinned", True), (None, "", False), (None, "", False)))
+
+    def test_a_row_of_the_list_may_leave_out_all_but_the_conversation(self):
+        self.deliver(read(said(5)), **{"list": [listed(CHAT, 2, section="pinned", unread=True),
+                                                {"id": OTHER_CHAT}]})
+        self.assertEqual(self.shown(OTHER_CHAT), (None, "", False))
+        self.deliver(read(said(6)), **{"list": [{"id": CHAT}]})
+        self.assertEqual(self.shown(), (None, "", False), "a read takes what its list shows")
+
+    def test_of_two_rows_for_one_conversation_the_first_is_what_the_list_shows(self):
+        twice = [listed(CHAT, 1), listed(CHAT, 6, section="pinned", unread=True)]
+        self.deliver(**{"list": twice})
+        self.assertEqual(self.shown(), (1, "chats", False))
+        self.deliver(read(said(5)), **{"list": list(reversed(twice))})
+        self.assertEqual(self.shown(), (6, "pinned", True))
 
     def test_a_conversation_goes_by_the_title_of_the_list_when_its_read_gives_none(self):
         self.deliver(read(said(5), title=""), **{"list": [listed()]})

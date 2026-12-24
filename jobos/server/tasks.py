@@ -367,14 +367,16 @@ class Tasks:
                           key).fetchone()["since"]
 
     def _listed(self, db, job: str, delivery: dict) -> None:
-        """Keep what the list of conversations shows of each. A conversation the list does
-        not show keeps what was known of it."""
+        """Store each conversation that the list shows for the first time, with what the
+        list shows of it. Of a conversation that is stored already a list changes the title
+        only: its place, its section and its unread mark are kept as of its last read, so
+        that a change for which a pass had no read left is still a change at the next pass.
+        """
         for row in delivery["list"]:
             db.execute(
                 "INSERT INTO conversations (job, source, id, title, section, position, unread) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (job, source, id) DO UPDATE SET "
-                + _TITLE + ", section = excluded.section, position = excluded.position, "
-                "unread = excluded.unread",
+                + _TITLE,
                 (job, delivery["source"], row["id"], row["title"], row["section"], row["index"],
                  row["unread"]))
 
@@ -395,6 +397,14 @@ class Tasks:
         db.execute("INSERT INTO conversations (job, source, id, title) VALUES (?, ?, ?, ?) "
                    "ON CONFLICT (job, source, id) DO UPDATE SET " + _TITLE,
                    (*key, read["title"]))
+        # The reader holds the next list against what the list showed when a conversation was
+        # last read. A conversation that the list of this delivery does not show keeps what
+        # was shown of it before.
+        shown = next((row for row in delivery["list"] if row["id"] == read["id"]), None)
+        if shown is not None:
+            db.execute("UPDATE conversations SET section = ?, position = ?, unread = ? "
+                       "WHERE job = ? AND source = ? AND id = ?",
+                       (shown["section"], shown["index"], shown["unread"], *key))
         if not read["complete"]:
             # Messages between what was stored before and what this read gave may be missing.
             # The newest stored message moves on all the same, so that nothing but this event
@@ -619,13 +629,15 @@ class Tasks:
         and 0 while no delivery has come.
 
         `known` holds for each conversation `{"index", "section", "unread", "age", "last"}`:
-        its place, its section and its unread mark in the newest list that showed it (`index`
-        is None where none gave one), the seconds since the pass that read it last began
-        (None where none did), and the id of its newest stored message ("" where it has
-        none). The age is counted by the server's clock at the moment of this answer, and is
-        never below zero. `force` names the conversations with a task that is `working` or
-        `ready`, where an answer of the person is awaited: the one read longest ago first,
-        and one that was never read before all. `limits` is `LIMITS`.
+        its place, its section and its unread mark as the list showed them when it was last
+        read, or when it was first seen where it was never read (`index` is None where the
+        list gave none), the seconds since the pass that read it last began (None where none
+        did), and the id of its newest stored message ("" where it has none). The age is
+        counted by the server's clock at the moment of this answer and is never below zero.
+
+        `force` names the conversations with a task that is `working` or `ready`, where an
+        answer of the person is awaited: the one read longest ago first, and one that was
+        never read before all. `limits` is `LIMITS`.
         """
         if not isinstance(source, str) or source not in SOURCES:
             raise TasksError("bad_request", "source must be one of: " + ", ".join(SOURCES))
