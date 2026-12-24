@@ -136,6 +136,15 @@ class Stretches(TimelineCase):
         self.index(self.one, "v", T0 + 303, ended=T0 + 600)
         self.assertEqual(self.spans(), [(T0, T0 + 600)])
 
+    def test_a_stretch_ends_with_the_sound_where_the_sound_begins_first_and_ends_last(self):
+        """The picture's file and the sound's are named a second or two apart, so they are
+        counted one after the other. The later of them to begin may be the earlier to end,
+        and the end of the stretch does not move back for it."""
+        for start in (T0, T0 + 300):
+            self.index(self.one, "a", start + 1, ended=start + 304)
+            self.index(self.one, "v", start + 3, ended=start + 302)
+        self.assertEqual(self.spans(), [(T0 + 1, T0 + 604)])
+
     def test_the_ends_one_computer_reported_do_not_count_for_another(self):
         two, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
         self.index(self.one, "v", T0, ended=T0 + 100)
