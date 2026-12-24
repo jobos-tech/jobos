@@ -11,7 +11,8 @@ The application is one Swift file, [`JobOS.swift`](JobOS.swift), and uses nothin
 frameworks of macOS.
 
 Tried on macOS 27.2 on Apple silicon: the build with Xcode, the permissions for a recorder
-started in Terminal, and recordings. A start through launchd has not been tried.
+started in Terminal, and recordings. `jobos client autostart on` installs a launchd agent that
+starts the recorder through the application; that start has not been tried on a Mac.
 
 ## Building
 
@@ -146,8 +147,8 @@ ffmpeg -hide_banner -encoders | grep -E 'h264_videotoolbox|libopus'
   ([The signature](#the-signature)).
 - The application is not notarized, whatever signs it, so it cannot be passed on to another Mac
   through a download.
-- Nothing in this repository starts the recorder at login yet. Until then the recorder runs from
-  a terminal, with the terminal's permissions.
+- The start at login, `jobos client autostart on`, has not been tried on a Mac. A recorder that
+  is started from a terminal runs with the terminal's permissions.
 - The application has no icon.
 
 ## Removing it
