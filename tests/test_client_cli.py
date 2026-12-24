@@ -416,6 +416,73 @@ class TwoComputers(unittest.TestCase):
         self.assertNoComplaint(err)
         self.assertIn(self.last, [found["name"] for found in store.segments("acme")])
 
+    def test_run_tells_the_server_that_the_recorder_has_ended(self):
+        """The loop reports once a minute. Without a report after the recorder's end, the
+        server would go on showing what the computer said while it still recorded."""
+        from jobos.client.recorder import supervisor
+        self.assertEqual(self.join()[0], 0)
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        status = pairing.ring_dir(self.client_dirs) / "status.json"
+
+        def told(state):
+            said = store.clients()[0].status or {}
+            return ((said.get("recorder") or {}).get("video") or {}).get("state") == state
+
+        class Recorder(self.recorder_that_ends(lambda: told("running"))):
+            """One that writes its status as the supervisor does: while it runs, and as it
+            ends."""
+
+            def write(self, state):
+                status.write_text(json.dumps({"video": {"state": state},
+                                              "audio": {"state": state}}), encoding="utf-8")
+
+            def run(self):
+                self.write("running")
+                try:
+                    return super().run()
+                finally:
+                    self.write("stopped")
+
+        with mock.patch.object(supervisor, "Ring", Recorder), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None):
+            code, _, err = self.client("run")
+        self.assertEqual(code, 0)
+        self.assertNoComplaint(err)
+        self.assertTrue(told("stopped"), store.clients()[0].status)
+
+    def test_a_last_report_that_fails_is_not_taken_for_recordings_that_stay(self):
+        from jobos.client.recorder import supervisor
+        self.assertEqual(self.join()[0], 0)
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        real_status, real_pass = client_run.Api.status, client_run.Uploader.run_once
+        delivered = []
+
+        def run_once(uploader, **more):
+            done = real_pass(uploader, **more)
+            if more.get("quiet") == 0.0:        # the pass after the recorder's end
+                delivered.append(True)
+            return done
+
+        def status(api, body):
+            if delivered:
+                raise Unreachable("the server at http://127.0.0.1:1 does not answer")
+            return real_status(api, body)
+
+        with mock.patch.object(supervisor, "Ring",
+                               self.recorder_that_ends(lambda: store.segments("acme"))), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None), \
+                mock.patch.object(client_run.Uploader, "run_once", run_once), \
+                mock.patch.object(client_run.Api, "status", status), \
+                self.assertLogs("jobos.client", level="WARNING") as logged:
+            code, _, _ = self.client("run")
+        self.assertEqual(code, 0)
+        self.assertEqual(delivered, [True])
+        self.assertIn(self.last, [found["name"] for found in store.segments("acme")])
+        self.assertIn("was not told", logged.output[-1])
+        self.assertNotIn("stay in the ring", " ".join(logged.output))
+
     def test_run_ends_as_the_recorder_did_on_a_computer_that_is_not_paired(self):
         from jobos.client.recorder import supervisor
         with mock.patch.object(supervisor, "Ring", self.recorder_that_ends(lambda: True)), \

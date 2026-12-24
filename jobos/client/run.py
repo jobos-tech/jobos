@@ -127,8 +127,9 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
 
     While a recorder runs, the newest file of each track is open, and a pass leaves it alone
     until it has been still for a while. A recorder that has ended has closed its files, so
-    there is nothing to wait for. None when this computer is not paired. Raises what a pass
-    raises; the files stay in the ring then.
+    there is nothing to wait for. The server is then told how this computer stands: the loop
+    reports once a minute, and its last report said that the recorder ran. None when this
+    computer is not paired. Raises what a pass raises; the files stay in the ring then.
     """
     current = pairing.load(dirs)
     if current is None:
@@ -136,7 +137,13 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
     api = Api(current.server, current.token)
     try:
         uploader = Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs))
-        return uploader.run_once(budget_seconds=budget_seconds, quiet=0.0)
+        last = uploader.run_once(budget_seconds=budget_seconds, quiet=0.0)
+        try:
+            api.status(report(dirs, last))
+        except (Unreachable, Refused) as error:
+            # The recordings are delivered. Only the server's view of this computer is old.
+            log.warning("the server was not told that the recorder has ended: %s", error)
+        return last
     finally:
         api.close()
 
