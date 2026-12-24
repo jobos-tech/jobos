@@ -497,6 +497,7 @@ class Status(Case):
         status = made.status([{}, {}])
         self.assertEqual((status["profile"], status["display"]), ("desktop", ":7"))
         self.assertEqual((status["version"], status["pid"]), (S.VERSION, os.getpid()))
+        self.assertEqual(status["started"], S.process_start(os.getpid()))
         self.assertIsNone(status["signal"])
         self.assertNotIn("capture", status)
 
@@ -895,6 +896,37 @@ class Encoder(Case):
 
     def test_a_process_that_is_not_there_has_no_cpu_time(self):
         self.assertIsNone(S.process_cpu_seconds(2 ** 22 + 7))
+
+    @unittest.skipIf(os.name == "nt", "on Windows the recorder is stopped through a named event")
+    def test_a_process_is_known_by_its_number_and_its_start(self):
+        """A number is given to another program once its process has ended. The start that
+        the system notes for a process stays the same for as long as it runs."""
+        mine = S.process_start(os.getpid())
+        self.assertIsInstance(mine, str)
+        self.assertTrue(mine)
+        self.assertEqual(S.process_start(os.getpid()), mine)
+        self.assertIsNone(S.process_start(2 ** 22 + 7), "no such process")
+
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(child.kill)
+        first = S.process_start(child.pid)
+        self.assertTrue(first)
+        time.sleep(1.1)
+        self.assertEqual(S.process_start(child.pid), first, "the same a second later")
+        later = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(later.wait, 5)
+        self.addCleanup(later.kill)
+        self.assertNotEqual(S.process_start(later.pid), first, "another start, another text")
+        # A process that has ended and whose parent has not asked for its end yet still has
+        # its number. It is not running.
+        child.kill()
+        deadline = time.monotonic() + 5
+        while S.process_start(child.pid) is not None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertIsNone(S.process_start(child.pid))
+        self.assertIsNone(child.returncode, "its end had not been asked for")
+        child.wait(5)
+        self.assertIsNone(S.process_start(child.pid))
 
 
 class CaptureSeam(Case):

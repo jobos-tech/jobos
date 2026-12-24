@@ -438,22 +438,20 @@ def _read(path: Path) -> dict:
 
 
 def _recorder_pid(dirs: paths.Dirs) -> int | None:
-    """The process that the recorder's status file names, if it still runs and is JobOS.
+    """The process that the recorder's status file names, if it is still that recorder.
 
     A status file outlives a recorder that was killed, and its number may by then belong to
-    another program, which must not be sent a signal. So the program's own command line is
-    asked for and has to name this package.
+    another program, which must not be sent a signal. So the recorder writes down when its
+    process started, and the process that has the number now is asked the same: a number is
+    given out again, a number with its start is not.
     """
-    status = files.read_json(pairing.ring_dir(dirs) / "status.json")
-    pid = status.get("pid") if isinstance(status, dict) else None
-    if not isinstance(pid, int) or pid <= 1:
+    from jobos.client.recorder import supervisor
+
+    status = _read(pairing.ring_dir(dirs) / "status.json")
+    pid, started = status.get("pid"), status.get("started")
+    if not isinstance(pid, int) or pid <= 1 or not isinstance(started, str) or not started:
         return None
-    try:
-        command = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True,
-                                 text=True, timeout=10).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return pid if "jobos" in command else None
+    return pid if supervisor.process_start(pid) == started else None
 
 
 def _job(known: pairing.Pairing) -> str:

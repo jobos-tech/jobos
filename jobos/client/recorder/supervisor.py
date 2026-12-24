@@ -332,6 +332,34 @@ def process_cpu_seconds(pid: int) -> float | None:
         return None
 
 
+def process_start(pid: int) -> str | None:
+    """When the running process with this number started, as the system notes it; None when
+    there is no such process or it has ended.
+
+    With its number, this identifies a process: the system gives a number to another program
+    once its process is gone, and the status file of a recorder that was killed still names
+    it. The text is only compared with what this function returned before on this computer.
+    Linux tells the start in clock ticks since it was switched on, which no change of the
+    clock moves; elsewhere `ps` is asked. A process that has ended and whose parent has not
+    asked for its end yet (a zombie) still has its number and counts as ended.
+    """
+    if sys.platform.startswith("linux"):
+        try:
+            with open(f"/proc/{pid}/stat") as source:
+                fields = source.read().rsplit(")", 1)[1].split()
+            return None if fields[0] == "Z" else fields[19]
+        except (OSError, IndexError):
+            return None
+    try:
+        said = subprocess.run(["ps", "-p", str(pid), "-o", "stat=,lstart="], capture_output=True,
+                              text=True, timeout=10).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if len(said) < 2 or said[0].startswith("Z"):
+        return None
+    return " ".join(said[1:])
+
+
 def disk_free(path: str) -> int:
     """Bytes free on the disk that holds `path`, or 0 when that cannot be read."""
     try:
@@ -829,6 +857,8 @@ class Ring:
         self.stop_flag = False
         self.signal_text: str | None = None
         self.started_at = now()
+        # With the process's number in the status, what `jobos client stop` knows it by.
+        self.started = None if WINDOWS else process_start(os.getpid())
         self.deleted = 0
         self.deleted_bytes = 0
 
@@ -897,6 +927,7 @@ class Ring:
             "max_bytes": cfg["max_bytes"],
             "pruned": {"files": self.deleted, "bytes": self.deleted_bytes},
             "pid": os.getpid(),
+            "started": self.started,
         }
         if self.capture:
             status["capture"] = self.capture.report(video)

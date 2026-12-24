@@ -555,29 +555,48 @@ class TwoComputers(unittest.TestCase):
     def test_stop_ends_the_recorder_the_status_file_names(self):
         self.assertIn("No recorder runs", self.client("stop")[1])
 
+        from jobos.client.recorder import supervisor
         root = pairing.ring_dir(self.client_dirs)
         root.mkdir(parents=True, exist_ok=True)
-        # The command line of the stand-in names the package, as a recorder's does.
-        recorder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
-                                     "jobos.client.recorder"])
+        recorder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
         self.addCleanup(recorder.kill)
-        (root / "status.json").write_text(json.dumps({"pid": recorder.pid}), encoding="utf-8")
-        threading.Timer(0.3, recorder.wait).start()   # as its parent, take its exit status
+        # What a recorder writes of itself: its number and when it started.
+        status = {"pid": recorder.pid, "started": supervisor.process_start(recorder.pid)}
+        self.assertTrue(status["started"])
+        (root / "status.json").write_text(json.dumps(status), encoding="utf-8")
         code, out, _ = self.client("stop")
         self.assertEqual((code, out.strip()), (0, "The recorder has ended."))
         self.assertEqual(recorder.wait(5), -signal.SIGTERM)
 
     @unittest.skipIf(os.name == "nt", "on Windows the recorder is stopped through a named event")
     def test_stop_leaves_another_program_with_the_recorders_old_number_alone(self):
+        """A status file outlives a recorder that was killed, and its number may by then
+        belong to another program. Here that is one whose command line names JobOS, as the
+        server's does and as every program does that runs from a directory called jobos."""
         root = pairing.ring_dir(self.client_dirs)
         root.mkdir(parents=True, exist_ok=True)
-        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                                  "jobos", "client", "run"])
         self.addCleanup(other.wait, 5)
         self.addCleanup(other.kill)
-        (root / "status.json").write_text(json.dumps({"pid": other.pid}), encoding="utf-8")
-        code, out, _ = self.client("stop")
-        self.assertEqual((code, out.strip()), (0, "No recorder runs on this computer."))
-        self.assertIsNone(other.poll(), "the other program still runs")
+        for said in ({"started": "another moment"}, {"started": None}, {}, {"started": 7}):
+            with self.subTest(said):
+                (root / "status.json").write_text(json.dumps({"pid": other.pid, **said}),
+                                                  encoding="utf-8")
+                code, out, _ = self.client("stop")
+                self.assertEqual((code, out.strip()), (0, "No recorder runs on this computer."))
+                time.sleep(0.2)
+                self.assertIsNone(other.poll(), "the other program still runs")
+        # A number that no process has is not sent a signal either, with or without a start.
+        other.kill()
+        other.wait(5)
+        for said in ({}, {"started": None}, {"started": "another moment"}):
+            with self.subTest(said, ended=True):
+                (root / "status.json").write_text(json.dumps({"pid": other.pid, **said}),
+                                                  encoding="utf-8")
+                code, out, err = self.client("stop")
+                self.assertEqual((code, out.strip(), err),
+                                 (0, "No recorder runs on this computer.", ""))
 
     def recorder_status(self, **more):
         """The status file of a recorder that runs on the client and wrote it just now."""
