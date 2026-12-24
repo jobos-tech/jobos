@@ -37,6 +37,25 @@ class AtomicFiles(unittest.TestCase):
         files.write_atomic(target, "{}")
         self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
 
+    @unittest.skipUnless(os.name == "posix", "mode bits are a POSIX matter")
+    def test_a_private_directory_is_made_for_its_owner_alone(self):
+        made = files.private_dir(self.dir / "one" / "two")
+        self.assertEqual(stat.S_IMODE(made.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((self.dir / "one").stat().st_mode), 0o700)
+
+    @unittest.skipUnless(os.name == "posix", "mode bits are a POSIX matter")
+    def test_an_existing_directory_keeps_its_mode(self):
+        shared = self.dir / "shared"
+        shared.mkdir(mode=0o755)
+        os.chmod(shared, 0o755)
+        files.private_dir(shared)
+        self.assertEqual(stat.S_IMODE(shared.stat().st_mode), 0o755)
+
+    def test_a_file_in_the_way_of_a_directory_is_an_error(self):
+        (self.dir / "taken").write_text("x", encoding="utf-8")
+        with self.assertRaises(NotADirectoryError):
+            files.private_dir(self.dir / "taken")
+
     def test_read_json_gives_the_default_for_a_missing_or_broken_file(self):
         self.assertEqual(files.read_json(self.dir / "absent.json", default={}), {})
         broken = self.dir / "broken.json"

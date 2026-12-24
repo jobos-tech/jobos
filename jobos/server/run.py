@@ -1,0 +1,114 @@
+"""Starting the server: its files, its address and the listener's life."""
+
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+import signal
+import socket
+import threading
+import time
+from pathlib import Path
+
+import jobos
+from jobos import files, paths
+from jobos.server.app import Service, make_server
+from jobos.server.archive import Archive
+from jobos.server.store import Store
+
+DEFAULT_LISTEN = "127.0.0.1:8760"
+
+log = logging.getLogger("jobos.server")
+
+
+def store_path(dirs: paths.Dirs) -> Path:
+    return dirs.data / "server.db"
+
+
+def settings(dirs: paths.Dirs) -> dict:
+    """The server's settings file, `<config>/server.json`. Every key is optional:
+
+    `listen`  the address to listen on, `HOST:PORT`
+    `url`     the address clients are told to use, when it differs from `listen`
+    """
+    return files.read_json(dirs.config / "server.json", default={}) or {}
+
+
+def owner_token(dirs: paths.Dirs) -> str:
+    """The owner token, made on first use. It is a file only the owner's account can read; a
+    program that can read it, such as the Hermes plugin, may ask the server for anything."""
+    path = dirs.config / "owner-token"
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        token = ""
+    if not token:
+        token = secrets.token_urlsafe(32)
+        files.write_atomic(path, token + "\n", private=True)
+    return token
+
+
+def parse_listen(listen: str) -> tuple[str, int]:
+    host, separator, port = listen.rpartition(":")
+    if not separator or not host or not port.isdigit() or not 0 <= int(port) <= 65535:
+        raise ValueError(f"an address to listen on is HOST:PORT, not {listen!r}")
+    return host.strip("[]"), int(port)
+
+
+def client_url(dirs: paths.Dirs, listen: str | None = None) -> str:
+    """The address to give a client: the configured one, or the listening one.
+
+    A server that listens on every interface has no single address, so the computer's name
+    stands in; the owner can set `url` when that name does not resolve for the clients.
+    """
+    configured = settings(dirs)
+    if configured.get("url"):
+        return str(configured["url"]).rstrip("/")
+    host, port = parse_listen(listen or configured.get("listen") or DEFAULT_LISTEN)
+    if host in ("0.0.0.0", "::", ""):
+        host = socket.gethostname()
+    if ":" in host:
+        host = f"[{host}]"
+    return f"http://{host}:{port}"
+
+
+def serve(dirs: paths.Dirs, listen: str | None = None,
+          stop: threading.Event | None = None, ready: threading.Event | None = None) -> int:
+    """Run the server until `stop` is set or the process is told to end."""
+    listen = listen or settings(dirs).get("listen") or DEFAULT_LISTEN
+    host, port = parse_listen(listen)
+    store = Store(store_path(dirs))
+    service = Service(store, Archive(dirs.data), owner_token(dirs))
+    server = make_server(service, host, port)
+    stop = stop or threading.Event()
+
+    bound_host, bound_port = server.server_address[:2]
+    running = dirs.state / "server.json"
+    files.write_json(running, {"pid": os.getpid(), "host": bound_host, "port": bound_port,
+                               "started_at": time.time(), "version": jobos.__version__})
+    log.info("JobOS server %s listening on %s:%s, data in %s", jobos.__version__, bound_host,
+             bound_port, dirs.data)
+
+    if threading.current_thread() is threading.main_thread():
+        for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), lambda *_: stop.set())
+
+    thread = threading.Thread(target=server.serve_forever, args=(0.2,), daemon=True)
+    thread.start()
+    if ready is not None:
+        ready.set()
+    try:
+        while not stop.wait(0.5):
+            pass
+    finally:
+        server.shutdown()
+        server.server_close()
+        store.close()
+        try:
+            running.unlink()
+        except FileNotFoundError:
+            pass
+        log.info("JobOS server stopped")
+    return 0

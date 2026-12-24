@@ -59,5 +59,14 @@ def dirs(
     )
 
 
+def prepare(found: Dirs) -> Dirs:
+    """Create the three directories, each for its owner alone, and return them."""
+    from jobos import files
+
+    for directory in (found.config, found.data, found.state):
+        files.private_dir(directory)
+    return found
+
+
 def _under(root: Path) -> Dirs:
     return Dirs(config=root / "config", data=root / "data", state=root / "state")

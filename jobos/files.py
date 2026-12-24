@@ -53,6 +53,29 @@ def _replace(source: str, target: Path) -> None:
             time.sleep(0.05)
 
 
+def private_dir(path: Path | str) -> Path:
+    """Make sure `path` is a directory, creating what is missing for its owner alone.
+
+    Recordings, stores and credentials live under such directories. On a computer with several
+    accounts nobody else should be able to list or read them. A directory that already exists
+    is left as its owner arranged it.
+    """
+    path = Path(path)
+    missing = []
+    probe = path
+    while not probe.exists():
+        missing.append(probe)
+        probe = probe.parent
+    for directory in reversed(missing):
+        try:
+            directory.mkdir(mode=0o700)
+        except FileExistsError:
+            pass   # made by another process in the meantime
+    if not path.is_dir():
+        raise NotADirectoryError(str(path))
+    return path
+
+
 def write_json(path: Path | str, value: Any, private: bool = False) -> None:
     write_atomic(path, json.dumps(value, indent=2, sort_keys=True) + "\n", private=private)
 
