@@ -23,8 +23,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      # The tests that cut pictures from recordings are skipped where there is no ffmpeg.
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      # Tests are skipped where what they need is missing: ffmpeg for those that make and cut
+      # recordings, GStreamer and the system interpreter's D-Bus and GLib bindings for those of
+      # the Wayland holder and its feeder.
+      - run: >
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends
+          ffmpeg gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
+          gstreamer1.0-plugins-ugly python3-gi python3-dbus
       - run: python -B -m unittest -v
 
   macos-and-windows:
@@ -40,4 +45,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      # Compiles the helper application, so that an error in its Swift shows here, and lets
+      # the test run that asks the built application what macOS allows.
+      - if: runner.os == 'macOS'
+        run: sh helpers/macos/build.sh
       - run: python -B -m unittest -v
