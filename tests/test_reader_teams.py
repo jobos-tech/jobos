@@ -316,6 +316,19 @@ class WhichChats(Case):
         self.assertEqual(page.opened, [A, D, B, C], "the rotation's chat is the second read")
         self.assertEqual([entry["ok"] for entry in result["reads"]], [True] * 4)
 
+    def test_a_pass_plans_on_the_first_200_chats_of_the_list_and_gives_exactly_those(self):
+        ids = ["19:c%d@thread.v2" % number for number in range(203)]
+        page = self.page(*(chat(cid) for cid in ids))
+        plan = self.plan(ids[200], ids[199], ids[7], last={cid: at(4) for cid in ids})
+        del plan["known"][ids[201]]     # new to the server, and below the 200th chat
+        listed = page.rows()
+        listed.insert(5, {"id": "", "title": "", "section": "", "index": 5, "unread": False})
+        result = teams.read(page, TAB, listed, plan, SINCE, self.clock)
+        self.assertEqual(page.opened, [ids[199], ids[7]],
+                         "the 200th chat is planned on, and no chat below it")
+        self.assertEqual(result["list"], page.rows()[:200],
+                         "a row without an id does not count among the 200")
+
     def test_the_list_is_given_as_it_was_listed_in_the_form_of_a_delivery(self):
         page = self.page(chat(A, unread=True), chat(B))
         listed = [{**entry, "badge": 3} for entry in page.rows()]

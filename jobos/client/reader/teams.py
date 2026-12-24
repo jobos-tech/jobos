@@ -83,6 +83,10 @@ MARK_LOOKS = 10
 MARK_EVERY = 0.5
 """Seconds between two of those looks."""
 
+LIST_ROWS = 200
+"""How many chats of the list a pass plans on and delivers: the first ones. The server takes
+no longer list, and a chat that stands lower is one of the least recent."""
+
 SAFE_ID = re.compile(r"[A-Za-z0-9:@._-]+")
 """The conversation ids that are put into a selector. An id comes from the page, and one
 with a quote or a bracket in it would make the selector, and so the click, mean something
@@ -118,7 +122,8 @@ def look(browser, tab) -> dict:
 def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict:
     """Open the chats this pass is to read, and give what is new in each.
 
-    `listed` is the `rows` of `look`. `plan` is what the server answered for this pass:
+    `listed` is the `rows` of `look`, of which the first `LIST_ROWS` that have an id are
+    planned on and given back as `list`. `plan` is what the server answered for this pass:
     `known`, what it holds of each conversation; `force`, the conversations of waiting
     tasks; and `limits`, whose `seconds` are the time the reads of a pass may take. `since`,
     in milliseconds, is the moment from which on a message is work. `clock` is the `time`
@@ -147,9 +152,10 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
     A fault of the browser fails the read it happens in and not the pass: what was read
     before it is kept, and the next chat is tried.
     """
+    rows = [row for row in listed if row.get("id")][:LIST_ROWS]
     limits = plan["limits"]
-    picks = choose(listed, plan.get("known") or {}, plan.get("force") or [], limits)
-    unread = {row["id"] for row in listed if row.get("unread")}
+    picks = choose(rows, plan.get("known") or {}, plan.get("force") or [], limits)
+    unread = {row["id"] for row in rows if row.get("unread")}
     started = clock.monotonic()
     reads: list[dict] = []
     shown = False
@@ -164,9 +170,9 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
             break
         except Exception as error:
             reads.append({"id": pick["id"], "ok": False, "error": _code(error)})
-    rows = [{key: row.get(key) for key in ("id", "title", "section", "index", "unread")}
-            for row in listed if row.get("id")]
-    return {"list": rows, "reads": reads, "shown": shown}
+    given = [{key: row.get(key) for key in ("id", "title", "section", "index", "unread")}
+             for row in rows]
+    return {"list": given, "reads": reads, "shown": shown}
 
 
 def _chat(browser, tab, pick: dict, was_unread: bool, since: int, clock) -> dict:
