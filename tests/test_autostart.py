@@ -95,8 +95,8 @@ if tool == "systemctl":
         if "--now" in words:
             put(kept["active"], unit, verb == "enable")
         done()
-    if verb == "restart":
-        put(kept["active"], unit, True)
+    if verb in ("restart", "stop"):
+        put(kept["active"], unit, verb == "restart")
         done()
     if verb == "is-enabled":
         done(0 if unit in kept["enabled"] else 1,
@@ -173,7 +173,7 @@ class Fixture(unittest.TestCase):
             os.symlink(ps, self.bin / "ps")
         self.home = self.tmp / "account"
         self.home.mkdir()
-        self.python = "/opt/jobos/bin/python"
+        self.python = "/opt/py/bin/python3"
         account = {
             "HOME": str(self.home), "USERPROFILE": str(self.home),
             "LOCALAPPDATA": str(self.home / "AppData" / "Local"),
@@ -288,7 +288,7 @@ class Systemd(Fixture):
     def test_on_writes_the_unit_reloads_and_enables_it_with_a_start(self):
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
-            noun="recorder", command="/opt/jobos/bin/python -m jobos client run"))
+            noun="recorder", command="/opt/py/bin/python3 -m jobos client run"))
         self.assertEqual(self.changes(), [RELOAD, systemctl("enable", "--now", CLIENT)])
         found = self.manager()
         self.assertEqual(found["reloads"], [[CLIENT]], "the unit was there when systemd looked")
@@ -302,7 +302,7 @@ class Systemd(Fixture):
     def test_the_servers_unit_runs_the_server(self):
         autostart.on("server")
         self.assertEqual(self.unit(SERVER).read_text(encoding="utf-8"), UNIT.format(
-            noun="server", command="/opt/jobos/bin/python -m jobos server run"))
+            noun="server", command="/opt/py/bin/python3 -m jobos server run"))
         self.assertFalse(self.unit(CLIENT).exists())
 
     def test_on_says_that_the_server_stops_at_logout_unless_the_account_lingers(self):
@@ -368,6 +368,13 @@ class Systemd(Fixture):
         self.assertIn("What the entry had started is stopped", said)
         self.assertNotIn("by hand", said)
 
+    def test_off_says_of_no_role_that_it_was_left_alone_when_none_runs(self):
+        autostart.on("client")
+        self.tool("systemctl", "--user", "stop", CLIENT)
+        said = autostart.off("client")
+        self.assertIn("jobos-client.service is removed", said)
+        self.assertNotIn("by hand", said)
+
     def test_off_with_nothing_installed_says_so_and_is_no_failure(self):
         self.tools.clear()
         code, out, err = self.run_command("server", "autostart", "off")
@@ -384,7 +391,7 @@ class Systemd(Fixture):
             self.assertEqual(autostart.status("server")["how"], f"the systemd user unit {named}")
         self.assertIn(named, said)
         quoted = '"' + str(first).replace("\\", "\\\\") + '"'
-        self.assertIn(f"ExecStart=/opt/jobos/bin/python -m jobos --home {quoted} server run\n",
+        self.assertIn(f"ExecStart=/opt/py/bin/python3 -m jobos --home {quoted} server run\n",
                       self.unit(named).read_text(encoding="utf-8"))
         self.assertFalse(self.unit(SERVER).exists(), "the copy without a home of its own")
         self.assertEqual(self.changes()[-1], systemctl("enable", "--now", named))
@@ -445,7 +452,7 @@ class Systemd(Fixture):
 
     def test_each_word_is_written_so_that_systemd_reads_it_back_unchanged(self):
         for word, written in (
-                ("/opt/jobos-1.0/bin/python_3", "/opt/jobos-1.0/bin/python_3"),
+                ("/opt/py-3.14/bin/python_3", "/opt/py-3.14/bin/python_3"),
                 ("two words", '"two words"'),
                 ("100%", "100%%"),
                 ("a$b", "a$$b"),
@@ -565,7 +572,7 @@ class Systemd(Fixture):
         self.unit(CLIENT).write_text("[Unit]\nDescription=an older text\n", encoding="utf-8")
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
-            noun="recorder", command="/opt/jobos/bin/python -m jobos client run"))
+            noun="recorder", command="/opt/py/bin/python3 -m jobos client run"))
         self.assertEqual(self.changes()[2:], [RELOAD, systemctl("enable", "--now", CLIENT),
                                               systemctl("restart", CLIENT)])
         self.assertIn("was started now", said)
@@ -697,7 +704,7 @@ class Launchd(Fixture):
         log = str(paths.dirs().state / "server.log")
         self.assertEqual(plistlib.loads(self.plist(f"{AGENT}.server").read_bytes()), {
             "Label": f"{AGENT}.server",
-            "ProgramArguments": ["/opt/jobos/bin/python", "-m", "jobos", "server", "run"],
+            "ProgramArguments": ["/opt/py/bin/python3", "-m", "jobos", "server", "run"],
             "RunAtLoad": True,
             "KeepAlive": {"SuccessfulExit": False},
             "ExitTimeOut": 60,
@@ -726,7 +733,7 @@ class Launchd(Fixture):
         said = autostart.on("client")
         agent = plistlib.loads(self.plist(f"{AGENT}.client").read_bytes())
         self.assertEqual(agent["ProgramArguments"], [
-            str(self.app), "run", "/opt/jobos/bin/python", "-m", "jobos", "client", "run"])
+            str(self.app), "run", "/opt/py/bin/python3", "-m", "jobos", "client", "run"])
         self.assertEqual(agent["StandardErrorPath"], str(paths.dirs().state / "client.log"))
         # What the person will be asked, and about which program.
         self.assertIn("about that application, not about the terminal", said)
@@ -809,7 +816,7 @@ class Launchd(Fixture):
         agent = plistlib.loads(self.plist(labels[first]).read_bytes())
         self.assertEqual(agent["Label"], labels[first])
         self.assertEqual(agent["ProgramArguments"], [
-            "/opt/jobos/bin/python", "-m", "jobos", "--home", str(first), "server", "run"])
+            "/opt/py/bin/python3", "-m", "jobos", "--home", str(first), "server", "run"])
         self.assertEqual(agent["StandardOutPath"], str(first / "state" / "server.log"))
         self.assertEqual(sorted(self.manager()["loaded"]),
                          sorted([f"{AGENT}.server", *labels.values()]))
@@ -905,7 +912,7 @@ class Launchd(Fixture):
         self.assertEqual(self.changes()[1:], [self.bootout(f"{AGENT}.client"),
                                               self.bootstrap(f"{AGENT}.client")])
         self.assertEqual(plistlib.loads(self.plist(f"{AGENT}.client").read_bytes())[
-            "ProgramArguments"][1:], ["run", "/opt/jobos/bin/python", "-m", "jobos", "client",
+            "ProgramArguments"][1:], ["run", "/opt/py/bin/python3", "-m", "jobos", "client",
                                       "run"])
         self.assertIn("was started now", said)
 
@@ -1189,6 +1196,18 @@ class RunKey(Fixture):
                 with self.assertRaises(autostart.Failed) as failed:
                     autostart.off("server")
             self.assertIn(said, str(failed.exception))
+    def test_off_ends_no_other_copys_recorder_for_one_of_its_own_that_has_ended(self):
+        """The event that ends a recorder belongs to the login and not to one copy of JobOS.
+        What this copy's recorder left behind when it ended must not have it set."""
+        autostart.on("client")
+        self.recorder_runs(started="another moment", video={"state": "stopped"},
+                           audio={"state": "stopped"})
+        self.without_a_terminal("client")
+        with mock.patch.object(windows, "request_stop", return_value=False) as asked:
+            self.assertIn("is removed", autostart.off("client"))
+        asked.assert_not_called()
+        self.assertEqual(self.registry.keys, {RUN: {}})
+
     def test_off_with_nothing_installed_says_so_and_ends_nothing(self):
         self.recorder_runs()
         with mock.patch.object(windows, "request_stop") as asked:
