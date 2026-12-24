@@ -152,7 +152,9 @@ class WhatWasRecorded(unittest.TestCase):
 
     def run_command(self, *words):
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        # In the directory for output: `frame` without `-o` writes where it is run.
+        with contextlib.chdir(self.out), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
             code = cli.main(list(words))
         return code, out.getvalue(), err.getvalue()
 
@@ -161,9 +163,12 @@ class WhatWasRecorded(unittest.TestCase):
         self.store.record_segment(self.client.id, "acme", name, track, start, size, "0" * 64)
         return name
 
-    def video(self, start):
+    def video(self, start, client=None):
         """An archived video segment of four seconds, 320 by 240, made here."""
-        path = Archive(self.dirs.data).path("acme", self.client.id, self.index("v", start))
+        client = client or self.client
+        name = ring.segment_name("v", start)
+        self.store.record_segment(client.id, "acme", name, "v", start, 1_500_000, "0" * 64)
+        path = Archive(self.dirs.data).path("acme", client.id, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
                         "testsrc=size=320x240:rate=5", "-t", "4", "-c:v", "libx264",
@@ -216,6 +221,42 @@ class WhatWasRecorded(unittest.TestCase):
         code, _, err = self.run_command("server", "frame", "acme", "--at", "teatime")
         self.assertEqual(code, 1)
         self.assertIn("not a moment", err)
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_with_two_computers_recorded_the_frame_command_says_which_to_name(self):
+        other, _ = self.store.pair(self.store.invite("acme"), "tower", "windows")
+        self.video(self.T0)
+        self.video(self.T0, client=other)
+        code, _, err = self.run_command("server", "frame", "acme", "--at", str(self.T0 + 2),
+                                        "-o", str(self.out / "none.jpg"))
+        self.assertEqual(code, 1)
+        self.assertIn("--client", err)
+        self.assertIn("laptop", err)
+        self.assertIn("tower", err)
+        for named in ("tower", other.id):
+            target = self.out / f"{named}.jpg"
+            code, _, err = self.run_command("server", "frame", "acme", "--at", str(self.T0 + 2),
+                                            "--client", named, "-o", str(target))
+            self.assertEqual((code, err), (0, ""), named)
+            self.assertEqual(target.read_bytes()[:2], b"\xff\xd8")
+        # Without a moment, the newest recording of the named computer is meant.
+        self.video(self.T0 + 300)
+        code, out, _ = self.run_command("server", "frame", "acme", "--client", "tower",
+                                        "-o", str(self.out / "newest.jpg"))
+        self.assertEqual(code, 0)
+        self.assertIn(f"({datetime.fromtimestamp(self.T0):%Y-%m-%d %H:%M:%S})", out)
+        code, _, err = self.run_command("server", "frame", "acme", "--client", "nobody",
+                                        "-o", str(self.out / "none.jpg"))
+        self.assertEqual(code, 1)
+        self.assertIn("nobody", err)
+        self.assertIn("tower", err)
+        # A name that two computers have does not choose one of them.
+        twin, _ = self.store.pair(self.store.invite("acme"), "tower", "linux")
+        code, _, err = self.run_command("server", "frame", "acme", "--client", "tower",
+                                        "-o", str(self.out / "none.jpg"))
+        self.assertEqual(code, 1)
+        self.assertIn(other.id, err)
+        self.assertIn(twin.id, err)
 
     def test_a_frame_of_a_job_without_recordings_is_refused_plainly(self):
         code, _, err = self.run_command("server", "frame", "acme")

@@ -63,7 +63,9 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     frame.add_argument("--at", metavar="WHEN",
                        help="the moment: 2026-03-14T10:17:30 in this computer's time, or seconds "
                             "since 1970 (default: the start of the newest recording)")
-    frame.add_argument("--client", help="which computer, when several recorded at that moment")
+    frame.add_argument("--client", metavar="COMPUTER",
+                       help="which computer, by its name or its identifier, when several "
+                            "recorded at that moment")
     frame.add_argument("--width", type=int, help="scale the picture to this many pixels across")
     frame.add_argument("-o", "--output", metavar="FILE", help="where to write the JPEG")
     frame.set_defaults(run=_frame)
@@ -205,23 +207,48 @@ def _frame(args: argparse.Namespace) -> int:
     store = Store(run.store_path(dirs))
     try:
         store.job(args.job)
+        computers = {client.id: client.name for client in store.clients()
+                     if client.job == args.job}
+        client = _computer(args.client, computers) if args.client else None
         if args.at is None:
             pictures = store.segments(args.job, track=ring.VIDEO)
-            if args.client:
-                pictures = [segment for segment in pictures if segment["client"] == args.client]
+            if client:
+                pictures = [segment for segment in pictures if segment["client"] == client]
             if not pictures:
                 raise timeline.TimelineError("no_picture", "nothing is recorded for this job yet")
             at = max(segment["start"] for segment in pictures)
         else:
             at = _moment(args.at)
-        picture = timeline.frame(store, Archive(dirs.data), args.job, at, args.client, args.width,
-                                 str(run.settings(dirs).get("ffmpeg") or "ffmpeg"))
+        try:
+            picture = timeline.frame(store, Archive(dirs.data), args.job, at, client, args.width,
+                                     str(run.settings(dirs).get("ffmpeg") or "ffmpeg"))
+        except timeline.TimelineError as error:
+            if error.code != "several_clients":
+                raise
+            names = ", ".join(computers.get(one, one) for one in error.more["clients"])
+            raise ValueError(f"more than one computer was recorded then: {names}. "
+                             "Name one with --client.") from None
     finally:
         store.close()
     target = Path(args.output or f"{args.job}-{_local(at):%Y%m%dT%H%M%S}.jpg")
     files.write_atomic(target, picture)
     print(f"{target}  ({_local(at):%Y-%m-%d %H:%M:%S})")
     return 0
+
+
+def _computer(named: str, computers: dict[str, str]) -> str:
+    """The identifier of the job's computer that `named` names, by identifier or by name."""
+    if named in computers:
+        return named
+    found = [identifier for identifier, name in computers.items() if name == named]
+    if len(found) == 1:
+        return found[0]
+    if found:
+        raise ValueError(f"more than one computer is named {named}; give the identifier of "
+                         f"one: {', '.join(found)}")
+    raise ValueError(f"no computer of this job is named {named}; there "
+                     f"{'is' if len(computers) == 1 else 'are'}: "
+                     f"{', '.join(sorted(computers.values())) or 'none'}")
 
 
 def _moment(text: str) -> int:
