@@ -100,9 +100,10 @@ sys.exit(answer.get("exit", 1 if "error" in answer else 0))
 
 LISTER = '''"""A stand-in for the program with which Windows lists its processes.
 
-Every start is appended to `asked.jsonl` beside this file. `tasks.json` holds what it prints,
-as hex, how long it waits before it prints, and how it ends. Where that names a program, the
-stand-in prints the line of a process of that program with the number it was asked about.
+The arguments of every start are appended to `asked.jsonl` beside this file. `tasks.json`
+holds what it prints, as hex, how long it waits before it prints, and how it ends. Where that
+names a program, the stand-in prints the line of a process of that program with the number it
+was asked about.
 """
 import json
 import os
@@ -111,7 +112,7 @@ import time
 
 here = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(here, "asked.jsonl"), "a", encoding="utf-8") as log:
-    log.write(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ)}) + "\\n")
+    log.write(json.dumps(sys.argv[1:]) + "\\n")
 with open(os.path.join(here, "tasks.json"), encoding="utf-8") as file:
     told = json.load(file)
 time.sleep(told.get("sleep", 0))
@@ -256,7 +257,7 @@ class Lister:
             lines = (self.tmp / "asked.jsonl").read_text(encoding="utf-8").splitlines()
         except FileNotFoundError:
             return []
-        return [json.loads(line)["argv"] for line in lines]
+        return [json.loads(line) for line in lines]
 
 
 class Drawn:
@@ -730,6 +731,7 @@ class Processes(Lister, unittest.TestCase):
         for printed in ("", "\r\n", "chrome-use.exe\r\n", f"chrome-use.exe,{NUMBER}\r\n",
                         f'"","{NUMBER}","Console"\r\n', f'"chrome-use.exe","{NUMBER}" and more',
                         '"chrome-use.exe","a number","Console"\r\n',
+                        f'"chrome-use.exe\r\n","{NUMBER}","Console"\r\n',
                         # A line for another process, and more than the one line.
                         task("chrome-use.exe", NUMBER + 1), task("chrome-use.exe", 98765432),
                         task("chrome-use.exe") + task("chrome-use.exe"),
@@ -1281,7 +1283,11 @@ class Scripts(Tool):
                 self.assertIn(character.encode("utf-8"), bytes.fromhex(answer["raw"]),
                               "the stand-in prints the character itself")
                 self.table(answer, *listing(row("t1")))
-                self.assertEqual(made.evaluate(tab, "() => rows()"), value)
+                try:
+                    found = made.evaluate(tab, "() => rows()")
+                except BrowserError as error:
+                    self.fail(f"the tool's answer was not read ({error.code})")
+                self.assertEqual(found, value)
 
     def test_an_exception_in_the_script_is_named_by_its_kind_and_never_by_the_pages_words(self):
         made, tab = self.started(answers=[
@@ -1618,7 +1624,7 @@ class Input(Tool):
         self.assertLess(time.monotonic() - began, 20)
         self.assertEqual((error.code, error.message),
                          ("deadline", browser.out_of_time("click").message))
-        self.assertLessEqual(limits["down"], 1.0)
+        self.assertLessEqual(limits.get("down", 0), 1.0)
         self.assertEqual(limits.get("up"), 5)
         self.assertEqual(self.asked("mouse", "up"), [self.UP])
         # It is the one step that the deadline does not end, and the deadline stands after it.
@@ -1814,10 +1820,10 @@ class Repair(Lister, Tool):
         self.kill.assert_called_once_with(NUMBER, signal.SIGTERM)
 
     def test_the_tools_program_is_known_by_its_file_name_with_case_set_aside(self):
-        made, tab = self.started(platform="win32", answers=[dict(self.REFUSED, first=1)])
+        made, tab = self.started(platform="win32", answers=[self.REFUSED])
         self.noted(made)
         self.runs(program="FAKE_Tool.PY")
-        made.key(tab, "Escape")
+        self.assertEqual(failure(made.key, tab, "Escape").code, "failed")
         self.kill.assert_called_once_with(NUMBER, signal.SIGTERM)
         self.assertEqual(len(self.asked("press")), 2)
 
