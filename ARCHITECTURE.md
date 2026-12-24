@@ -50,8 +50,10 @@ to it.
   clients can belong to one server.
 - Server and client can be the same computer. Nothing changes except that the upload goes over
   loopback.
-- The person reads and steers everything through Hermes's own clients (the Desktop app, the Webapp,
-  the mobile app, a messaging channel). JobOS adds pages and tools there and has no app of its own.
+- The person steers everything through Hermes's own clients (the Desktop app, the Webapp, the
+  mobile app, a messaging channel). JobOS adds tools there and has no app of its own. What was
+  recorded is also shown by a page that the server itself serves to a browser on its own computer
+  ([The page](#the-page)).
 
 Linux, macOS and Windows are supported in both roles. The server and the uploader are plain Python
 with no third-party packages; only screen and sound capture differ per system
@@ -137,7 +139,10 @@ The uploader sends each segment to the server once the recorder has closed it, v
 server has the same bytes (SHA-256), and only then lets the ring prune it. A computer that cannot
 reach its server keeps recording into the ring up to its size limit and catches up when the server
 is reachable again. The client always dials out; the server never opens a connection to a client,
-so a client needs no open port, no tunnel and no inbound firewall rule.
+so a client needs no open port, no tunnel and no inbound firewall rule. The server says that it
+has a segment only while the file lies in its archive with the size that its index holds, and an
+upload whose last piece arrived in a request that did not finish is completed when the client
+next asks where it stands.
 
 A recording is delivered only under the pairing it was made under. When a computer is paired
 anew, what is still in its ring goes to the new server only if the earlier pairing was with the
@@ -160,18 +165,21 @@ macOS it is VideoToolbox, which encodes in software on a Mac without a hardware 
 What each of these needs to be installed is listed, found or missing, by `jobos client check`. A
 program is started by the path at which it was found. On Windows a name that is not on the `PATH`
 is also looked for where winget links what it installs, because the terminal that winget ran in
-does not have that directory yet.
+does not have that directory yet. The helper application for macOS is compiled on the Mac it runs
+on: its sources are part of the package, and `jobos client helper build` builds them into the
+Applications directory of the account.
 
 ## The server
 
 ### Listener and tokens
 
-The server listens on `127.0.0.1:8760` unless told otherwise. Two kinds of caller exist:
+The server listens on `127.0.0.1:8760` unless told otherwise. Three kinds of caller exist:
 
 | Caller | Credential | May do |
 |---|---|---|
 | A client | its own token, issued when it is paired | report its status, upload segments, ask what the server already holds of its own uploads, end its own pairing |
 | The owner | the owner token, a file in the server's configuration directory that only the owner's account can read | everything; accepted only on the server's own computer |
+| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings and meetings; nothing else, and nothing that changes anything |
 
 ```
 GET  /v1/health                           whether a JobOS server answers here (no token)
@@ -188,11 +196,17 @@ GET  /v1/owner/jobs/<job>/timeline        stretches of recording
 GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG
 GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings
 GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript
+GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its sound
+POST /v1/owner/page-ticket                a ticket that signs a browser in to the page
 POST /v1/owner/stop                       end the server
+
+GET  /                                    the page, and under /page/ its style sheet and script
+POST /v1/page/session                     exchange a ticket for a page key
 ```
 
-Every answer but a picture is a JSON object. An error has `error`, a stable word, and `message`,
-a sentence.
+Every answer but a picture, a recording and the page's files is a JSON object. An error has
+`error`, a stable word, and `message`, a sentence. [`docs/protocol.md`](docs/protocol.md)
+describes the five requests of a client one by one, for whoever writes a client of their own.
 
 A client token cannot read a recording, a transcript or anything about another client. It is a
 credential for delivering, not for reading. What is under `/v1/owner/` is answered only for a
@@ -221,7 +235,8 @@ because two pairings in force share it or two of them recorded around the same m
 lists the identifiers.
 
 While it runs, the server says so in a state file, with its process and the address it listens
-on. `jobos server stop` finds the server there and asks it to end with `POST /v1/owner/stop`. It
+on, and removes the file when it ends. The Hermes plugin finds the server there, and so does
+`jobos server stop`, which asks it to end with `POST /v1/owner/stop`. It
 is a request and not a signal because Windows has no signal that one program can send another,
 and it carries the owner token of this installation, so that the server of a second copy of
 JobOS is not ended by it.
@@ -255,7 +270,9 @@ that sends no such header.
 Uploaded segments go to `jobs/<job>/recordings/<client>/<day>/` in the server's data directory, and
 a row per segment goes into a SQLite index. Raw recordings are the source of truth for what was
 recorded: every transcript and derived view can be rebuilt from them. The index also holds what
-no recording says: the jobs, the pairings, and which pictures were deleted.
+no recording says: the jobs, the pairings, and which pictures were deleted. It does not stand in
+for a file: a segment whose file is gone from the archive is taken again when its client offers
+it.
 
 How long video is kept is a setting of the server, `keep_video_days` (video is large; sound and
 text are not). Where it is set, a pass in the running server, at its start and then once an hour,
@@ -361,7 +378,8 @@ and turns one sound file into pieces with a start, an end and a text. Two engine
 only inside its engine and only when a transcript is made, so JobOS runs without it, lists the
 meetings and says how to install it. `command` runs a program that the settings name, which gets
 a sound file and a language code and prints the pieces as JSON, so any recognizer can be plugged
-in. What an engine returns is checked before anything of it is kept.
+in. An installed package can register a further engine ([Extension points](#extension-points)).
+What an engine returns is checked before anything of it is kept.
 
 Recognition is heavy, so it does not run in the server itself. The server starts a child process
 for one meeting at a time, the oldest first, at the lowest priority. The child leads a process
@@ -375,6 +393,39 @@ is marked as failed, with one sentence, and is tried again only when the owner a
 A paired computer decides what bytes an archived file holds. `ffprobe` and `ffmpeg` are therefore
 told that a sound segment is Matroska and that they may read files only, each segment is the one
 input of a run of its own, and no list of files is written for ffmpeg to follow.
+
+### The page
+
+The server shows what it recorded on a page of its own, at `/`: one job and one day, with the
+stretches of recording and the meetings of each computer, the screen at a chosen moment, the
+recording played from there, and a meeting's transcript. The page is three files that are shipped
+with the package, an HTML file, a style sheet and a script. It loads nothing else, and what it
+shows it asks the server for.
+
+The owner token never reaches a browser. `jobos server page` asks the running server for a
+ticket, 32 random bytes that are good once and for two minutes, and prints the page's address
+with the ticket after the `#`, a part of an address that is not sent to a server. The page's
+script exchanges the ticket for a page key, keeps the key in the tab and sends it with every
+request. A key is good for twelve hours and reads the seven kinds of address that the page
+shows, with `GET`, and nothing else. It is kept in the tab and not in a cookie, because a cookie
+belongs to a host and not to a port: every other program that serves a page on the same computer
+would be sent it. The server holds tickets and keys in memory alone, as their SHA-256, so none
+outlives the server's process.
+
+The page is served, a ticket is exchanged and a key is honored only for a browser on the server's
+own computer: the connection comes from a loopback address, no proxy says that it passed the
+request on, and the request names the server by a loopback name with the server's own port. The
+last keeps out a page of another site whose name was made to resolve to this computer. Every
+answer to the page forbids keeping a copy, and its content security policy lets the page load its
+own files alone and forbids showing it inside another page.
+
+Browsers play neither of the two files that the archive keeps of a recording. For a moment, the
+server makes one MP4 file of the picture segment that holds it: the picture is copied as it was
+recorded, and every sound segment of the same computer that overlaps it is laid under it, with
+both of its sides mixed into one stream. The file is made when it is asked for, two at a time at
+most, in the system's temporary directory, and is removed once it is sent; the making is ended
+when the browser that asked has gone. Which file holds a moment is decided in one place, for the
+picture of the moment and for the recording that is played from it.
 
 ## Hermes
 
@@ -398,29 +449,35 @@ Profiles of one operating-system account are separate by arrangement, not by a s
 anyone who needs jobs to be unable to reach each other's data runs them under separate accounts or
 machines, which is also what Hermes advises for its profiles.
 
-The plugin talks to the server's owner API on loopback. The server does not import Hermes and can
-run without it; what is left then is recording, the archive and the command line.
+The plugin talks to the server's owner API on loopback and refuses any other address. It reads
+where the server listens from the state file of the running server, asks the listener there what
+it is before it sends the owner token, and says that no server runs where the file is missing or
+names a process that has ended. The server does not import Hermes and can run without it; what is
+left then is recording, the archive, the command line and the server's own page.
 
 Of the table's rows, the tools are what exists: `jobos_computers`, `jobos_timeline`,
 `jobos_screen`, `jobos_meetings` and `jobos_transcript`. They read what the server has and change
 nothing there. What a tool returns becomes part of the agent's conversation, and so it goes to the
-model provider that the profile uses, as everything does that an agent reads.
+model provider that the profile uses, as everything does that an agent reads. The page that
+exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane in Hermes's
+clients, which would reach a person at another computer without a forwarded port, is not built.
 
 ## Extension points
 
-Three things are meant to be added without changing JobOS:
+Two things are added without changing JobOS:
 
 - **Sources.** A source is anything that delivers segments in the ring format for a job. The
-  built-in source is the desktop recorder; another capture path plugs in by speaking the same
-  upload protocol or by registering a source on the server.
-- **Pipelines.** A package can register a pipeline that reads the archive and writes derived data
-  of its own.
-- **Engines.** Speech recognition is an interface with more than one implementation. One of the
-  two that are built in runs a program of the person's choosing, which plugs a recognizer in
-  without a package.
+  built-in source is the desktop recorder. Another capture path pairs as a client does and speaks
+  the same upload protocol, which [`docs/protocol.md`](docs/protocol.md) describes request by
+  request. The server has no other interface for sources.
+- **Engines.** Speech recognition is an interface with more than one implementation. A Python
+  package names an engine in the entry-point group `jobos.engines`, and the setting
+  `transcribe.engine` chooses one by the entry's name. The two built-in engines stand in the same
+  registry. The group is read once when the server starts, only the engine that the settings name
+  is loaded, and `jobos server engines` lists what is registered.
 
-Extensions are Python packages found through entry points. The built-in parts register through the
-same interfaces, so the interfaces are exercised by JobOS itself.
+There is no interface for pipelines yet: one is cut when a second pipeline is built, from the
+two. The engine interface and the client's protocol may change until a first release.
 
 ## Decisions
 
@@ -462,17 +519,18 @@ Recognition, which is heavy, then runs only on the stretches that were found.
 | This design | written |
 | Package, command line, paths per system | built; its tests run on Linux, macOS and Windows |
 | Ring format library | built |
-| Server: store, pairing, uploads | built; that a computer ends its own pairing, that a segment carries the end its client reports, and that the records of an older JobOS are upgraded when they are opened is built and not yet tried on a real system |
+| Server: store, pairing, uploads | built; a computer that ends its own pairing was tried on Debian 13, and the end that a client reports for a segment showed in the timelines of real recordings on Debian 13 and on Windows 11; that the records of an older JobOS are upgraded when they are opened, that a question finishes an upload whose last piece had arrived, and that a segment whose file is gone is taken again are built and not yet tried on a real system |
 | Server: how long video is kept | built: `keep_video_days` deletes old picture segments while the server runs; not yet tried on a real system |
 | Client: uploader | built |
-| Client: recorder on Linux | records on X11 (tried with Xfce) and on Wayland (tried with GNOME); what was built since, one recorder per ring among it, has not been tried on a real desktop |
-| Client: recorder on Windows | records through GDI; Desktop Duplication has not run on a real graphics chip yet; one recorder per ring and finding ffmpeg among winget's links are built and not yet tried on Windows |
-| Client: recorder on macOS | records, started from a terminal (tried on macOS 27.2 in a virtual machine); one recorder per ring and the start through launchd are built and not yet tried on a Mac |
-| Start at login on the three systems | built: `jobos server autostart` and `jobos client autostart` install a systemd user unit, a launchd agent or a value of the `Run` key, and `jobos server stop` ends a server; tested through stand-ins for the systems' tools, not yet tried on a real system |
-| First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; the setup has run with stand-ins for the recorder and for the start at login, and `install.sh` with stand-ins for uv; `install.ps1` has not run at all yet, neither script has installed anything from the network, and none of it has been tried on a real system |
-| Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API; the ends have not been tried with the files of a real recorder; no clips, no page |
-| Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API and the plugin; tested on made-up sound and with stand-ins for the recognizer, not yet tried on real recordings or with a real recognizer; no page |
-| Extension points | speech recognition can be replaced by a program named in the settings; nothing else |
-| Hermes plugin | tools for a job's computers, its timeline, the screen at a moment, its meetings and their transcripts; Hermes 1.1.0 accepted the plugin and called the first three when it had no others; the two for meetings have not been tried with Hermes; none used in a chat with a model yet; no commands, pages or model calls |
+| Client: recorder on Linux | records on X11 (tried with Xfce, most recently as the unit that starts at login) and on Wayland (tried with GNOME, before a recorder claimed its ring); that a second recorder for the same ring is turned away has not been tried on a real desktop |
+| Client: recorder on Windows | records through GDI (tried on Windows 11 in a virtual machine, where the picture begins about a minute after the recorder starts, because Desktop Duplication is tried first and fails there); Desktop Duplication has not run on a real graphics chip yet; that a second recorder for the same ring is turned away and that ffmpeg is found among winget's links are built and not yet tried on Windows |
+| Client: recorder on macOS | records, started from a terminal (tried on macOS 27.2 in a virtual machine); one recorder per ring, the start through launchd, and `jobos client helper build`, which builds the helper application, are built and not yet tried on a Mac |
+| Start at login on the three systems | built: `jobos server autostart` and `jobos client autostart` install a systemd user unit, a launchd agent or a value of the `Run` key, and `jobos server stop` ends a server; tried on Debian 13 with Xfce and on Windows 11, where the server and the recorder came back recording after the machine was started again, and where `on` and `off` left alone what was started by hand; not yet tried on macOS, and on Linux not with a logout and a login |
+| First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; tried on Debian 13 with Xfce and on Windows 11, each script installing from a directory on the computer and the setup run to its first picture, on Debian also at a terminal with its questions answered, declined and interrupted; neither script has installed from its network address yet, and the setup has not been tried on macOS, on Wayland or for a server on another computer |
+| Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, the ends tried with the files of real recorders on Debian 13 and on Windows 11; a page of the server that shows one job and one day and plays a recording with its sound (`jobos server page`), which has run in Chrome without a window against recordings made for the test and not yet in another browser, with real recordings or through a forwarded port; no clips, no search |
+| Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tested on made-up sound and with stand-ins for the recognizer, not yet tried on real recordings or with a real recognizer |
+| Extension points | a speech-recognition engine as a Python package (entry-point group `jobos.engines`, listed by `jobos server engines`), with an example package that has not been installed beside a real JobOS yet; the client's protocol is written down in `docs/protocol.md`; no interface for pipelines |
+| Hermes plugin | tools for a job's computers, its timeline, the screen at a moment, its meetings and their transcripts; Hermes 1.1.0 accepted the plugin and called the first three when it had no others; the two for meetings, and that the plugin finds the server through the server's state file, have not been tried with Hermes; none used in a chat with a model yet; no commands, pages or model calls |
 | Landing page | built: a static page under `site/` that loads nothing from another host; nothing publishes it yet |
-| Memory, tasks | not started |
+| Tasks | first parts are built and tested, and joined to nothing yet: nothing of it runs in a server or a client |
+| Memory | not started |

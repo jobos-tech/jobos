@@ -7,12 +7,15 @@ capture module ([`jobos/client/recorder/macos.py`](../../jobos/client/recorder/m
 it, puts the pictures and the samples on the clock and hands them to `ffmpeg`, which writes the
 segments.
 
-The application is one Swift file, [`JobOS.swift`](JobOS.swift), and uses nothing but the
-frameworks of macOS.
+The application is one Swift file and uses nothing but the frameworks of macOS. Its sources are
+part of the JobOS package, in
+[`jobos/client/recorder/macos_app`](../../jobos/client/recorder/macos_app), so that an installed
+JobOS can build the application on the Mac it runs on.
 
-Tried on macOS 27.2 on Apple silicon: the build with Xcode, the permissions for a recorder
-started in Terminal, and recordings. `jobos client autostart on` installs a launchd agent that
-starts the recorder through the application; that start has not been tried on a Mac.
+Tried on macOS 27.2 on Apple silicon, with the application built by its script as that was
+before `jobos client helper build` existed: the permissions for a recorder started in Terminal,
+and recordings. The command, the offer of `jobos setup` to run it, and the start at login
+through launchd have not been tried on a Mac.
 
 ## Building
 
@@ -23,34 +26,49 @@ Build it on the Mac that is to be recorded. That Mac needs:
 - Xcode or its command line tools (`xcode-select --install`), for `swiftc` and `codesign`.
 
 ```
-sh helpers/macos/build.sh
+jobos client helper build
 ```
 
-writes `helpers/macos/build/JobOS.app`. The recorder looks for the application in `/Applications`:
+compiles the application, which takes about a minute, and puts it at `~/Applications/JobOS.app`,
+in the Applications directory of your account. The directory is made if it is not there, and
+nothing needs an administrator's rights. `jobos setup` offers the same build where the
+application is missing, and `jobos client check` says whether it is there.
+
+The command builds the sources of the JobOS that is installed. Nothing builds the application
+anew when JobOS is updated: run the command again for that. It replaces the application as a
+whole, and an application that is there stays as it was when the build fails.
+
+The recorder takes the first application that is there: the one its settings name, the one in
+`~/Applications`, the one in `/Applications`. To keep it somewhere else,
 
 ```
-cp -R helpers/macos/build/JobOS.app /Applications/
+jobos client helper build --to /opt/apps
 ```
 
-It can be anywhere else if the recorder's settings (`recorder.json` in the `config` directory that
-`jobos paths` prints) name the program inside the bundle:
+writes `/opt/apps/JobOS.app` and prints the line for the recorder's settings (`recorder.json` in
+the `config` directory that `jobos paths` prints), which have to name the program inside the
+bundle:
 
 ```
 {"app": "/opt/apps/JobOS.app/Contents/MacOS/JobOS"}
 ```
 
+The recipe is the shell script among the sources. In a clone of the repository it can be run by
+itself: `sh jobos/client/recorder/macos_app/build.sh` writes `build/JobOS.app` beside the script,
+and with a directory as its argument it writes `JobOS.app` into that directory.
+
 ### The signature
 
 macOS ties what a person has allowed to the signature of the application.
 
-- Without further settings the script signs ad hoc (`codesign -s -`), which needs no certificate.
+- Without further settings the build signs ad hoc (`codesign -s -`), which needs no certificate.
   An ad hoc signature stands for one exact build. After a rebuild that differs, macOS no longer
   applies what was allowed before, and the permissions have to be given again.
-- With `JOBOS_SIGN_IDENTITY` the script signs with that identity from your keychain, given by its
+- With `JOBOS_SIGN_IDENTITY` the build signs with that identity from your keychain, given by its
   name or its SHA-1 fingerprint (`security find-identity -p codesigning` lists them):
 
   ```
-  JOBOS_SIGN_IDENTITY="JobOS signing" sh helpers/macos/build.sh
+  JOBOS_SIGN_IDENTITY="JobOS signing" jobos client helper build
   ```
 
   A self-signed code-signing certificate is enough. As long as every build is signed with the
@@ -71,19 +89,20 @@ Both are in System Settings, under Privacy & Security:
 macOS gives a permission to the application that is responsible for a process, and that is the
 one that started the chain of programs. So there are two cases:
 
-- **The recorder is started through the application** (`JobOS run`, below), as a launchd agent
-  does it. Then JobOS itself needs the permissions. Open it once to be asked for them:
+- **The recorder is started through the application** (`JobOS run`, below), as the launchd agent
+  of `jobos client autostart on` does it. Then JobOS itself needs the permissions. Open it once
+  to be asked for them:
 
   ```
-  open -n -W /Applications/JobOS.app
+  open -n -W ~/Applications/JobOS.app
   ```
 
 - **The recorder is started by hand in a terminal.** Then everything it starts counts as part of
-  the terminal application, and that one needs the permissions. To be asked in its name, run the
-  program itself in that terminal:
+  the terminal application, and that one needs the permissions. To be asked in its name, run
+  this in that terminal; it runs the program inside the bundle, which asks:
 
   ```
-  /Applications/JobOS.app/Contents/MacOS/JobOS
+  jobos client allow
   ```
 
 In both cases:
@@ -147,14 +166,15 @@ ffmpeg -hide_banner -encoders | grep -E 'h264_videotoolbox|libopus'
   ([The signature](#the-signature)).
 - The application is not notarized, whatever signs it, so it cannot be passed on to another Mac
   through a download.
+- Nothing says that the application is older than the sources of the JobOS that is installed.
 - The start at login, `jobos client autostart on`, has not been tried on a Mac. A recorder that
   is started from a terminal runs with the terminal's permissions.
 - The application has no icon.
 
 ## Removing it
 
-Delete the application. Two commands remove what macOS keeps for it, the permissions and the note
-that the application has asked before:
+Delete the application, `~/Applications/JobOS.app`. Two commands remove what macOS keeps for it,
+the permissions and the note that the application has asked before:
 
 ```
 tccutil reset All io.github.jobos-tech.jobos.recorder

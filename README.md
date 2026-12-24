@@ -7,14 +7,14 @@ separate memory, separate recordings and a separate agent.
 It is built as an extension of [Hermes Agent](https://github.com/NousResearch/hermes-agent): the
 agent, its models and its chats are Hermes's, and JobOS adds what a job needs around them.
 
-**Status: early development.** What exists today is the recording side and the first thing made
+**Status: early development.** What exists today is the recording side and the first things made
 from it: a server, clients that record a computer and deliver the recordings to it, a first run
 that sets a computer up, commands that show when a job was recorded and cut a picture of the
-screen at any moment, meetings that the server finds in the recorded sound and writes transcripts
-of, and tools that let a Hermes agent ask the same. A page for the timeline, a memory of each job
-and a list of tasks are not built yet. Not everything that is built has been tried on a real
-computer: the table under [Status](ARCHITECTURE.md#status) keeps the list and says of each part
-what was tried.
+screen at any moment, a page of the server that shows a day of a job and plays it, meetings that
+the server finds in the recorded sound and writes transcripts of, and tools that let a Hermes
+agent ask the same. A memory of each job and a list of tasks are not built yet. Not everything
+that is built has been tried on a real computer: the table under
+[Status](ARCHITECTURE.md#status) keeps the list and says of each part what was tried.
 
 ## How it is built
 
@@ -39,11 +39,12 @@ exist so far.
 | Linux with X11 | `pactl`, `xdpyinfo` | Debian 13 with Xfce |
 | Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48 |
 | Windows | nothing | Windows 11 |
-| macOS 15 or later | a helper application that is built on the Mac ([`helpers/macos`](helpers/macos/README.md)) | macOS 27.2 on Apple silicon, in a virtual machine |
+| macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](helpers/macos/README.md)) | macOS 27.2 on Apple silicon, in a virtual machine |
 
 `jobos client check` lists each of these as found or missing on the computer it runs on. For a
-missing one it names the Debian and Ubuntu package that brings it, and for ffmpeg the command
-that installs it on Windows and on macOS.
+missing one it names the Debian and Ubuntu package that brings it, for ffmpeg the command that
+installs it on Windows and on macOS, and on macOS the command that builds the helper
+application.
 
 ## Installing
 
@@ -85,8 +86,10 @@ Neither way installs the programs the recorder works through. Those come from th
 - **Windows:** `winget install Gyan.FFmpeg`, then open a new terminal: winget puts ffmpeg on the
   `PATH` of terminals opened afterward, not of the one it ran in.
 - **macOS:** an ffmpeg with VideoToolbox and Opus, which `brew install ffmpeg` brings, and the
-  helper application. Its [README](helpers/macos/README.md) says how to build it and what
-  macOS asks for.
+  helper application. `jobos client helper build` compiles it with Xcode's command line tools
+  (`xcode-select --install`) and puts it into the Applications directory of your account;
+  `jobos setup` offers the same build. Its [README](helpers/macos/README.md) says what macOS
+  asks for.
 
 ## Setting a computer up
 
@@ -114,13 +117,13 @@ kept:
   server and starts the recorder.
 
 In both cases the setup lists what the recorder needs and this computer lacks, as `jobos client
-check` does, and installs none of it. It offers to start the server and the recorder now and at
-every login ([Starting at login](#starting-at-login)). Where you decline, or the system has no
-way to do that, it names the command to run in another terminal and waits five minutes for it.
-Where the system has to be asked before a program may see the screen, on Wayland and on macOS, it
-says what will appear and has the system asked, as `jobos client allow` does. At the end it says
-what the recorder is doing, as `jobos client status` does. A computer that is paired already is
-told so and left as it is.
+check` does, and installs none of it; on a Mac without the helper application it offers to build
+that. It offers to start the server and the recorder now and at every login ([Starting at
+login](#starting-at-login)). Where you decline, or the system has no way to do that, it names the
+command to run in another terminal and waits five minutes for it. Where the system has to be asked
+before a program may see the screen, on Wayland and on macOS, it says what will appear and has the
+system asked, as `jobos client allow` does. At the end it says what the recorder is doing, as
+`jobos client status` does. A computer that is paired already is told so and left as it is.
 
 Options answer the questions beforehand:
 
@@ -177,7 +180,7 @@ Each step of the setup is a command of its own. With the server and the recorder
 
    The timeline lists each stretch of unbroken recording, from the second it began to the second
    its files were last written, so a recorder that was stopped and started again shows as two
-   stretches.
+   stretches. A picture is written for your account alone.
 
 5. `jobos client stop`, or Ctrl-C in the recorder's terminal, ends the recorder; it delivers
    what it recorded last before it ends. `jobos server stop` ends the server. `jobos client
@@ -216,12 +219,44 @@ at no other time.
   changes it.
 - **macOS:** the recorder's entry starts the helper application, which runs the recorder, so that
   macOS asks its questions about recording about that application and not about a terminal.
-  Without the helper application `jobos client autostart on` installs nothing and says so.
+  Without the helper application `jobos client autostart on` installs nothing and names the
+  command that builds it.
 - **Windows:** both are run through `pythonw.exe`, so that no window opens. Where the Python that
   runs JobOS has no `pythonw.exe` beside it, `autostart on` installs nothing and says so.
 
 On macOS and Windows what the two would print goes to `server.log` and `client.log` in the `state`
 directory that `jobos paths` prints.
+
+## Looking at a day
+
+```
+jobos server page
+```
+
+prints an address that opens the server's page in a browser on the same computer, and `jobos
+server page --open` hands it to that computer's browser. The page shows one job and one day: a
+bar for each computer with the stretches that were recorded and a mark for each meeting, the
+screen at any moment, the recording played from there with its sound, and the transcript of a
+meeting beside the player ([Meetings and transcripts](#meetings-and-transcripts)).
+
+The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and
+ends when the server starts again; `jobos server page` then prints a new address. The page only
+reads, it loads nothing from another computer, and the server shows it to a browser on its own
+computer only. On a computer that other people have accounts on, paste the address and leave
+`--open` out: a browser that is started with an address shows it to the other accounts until the
+page has used it.
+
+To see the page from another computer, forward the server's port to yours with the same number
+on both sides, run `jobos server page` on the server's computer and open the address it prints
+on yours:
+
+```
+ssh -L 8760:127.0.0.1:8760 SERVER
+```
+
+The page has run in Chrome without a window, against recordings that were made for the test. It
+has not been tried in another browser, with the recordings of a real recorder or through a
+forwarded port.
 
 ## Meetings and transcripts
 
@@ -283,11 +318,21 @@ the settings. Every key is optional, and the server reads the file when it start
 
 | Key | What it sets |
 |---|---|
-| `engine` | `faster-whisper`, `command`, or `off` for no transcripts. Without it `faster-whisper` is used where the package is installed |
+| `engine` | `faster-whisper`, `command`, the name of an engine that an installed package registers, or `off` for no transcripts. Without it `faster-whisper` is used where the package is installed |
 | `model` | the model that `faster-whisper` loads; `small` where none is named |
 | `language` | a language code such as `en`; without it the recognizer decides |
 | `words` | names and terms that `faster-whisper` should know |
 | `command` | for the engine `command`, a recognizer of your own: a list, the program and the arguments it always gets. It is run with two more, the path of a mono WAV file at 16 kHz and the language code (empty where none is set), and prints a JSON list of `{"start": seconds, "end": seconds, "text": words}`, with times from the start of the file |
+
+Another recognizer can also come as a Python package. A package names its engine in the
+entry-point group `jobos.engines`. Once it is installed into the environment that JobOS runs in,
+`jobos server engines` lists it, and `"transcribe": {"engine": "NAME"}` in `server.json` has the
+server make transcripts with it when it is started again. JobOS loads only the engine that the
+settings name: the code of an installed package runs with the server's rights, so it is your
+setting that makes it run and not its presence.
+[`examples/jobos-engine-fixed`](examples/jobos-engine-fixed) is a whole package in two files to
+copy from. The interface between JobOS and an engine may change until JobOS has a first release,
+and no engine of a package has been installed beside a real JobOS yet.
 
 ## More computers
 
@@ -312,8 +357,9 @@ c_4998dbfd0ef1  acme             linux    laptop                   reported 40 s
 c_2b34b9d951f5  acme             linux    laptop                   ended 2026-03-14 (left)
 ```
 
-Where several computers of a job were recorded at the same moment, `jobos server frame JOB
---client NAME` says whose screen is meant. A name stands for the computer across its pairings: a
+Where several computers of a job were recording at the same moment, `jobos server frame JOB
+--client NAME` says whose screen is meant. A computer that had stopped before that moment is not
+asked about. A name stands for the computer across its pairings: a
 computer that ended its pairing and was paired again has a new identifier, and its name still
 finds what it recorded before. Where the name cannot decide, because two computers share it or two
 of its pairings recorded around the same moment, the command lists the identifiers, and
@@ -346,6 +392,11 @@ tried against a real proxy yet. A proxy in front of the server has two things to
 With a proxy on the server's computer the server goes on listening on that computer only, and
 `url` is the proxy's address: `{"url": "https://jobos.example.com"}`.
 
+Recordings can also come from a program that is not the JobOS client. Whatever pairs as a client
+does and delivers as a client does is a client to the server, and
+[`docs/protocol.md`](docs/protocol.md) describes every request. No such program has been
+written from the document yet.
+
 ## Giving a Hermes agent the recordings
 
 On the computer that runs the server, with Hermes Agent installed, and as the account that
@@ -374,14 +425,23 @@ not by a security boundary, since agents under one account can read the same fil
 run the command again or use `hermes plugins config jobos`. Where the server's computer has
 Hermes Agent, `jobos setup` offers the same for the default agent.
 
-The tools read what the server has and change nothing there. `jobos_screen` writes its pictures
-into a directory of its own in the system's temporary directory, and a later call removes those
-that are older than a day.
+The tools read what the server has and change nothing there. They ask the server on this
+computer and no other: the plugin sends the owner token to a loopback address only, and only
+after the listener there has answered as a JobOS server does. It reads where the server listens
+from the file that a running server writes about itself, so it finds the server on whatever port
+that was started on, and while no server runs a tool says so and how to start one.
+
+`jobos_screen` writes its pictures under `jobos-screens/<job>/` in the system's temporary
+directory, in directories of this account alone, and a later call removes those that are older
+than a day.
+
+An agent keeps the copy of the plugin that it was given. After JobOS is updated, run `jobos
+hermes install` again for each agent, and restart a Hermes gateway that is running.
 
 Tried with Hermes Agent 1.1.0 on Debian 13, when the plugin had the first three tools: `hermes
 plugins doctor` and `hermes plugins validate` accepted it, and Hermes loaded it and called the
-three. The two tools for meetings have not been tried with Hermes, and no tool has been used in a
-chat with a model yet.
+three. The two tools for meetings and the way the plugin now finds the server have not been
+tried with Hermes, and no tool has been used in a chat with a model yet.
 
 ## What is recorded, and where it goes
 
@@ -392,10 +452,11 @@ the whole display; only computers with one monitor have been tried. The recordin
 server the computer is paired with and to nowhere else: JobOS has no service of its own, and
 nothing in it sends data to anyone but that server.
 
-What an agent looks at does leave the server's computer, as everything does that an agent reads:
-a picture of the screen, a transcript or a list of computers that a tool returns goes to the AI
-provider that you set up in Hermes. Transcripts are made on the server's computer, by the
-recognizer that is installed there. `faster-whisper` works on that computer's processor and
+The server's page is served to a browser on the server's own computer and loads nothing from
+anywhere else. What an agent looks at does leave the server's computer, as everything does that an
+agent reads: a picture of the screen, a transcript or a list of computers that a tool returns goes
+to the AI provider that you set up in Hermes. Transcripts are made on the server's computer, by
+the recognizer that is installed there. `faster-whisper` works on that computer's processor and
 fetches its model once, and a recognizer of your own does what its program does.
 
 `jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings
