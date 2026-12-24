@@ -9,11 +9,12 @@ Three things shape the steps taken here.
 
 A read leaves no trace the person can see. Reading a chat in a hidden tab leaves its new
 messages unread. It can take away a mark the person set with the application's own "Mark as
-unread", though. So a chat that the list drew unread is looked at just before and just
-after its read, and a mark that the read took is given back through the menu the person
-uses: a right click on the chat, then the one item with that label. No other item is ever
-clicked, and a menu without it is closed with Escape. In a tab the person does see, opening
-a chat marks it read, so nothing is opened there.
+unread", though. So the click that opens a chat says whether the chat's row was drawn
+unread at that instant, the row is looked at again after the read, and a mark that the read
+took is given back through the menu the person uses: a right click on the chat, then the
+one item with that label. No other item is ever clicked, and a menu without it is closed
+with Escape. In a tab the person does see, opening a chat marks it read, so nothing is
+opened there.
 
 A hidden tab draws nothing by itself, and the application finishes showing a chat it has
 switched to only when a frame is drawn. So a frame is asked for after each click and each
@@ -170,26 +171,29 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
         except _Shown:
             shown = True
             break
-        except Exception as error:
-            reads.append({"id": pick["id"], "ok": False, "error": _code(error)})
     given = [{key: row.get(key) for key in ("id", "title", "section", "index", "unread")}
              for row in rows]
     return {"list": given, "reads": reads, "shown": shown}
 
 
-def _chat(browser, tab, pick: dict, was_unread: bool, since: int, clock) -> dict:
-    """One chat's read, with the care for a mark the read may take."""
+def _chat(browser, tab, pick: dict, listed_unread: bool, since: int, clock) -> dict:
+    """One chat's read, with the care for a mark the read may take. `listed_unread` says
+    that the list of this pass drew the chat unread."""
     cid = pick["id"]
-    # A row that cannot be looked at before the read fails the read here, before anything
-    # is clicked: a mark that nobody watched could not be given back.
-    before = browser.evaluate(tab, scripts.ROW, cid) if was_unread else None
-    answer = browser.evaluate(tab, scripts.OPEN, cid)["answer"]
+    try:
+        opened = browser.evaluate(tab, scripts.OPEN, cid)
+    except Exception as error:
+        # A step that ran out of time can have run in the page all the same, so the click
+        # may be made. What it saw is lost, and the list is all there is to go by.
+        code = _code(error)
+        return _failed(cid, code, _keep_mark(browser, tab, cid, clock) if listed_unread else "")
+    answer = opened["answer"]
     if answer == "shown":
         raise _Shown()
     if answer in ("absent", "unsure"):
         # Nothing was clicked: the list has no such chat, or the chat's title stands in a
         # control of its row.
-        return {"id": cid, "ok": False, "error": answer}
+        return _failed(cid, answer)
     try:
         found = _messages(browser, tab, cid, pick.get("last") or "", since, clock)
         failed = ""
@@ -197,12 +201,19 @@ def _chat(browser, tab, pick: dict, was_unread: bool, since: int, clock) -> dict
         failed = str(failure)
     except Exception as error:
         failed = _code(error)
-    # The click is made by now, whatever came of the read, so the mark is looked after.
-    mark = _keep_mark(browser, tab, cid, before, clock) if was_unread else ""
+    # The click is made by now, whatever came of the read. Where it saw the row drawn
+    # unread, the read may have taken a mark, so the mark is looked after. A mark that the
+    # person set after the list was looked at is seen that way as well.
+    mark = _keep_mark(browser, tab, cid, clock) if opened["unread"] else ""
     if failed:
-        return {"id": cid, "ok": False, "error": failed, **({"mark": mark} if mark else {})}
+        return _failed(cid, failed, mark)
     return {"id": cid, "ok": True, "title": found["title"], "complete": found["complete"],
             "mark": mark, "messages": found["messages"]}
+
+
+def _failed(cid: str, error: str, mark: str = "") -> dict:
+    """A read that failed, with its mark where one was restored or lost all the same."""
+    return {"id": cid, "ok": False, "error": error, **({"mark": mark} if mark else {})}
 
 
 def _messages(browser, tab, cid: str, last: str, since: int, clock) -> dict:
@@ -281,17 +292,14 @@ def _wait_open(browser, tab, cid: str, clock, seconds: float) -> bool:
     return False
 
 
-def _keep_mark(browser, tab, cid: str, before: dict | None, clock) -> str:
-    """After the read of a chat that the list drew unread: its mark, given back where the
-    read took it. `before` is the chat's row just before the read.
+def _keep_mark(browser, tab, cid: str, clock) -> str:
+    """After the click on a chat whose row was drawn unread: its mark, given back where
+    the read took it.
 
-    The answer is empty when there is nothing to give back: the chat was read already when
-    its turn came, so the person has read it meanwhile, or it is still drawn unread, as it
-    is with new messages. Else it is `restored` or `lost`. A mark that cannot be given back
-    is said, and never fails the read.
+    The answer is empty when there is nothing to give back: the chat is still drawn unread,
+    as it is with new messages. Else it is `restored` or `lost`. A mark that cannot be
+    given back is said, and never fails the read.
     """
-    if not before or not before.get("unread"):
-        return ""
     try:
         after = browser.evaluate(tab, scripts.ROW, cid)
         if after and after["unread"]:

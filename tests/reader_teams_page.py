@@ -23,8 +23,9 @@ How it behaves, which is what the reader's waits and retries are for:
   nothing, and with `menu="bare"` the menu lacks that item.
 
 `window.fixture` in the page is for the tests: `opened` lists the chats that were clicked,
-`pressed` the menu items, `controls` the chats whose button was clicked, and
-`receive(id, message)` lets a new message arrive.
+`pressed` the menu items, `controls` the chats whose button was clicked,
+`receive(id, message)` lets a new message arrive, and `mark(id)` marks a chat unread as the
+person does.
 """
 
 from __future__ import annotations
@@ -339,6 +340,8 @@ fixture.receive = (id, message) => {
   chat.messages.push(message);
   chat.unread = true;
 };
+
+fixture.mark = (id) => { chatOf(id).marked = true; };
 
 function draw() {
   state.frames += 1;

@@ -385,7 +385,7 @@ class ReadingAChat(Case):
         self.assertEqual(result["reads"][0], {"id": A, "ok": False, "error": "unsure"})
         self.assertEqual(page.opened, [B], "the next chat is read all the same")
         self.assertTrue(page.chats[A]["unread"], "nothing was clicked, so its mark stands")
-        self.assertEqual(page.names(), ["row", "open"] + READ)
+        self.assertEqual(page.names(), ["open"] + READ)
 
     def test_a_chat_is_open_when_its_header_its_pane_and_no_busy_mark_are_there(self):
         page = self.page(chat(A))
@@ -601,7 +601,7 @@ class AShownPage(Case):
         page.visibility = "visible"
         result = self.read(A, B)
         self.assertEqual(result, {"list": page.rows(), "reads": [], "shown": True})
-        self.assertEqual(page.names(), ["row", "open"])
+        self.assertEqual(page.names(), ["open"])
         self.assertEqual(page.opened, [])
 
     def test_a_page_that_comes_to_be_shown_ends_the_reads_there(self):
@@ -623,8 +623,8 @@ class TheUnreadMark(Case):
         self.assertEqual((found["ok"], found["mark"]), (True, "restored"))
         self.assertEqual(found["messages"], [message(3), message(4)])
         self.assertTrue(page.chats[A]["unread"])
-        self.assertEqual(page.names(), ["row"] + READ + ["row", "click", "frame", "item",
-                                                        "click", "frame", "row"])
+        self.assertEqual(page.names(), READ + ["row", "click", "frame", "item",
+                                               "click", "frame", "row"])
         self.assertEqual(page.steps[-4], ("item", "Mark as unread"))
         self.assertEqual((page.clicks(), page.keys()), ([self.RIGHT, self.ITEM], []))
         self.assert_a_frame_follows_every_click_and_scroll()
@@ -632,7 +632,7 @@ class TheUnreadMark(Case):
     def test_a_chat_the_read_leaves_unread_is_left_alone(self):
         page = self.page(chat(A, unread=True))
         self.assertEqual(self.one(A, last={A: at(2)})["mark"], "")
-        self.assertEqual(page.names(), ["row"] + READ + ["row", "frame", "row"])
+        self.assertEqual(page.names(), READ + ["row", "frame", "row"])
         self.assertEqual(self.clock.slept, [0.25, 0.5])
         self.assertEqual(page.clicks(), [])
 
@@ -640,19 +640,28 @@ class TheUnreadMark(Case):
         page = self.page(chat(A, unread=True, mark="late"))
         self.assertEqual(self.one(A, last={A: at(2)})["mark"], "restored")
         self.assertTrue(page.chats[A]["unread"])
-        self.assertEqual(page.names()[7:10], ["row", "frame", "row"])
+        self.assertEqual(page.names()[6:9], ["row", "frame", "row"])
 
     def test_a_frame_that_does_not_come_while_the_mark_is_looked_after_is_not_fatal(self):
         page = self.page(chat(A, unread=True, mark="late"))
         page.answers["frame"] = [None, None] + [BrowserError("deadline")] * 3
         self.assertEqual(self.one(A, last={A: at(2)})["mark"], "restored")
 
-    def test_a_chat_the_list_drew_as_read_is_not_looked_at(self):
+    def test_a_chat_that_the_click_saw_as_read_is_not_looked_at(self):
         page = self.page(chat(A, mark="hand"), chat(B, unread=True, mark="hand"))
         result = self.read(A, B, last={A: at(4), B: at(4)})
         self.assertEqual([entry["mark"] for entry in result["reads"]], ["", "restored"])
         self.assertEqual(page.names()[:6], READ)
         self.assertNotIn(("row", A), page.steps)
+
+    def test_a_mark_set_after_the_look_at_the_list_is_given_back_too(self):
+        page = self.page(chat(A, mark="hand"))
+        listed, plan = page.rows(), self.plan(A, last={A: at(2)})
+        page.chats[A]["unread"] = True      # the person marks the chat unread meanwhile
+        found = teams.read(page, TAB, listed, plan, SINCE, self.clock)["reads"][0]
+        self.assertEqual((found["mark"], found["messages"]), ("restored", [message(3), message(4)]))
+        self.assertTrue(page.chats[A]["unread"])
+        self.assertEqual(page.clicks(), [self.RIGHT, self.ITEM])
 
     def test_a_chat_the_person_read_before_its_turn_does_not_get_a_mark(self):
         page = self.page(chat(A, unread=True, mark="hand"))
@@ -660,8 +669,44 @@ class TheUnreadMark(Case):
         page.chats[A]["unread"] = False
         result = teams.read(page, TAB, listed, self.plan(A, last={A: at(4)}), SINCE, self.clock)
         self.assertEqual(result["reads"][0]["mark"], "")
-        self.assertEqual((page.names(), page.clicks()), (["row"] + READ, []))
+        self.assertEqual((page.names(), page.clicks()), (READ, []))
         self.assertFalse(page.chats[A]["unread"])
+
+    def test_a_click_whose_answer_was_lost_is_followed_by_the_care_for_the_mark(self):
+        def page_whose_click_runs_out_of_time(*chats, **how):
+            page = self.page(*chats, **how)
+            usual = page._open
+
+            def click_and_then_fail(cid):
+                usual(cid)
+                raise BrowserError("deadline")
+
+            page._open = click_and_then_fail
+            return page
+
+        page = page_whose_click_runs_out_of_time(chat(A, unread=True, mark="hand"))
+        self.assertEqual(self.one(A), {"id": A, "ok": False, "error": "deadline",
+                                       "mark": "restored"})
+        self.assertTrue(page.chats[A]["unread"])
+        self.assertEqual(page.names(), ["open", "row", "click", "frame", "item", "click",
+                                        "frame", "row"])
+
+        page_whose_click_runs_out_of_time(chat(A, unread=True, mark="hand"), menu="bare")
+        self.assertEqual(self.one(A), {"id": A, "ok": False, "error": "deadline",
+                                       "mark": "lost"})
+
+        page = page_whose_click_runs_out_of_time(chat(A, unread=True))
+        self.assertEqual(self.one(A), {"id": A, "ok": False, "error": "deadline"},
+                         "a mark that stands is not worth a word")
+        self.assertEqual(page.names(), ["open", "row", "frame", "row"])
+
+    def test_a_click_that_failed_on_a_chat_the_list_drew_as_read_is_not_followed_up(self):
+        page = self.page(chat(A, mark="hand"), chat(B))
+        page.answers["open"] = [BrowserError("deadline")]
+        result = self.read(A, B, last={B: at(4)})
+        self.assertEqual(result["reads"][0], {"id": A, "ok": False, "error": "deadline"})
+        self.assertEqual(page.names(), ["open"] + READ)
+        self.assertTrue(result["reads"][1]["ok"], "the next chat is read all the same")
 
     def test_a_menu_without_the_item_is_closed_with_escape_and_the_mark_is_lost(self):
         page = self.page(chat(A, unread=True, mark="hand"), menu="bare")
@@ -676,7 +721,7 @@ class TheUnreadMark(Case):
         page = self.page(chat(A, unread=True, mark="hand"), menu="second")
         self.assertEqual(self.one(A, last={A: at(2)})["mark"], "restored")
         self.assertEqual(page.clicks(), [self.RIGHT, self.RIGHT, self.ITEM])
-        self.assertEqual(page.names()[8:19], ["click"] + ["frame", "item"] * 5)
+        self.assertEqual(page.names()[7:18], ["click"] + ["frame", "item"] * 5)
         self.assertEqual(self.clock.slept, [0.25] + [0.4] * 5)
         self.assert_a_frame_follows_every_click_and_scroll()
 
@@ -720,7 +765,7 @@ class TheUnreadMark(Case):
         found = self.one(ODD, last={ODD: at(2)})
         self.assertEqual((found["ok"], found["mark"]), (True, "lost"))
         self.assertEqual((page.clicks(), page.keys()), ([], []))
-        self.assertEqual(page.names(), ["row"] + READ + ["row"])
+        self.assertEqual(page.names(), READ + ["row"])
 
     def test_a_row_that_is_gone_after_the_read_is_a_lost_mark(self):
         page = self.page(chat(A, unread=True, mark="hand"))
@@ -734,13 +779,6 @@ class TheUnreadMark(Case):
         page._messages = messages_and_then_the_row_goes
         self.assertEqual(self.one(A, last={A: at(2)})["mark"], "lost")
         self.assertEqual(page.clicks(), [])
-
-    def test_a_row_that_cannot_be_looked_at_before_fails_the_read_and_opens_nothing(self):
-        page = self.page(chat(A, unread=True, mark="hand"), chat(B))
-        page.answers["row"] = [BrowserError("script")]
-        result = self.read(A, B, last={B: at(4)})
-        self.assertEqual(result["reads"][0], {"id": A, "ok": False, "error": "script"})
-        self.assertEqual((page.opened, page.names()), ([B], ["row"] + READ))
 
     def test_a_read_that_failed_after_its_click_still_has_its_mark_given_back(self):
         page = self.page(chat(A, unread=True, mark="hand", frames=3))
@@ -756,7 +794,7 @@ class TheUnreadMark(Case):
 
     def test_a_fault_of_the_browser_while_the_row_is_looked_at_afterward_is_a_lost_mark(self):
         page = self.page(chat(A, unread=True, mark="hand"))
-        page.answers["row"] = [None, BrowserError("deadline")]
+        page.answers["row"] = [BrowserError("deadline")]
         found = self.one(A, last={A: at(2)})
         self.assertEqual((found["ok"], found["mark"], len(found["messages"])), (True, "lost", 2))
 
@@ -775,10 +813,14 @@ class OnThePage(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
 
-    def read(self, *ids, last=None, since=fixture.BASE - 1, listed=None, hidden=True, **options):
-        """Show a fresh copy of the page, look at its list and read the chats `ids`."""
+    def read(self, *ids, last=None, since=fixture.BASE - 1, listed=None, hidden=True,
+             between=None, **options):
+        """Show a fresh copy of the page, look at its list and read the chats `ids`.
+        `between` is called after the look at the list and before the read."""
         self.chrome.show(fixture.page(listed, **options), hidden=hidden)
         self.seen = teams.look(self.chrome, TAB)
+        if between:
+            between()
         known = {entry["id"]: {"index": entry["index"], "section": entry["section"],
                                "unread": entry["unread"], "age": 10,
                                "last": (last or {}).get(entry["id"], "")}
@@ -837,6 +879,19 @@ class OnThePage(unittest.TestCase):
         self.assertEqual(clicks, [(scripts.ROW_SELECTOR % fixture.ADA, True),
                                   (scripts.MARKED_ITEM, False)])
         self.assertEqual([step for step in self.chrome.log if step[0] == "key"], [])
+
+    def test_a_mark_the_person_sets_after_the_look_at_the_list_is_given_back(self):
+        def the_person_marks_the_chat():
+            self.in_page("(id) => { window.fixture.mark(id); }", fixture.BEN)
+            self.chrome.frame(TAB)
+
+        result = self.read(fixture.BEN, last={fixture.BEN: fixture.at(59)},
+                           between=the_person_marks_the_chat)
+        self.assertEqual(self.seen["rows"][2]["unread"], False)
+        self.assertEqual(result["reads"][0]["mark"], "restored")
+        self.assertEqual(self.in_page("() => window.fixture.pressed"), ["Mark as unread"])
+        self.chrome.frame(TAB)
+        self.assertEqual(self.in_page(scripts.ROW, fixture.BEN)["unread"], True)
 
     def test_a_gap_that_eight_steps_do_not_close_is_said(self):
         listed = fixture.chats()
