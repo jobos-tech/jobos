@@ -131,9 +131,12 @@ def defaults() -> dict:
         "ffmpeg": "ffmpeg",
         "segment_seconds": ring.PERIOD,
         # The ring's size limit, and the room that stays free on its disk whatever the limit
-        # says.
+        # says. The ring holds what the server has not taken yet, so it is small unless the
+        # server cannot be reached. While the disk has less than the free room, every finished
+        # segment is deleted, sent or not: that room is what a disk in trouble has left, and
+        # no more, or a computer with a full disk would record and deliver nothing.
         "max_bytes": 40 * 1024 ** 3,
-        "min_free_bytes": 10 * 1024 ** 3,
+        "min_free_bytes": 2 * 1024 ** 3,
         # Pictures a second. Where a feeder hands over whole pictures (macOS, Windows), ten
         # show a day of work well enough, at about two thirds of what fifteen cost while the
         # whole screen moves.
