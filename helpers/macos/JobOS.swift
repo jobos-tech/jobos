@@ -1,0 +1,358 @@
+// JobOS.app, the helper application of the recorder on macOS.
+//
+// macOS grants the screen and the microphone to an application. The recorder's capture module
+// (jobos/client/recorder/macos.py) therefore starts this program for the pictures and the
+// sound, and reads them from its standard output:
+//
+//   JobOS screen WIDTH HEIGHT FPS       each changed picture of the main screen, as raw NV12:
+//                                       WIDTH x HEIGHT bytes of Y, then half as many of CbCr
+//   JobOS sound                         what the Mac plays and the microphone, as packets: one
+//                                       byte for the side (0 played, 1 microphone), the number
+//                                       of samples as 32 bits, little-endian, then that many
+//                                       16-bit mono samples at 48 kHz
+//   JobOS state                         what macOS allows this application, as one line of
+//                                       JSON: {"microphone":"granted","screen":true}, where
+//                                       the microphone is "granted", "denied" or "unknown"
+//   JobOS                               ask the person for what is missing
+//   JobOS run PROGRAM ARGUMENT...       run a program, and pass a request to stop on to it
+//
+// `run` is for starting the recorder itself. macOS holds the program that launchd started
+// responsible for everything that program starts. When launchd starts this application with
+// `run` and the recorder's command, the recorder and the `screen` and `sound` processes it
+// starts all count as this application, and System Settings lists one "JobOS".
+//
+// `screen` and `sound` end with exit code 5 when the person stopped the stream in the menu bar,
+// with 6 when macOS does not allow it, and with 1 when the stream fails for another reason.
+// They end with 0 when the main screen or the default microphone is another one than at the
+// start, and the capture module then starts them again. They also end when the program that
+// started them is gone or no longer reads.
+
+import AVFoundation
+import AppKit
+import ScreenCaptureKit
+
+// The capture module reads these two exit codes: STOPPED and REFUSED in macos.py.
+let stoppedByPerson: Int32 = 5
+let notAllowed: Int32 = 6
+
+/// Objects that have to live as long as the program does.
+var kept: [Any] = []
+
+func say(_ text: String) {
+    FileHandle.standardError.write(Data((text + "\n").utf8))
+}
+
+func fail(_ text: String, _ code: Int32 = 1) -> Never {
+    say(text)
+    exit(code)
+}
+
+/// Write all of it to standard output. When the reader is gone, SIGPIPE ends this program.
+func emit(_ start: UnsafeRawPointer, _ count: Int) {
+    var at = start
+    var left = count
+    while left > 0 {
+        let n = write(1, at, left)
+        if n < 0 {
+            if errno == EINTR { continue }
+            exit(0)
+        }
+        at += n
+        left -= n
+    }
+}
+
+/// End when the program that started this one ends, also when that one was killed.
+func endWithParent() {
+    let parent = getppid()
+    let watch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
+    watch.setEventHandler { exit(0) }
+    watch.resume()
+    kept.append(watch)
+    // It may have ended before the watch began.
+    if getppid() != parent { exit(0) }
+}
+
+// MARK: - the screen and the sound
+
+final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
+    let queue = DispatchQueue(label: "io.github.jobos-tech.jobos.capture", qos: .userInitiated)
+    let sides = [Side(0), Side(1)]
+    var stream: SCStream?
+
+    /// Start a stream of the main screen that delivers `outputs`.
+    func start(_ configuration: SCStreamConfiguration, _ outputs: [SCStreamOutputType]) {
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
+            guard let content else { self.refused(error) }
+            let main = CGMainDisplayID()
+            guard let display = content.displays.first(where: { $0.displayID == main }) else {
+                fail("The main screen cannot be recorded.")
+            }
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+            self.stream = stream
+            do {
+                for output in outputs {
+                    try stream.addStreamOutput(self, type: output, sampleHandlerQueue: self.queue)
+                }
+            } catch { self.refused(error) }
+            stream.startCapture { error in
+                if let error { self.refused(error) }
+            }
+        }
+    }
+
+    /// End the program with the exit code that says why there is no stream.
+    func refused(_ error: Error?) -> Never {
+        let code = (error as NSError?)?.code ?? 0
+        let text = "\(error?.localizedDescription ?? "no reason given") (\(code))"
+        switch code {
+        case SCStreamError.userDeclined.rawValue: fail("macOS does not allow it: \(text)", notAllowed)
+        case SCStreamError.userStopped.rawValue: fail("Stopped in the menu bar: \(text)", stoppedByPerson)
+        default: fail("The stream ended: \(text)")
+        }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) { refused(error) }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        switch type {
+        case .screen: picture(sample)
+        case .audio: sides[0].take(sample)
+        case .microphone: sides[1].take(sample)
+        @unknown default: break
+        }
+    }
+
+    /// Write one picture, without the padding at the end of its rows. A buffer whose status
+    /// is not `complete`, as for a screen that did not change, is left out.
+    func picture(_ sample: CMSampleBuffer) {
+        guard let notes = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+              let status = notes.first?[.status] as? Int, SCFrameStatus(rawValue: status) == .complete,
+              let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        for plane in 0..<CVPixelBufferGetPlaneCount(pixels) {
+            guard let base = CVPixelBufferGetBaseAddressOfPlane(pixels, plane) else { return }
+            // The second plane holds two bytes, Cb and Cr, for each of its pixels.
+            let row = CVPixelBufferGetWidthOfPlane(pixels, plane) * (plane == 0 ? 1 : 2)
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(pixels, plane)
+            let height = CVPixelBufferGetHeightOfPlane(pixels, plane)
+            if row == stride {
+                emit(base, row * height)
+            } else {
+                for y in 0..<height { emit(base + y * stride, row) }
+            }
+        }
+    }
+}
+
+/// One side of the sound, converted to 16-bit mono at 48 kHz and written as packets.
+final class Side {
+    static let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 48000, channels: 1, interleaved: true)!
+    let tag: UInt8
+    var from: AVAudioFormat?
+    var converter: AVAudioConverter?
+
+    init(_ tag: UInt8) { self.tag = tag }
+
+    func take(_ sample: CMSampleBuffer) {
+        guard let description = CMSampleBufferGetFormatDescription(sample) else { return }
+        let format = AVAudioFormat(cmAudioFormatDescription: description)
+        // One converter per format, kept until a buffer arrives in another one.
+        if format != from {
+            from = format
+            converter = AVAudioConverter(from: format, to: Side.format)
+            converter?.downmix = true
+        }
+        let count = AVAudioFrameCount(CMSampleBufferGetNumSamples(sample))
+        guard count > 0, let converter, let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { return }
+        input.frameLength = count
+        guard CMSampleBufferCopyPCMDataIntoAudioBufferList(
+                sample, at: 0, frameCount: Int32(count), into: input.mutableAudioBufferList) == noErr,
+              let output = AVAudioPCMBuffer(
+                pcmFormat: Side.format,
+                frameCapacity: AVAudioFrameCount(Double(count) * 48000 / format.sampleRate) + 512) else { return }
+        // The converter asks for input until it is told that there is no more for now.
+        var given = false
+        converter.convert(to: output, error: nil) { _, status in
+            status.pointee = given ? .noDataNow : .haveData
+            defer { given = true }
+            return given ? nil : input
+        }
+        guard output.frameLength > 0, let samples = output.int16ChannelData else { return }
+        var head = [tag]
+        withUnsafeBytes(of: UInt32(output.frameLength).littleEndian) { head.append(contentsOf: $0) }
+        emit(head, head.count)
+        emit(samples[0], Int(output.frameLength) * 2)
+    }
+}
+
+func screen(_ width: Int, _ height: Int, _ fps: Int) -> Never {
+    let c = SCStreamConfiguration()
+    c.width = width
+    c.height = height
+    c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
+    c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
+    c.showsCursor = true
+    c.scalesToFit = true
+    let capture = Capture()
+    kept.append(capture)
+    capture.start(c, [.screen])
+    // Another main screen, or another size of it, needs another stream: end, and the capture
+    // module starts this program again with the new size.
+    func shape() -> [Int] {
+        let main = CGMainDisplayID()
+        return [Int(main), CGDisplayPixelsWide(main), CGDisplayPixelsHigh(main),
+                CGDisplayCopyDisplayMode(main)?.pixelWidth ?? 0]
+    }
+    let first = shape()
+    everySecond { if shape() != first { exit(0) } }
+}
+
+/// Run a check every second, for ever. macOS tells a program about changes of its screens and
+/// devices only while its main thread runs an event loop, which this also provides.
+func everySecond(_ check: @escaping () -> Void) -> Never {
+    Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in check() }
+    RunLoop.main.run()
+    exit(0)
+}
+
+func sound() -> Never {
+    let c = SCStreamConfiguration()
+    // A stream always has a picture as well. The smallest one, once a second, which nobody reads.
+    c.width = 2
+    c.height = 2
+    c.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+    c.capturesAudio = true
+    c.sampleRate = 48000
+    c.channelCount = 2
+    let allowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    let microphone = AVCaptureDevice.default(for: .audio)?.uniqueID
+    c.captureMicrophone = allowed && microphone != nil
+    let capture = Capture()
+    kept.append(capture)
+    capture.start(c, c.captureMicrophone ? [.audio, .microphone] : [.audio])
+    // Another default microphone, or a changed permission for it, needs another stream: end,
+    // and the capture module starts this program again.
+    everySecond {
+        if AVCaptureDevice.default(for: .audio)?.uniqueID != microphone
+            || (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized) != allowed { exit(0) }
+    }
+}
+
+// MARK: - the permissions
+
+func microphoneState() -> String {
+    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    case .authorized: return "granted"
+    case .denied, .restricted: return "denied"
+    case .notDetermined: return "unknown"
+    @unknown default: return "unknown"
+    }
+}
+
+func state() -> [String: Any] {
+    ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState()]
+}
+
+/// What a process that has just started is told. A process that runs already keeps getting the
+/// answer that was true when it first asked.
+func freshState() -> [String: Any] {
+    let process = Process()
+    let pipe = Pipe()
+    process.executableURL = Bundle.main.executableURL
+    process.arguments = ["state"]
+    process.standardOutput = pipe
+    guard (try? process.run()) != nil else { return [:] }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+}
+
+/// Ask for the microphone, then for the screen, and wait until the person has allowed the screen
+/// or five minutes have passed. macOS shows its own question for the screen only once. After
+/// that only System Settings can allow it, so a second run opens them at the right page.
+func ask() -> Never {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    app.activate(ignoringOtherApps: true)
+    let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
+    AVCaptureDevice.requestAccess(for: .audio) { _ in
+        DispatchQueue.main.async {
+            if CGPreflightScreenCaptureAccess() { exit(0) }
+            let asked = UserDefaults.standard.bool(forKey: "asked")
+            UserDefaults.standard.set(true, forKey: "asked")
+            if !CGRequestScreenCaptureAccess() && asked { NSWorkspace.shared.open(settings) }
+        }
+    }
+    let end = Date().addingTimeInterval(300)
+    let watch = DispatchSource.makeTimerSource(queue: .global())
+    watch.schedule(deadline: .now() + 1, repeating: 1)
+    watch.setEventHandler {
+        if freshState()["screen"] as? Bool == true { exit(0) }
+        if Date() > end { exit(notAllowed) }
+    }
+    watch.resume()
+    kept.append(watch)
+    app.run()
+    exit(0)
+}
+
+// MARK: - running a program
+
+/// Run `command` as a child and end with its exit code, or with 128 plus the number of the
+/// signal that ended it.
+func run(_ command: [String]) -> Never {
+    // posix_spawn and not Process: the child then stays in this program's process group, which
+    // launchd ends as a whole.
+    var pid: pid_t = 0
+    let arguments: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
+    let error = posix_spawn(&pid, command[0], nil, nil, arguments, environ)
+    if error != 0 { fail("\(command[0]) does not start: \(String(cString: strerror(error)))") }
+    func ended() {
+        var status: Int32 = 0
+        guard waitpid(pid, &status, WNOHANG) == pid else { return }
+        exit(status & 0x7f == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f))
+    }
+    // A request to stop goes to the child alone. The recorder closes its files then, and this
+    // program ends when the recorder has.
+    for number in [SIGTERM, SIGINT] {
+        signal(number, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+        source.setEventHandler { kill(pid, number) }
+        source.resume()
+        kept.append(source)
+    }
+    let watch = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+    watch.setEventHandler(handler: ended)
+    watch.resume()
+    kept.append(watch)
+    // It may have ended before the watch began.
+    ended()
+    dispatchMain()
+}
+
+let words = Array(CommandLine.arguments.dropFirst())
+switch words.first {
+case "run" where words.count > 1:
+    run(Array(words.dropFirst()))
+case "screen" where words.count == 4:
+    guard let width = Int(words[1]), let height = Int(words[2]), let fps = Int(words[3]), width > 1, height > 1, fps > 0
+    else { fail("screen needs a width, a height and a rate") }
+    endWithParent()
+    screen(width, height, fps)
+case "sound":
+    endWithParent()
+    sound()
+case "state":
+    print(String(data: try! JSONSerialization.data(withJSONObject: state(), options: .sortedKeys), encoding: .utf8)!)
+case nil:
+    ask()
+default:
+    // Finder and launchd can add arguments of their own when a person opens the application.
+    if words[0].hasPrefix("-") { ask() }
+    fail("usage: JobOS [run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
+}

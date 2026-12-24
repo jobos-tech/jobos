@@ -1,0 +1,393 @@
+"""The macOS capture module, as far as any system can run it.
+
+What only macOS answers (the session, the screen, what the person has allowed) is replaced. The
+test plays the supervisor's side of the seam, and a shell script stands in for the helper
+application. The last class asks a real Mac.
+"""
+
+from __future__ import annotations
+
+import array
+import contextlib
+import io
+import json
+import os
+import plistlib
+import subprocess
+import sys
+import tempfile
+import threading
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos.client import recorder
+from jobos.client.recorder import macos, shared
+
+HELPER = Path(__file__).resolve().parents[1] / "helpers" / "macos"
+
+with_a_shell = unittest.skipUnless(os.name == "posix",
+                                   "a shell script stands in for the application")
+
+
+class Process:
+    """A process that the supervisor started. It runs until the test gives it an exit code."""
+
+    def __init__(self, command):
+        self.args, self.code = command, None
+
+    def poll(self):
+        return self.code
+
+
+class Writer:
+    """What a capture module uses of one of the supervisor's writers."""
+
+    def __init__(self, name):
+        self.name, self.proc, self.feeder, self.started_at = name, None, None, 0.0
+        self.encoder = None
+
+    def stop(self):
+        self.proc = self.feeder = None
+
+
+class Until(io.BytesIO):
+    """A reader that goes away after `limit` bytes."""
+
+    def __init__(self, limit):
+        super().__init__()
+        self.limit = limit
+
+    def write(self, data):
+        if self.tell() >= self.limit:
+            raise BrokenPipeError
+        return super().write(data)
+
+
+class Supervised(unittest.TestCase):
+    """The module's Capture, with the supervisor's writers and one pass of its loop played here."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.paired = self.root / "paired"
+        self.paired.touch()
+        self.cfg = {"state_dir": str(self.root / "state"), "pause_path": str(self.root / "paused"),
+                    "bound_path": str(self.paired), "python": "python3", "app": "JobOS",
+                    "fps": 15, "gop_seconds": 2}
+        self.video, self.audio = self.writers = Writer("video"), Writer("audio")
+        self.capture = macos.Capture(self.cfg, self.writers, None)
+        self.session = (True, False)
+        self.display = (1, 1920, 1080, 1.0)
+        self.allows = {"screen": True, "microphone": "granted"}
+        self.now, self.wall, self.asked = 1000.0, 5000.0, 0
+        self.started, self.segments = [], []
+
+        def state(command, **_):
+            self.assertEqual(command, ["JobOS", "state"])
+            self.asked += 1
+            return types.SimpleNamespace(stdout=json.dumps(self.allows).encode())
+
+        self.enterContext(mock.patch.object(macos, "session_state", lambda: self.session))
+        self.enterContext(mock.patch.object(macos, "main_screen", lambda: self.display))
+        self.enterContext(mock.patch.object(macos, "clock", lambda: self.now))
+        self.enterContext(mock.patch.object(macos.subprocess, "run", state))
+
+    def tick(self):
+        """One pass of a supervisor, as far as the capture module has a part in it."""
+        screen = self.capture.signal(None)
+        for writer in self.writers:
+            if writer.feeder is not None and writer.feeder.poll() is not None:
+                self.capture.feeder_exit(writer.feeder.poll(), writer.name)
+                writer.stop()
+            if screen and writer.proc is None:
+                self.start(writer)
+        report = self.capture.report(self.segments)
+        self.capture.write_status(report)
+        self.assertEqual(shared.read(self.capture.status), report)
+        return report
+
+    def start(self, writer):
+        if writer.name == "video":
+            writer.encoder, arguments = self.capture.video_arguments()
+        else:
+            arguments = self.capture.audio_inputs()
+            for side in self.capture.audio_maps:
+                arguments += ["-map", side]
+        writer.feeder = Process(self.capture.feeder_command(writer.name))
+        writer.proc = Process(arguments)
+        writer.started_at = self.wall
+        self.started += [writer.feeder, writer.proc]
+
+    def test_the_application_gives_the_pictures_and_the_sound(self):
+        self.display = (1, 1512, 982, 2.0)
+        report = self.tick()
+        screen, picture, sound, tracks = (process.args for process in self.started)
+        feeder = ["python3", "-B", "-m", "jobos.client.recorder.macos"]
+        self.assertEqual(screen, feeder + ["screen", "JobOS", "2560", "1662", "15"])
+        picture = " ".join(picture)
+        self.assertIn("-pix_fmt nv12 -video_size 2560x1662 -framerate 15", picture)
+        self.assertIn("-c:v h264_videotoolbox -allow_sw 1", picture)
+        self.assertIn("expr:gte(t,n_forced*2)", picture)
+        self.assertEqual(sound, feeder + ["sound", "JobOS"])
+        self.assertIn("-ac 2 -i -", " ".join(tracks))
+        self.assertEqual(tracks[-4:], ["-map", "[far]", "-map", "[near]"])
+        self.assertEqual(
+            (report["gate"], report["session_type"], report["consent"], report["grabber"]),
+            ("recording", "macos", "granted", "screencapturekit"))
+        self.assertEqual(self.video.encoder, "h264_videotoolbox")
+
+    def test_a_recording_has_a_pixel_per_point_and_fits_the_encoder(self):
+        for screen, size in (((1920, 1080, 1.0), (1920, 1080)), ((2560, 1440, 2.0), (2560, 1440)),
+                             ((1710, 1107, 2.0), (2560, 1656)), ((5120, 1440, 1.0), (4096, 1152)),
+                             ((1440, 2560, 1.0), (1296, 2304))):
+            self.assertEqual(macos.recorded_size(*screen), size)
+
+    def test_the_application_is_looked_for_in_applications_unless_the_settings_name_it(self):
+        del self.cfg["app"]
+        capture = macos.Capture(self.cfg, self.writers, None)
+        self.assertEqual(capture.feeder_command("audio")[-2:],
+                         ["sound", "/Applications/JobOS.app/Contents/MacOS/JobOS"])
+
+    def test_nothing_is_recorded_until_macos_allows_the_screen(self):
+        self.allows["screen"] = False
+        report = self.tick()
+        self.assertEqual((report["gate"], report["consent"], self.started),
+                         ("consent_needed", "needed", []))
+        self.allows["screen"] = True
+        self.assertEqual(self.tick()["gate"], "consent_needed")     # asked every five seconds
+        self.now += 5
+        self.assertEqual(self.tick()["gate"], "recording")
+
+    def test_a_computer_that_is_not_paired_says_whether_the_screen_is_allowed(self):
+        self.paired.unlink()
+        report = self.tick()
+        self.assertEqual((report["gate"], report["consent"]), ("unbound", "granted"))
+
+    def test_without_the_microphone_the_rest_is_recorded_and_the_status_says_so(self):
+        self.allows["microphone"] = "denied"
+        report = self.tick()
+        self.assertEqual(report["gate"], "recording")
+        self.assertIn("Microphone", report["error"])
+        self.allows["microphone"] = "granted"
+        self.now += 5
+        self.assertEqual(self.tick()["error"], "")
+
+    def test_a_stop_in_the_menu_bar_is_a_pause_but_a_lock_is_not(self):
+        paused = self.root / "paused"
+        for session, pause in (((True, True), False), ((True, False), True)):
+            self.tick()
+            self.video.feeder.code = macos.STOPPED
+            self.session = session
+            self.tick()
+            self.assertEqual(paused.exists(), pause)
+            self.session = (True, False)
+        self.assertEqual(self.tick()["gate"], "paused")
+        # The stream can also end between the supervisor's look at the lock and its look at
+        # the feeder.
+        paused.unlink()
+        self.session = (True, True)
+        self.capture.feeder_exit(macos.STOPPED, "video")
+        self.assertFalse(paused.exists())
+
+    def test_a_permission_that_was_taken_back_is_noticed_when_the_stream_ends(self):
+        self.tick()
+        self.assertEqual(self.asked, 1)
+        self.allows["screen"] = False
+        self.now += 1
+        self.assertEqual(self.tick()["gate"], "recording")          # asked once a minute
+        self.video.feeder.code = macos.REFUSED
+        self.tick()
+        self.assertEqual(self.tick()["gate"], "consent_needed")
+
+    def test_another_size_of_the_screen_starts_another_file(self):
+        self.tick()
+        self.display = (1, 1280, 720, 1.0)
+        self.assertEqual(self.capture.signal(None), "1280x720")
+        self.assertIn("-video_size 1280x720", " ".join(self.capture.video_arguments()[1]))
+        self.assertEqual(self.capture.feeder_command("video")[-3:], ["1280", "720", "15"])
+
+    def test_a_stream_without_a_picture_is_an_error_until_the_next_one_writes(self):
+        self.tick()
+        self.video.feeder.code = shared.NO_PICTURE
+        self.segments = [("v-old.mkv", 10, self.wall - 60)]
+        self.wall += 5
+        self.assertIn("no picture", self.tick()["error"])           # and the writer starts again
+        self.assertEqual(self.video.started_at, self.wall)
+        self.assertIn("no picture", self.tick()["error"])
+        self.segments.append(("v-new.mkv", 10, self.wall + 1))
+        self.assertEqual(self.tick()["error"], "")
+
+
+class Session(unittest.TestCase):
+    def state(self, session, asleep=False):
+        """session_state() for the session dictionary that macOS would give, or for none."""
+        def function(library, name, *signature):
+            return {"CGSessionCopyCurrentDictionary": lambda: session,
+                    "CFRelease": lambda released: None}[name]
+
+        with mock.patch.object(macos, "function", function), \
+                mock.patch.object(macos, "flag", lambda found, name: bool(found.get(name))), \
+                mock.patch.object(macos, "screen_sleeps", lambda: asleep):
+            return macos.session_state()
+
+    def test_a_screen_that_is_locked_switched_away_or_asleep_counts_as_locked(self):
+        at_the_screen = {"kCGSSessionOnConsoleKey": True}
+        self.assertEqual(self.state(None), (False, False))
+        self.assertEqual(self.state(at_the_screen), (True, False))
+        self.assertEqual(self.state(dict(at_the_screen, CGSSessionScreenIsLocked=True)),
+                         (True, True))
+        self.assertEqual(self.state({"kCGSSessionOnConsoleKey": False}), (True, True))
+        self.assertEqual(self.state(at_the_screen, asleep=True), (True, True))
+
+
+@with_a_shell
+class Feeders(unittest.TestCase):
+    """The module as the program that feeds a writer, with a script in the application's place."""
+
+    WIDTH, HEIGHT = 64, 48
+    SIZE = 64 * 48 * 3 // 2
+
+    def program(self, script, data):
+        """A program that stands in for the application, and the data it writes."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        program = Path(directory.name, "JobOS")
+        program.write_text(script)
+        program.chmod(0o755)
+        Path(directory.name, "JobOS.data").write_bytes(data)
+        return str(program)
+
+    def sound(self):
+        """Packets as the application writes them: the side, the count, the samples. The last
+        one is cut off, as when the program ends in the middle of it."""
+        def packet(side, value, count):
+            samples = array.array("h", [value] * count)
+            return bytes([side]) + count.to_bytes(4, "little") + samples.tobytes()
+
+        return packet(0, 7, 3) + packet(1, 9, 2) + packet(0, 8, 1) + packet(1, 9, 5)[:-1]
+
+    def test_the_packets_of_both_sides_come_out_in_order(self):
+        sound = macos.Sound(self.program('#!/bin/sh\ncat "$0.data"\nexit 5\n', self.sound()))
+        far, near = sound.sides
+        far.follow()
+        sound.process.wait()
+        for _ in range(100):
+            far.read()
+            if len(near.samples) == 2 and len(far.samples) == 4:
+                break
+            threading.Event().wait(0.02)
+        self.assertEqual((list(far.take(9)), list(near.take(9))), ([7, 7, 7, 8], [9, 9]))
+        with mock.patch.object(sound, "end", side_effect=SystemExit) as end, \
+                self.assertRaises(SystemExit):
+            far.follow()
+        end.assert_called_once_with(macos.STOPPED)
+
+    def test_the_sound_feeder_is_a_program_that_ends_as_the_application_did(self):
+        program = self.program('#!/bin/sh\n[ "$*" = sound ] || exit 9\ncat "$0.data"\nexit 5\n',
+                               self.sound())
+        with tempfile.TemporaryDirectory() as elsewhere:
+            done = subprocess.run(recorder.helper("macos", "sound", program), cwd=elsewhere,
+                                  env=recorder.helper_environment(dict(os.environ)),
+                                  capture_output=True, timeout=20)
+        self.assertEqual(done.returncode, macos.STOPPED, done.stderr)
+        self.assertEqual(len(done.stdout) % 4, 0)
+        stereo = array.array("h", done.stdout)
+        # Silence around them, on the clock: what the application sent is all there is to hear.
+        self.assertEqual(([s for s in stereo[0::2] if s], [s for s in stereo[1::2] if s]),
+                         ([7, 7, 7, 8], [9, 9]))
+
+    def feed(self, script, display=(1, 64, 48, 1.0), pictures=50):
+        """Run the screen feeder until it ends or its reader goes away after so many pictures:
+        its exit code, the pictures and the bytes it wrote, and what it said.
+
+        Its clock moves one second with every turn of its loop, so that it looks at the screen's
+        size in each turn. A turn takes a hundredth of a second, and the time it allows for a
+        picture is stretched to five seconds of those turns, for a script that is slow to start.
+        """
+        picture = bytes(range(256)) * (self.SIZE // 256)
+        out, said = Until(pictures * self.SIZE), io.StringIO()
+        seconds = iter(range(1, 10 ** 6))
+        with mock.patch.object(macos.signal, "signal"), \
+                mock.patch.object(macos, "main_screen", lambda: display), \
+                mock.patch.object(macos, "clock", lambda: float(next(seconds))), \
+                mock.patch.object(shared, "REPEAT_SECONDS", 0.01), \
+                mock.patch.object(shared, "LOST_SECONDS", 500.0), \
+                mock.patch.object(macos.sys, "stdout", types.SimpleNamespace(buffer=out)), \
+                contextlib.redirect_stderr(said):
+            code = macos.main(["screen", self.program(script, picture), "64", "48", "10"])
+        return code, out.getvalue().count(picture), len(out.getvalue()), said.getvalue()
+
+    def test_the_screen_feeder_ends_as_the_application_did_and_says_why(self):
+        script = ('#!/bin/sh\n[ "$*" = "screen 64 48 10" ] || exit 9\ncat "$0.data"\n'
+                  'echo "Stopped in the menu bar" >&2\nexit 5\n')
+        code, pictures, size, said = self.feed(script)
+        self.assertEqual(code, macos.STOPPED)
+        self.assertGreaterEqual(pictures, 1)
+        self.assertEqual(size, pictures * self.SIZE)
+        self.assertIn("Stopped in the menu bar", said)
+
+    def test_the_screen_feeder_goes_on_only_while_the_screen_keeps_its_size(self):
+        script = '#!/bin/sh\ncat "$0.data"\nexec sleep 30\n'
+        for display, pictures in (((1, 64, 48, 1.0), 3), ((1, 1280, 720, 1.0), 0),
+                                  ((0, 0, 0, 1.0), 3)):         # for a moment without a screen
+            with self.subTest(display):
+                code, written, size, _ = self.feed(script, display, pictures=3)
+                self.assertEqual((code, written, size), (0, pictures, pictures * self.SIZE))
+
+
+class HelperApplication(unittest.TestCase):
+    """The application's files, which only a Mac can build."""
+
+    def test_the_bundle_names_its_program_and_says_why_it_wants_the_microphone(self):
+        info = plistlib.loads((HELPER / "Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleIdentifier"], "io.github.jobos-tech.jobos.recorder")
+        self.assertEqual(f"/Applications/JobOS.app/Contents/MacOS/{info['CFBundleExecutable']}",
+                         macos.APP)
+        self.assertTrue(info["NSMicrophoneUsageDescription"])
+        entitlements = plistlib.loads((HELPER / "JobOS.entitlements").read_bytes())
+        self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})
+
+    def test_the_application_and_the_module_agree_on_the_exit_codes(self):
+        source = (HELPER / "JobOS.swift").read_text(encoding="utf-8")
+        self.assertIn(f"let stoppedByPerson: Int32 = {macos.STOPPED}\n", source)
+        self.assertIn(f"let notAllowed: Int32 = {macos.REFUSED}\n", source)
+
+    @with_a_shell
+    def test_the_build_script_is_whole_and_builds_on_a_mac_only(self):
+        script = str(HELPER / "build.sh")
+        self.assertEqual(subprocess.run(["sh", "-n", script]).returncode, 0)
+        if sys.platform != "darwin":
+            before = sorted(path.name for path in HELPER.iterdir())
+            done = subprocess.run(["sh", script], capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stdout), (2, ""))
+            self.assertIn("macOS", done.stderr)
+            self.assertEqual(sorted(path.name for path in HELPER.iterdir()), before)
+
+
+@unittest.skipUnless(sys.platform == "darwin", "asks macOS itself")
+class OnAMac(unittest.TestCase):
+    def test_macos_answers_for_the_session_and_the_screen(self):
+        present, locked = macos.session_state()
+        self.assertIsInstance(present, bool)
+        self.assertIsInstance(locked, bool)
+        _, wide, high, scale = macos.main_screen()
+        if wide and high:               # a Mac can be without a screen
+            width, height = macos.recorded_size(wide, high, scale)
+            self.assertTrue(0 < width <= macos.MOST[0] and 0 < height <= macos.MOST[1])
+            self.assertEqual((width % 2, height % 2), (0, 0))
+
+    def test_the_built_application_says_what_macos_allows(self):
+        program = HELPER / "build/JobOS.app/Contents/MacOS/JobOS"
+        if not program.exists():
+            self.skipTest("helpers/macos/build.sh has not built the application")
+        answer = json.loads(subprocess.run([str(program), "state"], capture_output=True,
+                                           timeout=20, check=True).stdout)
+        self.assertIsInstance(answer["screen"], bool)
+        self.assertIn(answer["microphone"], ("granted", "denied", "unknown"))
+
+
+if __name__ == "__main__":
+    unittest.main()

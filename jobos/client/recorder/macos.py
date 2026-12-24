@@ -1,0 +1,339 @@
+"""Capture on macOS: the screen and both sides of the sound, through the helper application.
+
+macOS lets only an application that the person has allowed see the screen and hear the
+microphone. So a small application, JobOS.app (`helpers/macos`), does the capture with
+ScreenCaptureKit. It writes changed pictures only, and each side of the sound as its device
+delivers it. This module is the rest:
+
+- `Capture` is what the supervisor talks to. It decides when recording is allowed (the person is
+  logged in at the screen, the screen is neither locked nor asleep, and macOS lets the application
+  record it) and gives each writer its encoder arguments and its feeder.
+- The feeders are this module run as a program, one process per writer. Each starts the
+  application and puts what it sends on the clock:
+
+      python -m jobos.client.recorder.macos screen APP WIDTH HEIGHT FPS    raw NV12 pictures
+      python -m jobos.client.recorder.macos sound APP                      16-bit 48 kHz stereo
+
+  APP is the program inside the application's bundle.
+
+The tests import this module on every system, so nothing of macOS is loaded before a function
+needs it.
+"""
+
+from __future__ import annotations
+
+import array
+import ctypes
+import functools
+import json
+import os
+import signal
+import struct
+import subprocess
+import sys
+import threading
+import time
+from ctypes import c_bool, c_char_p, c_int, c_long, c_size_t, c_uint32, c_void_p
+
+from jobos.client.recorder import helper, shared
+from jobos.client.recorder.shared import NO_PICTURE, QUALITY, feed_screen
+
+APP = "/Applications/JobOS.app/Contents/MacOS/JobOS"
+"""The application's program, where the settings do not name another one (`app`)."""
+
+STOPPED, REFUSED = 5, 6
+"""The application's exit codes for a stream that the person ended in the menu bar, and for one
+that macOS does not allow."""
+
+ASK_SECONDS, ASK_AGAIN_SECONDS = 5.0, 60.0
+"""How often macOS is asked what it allows: while something is missing, and while nothing is."""
+
+ENOUGH_ACROSS, MOST = 2560, (4096, 2304)
+"""A Retina screen has far more pixels than a recording needs. A recording has at least one pixel
+per point, more of them only up to ENOUGH_ACROSS across, and never more than MOST, which is what
+the H.264 encoder of macOS takes."""
+
+
+def clock() -> float:
+    """Seconds that go on while the Mac sleeps, which those of time.monotonic() do not there. A
+    feeder notices by them that the computer slept."""
+    return time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+# -- the session and the screen -------------------------------------------------------------------
+
+@functools.cache
+def framework(name: str) -> ctypes.CDLL:
+    return ctypes.CDLL(f"/System/Library/Frameworks/{name}.framework/{name}")
+
+
+def function(library: str, name: str, result, *arguments):
+    """A function of a system framework, with its C types declared."""
+    found = getattr(framework(library), name)
+    found.restype, found.argtypes = result, arguments
+    return found
+
+
+def flag(dictionary, name: str) -> bool:
+    """A true or false value of a CFDictionary; False when the key is not there."""
+    make = function("CoreFoundation", "CFStringCreateWithCString", c_void_p,
+                    c_void_p, c_char_p, c_uint32)
+    release = function("CoreFoundation", "CFRelease", None, c_void_p)
+    key = make(None, name.encode(), 0x08000100)                 # kCFStringEncodingUTF8
+    try:
+        value = function("CoreFoundation", "CFDictionaryGetValue", c_void_p,
+                         c_void_p, c_void_p)(dictionary, key)
+        if not value:
+            return False
+        kind = function("CoreFoundation", "CFGetTypeID", c_size_t, c_void_p)(value)
+        if kind == function("CoreFoundation", "CFBooleanGetTypeID", c_size_t)():
+            return bool(function("CoreFoundation", "CFBooleanGetValue", c_bool, c_void_p)(value))
+        number = c_int()
+        function("CoreFoundation", "CFNumberGetValue", c_bool, c_void_p, c_long, c_void_p)(
+            value, 9, ctypes.byref(number))                     # kCFNumberIntType
+        return bool(number.value)
+    finally:
+        release(key)
+
+
+def session_state() -> tuple[bool, bool]:
+    """Whether this process's login session has a desktop, and whether that desktop is locked.
+
+    Two more states count as locked. A session that another person's has replaced on the screen
+    is not the one being looked at. And a screen that sleeps is not looked at either; open sound
+    streams would also keep the Mac from going to sleep.
+    """
+    session = function("CoreGraphics", "CGSessionCopyCurrentDictionary", c_void_p)()
+    if not session:
+        return False, False
+    try:
+        return True, (flag(session, "CGSSessionScreenIsLocked")
+                      or not flag(session, "kCGSSessionOnConsoleKey") or screen_sleeps())
+    finally:
+        function("CoreFoundation", "CFRelease", None, c_void_p)(session)
+
+
+def screen_sleeps() -> bool:
+    screen = function("CoreGraphics", "CGMainDisplayID", c_uint32)()
+    return bool(function("CoreGraphics", "CGDisplayIsAsleep", c_uint32, c_uint32)(screen))
+
+
+def main_screen() -> tuple[int, int, int, float]:
+    """The main screen's number, its width and height in points, and its pixels per point.
+    All zero, with one pixel per point, while there is no screen."""
+    screen = function("CoreGraphics", "CGMainDisplayID", c_uint32)()
+    mode = function("CoreGraphics", "CGDisplayCopyDisplayMode", c_void_p, c_uint32)(screen)
+    if not mode:
+        return 0, 0, 0, 1.0
+    try:
+        points = function("CoreGraphics", "CGDisplayModeGetWidth", c_size_t, c_void_p)(mode)
+        pixels = function("CoreGraphics", "CGDisplayModeGetPixelWidth", c_size_t, c_void_p)(mode)
+    finally:
+        function("CoreGraphics", "CGDisplayModeRelease", None, c_void_p)(mode)
+    # The width and the height as the screen is shown: those of a turned screen are turned.
+    wide = function("CoreGraphics", "CGDisplayPixelsWide", c_size_t, c_uint32)(screen)
+    high = function("CoreGraphics", "CGDisplayPixelsHigh", c_size_t, c_uint32)(screen)
+    return screen, wide, high, pixels / points if points else 1.0
+
+
+def recorded_size(wide, high, scale) -> tuple[int, int]:
+    """The recording's width and height for a screen of `wide` by `high` points with `scale`
+    pixels per point. Both are even: an NV12 picture has one colour sample for every two by two
+    pixels."""
+    across = min(wide * scale, max(wide, ENOUGH_ACROSS))
+    factor = min(across / wide, MOST[0] / wide, MOST[1] / high)
+    return int(wide * factor) & ~1, int(high * factor) & ~1
+
+
+# -- the supervisor's side ------------------------------------------------------------------------
+
+class Capture(shared.Capture):
+    kind = "macos"
+
+    def __init__(self, cfg, writers, die_with_parent):
+        super().__init__(cfg, writers, die_with_parent)
+        self.app = cfg.get("app") or APP
+        self.shape = (0, 0, 0)          # the screen's number, and the recording's width and height
+        self.consent = "unknown"
+        self.microphone = "unknown"
+        self.ask_at = 0.0
+
+    def login(self):
+        return session_state()
+
+    def ask(self) -> None:
+        """Learn what macOS allows the application, from a new process of it. A process that
+        runs already keeps being told what was true when it first asked."""
+        if clock() < self.ask_at:
+            return
+        try:
+            answer = json.loads(subprocess.run(
+                [self.app, "state"], stdin=subprocess.DEVNULL, capture_output=True,
+                timeout=20).stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            answer = {}
+        if "screen" in answer:
+            self.consent = "granted" if answer["screen"] else "needed"
+            self.microphone = answer.get("microphone", "unknown")
+        well = self.consent == "granted" and self.microphone == "granted"
+        self.ask_at = clock() + (ASK_AGAIN_SECONDS if well else ASK_SECONDS)
+
+    def signal(self, desktop_signal):
+        # Asked whatever the gate turns out to be: also before this computer is paired, the
+        # status file says whether macOS allows the screen.
+        self.ask()
+        return super().signal(desktop_signal)
+
+    def ready(self):
+        screen, wide, high, scale = main_screen()
+        if not wide or not high:
+            return "no_session"
+        self.shape = (screen, *recorded_size(wide, high, scale))
+        if self.consent != "granted":
+            return "consent_needed"
+        if self.microphone != "granted":
+            self.error = ("macOS keeps JobOS from using the microphone (System Settings, Privacy "
+                          "& Security, Microphone). Your own voice is not recorded.")
+        elif "microphone" in self.error:
+            self.error = ""
+        return "recording"
+
+    def screen(self):
+        return f"{self.shape[1]}x{self.shape[2]}"
+
+    def video_arguments(self):
+        _, width, height = self.shape
+        return "h264_videotoolbox", [
+            "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", f"{width}x{height}",
+            "-framerate", str(self.cfg["fps"]), "-use_wallclock_as_timestamps", "1", "-i", "-",
+            "-fps_mode", "passthrough",
+            # allow_sw: a virtual machine has no hardware encoder, and macOS then encodes in
+            # software.
+            "-c:v", "h264_videotoolbox", "-allow_sw", "1", "-profile:v", "high",
+            "-q:v", str(self.cfg.get("video_quality", 55)), "-bf", "0",
+            *(word.format(gop=self.cfg["gop_seconds"]) for word in QUALITY)]
+
+    def feeder_command(self, writer="video"):
+        if writer == "audio":
+            return helper("macos", "sound", self.app, python=self.cfg["python"])
+        return helper("macos", "screen", self.app, *self.shape[1:], self.cfg["fps"],
+                      python=self.cfg["python"])
+
+    def feeder_exit(self, code, writer="video"):
+        """A writer's feeder ended by itself. A stream that the person ended in the menu bar is
+        a pause, which lasts until the person resumes the recording."""
+        self.ask_at = 0.0
+        if code == STOPPED:
+            # Not while the screen is locked: a stream that ends then is not taken for the
+            # person's choice.
+            present, locked = session_state()
+            if present and not locked:
+                self.pause.touch()
+        elif code == NO_PICTURE and writer == "video":
+            self.error = "macOS gave no picture of the screen."
+
+    def report(self, segments):
+        report = super().report(segments)
+        # The error is over once the video writer that was started after it has written into a
+        # segment.
+        if (segments and self.error.startswith("macOS gave no picture")
+                and segments[-1][2] >= self.video.started_at):
+            self.error = report["error"] = ""
+        return dict(report, grabber="screencapturekit")
+
+
+# -- the feeders ----------------------------------------------------------------------------------
+
+class Side(shared.Samples):
+    """One side of what the application sends. The first side also keeps the program running."""
+
+    def __init__(self, sound=None):
+        super().__init__()
+        self.sound = sound
+
+    def read(self):
+        if self.sound:
+            self.sound.deliver()
+
+    def follow(self):
+        if self.sound:
+            self.sound.keep()
+
+
+class Sound:
+    """The application's `sound` program, whose packets a thread sorts by side."""
+
+    def __init__(self, program):
+        self.program = program
+        self.sides = [Side(self), Side()]
+        self.lock = threading.Lock()
+        self.waiting = [array.array("h"), array.array("h")]
+        self.process, self.next_start = None, 0.0
+
+    def keep(self):
+        """Start the program, and start it again when it has ended, as it does by itself to go
+        on with another microphone. If it ended because macOS does not allow the stream or the
+        person ended it, this feeder ends with the same exit code."""
+        if self.process is not None:
+            code = self.process.poll()
+            if code is None:
+                return
+            if code in (STOPPED, REFUSED):
+                self.end(code)
+        if clock() < self.next_start:
+            return
+        self.next_start = clock() + 2
+        self.process = subprocess.Popen([self.program, "sound"], stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE)
+        threading.Thread(target=self.sort, args=(self.process.stdout,), daemon=True).start()
+
+    def sort(self, pipe):
+        """Read packets until the program ends: a byte for the side, the number of samples as
+        32 bits, then the samples."""
+        with pipe:
+            while len(head := pipe.read(5)) == 5:
+                side, count = head[0], struct.unpack("<I", head[1:])[0]
+                data = pipe.read(2 * count)
+                if len(data) < 2 * count or side > 1:
+                    return
+                with self.lock:
+                    self.waiting[side].frombytes(data)
+
+    def deliver(self):
+        """Hand each side the samples that have arrived for it."""
+        with self.lock:
+            for side, samples in zip(self.sides, self.waiting):
+                side.samples.extend(samples)
+                del samples[:]
+
+    def end(self, code):
+        end(code)
+
+
+def end(code):
+    """End this process at once, without the interpreter's own shutdown: a thread can still be
+    reading a pipe."""
+    sys.stderr.flush()
+    os._exit(code)
+
+
+def main(argv):
+    # The application's processes watch the one that started them and end with it.
+    signal.signal(signal.SIGTERM, lambda *_: end(0))
+    out = sys.stdout.buffer
+    if argv[0] == "sound":
+        shared.interleave(Sound(argv[1]).sides, out, clock)
+        return 0
+    app, (width, height, fps) = argv[1], map(int, argv[2:5])
+
+    def same_screen():
+        _, wide, high, scale = main_screen()
+        return not wide or recorded_size(wide, high, scale) == (width, height)
+
+    return feed_screen([app, "screen", str(width), str(height), str(fps)],
+                       width * height * 3 // 2, out, same_screen=same_screen,
+                       final=(STOPPED, REFUSED), clock=clock)
+
+
+if __name__ == "__main__":
+    end(main(sys.argv[1:]))
