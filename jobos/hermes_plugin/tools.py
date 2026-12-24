@@ -226,12 +226,15 @@ class Server:
 
     def check_job(self) -> None:
         """Refuse a job the server does not have. The list of computers is asked of the server
-        as a whole, so a mistyped job would otherwise read as a job without computers."""
+        as a whole, so a mistyped job would otherwise read as a job without computers.
+
+        The refusal names none of the jobs the server does have. An agent is set to one job
+        so that it has no way to another, and what a tool says reaches the agent and whoever
+        reads its answer."""
         known = [job.get("slug") for job in json.loads(self.get("/v1/owner/jobs"))["jobs"]]
         if self.job not in known:
-            raise Failed(f"The JobOS server has no job {self.job!r}. It has: "
-                         f"{', '.join(sorted(map(str, known))) or 'none'}. Set this agent's "
-                         "job with: hermes plugins config jobos")
+            raise Failed(f"The JobOS server has no job {self.job!r}. Set this agent's job "
+                         "with: hermes plugins config jobos")
 
     def clients(self, ended: bool = False) -> list[dict]:
         """The computers paired for this job whose pairing is in force. With `ended`, also

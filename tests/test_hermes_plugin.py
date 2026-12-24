@@ -497,6 +497,40 @@ class Tools(unittest.TestCase):
         refused = self.call("jobos_timeline", settings=self.settings | {"token_file": str(wrong)})
         self.assertIn("owner token", refused["error"])
 
+    def test_no_answer_of_any_tool_names_another_job(self):
+        """An agent is set to one job so that it has no way to another. What a tool answers,
+        also where it cannot answer, names no job but the agent's own."""
+        for client, job in ((self.laptop, "acme"), (self.elsewhere, "globex")):
+            self.index(client, "v", self.t0, job=job)
+            self.index(client, "a", self.t0, job=job, size=40_000)
+        theirs = self.store.set_meetings("globex", self.elsewhere.id, self.t0, [
+            {"start": self.t0, "end": self.t0 + ring.PERIOD, "sound": "0" * 16}])["added"][0]
+        asked = (("jobos_computers", {}),
+                 ("jobos_timeline", {}), ("jobos_timeline", {"days": 2}),
+                 ("jobos_timeline", {"day": "tuesday"}),
+                 ("jobos_screen", {}), ("jobos_screen", {"at": local(self.t0 + 2)}),
+                 ("jobos_screen", {"computer": "nobody"}),
+                 ("jobos_screen", {"computer": self.elsewhere.id}),
+                 ("jobos_meetings", {}), ("jobos_meetings", {"days": 2}),
+                 ("jobos_transcript", {}), ("jobos_transcript", {"meeting": theirs}))
+        for job in ("acme", "nowhere", ""):
+            for name, args in asked:
+                with self.subTest(job=job, tool=name, args=args):
+                    answer = json.dumps(
+                        self.call(name, settings=self.settings | {"job": job}, **args))
+                    self.assertNotIn("globex", answer)
+                    self.assertNotIn("Globex", answer)
+                    if self.elsewhere.id not in args.values():
+                        self.assertNotIn(self.elsewhere.id, answer)
+        # The controls: the server does tell this agent's token of the other job, and the
+        # tools do answer for the job the agent is set to.
+        self.assertIn("globex", tools.Server(self.settings).get("/v1/owner/jobs").decode())
+        self.assertEqual(len(self.call("jobos_timeline", days=2)["stretches"]), 1)
+        self.assertEqual(
+            self.call("jobos_computers", settings=self.settings | {"job": "nowhere"}),
+            {"error": "The JobOS server has no job 'nowhere'. Set this agent's job with: "
+                      "hermes plugins config jobos"})
+
     def test_arguments_that_make_no_sense_are_refused_in_words(self):
         for name, args, said in (
                 ("jobos_timeline", {"day": "tuesday"}, "2026-03-14"),
