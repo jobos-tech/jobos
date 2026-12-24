@@ -742,7 +742,9 @@ class Writer:
         """End an encoder and its feeder so that the file is closed properly.
 
         The encoder is interrupted, which makes ffmpeg write the file's trailer, and the
-        feeder is terminated; what still runs after five seconds is killed. Windows has no
+        feeder is terminated; what still runs after five seconds is killed. A killed process
+        is gone a moment later and not at once, so its end is waited for, for three seconds
+        at most: the caller goes on as if nothing wrote the file any more. Windows has no
         signal that ffmpeg would take so: there only the feeder is ended, and the encoder
         writes the trailer when its input ends with it.
         """
@@ -762,7 +764,8 @@ class Writer:
             if process.poll() is None:
                 try:
                     process.kill()
-                except OSError:
+                    process.wait(timeout=3)
+                except (OSError, subprocess.TimeoutExpired):
                     pass
 
     def roll_due(self) -> bool:

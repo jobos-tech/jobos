@@ -1288,6 +1288,23 @@ class CaptureSeam(Case):
         self.assertIn("signal: none", self.log_text())
 
 
+class Tenths:
+    """The supervisor's clock and its sleep in a test of `_stop_pair`. Time passes only while
+    the code under test sleeps, and is counted in tenths of a second, so that it adds up
+    exactly. A wait that goes on for a minute fails the test instead of holding it up."""
+
+    def __init__(self):
+        self.passed = 0
+
+    def now(self):
+        return 100 + self.passed / 10
+
+    def sleep(self, seconds):
+        self.passed += round(seconds * 10)
+        if self.passed > 600:
+            raise AssertionError("the wait for a process goes on without an end")
+
+
 class Stopping(unittest.TestCase):
     """How a pair of processes is ended so that the encoder can close its file."""
 
@@ -1297,6 +1314,9 @@ class Stopping(unittest.TestCase):
              "print('ready', flush=True)\n"
              "time.sleep(60)\n")
 
+    def setUp(self):
+        self.clock = Tenths()
+
     def child(self):
         process = subprocess.Popen([sys.executable, "-c", self.CHILD], stdout=subprocess.PIPE)
         self.addCleanup(process.stdout.close)
@@ -1305,13 +1325,33 @@ class Stopping(unittest.TestCase):
         self.assertEqual(process.stdout.readline().strip(), b"ready")
         return process
 
+    def process(self, ends_after=None, code=0):
+        """A stand-in for a process that ends this many tenths of a second into the test, or
+        never, whatever it is told."""
+        child = mock.Mock()
+        child.poll.side_effect = lambda: (
+            None if ends_after is None or self.clock.passed < ends_after else code)
+        return child
+
+    def stop(self, encoder, feeder):
+        """`_stop_pair` on the test's clock. Returns the tenths of a second that it took."""
+        began = self.clock.passed
+        with mock.patch.object(S, "WINDOWS", False), \
+                mock.patch.object(S, "now", side_effect=self.clock.now), \
+                mock.patch.object(S.time, "sleep", side_effect=self.clock.sleep):
+            S.Writer._stop_pair(encoder, feeder)
+        return self.clock.passed - began
+
     @unittest.skipUnless(os.name == "posix", "needs signals that a process can answer")
     def test_the_encoder_is_interrupted_and_the_feeder_terminated(self):
         encoder, feeder = self.child(), self.child()
-        began = time.monotonic()
-        S.Writer._stop_pair(encoder, feeder)
+        # The supervisor's clock stands still, so its deadline does not come: each child has
+        # the time that this computer takes to let it answer its signal, up to a minute.
+        patience = time.monotonic() + 60
+        with mock.patch.object(
+                S, "now", side_effect=lambda: 100.0 if time.monotonic() < patience else 200.0):
+            S.Writer._stop_pair(encoder, feeder)
         self.assertEqual((encoder.poll(), feeder.poll()), (21, 22))
-        self.assertLess(time.monotonic() - began, 4)
 
     def test_on_windows_only_the_feeder_is_told_to_end(self):
         encoder, feeder = mock.Mock(), mock.Mock()
@@ -1323,29 +1363,51 @@ class Stopping(unittest.TestCase):
         encoder.kill.assert_not_called()
         feeder.send_signal.assert_called_once_with(signal.SIGTERM)
 
-    def test_what_still_runs_after_five_seconds_is_killed(self):
-        encoder, feeder = mock.Mock(), mock.Mock()
-        encoder.poll.return_value = feeder.poll.return_value = None
-        clock = [100.0]
+    def test_what_still_runs_after_five_seconds_is_killed_and_waited_for(self):
+        encoder, feeder = self.process(), self.process()
+        both = mock.Mock()
+        both.attach_mock(encoder, "encoder")
+        both.attach_mock(feeder, "feeder")
+        self.assertEqual(self.stop(encoder, feeder), 50)
+        # The encoder is told first, and each in its own way.
+        self.assertEqual([told for told in both.mock_calls if "send_signal" in told[0]],
+                         [mock.call.encoder.send_signal(signal.SIGINT),
+                          mock.call.feeder.send_signal(signal.SIGTERM)])
+        for child in (encoder, feeder):
+            child.kill.assert_called_once_with()
+            # A killed process is not gone in that moment, so its end is waited for.
+            self.assertEqual(child.mock_calls[-2:],
+                             [mock.call.kill(), mock.call.wait(timeout=3)])
 
-        def sleep(seconds):
-            clock[0] += seconds
-
-        with mock.patch.object(S, "WINDOWS", False), \
-                mock.patch.object(S, "now", side_effect=lambda: clock[0]), \
-                mock.patch.object(S.time, "sleep", side_effect=sleep):
-            S.Writer._stop_pair(encoder, feeder)
-        encoder.send_signal.assert_called_once_with(signal.SIGINT)
-        feeder.send_signal.assert_called_once_with(signal.SIGTERM)
-        encoder.kill.assert_called_once_with()
+    def test_a_process_that_answered_its_signal_is_not_killed(self):
+        encoder, feeder = self.process(ends_after=10), self.process()
+        self.assertEqual(self.stop(encoder, feeder), 50)
+        encoder.kill.assert_not_called()
+        encoder.wait.assert_not_called()
         feeder.kill.assert_called_once_with()
-        self.assertAlmostEqual(clock[0], 105.0, delta=0.2)
+        feeder.wait.assert_called_once_with(timeout=3)
+
+    def test_nothing_is_waited_for_once_both_have_ended(self):
+        for encoder_ends, feeder_ends in ((10, 3), (3, 10)):
+            with self.subTest(encoder=encoder_ends, feeder=feeder_ends):
+                encoder, feeder = self.process(encoder_ends), self.process(feeder_ends)
+                self.assertEqual(self.stop(encoder, feeder), 10)
+                for child in (encoder, feeder):
+                    child.kill.assert_not_called()
+                    child.wait.assert_not_called()
+                self.clock = Tenths()
+
+    def test_a_killed_process_that_does_not_end_is_waited_for_no_longer(self):
+        """One that the system cannot end must not hold up the recorder."""
+        feeder = self.process()
+        feeder.wait.side_effect = subprocess.TimeoutExpired("feeder", 3)
+        self.assertEqual(self.stop(None, feeder), 50)
+        feeder.wait.assert_called_once_with(timeout=3)
 
     def test_a_process_that_is_gone_is_left_alone(self):
-        encoder = mock.Mock()
-        encoder.poll.return_value = 0
-        S.Writer._stop_pair(encoder, None)
-        S.Writer._stop_pair(None, None)
+        encoder = self.process(ends_after=0)
+        self.assertEqual(self.stop(encoder, None), 0)
+        self.assertEqual(self.stop(None, None), 0)
         encoder.send_signal.assert_not_called()
         encoder.kill.assert_not_called()
 
