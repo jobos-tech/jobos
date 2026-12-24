@@ -1,0 +1,702 @@
+"""`jobos setup`: the first run on a computer that is to be recorded.
+
+One command takes a person from an installed JobOS to a computer that records: it says what
+JobOS does here, asks where the recordings go, pairs this computer, starts the recorder and,
+where the recordings stay on this computer, shows the first one as a picture of the screen.
+
+The steps are methods of `Setup`, in the order in which `run` takes them. `Setup` is handed
+everything it talks to: the terminal, what starts a role at login, the clock and the system's
+name. The rest it does through the code of the commands a person would otherwise run by hand
+(`jobos client join`, `jobos client allow`, `jobos hermes install`), so that the setup and
+those commands cannot come to differ.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import re
+import sys
+import time
+import unicodedata
+from typing import Callable
+
+from jobos import files, hermes, paths, ring
+from jobos.client import cli as client_cli
+from jobos.client import describe, pairing
+from jobos.client.api import Api, Refused, Unreachable
+from jobos.server import run, timeline
+from jobos.server.archive import Archive
+from jobos.server.store import Store
+
+USAGE = """jobos setup
+       jobos setup --job NAME [--yes] [--no-autostart] [--no-wait]
+       jobos setup --join "SERVER CODE" [--name NAME] [--yes] [--no-autostart]"""
+
+WAIT_SECONDS = 60
+"""How long a program that the system has just started may take to answer, and a recorder
+that runs to record."""
+
+BY_HAND_SECONDS = 300
+"""How long the setup waits for a program that the person starts in another terminal."""
+
+FIRST_RECORDING_SECONDS = 600
+"""How long the setup waits for the first recording, from the moment it begins to wait. A
+recording is closed when its period of five minutes ends, and it reaches the server within
+about a minute and a half of that: once the recorder has opened its next file, or once the
+closed one has been still for a minute, the upload loop sends it on its next look at the
+ring. Ten minutes cover that with room to spare."""
+
+_ROLES = {"server": "the JobOS server", "client": "the recorder"}
+
+
+def add_parser(commands: argparse._SubParsersAction) -> None:
+    parser = commands.add_parser(
+        "setup", usage=USAGE,
+        help="set this computer up: pair it, start the recorder, see the first recording",
+        description="Sets this computer up to be recorded. Without options it asks where the "
+                    "recordings go and, if they stay on this computer, what the job is "
+                    "called. The options answer these questions beforehand.")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--job", metavar="NAME",
+                       help="keep the recordings on this computer, which is then the server "
+                            "too, for the job of this name")
+    where.add_argument("--join", metavar=("SERVER", "CODE"), nargs="+",
+                       help="send the recordings to the server on another computer: the line "
+                            "that `jobos server invite` printed there, or its address and "
+                            "its code alone")
+    parser.add_argument("--name",
+                        help="the name to show for this computer on the server (default: "
+                             "its own)")
+    parser.add_argument("--yes", action="store_true",
+                        help="ask nothing, and take every offer as its default")
+    parser.add_argument("--no-autostart", action="store_true",
+                        help="install nothing that starts at login; the setup names the "
+                             "commands to run in terminals instead")
+    parser.add_argument("--no-wait", action="store_true",
+                        help="do not wait for the first recording to arrive")
+    parser.set_defaults(run=_run)
+
+
+def _run(args: argparse.Namespace) -> int:
+    first_run = Setup(Terminal(), Starter(), job=args.job,
+                      join=" ".join(args.join) if args.join else None, name=args.name,
+                      yes=args.yes, autostart=not args.no_autostart, wait=not args.no_wait)
+    try:
+        return first_run.run()
+    except (KeyboardInterrupt, EOFError):
+        # Ctrl-C, or the end of the input, at one of the questions.
+        print()
+        print("jobos: the setup was left before it was done. What it had done by then stays: "
+              "`jobos client status` says how this computer stands, and `jobos setup` can be "
+              "run again.", file=sys.stderr)
+        return 1
+
+
+class Unsupported(Exception):
+    """This system or this login has no way to start a role at login. The text is a sentence
+    for the person."""
+
+
+class Failed(Exception):
+    """The system's own tool refused to start a role. The text says what it answered."""
+
+
+class Starter:
+    """What starts a role, `server` or `client`, now and at every login.
+
+    The work is done by `jobos.autostart`. That module is loaded by its name at the moment a
+    role is started, so that a module put in its place is the one that is asked.
+    """
+
+    def start(self, role: str) -> str:
+        """Install and start `role`. Returns the sentences to print about it; raises
+        `Unsupported` or `Failed` with the sentence to print instead."""
+        autostart = importlib.import_module("jobos.autostart")
+        try:
+            return autostart.on(role)
+        except autostart.Unsupported as error:
+            raise Unsupported(str(error)) from None
+        except autostart.Failed as error:
+            raise Failed(str(error)) from None
+
+
+class Terminal:
+    """The person at the keyboard: what is said to them and what they answer."""
+
+    def __init__(self) -> None:
+        self._progress = 0      # the length of the progress line on the screen, if one is
+
+    def interactive(self) -> bool:
+        """Whether somebody can be asked: the input is a terminal."""
+        return sys.stdin is not None and sys.stdin.isatty()
+
+    def say(self, text: str = "") -> None:
+        if self._progress:
+            print()
+            self._progress = 0
+        print(text, flush=True)
+
+    def progress(self, text: str) -> None:
+        """Show `text` in place of the progress line before it. Only a terminal can replace a
+        line; elsewhere a line for every second would fill a log, so none is written."""
+        if not sys.stdout.isatty():
+            return
+        sys.stdout.write("\r" + text.ljust(self._progress))
+        sys.stdout.flush()
+        self._progress = len(text)
+
+    def choose(self, question: str, choices: list[str], default: int = 0) -> int:
+        """Ask `question` and return the index of the choice that was taken. Enter takes the
+        one at `default`."""
+        self.say()
+        self.say(question)
+        for number, choice in enumerate(choices, 1):
+            self.say(f"  {number}  {choice}")
+        while True:
+            answer = input(f"Your choice [{default + 1}]: ").strip()
+            if not answer:
+                return default
+            if answer.isascii() and answer.isdigit() and 1 <= int(answer) <= len(choices):
+                return int(answer) - 1
+            self.say(f"Type a number from 1 to {len(choices)}, or press Enter for "
+                     f"{default + 1}.")
+
+    def line(self, question: str) -> str:
+        """Ask `question` and return the line that is typed, without the blanks around it."""
+        self.say()
+        return input(f"{question} ").strip()
+
+
+def short_name(name: str) -> str:
+    """The short name of a job that is called `name`, as the server's records take it:
+    lower-case letters, digits and hyphens, 63 at most. "Acme Ltd" gives `acme-ltd`.
+
+    A letter with a mark counts as the letter without it, every run of other characters
+    becomes one hyphen, and none stands at either end. Empty when the name has no letter from
+    a to z and no digit.
+    """
+    plain = unicodedata.normalize("NFKD", name.lower())
+    plain = "".join(letter for letter in plain if not unicodedata.combining(letter))
+    return re.sub("[^a-z0-9]+", "-", plain).strip("-")[:63].strip("-")
+
+
+def pairing_line(text: str) -> tuple[str, str] | None:
+    """The server's address and the pairing code in `text`: the line that `jobos server
+    invite` prints, with the command in front or without it. None for anything else."""
+    words = text.split()
+    if words[:3] == ["jobos", "client", "join"]:
+        words = words[3:]
+    if len(words) != 2 or not words[0].startswith(("http://", "https://")):
+        return None
+    return words[0], words[1]
+
+
+def records(status: object, now: float) -> bool:
+    """Whether the recorder that wrote `status` is writing the picture and the sound at the
+    moment `now`. These are the conditions under which `describe.lines` says that it is
+    recording."""
+    return (describe.runs(status, now) and _gate(status) == "recording"
+            and all((status.get(track) or {}).get("state") == "running"
+                    for track in ("video", "audio")))
+
+
+def _gate(status: dict) -> str:
+    """Why the recorder records or does not, in the word of its status file."""
+    capture = status.get("capture")
+    if isinstance(capture, dict):
+        return str(capture.get("gate") or "recording")
+    # Without a capture module the signal is the display, and empty while none answers.
+    return "recording" if status.get("signal") else "no_session"
+
+
+def _shown(seconds: float, form: str) -> str:
+    """A moment as this computer's clock shows it."""
+    return time.strftime(form, time.localtime(seconds))
+
+
+class _Owner(Api):
+    """The owner's side of the server's interface, as far as the setup asks. The owner is
+    served on the server's own computer only, so the address is a loopback one."""
+
+    def add_job(self, slug: str, name: str) -> dict:
+        return self._ask("POST", "/v1/owner/jobs", {"slug": slug, "name": name})["job"]
+
+    def invite(self, slug: str) -> str:
+        return str(self._ask("POST", "/v1/owner/invites", {"job": slug})["code"])
+
+
+class Setup:
+    """One first run. `run` takes the steps in order and returns the command's status: 0
+    when this computer is paired at the end, also where the recorder does not record yet; 1
+    when something kept it from being paired; 2 for options that cannot be followed.
+
+    `job` and `join` answer where the recordings go: on this computer for the job of that
+    name, or with the server whose pairing line `join` holds. `terminal` asks and says,
+    `starter` starts a role now and at every login, `clock` and `sleep` are the time, and
+    `system` names the system as `sys.platform` does.
+    """
+
+    def __init__(self, terminal, starter, *, job: str | None = None, join: str | None = None,
+                 name: str | None = None, yes: bool = False, autostart: bool = True,
+                 wait: bool = True, clock: Callable[[], float] = time.time,
+                 sleep: Callable[[float], None] = time.sleep, system: str = sys.platform):
+        self.terminal, self.starter = terminal, starter
+        self.job, self.join, self.name = job, join, name
+        self.autostart, self.wait = autostart, wait
+        self.clock, self.sleep, self.system = clock, sleep, system
+        # Without a terminal nobody can answer, and with --yes nobody is to be asked: an
+        # offer is then taken as its default.
+        self.asks = terminal.interactive() and not yes
+        self.started: dict[str, str] = {}   # role: "login", "hand" or "before"
+        self.slug = ""                      # the job's short name
+        self.new_job: str | None = None     # its name, if the server does not have it yet
+
+    def run(self) -> int:
+        self.began = self.clock()
+        if self.job is None and self.join is None and not self.asks:
+            print(f"usage: {USAGE}", file=sys.stderr)
+            print("jobos: the setup has to ask where the recordings go, and here nobody can "
+                  "answer. Say it with --job NAME or with --join \"SERVER CODE\".",
+                  file=sys.stderr)
+            return 2
+        remote = pairing_line(self.join) if self.join is not None else None
+        if self.join is not None and remote is None:
+            print("jobos: --join takes the line that `jobos server invite` printed on the "
+                  "server, or its address and its code alone, as in --join "
+                  "\"http://192.0.2.10:8760 K5K7-A72W-8KGN\".", file=sys.stderr)
+            return 2
+        if self.job is not None and not short_name(self.job):
+            print(f"jobos: no short name can be made from the job's name {self.job!r}: it is "
+                  "made of the letters a to z and of digits, and the name has none of them.",
+                  file=sys.stderr)
+            return 2
+
+        self.dirs = paths.prepare(paths.dirs())
+        self.explain()
+        if self.paired():
+            return 0
+        if self.job is None and remote is None:
+            remote = self.where()
+        if not self.check():
+            return 1
+        local = remote is None
+        if local:
+            self.which_job()
+            if not self.serve():
+                return 1
+        if not self.pair(remote):
+            return 1
+        self.record()
+        if self.recording() and local:
+            self.first_recording()
+        self.agent(local)
+        self.summary(local)
+        return 0
+
+    # The steps
+
+    def explain(self) -> None:
+        """Step 1: what JobOS does on this computer, and how to stop it."""
+        self.terminal.say("JobOS records the screen of this computer and both sides of its "
+                          "sound, while somebody is logged in and the screen is not locked.")
+        self.terminal.say("The recordings are kept on a computer that you choose, and nothing "
+                          "is sent anywhere else.")
+        self.terminal.say("To stop it later: `jobos client pause` stops the recording, and "
+                          "`jobos client autostart off` keeps the recorder from starting at "
+                          "login.")
+        self.terminal.say()
+
+    def paired(self) -> bool:
+        """Step 2: a computer that is paired already is told so, and left as it is."""
+        known = pairing.load(self.dirs)
+        if known is None:
+            return False
+        self.terminal.say("This computer is already paired: it records for "
+                          f"{client_cli._job(known)}, and the recordings go to {known.server}.")
+        self.terminal.say("There is nothing to set up. `jobos client status` says what the "
+                          "recorder is doing.")
+        return True
+
+    def where(self) -> tuple[str, str] | None:
+        """Step 3: where the recordings go. Returns the address and the pairing code of a
+        server on another computer, or None when they stay on this one."""
+        here = self.terminal.choose("Where are the recordings kept?", [
+            "On this computer, which is then the server too.",
+            "On a JobOS server on another computer."]) == 0
+        if here:
+            return None
+        self.terminal.say("On that computer, `jobos server invite JOB` prints a line that "
+                          "begins with `jobos client join`.")
+        while True:
+            found = pairing_line(self.terminal.line("Paste that line here:"))
+            if found is not None:
+                return found
+            self.terminal.say("That is not the line: it holds the server's address and the "
+                              "pairing code, as in `jobos client join http://192.0.2.10:8760 "
+                              "K5K7-A72W-8KGN`.")
+
+    def check(self) -> bool:
+        """Step 4: what the recorder needs on this computer, as `jobos client check` lists
+        it. Nothing is installed here: what is missing is shown with what brings it, and the
+        person has it checked again or goes on without. False when the recorder's settings
+        cannot be read."""
+        from jobos.client.recorder import needs, supervisor
+
+        settings = supervisor.settings_path()
+        while True:
+            try:
+                cfg = supervisor.load_config(settings)
+            except (OSError, ValueError) as error:
+                print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
+                return False
+            found = needs.check(cfg, self.system)
+            missing = [need for need in found if not need.found]
+            if not missing:
+                self.terminal.say("This computer has what the recorder needs.")
+                return True
+            for need in missing:
+                self.terminal.say(f"missing  {need.what}{': ' if need.detail else ''}"
+                                  f"{need.detail}")
+            self.terminal.say(f"{len(missing)} of {len(found)} missing. The recorder starts "
+                              "all the same, and records once they are there.")
+            again = self.offer("JobOS installs nothing itself. What now?", [
+                "I have installed it: check again.", "Go on without it."], 1) == 0
+            if not again:
+                return True
+
+    def which_job(self) -> None:
+        """Step 5, the job: one that the server's records hold already, or a new one whose
+        short name is made from what the person calls it."""
+        known = self.jobs()
+        name = self.job
+        if name is None and known:
+            choice = self.terminal.choose(
+                "Which job is this computer recorded for?",
+                [f"{job['name']} ({job['slug']})" for job in known] + ["A new job."])
+            if choice < len(known):
+                self.slug = known[choice]["slug"]
+                return
+        while True:
+            if name is None:
+                name = self.terminal.line(
+                    "What is the job called? A job is a client, an employer or a project "
+                    "that should not mix with the others. Its name:")
+            self.slug = short_name(name)
+            if self.slug:
+                break
+            self.terminal.say("No short name can be made from that: it is made of the "
+                              "letters a to z and of digits, and the name has none of them.")
+            name = None
+        for job in known:
+            if job["slug"] == self.slug:
+                self.terminal.say(f"There is a job with the short name {self.slug} already "
+                                  f"({job['name']}). This computer is recorded for it.")
+                return
+        self.new_job = " ".join(name.split())
+        self.terminal.say(f"The job's short name is {self.slug}.")
+
+    def serve(self) -> bool:
+        """Step 5, the server: make sure that one answers on this computer, started here or
+        by the person. False when none does."""
+        try:
+            listen = run.settings(self.dirs).get("listen") or run.DEFAULT_LISTEN
+            self.url = f"http://127.0.0.1:{run.parse_listen(listen)[1]}"
+        except ValueError as error:
+            print(f"jobos: {error}", file=sys.stderr)
+            return False
+        if self.answers():
+            self.started["server"] = "before"
+            self.terminal.say(f"The JobOS server answers at {self.url}.")
+            return True
+        by_login = self.start("server")
+        if not by_login:
+            self.by_hand("server")
+        self.terminal.say(f"Waiting for the server to answer at {self.url}.")
+        if self.wait_for(self.answers, WAIT_SECONDS if by_login else BY_HAND_SECONDS):
+            return True
+        if by_login:
+            print(f"jobos: the server was started and does not answer at {self.url}. `jobos "
+                  "server run` in a terminal shows what keeps it; then run `jobos setup` "
+                  "again.", file=sys.stderr)
+        else:
+            print(f"jobos: no server answers at {self.url}. Start one with `jobos server "
+                  "run`, leave it running, and run `jobos setup` again.", file=sys.stderr)
+        return False
+
+    def pair(self, remote: tuple[str, str] | None) -> bool:
+        """Step 6: pair this computer, as `jobos client join` does. For a server on this
+        computer the code is asked of it here and used at once, so nobody has to see it."""
+        if remote is None:
+            owner = _Owner(self.url, run.owner_token(self.dirs))
+            try:
+                if self.new_job:
+                    job = owner.add_job(self.slug, self.new_job)
+                    self.terminal.say(f"Added the job {job['slug']} ({job['name']}).")
+                remote = self.url, owner.invite(self.slug)
+            except Unreachable as error:
+                print(f"jobos: {error}", file=sys.stderr)
+                return False
+            except Refused as refused:
+                print(f"jobos: the server at {self.url} refused: {refused}", file=sys.stderr)
+                return False
+            finally:
+                owner.close()
+            self.terminal.say(f"Pairing this computer for {self.new_job or self.slug}.")
+        else:
+            self.terminal.say(f"Pairing this computer with {remote[0]}.")
+        joined = client_cli._join(argparse.Namespace(server=remote[0], code=remote[1],
+                                                     name=self.name))
+        if joined != 0:
+            print("jobos: this computer is not paired, so nothing is recorded. `jobos setup` "
+                  "tries again.", file=sys.stderr)
+            return False
+        self.known = pairing.load(self.dirs)
+        self.slug = self.slug or str(self.known.job.get("slug", ""))
+        return True
+
+    def record(self) -> None:
+        """Step 7: start the recorder, or say how the person starts it."""
+        if self.start("client"):
+            return
+        if self.recorder_runs():
+            self.started["client"] = "before"
+            self.terminal.say("The recorder runs already.")
+        else:
+            self.by_hand("client")
+
+    def recording(self) -> bool:
+        """Steps 8 and 9: wait until the recorder records, and have the system asked on the
+        way where it lets no program see the screen unasked. Says what the recorder does, as
+        `jobos client status` would. True when it records."""
+        by_hand = self.started.get("client") == "hand"
+        recording = False
+        if not records(self.status(), self.clock()):
+            self.terminal.say("Waiting for the recorder to record.")
+        if self.wait_for(self.recorder_runs, BY_HAND_SECONDS if by_hand else WAIT_SECONDS):
+            asked = False
+            deadline = self.clock() + WAIT_SECONDS
+            while True:
+                status = self.status()
+                recording = records(status, self.clock())
+                if recording:
+                    break
+                if not asked and _gate(status) == "consent_needed":
+                    asked = True
+                    self.allow()
+                    # The person's time at the system's question is not the recorder's.
+                    deadline = self.clock() + WAIT_SECONDS
+                elif self.clock() >= deadline:
+                    break
+                else:
+                    self.sleep(1)
+        for line in describe.lines(self.status(), self.clock(), self.system):
+            self.terminal.say(line)
+        if not recording:
+            self.terminal.say("`jobos client status` says later how it stands, and `jobos "
+                              "client check` whether something that it needs is missing.")
+        return recording
+
+    def allow(self) -> None:
+        """Step 8: say what the system is about to show, and have it asked as `jobos client
+        allow` asks it. X11 and Windows ask nothing, and their recorder never says that it
+        waits for this."""
+        if self.system == "darwin":
+            self.terminal.say("macOS has to be asked before a program may record the screen "
+                              "and the microphone. It now shows its questions for both, in "
+                              "the name of the JobOS helper application.")
+        else:
+            self.terminal.say("The desktop has to be asked before a program may see the "
+                              "screen. It now opens its dialog for sharing the screen, and "
+                              "remembers the answer.")
+        client_cli._allow(argparse.Namespace())
+
+    def first_recording(self) -> None:
+        """Step 10: wait for the first recording of this setup to reach the server, and show
+        the screen at the start of it as a picture, cut as `jobos server frame` cuts one.
+
+        The first recording is one of this pairing that began after the setup did. The job
+        may hold recordings of other computers, and what an earlier pairing for the same job
+        left in this computer's ring is delivered under the new one: neither shows that this
+        setup records."""
+        waiting_since = self.clock()
+        closes = ring.period_end(int(waiting_since))
+        later = (f"Once a recording has arrived, `jobos server frame {self.slug}` saves a "
+                 "picture of the screen as it was recorded.")
+        self.terminal.say(f"A recording is closed and delivered every {ring.PERIOD // 60} "
+                          "minutes on the clock. The first one arrives shortly after "
+                          f"{_shown(closes, '%H:%M')}.")
+        if not self.wait:
+            self.terminal.say(later)
+            return
+        leave = "Ctrl-C ends the waiting, and the recorder goes on."
+        store = Store(run.store_path(self.dirs))
+        try:
+            try:
+                while True:
+                    mine = [segment for segment in store.segments(self.slug, track=ring.VIDEO)
+                            if segment["client"] == self.known.client
+                            and segment["start"] >= self.began]
+                    if mine or self.clock() >= waiting_since + FIRST_RECORDING_SECONDS:
+                        break
+                    left = int(closes - self.clock())
+                    self.terminal.progress(
+                        f"The first recording arrives in {left // 60} min {left % 60:02d} s. "
+                        f"{leave}" if left > 0 else
+                        f"The first recording is closed and on its way to the server. {leave}")
+                    self.sleep(1)
+            except KeyboardInterrupt:
+                self.terminal.say("The waiting has ended. The recorder goes on recording.")
+                self.terminal.say(later)
+                return
+            if not mine:
+                self.terminal.say(
+                    f"The first recording has not arrived within {FIRST_RECORDING_SECONDS // 60} "
+                    "minutes. `jobos client status` says what the recorder is doing, and "
+                    f"`jobos server timeline {self.slug}` shows when a recording has arrived.")
+                return
+            start = mine[0]["start"]
+            try:
+                picture = timeline.frame(store, Archive(self.dirs.data), self.slug, start,
+                                         self.known.client, None,
+                                         str(run.settings(self.dirs).get("ffmpeg") or "ffmpeg"))
+            except timeline.TimelineError as error:
+                self.terminal.say("The first recording has arrived, but no picture could be "
+                                  f"cut from it: {error}.")
+                return
+        finally:
+            store.close()
+        target = self.dirs.state / f"{self.slug}-{_shown(start, '%Y%m%dT%H%M%S')}.jpg"
+        files.write_atomic(target, picture)
+        self.terminal.say("This is your screen as it was recorded at "
+                          f"{_shown(start, '%H:%M:%S')}: {target}")
+
+    def agent(self, local: bool) -> None:
+        """Step 11: offer the recordings of the job to the Hermes agent of this computer, as
+        `jobos hermes install` gives them, or name that command for later. The command works
+        beside the server only. Where the server is another computer, it is named for that
+        computer and nothing is offered on this one."""
+        command = f"jobos hermes install {self.slug}"
+        if not local:
+            self.terminal.say("The tools that let a Hermes agent look into the recordings are "
+                              f"installed on the server's computer, with `{command}`.")
+            return
+        if hermes.program() is None:
+            self.terminal.say("Once Hermes Agent is installed on this computer, this gives "
+                              f"its agent the recordings of the job: {command}")
+            return
+        wanted = self.offer(
+            "Hermes Agent is installed on this computer. Give its default agent the "
+            f"recordings of {client_cli._job(self.known)} now?", ["Yes.", "No."], 1) == 0
+        if wanted:
+            hermes._install(argparse.Namespace(job=self.slug, profile=None))
+        else:
+            self.terminal.say(f"To do that later: {command}")
+
+    def summary(self, local: bool) -> None:
+        """Step 12: what runs now and what starts at login, and the commands for afterward."""
+        slug = self.slug
+        where = "this computer" if local else f"the server at {self.known.server}"
+        self.terminal.say()
+        self.terminal.say(f"This computer records for {client_cli._job(self.known)}, and the "
+                          f"recordings are kept on {where}.")
+        for role, command in (("server", "jobos server run"), ("client", "jobos client run")):
+            what = _ROLES[role]
+            what = what[0].upper() + what[1:]
+            how = self.started.get(role)
+            if how == "login":
+                self.terminal.say(f"{what} starts at every login.")
+            elif how == "hand":
+                self.terminal.say(f"{what} runs for as long as `{command}` runs in its "
+                                  "terminal. Nothing starts it at login.")
+            elif how == "before":
+                self.terminal.say(f"{what} ran already, and this setup did not change how it "
+                                  "is started.")
+        self.terminal.say("What you may need afterward:")
+        commands = [("jobos client status", "says what the recorder is doing"),
+                    ("jobos client pause", "stops the recording until `jobos client resume`")]
+        if local:
+            commands += [(f"jobos server invite {slug}", "adds another computer to this server"),
+                         (f"jobos server timeline {slug}", "shows when the job was recorded")]
+        width = max(len(command) for command, _ in commands)
+        for command, use in commands:
+            self.terminal.say(f"  {command:{width}}  {use}")
+        if not local:
+            self.terminal.say(f"On the server, `jobos server timeline {slug}` shows when the "
+                              "job was recorded.")
+
+    # What the steps share
+
+    def offer(self, question: str, choices: list[str], default: int = 0) -> int:
+        """The person's choice, or `default` where nobody is asked."""
+        return self.terminal.choose(question, choices, default) if self.asks else default
+
+    def start(self, role: str) -> bool:
+        """Start `role` now and at every login, where the person wants that and the system
+        has a way. True when the system started it; where it could not, its sentence is
+        said."""
+        what = _ROLES[role]
+        wanted = self.autostart and self.offer(
+            f"Start {what} now and at every login?",
+            ["Yes.", f"No: I start it myself, with `jobos {role} run` in a terminal."]) == 0
+        if not wanted:
+            return False
+        if not self.asks:
+            self.terminal.say(f"Starting {what}, now and at every login.")
+        try:
+            self.terminal.say(self.starter.start(role))
+        except (Unsupported, Failed) as error:
+            self.terminal.say(str(error))
+            return False
+        self.started[role] = "login"
+        return True
+
+    def by_hand(self, role: str) -> None:
+        """Name the command that runs `role` in a terminal, for the person to start."""
+        self.started[role] = "hand"
+        self.terminal.say(f"Start {_ROLES[role]} in another terminal and leave it running:")
+        self.terminal.say()
+        self.terminal.say(f"    jobos {role} run")
+        self.terminal.say()
+
+    def wait_for(self, happened: Callable[[], bool], seconds: float) -> bool:
+        """Wait until `happened()` is true, for `seconds` at most. Whether it came true."""
+        deadline = self.clock() + seconds
+        while not happened():
+            if self.clock() >= deadline:
+                return False
+            self.sleep(1)
+        return True
+
+    def answers(self) -> bool:
+        """Whether a JobOS server answers on this computer."""
+        api = Api(self.url, timeout=5.0)
+        try:
+            return bool(api.health().get("ok"))
+        except (Unreachable, Refused):
+            return False
+        finally:
+            api.close()
+
+    def jobs(self) -> list[dict]:
+        """The jobs in the server's records of this computer. They are read as the managing
+        commands read them, without a running server; no records are made where none are."""
+        path = run.store_path(self.dirs)
+        if not path.exists():
+            return []
+        store = Store(path)
+        try:
+            return store.jobs()
+        finally:
+            store.close()
+
+    def status(self) -> dict:
+        """What the recorder's status file says; nothing when it is missing or half written."""
+        try:
+            found = files.read_json(pairing.ring_dir(self.dirs) / "status.json")
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+
+    def recorder_runs(self) -> bool:
+        return describe.runs(self.status(), self.clock())

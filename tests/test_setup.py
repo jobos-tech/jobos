@@ -1,0 +1,1211 @@
+"""`jobos setup`: the first run, with a person made of scripted answers.
+
+The server is the real one, in a thread on a free port under a temporary JOBOS_HOME. The
+recorder is its status file, written as a recorder would write it. Starting a role at login is
+a stand-in, and the clock is one that the tests move, so that no test waits.
+"""
+
+import contextlib
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import jobos
+from jobos import cli, hermes, paths, ring, setup
+from jobos.client import cli as client_cli
+from jobos.client import describe, pairing
+from jobos.client import run as client_run
+from jobos.client.recorder import needs
+from jobos.server import run as server_run
+from jobos.server import store as server_store
+from jobos.server.archive import Archive
+from jobos.server.store import Store
+
+FFMPEG = shutil.which("ffmpeg")
+T0 = 1773483300   # 2026-03-14 10:15:00 UTC, the start of a period
+NOW = T0 + 107    # when the tests begin: 193 seconds before the period ends
+CODE = re.compile(r"[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}")
+
+HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names its agent's home."""
+import os
+import sys
+from pathlib import Path
+
+root = Path(os.environ["STAND_IN_HERMES"])
+with open(root / "calls.txt", "a", encoding="utf-8") as calls:
+    calls.write(" ".join(sys.argv[1:]) + "\\n")
+if sys.argv[1:] == ["config", "path"]:
+    print(root / "config.yaml")
+'''
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def clock_time(seconds, form):
+    """A moment as this computer's clock shows it, which is how the setup says it."""
+    return time.strftime(form, time.localtime(seconds))
+
+
+class Clock:
+    """A clock that moves only when somebody sleeps, with a list of what happens when."""
+
+    def __init__(self, start):
+        self.now = float(start)
+        self.began = self.now
+        self.due = []       # (when, action): run once, when the clock has reached `when`
+        self.passes = []    # run after every sleep, as a program that keeps running would
+
+    def __call__(self):
+        return self.now
+
+    def after(self, seconds, action):
+        self.due.append((self.now + seconds, action))
+
+    def sleep(self, seconds):
+        self.now += seconds
+        if self.now > self.began + 3600:
+            raise AssertionError("an hour has passed: something waits without an end")
+        for entry in sorted(self.due, key=lambda entry: entry[0]):
+            if entry[0] <= self.now:
+                self.due.remove(entry)
+                entry[1]()
+        for action in self.passes:
+            action()
+
+
+class Person:
+    """The terminal's stand-in. Questions are answered from a list, in order: a choice by a
+    part of its text, a line by the line, and None presses Enter. An answer may be a function
+    that does something first and returns the answer. What is said goes to standard output,
+    where the commands that the setup shares its code with print too."""
+
+    def __init__(self, answers=(), terminal=True):
+        self.answers = list(answers)
+        self.terminal = terminal
+        self.questions = []
+        self.progressed = []
+
+    def interactive(self):
+        return self.terminal
+
+    def say(self, text=""):
+        print(text)
+
+    def progress(self, text):
+        self.progressed.append(text)
+
+    def answer(self, question):
+        self.questions.append(question)
+        if not self.answers:
+            raise AssertionError(f"a question that nobody expected: {question}")
+        answer = self.answers.pop(0)
+        return answer() if callable(answer) else answer
+
+    def choose(self, question, choices, default=0):
+        print(question)
+        for number, choice in enumerate(choices, 1):
+            print(f"  {number}  {choice}")
+        answer = self.answer(question)
+        if answer is None:
+            return default
+        found = [index for index, choice in enumerate(choices) if answer in choice]
+        if len(found) != 1:
+            raise AssertionError(f"{answer!r} does not choose one of {choices}")
+        return found[0]
+
+    def line(self, question):
+        print(question)
+        answer = self.answer(question)
+        if not isinstance(answer, str):
+            raise AssertionError(f"{answer!r} is no line to answer with: {question}")
+        return answer
+
+
+class Starts:
+    """The stand-in for starting a role at login. It starts the role as the system would,
+    here in the test, and notes that it was asked."""
+
+    def __init__(self, computer):
+        self.computer = computer
+        self.roles = []
+        self.refuses = {}       # role: the exception that `start` raises for it
+        self.forgets = set()    # roles that are said to be started and are not
+
+    def start(self, role):
+        self.roles.append(role)
+        if role in self.refuses:
+            raise self.refuses[role]
+        if role not in self.forgets:
+            {"server": self.computer.serve, "client": self.computer.recorder}[role]()
+        return f"The {role} is started and starts at every login, says the stand-in."
+
+
+class Computer(unittest.TestCase):
+    """This computer: a temporary JOBOS_HOME, a port for its server, and stand-ins for all
+    that the setup must not touch on the machine that runs the tests."""
+
+    system = "linux"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.home = self.tmp / "home"
+        self.needs = [needs.Need("ffmpeg", True, "/usr/bin/ffmpeg")]
+        self.checked = []       # the systems the needs were checked for
+        self.allowed = []       # what kept the recorder from recording when `allow` ran
+        self.allows = True      # whether the person allows the recording when asked
+        self.gate = "recording"
+        self.recorder_says = None
+        for patch in (
+                mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.home)}),
+                mock.patch.object(hermes, "program", lambda: None),
+                mock.patch.object(needs, "check", self.check),
+                mock.patch.object(client_cli, "_allow", self.allow)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.dirs = paths.prepare(paths.dirs())
+        # Never the default port: a real server of this machine may listen there.
+        self.port = free_port()
+        self.url = f"http://127.0.0.1:{self.port}"
+        (self.dirs.config / "server.json").write_text(
+            json.dumps({"listen": f"127.0.0.1:{self.port}"}), encoding="utf-8")
+        self.clock = Clock(NOW)
+        self.clock.passes.append(self.recorder_writes)
+        self.starts = Starts(self)
+
+    # What stands in for the rest of the computer
+
+    def check(self, cfg, system):
+        self.checked.append(system)
+        self.assertLess(len(self.checked), 6, "the needs are checked over and over")
+        return list(self.needs)
+
+    def allow(self, args):
+        """`jobos client allow`, with a person who allows the recording or does not."""
+        self.allowed.append(self.recorder_says["capture"]["gate"])
+        self.assertLess(len(self.allowed), 4, "the system is asked over and over")
+        if not self.allows:
+            print("jobos: the screen is not shared: the dialog was closed", file=sys.stderr)
+            return 1
+        self.recorder("recording")
+        print("The stand-in for the system allows the recording.")
+        return 0
+
+    def serve(self, dirs=None):
+        """Run a server, as the system or a person in another terminal would start it."""
+        stop, ready = threading.Event(), threading.Event()
+        thread = threading.Thread(target=server_run.serve, args=(dirs or self.dirs,),
+                                  kwargs={"stop": stop, "ready": ready})
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(stop.set)
+        self.assertTrue(ready.wait(10))
+
+    def recorder(self, gate=None, state="running"):
+        """Let a recorder run on this computer: its status file says this from now on, and
+        is written anew whenever the clock moves."""
+        self.recorder_says = {"video": {"state": state}, "audio": {"state": state},
+                              "capture": {"gate": gate or self.gate, "error": ""}}
+        self.recorder_writes()
+
+    def recorder_writes(self):
+        if self.recorder_says is None:
+            return
+        root = pairing.ring_dir(self.dirs)
+        root.mkdir(parents=True, exist_ok=True)
+        written = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.clock.now))
+        (root / "status.json").write_text(
+            json.dumps(dict(self.recorder_says, written_at=written)), encoding="utf-8")
+
+    def hermes_is_installed(self):
+        """Put a stand-in for the `hermes` command on this computer. Returns its agent's
+        home, where it also notes its calls."""
+        root = self.tmp / "hermes"
+        root.mkdir()
+        program = self.tmp / "stand_in_hermes.py"
+        program.write_text(HERMES, encoding="utf-8")
+        for patch in (mock.patch.dict(os.environ, {"STAND_IN_HERMES": str(root)}),
+                      mock.patch.object(hermes, "program",
+                                        lambda: [sys.executable, str(program)])):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return root
+
+    # Running the setup and looking at what it did
+
+    def first_run(self, answers=(), terminal=True, **options):
+        """Run the setup with a person who gives `answers`. Returns its status, what it
+        printed and what it wrote to the errors."""
+        self.person = Person(answers, terminal)
+        options.setdefault("system", self.system)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = setup.Setup(self.person, self.starts, clock=self.clock,
+                                   sleep=self.clock.sleep, **options).run()
+            except KeyboardInterrupt:
+                # Left to itself it would end the test run, and not as a failure.
+                self.fail("a Ctrl-C at the wait went through the whole setup")
+        self.assertEqual(self.person.answers, [], "every answer was asked for")
+        return code, out.getvalue(), err.getvalue()
+
+    def records(self, dirs=None):
+        store = Store(server_run.store_path(dirs or self.dirs))
+        self.addCleanup(store.close)
+        return store
+
+    def add_jobs(self, *jobs):
+        store = Store(server_run.store_path(self.dirs))
+        for slug, name in jobs:
+            store.add_job(slug, name)
+        store.close()
+
+    def assertInOrder(self, text, parts):
+        at = 0
+        for part in parts:
+            found = text.find(part, at)
+            self.assertNotEqual(found, -1, f"{part!r} is missing or comes too early in:\n{text}")
+            at = found + len(part)
+
+
+class OnOneComputer(Computer):
+    """The recordings stay on this computer, which is then the server too."""
+
+    def test_two_answers_set_up_the_server_the_pairing_and_the_recorder(self):
+        code, out, err = self.first_run(["On this computer", "Acme Ltd", None, None], wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.starts.roles, ["server", "client"])
+        paired = pairing.load(self.dirs)
+        self.assertEqual((paired.server, paired.job),
+                         (self.url, {"slug": "acme-ltd", "name": "Acme Ltd"}))
+        store = self.records()
+        self.assertEqual([(job["slug"], job["name"]) for job in store.jobs()],
+                         [("acme-ltd", "Acme Ltd")])
+        [client] = store.clients()
+        self.assertEqual((client.id, client.job), (paired.client, "acme-ltd"))
+        self.assertInOrder(out, [
+            "The job's short name is acme-ltd.",
+            "The server is started and starts at every login, says the stand-in.",
+            "This computer now records for Acme Ltd.",
+            "The client is started and starts at every login, says the stand-in.",
+            "The recorder is recording the screen and the sound.",
+            "The JobOS server starts at every login.", "The recorder starts at every login.",
+            "jobos client status", "jobos client pause", "jobos server invite acme-ltd",
+            "jobos server timeline acme-ltd"])
+        self.assertNotRegex(out, CODE, "the person never sees a pairing code")
+        self.assertEqual(len(self.person.questions), 4, self.person.questions)
+        self.assertEqual(self.checked, ["linux"])
+        self.assertEqual(self.allowed, [], "X11 has nothing to allow")
+        self.assertNotIn("allow", out.lower(), "and nothing is said about allowing")
+        self.assertNotIn("Starting the", out, "what a question said is not said again")
+        self.assertNotIn("Waiting for the recorder", out, "it recorded at the first look")
+
+    def test_it_begins_with_what_jobos_does_here_and_how_to_stop_it(self):
+        _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        first, second, third = out.splitlines()[:3]
+        for part in ("records the screen", "both sides of its sound", "logged in", "not locked"):
+            self.assertIn(part, first)
+        self.assertIn("a computer that you choose", second)
+        self.assertIn("nothing is sent anywhere else", second)
+        self.assertIn("`jobos client pause`", third)
+        self.assertIn("`jobos client autostart off`", third)
+
+    def test_a_new_jobs_name_is_kept_without_its_stray_blanks(self):
+        code, out, _ = self.first_run(job="  Acme \t Ltd ", yes=True, wait=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.records().jobs()[0]["name"], "Acme Ltd")
+        self.assertIn("Added the job acme-ltd (Acme Ltd).", out)
+
+    def deliver(self, start, client=None, picture=True):
+        """File a recording in the server's archive, as an upload of it would: four seconds
+        of a generated picture, or its entry in the index alone."""
+        client = client or pairing.load(self.dirs).client
+        job = self.records().client(client).job
+        name = ring.segment_name("v", start)
+        if picture:
+            path = Archive(self.dirs.data).path(job, client, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
+                            "testsrc=size=320x240:rate=5", "-t", "4", "-c:v", "libx264",
+                            "-preset", "ultrafast", "-g", "5", str(path)], check=True)
+        self.records().record_segment(client, job, name, "v", start, 1_500_000, "0" * 64)
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_the_first_recording_is_waited_for_and_shown_as_a_picture(self):
+        # The recorder opened its file three seconds from now. The period ends 193 seconds
+        # from now, and the file is with the server seven seconds after that. The one that
+        # was begun since is there by then too, and it is not the first. Before either, a
+        # recording arrives that this computer made a quarter of an hour ago: it was still
+        # in the ring, and it is not a recording of this setup.
+        self.clock.after(100, lambda: self.deliver(T0 - 600))
+        self.clock.after(200, lambda: self.deliver(T0 + 302, picture=False))
+        self.clock.after(200, lambda: self.deliver(NOW + 3))
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([path.name for path in self.dirs.state.glob("*.jpg")],
+                         [f"acme-ltd-{clock_time(NOW + 3, '%Y%m%dT%H%M%S')}.jpg"],
+                         "the older picture is not shown")
+        self.assertIn(f"The first one arrives shortly after {clock_time(T0 + 300, '%H:%M')}.",
+                      out)
+        picture = self.dirs.state / f"acme-ltd-{clock_time(NOW + 3, '%Y%m%dT%H%M%S')}.jpg"
+        self.assertEqual(picture.read_bytes()[:2], b"\xff\xd8", "a JPEG")
+        self.assertIn("This is your screen as it was recorded at "
+                      f"{clock_time(NOW + 3, '%H:%M:%S')}: {picture}", out)
+        self.assertEqual(self.clock.now, NOW + 200, "the waiting ends when the file is there")
+        self.assertIn("3 min 13 s", self.person.progressed[0])
+        self.assertIn("0 min 01 s", self.person.progressed[192])
+        self.assertNotIn(" min ", self.person.progressed[193], "the period has ended")
+        self.assertIn("Ctrl-C", self.person.progressed[0])
+        self.assertInOrder(out, ["This is your screen", "jobos client status"])
+
+    def test_the_wait_for_the_first_recording_ends_by_itself(self):
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""), "the recorder records, which was achieved")
+        self.assertEqual(self.clock.now, NOW + 600, "ten minutes after the wait began")
+        self.assertInOrder(out, ["The first recording has not arrived", "`jobos client status`",
+                                 "`jobos server timeline acme-ltd`",
+                                 "What you may need afterward"])
+        self.assertNotIn("This is your screen", out)
+        self.assertEqual(list(self.dirs.state.glob("*.jpg")), [])
+
+    def test_a_recording_of_another_computer_is_not_this_computers_first(self):
+        self.add_jobs(("acme", "Acme Ltd"))
+        store = self.records()
+        other, _ = store.pair(store.invite("acme"), "tower", "linux")
+        # It begins after this setup did, and it is the other computer's all the same.
+        self.clock.after(100, lambda: self.deliver(NOW + 3, client=other.id, picture=False))
+        code, out, err = self.first_run(job="acme", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, NOW + setup.FIRST_RECORDING_SECONDS)
+        self.assertIn("The first recording has not arrived", out)
+        self.assertNotIn("picture", out, "nothing was shown, and nothing was tried")
+        self.assertEqual(list(self.dirs.state.glob("*.jpg")), [])
+
+    def test_an_older_recording_of_this_computer_is_not_the_first_of_this_setup(self):
+        """What an earlier pairing for the same job left in the ring goes to the server
+        under the new pairing. This setup did not record it, were it a second old."""
+        self.clock.after(100, lambda: self.deliver(NOW - 1, picture=False))
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, NOW + setup.FIRST_RECORDING_SECONDS)
+        self.assertIn("The first recording has not arrived", out)
+        self.assertNotIn("picture", out, "nothing was shown, and nothing was tried")
+
+    def test_recordings_of_an_earlier_pairing_that_cannot_be_moved_end_the_setup(self):
+        """The server has made the pairing by then. This computer has not, and a recorder
+        that was started all the same would have nothing to record for."""
+        root = pairing.ring_dir(self.dirs)
+        root.mkdir(parents=True)
+        left = root / ring.segment_name("v", T0)
+        left.write_bytes(ring.CLUSTER + os.urandom(1996))
+        pairing.recorded_for_file(self.dirs).write_text(
+            json.dumps({"server": "http://192.0.2.10:8760", "job": "globex"}), encoding="utf-8")
+        # Nothing can be moved to a directory that cannot be made.
+        client_run.set_aside_dir(self.dirs).write_text("in the way", encoding="utf-8")
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual(code, 1)
+        self.assertIn("could not be moved out of the ring", err)
+        self.assertIn("This computer was not paired.", err)
+        self.assertEqual(self.starts.roles, ["server"], "the recorder is not started")
+        self.assertIsNone(pairing.load(self.dirs))
+        self.assertEqual(len(self.records().clients()), 1, "the server had made the pairing")
+        self.assertTrue(left.exists(), "and the recording is where it was")
+        self.assertNotIn("afterward", out, "no summary of what was not done")
+
+    def test_a_recording_that_no_picture_can_be_cut_from_is_said_to_be_one(self):
+        # Its entry is in the index, and the file is not in the archive.
+        self.clock.after(200, lambda: self.deliver(NOW + 3, picture=False))
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertInOrder(out, ["no picture could be cut from it", "jobos client status"])
+        self.assertEqual(list(self.dirs.state.glob("*.jpg")), [])
+
+    def test_ctrl_c_ends_the_waiting_and_leaves_the_recorder_running(self):
+        def ctrl_c():
+            raise KeyboardInterrupt
+
+        self.clock.after(30, ctrl_c)
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, NOW + 30)
+        self.assertInOrder(out, ["The waiting has ended. The recorder goes on recording.",
+                                 "`jobos server frame acme-ltd`", "jobos client status"])
+        self.assertEqual(self.starts.roles, ["server", "client"], "nothing was asked to stop")
+        status = json.loads((pairing.ring_dir(self.dirs) / "status.json").read_text())
+        self.assertEqual(status["video"]["state"], "running")
+        self.assertIsNotNone(pairing.load(self.dirs))
+        self.assertFalse(pairing.paused_flag(self.dirs).exists())
+
+    def test_without_wait_the_first_recording_is_not_waited_for(self):
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, NOW)
+        self.assertEqual(self.person.progressed, [])
+        self.assertInOrder(out, [
+            f"The first one arrives shortly after {clock_time(T0 + 300, '%H:%M')}.",
+            "`jobos server frame acme-ltd`", "jobos client status"])
+
+    def test_without_autostart_the_two_commands_are_named_and_waited_for(self):
+        # A person needs longer to start a program than the system does: more than a minute.
+        self.clock.after(90, self.serve)
+        self.clock.after(200, self.recorder)
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, autostart=False, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.starts.roles, [], "nothing is installed that starts at login")
+        self.assertInOrder(out, [
+            "    jobos server run", f"Waiting for the server to answer at {self.url}.",
+            "This computer now records for Acme Ltd.", "    jobos client run",
+            "Waiting for the recorder to record.",
+            "The recorder is recording the screen and the sound.",
+            "The JobOS server runs for as long as `jobos server run` runs in its terminal. "
+            "Nothing starts it at login.",
+            "The recorder runs for as long as `jobos client run` runs in its terminal. "
+            "Nothing starts it at login."])
+        self.assertEqual(self.clock.now, NOW + 200)
+
+    def test_a_server_and_a_recorder_that_run_already_are_not_started_again(self):
+        self.serve()
+        self.recorder()
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, autostart=False, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual((self.starts.roles, self.clock.now), ([], NOW))
+        self.assertInOrder(out, [f"The JobOS server answers at {self.url}.",
+                                 "The recorder runs already.",
+                                 "The JobOS server ran already", "The recorder ran already"])
+        self.assertNotIn("    jobos server run", out)
+        self.assertNotIn("    jobos client run", out)
+
+    def test_a_server_that_runs_already_is_not_asked_about(self):
+        self.serve()
+        code, out, err = self.first_run(["On this computer", "Acme Ltd", None], wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.starts.roles, ["client"])
+        self.assertIn("The JobOS server ran already", out)
+
+    def test_a_recorder_that_runs_already_is_not_named_to_be_started_by_hand(self):
+        self.recorder()
+        code, out, err = self.first_run([None, "No"], job="Acme Ltd", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.starts.roles, ["server"])
+        self.assertInOrder(out, ["The recorder runs already.", "The recorder ran already"])
+        self.assertNotIn("    jobos client run", out)
+
+    def test_a_server_that_nobody_starts_ends_the_setup(self):
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, autostart=False)
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("jobos: "), err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertIn(f"no server answers at {self.url}", err)
+        self.assertIn("`jobos server run`", err)
+        self.assertEqual(self.clock.now, NOW + setup.BY_HAND_SECONDS)
+        self.assertIsNone(pairing.load(self.dirs))
+        self.assertNotIn("afterward", out, "no summary of what was not done")
+        self.assertFalse(server_run.store_path(self.dirs).exists(),
+                         "looking for jobs makes no records where there are none")
+
+    def test_an_address_to_listen_on_that_is_none_ends_the_setup(self):
+        (self.dirs.config / "server.json").write_text(json.dumps({"listen": "somewhere"}),
+                                                      encoding="utf-8")
+        code, _, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("jobos: an address to listen on is HOST:PORT"), err)
+        self.assertEqual(self.starts.roles, [])
+
+    def test_a_server_that_goes_away_before_the_pairing_ends_the_setup(self):
+        def away(owner, slug):
+            raise setup.Unreachable(f"{self.url} did not answer: it went away")
+
+        with mock.patch.object(setup._Owner, "invite", away):
+            code, _, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual(code, 1)
+        self.assertEqual(err, f"jobos: {self.url} did not answer: it went away\n")
+        self.assertIsNone(pairing.load(self.dirs))
+        self.assertEqual(self.starts.roles, ["server"], "no recorder without a pairing")
+
+    def test_a_server_that_was_started_and_does_not_answer_ends_the_setup(self):
+        self.starts.forgets.add("server")
+        code, _, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("jobos: the server was started and does not answer at "
+                                       f"{self.url}"), err)
+        self.assertEqual(self.clock.now, NOW + setup.WAIT_SECONDS)
+        self.assertEqual(self.starts.roles, ["server"])
+        self.assertIsNone(pairing.load(self.dirs))
+
+    def test_a_server_of_another_account_on_the_port_is_no_server_of_this_one(self):
+        other = self.tmp / "another"
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(other)}):
+            theirs = paths.prepare(paths.dirs())
+        (theirs.config / "server.json").write_text(
+            json.dumps({"listen": f"127.0.0.1:{self.port}"}), encoding="utf-8")
+        self.serve(theirs)
+        code, _, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith(f"jobos: the server at {self.url} refused"), err)
+        self.assertIn("owner token", err)
+        self.assertIsNone(pairing.load(self.dirs))
+        self.assertEqual(self.records(theirs).jobs(), [], "nothing was added there")
+
+    def test_where_nothing_starts_a_role_at_login_the_command_is_named_instead(self):
+        self.starts.refuses = {
+            "server": setup.Unsupported("This login has no service manager of its own."),
+            "client": setup.Failed("The service manager answered: no such unit.")}
+        self.clock.after(90, self.serve)
+        self.clock.after(200, self.recorder)
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.starts.roles, ["server", "client"])
+        self.assertInOrder(out, [
+            "This login has no service manager of its own.", "    jobos server run",
+            "The service manager answered: no such unit.", "    jobos client run",
+            "The recorder is recording the screen and the sound.",
+            "The JobOS server runs for as long as", "The recorder runs for as long as"])
+        self.assertEqual(self.clock.now, NOW + 200)
+
+    def test_an_offer_to_start_at_login_can_be_declined(self):
+        self.clock.after(20, self.serve)
+        self.clock.after(40, self.recorder)
+        code, out, err = self.first_run(["On this computer", "Acme Ltd", "No", "No"], wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.starts.roles, [])
+        self.assertInOrder(out, ["    jobos server run", "    jobos client run",
+                                 "Nothing starts it at login.", "Nothing starts it at login."])
+        self.assertEqual(self.person.questions[2:], [
+            "Start the JobOS server now and at every login?",
+            "Start the recorder now and at every login?"])
+
+    def test_what_is_started_unasked_is_said_before_it_is_started(self):
+        _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertInOrder(out, ["Starting the JobOS server, now and at every login.",
+                                 "The server is started", "Pairing this computer for Acme Ltd.",
+                                 "This computer now records",
+                                 "Starting the recorder, now and at every login.",
+                                 "The client is started"])
+
+    def test_the_jobs_the_server_has_are_offered_with_a_new_one(self):
+        self.add_jobs(("acme", "Acme Ltd"), ("globex", "Globex"))
+        code, out, err = self.first_run(["On this computer", "Globex (globex)", None, None],
+                                    wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertInOrder(out, ["Acme Ltd (acme)", "Globex (globex)", "A new job."])
+        self.assertEqual(pairing.load(self.dirs).job, {"slug": "globex", "name": "Globex"})
+        self.assertEqual([job["slug"] for job in self.records().jobs()], ["acme", "globex"])
+        self.assertNotIn("short name is", out, "nothing is made up for a job that exists")
+
+    def test_a_new_job_can_be_added_beside_the_ones_the_server_has(self):
+        self.add_jobs(("acme", "Acme Ltd"))
+        code, _, err = self.first_run(["On this computer", "A new job.", "Globex", None, None],
+                                  wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(pairing.load(self.dirs).job, {"slug": "globex", "name": "Globex"})
+        self.assertEqual([job["slug"] for job in self.records().jobs()], ["acme", "globex"])
+
+    def test_pressing_enter_takes_the_first_of_the_jobs_the_server_has(self):
+        self.add_jobs(("acme", "Acme Ltd"), ("globex", "Globex"))
+        code, _, _ = self.first_run(["On this computer", None, None, None], wait=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(pairing.load(self.dirs).job["slug"], "acme")
+
+    def test_a_name_whose_short_name_a_job_has_already_means_that_job(self):
+        self.add_jobs(("acme-ltd", "Acme Ltd"))
+        code, out, err = self.first_run(job="ACME  ltd", yes=True, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([(job["slug"], job["name"]) for job in self.records().jobs()],
+                         [("acme-ltd", "Acme Ltd")])
+        self.assertEqual(pairing.load(self.dirs).job["name"], "Acme Ltd")
+        self.assertIn("acme-ltd already (Acme Ltd)", out)
+
+    def test_a_name_that_gives_no_short_name_is_asked_for_again(self):
+        code, out, err = self.first_run(["On this computer", "!!!", "Acme Ltd", None, None],
+                                    wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("No short name can be made", out)
+        self.assertEqual(pairing.load(self.dirs).job["slug"], "acme-ltd")
+
+    def test_a_job_option_that_gives_no_short_name_is_wrong_usage(self):
+        code, out, err = self.first_run(job="!!!", yes=True)
+        self.assertEqual((code, out), (2, ""))
+        self.assertTrue(err.startswith("jobos: "), err)
+        self.assertIn("!!!", err)
+        self.assertEqual(self.starts.roles, [])
+
+    def test_with_yes_or_without_a_terminal_every_offer_is_taken_as_its_default(self):
+        root = self.hermes_is_installed()
+        self.needs.append(needs.Need("xdpyinfo", False, "it tells whether the display answers"))
+        code, out, err = self.first_run(terminal=False, job="Acme Ltd", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.person.questions, [])
+        self.assertEqual(self.starts.roles, ["server", "client"], "started at login")
+        self.assertEqual(len(self.checked), 1, "gone on without what is missing")
+        self.assertFalse((root / "calls.txt").exists(), "and Hermes is left as it is")
+        self.assertIn("jobos hermes install acme-ltd", out)
+
+    def test_where_nobody_can_answer_and_no_option_does_the_usage_is_printed(self):
+        for options in ({"terminal": False}, {"yes": True}, {"terminal": False, "wait": False,
+                                                              "autostart": False}):
+            with self.subTest(options):
+                code, out, err = self.first_run(**options)
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("usage: jobos setup\n", err)
+                self.assertIn("jobos setup --job NAME [--yes] [--no-autostart] [--no-wait]", err)
+                self.assertIn('jobos setup --join "SERVER CODE" [--name NAME] [--yes] '
+                              "[--no-autostart]", err)
+                self.assertIn("\njobos: ", err)
+                self.assertEqual(self.person.questions, [])
+                self.assertEqual(self.starts.roles, [])
+
+    def test_what_is_missing_is_shown_as_check_shows_it_and_can_be_checked_again(self):
+        missing = needs.Need("xdpyinfo", False, "it tells whether the display answers; the "
+                                                 "package x11-utils brings it")
+        self.needs.append(missing)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(["client", "check"])
+        shown = out.getvalue().splitlines()[1:]
+        self.assertIn("xdpyinfo", shown[0])
+        self.checked.clear()
+
+        def installs_it():
+            self.needs[-1] = needs.Need("xdpyinfo", True, "/usr/bin/xdpyinfo")
+            return "check again"
+
+        code, out, err = self.first_run([installs_it, None, None], job="Acme Ltd", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertInOrder(out, shown + ["This computer has what the recorder needs.",
+                                         "This computer now records for Acme Ltd."])
+        self.assertEqual(out.count("xdpyinfo"), 1, "only what is missing is shown")
+        self.assertEqual(len(self.checked), 2)
+
+    def test_the_setup_goes_on_without_what_is_missing_when_told_to(self):
+        self.needs.append(needs.Need("xdpyinfo", False, "it tells whether the display answers"))
+        code, out, err = self.first_run(["Go on without", None, None], job="Acme Ltd", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(len(self.checked), 1)
+        self.assertIn("1 of 2 missing.", out)
+        self.assertNotIn("has what the recorder needs", out)
+        self.assertEqual(self.starts.roles, ["server", "client"],
+                         "the recorder is started all the same")
+
+    def test_recorder_settings_that_cannot_be_read_end_the_setup(self):
+        settings = self.dirs.config / "recorder.json"
+        settings.write_text("[1, 2]", encoding="utf-8")
+        code, _, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith(f"jobos: cannot read {settings}"), err)
+        self.assertEqual(self.starts.roles, [])
+
+    def test_a_computer_that_is_paired_is_left_as_it_is(self):
+        made = pairing.Pairing(server="http://192.0.2.10:8760", client="c_0123456789ab",
+                               token="a token", job={"slug": "acme", "name": "Acme Ltd"})
+        pairing.save(self.dirs, made)
+
+        def files_here():
+            return {str(path): path.read_bytes() for path in self.home.rglob("*")
+                    if path.is_file()}
+
+        before = files_here()
+        for options in ({}, {"job": "Globex", "yes": True},
+                        {"join": f"{self.url} AAAA-AAAA-AAAA", "terminal": False}):
+            with self.subTest(options):
+                code, out, err = self.first_run(**options)
+                self.assertEqual((code, err), (0, ""))
+                self.assertInOrder(out, ["records for Acme Ltd", "http://192.0.2.10:8760",
+                                         "There is nothing to set up.",
+                                         "`jobos client status`"])
+                self.assertEqual(self.person.questions, [])
+        self.assertEqual(self.starts.roles, [])
+        self.assertEqual(self.checked, [])
+        self.assertEqual(pairing.load(self.dirs), made)
+        self.assertEqual(files_here(), before)
+
+    def test_a_recorder_that_does_not_record_says_why_and_the_setup_ends_all_the_same(self):
+        self.gate = "locked"
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, NOW + setup.WAIT_SECONDS,
+                         "a minute for the recorder, and no waiting for a recording")
+        self.assertInOrder(out, ["The recorder runs. The screen is locked, so nothing is "
+                                 "recorded.", "`jobos client check`",
+                                 "jobos client status", "jobos client pause"])
+        self.assertNotIn("arrives", out)
+        self.assertEqual(self.person.progressed, [])
+        self.assertIsNotNone(pairing.load(self.dirs), "what was achieved stays")
+
+    def test_a_recorder_that_does_not_come_up_is_said_not_to_run(self):
+        self.starts.forgets.add("client")
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, NOW + setup.WAIT_SECONDS,
+                         "a minute to come up, and none to record for a recorder that is away")
+        self.assertIn("The recorder has not run yet. Start it with: jobos client run", out)
+
+    def test_hermes_is_offered_where_it_is_installed_and_given_the_job_on_a_yes(self):
+        root = self.hermes_is_installed()
+        code, out, err = self.first_run([None, None, "Yes"], job="Acme Ltd", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("recordings of Acme Ltd", self.person.questions[-1])
+        self.assertTrue((root / "plugins" / "jobos" / "plugin.yaml").is_file())
+        self.assertIn("config set plugins.entries.jobos.settings.job acme-ltd\n",
+                      (root / "calls.txt").read_text(encoding="utf-8"))
+        self.assertInOrder(out, ["The Hermes agent at", "jobos client status"])
+
+    def test_pressing_enter_at_the_offer_leaves_hermes_as_it_is(self):
+        root = self.hermes_is_installed()
+        code, out, _ = self.first_run([None, None, None], job="Acme Ltd", wait=False)
+        self.assertEqual(code, 0)
+        self.assertFalse((root / "calls.txt").exists())
+        self.assertFalse((root / "plugins").exists())
+        self.assertIn("jobos hermes install acme-ltd", out)
+
+    def test_without_hermes_the_command_for_later_is_named(self):
+        code, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual(code, 0)
+        self.assertInOrder(out, ["Hermes Agent is installed", "jobos hermes install acme-ltd",
+                                 "jobos client status"])
+
+
+class WhereTheSystemHasToBeAsked(Computer):
+    """Wayland and macOS let no program see the screen before the person has allowed it."""
+
+    def setUp(self):
+        super().setUp()
+        self.gate = "consent_needed"
+
+    def test_on_wayland_the_dialog_is_explained_and_asked_for(self):
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.allowed, ["consent_needed"], "asked once, while it was needed")
+        self.assertInOrder(out, ["The client is started", "The desktop has to be asked",
+                                 "its dialog for sharing the screen",
+                                 "The stand-in for the system allows the recording.",
+                                 "The recorder is recording the screen and the sound."])
+        self.assertNotIn("macOS", out)
+
+    def test_on_macos_its_questions_are_explained_and_asked_for(self):
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False, system="darwin")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.allowed, ["consent_needed"])
+        self.assertEqual(self.checked, ["darwin"])
+        self.assertInOrder(out, ["macOS has to be asked", "the JobOS helper application",
+                                 "The stand-in for the system allows the recording.",
+                                 "The recorder is recording the screen and the sound."])
+        self.assertNotIn("desktop", out)
+
+    def test_a_person_who_does_not_allow_it_is_asked_once_and_told_how_to_be_asked_again(self):
+        self.allows = False
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, system="darwin")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.allowed, ["consent_needed"])
+        self.assertIn("the dialog was closed", err)
+        self.assertIn("The recorder runs, but macOS does not let it record the screen. "
+                      "Allow it with: jobos client allow", out)
+        self.assertEqual(self.clock.now, NOW + setup.WAIT_SECONDS,
+                         "a minute after the answer, and no waiting for a recording")
+
+    def test_the_time_the_person_takes_to_answer_is_not_the_recorders(self):
+        def allow(args):
+            self.clock.sleep(240)       # four minutes at the dialog
+            self.recorder_says = None   # and the recorder needs a moment after the answer
+            self.clock.after(30, lambda: self.recorder("recording"))
+            return 0
+
+        with mock.patch.object(client_cli, "_allow", allow):
+            code, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual(code, 0)
+        self.assertIn("The recorder is recording the screen and the sound.", out)
+        self.assertEqual(self.clock.now, NOW + 270)
+
+
+class WithAServerOnAnotherComputer(Computer):
+    """The recordings go to a server that runs elsewhere, here under a second JOBOS_HOME."""
+
+    def setUp(self):
+        super().setUp()
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp / "server")}):
+            self.server_dirs = paths.prepare(paths.dirs())
+        (self.server_dirs.config / "server.json").write_text(
+            json.dumps({"listen": f"127.0.0.1:{self.port}"}), encoding="utf-8")
+        self.serve(self.server_dirs)
+        store = self.records(self.server_dirs)
+        store.add_job("acme", "Acme Ltd")
+        self.code = store.invite("acme")
+
+    def test_the_pasted_line_pairs_this_computer_and_the_recorder_is_started(self):
+        hermes_home = self.hermes_is_installed()
+        line = f"jobos client join {self.url} {self.code}"
+        code, out, err = self.first_run(["On a JobOS server on another computer", line, None])
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.starts.roles, ["client"], "this computer is no server")
+        paired = pairing.load(self.dirs)
+        self.assertEqual((paired.server, paired.job["slug"]), (self.url, "acme"))
+        self.assertFalse(server_run.store_path(self.dirs).exists(), "and keeps no records")
+        self.assertInOrder(out, [
+            "`jobos server invite JOB`", f"Pairing this computer with {self.url}.",
+            "This computer now records for Acme Ltd.", "The client is started",
+            "The recorder is recording the screen and the sound.",
+            "on the server's computer, with `jobos hermes install acme`.",
+            "The recorder starts at every login.", "jobos client status", "jobos client pause",
+            "On the server", "jobos server timeline acme"])
+        self.assertEqual(self.clock.now, NOW, "the first recording is the server's to show")
+        self.assertEqual(out.count("Hermes"), 1, "one sentence, and no offer")
+        self.assertFalse((hermes_home / "calls.txt").exists(),
+                         "this computer has no server for its own Hermes to ask")
+        self.assertNotIn("jobos server invite acme", out)
+        self.assertEqual(len(self.person.questions), 3, self.person.questions)
+
+    def test_a_line_that_is_not_the_line_is_asked_for_again(self):
+        code, out, err = self.first_run(["another computer", "which line?",
+                                     f"  {self.url}   {self.code} ", None])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("That is not the line", out)
+        self.assertEqual(pairing.load(self.dirs).job["slug"], "acme")
+
+    def test_the_line_is_taken_with_the_command_or_without(self):
+        self.assertEqual(setup.pairing_line("jobos client join http://192.0.2.10:8760 AB-CD"),
+                         ("http://192.0.2.10:8760", "AB-CD"))
+        self.assertEqual(setup.pairing_line("  https://jobos.example.com\tAB-CD\n"),
+                         ("https://jobos.example.com", "AB-CD"))
+        for text in ("", "jobos client join", "http://192.0.2.10:8760", "AB-CD",
+                     "tower AB-CD", "http://192.0.2.10:8760 AB CD",
+                     "jobos server invite acme"):
+            self.assertIsNone(setup.pairing_line(text), text)
+
+    def test_the_join_option_answers_where_the_recordings_go(self):
+        code, _, err = self.first_run([None], join=f"jobos client join {self.url} {self.code}",
+                                  name="laptop")
+        self.assertEqual((code, err), (0, ""))
+        [client] = self.records(self.server_dirs).clients()
+        self.assertEqual((client.name, client.job), ("laptop", "acme"))
+        self.assertEqual(self.person.questions, ["Start the recorder now and at every login?"])
+
+    def test_a_join_option_that_is_not_the_line_is_wrong_usage(self):
+        code, out, err = self.first_run(join="tower", yes=True)
+        self.assertEqual((code, out), (2, ""))
+        self.assertTrue(err.startswith("jobos: "), err)
+        self.assertIn("--join", err)
+        self.assertEqual(self.starts.roles, [])
+
+    def test_a_code_the_server_refuses_ends_the_setup(self):
+        code, out, err = self.first_run(join=f"{self.url} AAAA-AAAA-AAAA", yes=True)
+        self.assertEqual(code, 1)
+        self.assertIn("jobos: this pairing code is unknown, used or expired", err)
+        self.assertIn("is not paired", err)
+        self.assertIsNone(pairing.load(self.dirs))
+        self.assertEqual(self.starts.roles, [], "no recorder for a computer that is not paired")
+        self.assertNotIn("afterward", out, "no summary of what was not done")
+
+    def test_a_server_that_does_not_answer_ends_the_setup(self):
+        code, _, err = self.first_run(join=f"http://127.0.0.1:{free_port()} {self.code}", yes=True)
+        self.assertEqual(code, 1)
+        self.assertIn("did not answer", err)
+        self.assertIsNone(pairing.load(self.dirs))
+        self.assertEqual(self.starts.roles, [])
+
+    def test_recordings_made_for_an_earlier_pairing_are_set_aside_as_join_does(self):
+        root = pairing.ring_dir(self.dirs)
+        root.mkdir(parents=True)
+        (root / ring.segment_name("v", T0)).write_bytes(ring.CLUSTER + os.urandom(1996))
+        pairing.recorded_for_file(self.dirs).write_text(
+            json.dumps({"server": "http://192.0.2.10:8760", "job": "globex"}), encoding="utf-8")
+        code, out, err = self.first_run(join=f"{self.url} {self.code}", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("1 recording (2.0 KB) that was made for globex and never sent was moved "
+                      "to", out)
+        self.assertEqual(ring.list_segments(root), [])
+
+
+class CommandLine(Computer):
+    """`jobos setup` as a command: its options, and the real terminal's place in it."""
+
+    def setUp(self):
+        super().setUp()
+        # The command reads the real clock, so the stand-in recorder writes by it too.
+        self.clock.now = time.time()
+
+    def run_command(self, *words, stdin=None):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(setup, "Starter", lambda: self.starts), \
+                mock.patch.object(sys, "stdin", stdin or io.StringIO("")):
+            try:
+                code = cli.main(list(words))
+            except SystemExit as stop:
+                code = stop.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_setup_is_a_command_of_jobos(self):
+        waits = []
+        # The command's clock is the real one, so a wait would be one of five real minutes.
+        with mock.patch.object(setup.Setup, "first_recording",
+                               lambda first_run: waits.append(first_run.wait)):
+            code, out, err = self.run_command("setup", "--job", "Acme Ltd", "--yes",
+                                              "--no-wait")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(waits, [False])
+        self.assertEqual(self.starts.roles, ["server", "client"])
+        self.assertEqual(pairing.load(self.dirs).job["slug"], "acme-ltd")
+        self.assertIn("jobos client status", out)
+
+    def test_the_options_reach_the_setup(self):
+        made = []
+
+        class Noted:
+            def __init__(self, terminal, starter, **options):
+                made.append((type(terminal), starter, options))
+
+            def run(self):
+                return 7
+
+        with mock.patch.object(setup, "Setup", Noted):
+            self.assertEqual(self.run_command("setup")[0], 7)
+            self.run_command("setup", "--job", "Acme Ltd", "--yes", "--no-autostart",
+                             "--no-wait", "--name", "laptop")
+            self.run_command("setup", "--join", "http://192.0.2.10:8760 AB-CD")
+            self.run_command("setup", "--join", "jobos", "client", "join",
+                             "http://192.0.2.10:8760", "AB-CD", "--yes")
+        plain = {"job": None, "join": None, "name": None, "yes": False, "autostart": True,
+                 "wait": True}
+        self.assertEqual([options for _, _, options in made], [
+            plain,
+            {"job": "Acme Ltd", "join": None, "name": "laptop", "yes": True,
+             "autostart": False, "wait": False},
+            dict(plain, join="http://192.0.2.10:8760 AB-CD"),
+            dict(plain, join="jobos client join http://192.0.2.10:8760 AB-CD", yes=True)])
+        self.assertEqual({(kind, starter) for kind, starter, _ in made},
+                         {(setup.Terminal, self.starts)})
+
+    def test_its_help_shows_the_three_ways_to_run_it(self):
+        code, out, _ = self.run_command("setup", "--help")
+        self.assertEqual(code, 0)
+        self.assertIn("usage: jobos setup\n", out)
+        self.assertIn("jobos setup --job NAME [--yes] [--no-autostart] [--no-wait]\n", out)
+        self.assertIn('jobos setup --join "SERVER CODE" [--name NAME] [--yes] '
+                      "[--no-autostart]\n", out)
+        self.assertIn("setup", self.run_command("--help")[1])
+
+    def test_input_that_is_no_terminal_gets_the_usage_and_no_question(self):
+        code, out, err = self.run_command("setup")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("usage: jobos setup", err)
+        self.assertEqual(self.starts.roles, [])
+        self.assertIsNone(pairing.load(self.dirs))
+
+    def test_a_job_and_a_server_elsewhere_are_not_given_together(self):
+        code, _, err = self.run_command("setup", "--job", "acme", "--join", "http://tower AB-CD")
+        self.assertEqual(code, 2)
+        self.assertIn("not allowed with", err)
+
+    def test_a_setup_that_is_left_at_a_question_ends_with_one_line(self):
+        for leaving in (KeyboardInterrupt, EOFError):
+            class Leaves(Person):
+                def choose(self, question, choices, default=0):
+                    raise leaving
+
+            with self.subTest(leaving), mock.patch.object(setup, "Terminal", Leaves):
+                code, out, err = self.run_command("setup")
+                self.assertEqual(code, 1)
+                self.assertIn("JobOS records the screen", out)
+                self.assertTrue(err.strip().startswith("jobos: "), err)
+                self.assertEqual(len(err.strip().splitlines()), 1, err)
+                self.assertIn("`jobos setup`", err)
+                self.assertEqual(self.starts.roles, [])
+
+
+class Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+class TheTerminal(unittest.TestCase):
+    """The real terminal, with a keyboard that the test types on."""
+
+    def typing(self, *lines):
+        typed = iter(lines)
+        self.prompts = []
+
+        def read(prompt=""):
+            self.prompts.append(prompt)
+            return next(typed)
+
+        return mock.patch("builtins.input", read)
+
+    def test_a_choice_is_made_by_its_number_or_by_enter(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.typing("", "2", " 1 "):
+            terminal = setup.Terminal()
+            chosen = [terminal.choose("Which one?", ["The first.", "The second."], 1),
+                      terminal.choose("Which one?", ["The first.", "The second."]),
+                      terminal.choose("Which one?", ["The first.", "The second."], 1)]
+        self.assertEqual(chosen, [1, 1, 0])
+        self.assertEqual(out.getvalue().splitlines()[:4],
+                         ["", "Which one?", "  1  The first.", "  2  The second."])
+        self.assertEqual(self.prompts, ["Your choice [2]: ", "Your choice [1]: ",
+                                        "Your choice [2]: "])
+
+    def test_what_is_no_number_of_a_choice_is_asked_for_again(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.typing("yes", "0", "3", "-1", "²", "2"):
+            chosen = setup.Terminal().choose("Which one?", ["The first.", "The second."])
+        self.assertEqual(chosen, 1)
+        self.assertEqual(len(self.prompts), 6)
+        self.assertEqual(out.getvalue().count("Type a number from 1 to 2"), 5)
+
+    def test_a_line_is_given_without_the_blanks_around_it(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.typing("  Acme Ltd  "):
+            self.assertEqual(setup.Terminal().line("Its name:"), "Acme Ltd")
+        self.assertEqual(self.prompts, ["Its name: "])
+        self.assertEqual(out.getvalue(), "\n", "a blank line sets the question apart")
+
+    def test_only_a_terminal_can_be_asked(self):
+        for stdin, asked in ((Tty(), True), (io.StringIO(), False), (None, False)):
+            with self.subTest(stdin), mock.patch.object(sys, "stdin", stdin):
+                self.assertIs(setup.Terminal().interactive(), asked)
+
+    def test_progress_replaces_its_line_on_a_terminal(self):
+        out = Tty()
+        with contextlib.redirect_stdout(out):
+            terminal = setup.Terminal()
+            terminal.progress("three minutes")
+            terminal.progress("a minute")
+            terminal.say("It is here.")
+            terminal.say("Done.")
+        self.assertEqual(out.getvalue(),
+                         "\rthree minutes\ra minute     \nIt is here.\nDone.\n")
+
+    def test_progress_is_not_shown_where_a_line_cannot_be_replaced(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            terminal = setup.Terminal()
+            terminal.progress("three minutes")
+            terminal.say("It is here.")
+        self.assertEqual(out.getvalue(), "It is here.\n")
+
+
+class StartingARole(unittest.TestCase):
+    """The setup's own way to start a role, against a stand-in for `jobos.autostart`."""
+
+    def setUp(self):
+        self.asked = []
+        self.answer = "The server starts at every login."
+        module = types.ModuleType("jobos.autostart")
+
+        class Unsupported(Exception):
+            pass
+
+        class Failed(Exception):
+            pass
+
+        def on(role):
+            self.asked.append(role)
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+
+        module.Unsupported, module.Failed, module.on = Unsupported, Failed, on
+        self.module = module
+        # In both places a module is found in, so that the real one is never reached.
+        for patch in (mock.patch.dict(sys.modules, {"jobos.autostart": module}),
+                      mock.patch.object(jobos, "autostart", module, create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_role_is_started_through_the_autostart_module(self):
+        self.assertEqual(setup.Starter().start("server"), "The server starts at every login.")
+        self.assertEqual(setup.Starter().start("client"), "The server starts at every login.")
+        self.assertEqual(self.asked, ["server", "client"])
+
+    def test_what_the_module_refuses_is_raised_as_the_setup_knows_it(self):
+        for theirs, ours in ((self.module.Unsupported, setup.Unsupported),
+                             (self.module.Failed, setup.Failed)):
+            with self.subTest(ours):
+                self.answer = theirs("A sentence that says why.")
+                with self.assertRaises(ours) as raised:
+                    setup.Starter().start("client")
+                self.assertEqual(str(raised.exception), "A sentence that says why.")
+
+
+class WhatTheStatusSays(unittest.TestCase):
+    def test_a_status_file_that_is_missing_or_holds_no_status_says_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"JOBOS_HOME": tmp}):
+            first_run = setup.Setup(Person(), None)
+            first_run.dirs = paths.prepare(paths.dirs())
+            file = pairing.ring_dir(first_run.dirs) / "status.json"
+            file.parent.mkdir()
+            self.assertEqual(first_run.status(), {}, "no file")
+            for text in ("[1, 2]", '{"video": {"sta', "\xff\xfe"):
+                file.write_bytes(text.encode("latin-1"))
+                self.assertEqual(first_run.status(), {}, text)
+            file.write_text('{"video": {"state": "running"}}', encoding="utf-8")
+            self.assertEqual(first_run.status(), {"video": {"state": "running"}})
+            file.unlink()
+            file.mkdir()
+            self.assertEqual(first_run.status(), {}, "something else by that name")
+
+    def status(self, **more):
+        status = {"written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW)),
+                  "video": {"state": "running"}, "audio": {"state": "running"},
+                  "capture": {"gate": "recording", "error": ""}}
+        status.update(more)
+        return status
+
+    def test_a_recorder_records_exactly_where_status_says_that_it_does(self):
+        cases = [self.status(), self.status(video={"state": "idle"}),
+                 self.status(audio={"state": "idle"}),
+                 self.status(capture={"gate": "locked"}),
+                 self.status(capture={"gate": "consent_needed"}),
+                 self.status(capture={"error": "a fault that is over"}),
+                 self.status(written_at="2026-03-14T09:00:00Z"),
+                 self.status(written_at=None),
+                 self.status(video={"state": "stopped"}, audio={"state": "stopped"}),
+                 self.status(capture=None, signal=":0"), self.status(capture=None, signal=""),
+                 {}, None, [1, 2]]
+        for status in cases:
+            with self.subTest(status):
+                said = describe.lines(status, NOW + 5)[0]
+                self.assertEqual(setup.records(status, NOW + 5),
+                                 said == "The recorder is recording the screen and the sound.")
+        self.assertTrue(setup.records(cases[0], NOW + 5))
+        self.assertEqual([setup.records(status, NOW + 5) for status in cases[1:]],
+                         [False, False, False, False, True, False, False, False, True, False,
+                          False, False, False])
+
+
+class ShortNames(unittest.TestCase):
+    def test_a_short_name_is_made_from_what_the_job_is_called(self):
+        for name, short in (
+                ("Acme Ltd", "acme-ltd"), ("ACME", "acme"), ("acme-ltd", "acme-ltd"),
+                ("  Globex   Corporation  ", "globex-corporation"),
+                ("Project 42", "project-42"), ("3D Shop", "3d-shop"),
+                ("R&D: Phase #2!", "r-d-phase-2"), ("--acme--", "acme"),
+                ("Ünïcödé Wïdgets", "unicode-widgets"),
+                ("Acme ø 7", "acme-7"), ("Acme²", "acme2"),
+                ("", ""), ("   ", ""), ("!!!", ""), ("øø", ""),
+                ("a" * 80, "a" * 63), ("a" * 62 + " b c", "a" * 62),
+                ("!" + "a" * 80, "a" * 63)):
+            with self.subTest(name):
+                self.assertEqual(setup.short_name(name), short)
+                if short:
+                    self.assertRegex(short, server_store._SLUG, "the server takes it")
+
+
+if __name__ == "__main__":
+    unittest.main()
