@@ -31,6 +31,7 @@ import ipaddress
 import json
 import logging
 import re
+import socket
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
@@ -46,6 +47,9 @@ log = logging.getLogger("jobos.server")
 
 MAX_JSON_BYTES = 64 * 1024
 MAX_PIECE_BYTES = 64 * 1024 ** 2
+
+LINGER_SECONDS = 10.0
+"""How long the rest of a request that was answered early is still taken."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
 
@@ -267,6 +271,25 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
+        if self._unread:
+            self._take_the_rest()
+
+    def _take_the_rest(self) -> None:
+        """Take and drop what the sender still sends of a request that was answered early.
+
+        Closing a connection that has unread input makes the system reset it, and a sender in
+        the middle of its request then fails there without reading the answer. So this side
+        says that it is done sending, takes what comes until the sender closes or falls silent
+        for a second, for a bounded time in all, and only then closes.
+        """
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(1.0)
+            deadline = time.monotonic() + LINGER_SECONDS
+            while time.monotonic() < deadline and self.connection.recv(65536):
+                pass
+        except OSError:
+            pass
 
     def _route(self, method: str, url) -> tuple[int, dict | bytes]:
         service, path, headers = self.service, url.path, self.headers

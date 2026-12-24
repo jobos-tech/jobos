@@ -1,8 +1,10 @@
 import hashlib
 import http.client
 import json
+import socket
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -210,6 +212,25 @@ class Delivery(ListenerCase):
                                                        f"{len(self.data) * 20}",
                                       "X-JobOS-SHA256": sha(self.data * 20)})
         self.assertEqual((status, answer["error"]), (401, "unauthorized"))
+
+    def test_a_sender_still_sending_when_it_is_refused_reads_the_answer(self):
+        # The refusal is written as soon as the token is seen. The body keeps coming for a
+        # while after that, as a piece does on a slow line.
+        size = 512 * 1024
+        sender = socket.create_connection((self.host, self.port), timeout=10)
+        self.addCleanup(sender.close)
+        sender.sendall(f"PUT /v1/segments/{NAME} HTTP/1.1\r\nHost: server\r\n"
+                       f"Authorization: Bearer wrong\r\nContent-Length: {size}\r\n"
+                       f"Content-Range: bytes 0-{size - 1}/{size}\r\n"
+                       f"X-JobOS-SHA256: {'0' * 64}\r\n\r\n".encode())
+        for _ in range(8):
+            time.sleep(0.05)
+            sender.sendall(bytes(size // 8))
+        answer = http.client.HTTPResponse(sender)
+        answer.begin()
+        self.assertEqual((answer.status, json.loads(answer.read())["error"]),
+                         (401, "unauthorized"))
+        self.assertTrue(answer.will_close, "what was not read cannot be followed by a request")
 
     def test_a_body_without_a_length_is_refused(self):
         connection = http.client.HTTPConnection(self.host, self.port, timeout=10)
