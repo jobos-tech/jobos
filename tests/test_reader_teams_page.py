@@ -78,8 +78,8 @@ class InThePage(NeedsChrome):
         self.assertEqual(self.run_in_page(scripts.BOTTOM), "ok")
         self.frames()
 
-    def messages(self, cid, after=""):
-        return self.run_in_page(scripts.MESSAGES, {"id": cid, "after": after})
+    def messages(self, cid, after="", **more):
+        return self.run_in_page(scripts.MESSAGES, {"id": cid, "after": after, **more})
 
     def right_click(self, cid):
         CHROME.click(TAB, scripts.ROW_SELECTOR % cid, right=True)
@@ -434,6 +434,39 @@ class Messages(InThePage):
         self.assertEqual(self.messages(RELEASE, after=at(12))["rows"], [])
         self.assertEqual(len(self.messages(RELEASE, after=fixture.SENDING)["rows"]), 11,
                          "an id of another form names no message to read after")
+
+    def test_the_newest_messages_that_are_held_already_are_given_again(self):
+        self.show()
+        self.open(RELEASE)
+
+        def ids(after, overlap):
+            return [row["id"] for row in self.messages(RELEASE, after, overlap=overlap)["rows"]]
+
+        on_the_page = [at(n) for n in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12)]
+        self.assertEqual(ids(at(8), 3), [at(6), at(7), at(8), at(9), at(12)])
+        self.assertEqual(ids(at(8), 0), [at(9), at(12)])
+        self.assertEqual(ids(at(8), 20), on_the_page, "no more than the page holds")
+        self.assertEqual(ids(at(8), 12), on_the_page, "nine are held, and twelve asked for")
+        self.assertEqual(ids(at(12), 1), [at(12)], "the message named is the newest one held")
+        self.assertEqual(ids(at(10), 2), [at(8), at(9), at(12)],
+                         "counted from the message named, whether it is on the page or not")
+        self.assertEqual(ids("", 5), on_the_page, "with no message named, none is held")
+        self.assertEqual(self.messages(RELEASE, at(8), overlap=3)["oldest"], at(0))
+        for no_count in (-1, 2.5, "3", None):
+            self.assertEqual(ids(at(8), no_count), [at(9), at(12)], no_count)
+
+        # The newest are the ones with the greatest ids, wherever the page has put them.
+        self.run_in_page("""() => {
+            const first = document.querySelector('[data-tid=chat-pane-message][data-mid]');
+            first.parentElement.append(first);
+        }""")
+        self.assertEqual(ids(at(8), 2), [at(7), at(8), at(9), at(12)])
+
+        # And they are counted inside the pane, like everything of a message.
+        self.show(pinned=True)
+        self.open(ADA)
+        self.assertEqual([row["id"] for row in self.messages(ADA, at(2), overlap=2)["rows"]],
+                         [at(1), at(2)])
 
     def test_a_message_that_was_edited_comes_back_under_its_id_with_its_new_words(self):
         self.show()

@@ -217,6 +217,11 @@ UP = r"""() => {""" + _PANE + r"""
 # and `oldest`, the id of the oldest message on the page whether it is given or not: by it
 # the reader sees whether what it has read reaches back to what is known already.
 #
+# Of the messages on the page that are not newer than `after`, the newest `overlap` are
+# given as well. Whoever holds them already sees by them that a message was edited, or
+# gets the words of one that was read before the page had drawn them. Anything but a
+# count above zero gives none of them.
+#
 # A message is `[data-tid=chat-pane-message]` with a `data-mid` of the pattern `MESSAGE_ID`,
 # which is the time the service received it, in milliseconds. A message that is still being
 # sent shows a longer number of the sender's own until then, and a line that is no message
@@ -235,7 +240,7 @@ UP = r"""() => {""" + _PANE + r"""
 # Instead of messages the answer is `{error: 'wrong_chat'}` while the header does not carry
 # the conversation's id, `{error: 'no_pane'}` without a message pane, and
 # `{error: 'panes'}` with more than one.
-MESSAGES = r"""({id, after}) => {""" + _CUT + _IS_MESSAGE + _PANE + r"""
+MESSAGES = r"""({id, after, overlap}) => {""" + _CUT + _IS_MESSAGE + _PANE + r"""
   if (!document.getElementById('chat-header-' + id)) return {error: 'wrong_chat'};
   if (!panes.length) return {error: 'no_pane'};
   if (!pane) return {error: 'panes'};
@@ -243,13 +248,17 @@ MESSAGES = r"""({id, after}) => {""" + _CUT + _IS_MESSAGE + _PANE + r"""
   // An id of 13 digits needs no escaping in a selector.
   const inPane = (prefix, mid) => pane.querySelector('[id="' + prefix + mid + '"]');
   const floor = isMessage(after) ? Number(after) : 0;
+  const count = Number.isInteger(overlap) && overlap > 0 ? overlap : 0;
+  const mids = [...pane.querySelectorAll('[data-tid=chat-pane-message]')]
+    .map((row) => row.dataset.mid || '').filter(isMessage);
+  const held = mids.filter((mid) => Number(mid) <= floor)
+    .sort((one, other) => Number(one) - Number(other));
+  const again = new Set(held.slice(Math.max(0, held.length - count)));
   const rows = [];
   let oldest = '';
-  for (const row of pane.querySelectorAll('[data-tid=chat-pane-message]')) {
-    const mid = row.dataset.mid || '';
-    if (!isMessage(mid)) continue;
+  for (const mid of mids) {
     if (!oldest || Number(mid) < Number(oldest)) oldest = mid;
-    if (Number(mid) <= floor) continue;
+    if (Number(mid) <= floor && !again.has(mid)) continue;
     const body = inPane('content-', mid);
     let words = shown(body), quote = '';
     const quoted = body && body.querySelector('[data-tid=quoted-reply-card]');

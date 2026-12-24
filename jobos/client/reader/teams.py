@@ -71,6 +71,15 @@ CONTEXT = 15
 """How many of the newest older messages the first read of a chat gives with the new ones,
 so that whoever works on a new message sees what came before it."""
 
+OVERLAP = 20
+"""How many of the newest messages that the server holds already a later read gives again,
+as far as they stand at the end of the chat. Nothing in the list or the pane says that a
+message was edited, so giving it again is how an edit is seen, and how a message that was
+read before the page had drawn its words gets them."""
+
+READ_MOST = 500
+"""How many messages a read holds at most. The server takes no more in one read."""
+
 MENU_CLICKS = 2
 """Right clicks made for a chat's menu. Soon after the application has loaded, a right click
 can open no menu, and a second one does."""
@@ -152,7 +161,12 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
       mark stands, and empty otherwise. A message has `id`, `author`, `sent` (the id as a
       number), `text`, `quote`, `files`, `images` and `context`, which is true for a
       message that is not newer than `since`. The first read of a chat gives every message
-      after `since` and the newest older ones, at most `CONTEXT` of them.
+      after `since` and the newest older ones, at most `CONTEXT` of them. A later read
+      gives every message newer than the newest one the server holds, and with them the
+      newest ones it holds already, at most `OVERLAP` and as far as they stand at the end
+      of the chat when the read begins; the server knows which they are. A read holds at
+      most `READ_MOST` messages: where it gathered more it keeps the newest, and
+      `complete` is false.
     - `{"id", "ok": False, "error"}` for a chat that could not be read. The word is
       `absent`, `not_open`, `wrong_chat` or `no_pane`; `panes` where the page shows more
       than one message pane; `unsure` for a chat whose title in the list stands in a
@@ -254,7 +268,10 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str,
     clock.sleep(SETTLE)
 
     floor = last if MESSAGE_ID.fullmatch(last) else ""
-    asked = {"id": cid, "after": floor}
+    # What the server holds already is asked for again here, where the chat ends, and not
+    # after a step up: the newest messages are the ones that are still edited.
+    asked = {"id": cid, "after": floor, "overlap": OVERLAP if floor else 0}
+    further = {"id": cid, "after": floor, "overlap": 0}
     seen = browser.evaluate(tab, scripts.MESSAGES, asked)
     if seen.get("error"):
         browser.frame(tab)
@@ -281,7 +298,7 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str,
         browser.frame(tab)
         clock.sleep(UP_SETTLE)
         settled = not _wait_open(browser, tab, cid, clock, UP_SECONDS)
-        more = browser.evaluate(tab, scripts.MESSAGES, asked)
+        more = browser.evaluate(tab, scripts.MESSAGES, further)
         if more.get("error"):
             break
         fresh = [row for row in more["rows"] if row["id"] not in rows]
@@ -300,6 +317,8 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str,
     if not floor:
         older = [row for row in ordered if int(row["id"]) <= start]
         ordered = older[-CONTEXT:] + [row for row in ordered if int(row["id"]) > start]
+    if len(ordered) > READ_MOST:
+        ordered, complete = ordered[-READ_MOST:], False
     messages = [{"id": row["id"], "author": row["author"], "sent": int(row["id"]),
                  "text": row["text"], "quote": row["quote"], "files": row["files"],
                  "images": row["images"], "context": int(row["id"]) <= start}

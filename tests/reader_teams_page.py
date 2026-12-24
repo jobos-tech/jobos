@@ -161,6 +161,7 @@ const SHOWN = 16, BATCH = 6, NEAR = 100, ROW = 40;
 const state = {frames: 0, wanted: null, step: 0, lag: 0, open: null, low: 0, high: 0,
                loading: null, menu: null, drawn: null, rights: 0, moving: false};
 const fixture = window.fixture = {opened: [], pressed: [], controls: [], state};
+state.chats = DATA.chats;
 const titles = new Map();
 const chatOf = (id) => DATA.chats.find((chat) => chat.id === id);
 
