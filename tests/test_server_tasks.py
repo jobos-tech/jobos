@@ -37,11 +37,29 @@ class Failing:
         return self.connection.execute(statement, values)
 
 
+class Answers:
+    """A stand-in for the function that says which draft a message of the person's own is.
+    It keeps what it was asked and answers what the test tells it to: a value, or a function
+    of the same three arguments."""
+
+    def __init__(self):
+        self.asked, self.answer = [], None
+
+    def __call__(self, message, drafts, others):
+        self.asked.append((message, drafts, others))
+        return self.answer(message, drafts, others) if callable(self.answer) else self.answer
+
+
 def said(number, text="Please send the report.", author="Ben Sample", **more):
     """A message as a reader delivers it, sent `number` milliseconds after the switch."""
     stamp = SINCE + number
     return {"id": str(stamp), "author": author, "sent": stamp, "text": text, "quote": "",
             "files": [], "images": 0, "context": False, **more}
+
+
+def own(number, text="It is attached.", **more):
+    """A message of the person's own."""
+    return said(number, text, author="User Name", **more)
 
 
 def read(*messages, chat=CHAT, **more):
@@ -622,7 +640,8 @@ class Drafts(TasksCase):
                 got = self.tasks.draft("acme", task, "It is attached.")
                 self.assertEqual(got, {"id": got["id"], "task": task, "conversation": CHAT,
                                        "state": "ready", "text": "It is attached.",
-                                       "created": self.clock.now, "replaced": None})
+                                       "created": self.clock.now, "replaced": None,
+                                       "sent": None})
                 whole = self.tasks.task("acme", task)
                 self.assertEqual((whole["state"], whole["why"], whole["drafts"]),
                                  ("ready", None, [got]))
@@ -1093,6 +1112,249 @@ class Health(TasksCase):
         self.tasks.file("acme", "c_1", body)
         self.assertEqual((self.health()["seconds"], self.health()["frames"]),
                          (None, {"asked": 3, "late": 2, "worst": 24.5}))
+
+
+class Answering(TasksCase):
+    def setUp(self):
+        super().setUp()
+        self.answers = Answers()
+        self.tasks = Tasks(self.connection, threading.RLock(), self.clock, self.answers)
+
+    def drafted(self, number=5, chat=CHAT, text="It is attached.", job="acme"):
+        """The ids of a task and of the draft that awaits the person for it."""
+        task = self.filed(number, chat, job)
+        return task, self.tasks.draft(job, task, text)["id"]
+
+    def name(self, draft, how="same", share=1.0):
+        """From now on every message that is offered is said to be this draft."""
+        self.answers.answer = {"draft": draft, "share": share, "how": how}
+
+    def state(self, task, job="acme"):
+        whole = self.tasks.task(job, task)
+        return whole["state"], whole["why"], [draft["state"] for draft in whole["drafts"]]
+
+    def test_a_new_message_of_the_persons_own_is_offered_with_every_draft_that_may_be_it(self):
+        self.clock.now = 1_798_120_005.25
+        made = 1_798_120_005_250
+        _, first = self.drafted()
+        theirs = said(6, "Is the chart final?", author="Ada Example")
+        self.deliver(read(theirs, chat=OTHER_CHAT, title="Ada Example"))
+        other = self.whole(OTHER_CHAT)["id"]
+        second = self.tasks.draft("acme", other, "It is not final.")["id"]
+        self.clock.now += 30
+        third = self.tasks.draft("acme", other, "It is final.")["id"]
+        dismissed, fourth = self.drafted(7, text="No.")
+        self.clock.now += 30
+        self.tasks.close("acme", dismissed, "dismissed")
+        self.drafted(8, job="globex")
+        rows = [own(50, quote="Please send"), said(40, "And soon.", context=True),
+                said(60, "Thank you.", context=True)]
+        self.assertEqual(self.deliver(read(*rows)), {"ok": True, "filed": 0, "closed": 0})
+        asked = {"conversation": CHAT, "title": "Ben Sample", "author": "Ben Sample",
+                 "id": str(SINCE + 5), "text": "Please send the report."}
+        elsewhere = {"conversation": OTHER_CHAT, "title": "Ada Example", "author": "Ada Example",
+                     "id": str(SINCE + 6), "text": "Is the chart final?"}
+        self.assertEqual(self.answers.asked, [(
+            {"conversation": CHAT, "title": "Ben Sample", "id": str(SINCE + 50),
+             "sent": SINCE + 50, "text": "It is attached.", "quote": "Please send"},
+            [{"id": first, "conversation": CHAT, "text": "It is attached.", "created": made,
+              "state": "ready", "replaced": None, "asked": asked},
+             {"id": second, "conversation": OTHER_CHAT, "text": "It is not final.",
+              "created": made, "state": "superseded", "replaced": made + 30_000,
+              "asked": elsewhere},
+             {"id": third, "conversation": OTHER_CHAT, "text": "It is final.",
+              "created": made + 30_000, "state": "ready", "replaced": None, "asked": elsewhere},
+             {"id": fourth, "conversation": CHAT, "text": "No.", "created": made + 30_000,
+              "state": "superseded", "replaced": made + 60_000,
+              "asked": {**asked, "id": str(SINCE + 7)}}],
+            [{"id": str(SINCE + 5), "text": "Please send the report."},
+             {"id": str(SINCE + 7), "text": "Please send the report."},
+             {"id": str(SINCE + 40), "text": "And soon."},
+             {"id": str(SINCE + 60), "text": "Thank you."}])])
+        [(_, drafts, _)] = self.answers.asked
+        self.assertEqual({type(draft[key]) for draft in drafts[1::2] for key in
+                          ("created", "replaced")}, {int}, "both are whole milliseconds")
+
+    def test_a_message_that_is_a_draft_closes_the_task_of_that_draft_as_sent(self):
+        for how in ("same", "respaced", "words"):
+            with self.subTest(how=how):
+                chat = f"19:{how}@thread.v2"
+                task, draft = self.drafted(chat=chat)
+                self.name(draft, how, 0.857)
+                self.clock.now += 60
+                self.assertEqual(self.deliver(read(own(50), chat=chat)),
+                                 {"ok": True, "filed": 0, "closed": 1})
+                _, drafts, _ = self.answers.asked[-1]
+                self.assertEqual([offered["id"] for offered in drafts], [draft])
+                whole = self.tasks.task("acme", task)
+                self.assertEqual((whole["state"], whole["why"], whole["closed"]),
+                                 ("closed", "sent", self.clock.now))
+                self.assertEqual(whole["drafts"], [{
+                    "id": draft, "task": task, "conversation": chat, "state": "sent",
+                    "text": "It is attached.", "created": self.clock.now - 60, "replaced": None,
+                    "sent": {"conversation": chat, "message": str(SINCE + 50), "share": 0.857,
+                             "how": how}}])
+
+    def test_an_answer_without_the_draft_closes_the_task_as_answered(self):
+        task, _ = self.drafted()
+        draft = self.tasks.draft("acme", task, "I will send it today.")["id"]
+        self.assertNotEqual(draft, task, "a draft's number is not its task's")
+        self.name(draft, "quoted", 0.0)
+        mine = own(50, "I sent it this morning.", quote="Please send the report.")
+        self.assertEqual(self.deliver(read(mine))["closed"], 1)
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["why"]), ("closed", "answered"))
+        self.assertEqual([(draft["state"], draft["sent"]) for draft in whole["drafts"]],
+                         [("superseded", None),
+                          ("sent", {"conversation": CHAT, "message": str(SINCE + 50),
+                                    "share": 0.0, "how": "quoted"})])
+
+    def test_without_the_function_no_message_closes_a_task(self):
+        without = Tasks(self.connection, threading.RLock(), self.clock)
+        task, _ = self.drafted()
+        self.assertEqual(without.file("acme", "c_1", delivery(read(own(50)))),
+                         {"ok": True, "filed": 0, "closed": 0})
+        self.assertEqual(self.state(task), ("ready", None, ["ready"]))
+
+    def test_only_a_new_message_of_the_persons_own_is_offered(self):
+        task, draft = self.drafted()
+        self.name(draft)
+        theirs = said(6, "It is attached.")
+        self.deliver(read(theirs, own(-5), own(7, context=True)))
+        self.assertEqual(self.answers.asked, [], "somebody else's, and the person's own as context")
+        self.assertEqual(self.state(task), ("ready", None, ["ready"]))
+        self.answers.answer = None
+        self.deliver(read(own(50)))
+        self.deliver(read(own(50)), read(own(50, "It is attached, as you asked.")))
+        self.assertEqual(len(self.answers.asked), 1, "read again and edited, it is new no more")
+
+    def test_a_message_closes_at_most_one_task(self):
+        """A message whose row is gone reads as new again. The draft it was is on record, so
+        it is offered no second time."""
+        one, first = self.drafted(5)
+        two, second = self.drafted(6)
+        self.name(first)
+        self.assertEqual(self.deliver(read(own(50)))["closed"], 1)
+        self.connection.execute("DELETE FROM messages WHERE id = ?", (str(SINCE + 50),))
+        self.name(second)
+        self.assertEqual(self.deliver(read(own(50)))["closed"], 0)
+        self.assertEqual((self.state(one)[0], self.state(two)[0], len(self.answers.asked)),
+                         ("closed", "ready", 1))
+        elsewhere = read(own(50), chat=OTHER_CHAT, title="Ada Example")
+        self.assertEqual(self.deliver(elsewhere)["closed"], 1,
+                         "a message of that id in another conversation is another message")
+        message, _, _ = self.answers.asked[-1]
+        self.assertEqual((message["conversation"], message["title"]), (OTHER_CHAT, "Ada Example"))
+        [sent] = self.tasks.task("acme", two)["drafts"]
+        self.assertEqual((sent["conversation"], sent["sent"]["conversation"]), (CHAT, OTHER_CHAT))
+
+    def test_a_draft_that_was_sent_is_offered_for_no_later_message(self):
+        _, draft = self.drafted()
+        self.name(draft)
+        self.deliver(read(own(50)))
+        self.answers.answer = None
+        self.deliver(read(own(51, "Thank you.")))
+        self.assertEqual([[draft["id"] for draft in drafts] for _, drafts, _ in self.answers.asked],
+                         [[draft], []])
+
+    def test_a_draft_that_was_replaced_after_it_was_sent_closes_its_task_all_the_same(self):
+        task, first = self.drafted()
+        self.clock.now += 30
+        second = self.tasks.draft("acme", task, "It is attached, with the chart.")["id"]
+        self.name(first)
+        self.clock.now += 30
+        self.assertEqual(self.deliver(read(own(50)))["closed"], 1)
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["why"]), ("closed", "sent"))
+        self.assertEqual([(draft["id"], draft["state"], draft["replaced"], draft["sent"] is None)
+                          for draft in whole["drafts"]],
+                         [(first, "sent", self.clock.now - 30, False),
+                          (second, "superseded", self.clock.now, True)])
+
+    def test_a_draft_of_a_task_that_was_closed_meanwhile_is_marked_and_closes_nothing(self):
+        task, draft = self.drafted()
+        closed = self.tasks.close("acme", task, "dismissed", "Answered by telephone.")
+        self.name(draft, "words", 0.8)
+        self.clock.now += 60
+        self.assertEqual(self.deliver(read(own(50)))["closed"], 0)
+        whole = self.tasks.task("acme", task)
+        self.assertEqual({key: whole[key] for key in closed}, closed)
+        self.assertEqual([(draft["state"], draft["sent"]["how"]) for draft in whole["drafts"]],
+                         [("sent", "words")])
+
+    def test_an_answer_that_names_a_draft_that_was_not_offered_fails_the_delivery(self):
+        task, _ = self.drafted()
+        other, theirs = self.drafted(job="globex")
+        before = self.kept()
+        for named in (theirs, 999):
+            with self.subTest(named=named):
+                self.name(named)
+                with self.assertRaises(ValueError):
+                    self.deliver(read(own(50), said(51)))
+                self.assertFalse(self.connection.in_transaction)
+                self.assertEqual(self.kept(), before)
+        self.assertEqual(self.state(task), ("ready", None, ["ready"]))
+        self.assertEqual(self.state(other, "globex"), ("ready", None, ["ready"]))
+
+    def test_the_messages_of_a_read_are_acted_on_in_the_order_they_were_sent(self):
+        task, _ = self.drafted()
+        self.answers.answer = lambda message, drafts, others: (
+            {"draft": drafts[0]["id"], "share": 1.0, "how": "same"} if drafts else None)
+        self.assertEqual(self.deliver(read(own(51), own(50), said(61), said(60))),
+                         {"ok": True, "filed": 2, "closed": 1})
+        [sent] = self.tasks.task("acme", task)["drafts"]
+        self.assertEqual(sent["sent"]["message"], str(SINCE + 50))
+        self.assertEqual([message["id"] for message, _, _ in self.answers.asked],
+                         [str(SINCE + 50), str(SINCE + 51)])
+        later, earlier = self.tasks.tasks("acme", "new")
+        self.assertEqual((later["message"], earlier["message"]), (str(SINCE + 61), str(SINCE + 60)))
+        self.assertLess(earlier["id"], later["id"])
+
+    def test_the_newest_200_other_messages_of_the_conversation_are_offered(self):
+        earlier = [said(number, f"earlier {number}", context=True) for number in range(1, 206)]
+        self.deliver(read(*earlier), read(said(300, "elsewhere", context=True), chat=OTHER_CHAT))
+        self.deliver(read(own(250)))
+        [(_, _, others)] = self.answers.asked
+        self.assertEqual([other["id"] for other in others],
+                         [str(SINCE + number) for number in range(6, 206)])
+        self.assertEqual(others[0], {"id": str(SINCE + 6), "text": "earlier 6"})
+
+    def test_a_message_is_offered_nothing_of_another_job(self):
+        self.deliver(read(said(5, "Acme's words"), said(7, "More of Acme's words")), job="acme")
+        newer, older = self.tasks.tasks("acme")
+        first = self.tasks.draft("acme", older["id"], "Acme's answer.")["id"]
+        self.tasks.draft("acme", newer["id"], "Acme's other answer.")
+        self.name(first)
+        self.assertEqual(self.deliver(read(own(50)), job="acme")["closed"], 1)
+        theirs = said(5, "Globex's words", author="Ada Example")
+        self.deliver(read(theirs, title="Ada Example"), job="globex")
+        task = self.whole(job="globex")["id"]
+        second = self.tasks.draft("globex", task, "Globex's answer.")["id"]
+        self.name(second)
+        mine = read(own(50, "Globex's answer."), title="Ada Example")
+        self.assertEqual(self.deliver(mine, job="globex"), {"ok": True, "filed": 0, "closed": 1},
+                         "a message of that id in another job is another message")
+        message, drafts, others = self.answers.asked[-1]
+        self.assertEqual(message["title"], "Ada Example")
+        self.assertEqual([(draft["id"], draft["asked"]) for draft in drafts], [(second, {
+            "conversation": CHAT, "title": "Ada Example", "author": "Ada Example",
+            "id": str(SINCE + 5), "text": "Globex's words"})])
+        self.assertEqual(others, [{"id": str(SINCE + 5), "text": "Globex's words"}])
+        self.assertEqual(self.state(task, "globex"), ("closed", "sent", ["sent"]))
+        self.assertEqual(self.state(newer["id"]), ("ready", None, ["ready"]))
+
+    def test_a_fault_in_the_function_leaves_nothing_of_the_delivery(self):
+        self.drafted()
+        before = self.kept()
+
+        def faulty(message, drafts, others):
+            raise RuntimeError("a fault")
+
+        self.answers.answer = faulty
+        with self.assertRaises(RuntimeError):
+            self.deliver(read(said(51), own(50)))
+        self.assertEqual(self.kept(), before)
+        self.assertFalse(self.connection.in_transaction)
 
 
 class Jobs(TasksCase):

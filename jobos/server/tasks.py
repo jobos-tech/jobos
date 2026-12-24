@@ -12,6 +12,7 @@ same ids. Whether a job exists is for the caller to know.
 
 A task is one version of a message. Its state is `new` (filed and waiting), `working` (an
 agent has it), `ready` (a draft awaits the person) or `closed`, and a closed task says why:
+`sent` (the person sent a draft), `answered` (the person answered without a draft),
 `no_reply` (there was nothing to send) or `dismissed` (the person said so). An edit of a
 message whose task still waits changes that task's words. An edit of one that was taken is a
 new version, and so a new task, because whoever took the first was given the old words.
@@ -20,6 +21,12 @@ A draft is the reply the person is to send in the task's conversation. It is `re
 awaits the person and `superseded` from the moment it no longer does: a newer draft took its
 place, or its task was closed. A task has at most one draft that is ready, and a task is
 `ready` exactly while it has one.
+
+Nobody tells the records that the person has sent a reply. They learn it when a message of
+the person's own is read: each new one is put to a function, given to `Tasks`, that says
+which draft it is, if any. That draft becomes `sent` and its task is closed. Which draft a
+message is, is that function's judgment alone, and without the function no message closes a
+task.
 
 A reader keeps nothing itself. Before each pass it asks for a plan: what the server knows of
 each conversation, and which conversations it must read now. So a second computer of the same
@@ -53,6 +60,10 @@ MESSAGES_LIMIT = 500   # messages of one read
 
 EARLIER = 25
 """How many messages before a task's own `Tasks.task` gives of its conversation."""
+
+OTHERS = 200
+"""How many other messages of its conversation, the newest, are given with a message of the
+person's own to the function that says which draft it is."""
 
 PREVIEW = 200
 """How many characters of its message the list of tasks gives for each task."""
@@ -142,7 +153,11 @@ CREATE TABLE IF NOT EXISTS drafts (
     text         TEXT NOT NULL,
     state        TEXT NOT NULL,
     created_at   REAL NOT NULL,
-    replaced_at  REAL
+    replaced_at  REAL,
+    sent_in      TEXT,
+    sent_message TEXT,
+    share        REAL,
+    how          TEXT
 );
 CREATE INDEX IF NOT EXISTS drafts_by_task ON drafts (task);
 CREATE TABLE IF NOT EXISTS readers (
@@ -187,6 +202,19 @@ _TASK = (
     "AND c.id = t.conversation WHERE t.job = ?")
 
 
+# The drafts that a message of the person's own may be: every one that awaits the person, or
+# did until a newer one took its place or its task was closed. Each comes with the message
+# its task was filed for and with the state of that task.
+_DRAFTS = (
+    "SELECT d.*, t.message, t.state AS task_state, m.author, m.text AS asked, c.title "
+    "FROM drafts d JOIN tasks t ON t.id = d.task "
+    "LEFT JOIN messages m ON m.job = d.job AND m.source = d.source "
+    "AND m.conversation = d.conversation AND m.id = t.message "
+    "LEFT JOIN conversations c ON c.job = d.job AND c.source = d.source "
+    "AND c.id = d.conversation "
+    "WHERE d.job = ? AND d.source = ? AND d.state IN ('ready', 'superseded') ORDER BY d.id")
+
+
 class TasksError(Exception):
     """A request the records do not allow. `code` is a stable word for the caller:
     `bad_request`, `not_found` or `not_allowed`."""
@@ -208,13 +236,26 @@ class Tasks:
     `connection` is the server's own connection to its SQLite file, and `lock` is the lock
     that guards it. Every change is one transaction that takes the write lock at its start, so
     that what it read still holds when it writes, also against another process.
+
+    `answered(message, drafts, others)` says which draft a new message of the person's own
+    is: `{"draft": id, "share": 0 to 1, "how": word}`, or None. `message` is `{"conversation",
+    "title", "id", "sent", "text", "quote"}`, with the title of its conversation. `drafts` are
+    all of the job and the application that are `ready` or `superseded`, each `{"id",
+    "conversation", "text", "created", "state", "replaced", "asked"}`: both times are
+    milliseconds, `replaced` is None for a ready one, and `asked` is the message its task was
+    filed for, `{"conversation", "title", "author", "id", "text"}`. `others` are the other
+    stored messages of the message's conversation, the newest `OTHERS` at most, each `{"id",
+    "text"}`, in the order they were sent. It is called inside the transaction that files the
+    delivery, so a fault in it leaves nothing of that delivery.
     """
 
     def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time,
+                 answered: Callable[[dict, list, list], dict | None] | None = None):
         self._connection = connection
         self._lock = lock
         self.clock = clock
+        self._answered = answered
 
     @contextlib.contextmanager
     def _write(self):
@@ -242,7 +283,7 @@ class Tasks:
         """
         delivery = _delivery(body)
         reader = (job, client, delivery["source"])
-        filed = 0
+        filed = closed = 0
         with self._write() as db:
             at = self.clock()
             self._health(db, reader, delivery, at)
@@ -250,8 +291,9 @@ class Tasks:
             if delivery["ok"]:
                 self._listed(db, job, delivery)
                 for read in delivery["reads"]:
-                    filed += self._read(db, reader, delivery, read, at)
-        return {"ok": True, "filed": filed, "closed": 0}
+                    counts = self._read(db, reader, delivery, read, at)
+                    filed, closed = filed + counts[0], closed + counts[1]
+        return {"ok": True, "filed": filed, "closed": closed}
 
     def _health(self, db, reader: tuple, delivery: dict, at: float) -> None:
         """Keep what a delivery says of the reader itself, and an event where that is news:
@@ -301,16 +343,17 @@ class Tasks:
                 (job, delivery["source"], row["id"], row["title"], row["section"], row["index"],
                  row["unread"]))
 
-    def _read(self, db, reader: tuple, delivery: dict, read: dict, at: float) -> int:
-        """File the messages of one conversation that was read. -> how many tasks it filed."""
+    def _read(self, db, reader: tuple, delivery: dict, read: dict, at: float) -> tuple:
+        """File the messages of one conversation that was read. -> how many tasks that filed
+        and how many it closed."""
         if read["skipped"]:
-            return 0
+            return 0, 0
         if read["mark"] == "lost":
             # The person had marked the conversation unread, the read took that mark, and it
             # could not be given back. A read can fail after it took the mark.
             self._event(db, reader, at, "mark_lost", read["id"])
         if not read["ok"]:
-            return 0
+            return 0, 0
         job, _, source = reader
         key = (job, source, read["id"])
         db.execute("INSERT INTO conversations (job, source, id, title) VALUES (?, ?, ?, ?) "
@@ -321,10 +364,15 @@ class Tasks:
             # The newest stored message moves on all the same, so that nothing but this event
             # shows the gap afterward.
             self._event(db, reader, at, "incomplete", read["id"])
-        filed = 0
-        for message in read["messages"]:
-            was = self._store(db, key, message)
+        # Every message of the read is stored before any is acted on, so that whatever is
+        # asked about one of them sees the conversation as far as it is known. They are acted
+        # on in the order they were sent, whatever order the read gave them in.
+        told = [(message, self._store(db, key, message)) for message in read["messages"]]
+        filed = closed = 0
+        for message, was in sorted(told, key=lambda pair: pair[0]["id"]):
             if message["own"]:
+                if was == "new":
+                    closed += self._offer(db, key, message, at)
                 continue
             if was == "new":
                 filed += self._version(db, key, message["id"], 1, at)
@@ -343,7 +391,50 @@ class Tasks:
         db.execute("UPDATE conversations SET read_at = ?, last = COALESCE((SELECT MAX(id) "
                    "FROM messages WHERE job = ? AND source = ? AND conversation = ?), '') "
                    "WHERE job = ? AND source = ? AND id = ?", (delivery["ended"], *key, *key))
-        return filed
+        return filed, closed
+
+    def _offer(self, db, key: tuple, message: dict, at: float) -> int:
+        """Ask which draft, if any, a new message of the person's own is, and close the task
+        of that draft. -> how many tasks that closed.
+
+        The draft becomes `sent` and keeps the message, the share of it that the message
+        carries and how it was sent. Its task is closed as `sent`, or as `answered` where the
+        answer says `quoted`: the person then answered without the draft, quoting the message
+        the task was filed for. A task that was closed meanwhile stays as it is.
+        """
+        if self._answered is None:
+            return 0
+        job, source, conversation = key
+        # A message closes at most one task. One whose row is gone reads as new again, and
+        # the draft it was is on record.
+        carried = db.execute("SELECT 1 FROM drafts WHERE job = ? AND source = ? "
+                             "AND sent_in = ? AND sent_message = ?", (*key, message["id"]))
+        if carried.fetchone() is not None:
+            return 0
+        title = db.execute("SELECT title FROM conversations WHERE job = ? AND source = ? "
+                           "AND id = ?", key).fetchone()
+        drafts = db.execute(_DRAFTS, (job, source)).fetchall()
+        others = db.execute("SELECT id, text FROM messages WHERE job = ? AND source = ? "
+                            "AND conversation = ? AND id != ? ORDER BY id DESC LIMIT ?",
+                            (*key, message["id"], OTHERS)).fetchall()
+        answer = self._answered(
+            {"conversation": conversation, "title": title["title"], "id": message["id"],
+             "sent": message["sent"], "text": message["text"], "quote": message["quote"]},
+            [_offered(draft) for draft in drafts],
+            [{"id": other["id"], "text": other["text"]} for other in reversed(others)])
+        if answer is None:
+            return 0
+        named = [draft for draft in drafts if draft["id"] == answer["draft"]]
+        if not named:
+            # Closing the task of a draft that was not offered could close another job's.
+            raise ValueError("the draft named for a message is none of those that were offered")
+        db.execute("UPDATE drafts SET state = 'sent', sent_in = ?, sent_message = ?, share = ?, "
+                   "how = ? WHERE id = ?",
+                   (conversation, message["id"], answer["share"], answer["how"], named[0]["id"]))
+        if named[0]["task_state"] == "closed":
+            return 0
+        self._close(db, named[0]["task"], "answered" if answer["how"] == "quoted" else "sent", at)
+        return 1
 
     def _store(self, db, key: tuple, message: dict) -> str:
         """Keep one message of the conversation `key`, once, and say what this read of it was.
@@ -426,7 +517,8 @@ class Tasks:
         are not judged, beyond that there are some and not too many.
 
         The draft is answered as `{"id", "task", "conversation", "state", "text", "created",
-        "replaced"}`, with both times in seconds by the server's clock.
+        "replaced", "sent"}`, with both times in seconds by the server's clock. `sent` is None
+        until a message of the person's own is read that is this draft.
         """
         text = _text(text, "text", TEXT_LIMIT)
         if not text.strip():
@@ -544,7 +636,9 @@ class Tasks:
         """One task: what `tasks` lists of it, and with it `asked` (its message whole),
         `earlier` (up to 25 messages of the conversation before it), `later` (every message
         after it), both in the order they were sent, and `drafts` (its drafts as `draft`
-        answers one, oldest first).
+        answers one, oldest first). A draft the person sent says so in `sent`: `{"conversation",
+        "message", "share", "how"}`, the message of the person's own that it was, how much of
+        the draft that message carries, and how it was sent.
 
         A message is `{"id", "author", "own", "sent", "text", "quote", "files", "images",
         "edited", "context"}`; `sent` is the application's time in milliseconds.
@@ -591,9 +685,25 @@ def _said(row: sqlite3.Row) -> dict:
 
 
 def _draft(row: sqlite3.Row) -> dict:
+    sent = None
+    if row["sent_message"] is not None:
+        sent = {"conversation": row["sent_in"], "message": row["sent_message"],
+                "share": row["share"], "how": row["how"]}
     return {"id": row["id"], "task": row["task"], "conversation": row["conversation"],
             "state": row["state"], "text": row["text"], "created": row["created_at"],
-            "replaced": row["replaced_at"]}
+            "replaced": row["replaced_at"], "sent": sent}
+
+
+def _offered(row: sqlite3.Row) -> dict:
+    """A draft as it is given to the function that says which draft a message is. Its times
+    are milliseconds there, as the times of messages are."""
+    replaced = None if row["replaced_at"] is None else round(row["replaced_at"] * 1000)
+    return {"id": row["id"], "conversation": row["conversation"], "text": row["text"],
+            "created": round(row["created_at"] * 1000), "state": row["state"],
+            "replaced": replaced,
+            "asked": {"conversation": row["conversation"], "title": row["title"] or "",
+                      "author": row["author"] or "", "id": row["message"],
+                      "text": row["asked"] or ""}}
 
 
 def _name(name: str) -> str:
