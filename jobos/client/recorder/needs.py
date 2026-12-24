@@ -46,8 +46,10 @@ def check(cfg: dict, system: str = sys.platform) -> list[Need]:
 def _install_ffmpeg(system: str) -> str:
     how = {"linux": "Debian and Ubuntu: apt install ffmpeg",
            "darwin": "with Homebrew: brew install ffmpeg",
-           "win32": "winget install Gyan.FFmpeg, then open a new terminal"}.get(system, "")
-    return f"install it ({how}) or name its place as \"ffmpeg\" in the recorder's settings"
+           "win32": "winget install Gyan.FFmpeg, then open a new terminal"}.get(system)
+    # Only what was tried is named. For another system the sentence names no package.
+    named = f" ({how})" if how else ""
+    return f"install it{named} or name its place as \"ffmpeg\" in the recorder's settings"
 
 
 def listed(ffmpeg: str | None, what: str) -> set[str]:

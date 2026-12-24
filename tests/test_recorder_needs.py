@@ -187,6 +187,14 @@ class OnAMac(Computer):
         self.assertIn("/opt/JobOS.app", found["the helper application"].detail)
         self.assertIn("helpers/macos/build.sh", found["the helper application"].detail)
 
+    def test_a_missing_ffmpeg_names_homebrew(self):
+        self.programs.discard("ffmpeg")
+        found = self.check("darwin")
+        self.assertEqual(self.missing("darwin"), ["ffmpeg"])
+        self.assertEqual(found["ffmpeg"].detail,
+                         "install it (with Homebrew: brew install ffmpeg) or name its place as "
+                         "\"ffmpeg\" in the recorder's settings")
+
     def test_an_ffmpeg_without_videotoolbox_is_said_to_lack_it(self):
         self.lists["encoders"] = ENCODERS.replace("h264_videotoolbox", "h264_vt")
         self.assertEqual(self.missing("darwin"), ["ffmpeg's h264_videotoolbox"])
@@ -206,7 +214,6 @@ class OnWindows(Computer):
         self.assertIn("winget install Gyan.FFmpeg", found["ffmpeg"].detail)
         self.assertIn("new terminal", found["ffmpeg"].detail)
 
-
     def test_an_ffmpeg_that_winget_has_just_installed_is_found_where_it_is_linked(self):
         """winget adds the directory of its links to the `PATH` of programs started
         afterward. The terminal it ran in does not have it, nor does what that starts."""
@@ -224,6 +231,14 @@ class OnWindows(Computer):
 class Elsewhere(Computer):
     def test_another_system_has_no_capture_module(self):
         self.assertEqual(self.missing("freebsd14"), ["a capture module for freebsd14"])
+
+    def test_where_no_package_is_known_none_is_named(self):
+        """The hints name what was tried. A system of which nothing is known gets the
+        sentence without a package, and no guess."""
+        self.programs.discard("ffmpeg")
+        found = self.check("freebsd14")
+        self.assertEqual(found["ffmpeg"].detail,
+                         "install it or name its place as \"ffmpeg\" in the recorder's settings")
 
 
 if __name__ == "__main__":

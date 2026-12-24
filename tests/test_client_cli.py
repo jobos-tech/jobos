@@ -852,6 +852,19 @@ class TwoComputers(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("has what the recorder needs", out)
 
+    def test_check_says_in_the_line_of_a_missing_ffmpeg_how_to_install_it(self):
+        from jobos import programs
+        for system, how in (("win32", "winget install Gyan.FFmpeg, then open a new terminal"),
+                            ("darwin", "with Homebrew: brew install ffmpeg")):
+            with self.subTest(system), \
+                    mock.patch.object(client_cli, "_system", lambda: system), \
+                    mock.patch.object(programs, "find", lambda name, platform=None: None):
+                code, out, _ = self.client("check")
+                self.assertEqual(code, 1)
+                [line] = [line for line in out.splitlines() if " ffmpeg: " in line]
+                self.assertEqual(line, f"missing  ffmpeg: install it ({how}) or name its place "
+                                       "as \"ffmpeg\" in the recorder's settings")
+
     def test_allow_needs_a_running_recorder(self):
         code, _, err = self.allow()
         self.assertEqual(code, 1)
