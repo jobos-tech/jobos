@@ -11,11 +11,12 @@ import json
 import logging
 import sys
 import time
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 
 from jobos import autostart, files, logfile, paths, ring
-from jobos.server import meetings_cli, run, running, timeline
+from jobos.server import meetings_cli, page, run, running, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError
 
@@ -73,6 +74,12 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     frame.set_defaults(run=_frame)
 
     meetings_cli.add_parsers(actions, _guarded)
+
+    shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
+                                            "this computer")
+    shown.add_argument("--open", action="store_true",
+                       help="open the page in this computer's browser")
+    shown.set_defaults(run=_page)
 
 
 def _store() -> Store:
@@ -311,3 +318,27 @@ def _ago(seconds: float) -> str:
         if seconds >= size:
             return f"{seconds // size} {unit}"
     return f"{seconds} s"
+
+
+@_guarded
+def _page(args: argparse.Namespace) -> int:
+    """Print the address that signs a browser in to the page of the running server, and
+    with `--open` hand it to this computer's browser. `jobos.server.page` says what the
+    ticket in that address is."""
+    dirs = paths.dirs()
+    found = running.find(dirs)
+    if found is None:
+        raise ValueError("no server runs on this computer; start it with: jobos server run")
+    address = page.address(running.reach(found.get("host")), found["port"],
+                           run.owner_token(dirs))
+    once = "within two minutes. It signs one browser in, once"
+    if not args.open:
+        print(f"Open this address in a browser on this computer {once}:")
+    elif webbrowser.open(address):
+        print("The page opens in this computer's browser. If none appears, open this address "
+              f"yourself {once}:")
+    else:
+        print(f"No browser could be started. Open this address in one on this computer {once}:")
+    print()
+    print(f"    {address}")
+    return 0

@@ -6,8 +6,10 @@ tone lies in the file against where the picture turns says whether the two are i
 """
 
 import array
+import http.client
 import json
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -20,10 +22,12 @@ from unittest import mock
 
 from jobos import ring
 from jobos.server import play, retention, timeline
+from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
+OWNER = "owner-token-for-tests"
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
 needs_ffmpeg = unittest.skipUnless(FFMPEG and FFPROBE, "needs ffmpeg and ffprobe")
@@ -518,6 +522,171 @@ class Limits(PlayCase):
     def test_a_program_that_ends_by_itself_says_how(self):
         self.assertEqual(play.run([sys.executable, "-c", "raise SystemExit(0)"]), 0)
         self.assertEqual(play.run([sys.executable, "-c", "raise SystemExit(3)"]), 3)
+
+
+class Address(PlayCase):
+    """`GET /v1/owner/jobs/<job>/play`, asked of a real listener."""
+
+    def setUp(self):
+        super().setUp()
+        self.service = Service(self.store, self.archive, OWNER, ffmpeg=FFMPEG or "ffmpeg")
+        self.server = make_server(self.service)
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+
+    def get(self, query, token=OWNER, job="acme"):
+        connection = http.client.HTTPConnection(*self.server.server_address[:2], timeout=60)
+        self.addCleanup(connection.close)
+        connection.request("GET", f"/v1/owner/jobs/{job}/play?{query}",
+                           headers={"Authorization": f"Bearer {token}"})
+        response = connection.getresponse()
+        return response, response.read()
+
+    def refusal(self, query, **more):
+        response, body = self.get(query, **more)
+        self.assertEqual(response.getheader("Content-Type"), "application/json")
+        return response.status, json.loads(body)["error"]
+
+    def raw(self, at):
+        """A request sent over a plain socket, which the test closes when it likes."""
+        asker = socket.create_connection(self.server.server_address[:2], timeout=10)
+        self.addCleanup(asker.close)
+        port = self.server.server_address[1]
+        asker.sendall(f"GET /v1/owner/jobs/acme/play?at={at} HTTP/1.1\r\n"
+                      f"Host: 127.0.0.1:{port}\r\n"
+                      f"Authorization: Bearer {OWNER}\r\n\r\n".encode())
+        return asker
+
+    def until(self, holds, seconds=10):
+        deadline = time.monotonic() + seconds
+        while not holds() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return holds()
+
+    @needs_ffmpeg
+    def test_the_owner_gets_the_recording_as_a_file_and_where_it_lies_in_time(self):
+        self.picture(T0)
+        self.sound(T0 - 1, far=(3, 1))
+        response, body = self.get(f"at={T0 + 3}")
+        self.assertEqual((response.status, response.getheader("Content-Type")),
+                         (200, "video/mp4"))
+        self.assertEqual(int(response.getheader("Content-Length")), len(body))
+        self.assertEqual(response.getheader("X-JobOS-Start"), str(T0))
+        self.assertEqual(response.getheader("X-JobOS-At"), "3.000")
+        self.assertAlmostEqual(float(response.getheader("X-JobOS-End")), T0 + 4.0, delta=0.05)
+        self.assertEqual(response.getheader("Cache-Control"), "no-store")
+        self.assertEqual(body[4:8], b"ftyp")
+        answer = self.root / "answer.mp4"
+        answer.write_bytes(body)
+        self.assertNear(heard(answer), [(2.0, 3.0)])
+        self.assertAlmostEqual(turns_white(answer), 2.0, delta=0.01)
+        self.assertTrue(self.until(lambda: self.left() == []), "the file stays when it is sent")
+
+    @needs_ffmpeg
+    def test_a_page_key_plays_too_and_a_computer_is_named_as_for_a_picture(self):
+        other, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.picture(T0, turns=1)
+        self.picture(T0, turns=3, client=other)
+        key = self.service.page.exchange(self.service.page.ticket())
+        response, body = self.get(f"at={T0}&client={other.id}", token=key)
+        self.assertEqual((response.status, response.getheader("Content-Type")),
+                         (200, "video/mp4"))
+        self.assertIn("frame-ancestors 'none'", response.getheader("Content-Security-Policy"))
+        answer = self.root / "answer.mp4"
+        answer.write_bytes(body)
+        self.assertAlmostEqual(turns_white(answer), 3.0, delta=0.01)
+        both = f"client={self.one.id}&client={other.id}"
+        self.assertEqual(self.refusal(f"at={T0}&{both}", token=key), (409, "several_clients"))
+
+    def test_what_cannot_be_played_is_refused_in_the_words_of_a_picture(self):
+        self.place("v", T0).write_bytes(b"a picture segment")
+        self.assertEqual(retention.prune(self.store, self.archive, 1, T0 + 3 * 86400)[0], 1)
+        self.assertEqual(self.refusal(f"at={T0 + 1}"), (410, "not_kept"))
+        self.assertEqual(self.refusal(f"at={T0 - 3600}"), (404, "no_picture"))
+        self.assertEqual(self.refusal(""), (400, "bad_query"))
+        self.assertEqual(self.refusal("at=soon"), (400, "bad_query"))
+        self.assertEqual(self.refusal(f"at={T0}", job="nowhere"), (404, "no_job"))
+        self.assertEqual(self.refusal(f"at={T0}", token="wrong"), (401, "unauthorized"))
+        connection = http.client.HTTPConnection(*self.server.server_address[:2], timeout=10)
+        self.addCleanup(connection.close)
+        connection.request("POST", f"/v1/owner/jobs/acme/play?at={T0}",
+                           headers={"Authorization": f"Bearer {OWNER}"})
+        response = connection.getresponse()
+        self.assertEqual((response.status, json.loads(response.read())["error"]),
+                         (404, "not_found"), "a recording is asked for with GET")
+        self.assertEqual(self.left(), [])
+
+    def making(self):
+        """Stand in for the making of a file: it goes on until the asker has gone or the
+        test says so, and notes which of the two it was."""
+        begun, finish, outcome = threading.Event(), threading.Event(), []
+
+        def made(store, archive, job, segment, ffmpeg, gone):
+            begun.set()
+            while not finish.is_set():
+                if gone():
+                    outcome.append("the asker has gone")
+                    raise ConnectionAbortedError
+                time.sleep(0.02)
+            outcome.append("the asker was there to the end")
+
+        patch = mock.patch.object(play, "_made", made)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(finish.set)
+        return begun, finish, outcome
+
+    def test_a_request_whose_asker_has_gone_ends_the_making(self):
+        self.place("v", T0)
+        begun, _, outcome = self.making()
+        with mock.patch.object(self.server, "handle_error") as failed:
+            asker = self.raw(T0)
+            self.assertTrue(begun.wait(10))
+            time.sleep(0.3)
+            self.assertEqual(outcome, [], "an asker who waits is not taken for one who left")
+            asker.close()
+            self.assertTrue(self.until(lambda: outcome))
+        self.assertEqual(outcome, ["the asker has gone"])
+        failed.assert_not_called()
+
+    def test_an_asker_who_sends_its_next_request_while_it_waits_has_not_gone(self):
+        self.place("v", T0)
+        begun, finish, outcome = self.making()
+        asker = self.raw(T0)
+        answers = asker.makefile("rb")
+        self.addCleanup(answers.close)
+
+        def answer():
+            status, length = int(answers.readline().split()[1]), 0
+            for line in iter(answers.readline, b"\r\n"):
+                name, _, value = line.decode("ascii").partition(":")
+                if name.lower() == "content-length":
+                    length = int(value)
+            return status, json.loads(answers.read(length))
+
+        self.assertTrue(begun.wait(10))
+        asker.sendall(b"GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+        time.sleep(0.5)
+        self.assertEqual(outcome, [], "what it sent was taken for its leaving")
+        finish.set()
+        self.assertEqual(answer()[0], 404, "nothing was made, which is said to the asker")
+        self.assertEqual(outcome, ["the asker was there to the end"])
+        self.assertEqual(answer(), (200, {"ok": True, "version": mock.ANY}))
+
+    def test_an_asker_who_goes_while_the_file_is_sent_ends_the_sending_and_no_more(self):
+        made = self.work / "made.mp4"
+        made.write_bytes(bytes(32 * 1024 ** 2))       # more than the system takes at once
+        with mock.patch.object(play, "recording",
+                               lambda *arguments, **more: play.Recording(made, T0, 4.0, 0.0)), \
+                mock.patch.object(self.server, "handle_error") as failed:
+            asker = self.raw(T0)
+            self.assertIn(b"200", asker.recv(1024))
+            asker.close()
+            self.assertTrue(self.until(lambda: self.left() == []),
+                            "the file stays when nobody took it")
+            self.assertEqual(self.refusal(f"at={T0 - 3600}", job="nowhere"), (404, "no_job"))
+        failed.assert_not_called()
 
 
 class Length(unittest.TestCase):

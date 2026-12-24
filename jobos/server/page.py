@@ -1,0 +1,339 @@
+"""The page: how a browser on this computer signs in to read a job's recordings.
+
+The owner token is for programs of the owner's account and never reaches a browser. A
+browser gets less, in two steps:
+
+1. `jobos server page` asks the running server, with the owner token, for a **ticket**
+   (`POST /v1/owner/page-ticket`): 32 random bytes that are good once, for two minutes.
+   It prints the page's address with the ticket after the `#`. That part of an address is
+   not sent to a server, so the ticket reaches no log on its way.
+2. The page's script exchanges the ticket (`POST /v1/page/session`, the ticket in the
+   body) for a **page key**: 32 random bytes that are good for twelve hours. The script
+   keeps the key in the tab and sends it as a bearer token with every request.
+
+A page key reads the addresses in `READS` and nothing else, whatever the method and the
+address: what the page shows of a job. It changes nothing. Tickets and keys are held in
+memory alone, as their SHA-256, so a server that starts again knows none of them, and they
+are compared in constant time.
+
+A ticket is exchanged and a key is honored only for a browser on this computer: the peer
+is a loopback address, no proxy passed the request on, and the request names the server by
+a loopback name with the server's own port in `Host`. The last holds off a page of another
+site whose name was made to resolve to this computer.
+
+No answer carries a header that lets a page of another origin read it, and every answer
+to the page carries `HEADERS`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import http.client
+import ipaddress
+import json
+import os
+import re
+import secrets
+import select
+import shutil
+import socket
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+from jobos import files
+from jobos.server import play
+
+TICKET_SECONDS = 120
+"""How long a ticket can be exchanged."""
+
+KEY_SECONDS = 12 * 3600
+"""How long a page key is honored: a working day. The page says how to get a new one."""
+
+ASK_SECONDS = 5.0
+"""How long the running server has to answer `jobos server page`."""
+
+READS = tuple(re.compile(pattern) for pattern in (
+    r"/v1/owner/jobs",
+    r"/v1/owner/clients",
+    r"/v1/owner/jobs/[^/]+/timeline",
+    r"/v1/owner/jobs/[^/]+/frame",
+    r"/v1/owner/jobs/[^/]+/play",
+    r"/v1/owner/jobs/[^/]+/meetings",
+    r"/v1/owner/jobs/[^/]+/meetings/[^/]+",
+))
+"""What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
+timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
+transcript. This is the whole list, and the one place where it is held."""
+
+HEADERS = {
+    # What the page shows is recorded screens and what was said. No browser and no program
+    # between it and the server is to keep a copy.
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    # The page loads its own files and nothing else, shows pictures and recordings that its
+    # script holds in memory, and is not shown inside another page.
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; "
+                               "media-src 'self' blob:; frame-ancestors 'none'",
+}
+"""What every answer to the page carries."""
+
+_BLOCK = 256 * 1024
+
+
+class Access:
+    """The tickets and page keys of one server, each with the moment until which it is
+    good. Kept in memory alone, and as digests: what is held here signs nobody in."""
+
+    def __init__(self, clock: Callable[[], float] = time.time):
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._tickets: dict[bytes, float] = {}
+        self._keys: dict[bytes, float] = {}
+
+    def ticket(self) -> str:
+        """A new ticket."""
+        ticket = secrets.token_urlsafe(32)
+        with self._lock:
+            self._forget()
+            self._tickets[_digest(ticket)] = self.clock() + TICKET_SECONDS
+        return ticket
+
+    def exchange(self, ticket: str) -> str | None:
+        """A new page key for a ticket that is good, which is used up by it. None for
+        anything else."""
+        with self._lock:
+            self._forget()
+            held = _held(self._tickets, ticket)
+            if held is None:
+                return None
+            del self._tickets[held]
+            key = secrets.token_urlsafe(32)
+            self._keys[_digest(key)] = self.clock() + KEY_SECONDS
+        return key
+
+    def holds(self, key: str) -> bool:
+        """Whether `key` is a page key that is good now."""
+        with self._lock:
+            self._forget()
+            return _held(self._keys, key) is not None
+
+    def _forget(self) -> None:
+        now = self.clock()
+        for kept in (self._tickets, self._keys):
+            for digest in [digest for digest, until in kept.items() if until < now]:
+                del kept[digest]
+
+
+def _digest(secret: str) -> bytes:
+    return hashlib.sha256(secret.encode("utf-8")).digest()
+
+
+def _held(digests: dict[bytes, float], secret: str) -> bytes | None:
+    """The digest among `digests` that is the one of `secret`. Every one of them is
+    compared, each in constant time, so that how long this takes says nothing of them."""
+    presented, found = _digest(secret), None
+    for digest in digests:
+        if hmac.compare_digest(digest, presented):
+            found = digest
+    return found
+
+
+def reads(method: str, path: str) -> bool:
+    """Whether a page key may make this request."""
+    return method == "GET" and any(pattern.fullmatch(path) for pattern in READS)
+
+
+def is_local(peer: str, forwarded: bool, host: str | None, port: int) -> bool:
+    """Whether a request is one of a browser on this computer that asked this server by a
+    loopback name. `peer` is the address it came from, `forwarded` whether a proxy says it
+    passed it on, `host` its `Host` header and `port` the port this server listens on.
+
+    The first two are the owner's rule (`Service.owner`). The name is asked for besides,
+    because a browser sends a page's requests to whatever address the page's name
+    resolves to: under a name of its own, a page of another site could otherwise ask
+    this server as if it were this server's page.
+    """
+    try:
+        loopback = ipaddress.ip_address(peer).is_loopback
+    except ValueError:
+        loopback = False
+    names = {f"{name}:{port}" for name in ("127.0.0.1", "localhost", "[::1]")}
+    return loopback and not forwarded and (host or "").lower() in names
+
+
+def local(peer: str, forwarded: bool, host: str | None, port: int) -> None:
+    """Refuse a request that is not one of a browser on this computer (`is_local`)."""
+    if not is_local(peer, forwarded, host, port):
+        raise _app().Refusal(403, "page_is_local", "the page is served to a browser on this "
+                             "computer only, under the address that `jobos server page` prints")
+
+
+def _app():
+    # The listener imports this module, so it is looked up when it is needed.
+    from jobos.server import app
+    return app
+
+
+def _local(handler, forwarded: bool | None = None) -> None:
+    if forwarded is None:
+        forwarded = any(handler.headers.get(name) for name in ("Forwarded", "X-Forwarded-For"))
+    local(handler.client_address[0], forwarded, handler.headers.get("Host"),
+          handler.server.server_address[1])
+
+
+# What the listener hands over. `handler` is the listener's handler of one request. Each
+# of these marks the request as the page's, and the listener then has `send` answer it.
+
+def admits(handler, method: str, path: str, forwarded: bool) -> bool:
+    """Whether a request to one of the owner's addresses comes with a page key and is let
+    through for it. False for a request without one, which is then the owner's to make
+    or nobody's. A request that does come with a page key and is not one the key allows
+    is refused here, so that a key never reaches anything but its list.
+    """
+    bearer = _app()._bearer(handler.headers.get("Authorization"))
+    if not handler.service.page.holds(bearer):
+        return False
+    handler.of_page = True
+    _local(handler, forwarded)
+    if not reads(method, path):
+        raise _app().Refusal(403, "page_reads", "a page key reads what the page shows and "
+                                                "nothing else")
+    return True
+
+
+def ticket(handler) -> dict:
+    """The owner's request for a ticket."""
+    handler.of_page = True
+    return {"ticket": handler.service.page.ticket(), "expires_in": TICKET_SECONDS}
+
+
+def played(handler, job: str, query: dict[str, list[str]]) -> "Answer":
+    """`GET /v1/owner/jobs/<job>/play?at=...`: the picture recording that holds the moment
+    `at`, with its sound, as an MP4 file (`jobos.server.play`). `client`, once or more,
+    names the pairings to look in, as for `frame`.
+
+    Three headers say where the file lies in time: `X-JobOS-Start` and `X-JobOS-End`, when
+    it begins and ends in seconds since 1970, and `X-JobOS-At`, the second of the file at
+    which the moment asked for lies.
+    """
+    handler.of_page = True
+    service = handler.service
+    service.store.job(job)
+    at = _app()._number(query, "at")
+    if at is None:
+        raise _app().Refusal(400, "bad_query",
+                             "at, the moment in seconds since 1970, is required")
+    made = play.recording(service.store, service.archive, job, at, query.get("client"),
+                          service.ffmpeg, gone=lambda: _gone(handler.connection))
+    return Answer("video/mp4", path=made.path, headers={
+        "X-JobOS-Start": str(made.start), "X-JobOS-End": f"{made.start + made.seconds:.3f}",
+        "X-JobOS-At": f"{made.at:.3f}"})
+
+
+def route(handler, method: str, path: str) -> tuple[int, Any] | None:
+    """Answer a request to one of the page's own addresses; None for any other request."""
+    if (method, path) == ("POST", "/v1/page/session"):
+        handler.of_page = True
+        _local(handler)
+        key = handler.service.page.exchange(str(handler._json().get("ticket", "")))
+        if key is None:
+            raise _app().Refusal(403, "bad_ticket", "this ticket is unknown, used or older "
+                                 "than two minutes; get a new one with: jobos server page")
+        return 201, {"key": key, "expires_in": KEY_SECONDS}
+    return None
+
+
+def _gone(connection: socket.socket) -> bool:
+    """Whether the peer has closed the connection a request came over. A connection that
+    has nothing to read is open. So is one whose peer has sent its next request, and
+    that such a peer leaves afterward is not seen here: what is made for it is made to
+    the end, and thrown away when it cannot be sent."""
+    try:
+        readable, _, _ = select.select([connection], [], [], 0)
+        return bool(readable) and connection.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError):
+        return True
+
+
+class Answer:
+    """An answer that is neither JSON nor a picture: its kind, the headers it adds, and
+    its body. The body is `data`, or the file at `path`, which is removed once it is sent
+    or cannot be."""
+
+    def __init__(self, kind: str, data: bytes = b"", path: Path | None = None,
+                 headers: dict[str, str] | None = None):
+        self.kind, self.data, self.path = kind, data, path
+        self.headers = headers or {}
+
+
+def send(handler, status: int, body: Any) -> None:
+    """Send the answer to a request of the page, with `HEADERS`. `body` is what the
+    listener answers with: a JSON object, a JPEG, or an `Answer`.
+
+    A file is sent piece by piece and never held whole. A peer that goes away while it is
+    sent ends the sending and nothing else.
+    """
+    more: dict[str, str] = {}
+    path = None
+    if isinstance(body, Answer):
+        kind, data, path, more = body.kind, body.data, body.path, body.headers
+    elif isinstance(body, bytes):
+        kind, data = "image/jpeg", body
+    else:
+        kind, data = "application/json", json.dumps(body).encode("utf-8")
+    source = None
+    try:
+        if path is not None:
+            source = open(path, "rb")
+        size = os.fstat(source.fileno()).st_size if source is not None else len(data)
+        handler.send_response(status)
+        handler.send_header("Content-Type", kind)
+        handler.send_header("Content-Length", str(size))
+        for name, value in {**HEADERS, **more}.items():
+            handler.send_header(name, value)
+        if handler.close_connection:
+            handler.send_header("Connection", "close")
+        try:
+            handler.end_headers()
+            if source is not None:
+                shutil.copyfileobj(source, handler.wfile, _BLOCK)
+            else:
+                handler.wfile.write(data)
+        except OSError:
+            handler.close_connection = True
+            return
+    finally:
+        if source is not None:
+            source.close()
+        if path is not None:
+            files.remove(path)
+    if handler._unread:
+        handler._take_the_rest()
+
+
+def address(host: str, port: int, owner_token: str) -> str:
+    """The address that signs a browser in to the page of the server that listens on this
+    computer at `host` and `port`: the page's address with a new ticket after the `#`.
+
+    Raises `ValueError` with a sentence when the server gives no ticket.
+    """
+    connection = http.client.HTTPConnection(host, port, timeout=ASK_SECONDS)
+    try:
+        connection.request("POST", "/v1/owner/page-ticket",
+                           headers={"Authorization": f"Bearer {owner_token}"})
+        response = connection.getresponse()
+        answer = json.loads(response.read())
+    except (OSError, http.client.HTTPException, ValueError):
+        raise ValueError(f"the server at {host}:{port} did not answer the request for a "
+                         "ticket") from None
+    finally:
+        connection.close()
+    if response.status != 201 or not isinstance(answer, dict) or not answer.get("ticket"):
+        said = answer.get("message") if isinstance(answer, dict) else None
+        raise ValueError(f"the server at {host}:{port} gives no ticket for the page: "
+                         f"{said or f'it answered {response.status}'}")
+    return f"http://{f'[{host}]' if ':' in host else host}:{port}/#ticket={answer['ticket']}"

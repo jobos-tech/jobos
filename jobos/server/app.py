@@ -19,9 +19,19 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings
     GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript
     POST /v1/owner/stop                       end the server
+    GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its
+                                              sound, as an MP4 file
+    POST /v1/owner/page-ticket                a ticket that signs a browser in to the page
 
-Every answer but a picture is a JSON object. An error has `error`, a stable word, and
-`message`, a sentence.
+For the page, to a browser on this computer (`jobos.server.page` has the rules):
+
+    POST /v1/page/session          exchange a ticket for a page key
+
+A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
+timeline, frame, play, meetings and transcripts, and nothing else.
+
+Every answer but a picture and a recording is a JSON object. An error has `error`, a
+stable word, and `message`, a sentence.
 
 Delivering a segment: each request carries `Content-Range` and `X-JobOS-SHA256`, the digest of
 the whole file. `Content-Range: bytes */<total>` with an empty body asks where the upload
@@ -52,6 +62,7 @@ import jobos
 from jobos import ring
 from jobos.server import timeline
 from jobos.server import meetings, transcribe
+from jobos.server import page
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError
 
@@ -93,6 +104,8 @@ class Service:
         self.ffmpeg = ffmpeg
         # Set when the owner asks the server to end. Whoever runs the listener watches it.
         self.stopping = threading.Event()
+        # Who may read through the page: its tickets and keys, which live as long as this.
+        self.page = page.Access(clock)
 
     # Who is asking
 
@@ -288,6 +301,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self, method: str) -> None:
         self._unread = self._length()
+        self.of_page = False        # set by `page` for a request that it answers
         try:
             if self.headers.get("Transfer-Encoding"):
                 # Without a length there is no telling where this request ends.
@@ -318,6 +332,8 @@ class Handler(BaseHTTPRequestHandler):
         if self._unread:
             # Part of the request was never read, so this connection cannot carry another.
             self.close_connection = True
+        if self.of_page:
+            return page.send(self, status, body)
         if isinstance(body, bytes):
             data, kind = body, "image/jpeg"
         else:
@@ -373,7 +389,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/v1/owner/"):
             forwarded = any(headers.get(name) for name in ("Forwarded", "X-Forwarded-For"))
-            service.owner(authorization, self.client_address[0], forwarded)
+            # A page key is let through to what it may read, and refused for all else.
+            if not page.admits(self, method, path, forwarded):
+                service.owner(authorization, self.client_address[0], forwarded)
             if (method, path) == ("GET", "/v1/owner/jobs"):
                 return 200, service.jobs()
             if (method, path) == ("POST", "/v1/owner/jobs"):
@@ -395,6 +413,16 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and match:
                 return 200, service.meetings(match.group(1), parse_qs(url.query),
                                              match.group(2))
+            # The page, from here to the end: `jobos.server.page` answers all of it. These
+            # two are the owner's as those above are, and a page key reads the second.
+            if (method, path) == ("POST", "/v1/owner/page-ticket"):
+                return 201, page.ticket(self)
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/play", path)
+            if method == "GET" and match:
+                return 200, page.played(self, match.group(1), parse_qs(url.query))
+        answer = page.route(self, method, path)
+        if answer is not None:
+            return answer
         raise Refusal(404, "not_found", "there is nothing at this address")
 
     def _length(self) -> int:
