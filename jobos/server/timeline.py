@@ -16,6 +16,13 @@ from jobos.server.store import Store
 FRAME_SECONDS = 30
 """How long cutting one picture may take before it is given up."""
 
+LATE_SECONDS = 10
+"""A writer opens the file of a new period a few seconds after the period began: it waits for
+the next key frame, and what it writes has been on its way for a moment. Two or three seconds
+were seen. The file of the period before goes on until then. So a segment that begins up to
+this long after the one before it ended still continues it, and the picture of a moment may be
+in a file that began in the period before, or in one whose name is this much later."""
+
 
 class TimelineError(Exception):
     """A question the recordings cannot answer. `code` is a stable word for the caller."""
@@ -30,9 +37,10 @@ def stretches(store: Store, job: str, start: int | None = None,
               end: int | None = None) -> list[dict]:
     """The job's recordings as stretches of unbroken recording, oldest first, per client.
 
-    Segments that follow each other without a missing period form one stretch. A stretch's
-    `end` is the end of its last period: the recording stopped somewhere in that period, and
-    only the file itself knows where.
+    Segments that follow each other without a missing period form one stretch, each
+    beginning no more than `LATE_SECONDS` after the period before it ended. A stretch's `end`
+    is the end of its last period: the recording stopped somewhere in that period, and only
+    the file itself knows where.
     """
     by_client: dict[str, dict[int, dict]] = {}
     for segment in store.segments(job, start, end):
@@ -47,7 +55,7 @@ def stretches(store: Store, job: str, start: int | None = None,
     for client, periods in by_client.items():
         current = None
         for begin in sorted(periods):
-            if current is None or begin > current["end"]:
+            if current is None or begin > current["end"] + LATE_SECONDS:
                 current = {"client": client, "start": begin, "end": ring.period_end(begin),
                            "video_bytes": 0, "audio_bytes": 0}
                 found.append(current)
@@ -62,31 +70,42 @@ def frame(store: Store, archive: Archive, job: str, at: int, client: str | None 
           width: int | None = None, ffmpeg: str = "ffmpeg") -> bytes:
     """The screen of the job's computer at the moment `at`, as a JPEG.
 
-    `client` chooses between computers when more than one recorded for the job at that time.
+    It is the first picture recorded at or after the moment: from the file that was being
+    written then, or, where that file ended just before, from one that began within
+    `LATE_SECONDS` after. `client` chooses between computers when more than one recorded for
+    the job around that time.
     """
-    # A segment does not reach past its period, so only one that began in the moment's own
-    # period can cover it; of one client's, the latest that began at or before the moment does.
-    period = at // ring.PERIOD * ring.PERIOD
-    covering = [s for s in store.segments(job, period, at + 1, ring.VIDEO)
-                if client is None or s["client"] == client]
-    latest: dict[str, dict] = {}
-    for segment in covering:
-        latest[segment["client"]] = segment
-    if not latest:
+    # A segment reaches at most `LATE_SECONDS` past its period, so no earlier one can hold
+    # the moment. Of one client's, the latest that began at or before the moment is the one
+    # that was being written, if any was.
+    near = [s for s in store.segments(job, at - ring.PERIOD - LATE_SECONDS,
+                                      at + LATE_SECONDS + 1, ring.VIDEO)
+            if client is None or s["client"] == client]
+    written: dict[str, dict] = {}
+    following: dict[str, dict] = {}
+    for segment in near:
+        if segment["start"] <= at:
+            written[segment["client"]] = segment
+        else:
+            following.setdefault(segment["client"], segment)
+    clients = sorted(set(written) | set(following))
+    if not clients:
         raise TimelineError("no_picture", "nothing was recorded for this job at that moment")
-    if len(latest) > 1:
+    if len(clients) > 1:
         raise TimelineError("several_clients", "more than one computer recorded then; name one",
-                            clients=sorted(latest))
-    segment = next(iter(latest.values()))
-    path = archive.path(job, segment["client"], segment["name"])
-    picture = cut_frame(path, at - segment["start"], width, ffmpeg)
-    if not picture:
-        raise TimelineError("no_picture", "the recording had stopped by that moment")
-    return picture
+                            clients=clients)
+    for segment in (written.get(clients[0]), following.get(clients[0])):
+        if segment is not None:
+            path = archive.path(job, segment["client"], segment["name"])
+            picture = cut_frame(path, at - segment["start"], width, ffmpeg)
+            if picture:
+                return picture
+    raise TimelineError("no_picture", "the recording had stopped by that moment")
 
 
 def cut_frame(path: Path, offset: float, width: int | None, ffmpeg: str) -> bytes:
-    """One picture from a video file, `offset` seconds in. Empty when the file ends earlier."""
+    """One picture from a video file: the first at or after `offset` seconds in, the file's
+    first for an offset before its start. Empty when the file ends earlier."""
     command = [ffmpeg, "-v", "error", "-nostdin", "-ss", f"{max(0.0, offset):.3f}", "-i", str(path),
                "-frames:v", "1"]
     if width:

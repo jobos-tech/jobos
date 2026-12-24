@@ -64,6 +64,24 @@ class Stretches(TimelineCase):
         self.assertEqual([(s["start"], s["end"]) for s in got],
                          [(T0, T0 + 300), (T0 + 600, T0 + 900)])
 
+    def test_a_file_opened_a_few_seconds_into_its_period_continues_the_stretch(self):
+        """A writer opens the next file at the first key frame after the clock passed the
+        period, so real segments are named two or three seconds late."""
+        for start in (T0, T0 + 303, T0 + 602):
+            self.index(self.one, "v", start)
+            self.index(self.one, "a", start)
+        [stretch] = timeline.stretches(self.store, "acme")
+        self.assertEqual((stretch["start"], stretch["end"]), (T0, T0 + 900))
+
+    def test_a_file_opened_later_than_that_begins_a_new_stretch(self):
+        self.index(self.one, "v", T0)
+        self.index(self.one, "v", T0 + 300 + timeline.LATE_SECONDS)
+        self.assertEqual(len(timeline.stretches(self.store, "acme")), 1)
+        self.index(self.one, "v", T0 + 600 + timeline.LATE_SECONDS + 1)
+        got = timeline.stretches(self.store, "acme")
+        self.assertEqual([(s["start"], s["end"]) for s in got],
+                         [(T0, T0 + 600), (T0 + 600 + timeline.LATE_SECONDS + 1, T0 + 900)])
+
     def test_a_recording_that_began_within_a_period_joins_the_next_period(self):
         self.index(self.one, "v", T0 + 143)
         self.index(self.one, "v", T0 + 300)
@@ -126,11 +144,33 @@ class Frames(TimelineCase):
 
     def test_no_picture_where_nothing_was_recorded(self):
         self.video(self.one, T0)
-        self.refused("no_picture", T0 - 1)             # before the recording
-        error = self.refused("no_picture", T0 + 300)   # the next period, never recorded
+        error = self.refused("no_picture", T0 - 60)    # before the recording
+        self.assertIn("nothing was recorded", str(error))
+        error = self.refused("no_picture", T0 + 900)   # long after it
         self.assertIn("nothing was recorded", str(error))
         error = self.refused("no_picture", T0 + 100)   # the file ended after four seconds
         self.assertIn("stopped", str(error))
+        error = self.refused("no_picture", T0 + 300)   # the next period, never recorded
+        self.assertIn("stopped", str(error))
+
+    def test_a_moment_just_after_a_period_began_is_in_the_file_of_the_period_before(self):
+        """The file of the old period goes on until the new one is opened, here for a whole
+        period and three seconds."""
+        self.video(self.one, T0, seconds=303, source="testsrc")
+        self.video(self.one, T0 + 303, source="smptebars")
+        just_after = self.frame(T0 + 302)
+        self.assertEqual(just_after[:2], b"\xff\xd8")
+        self.assertNotEqual(just_after, self.frame(T0 + 303), "not the new file's picture")
+        self.assertEqual(just_after, self.frame(T0 + 302, client=self.one.id))
+
+    def test_a_moment_between_two_files_gets_the_first_picture_of_the_later_one(self):
+        self.video(self.one, T0, seconds=4, source="testsrc")
+        self.video(self.one, T0 + 6, source="smptebars")
+        self.assertEqual(self.frame(T0 + 5), self.frame(T0 + 6))
+        # And so does a moment shortly before a recording began at all.
+        self.video(self.one, T0 + 3000, source="smptebars")
+        self.assertEqual(self.frame(T0 + 3000 - timeline.LATE_SECONDS), self.frame(T0 + 3000))
+        self.refused("no_picture", T0 + 3000 - timeline.LATE_SECONDS - 1)
 
     def test_the_later_of_two_recordings_in_a_period_covers_its_own_moments(self):
         self.video(self.one, T0, source="testsrc")
