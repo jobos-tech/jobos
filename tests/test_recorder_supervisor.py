@@ -1,0 +1,1490 @@
+import contextlib
+import io
+import json
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import ring
+from jobos.client.recorder import helper_environment
+from jobos.client.recorder import supervisor as S
+
+T0 = 1773483300  # 2026-03-14 10:15:00 UTC
+TOOLS = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+
+
+def put(root, track, start, size=10, mtime=None):
+    """A stand-in for a segment: `size` bytes under the name of the segment that starts at
+    `start`, last written at `mtime` (at its start if none is given)."""
+    path = os.path.join(root, ring.segment_name(track, start))
+    with open(path, "wb") as out:
+        out.write(b"\0" * size)
+    moment = start if mtime is None else mtime
+    os.utime(path, (moment, moment))
+    return path
+
+
+def segment_files(root):
+    return sorted(name for name in os.listdir(root) if ring.parse_name(name))
+
+
+class FakeCapture:
+    """A capture module's class as far as the supervisor uses it. It notes what it is asked."""
+
+    lasting = ()
+    audio_maps = ("[far]", "[near]")
+
+    def __init__(self, cfg, writers, die_with_parent):
+        self.cfg, self.writers, self.die_with_parent = cfg, writers, die_with_parent
+        self.answer = "screen 1"
+        self.asked, self.exits, self.reports, self.written = [], [], [], []
+
+    def set_environment(self, env):
+        env["CAPTURE"] = "set"
+
+    def audio_inputs(self):
+        return ["-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "-"]
+
+    def video_arguments(self):
+        return "fake264", ["-f", "rawvideo", "-i", "-", "-c:v", "fake264"]
+
+    def feeder_command(self, writer_name):
+        return ["feeder", writer_name]
+
+    def feeder_exit(self, code, writer_name):
+        self.exits.append((code, writer_name))
+
+    def signal(self, desktop_signal):
+        self.asked.append("signal")
+        self.given = desktop_signal
+        return self.answer
+
+    def report(self, segments):
+        self.reports.append(segments)
+        return {"gate": "recording" if self.answer else "paused"}
+
+    def write_status(self, report):
+        self.written.append(report)
+
+    def close(self):
+        self.asked.append("close")
+
+
+class Process:
+    """A child that ends as soon as it is signalled."""
+
+    def __init__(self, events=None):
+        self.pid = 2 ** 22 + 7
+        self.code = None
+        self.signals = []
+        self.events = events if events is not None else []
+
+    def poll(self):
+        return self.code
+
+    def send_signal(self, number):
+        self.signals.append(number)
+        self.events.append("stop")
+        self.code = 0
+
+    def kill(self):
+        self.code = -9
+
+
+class Case(unittest.TestCase):
+    """A ring in a temporary directory. Its settings name a display and two sources, so that
+    no capture module is loaded, and fix the encoder, so that no test tries this computer's
+    GPU. Nothing here reaches a real display or a real installation."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.home = os.path.join(self.tmp, "home")
+        self.root = os.path.join(self.tmp, "ring")
+        os.mkdir(self.root)
+        self.cfg = self.defaults()
+        self.cfg.update(
+            root=self.root, status_path=os.path.join(self.root, "status.json"),
+            log_path=os.path.join(self.tmp, "recorder.log"),
+            state_dir=os.path.join(self.tmp, "state"),
+            pause_path=os.path.join(self.tmp, "paused"),
+            bound_path=os.path.join(self.tmp, "paired"),
+            capture="none", display=":7", far_source="far.monitor", near_source="mic",
+            video_encoder="libx264", fps=30)
+        # A pair of processes is ended in one of two ways, by the system; `Stopping` tests
+        # both. Everything else here runs with the one that signals the encoder.
+        self.enterContext(mock.patch.object(S, "WINDOWS", False))
+
+    def defaults(self):
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}):
+            return S.defaults()
+
+    def new_ring(self, **settings):
+        self.cfg.update(settings)
+        made = S.Ring(self.cfg)
+        self.addCleanup(made.logfh.close)
+        return made
+
+    def capturing_ring(self, **settings):
+        """A ring whose capture module is the fake."""
+        module = types.SimpleNamespace(Capture=FakeCapture)
+        with mock.patch.object(S, "capture_module", return_value=module):
+            return self.new_ring(capture="auto", **settings)
+
+    def log_text(self):
+        with open(self.cfg["log_path"], encoding="utf-8") as source:
+            return source.read()
+
+
+class Settings(Case):
+    def test_defaults_follow_the_directories_of_this_account(self):
+        cfg = self.defaults()
+        data, state = os.path.join(self.home, "data"), os.path.join(self.home, "state")
+        self.assertEqual(cfg["root"], os.path.join(data, "ring"))
+        self.assertEqual(cfg["status_path"], os.path.join(data, "ring", "status.json"))
+        self.assertEqual(cfg["log_path"], os.path.join(state, "recorder.log"))
+        self.assertEqual(cfg["state_dir"], state)
+        self.assertEqual(cfg["pause_path"], os.path.join(state, "paused"))
+        self.assertEqual(cfg["bound_path"], os.path.join(state, "paired"))
+        self.assertEqual((cfg["python"], cfg["ffmpeg"], cfg["capture"]),
+                         (sys.executable, "ffmpeg", "auto"))
+        self.assertEqual(cfg["segment_seconds"], ring.PERIOD)
+        # A hardware encoder is used where it works; the CPU is the fallback.
+        self.assertEqual(cfg["video_encoder"], "auto")
+
+    def test_no_default_names_a_display_or_a_sound_device(self):
+        cfg = self.defaults()
+        for key in ("display", "xauthority", "far_source", "near_source"):
+            self.assertFalse(cfg[key], key)
+
+    def test_a_feeder_is_asked_for_fewer_pictures_a_second_than_a_grab(self):
+        for platform, fps in (("linux", 30), ("darwin", 10), ("win32", 10)):
+            with mock.patch.object(S.sys, "platform", platform):
+                self.assertEqual(self.defaults()["fps"], fps, platform)
+
+    def test_the_settings_file_is_looked_for_in_the_configuration_directory(self):
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}):
+            self.assertEqual(str(S.settings_path()),
+                             os.path.join(self.home, "config", "recorder.json"))
+
+    def test_the_settings_file_overrides_defaults_and_a_missing_one_is_fine(self):
+        path = os.path.join(self.tmp, "recorder.json")
+        with open(path, "w", encoding="utf-8") as out:
+            json.dump({"segment_seconds": 60, "profile": "another"}, out)
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}):
+            cfg = S.load_config(path)
+            absent = S.load_config(os.path.join(self.tmp, "absent.json"))
+            unnamed = S.load_config()
+        self.assertEqual(cfg["segment_seconds"], 60)
+        self.assertEqual(cfg["max_bytes"], self.defaults()["max_bytes"])
+        # There is one profile, whatever a file says.
+        self.assertEqual(cfg["profile"], "desktop")
+        self.assertEqual(absent, self.defaults())
+        self.assertEqual(unnamed, self.defaults())
+
+    def test_a_settings_file_that_is_not_an_object_is_refused(self):
+        path = os.path.join(self.tmp, "recorder.json")
+        for text in ("[1, 2]", "{broken"):
+            with open(path, "w", encoding="utf-8") as out:
+                out.write(text)
+            with self.assertRaises(ValueError, msg=text):
+                S.load_config(path)
+
+
+class Listings(Case):
+    def test_one_track_is_listed_oldest_first_and_other_files_are_ignored(self):
+        put(self.root, "v", T0, 10)
+        put(self.root, "v", T0 + 300, 20)
+        put(self.root, "a", T0, 5)
+        Path(self.root, "status.json").write_text("{}", encoding="utf-8")
+        found = S.segments(self.root, "v")
+        self.assertEqual([os.path.basename(path) for path, _size, _mtime in found],
+                         [ring.segment_name("v", T0), ring.segment_name("v", T0 + 300)])
+        self.assertEqual([size for _path, size, _mtime in found], [10, 20])
+
+    def test_a_listing_groups_each_track_oldest_first(self):
+        put(self.root, "v", T0 + 300, 20)
+        first = put(self.root, "v", T0, 10)
+        put(self.root, "a", T0, 5)
+        put(self.root, "m", T0, 3)
+        Path(self.root, ring.segment_name("v", T0 + 600) + ".part").write_bytes(b"x")
+        Path(self.root, "v-1.mkv").write_bytes(b"x")
+        listing = S.Listing(self.root, ["v", "a"])
+        self.assertEqual([size for _path, size, _mtime in listing.segments("v")], [10, 20])
+        self.assertEqual(listing.segments("a"),
+                         [(os.path.join(self.root, ring.segment_name("a", T0)), 5, T0)])
+        self.assertEqual(listing.segments("m"), [])      # not asked for
+        listing.remove(first)
+        self.assertEqual([size for _path, size, _mtime in listing.segments("v")], [20])
+        absent = S.Listing(os.path.join(self.root, "absent"), ["v"])
+        self.assertEqual(absent.segments("v"), [])
+
+    def test_the_file_written_last_comes_last_whatever_its_name(self):
+        put(self.root, "a", T0, 1, mtime=T0 + 900)
+        put(self.root, "a", T0 + 300, 2, mtime=T0 + 600)
+        self.assertEqual([size for _path, size, _mtime in S.segments(self.root, "a")], [2, 1])
+
+    def test_a_directory_that_cannot_be_read_is_an_empty_ring(self):
+        put(self.root, "v", T0, 10)
+        with mock.patch.object(os, "listdir", side_effect=PermissionError):
+            self.assertEqual(S.Listing(self.root, ["v"]).segments("v"), [])
+
+    def test_a_file_that_cannot_be_examined_is_left_out_alone(self):
+        put(self.root, "v", T0, 10)
+        unreadable = put(self.root, "v", T0 + 300, 20)
+        put(self.root, "a", T0 + 300, 5)
+        examine = os.stat
+
+        def stat(path, *args, **kwargs):
+            if path == unreadable:
+                raise PermissionError(path)
+            return examine(path, *args, **kwargs)
+
+        with mock.patch.object(os, "stat", stat):
+            listing = S.Listing(self.root, ["v", "a"])
+        self.assertEqual([size for _path, size, _mtime in listing.segments("v")], [10])
+        self.assertEqual([size for _path, size, _mtime in listing.segments("a")], [5])
+
+
+class Prune(Case):
+    def setUp(self):
+        super().setUp()
+        self.cfg.update(max_bytes=100, min_free_bytes=0)
+
+    def test_deletes_the_oldest_of_both_tracks_until_within_the_limit(self):
+        for index in range(6):
+            put(self.root, "v", T0 + 300 * index, 30)
+            put(self.root, "a", T0 + 300 * index, 5)
+        made = self.new_ring()
+        made.prune()
+        left = segment_files(self.root)
+        self.assertLessEqual(sum(os.path.getsize(os.path.join(self.root, n)) for n in left), 100)
+        # The newest of each track is still there, and the oldest went first.
+        self.assertIn(ring.segment_name("v", T0 + 1500), left)
+        self.assertIn(ring.segment_name("a", T0 + 1500), left)
+        self.assertNotIn(ring.segment_name("v", T0), left)
+        self.assertNotIn(ring.segment_name("a", T0), left)
+        self.assertEqual(made.deleted, 12 - len(left))
+        self.assertEqual(made.deleted_bytes, 6 * 35 - 75)
+
+    def test_never_deletes_the_file_each_writer_is_writing(self):
+        put(self.root, "v", T0, 500)
+        put(self.root, "a", T0, 500)
+        self.new_ring().prune()
+        self.assertEqual(segment_files(self.root),
+                         [ring.segment_name("a", T0), ring.segment_name("v", T0)])
+
+    def test_free_room_counts_even_within_the_size_limit(self):
+        for index in range(4):
+            put(self.root, "v", T0 + 300 * index, 10)
+        # More free room than any disk has: the ring is always "too full".
+        made = self.new_ring(max_bytes=10 ** 9, min_free_bytes=10 ** 18)
+        made.prune()
+        # Down to one file per writer, then it stops instead of going round for ever.
+        self.assertEqual(len(segment_files(self.root)), 2)
+
+    def test_a_segment_that_cannot_be_deleted_ends_the_pruning_of_this_pass(self):
+        for index in range(4):
+            put(self.root, "v", T0 + 300 * index, 60)
+        made = self.new_ring()
+        with mock.patch.object(S.os, "remove", side_effect=PermissionError):
+            made.prune()
+        self.assertEqual((len(segment_files(self.root)), made.deleted), (4, 0))
+
+
+class WriterPasses(Case):
+    """`Writer.tick` with processes that are not real: growth, a standstill, a restart, the
+    wait before it, a new file at the boundary."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg.update(stall_seconds=10, idle_retry_seconds=30)
+        self.logfh = open(self.cfg["log_path"], "a", encoding="utf-8")
+        self.addCleanup(self.logfh.close)
+        self.writer = S.Writer("video", "v", self.cfg, self.logfh)
+        self.clock = [1000.0]
+        self.enterContext(mock.patch.object(S, "now", side_effect=lambda: self.clock[0]))
+        self.sizes = ["1280x720"]
+        self.enterContext(mock.patch.object(S, "display_size",
+                                            side_effect=lambda *_a: self.sizes[0]))
+        self.events, self.processes = [], []
+        self.fake_start(self.writer)
+
+    def fake_start(self, writer):
+        def start():
+            process = Process(self.events)
+            self.processes.append(process)
+            self.events.append("start")
+            writer.proc, writer.feeder = process, None
+            writer.started_at = writer.last_growth_at = writer.segment_started_at = S.now()
+            writer.display_size_at_start = S.display_size(self.cfg["display"])
+            writer.last_seen_bytes = writer.output_bytes()
+            writer.restarts += 1
+        self.enterContext(mock.patch.object(writer, "start", side_effect=start))
+
+    def grow(self, size):
+        put(self.root, "v", T0, size, mtime=self.clock[0])
+
+    def test_starts_when_not_running_and_runs_while_its_file_grows(self):
+        state = self.writer.tick(True)
+        self.assertEqual(state["state"], "running")
+        self.assertEqual(self.writer.restarts, 1)
+        for size in (100, 200):
+            self.grow(size)
+            self.clock[0] += 5
+            state = self.writer.tick(True)
+            self.assertEqual(state["state"], "running")
+        self.assertIsNone(state["idle_since"])
+        self.assertEqual(state, {"state": "running", "alive": True, "restarts": 1,
+                                 "idle_since": None, "last_growth_at": 1010.0,
+                                 "newest_bytes": 200})
+
+    def test_a_file_that_stopped_growing_gets_its_writer_restarted_after_a_wait(self):
+        self.writer.tick(True)
+        self.grow(100)
+        self.clock[0] += 5
+        self.writer.tick(True)                  # growth seen at 1005
+        self.clock[0] += 11                     # 1016: eleven seconds without growth
+        state = self.writer.tick(True)
+        self.assertEqual(state["state"], "idle")
+        self.assertEqual(self.processes[0].signals, [signal.SIGINT])
+        self.assertEqual(state["idle_since"], 1005.0)
+        # Within the wait: no new process.
+        self.clock[0] += 10
+        self.assertEqual(self.writer.tick(True)["state"], "waiting")
+        self.assertEqual(len(self.processes), 1)
+        # After it: started again, and still called idle until its file grows.
+        self.clock[0] += 25
+        self.assertEqual(self.writer.tick(True)["state"], "idle")
+        self.assertEqual(len(self.processes), 2)
+        self.grow(300)
+        self.clock[0] += 2
+        state = self.writer.tick(True)
+        self.assertEqual((state["state"], state["idle_since"]), ("running", None))
+        text = self.log_text()
+        self.assertIn("video: no output for 10 s; restarting the writer", text)
+        self.assertIn("video: output again after 48 s without any", text)
+
+    def test_without_a_signal_the_writer_is_stopped_and_nothing_is_started(self):
+        self.writer.tick(True)
+        self.grow(100)
+        self.clock[0] += 5
+        state = self.writer.tick(False)
+        self.assertEqual((state["state"], state["alive"]), ("no_signal", False))
+        self.assertEqual(self.processes[0].signals, [signal.SIGINT])
+        self.assertEqual(state["idle_since"], 1005.0)
+        self.clock[0] += 3600
+        self.assertEqual(self.writer.tick(False)["state"], "no_signal")
+        self.assertEqual(len(self.processes), 1)        # nothing was started for an hour
+        # The signal is back: started at once, and running again with the first growth.
+        self.writer.tick(True)
+        self.assertEqual(len(self.processes), 2)
+        self.grow(300)
+        self.clock[0] += 2
+        state = self.writer.tick(True)
+        self.assertEqual((state["state"], state["idle_since"]), ("running", None))
+        text = self.log_text()
+        self.assertIn("video: no signal; stopping the writer", text)
+        self.assertIn("after 3600 s without a signal or output", text)
+
+    def test_a_process_that_ended_is_replaced_on_the_next_pass(self):
+        self.writer.tick(True)
+        self.processes[0].code = 1
+        self.clock[0] += 1
+        state = self.writer.tick(True)
+        self.assertEqual(len(self.processes), 2)
+        self.assertEqual((state["state"], state["restarts"]), ("running", 2))
+
+    def test_at_a_boundary_the_next_file_is_opened_before_this_one_is_closed(self):
+        self.writer.tick(True)                  # 1000; the period ends at 1200
+        self.clock[0] = 1199.0
+        self.grow(100)
+        self.writer.tick(True)
+        self.assertEqual(self.events, ["start"])
+        self.clock[0] = 1201.0
+        with mock.patch.object(S, "process_cpu_seconds", return_value=20.1):
+            state = self.writer.tick(True)
+        self.assertEqual(self.events, ["start", "start", "stop"])
+        self.assertEqual(self.processes[0].signals, [signal.SIGINT])
+        self.assertIsNone(self.processes[1].code)
+        # A new file is not a restart, and the closed one says what its writer cost.
+        self.assertEqual((state["state"], state["restarts"]), ("running", 1))
+        self.assertEqual(self.writer.report()["last_segment"],
+                         {"cpu_seconds": 20.1, "wall_seconds": 201.0, "cores": 0.1,
+                          "encoder": None})
+
+    def test_both_writers_get_a_new_file_at_the_boundary(self):
+        for name, prefix in (("video", "v"), ("audio", "a")):
+            writer = S.Writer(name, prefix, self.cfg, self.logfh)
+            writer.proc = mock.Mock(poll=mock.Mock(return_value=None))
+            writer.segment_started_at = S.now() - 2 * self.cfg["segment_seconds"]
+            self.assertTrue(writer.roll_due(), name)
+            writer.segment_started_at = S.now()
+            self.assertFalse(writer.roll_due(), name)
+            writer.segment_started_at = S.now() - 2 * self.cfg["segment_seconds"]
+            writer.proc.poll.return_value = 0       # a writer that ended has no file to end
+            self.assertFalse(writer.roll_due(), name)
+
+    def test_a_display_that_changed_its_size_gets_a_new_grab(self):
+        self.writer.tick(True)
+        self.grow(100)
+        self.clock[0] += 31
+        self.assertEqual(len(self.processes), 1)
+        self.sizes[0] = "1920x1080"
+        state = self.writer.tick(True)
+        self.assertEqual(self.events, ["start", "stop", "start"])
+        self.assertEqual((state["state"], state["alive"], state["restarts"]),
+                         ("running", True, 1))
+        self.assertIn("video: the display changed from 1280x720 to 1920x1080", self.log_text())
+        # A size that cannot be read, and the same size again, change nothing.
+        for size in ("", "1920x1080"):
+            self.grow(200 + len(size))
+            self.clock[0] += 31
+            self.sizes[0] = size
+            self.assertEqual(self.writer.tick(True)["state"], "running")
+        self.assertEqual(len(self.processes), 2)
+
+    def test_the_sign_of_life_is_the_size_of_the_two_newest_files_together(self):
+        self.assertEqual(self.writer.output_bytes(), -1)
+        put(self.root, "v", T0, 30)
+        put(self.root, "v", T0 + 300, 12)
+        put(self.root, "v", T0 + 600, 5)
+        put(self.root, "a", T0 + 900, 1000)
+        self.assertEqual(self.writer.output_bytes(), 17)
+        self.assertEqual(self.writer.output_bytes(S.Listing(self.root, ["v"])), 17)
+
+    def test_the_sound_writer_does_not_look_at_the_display(self):
+        writer = S.Writer("audio", "a", self.cfg, self.logfh)
+        self.fake_start(writer)
+        writer.tick(True)
+        put(self.root, "a", T0, 50, mtime=self.clock[0])
+        self.clock[0] += 31
+        self.sizes[0] = "1920x1080"
+        self.assertEqual(writer.tick(True)["state"], "running")
+        self.assertEqual(self.events, ["start"])
+
+
+class Status(Case):
+    def test_the_status_file_is_replaced_whole_and_parses(self):
+        put(self.root, "v", T0, 10, mtime=100)
+        put(self.root, "a", T0, 2, mtime=100)
+        put(self.root, "a", T0 + 300, 2, mtime=200)
+        made = self.new_ring()
+        made.write_status(made.status([{"state": "running"}, {"state": "idle"}]))
+        with open(self.cfg["status_path"], encoding="utf-8") as source:
+            status = json.load(source)
+        self.assertEqual(status["segments"], {"video": 1, "audio": 2, "video_bytes": 10,
+                                              "audio_bytes": 4, "oldest": 100, "newest": 200})
+        self.assertEqual((status["video"]["state"], status["audio"]["state"]), ("running", "idle"))
+        self.assertEqual(status["max_bytes"], self.cfg["max_bytes"])
+        self.assertEqual(status["pruned"], {"files": 0, "bytes": 0})
+        # No temporary file stays behind.
+        self.assertEqual(sorted(os.listdir(self.root)),
+                         sorted(segment_files(self.root) + ["status.json"]))
+
+    def test_the_status_names_the_profile_and_the_display(self):
+        made = self.new_ring()
+        status = made.status([{}, {}])
+        self.assertEqual((status["profile"], status["display"]), ("desktop", ":7"))
+        self.assertEqual((status["version"], status["pid"]), (S.VERSION, os.getpid()))
+        self.assertIsNone(status["signal"])
+        self.assertNotIn("capture", status)
+
+    def test_named_devices_load_no_capture_module(self):
+        with mock.patch.object(S, "capture_module") as load:
+            made = self.new_ring()
+        load.assert_not_called()
+        self.assertIsNone(made.capture)
+        video, audio = made.writers
+        self.assertEqual((video.capture, audio.capture), (None, None))
+        self.assertIsNone(video.feeder_command())
+        self.assertIn("x11grab", video.video_command())
+        self.assertIn("pulse", audio.audio_command("a.mkv"))
+
+    def test_a_status_that_cannot_be_written_does_not_end_the_recorder(self):
+        made = self.new_ring()
+        with mock.patch.object(S.files, "write_json", side_effect=PermissionError):
+            made.write_status(made.status([{}, {}]))
+        self.assertFalse(os.path.exists(self.cfg["status_path"]))
+
+    @unittest.skipUnless(os.name == "posix", "mode bits are a POSIX matter")
+    def test_directories_made_by_the_recorder_are_closed_to_other_accounts(self):
+        root = os.path.join(self.tmp, "new", "ring")
+        state = os.path.join(self.tmp, "new", "state")
+        self.new_ring(root=root, log_path=os.path.join(state, "recorder.log"))
+        for directory in (root, state):
+            self.assertEqual(stat.S_IMODE(os.stat(directory).st_mode), 0o700, directory)
+
+    def test_on_windows_a_new_directory_takes_its_rights_from_the_one_around_it(self):
+        root = os.path.join(self.tmp, "new", "ring")
+        state = os.path.join(self.tmp, "new", "state")
+        with mock.patch.object(S, "WINDOWS", True), \
+                mock.patch.object(os, "makedirs", wraps=os.makedirs) as make:
+            self.new_ring(root=root, log_path=os.path.join(state, "recorder.log"))
+        made = [call.args[0] for call in make.call_args_list]
+        self.assertTrue({root, state} <= set(made), made)
+        for call in make.call_args_list:
+            # No mode, by position or by name.
+            self.assertEqual((len(call.args), "mode" in call.kwargs), (1, False), call)
+
+
+class OneListingPerPass(Case):
+    """The supervisor reads the ring's directory once in a pass and shares what it read."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg.update(max_bytes=100, min_free_bytes=0)
+
+    def running_ring(self):
+        made = self.new_ring()
+        for writer in made.writers:
+            writer.proc = mock.Mock()
+            writer.proc.poll.return_value = None
+            writer.started_at = writer.segment_started_at = S.now()
+        return made
+
+    def test_one_pass_reads_the_directory_once(self):
+        for index in range(6):
+            put(self.root, "v", T0 + 300 * index, 30)
+            put(self.root, "a", T0 + 300 * index, 5)
+        made = self.running_ring()
+        # A pass may give a writer a new file or restart it; nothing here may start one.
+        with mock.patch.object(S.Writer, "start"), \
+                mock.patch.object(S.Writer, "_stop_pair"), \
+                mock.patch.object(os, "listdir", wraps=os.listdir) as listdir:
+            listing = made.listing()
+            per = [writer.tick(True, listing) for writer in made.writers]
+            made.prune(listing)
+            status = made.status(per, listing)
+        reads = [call for call in listdir.call_args_list if call.args and call.args[0] == self.root]
+        self.assertEqual(len(reads), 1)
+        # Pruning keeps the shared listing true, so the status counts what is left on disk.
+        on_disk = segment_files(self.root)
+        self.assertEqual(status["segments"]["video"] + status["segments"]["audio"], len(on_disk))
+        self.assertEqual(status["pruned"]["files"], 12 - len(on_disk))
+
+    def test_the_loop_reads_the_directory_once_per_pass(self):
+        for index in range(3):
+            put(self.root, "v", T0 + 300 * index, 10)
+            put(self.root, "a", T0 + 300 * index, 5)
+        made = self.running_ring()
+        listings = []
+        real_init = S.Listing.__init__
+
+        def counting(listing, root, prefixes):
+            listings.append(root)
+            real_init(listing, root, prefixes)
+
+        def end_after_one_pass(_seconds):
+            made.stop_flag = True
+
+        saved = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+        try:
+            with mock.patch.object(S.Listing, "__init__", counting), \
+                    mock.patch.object(S, "desktop_signal", return_value=":7"), \
+                    mock.patch.object(S.Writer, "start"), \
+                    mock.patch.object(S.Writer, "stop"), \
+                    mock.patch.object(S.Writer, "_stop_pair"), \
+                    mock.patch.object(S.time, "sleep", side_effect=end_after_one_pass):
+                self.assertEqual(made.run(), 0)
+        finally:
+            for number, handler in saved.items():
+                signal.signal(number, handler)
+        # One listing for the pass and one for the status written on the way out.
+        self.assertEqual(listings, [self.root, self.root])
+        with open(self.cfg["status_path"], encoding="utf-8") as source:
+            status = json.load(source)
+        self.assertEqual((status["signal"], status["video"]["state"]), (":7", "stopped"))
+        text = self.log_text()
+        self.assertIn("signal: :7", text)
+        self.assertIn("recorder stopped", text)
+
+    def test_without_a_listing_each_step_reads_for_itself(self):
+        put(self.root, "v", T0, 10)
+        put(self.root, "a", T0, 2)
+        made = self.new_ring()
+        status = made.status([{"state": "running"}, {"state": "idle"}])
+        self.assertEqual((status["segments"]["video"], status["segments"]["audio"]), (1, 1))
+        made.prune()
+        self.assertEqual(len(segment_files(self.root)), 2)
+        self.assertEqual(made.writers[0].output_bytes(), 10)
+
+
+class Commands(Case):
+    def writers(self):
+        return S.ring_writers(self.cfg, io.StringIO())
+
+    def test_the_commands_for_a_named_display_and_named_sources(self):
+        self.cfg["video_encoder"] = "auto"
+        video, audio = self.writers()
+        base = "ffmpeg -hide_banner -loglevel error -nostdin -y".split()
+        grab = ("-f x11grab -framerate 30 -draw_mouse 1 "
+                "-use_wallclock_as_timestamps 1 -i :7").split()
+        out = "-flush_packets 1 -f matroska -cluster_time_limit 1000".split()
+        with mock.patch.object(S, "vaapi_usable", return_value=True):
+            self.assertEqual(
+                video.video_command("v.mkv"),
+                base + ["-vaapi_device", "/dev/dri/renderD128"] + grab
+                + ["-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
+                          "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
+                          "out_color_primaries=bt709:out_color_transfer=bt709"]
+                + "-c:v h264_vaapi -rc_mode CQP -qp 26 -bf 0 -g 60".split() + out + ["v.mkv"])
+        video.encoder = "libx264"
+        self.assertEqual(
+            video.video_command("v.mkv"),
+            base + grab + ("-c:v libx264 -preset veryfast -crf 28 -g 60 -keyint_min 60 "
+                           "-pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2").split()
+            + out + ["v.mkv"])
+        self.assertEqual(
+            audio.audio_command("a.mkv"),
+            base + ("-f pulse -use_wallclock_as_timestamps 1 -i far.monitor "
+                    "-f pulse -use_wallclock_as_timestamps 1 -i mic "
+                    "-map 0:a -map 1:a -c:a libopus -b:a 40k -application audio -ac 1 "
+                    "-metadata:s:a:0 title=far -metadata:s:a:1 title=near").split()
+            + out + ["a.mkv"])
+
+    def test_names_and_period_are_the_rings(self):
+        writers = self.writers()
+        self.assertEqual([(w.name, w.prefix) for w in writers],
+                         [("video", ring.VIDEO), ("audio", ring.AUDIO)])
+        self.assertEqual(self.cfg["segment_seconds"], ring.PERIOD)
+        for writer in writers:
+            name = ring.segment_name(writer.prefix, T0)
+            # The pattern is for ffmpeg, which names the files it cuts; the supervisor names
+            # the others. Both give the ring's names.
+            self.assertEqual(time.strftime(writer.pattern(), time.gmtime(T0)),
+                             os.path.join(self.root, name))
+            with mock.patch.object(S, "now", return_value=T0 + 0.9):
+                self.assertEqual(writer.target(), os.path.join(self.root, name))
+
+    def test_a_percent_sign_in_the_directory_stays_one(self):
+        # `%d` would become the day of the month if the pattern took the directory as it is.
+        self.cfg["root"] = os.path.join(self.tmp, "50%done 100%")
+        writer = S.Writer("video", "v", self.cfg, io.StringIO())
+        self.assertEqual(time.strftime(writer.pattern(), time.gmtime(T0)),
+                         os.path.join(self.cfg["root"], ring.segment_name("v", T0)))
+
+    def test_video_is_full_motion_with_keyframes_to_seek_to(self):
+        video, _audio = self.writers()
+        command = video.video_command()
+        self.assertIn("x11grab", command)
+        self.assertEqual(command[command.index("-i") + 1], ":7")
+        fps = float(command[command.index("-framerate") + 1])
+        self.assertEqual(fps, 30)
+        self.assertEqual(command[command.index("-c:v") + 1], "libx264")
+        self.assertEqual(int(command[command.index("-g") + 1]), fps * 2)
+        # One file, which the supervisor replaces on the clock, flushed with every packet so
+        # that its growth shows.
+        self.assertNotIn("-segment_atclocktime", command)
+        self.assertIn("-flush_packets", command)
+        self.assertEqual(os.path.dirname(command[-1]), self.root)
+        self.assertIsNotNone(ring.parse_name(os.path.basename(command[-1])))
+        self.assertIsNone(video.feeder_command())
+
+    def test_sound_is_two_titled_opus_streams_in_one_file(self):
+        _video, audio = self.writers()
+        command = audio.audio_command("a.mkv")
+        inputs = [command[index + 1] for index, word in enumerate(command) if word == "-i"]
+        self.assertEqual(inputs, ["far.monitor", "mic"])
+        self.assertEqual(command.count("-map"), 2)
+        self.assertIn("libopus", command)
+        # Each stream says which side it is.
+        self.assertLess(command.index("title=far"), command.index("title=near"))
+        self.assertIsNone(audio.feeder_command())
+
+    def test_the_writers_clock_is_utc_whatever_this_computers_zone(self):
+        video, audio = self.writers()
+        with mock.patch.dict(os.environ, {"TZ": "XYZ-13"}):
+            self.assertEqual((video._env()["TZ"], audio._env()["TZ"]), ("UTC", "UTC"))
+
+    def test_a_child_finds_the_package_from_any_directory(self):
+        video, _audio = self.writers()
+        checkout = str(Path(S.__file__).resolve().parents[3])
+        self.assertIn(checkout, video._env()["PYTHONPATH"].split(os.pathsep))
+
+    def test_the_display_is_read_with_its_access_cookie(self):
+        cookie = os.path.join(self.tmp, "cookie")
+        self.cfg["xauthority"] = cookie
+        video, _audio = self.writers()
+        env = video._env()
+        self.assertEqual((env["DISPLAY"], env["XAUTHORITY"]), (":7", cookie))
+        with mock.patch.object(S.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout="")
+            self.assertTrue(S.display_alive(":7", cookie))
+            S.display_size(":7", cookie)
+        self.assertEqual(run.call_count, 2)
+        for call in run.call_args_list:
+            self.assertEqual(call.args[0], ["xdpyinfo"])
+            self.assertEqual((call.kwargs["env"]["DISPLAY"], call.kwargs["env"]["XAUTHORITY"]),
+                             (":7", cookie))
+
+    def test_the_size_of_a_display_is_read_and_a_silent_display_has_none(self):
+        told = ("name of display:    :7\n"
+                "  dimensions:    1920x1080 pixels (508x285 millimeters)\n")
+        with mock.patch.object(S.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout=told)
+            self.assertEqual(S.display_size(":7"), "1920x1080")
+            run.return_value = mock.Mock(returncode=1, stdout="")
+            self.assertEqual(S.display_size(":7"), "")
+            self.assertFalse(S.display_alive(":7"))
+            run.side_effect = FileNotFoundError("xdpyinfo")
+            self.assertEqual(S.display_size(":7"), "")
+            self.assertFalse(S.display_alive(":7"))
+            run.side_effect = subprocess.TimeoutExpired("xdpyinfo", 5)
+            self.assertFalse(S.display_alive(":7"))
+
+
+class Gate(Case):
+    def test_recording_needs_the_display_the_pairing_and_no_pause(self):
+        paired, paused = Path(self.cfg["bound_path"]), Path(self.cfg["pause_path"])
+        paired.touch()
+        with mock.patch.object(S, "display_alive", return_value=True) as alive:
+            self.assertEqual(S.desktop_signal(self.cfg), ":7")
+            alive.assert_called_once_with(":7", None)
+            paused.touch()
+            self.assertEqual(S.desktop_signal(self.cfg), "")
+            paused.unlink()
+            paired.unlink()
+            self.assertEqual(S.desktop_signal(self.cfg), "")
+            # Settings that name no such file ask for no pairing.
+            self.assertEqual(S.desktop_signal(dict(self.cfg, bound_path="")), ":7")
+        paired.touch()
+        with mock.patch.object(S, "display_alive", return_value=False):
+            self.assertEqual(S.desktop_signal(self.cfg), "")
+
+
+class Encoder(Case):
+    """H.264 on the GPU through VA-API where that works, libx264 where it does not."""
+
+    def setUp(self):
+        super().setUp()
+        self.log = io.StringIO()
+
+    def writer(self, encoder):
+        self.cfg["video_encoder"] = encoder
+        return S.Writer("video", "v", self.cfg, self.log)
+
+    def test_vaapi_keeps_the_cadence_and_converts_the_colours_on_the_gpu(self):
+        command = self.writer("vaapi").video_command("v.mkv")
+        # ffmpeg wants the device opened before the input.
+        self.assertLess(command.index("-vaapi_device"), command.index("-i"))
+        self.assertEqual(command[command.index("-vaapi_device") + 1], "/dev/dri/renderD128")
+        self.assertEqual(command[command.index("-i") + 1], ":7")
+        self.assertEqual(command[command.index("-framerate") + 1], "30")
+        self.assertEqual(command[command.index("-c:v") + 1], "h264_vaapi")
+        self.assertEqual(command[command.index("-qp") + 1], "26")
+        self.assertEqual(command[command.index("-g") + 1], "60")
+        self.assertEqual(command[command.index("-bf") + 1], "0")
+        filters = command[command.index("-vf") + 1]
+        self.assertEqual(filters, S.VAAPI_FILTERS)
+        # Converted on the GPU and tagged, never left with the grab's RGB tag.
+        self.assertIn("hwupload,scale_vaapi=format=nv12", filters)
+        self.assertIn("out_color_matrix=bt709", filters)
+        self.assertNotIn("libx264", command)
+        self.assertEqual(command[-7:], ["-flush_packets", "1", "-f", "matroska",
+                                        "-cluster_time_limit", "1000", "v.mkv"])
+
+    def test_auto_tests_once_and_keeps_what_works(self):
+        writer = self.writer("auto")
+        with mock.patch.object(S, "vaapi_usable", return_value=True) as test:
+            self.assertIn("h264_vaapi", writer.video_command("a.mkv"))
+            self.assertIn("h264_vaapi", writer.video_command("b.mkv"))
+        self.assertEqual(test.call_count, 1)
+        self.assertEqual(writer.encoder, "vaapi")
+        self.assertIn("video: encoder vaapi\n", self.log.getvalue())
+
+    def test_auto_falls_back_to_libx264_and_says_why(self):
+        writer = self.writer("auto")
+        with mock.patch.object(S, "vaapi_usable", return_value=False):
+            command = writer.video_command("a.mkv")
+        self.assertEqual(command[command.index("-c:v") + 1], "libx264")
+        self.assertNotIn("-vaapi_device", command)
+        self.assertIn("video: encoder libx264 (VA-API did not encode on /dev/dri/renderD128)",
+                      self.log.getvalue())
+
+    def test_a_fixed_encoder_is_not_tested(self):
+        with mock.patch.object(S, "vaapi_usable") as test:
+            self.assertEqual(self.writer("libx264").video_encoder(), "libx264")
+            self.assertEqual(self.writer("vaapi").video_encoder(), "vaapi")
+        test.assert_not_called()
+
+    def test_the_test_encode_goes_through_the_writers_own_filters(self):
+        self.cfg["vaapi_device"] = os.path.join(self.tmp, "renderD128")
+        with mock.patch.object(S.subprocess, "run") as run:
+            self.assertFalse(S.vaapi_usable(self.cfg))      # no such device: nothing is run
+            run.assert_not_called()
+            Path(self.cfg["vaapi_device"]).touch()
+            run.return_value = mock.Mock(returncode=0)
+            self.assertTrue(S.vaapi_usable(self.cfg))
+            command = run.call_args.args[0]
+            run.return_value = mock.Mock(returncode=1)
+            self.assertFalse(S.vaapi_usable(self.cfg))
+            run.side_effect = subprocess.TimeoutExpired("ffmpeg", 30)
+            self.assertFalse(S.vaapi_usable(self.cfg))
+        self.assertIn("h264_vaapi", command)
+        self.assertIn("format=bgr0," + S.VAAPI_FILTERS, command)
+        self.assertEqual(command[command.index("-vaapi_device") + 1], self.cfg["vaapi_device"])
+        self.assertEqual(command[command.index("-qp") + 1], "26")
+        self.assertEqual(command[-3:], ["-f", "null", "-"])
+
+    def test_three_early_ends_of_vaapi_switch_the_run_to_libx264(self):
+        writer = self.writer("vaapi")
+        writer.video_encoder()
+        with mock.patch.object(S, "now", return_value=1000.0):
+            writer.started_at = 700.0           # a long run forgets earlier ends
+            writer.encoder_failures = 2
+            writer._note_exit()
+            self.assertEqual((writer.encoder, writer.encoder_failures), ("vaapi", 0))
+            for expected in (1, 2):
+                writer.started_at = 999.0
+                writer._note_exit()
+                self.assertEqual((writer.encoder, writer.encoder_failures), ("vaapi", expected))
+            writer.started_at = 980.5           # 19.5 s: still early
+            writer._note_exit()
+        self.assertEqual((writer.encoder, writer.encoder_failures), ("libx264", 0))
+        self.assertIn("using libx264 for the rest of this run", self.log.getvalue())
+        command = writer.video_command("a.mkv")
+        self.assertEqual(command[command.index("-c:v") + 1], "libx264")
+
+    def test_an_early_end_of_libx264_changes_nothing(self):
+        writer = self.writer("libx264")
+        writer.video_encoder()
+        with mock.patch.object(S, "now", return_value=1000.0):
+            for _ in range(5):
+                writer.started_at = 999.0
+                writer._note_exit()
+        self.assertEqual((writer.encoder, writer.encoder_failures), ("libx264", 0))
+
+    def test_a_closed_segment_says_what_its_writer_cost(self):
+        writer = self.writer("vaapi")
+        writer.video_encoder()
+        writer.segment_started_at = 1000.0
+        with mock.patch.object(S, "now", return_value=1300.0), \
+                mock.patch.object(S, "process_cpu_seconds", return_value=27.0) as cost:
+            writer._account_segment(mock.Mock(pid=4321))
+            writer._account_segment(None)
+        cost.assert_called_once_with(4321)
+        self.assertEqual(writer.report(), {
+            "encoder": "vaapi",
+            "last_segment": {"cpu_seconds": 27.0, "wall_seconds": 300.0, "cores": 0.09,
+                             "encoder": "vaapi"}})
+        # The sound writer says its cost as well, and has no encoder to name.
+        audio = S.Writer("audio", "a", self.cfg, self.log)
+        self.assertEqual(audio.report(), {"last_segment": None})
+        # Where the system does not tell a process's CPU time, the last answer stays.
+        with mock.patch.object(S, "now", return_value=1600.0), \
+                mock.patch.object(S, "process_cpu_seconds", return_value=None):
+            writer._account_segment(mock.Mock(pid=4321))
+        self.assertEqual(writer.report()["last_segment"]["cpu_seconds"], 27.0)
+
+    @unittest.skipUnless(os.path.exists("/proc/self/stat"), "needs /proc")
+    def test_cpu_time_is_read_for_this_process(self):
+        used = S.process_cpu_seconds(os.getpid())
+        self.assertIsNotNone(used)
+        self.assertGreaterEqual(used, 0.0)
+
+    def test_a_process_that_is_not_there_has_no_cpu_time(self):
+        self.assertIsNone(S.process_cpu_seconds(2 ** 22 + 7))
+
+
+class CaptureSeam(Case):
+    """What the supervisor asks of a capture module, with a fake in the module's place."""
+
+    def launcher(self):
+        """Replaces `Popen`: children that end when they are signalled."""
+        children = []
+
+        def launch(command, **kwargs):
+            child = mock.Mock(args=command, pid=2 ** 22 + 7, kwargs=kwargs)
+            child.poll.return_value = None
+            child.send_signal.side_effect = lambda number: setattr(child.poll, "return_value",
+                                                                   -number)
+            children.append(child)
+            return child
+
+        self.enterContext(mock.patch.object(S.subprocess, "Popen", side_effect=launch))
+        self.enterContext(mock.patch.object(S, "display_size", side_effect=AssertionError))
+        return children
+
+    def test_the_module_is_chosen_by_the_system(self):
+        for platform, name in (("win32", "windows"), ("darwin", "macos"), ("linux", "linux"),
+                               ("freebsd14", "linux")):
+            with mock.patch.object(S.sys, "platform", platform), \
+                    mock.patch.object(S.importlib, "import_module") as load:
+                self.assertIs(S.capture_module(), load.return_value)
+            load.assert_called_once_with("jobos.client.recorder." + name)
+
+    def test_auto_builds_the_capture_with_the_settings_and_both_writers(self):
+        made = self.capturing_ring()
+        capture = made.capture
+        self.assertIsInstance(capture, FakeCapture)
+        self.assertIs(capture.cfg, made.cfg)
+        self.assertIs(capture.writers, made.writers)
+        self.assertIs(capture.die_with_parent, S._die_with_parent)
+        video, audio = made.writers
+        self.assertEqual((video.name, audio.name), ("video", "audio"))
+        self.assertIs(video.capture, capture)
+        self.assertIs(audio.capture, capture)
+
+    def test_the_capture_supplies_inputs_maps_feeders_and_the_environment(self):
+        made = self.capturing_ring()
+        video, audio = made.writers
+        base = "ffmpeg -hide_banner -loglevel error -nostdin -y".split()
+        out = "-flush_packets 1 -f matroska -cluster_time_limit 1000".split()
+        self.assertEqual(video.video_command("v.mkv"),
+                         base + "-f rawvideo -i - -c:v fake264".split() + out + ["v.mkv"])
+        self.assertEqual(video.encoder, "fake264")
+        self.assertEqual(
+            audio.audio_command("a.mkv"),
+            base + ("-f s16le -ar 48000 -ac 2 -i - -map [far] -map [near] "
+                    "-c:a libopus -b:a 40k -application audio -ac 1 "
+                    "-metadata:s:a:0 title=far -metadata:s:a:1 title=near").split()
+            + out + ["a.mkv"])
+        self.assertEqual((video.feeder_command(), audio.feeder_command()),
+                         (["feeder", "video"], ["feeder", "audio"]))
+        with mock.patch.dict(os.environ, {"DISPLAY": ":99"}):
+            env = video._env()
+        # The display is the capture module's matter; the settings' display is not put in.
+        self.assertEqual((env["CAPTURE"], env["TZ"], env["DISPLAY"]), ("set", "UTC", ":99"))
+
+    def test_a_feeder_that_lasts_lets_ffmpeg_cut_the_files(self):
+        made = self.capturing_ring()
+        made.capture.lasting = ("video",)
+        video, audio = made.writers
+        self.assertEqual((video.cut_by_ffmpeg(), audio.cut_by_ffmpeg()), (True, False))
+        command = video.video_command("ignored.mkv")
+        self.assertEqual(
+            command[command.index("fake264") + 1:],
+            ["-f", "segment", "-segment_time", "300", "-segment_atclocktime", "1",
+             "-reset_timestamps", "1", "-strftime", "1",
+             "-segment_format_options", "flush_packets=1:cluster_time_limit=1000",
+             video.pattern()])
+        # The supervisor leaves such a writer alone at a boundary, and still cuts the other.
+        for writer in made.writers:
+            writer.proc = mock.Mock(poll=mock.Mock(return_value=None))
+            writer.segment_started_at = S.now() - 2 * self.cfg["segment_seconds"]
+        self.assertEqual((video.roll_due(), audio.roll_due()), (False, True))
+
+    def test_a_feeder_is_started_first_and_its_output_given_to_the_encoder(self):
+        children = self.launcher()
+        made = self.capturing_ring()
+        video = made.writers[0]
+        with mock.patch.object(S, "now", return_value=float(T0)):
+            video.start()
+        feeder, encoder = children
+        self.assertEqual(feeder.args, ["feeder", "video"])
+        self.assertEqual(feeder.kwargs["stdout"], subprocess.PIPE)
+        self.assertIs(feeder.kwargs["stderr"], made.logfh)
+        self.assertEqual(encoder.args[0], "ffmpeg")
+        self.assertEqual(encoder.args[-1], os.path.join(self.root, ring.segment_name("v", T0)))
+        self.assertIs(encoder.kwargs["stdin"], feeder.stdout)
+        # The supervisor keeps no end of the pipe.
+        feeder.stdout.close.assert_called_once_with()
+        for child in children:
+            self.assertEqual(child.kwargs["env"]["TZ"], "UTC")
+            self.assertEqual(child.kwargs["env"]["CAPTURE"], "set")
+            for key, value in S.CHILD.items():
+                self.assertEqual(child.kwargs[key], value)
+        self.assertIs(video.feeder, feeder)
+        self.assertIs(video.proc, encoder)
+        self.assertEqual((video.restarts, video.started_at, video.segment_started_at),
+                         (1, float(T0), float(T0)))
+        self.assertTrue(video.alive())
+
+    def test_an_encoder_that_cannot_be_started_leaves_no_open_pipe(self):
+        children = self.launcher()
+        made = self.capturing_ring()
+        video = made.writers[0]
+        launch = S.subprocess.Popen.side_effect
+
+        def only_the_feeder(command, **kwargs):
+            if command[0] == "ffmpeg":
+                raise FileNotFoundError("ffmpeg")
+            return launch(command, **kwargs)
+
+        S.subprocess.Popen.side_effect = only_the_feeder
+        with self.assertRaises(FileNotFoundError):
+            video.start()
+        [feeder] = children
+        feeder.stdout.close.assert_called_once_with()
+        # The feeder is still the writer's, so that stopping the writer ends it.
+        video.stop()
+        feeder.send_signal.assert_called_once_with(signal.SIGTERM)
+
+    def test_a_feeder_that_ended_is_told_to_the_capture_and_both_are_replaced(self):
+        children = self.launcher()
+        made = self.capturing_ring()
+        video = made.writers[0]
+        self.assertEqual(video.tick(True)["state"], "running")
+        feeder, encoder = children
+        feeder.poll.return_value = 3
+        self.assertFalse(video.alive())
+        state = video.tick(True)
+        self.assertEqual(made.capture.exits, [(3, "video")])
+        # The half that still ran was closed properly, then a new pair started.
+        encoder.send_signal.assert_called_once_with(signal.SIGINT)
+        feeder.send_signal.assert_not_called()
+        self.assertEqual(len(children), 4)
+        self.assertEqual((state["state"], state["restarts"], state["alive"]), ("running", 2, True))
+
+    def test_without_a_signal_no_child_is_started(self):
+        children = self.launcher()
+        made = self.capturing_ring()
+        for writer in made.writers:
+            self.assertEqual(writer.tick(False)["state"], "no_signal")
+        self.assertEqual(children, [])
+
+    def run_one_pass(self, made):
+        def end_after_one_pass(_seconds):
+            made.stop_flag = True
+
+        saved = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+        try:
+            with mock.patch.object(S.time, "sleep", side_effect=end_after_one_pass):
+                self.assertEqual(made.run(), 0)
+        finally:
+            for number, handler in saved.items():
+                signal.signal(number, handler)
+        with open(self.cfg["status_path"], encoding="utf-8") as source:
+            return json.load(source)
+
+    def test_each_pass_asks_the_capture_and_the_end_closes_it(self):
+        children = self.launcher()
+        newest = put(self.root, "v", T0, 7)
+        made = self.capturing_ring()
+        status = self.run_one_pass(made)
+        capture = made.capture
+        self.assertEqual(capture.asked, ["signal", "close"])
+        self.assertIs(capture.given, S.desktop_signal)
+        # It is shown the video segments, and what it reports goes into both status files.
+        self.assertEqual(capture.reports, [[(newest, 7, T0)]] * 2)
+        self.assertEqual(capture.written, [{"gate": "recording"}] * 2)
+        self.assertEqual(status["capture"], {"gate": "recording"})
+        self.assertEqual((status["signal"], status["video"]["state"], status["audio"]["state"]),
+                         ("screen 1", "stopped", "stopped"))
+        self.assertEqual(made.writers[0].encoder, "fake264")
+        # Two pairs were started, and each process was told once to end.
+        self.assertEqual([child.args[0] for child in children],
+                         ["feeder", "ffmpeg", "feeder", "ffmpeg"])
+        for child in children:
+            child.send_signal.assert_called_once()
+        self.assertIn("signal: screen 1", self.log_text())
+
+    def test_a_capture_that_says_no_keeps_the_writers_off(self):
+        children = self.launcher()
+        made = self.capturing_ring()
+        made.capture.answer = ""
+        status = self.run_one_pass(made)
+        self.assertEqual(children, [])
+        self.assertEqual(status["signal"], "")
+        self.assertEqual(status["capture"], {"gate": "paused"})
+        self.assertIn("signal: none", self.log_text())
+
+
+class Stopping(unittest.TestCase):
+    """How a pair of processes is ended so that the encoder can close its file."""
+
+    CHILD = ("import signal, sys, time\n"
+             "signal.signal(signal.SIGINT, lambda *_: sys.exit(21))\n"
+             "signal.signal(signal.SIGTERM, lambda *_: sys.exit(22))\n"
+             "print('ready', flush=True)\n"
+             "time.sleep(60)\n")
+
+    def child(self):
+        process = subprocess.Popen([sys.executable, "-c", self.CHILD], stdout=subprocess.PIPE)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        self.assertEqual(process.stdout.readline().strip(), b"ready")
+        return process
+
+    @unittest.skipUnless(os.name == "posix", "needs signals that a process can answer")
+    def test_the_encoder_is_interrupted_and_the_feeder_terminated(self):
+        encoder, feeder = self.child(), self.child()
+        began = time.monotonic()
+        S.Writer._stop_pair(encoder, feeder)
+        self.assertEqual((encoder.poll(), feeder.poll()), (21, 22))
+        self.assertLess(time.monotonic() - began, 4)
+
+    def test_on_windows_only_the_feeder_is_told_to_end(self):
+        encoder, feeder = mock.Mock(), mock.Mock()
+        encoder.poll.side_effect = [None, 0, 0, 0]
+        feeder.poll.side_effect = [None, 1, 1, 1]
+        with mock.patch.object(S, "WINDOWS", True), mock.patch.object(S.time, "sleep"):
+            S.Writer._stop_pair(encoder, feeder)
+        encoder.send_signal.assert_not_called()
+        encoder.kill.assert_not_called()
+        feeder.send_signal.assert_called_once_with(signal.SIGTERM)
+
+    def test_what_still_runs_after_five_seconds_is_killed(self):
+        encoder, feeder = mock.Mock(), mock.Mock()
+        encoder.poll.return_value = feeder.poll.return_value = None
+        clock = [100.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        with mock.patch.object(S, "WINDOWS", False), \
+                mock.patch.object(S, "now", side_effect=lambda: clock[0]), \
+                mock.patch.object(S.time, "sleep", side_effect=sleep):
+            S.Writer._stop_pair(encoder, feeder)
+        encoder.send_signal.assert_called_once_with(signal.SIGINT)
+        feeder.send_signal.assert_called_once_with(signal.SIGTERM)
+        encoder.kill.assert_called_once_with()
+        feeder.kill.assert_called_once_with()
+        self.assertAlmostEqual(clock[0], 105.0, delta=0.2)
+
+    def test_a_process_that_is_gone_is_left_alone(self):
+        encoder = mock.Mock()
+        encoder.poll.return_value = 0
+        S.Writer._stop_pair(encoder, None)
+        S.Writer._stop_pair(None, None)
+        encoder.send_signal.assert_not_called()
+        encoder.kill.assert_not_called()
+
+
+class EntryPoint(Case):
+    def main(self, *arguments, ffmpeg=True):
+        """`main` with the recorder itself replaced: `(exit code, settings it was started with
+        or None, what went to stdout, what went to stderr)`. Whether this computer has an
+        ffmpeg is the test's to say."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(S, "Ring") as made, \
+                mock.patch.object(S.shutil, "which", lambda name: name if ffmpeg else None), \
+                mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            made.return_value.run.return_value = 0
+            code = S.main(list(arguments))
+        started = made.call_args.args[0] if made.called else None
+        return code, started, out.getvalue(), err.getvalue()
+
+    def settings_file(self, value):
+        path = os.path.join(self.tmp, "recorder.json")
+        with open(path, "w", encoding="utf-8") as out:
+            out.write(value if isinstance(value, str) else json.dumps(value))
+        return path
+
+    def test_without_a_settings_file_the_defaults_record(self):
+        code, started, _out, err = self.main()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(started, self.defaults())
+
+    def test_the_settings_file_of_the_configuration_directory_is_applied(self):
+        os.makedirs(os.path.join(self.home, "config"))
+        with open(os.path.join(self.home, "config", "recorder.json"), "w", encoding="utf-8") as out:
+            json.dump({"max_bytes": 12345}, out)
+        code, started, _out, _err = self.main()
+        self.assertEqual((code, started["max_bytes"]), (0, 12345))
+
+    def test_a_named_settings_file_that_is_missing_stops_the_start(self):
+        missing = os.path.join(self.tmp, "missing.json")
+        code, started, _out, err = self.main("--config", missing)
+        self.assertEqual((code, started), (1, None))
+        self.assertIn(missing, err)
+
+    def test_a_settings_file_that_cannot_be_read_stops_the_start(self):
+        path = self.settings_file("{broken")
+        code, started, _out, err = self.main("--config", path)
+        self.assertEqual((code, started), (1, None))
+        self.assertIn(path, err)
+
+    def test_without_a_capture_module_the_devices_must_be_named(self):
+        path = self.settings_file({"capture": "none", "display": ":7"})
+        code, started, _out, err = self.main("--config", path)
+        self.assertEqual((code, started), (1, None))
+        self.assertIn("far_source, near_source", err)
+        self.assertNotIn("display", err)
+        path = self.settings_file({"capture": "none", "display": ":7", "far_source": "far.monitor",
+                                   "near_source": "mic"})
+        code, started, _out, _err = self.main("--config", path)
+        self.assertEqual((code, started["display"]), (0, ":7"))
+
+    def test_a_computer_without_ffmpeg_is_told_so_at_the_start(self):
+        code, started, _out, err = self.main(ffmpeg=False)
+        self.assertEqual((code, started), (1, None))
+        self.assertIn("cannot find ffmpeg (ffmpeg)", err)
+        # Reading what is there needs no encoder.
+        Path(self.root, "status.json").write_text("{}", encoding="utf-8")
+        code, _started, out, _err = self.main("--root", self.root, "--status", ffmpeg=False)
+        self.assertEqual((code, out.strip()), (0, "{}"))
+
+    def test_the_command_line_overrides_the_settings_file(self):
+        path = self.settings_file({"segment_seconds": 60, "max_bytes": 5})
+        code, started, _out, _err = self.main("--config", path, "--segment-seconds", "120",
+                                              "--max-bytes", "7")
+        self.assertEqual((code, started["segment_seconds"], started["max_bytes"]), (0, 120, 7))
+
+    def test_a_named_directory_takes_the_status_and_the_log_with_it(self):
+        code, started, _out, _err = self.main("--root", self.root)
+        self.assertEqual(code, 0)
+        self.assertEqual((started["root"], started["status_path"], started["log_path"]),
+                         (self.root, os.path.join(self.root, "status.json"),
+                          os.path.join(self.root, "recorder.log")))
+
+    def test_the_status_file_is_printed(self):
+        code, started, _out, err = self.main("--root", self.root, "--status")
+        self.assertEqual((code, started), (1, None))
+        self.assertIn("no status", err)
+        Path(self.root, "status.json").write_text('{"signal": ""}', encoding="utf-8")
+        code, started, out, _err = self.main("--root", self.root, "--status")
+        self.assertEqual((code, started, json.loads(out)), (0, None, {"signal": ""}))
+
+    def test_the_module_runs_as_a_program(self):
+        Path(self.root, "status.json").write_text('{"signal": ""}', encoding="utf-8")
+        env = helper_environment(dict(os.environ, JOBOS_HOME=self.home))
+        done = subprocess.run(
+            [sys.executable, "-B", "-m", "jobos.client.recorder.supervisor", "--root", self.root,
+             "--status"], capture_output=True, text=True, env=env, cwd=self.tmp, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), {"signal": ""})
+
+    def test_the_probe_beside_the_encoder_is_preferred(self):
+        self.assertEqual(S.ffprobe_for("ffmpeg"), "ffprobe")
+        for suffix in ("", ".exe"):
+            ffmpeg = os.path.join(self.tmp, "ffmpeg" + suffix)
+            self.assertEqual(S.ffprobe_for(ffmpeg), "ffprobe")      # none beside it
+            beside = os.path.join(self.tmp, "ffprobe" + suffix)
+            Path(beside).touch()
+            self.assertEqual(S.ffprobe_for(ffmpeg), beside)
+            os.remove(beside)
+
+
+def sound(path, far, near, seconds=20, titles=("far", "near")):
+    """An audio segment as the recorder writes it: two mono Opus streams, titled by side. A
+    side that is on carries pink noise, which Opus can squeeze as little as speech; a side that
+    is off carries silence."""
+    def source(on):
+        return ("anoisesrc=color=pink:amplitude=0.3:sample_rate=48000" if on
+                else "anullsrc=r=48000:cl=mono")
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", source(far),
+         "-f", "lavfi", "-i", source(near), "-t", str(seconds), "-map", "0:a", "-map", "1:a",
+         "-c:a", "libopus", "-b:a", "40k", "-application", "audio", "-ac", "1",
+         "-metadata:s:a:0", "title=" + titles[0], "-metadata:s:a:1", "title=" + titles[1],
+         "-flush_packets", "1", "-f", "matroska", "-cluster_time_limit", "1000", path],
+        check=True, capture_output=True)
+
+
+@unittest.skipUnless(TOOLS, "needs ffmpeg and ffprobe")
+class TrackBytes(unittest.TestCase):
+    """The bytes of each side, counted by ffprobe in files made the way the recorder makes
+    them."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+
+    def test_the_microphone_alone_leaves_the_far_side_where_silence_has_it(self):
+        quiet = os.path.join(self.tmp, ring.segment_name("a", T0))
+        alone = os.path.join(self.tmp, ring.segment_name("a", T0 + 300))
+        sound(quiet, far=False, near=False)
+        sound(alone, far=False, near=True)
+        silent, talking = S.track_bytes(quiet), S.track_bytes(alone)
+        # The whole file grows several times over with the microphone ...
+        self.assertGreater(os.path.getsize(alone), 3 * os.path.getsize(quiet))
+        # ... and the far side does not move.
+        self.assertLess(abs(talking["far"] - silent["far"]), 0.1 * silent["far"] + 2000)
+        self.assertGreater(talking["near"], 5 * silent["near"])
+
+    def test_a_side_is_found_by_its_title_not_by_its_place(self):
+        path = os.path.join(self.tmp, ring.segment_name("a", T0))
+        sound(path, far=False, near=True, titles=("near", "far"))
+        sizes = S.track_bytes(path)
+        self.assertGreater(sizes["far"], 5 * sizes["near"])
+
+    def test_a_file_that_cannot_be_read_is_unknown_not_silent(self):
+        path = os.path.join(self.tmp, ring.segment_name("a", T0))
+        with open(path, "wb") as out:
+            out.write(b"not a Matroska file")
+        self.assertIsNone(S.track_bytes(path))
+        self.assertIsNone(S.track_bytes(path, ffprobe=os.path.join(self.tmp, "no-such-program")))
+
+
+@unittest.skipUnless(TOOLS, "needs ffmpeg and ffprobe")
+class TrackSizes(unittest.TestCase):
+    """Each closed segment is measured once, and the one being written every time."""
+
+    @classmethod
+    def setUpClass(cls):
+        made = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(made.cleanup)
+        cls.quiet = os.path.join(made.name, "quiet.mkv")
+        cls.playing = os.path.join(made.name, "playing.mkv")
+        sound(cls.quiet, far=False, near=False)
+        sound(cls.playing, far=True, near=False)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.names = [ring.segment_name("a", T0 + 300 * index) for index in range(3)]
+        for name, source in zip(self.names, (self.quiet, self.playing, self.quiet)):
+            shutil.copyfile(source, os.path.join(self.root, name))
+        # The two older files were closed long ago; the newest is the one being written.
+        for name in self.names[:-1]:
+            self.age(name)
+        self.measured = []
+        real = S.track_bytes
+
+        def counting(path, ffprobe="ffprobe"):
+            self.measured.append(os.path.basename(path))
+            return real(path, ffprobe)
+
+        self.enterContext(mock.patch.object(S, "track_bytes", side_effect=counting))
+
+    def age(self, name):
+        long_ago = time.time() - 3600
+        os.utime(os.path.join(self.root, name), (long_ago, long_ago))
+
+    def cache(self):
+        with open(os.path.join(self.root, S.TRACKS_CACHE), encoding="utf-8") as source:
+            return json.load(source)
+
+    def test_every_segment_is_answered(self):
+        sizes = S.track_sizes(self.root)
+        self.assertEqual(sorted(sizes), self.names)
+        self.assertEqual(set(sizes[self.names[0]]), {"far", "near"})
+        self.assertGreater(sizes[self.names[1]]["far"], 5 * sizes[self.names[0]]["far"])
+
+    def test_closed_segments_are_kept_and_the_open_one_is_not(self):
+        first = S.track_sizes(self.root)
+        self.assertEqual(sorted(self.cache()), self.names[:-1])
+        self.measured.clear()
+        self.assertEqual(S.track_sizes(self.root), first)
+        self.assertEqual(self.measured, [self.names[-1]],
+                         "a second call measures only the segment being written")
+
+    def test_a_segment_whose_size_changed_is_measured_again(self):
+        S.track_sizes(self.root)
+        shutil.copyfile(self.playing, os.path.join(self.root, self.names[0]))
+        self.age(self.names[0])
+        self.measured.clear()
+        sizes = S.track_sizes(self.root)
+        self.assertIn(self.names[0], self.measured)
+        self.assertGreater(sizes[self.names[0]]["far"], 5 * sizes[self.names[2]]["far"])
+
+    def test_a_pruned_segment_leaves_the_cache(self):
+        S.track_sizes(self.root)
+        os.remove(os.path.join(self.root, self.names[0]))
+        S.track_sizes(self.root)
+        self.assertEqual(sorted(self.cache()), [self.names[1]])
+
+    def test_a_budget_that_ran_out_leaves_the_rest_for_the_next_call(self):
+        sizes = S.track_sizes(self.root, budget_seconds=0)
+        # Nothing that is closed was measured; the segment being written always is.
+        self.assertEqual(sorted(sizes), [self.names[-1]])
+        self.assertEqual(sorted(S.track_sizes(self.root)), self.names)
+
+    def test_a_cache_that_cannot_be_read_is_made_again(self):
+        Path(self.root, S.TRACKS_CACHE).write_text("[not a cache", encoding="utf-8")
+        self.assertEqual(sorted(S.track_sizes(self.root)), self.names)
+        self.assertEqual(sorted(self.cache()), self.names[:-1])
+
+    def test_the_command_line_prints_json(self):
+        home = os.path.join(self.root, "home")
+        done = subprocess.run(
+            [sys.executable, "-B", "-m", "jobos.client.recorder.supervisor", "--tracks",
+             "--root", self.root],
+            capture_output=True, text=True, timeout=120, cwd=self.root,
+            env=helper_environment(dict(os.environ, JOBOS_HOME=home)))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        sizes = json.loads(done.stdout)
+        self.assertEqual(sorted(sizes), self.names)
+        self.assertEqual(set(sizes[self.names[0]]), {"far", "near"})
+
+
+class Patterns(FakeCapture):
+    """A capture whose picture and sound are ffmpeg's own test sources, played at the speed of
+    the clock. The video has a feeder's manner: ffmpeg cuts its files. The far side is a tone,
+    the near side silence."""
+
+    lasting = ("video",)
+    audio_maps = ("0:a", "1:a")
+
+    def set_environment(self, env):
+        pass
+
+    def audio_inputs(self):
+        return ["-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                "-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
+
+    def video_arguments(self):
+        return "libx264", ["-re", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=10",
+                           "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                           "-g", "10", "-pix_fmt", "yuv420p"]
+
+    def feeder_command(self, writer_name):
+        return None
+
+
+@unittest.skipUnless(TOOLS and os.name == "posix", "needs ffmpeg, ffprobe and POSIX signals")
+class RealWriters(unittest.TestCase):
+    """Both writers as real ffmpeg processes, for a few periods of two seconds."""
+
+    def test_segments_are_cut_on_the_clock_named_in_utc_and_closed(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        # A directory whose name `strftime` would rewrite if it were not escaped.
+        root = os.path.join(tmp.name, "ring 50%done")
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": os.path.join(tmp.name, "home")}):
+            cfg = S.defaults()
+        cfg.update(root=root, status_path=os.path.join(root, "status.json"),
+                   log_path=os.path.join(tmp.name, "recorder.log"),
+                   state_dir=os.path.join(tmp.name, "state"), segment_seconds=2)
+        with mock.patch.object(S, "capture_module",
+                               return_value=types.SimpleNamespace(Capture=Patterns)):
+            made = S.Ring(cfg)
+        self.addCleanup(made.logfh.close)
+        self.addCleanup(lambda: [writer.stop() for writer in made.writers])
+        video, audio = made.writers
+
+        began = time.time()
+        # A zone far from UTC: a writer that named its files by this computer's clock would
+        # be hours out.
+        with mock.patch.dict(os.environ, {"TZ": "XYZ-13"}):
+            while time.time() - began < 5:
+                listing = made.listing()
+                states = [writer.tick(True, listing) for writer in made.writers]
+                time.sleep(0.2)
+        self.assertEqual([state["state"] for state in states], ["running", "running"])
+        for writer in made.writers:
+            writer.stop()
+
+        # A new file is not a restart, and no writer stood still or ended.
+        self.assertEqual((video.restarts, audio.restarts), (1, 1))
+        found = ring.list_segments(root)
+        # Five seconds hold two boundaries. ffmpeg cuts at the first keyframe after one, up to
+        # a second later, so the second cut of the video may fall outside.
+        for track, at_least in ((ring.VIDEO, 2), (ring.AUDIO, 3)):
+            starts = [segment.start for segment in found if segment.track == track]
+            self.assertGreaterEqual(len(starts), at_least, track)
+            self.assertLess(abs(starts[0] - began), 3, track)
+            self.assertLessEqual(starts[1] - starts[0], 3, track)
+            for before, after in zip(starts[1:], starts[2:]):
+                self.assertAlmostEqual(after - before, 2, delta=1, msg=track)
+        for segment in found:
+            # Every file was ended so that it has its trailer: it knows how long it is.
+            duration = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                 os.path.join(root, segment.name)], text=True).strip()
+            self.assertRegex(duration, r"^\d+\.\d+$", segment.name)
+            self.assertGreater(float(duration), 0, segment.name)
+        closed = [segment for segment in found if segment.track == ring.AUDIO][0]
+        sizes = S.track_bytes(os.path.join(root, closed.name))
+        self.assertGreater(sizes["far"], sizes["near"])
+        self.assertGreater(sizes["near"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,1022 @@
+"""The recorder's supervisor: the part of the recorder that is the same on every system.
+
+It keeps two writers running and tends the ring they write into. One writer records the
+picture and one the sound, each into a file of its own per period:
+
+    v-20260314T101500.mkv    H.264 video
+    a-20260314T101500.mkv    two mono Opus streams, titled `far` (what the computer plays)
+                             and `near` (the microphone)
+
+A writer is an `ffmpeg` process, fed by a second process where ffmpeg cannot read the source
+itself. Every few seconds the supervisor makes a pass, in which it
+
+- asks whether recording is allowed, and starts or stops the writers accordingly;
+- gives a writer a new file once the wall clock has passed a period's boundary, so that both
+  tracks are cut at the same moments and a file's name says what it covers;
+- restarts a writer whose newest file has stopped growing. Growth is the sign of life, not the
+  process: one that waits on a source which sends nothing looks healthy from outside;
+- deletes the oldest segments once the ring is over its size limit or the disk runs low;
+- writes `status.json`, which says what the recorder is doing and why.
+
+Where pictures and samples come from, and whether recording is allowed now, is what the
+capture module of this system knows (see the package's docstring). Its answer on each pass is
+called the signal: the screen's name while recording may run, an empty string while it may not.
+
+With the setting `capture` at anything but `auto`, no capture module is loaded. The settings
+then name an X display and two PulseAudio sources, and the signal is that display for as long
+as it answers, this computer is paired and recording is not paused.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import importlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from jobos import files, paths, ring
+from jobos.client.recorder import helper_environment
+
+VERSION = "1"
+"""The recorder's version, as the status file and the log state it."""
+
+PROFILE = "desktop"
+"""The kind of source this recorder is: a person's desktop. The settings and the status file
+state it as `profile`."""
+
+PASS_SECONDS = 5
+"""Seconds between two passes while recording runs."""
+
+WINDOWS = os.name == "nt"
+
+_PR_SET_PDEATHSIG = 1
+
+
+def _die_with_parent() -> None:
+    """Runs in a child on Linux before its program: have the kernel kill it with its parent.
+
+    A supervisor that is killed outright cannot stop its writers. They would go on writing
+    with nothing to limit the ring and nothing to watch them. With this they end when the
+    supervisor does, and the next supervisor starts from a clean state.
+    """
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(_PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0)
+    except Exception:
+        pass
+
+
+CHILD = ({"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS
+         else {"preexec_fn": _die_with_parent} if sys.platform == "linux" else {})
+"""How a writer's processes are started. On Linux each asks to be killed with the supervisor.
+No other system has that request. On Windows a child is only kept from opening a window of its
+own, and ending the children with the supervisor is left to the capture module; on macOS it is
+left to launchd, which ends what remains of a job's process group."""
+
+FLUSHED = ("-flush_packets", "1", "-f", "matroska", "-cluster_time_limit", "1000")
+"""How a segment is written so that it grows as the stream arrives: every packet is flushed
+and a Matroska cluster holds one second at most. A low-bitrate stream otherwise sits in the
+muxer for a long time, and a file that does not grow is taken for a writer that is stuck."""
+
+VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
+                 "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
+                 "out_color_primaries=bt709:out_color_transfer=bt709")
+"""The filters of the VA-API encoder. The crop makes both dimensions even, which 4:2:0 H.264
+needs, and copies no pixels. The grabbed BGRX picture is then uploaded and converted to NV12
+on the GPU. The colours are tagged explicitly because the converted stream would otherwise
+keep the grab's RGB matrix tag on YUV data, which tells a player to decode the planes as RGB."""
+
+TRACKS_CACHE = "tracks.json"
+"""The file beside the segments that keeps each closed audio segment's bytes per side, so that
+a segment is measured once. An entry is valid while the segment's size and time match it."""
+
+TRACKS_BUDGET_SECONDS = 20.0
+"""Wall time one call of `track_sizes` may spend on closed segments it has not measured yet,
+at about a tenth of a second each. A backlog is worked off over several calls instead of making
+one of them slow."""
+
+_CLOSED_AFTER_SECONDS = 15.0
+"""An audio segment unchanged for this long is closed: a running writer flushes every packet,
+so its file changes about once a second."""
+
+
+# -- settings ------------------------------------------------------------------------------
+
+def defaults() -> dict:
+    """The settings as they are before a settings file is applied."""
+    found = paths.dirs()
+    root = found.data / "ring"
+    return {
+        "profile": PROFILE,
+        # `auto`: this system's capture module finds the screen and the sound devices and
+        # decides when recording is allowed. With any other value no module is loaded, and
+        # `display`, `far_source` and `near_source` say what is recorded.
+        "capture": "auto",
+        "root": str(root),
+        "status_path": str(root / "status.json"),
+        "log_path": str(found.state / "recorder.log"),
+        "state_dir": str(found.state),
+        # Recording is paused while the first file exists, and allowed only while the second
+        # does: it is there for as long as this computer is paired with a server.
+        "pause_path": str(found.state / "paused"),
+        "bound_path": str(found.state / "paired"),
+        "python": sys.executable,
+        "ffmpeg": "ffmpeg",
+        "segment_seconds": ring.PERIOD,
+        # The ring's size limit, and the room that stays free on its disk whatever the limit
+        # says.
+        "max_bytes": 40 * 1024 ** 3,
+        "min_free_bytes": 10 * 1024 ** 3,
+        # Pictures a second. Where a feeder hands over whole pictures (macOS, Windows), ten
+        # show a day of work well enough, at about two thirds of what fifteen cost while the
+        # whole screen moves.
+        "fps": 10 if sys.platform in ("win32", "darwin") else 30,
+        # A keyframe this often keeps a seek close to the moment that was asked for.
+        "gop_seconds": 2,
+        # The encoder of the X11 grab. `auto` takes VA-API if a test encode on `vaapi_device`
+        # succeeds at the first start, and libx264 otherwise; `vaapi` or `libx264` fixes one.
+        "video_encoder": "auto",
+        "vaapi_device": "/dev/dri/renderD128",
+        # Constant QP for VA-API. 26 is about as sharp as libx264 at CRF 28 on a still screen;
+        # a lower value is sharper and larger.
+        "video_qp": 26,
+        "video_crf": 28,
+        "video_preset": "veryfast",
+        "audio_bitrate": "40k",
+        # A writer whose newest file has not grown for this long is stopped. A still screen
+        # still yields a keyframe every `gop_seconds` and silence is still encoded, so such a
+        # writer is stuck, not idle. It is started again after `idle_retry_seconds`.
+        "stall_seconds": 150,
+        "idle_retry_seconds": 15,
+        # Seconds between two passes while recording is not allowed.
+        "signal_poll_seconds": 5,
+        # Read only without a capture module: the X display to grab, the file with its access
+        # cookie if the display needs one, and the PulseAudio sources of the two sides.
+        "display": "",
+        "xauthority": None,
+        "far_source": "",
+        "near_source": "",
+    }
+
+
+def settings_path() -> Path:
+    """Where the settings file is looked for when none is named."""
+    return paths.dirs().config / "recorder.json"
+
+
+def load_config(path: str | os.PathLike | None = None) -> dict:
+    """The defaults, with the keys of the settings file at `path` applied if it exists.
+
+    A file that is not a JSON object raises `ValueError`. A recorder that fell back to its
+    defaults there would record into another directory, or up to another limit, than the
+    person set.
+    """
+    cfg = defaults()
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as source:
+            loaded = json.load(source)
+        if not isinstance(loaded, dict):
+            raise ValueError(f"{path} does not hold a JSON object")
+        cfg.update(loaded)
+    cfg["profile"] = PROFILE
+    return cfg
+
+
+# -- small helpers -------------------------------------------------------------------------
+
+def now() -> float:
+    """The wall clock. Segment names and every time a writer keeps are read from here."""
+    return time.time()
+
+
+def log(fh, msg: str) -> None:
+    """Add a line with the UTC time to the log, and show it when a terminal is attached."""
+    line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {msg}\n"
+    try:
+        fh.write(line)
+        fh.flush()
+    except Exception:
+        pass
+    # A Windows process started without a terminal has no stderr at all.
+    if sys.stderr and sys.stderr.isatty():
+        sys.stderr.write(line)
+
+
+class Listing:
+    """One read of the ring directory: `(path, size, mtime)` per segment, by track.
+
+    A pass needs the directory several times over: for each writer's sign of life, for
+    pruning and for the status file. A full ring holds thousands of files, so a pass reads it
+    once and shares the result; `remove` keeps the result true while pruning deletes. A
+    track's segments come oldest first by the time they were last written, which puts the
+    file that is growing last. A file whose name is not a segment's is not listed. Neither is
+    one that cannot be examined: the rest of the ring is still supervised and pruned.
+    """
+
+    def __init__(self, root: str, prefixes) -> None:
+        self._by_prefix: dict[str, list[tuple[str, int, float]]] = {p: [] for p in prefixes}
+        try:
+            names = os.listdir(root)
+        except OSError:
+            names = []
+        for name in names:
+            parsed = ring.parse_name(name)
+            entries = self._by_prefix.get(parsed[0]) if parsed else None
+            if entries is None:
+                continue
+            path = os.path.join(root, name)
+            try:
+                found = os.stat(path)
+            except OSError:
+                continue
+            entries.append((path, found.st_size, found.st_mtime))
+        for entries in self._by_prefix.values():
+            entries.sort(key=lambda entry: entry[2])
+
+    def segments(self, prefix: str) -> list[tuple[str, int, float]]:
+        return list(self._by_prefix.get(prefix, ()))
+
+    def remove(self, path: str) -> None:
+        for entries in self._by_prefix.values():
+            entries[:] = [entry for entry in entries if entry[0] != path]
+
+
+def segments(root: str, prefix: str) -> list[tuple[str, int, float]]:
+    """`(path, size, mtime)` of every segment of one track, oldest first."""
+    return Listing(root, (prefix,)).segments(prefix)
+
+
+def _x_environment(display: str, xauthority: str | None) -> dict:
+    env = dict(os.environ, DISPLAY=display)
+    if xauthority:
+        env["XAUTHORITY"] = xauthority
+    return env
+
+
+def display_alive(display: str, xauthority: str | None = None) -> bool:
+    """Whether the X display answers: one call of `xdpyinfo`, which gets five seconds."""
+    try:
+        done = subprocess.run(["xdpyinfo"], env=_x_environment(display, xauthority),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
+def display_size(display: str, xauthority: str | None = None) -> str:
+    """The display's size as `WxH`, or "" when it cannot be read."""
+    try:
+        done = subprocess.run(["xdpyinfo"], env=_x_environment(display, xauthority),
+                              capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in done.stdout.splitlines():
+        if "dimensions:" in line:
+            return line.split()[1]
+    return ""
+
+
+def desktop_signal(cfg: dict) -> str:
+    """The signal as the supervisor can tell it without a capture module: the display's name,
+    or "" while recording is paused, this computer is not paired or the display is gone."""
+    pause, bound = cfg.get("pause_path"), cfg.get("bound_path")
+    if pause and os.path.exists(pause):
+        return ""
+    if bound and not os.path.exists(bound):
+        return ""
+    return cfg["display"] if display_alive(cfg["display"], cfg.get("xauthority")) else ""
+
+
+def vaapi_usable(cfg: dict) -> bool:
+    """Whether H.264 can be encoded through VA-API here: one short test encode.
+
+    A device node can exist with no encoder behind it, so the test sends a few synthetic
+    pictures through the writer's own filters and encoder.
+    """
+    device = cfg.get("vaapi_device")
+    if not device or not os.path.exists(device):
+        return False
+    command = [cfg["ffmpeg"], "-hide_banner", "-loglevel", "error", "-nostdin",
+               "-vaapi_device", device, "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=30",
+               "-frames:v", "3", "-vf", "format=bgr0," + VAAPI_FILTERS,
+               "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", str(cfg["video_qp"]),
+               "-bf", "0", "-f", "null", "-"]
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
+_CLK_TCK = 0 if WINDOWS else os.sysconf("SC_CLK_TCK")
+
+
+def process_cpu_seconds(pid: int) -> float | None:
+    """User plus system CPU time a running process has used, where `/proc` tells; else None."""
+    try:
+        with open(f"/proc/{pid}/stat") as source:
+            fields = source.read().rsplit(")", 1)[1].split()
+        return (int(fields[11]) + int(fields[12])) / _CLK_TCK
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def disk_free(path: str) -> int:
+    """Bytes free on the disk that holds `path`, or 0 when that cannot be read."""
+    try:
+        return shutil.disk_usage(path).free
+    except OSError:
+        return 0
+
+
+# -- bytes per side of the sound -------------------------------------------------------------
+#
+# The size of an audio segment is a cheap sign of activity, because Opus spends next to nothing
+# on silence. But a segment holds both sides, and a person who talks with nothing playing makes
+# the file grow as a call does. So the two sides are counted apart, and a reader that looks for
+# calls reads the far side.
+
+def track_bytes(path: str, ffprobe: str = "ffprobe") -> dict | None:
+    """`{"far": n, "near": n}`, the bytes of each side in one audio segment; None if the
+    file cannot be read.
+
+    The sides are told apart by the stream titles the writer sets, not by their order. Every
+    audio stream that is not titled `near` counts as the far side.
+    """
+    try:
+        done = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries",
+             "stream=index,codec_type:stream_tags=title:packet=stream_index,size",
+             "-of", "json", path],
+            capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    try:
+        data = json.loads(done.stdout or "{}")
+    except ValueError:
+        return None
+    sides = {}
+    for stream in data.get("streams") or []:
+        if stream.get("codec_type") != "audio":
+            continue
+        title = ((stream.get("tags") or {}).get("title") or "").lower()
+        sides[stream.get("index")] = "near" if title == "near" else "far"
+    if not sides:
+        return None
+    out = {"far": 0, "near": 0}
+    for packet in data.get("packets") or []:
+        side = sides.get(packet.get("stream_index"))
+        if side:
+            try:
+                out[side] += int(packet.get("size") or 0)
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+def track_sizes(root: str, budget_seconds: float = TRACKS_BUDGET_SECONDS,
+                ffprobe: str = "ffprobe") -> dict:
+    """`{segment name: {"far": n, "near": n}}` for the audio segments in `root`.
+
+    A closed segment is answered from the cache, or measured while the budget lasts. The
+    segment being written is measured on every call and never cached. A segment that was not
+    measured or could not be read is left out, which says "unknown", not "silent".
+    """
+    cache_path = os.path.join(root, TRACKS_CACHE)
+    try:
+        with open(cache_path, encoding="utf-8") as source:
+            cache = json.load(source)
+    except (OSError, ValueError):
+        cache = {}
+    if not isinstance(cache, dict):
+        cache = {}
+    t = now()
+    deadline = time.monotonic() + max(0.0, float(budget_seconds))
+    out, keep = {}, {}
+    # Newest first, so that a budget that runs out leaves the oldest for a later call.
+    for path, size, mtime in sorted(segments(root, ring.AUDIO), key=lambda s: s[0], reverse=True):
+        name = os.path.basename(path)
+        closed = t - mtime > _CLOSED_AFTER_SECONDS
+        hit = cache.get(name)
+        if closed and isinstance(hit, dict) and hit.get("size") == size \
+                and hit.get("mtime") == int(mtime):
+            out[name] = {"far": hit["far"], "near": hit["near"]}
+            keep[name] = hit
+            continue
+        if closed and time.monotonic() >= deadline:
+            continue
+        sizes = track_bytes(path, ffprobe)
+        if sizes is None:
+            continue
+        out[name] = sizes
+        if closed:
+            keep[name] = {**sizes, "size": size, "mtime": int(mtime)}
+    if keep != cache:
+        try:
+            files.write_json(cache_path, keep)
+        except OSError:
+            pass
+    return out
+
+
+def ffprobe_for(ffmpeg: str) -> str:
+    """The `ffprobe` that belongs to an `ffmpeg`: the one beside it, else the one on the PATH."""
+    program = Path(ffmpeg)
+    beside = program.with_name("ffprobe" + program.suffix)
+    return str(beside) if beside.exists() else "ffprobe"
+
+
+# -- one writer ----------------------------------------------------------------------------
+
+class Writer:
+    """One track's writer: an ffmpeg process, and its feeder where it has one.
+
+    `tick` is the supervisor's look at it on each pass; the other methods build the commands
+    and start and stop the processes. The capture module holds both writers and uses their
+    attributes directly, so their names are part of that interface.
+    """
+
+    def __init__(self, name: str, prefix: str, cfg: dict, logfh) -> None:
+        self.name = name
+        self.prefix = prefix
+        self.cfg = cfg
+        self.logfh = logfh
+        self.proc: subprocess.Popen | None = None
+        self.feeder: subprocess.Popen | None = None
+        self.capture = None
+        self.started_at = 0.0
+        self.last_growth_at = 0.0
+        self.last_seen_bytes = -1
+        self.restarts = 0
+        # When the present stretch without output began, or None while there is output.
+        self.idle_since: float | None = None
+        self.next_start_at = 0.0
+        self.segment_started_at = 0.0
+        # Video only: the encoder this run has settled on (None until the first start), and
+        # how many times in a row it ended soon after starting.
+        self.encoder: str | None = None
+        self.encoder_failures = 0
+        # What the writer of the last closed segment cost.
+        self.last_segment: dict | None = None
+        # The size of the grabbed display when the present grab started.
+        self.display_size_at_start: str | None = None
+
+    # -- commands --------------------------------------------------------------------------
+
+    def video_encoder(self) -> str:
+        """The encoder of the X11 grab for the next start: `vaapi` or `libx264`.
+
+        With the setting at `auto`, VA-API is tested once, at the first start, and the answer
+        holds for the rest of the run. A fixed setting is used as given.
+        """
+        if self.encoder is None:
+            choice = self.cfg.get("video_encoder", "libx264")
+            if choice == "auto":
+                choice = "vaapi" if vaapi_usable(self.cfg) else "libx264"
+                log(self.logfh, f"video: encoder {choice}" + (
+                    "" if choice == "vaapi"
+                    else f" (VA-API did not encode on {self.cfg.get('vaapi_device')})"))
+            self.encoder = choice
+        return self.encoder
+
+    def report(self) -> dict:
+        """What the status file says of this writer beyond its state: the cost of the last
+        segment it closed and, for video, the encoder."""
+        out: dict = {"last_segment": self.last_segment}
+        if self.name == "video":
+            out["encoder"] = self.encoder
+        return out
+
+    def _account_segment(self, proc) -> None:
+        """Note the CPU time of a writer that is about to be stopped, against the time it ran.
+        Read while the process is still there to ask about."""
+        if proc is None:
+            return
+        cpu = process_cpu_seconds(proc.pid)
+        wall = now() - self.segment_started_at
+        if cpu is None or wall <= 0:
+            return
+        self.last_segment = {"cpu_seconds": round(cpu, 1), "wall_seconds": round(wall, 1),
+                             "cores": round(cpu / wall, 3)}
+        if self.name == "video":
+            self.last_segment["encoder"] = self.encoder
+
+    def _note_exit(self) -> None:
+        """A writer ended by itself. Tell the capture module how its feeder ended, and count
+        an early end of the VA-API encoder: three within 20 seconds of their start, in a row,
+        switch this run to libx264, so that a fault of the GPU or its driver costs seconds of
+        video and not the rest of the day."""
+        if self.capture and self.feeder:
+            self.capture.feeder_exit(self.feeder.poll(), self.name)
+        if self.encoder != "vaapi":
+            return
+        if now() - self.started_at >= 20:
+            self.encoder_failures = 0
+            return
+        self.encoder_failures += 1
+        if self.encoder_failures >= 3:
+            log(self.logfh, "video: the VA-API encoder ended within 20 s of its start three "
+                            "times in a row; using libx264 for the rest of this run")
+            self.encoder = "libx264"
+            self.encoder_failures = 0
+
+    def pattern(self) -> str:
+        """This track's segments as a `strftime` pattern, for files that ffmpeg names itself."""
+        return os.path.join(self.cfg["root"].replace("%", "%%"),
+                            f"{self.prefix}-%Y%m%dT%H%M%S.mkv")
+
+    def target(self) -> str:
+        """The file of a writer that starts now: named by the track and the present second."""
+        return os.path.join(self.cfg["root"], ring.segment_name(self.prefix, now()))
+
+    def _segment_args(self) -> list[str]:
+        """The output of a writer whose files ffmpeg cuts: on the boundaries of the wall clock,
+        each file starting at time zero, and written as promptly as a single file is."""
+        return ["-f", "segment", "-segment_time", str(self.cfg["segment_seconds"]),
+                "-segment_atclocktime", "1", "-reset_timestamps", "1", "-strftime", "1",
+                "-segment_format_options", "flush_packets=1:cluster_time_limit=1000",
+                self.pattern()]
+
+    def cut_by_ffmpeg(self) -> bool:
+        """Whether this writer's feeder goes on from file to file, so that ffmpeg cuts them."""
+        return bool(self.capture) and self.name in self.capture.lasting
+
+    def feeder_command(self) -> list[str] | None:
+        """The process whose output the encoder reads, or None where ffmpeg reads the source
+        itself."""
+        return self.capture.feeder_command(self.name) if self.capture else None
+
+    def _ffmpeg(self) -> list[str]:
+        return [self.cfg["ffmpeg"], "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
+
+    def video_command(self, target: str | None = None) -> list[str]:
+        """The video encoder's command. It writes `target`, or the file named by the present
+        second, unless ffmpeg cuts this writer's files itself."""
+        cfg = self.cfg
+        out = [*FLUSHED, target or self.target()]
+        given = self.capture.video_arguments() if self.capture else None
+        if given:
+            # The capture module supplies the input and its encoding, and names the encoder.
+            self.encoder, arguments = given
+            if self.cut_by_ffmpeg():
+                out = self._segment_args()
+            return self._ffmpeg() + arguments + out
+        fps = cfg["fps"]
+        gop = str(int(cfg["gop_seconds"] * fps))
+        grab = ["-f", "x11grab", "-framerate", str(fps), "-draw_mouse", "1",
+                "-use_wallclock_as_timestamps", "1", "-i", cfg["display"]]
+        if self.video_encoder() == "vaapi":
+            # Constant QP, no B-frames, and a fixed distance between keyframes that a change
+            # of scene never moves.
+            return (self._ffmpeg() + ["-vaapi_device", cfg["vaapi_device"]] + grab
+                    + ["-vf", VAAPI_FILTERS, "-c:v", "h264_vaapi", "-rc_mode", "CQP",
+                       "-qp", str(cfg["video_qp"]), "-bf", "0", "-g", gop] + out)
+        # The scaling makes both dimensions even, which 4:2:0 H.264 needs.
+        return self._ffmpeg() + grab + [
+            "-c:v", "libx264", "-preset", cfg["video_preset"], "-crf", str(cfg["video_crf"]),
+            "-g", gop, "-keyint_min", gop, "-pix_fmt", "yuv420p",
+            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"] + out
+
+    def audio_command(self, target: str) -> list[str]:
+        """The audio encoder's command: the two sides as two mono Opus streams of one file,
+        each titled with its side."""
+        cfg = self.cfg
+        if self.capture:
+            inputs = self.capture.audio_inputs()
+            far, near = self.capture.audio_maps
+        else:
+            # Both inputs are stamped with the wall clock, the clock the files are named by.
+            pulse = ["-f", "pulse", "-use_wallclock_as_timestamps", "1", "-i"]
+            inputs = [*pulse, cfg["far_source"], *pulse, cfg["near_source"]]
+            far, near = "0:a", "1:a"
+        return self._ffmpeg() + inputs + [
+            "-map", far, "-map", near,
+            "-c:a", "libopus", "-b:a", cfg["audio_bitrate"], "-application", "audio", "-ac", "1",
+            "-metadata:s:a:0", "title=far", "-metadata:s:a:1", "title=near", *FLUSHED, target]
+
+    def _env(self) -> dict:
+        """The environment of this writer's processes."""
+        cfg = self.cfg
+        # ffmpeg names the files it cuts in its local time zone, and segment names are UTC.
+        env = helper_environment(dict(os.environ, TZ="UTC"))
+        if self.capture:
+            self.capture.set_environment(env)
+        else:
+            env["DISPLAY"] = cfg["display"]
+            if cfg.get("xauthority"):
+                env["XAUTHORITY"] = cfg["xauthority"]
+        return env
+
+    # -- processes -------------------------------------------------------------------------
+
+    def start(self) -> None:
+        """Start the encoder on a new file, and before it the feeder if this writer has one."""
+        target = self.target()
+        command = self.video_command(target) if self.name == "video" else self.audio_command(target)
+        feed = self.feeder_command()
+        self.feeder = None
+        if feed:
+            self.feeder = subprocess.Popen(
+                feed, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.logfh,
+                env=self._env(), **CHILD)
+        try:
+            self.proc = subprocess.Popen(
+                command, stdin=self.feeder.stdout if self.feeder else subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self._env(), **CHILD)
+        finally:
+            if self.feeder:
+                # The pipe is the encoder's now. Without a copy here, a feeder whose encoder
+                # has died fails at its next write and ends as well.
+                self.feeder.stdout.close()
+        self.segment_started_at = now()
+        if self.name == "video" and not self.feeder:
+            self.display_size_at_start = display_size(self.cfg["display"],
+                                                      self.cfg.get("xauthority"))
+        self.started_at = now()
+        self.last_growth_at = self.started_at
+        self.last_seen_bytes = self.output_bytes()
+        self.restarts += 1
+
+    def stop(self) -> None:
+        """End this writer's processes so that its file is closed properly."""
+        proc, feeder = self.proc, self.feeder
+        self.proc = self.feeder = None
+        self._stop_pair(proc, feeder)
+
+    @staticmethod
+    def _stop_pair(proc, feeder) -> None:
+        """End an encoder and its feeder so that the file is closed properly.
+
+        The encoder is interrupted, which makes ffmpeg write the file's trailer, and the
+        feeder is terminated; what still runs after five seconds is killed. Windows has no
+        signal that ffmpeg would take so: there only the feeder is ended, and the encoder
+        writes the trailer when its input ends with it.
+        """
+        for process in ((feeder,) if WINDOWS else (proc, feeder)):
+            if process is None or process.poll() is not None:
+                continue
+            try:
+                process.send_signal(signal.SIGINT if process is proc else signal.SIGTERM)
+            except OSError:
+                pass
+        deadline = now() + 5
+        for process in (proc, feeder):
+            if process is None:
+                continue
+            while process.poll() is None and now() < deadline:
+                time.sleep(0.1)
+            if process.poll() is None:
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+
+    def roll_due(self) -> bool:
+        """Whether this writer's file is over: the wall clock has passed a period's boundary
+        since the file was opened. Never for a writer whose files ffmpeg cuts, which it does
+        on the same boundaries."""
+        if self.cut_by_ffmpeg() or not self.alive():
+            return False
+        period = self.cfg["segment_seconds"]
+        return int(now() // period) != int(self.segment_started_at // period)
+
+    def alive(self) -> bool:
+        """Whether the encoder runs and, where this writer has one, the feeder as well."""
+        if self.proc is None or self.proc.poll() is not None:
+            return False
+        if self.feeder is not None and self.feeder.poll() is not None:
+            return False
+        return True
+
+    def output_bytes(self, listing: Listing | None = None) -> int:
+        """The size of this track's two newest segments together, or -1 when it has none.
+
+        A change of this number between two passes is the writer's sign of life. Two files
+        are counted so that a cut needs no special case: whichever of the two was written
+        last at that moment, their sum has changed. Without `listing`, the pass's shared read
+        of the ring, the directory is read here.
+        """
+        found = (listing.segments(self.prefix) if listing is not None
+                 else segments(self.cfg["root"], self.prefix))
+        if not found:
+            return -1
+        return sum(size for _path, size, _mtime in found[-2:])
+
+    # -- supervision -----------------------------------------------------------------------
+
+    def _state(self, state: str, alive: bool | None = None) -> dict:
+        return {"state": state, "alive": self.alive() if alive is None else alive,
+                "restarts": self.restarts, "idle_since": self.idle_since,
+                "last_growth_at": self.last_growth_at, "newest_bytes": self.last_seen_bytes}
+
+    def tick(self, have_signal: bool, listing: Listing | None = None) -> dict:
+        """One pass over this writer; returns its part of the status file.
+
+        Without a signal the writer is stopped if it runs, and not started.
+        """
+        cfg = self.cfg
+        t = now()
+        state = "running"
+        if not have_signal:
+            if self.alive():
+                log(self.logfh, f"{self.name}: no signal; stopping the writer")
+                self.stop()
+            if self.idle_since is None:
+                self.idle_since = t
+            return self._state("no_signal", alive=False)
+        if self.roll_due():
+            # The next file is opened before this one is closed. The two overlap by less than
+            # a second, at the boundary, where a reader joins the files anyway; closing first
+            # would lose the seconds a new writer takes to start.
+            old_proc, old_feeder = self.proc, self.feeder
+            self._account_segment(old_proc)
+            self.encoder_failures = 0       # this one ran a whole period
+            self.start()
+            self.restarts -= 1              # a new file is not a restart
+            self._stop_pair(old_proc, old_feeder)
+        if not self.alive():
+            if self.proc is not None:
+                # It ended by itself, or one half of a pair did.
+                self._note_exit()
+                self.stop()
+            if t >= self.next_start_at:
+                was_idle = self.idle_since
+                self.start()
+                log(self.logfh, f"{self.name}: started (start {self.restarts})"
+                                + (f" after {int(t - was_idle)} s without a signal or output"
+                                   if was_idle else ""))
+            else:
+                state = "waiting"
+        else:
+            if self.name == "video" and not self.feeder and t - self.started_at > 30:
+                size = display_size(cfg["display"], cfg.get("xauthority"))
+                known = self.display_size_at_start
+                if size and known is not None and size != known:
+                    # x11grab keeps the size it started with and would record a cropped or
+                    # padded picture. A new grab opens the next file at the new size.
+                    log(self.logfh, f"video: the display changed from {known} to {size}; "
+                                    f"starting a new grab")
+                    self._account_segment(self.proc)
+                    self.stop()
+                    self.restarts -= 1
+                    self.start()
+                    return dict(self._state("running"), idle_since=None)
+            size_now = self.output_bytes(listing)
+            if size_now != self.last_seen_bytes:
+                self.last_seen_bytes = size_now
+                self.last_growth_at = t
+                if self.idle_since is not None:
+                    log(self.logfh, f"{self.name}: output again after "
+                                    f"{int(t - self.idle_since)} s without any")
+                    self.idle_since = None
+            elif t - self.last_growth_at > cfg["stall_seconds"]:
+                if self.idle_since is None:
+                    self.idle_since = self.last_growth_at
+                    log(self.logfh, f"{self.name}: no output for {cfg['stall_seconds']} s; "
+                                    f"restarting the writer")
+                self.stop()
+                self.next_start_at = t + cfg["idle_retry_seconds"]
+                state = "idle"
+        if state == "running" and self.idle_since is not None:
+            state = "idle"
+        return self._state(state)
+
+
+def ring_writers(cfg: dict, logfh) -> list[Writer]:
+    """The writers of a ring: video first, then audio."""
+    return [Writer("video", ring.VIDEO, cfg, logfh), Writer("audio", ring.AUDIO, cfg, logfh)]
+
+
+def capture_module():
+    """The capture module of this system."""
+    name = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+    return importlib.import_module(f"jobos.client.recorder.{name}")
+
+
+# -- the supervisor ------------------------------------------------------------------------
+
+class Ring:
+    """The supervisor of one ring: its writers, its size and its status file."""
+
+    def __init__(self, cfg: dict) -> None:
+        self.cfg = cfg
+        # Recordings are the person's own: a directory made here is closed to other accounts.
+        # Not on Windows, where the per-user directory around it is closed already and a new
+        # directory should take its rights from that one, which the mode would prevent.
+        mode = {} if WINDOWS else {"mode": 0o700}
+        for directory in (cfg["root"], os.path.dirname(os.path.abspath(cfg["log_path"]))):
+            os.makedirs(directory, exist_ok=True, **mode)
+        self.logfh = open(cfg["log_path"], "a", encoding="utf-8")
+        self.writers = ring_writers(cfg, self.logfh)
+        self.capture = None
+        if cfg.get("capture") == "auto":
+            self.capture = capture_module().Capture(cfg, self.writers, _die_with_parent)
+            for writer in self.writers:
+                writer.capture = self.capture
+        self.stop_flag = False
+        self.signal_text: str | None = None
+        self.started_at = now()
+        self.deleted = 0
+        self.deleted_bytes = 0
+
+    def signal(self, *_args) -> None:
+        """The handler of the signals that end the recorder: the present pass is the last."""
+        self.stop_flag = True
+
+    def listing(self) -> Listing:
+        return Listing(self.cfg["root"], [writer.prefix for writer in self.writers])
+
+    def prune(self, listing: Listing | None = None) -> None:
+        """Delete the oldest segments until the ring is within its size limit and the disk has
+        its free room.
+
+        The oldest goes first whichever track it belongs to, so that picture and sound cover
+        the same stretch of time: deleting only the large video files would leave sound for
+        hours that have no picture. One file per writer always stays, because those are being
+        written. Each deleted segment is taken out of `listing` as well, so that a status
+        written from the same listing is true.
+        """
+        cfg = self.cfg
+        prefixes = [writer.prefix for writer in self.writers]
+        if listing is None:
+            listing = self.listing()
+        while True:
+            found = [entry for prefix in prefixes for entry in listing.segments(prefix)]
+            found.sort(key=lambda entry: entry[2])
+            total = sum(size for _path, size, _mtime in found)
+            if total <= cfg["max_bytes"] and disk_free(cfg["root"]) >= cfg["min_free_bytes"]:
+                return
+            if len(found) <= len(self.writers):
+                return
+            path, size, _mtime = found[0]
+            try:
+                os.remove(path)
+            except OSError:
+                return
+            self.deleted += 1
+            self.deleted_bytes += size
+            listing.remove(path)
+
+    def status(self, per_writer: list[dict], listing: Listing | None = None) -> dict:
+        """What the status file says: the signal, each writer's state, what the ring holds,
+        what was pruned and, with a capture module, that module's own report."""
+        cfg = self.cfg
+        if listing is None:
+            listing = self.listing()
+        video = listing.segments(ring.VIDEO)
+        audio = listing.segments(ring.AUDIO)
+        times = [mtime for _path, _size, mtime in video + audio]
+        status = {
+            "version": VERSION,
+            "profile": cfg.get("profile", PROFILE),
+            "display": cfg.get("display"),
+            "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "uptime_seconds": int(now() - self.started_at),
+            "signal": self.signal_text,
+            "video": per_writer[0],
+            "audio": per_writer[1],
+            "segments": {"video": len(video), "audio": len(audio),
+                         "video_bytes": sum(size for _path, size, _mtime in video),
+                         "audio_bytes": sum(size for _path, size, _mtime in audio),
+                         "oldest": min(times) if times else None,
+                         "newest": max(times) if times else None},
+            "disk_free_bytes": disk_free(cfg["root"]),
+            "max_bytes": cfg["max_bytes"],
+            "pruned": {"files": self.deleted, "bytes": self.deleted_bytes},
+            "pid": os.getpid(),
+        }
+        if self.capture:
+            status["capture"] = self.capture.report(video)
+        return status
+
+    def write_status(self, status: dict) -> None:
+        """Replace the status file in one step. A status that cannot be written is skipped:
+        the next pass writes a newer one."""
+        if self.capture:
+            self.capture.write_status(status["capture"])
+        try:
+            files.write_json(self.cfg["status_path"], status)
+        except OSError:
+            pass
+
+    def run(self) -> int:
+        """Make passes until the process is told to end, then close the files and say so in
+        the status file."""
+        signal.signal(signal.SIGTERM, self.signal)
+        signal.signal(signal.SIGINT, self.signal)
+        log(self.logfh, f"recorder {VERSION} starting: root={self.cfg['root']} "
+                        f"segment={self.cfg['segment_seconds']}s limit={self.cfg['max_bytes']}")
+        last_signal: str | None = None
+        try:
+            while not self.stop_flag:
+                if self.capture:
+                    sig = self.capture.signal(desktop_signal)
+                else:
+                    sig = desktop_signal(self.cfg)
+                have = bool(sig)
+                if sig != last_signal:
+                    log(self.logfh, f"signal: {sig or 'none'}")
+                    last_signal = sig
+                self.signal_text = sig
+                # One read of the directory serves the whole pass. Pruning is part of every
+                # pass, because the limits are a promise about the disk.
+                listing = self.listing()
+                per = [dict(writer.tick(have, listing), **writer.report())
+                       for writer in self.writers]
+                self.prune(listing)
+                self.write_status(self.status(per, listing))
+                pause = PASS_SECONDS if have else self.cfg["signal_poll_seconds"]
+                for _ in range(int(pause * 4)):
+                    if self.stop_flag:
+                        break
+                    time.sleep(0.25)
+        finally:
+            for writer in self.writers:
+                writer.stop()
+            if self.capture:
+                self.capture.close()
+            log(self.logfh, "recorder stopped")
+            self.write_status(self.status(
+                [writer._state("stopped", alive=False) for writer in self.writers]))
+        return 0
+
+
+# -- entry ---------------------------------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Records the screen and both sides of the sound of this computer into a "
+                    "ring of short segments.")
+    parser.add_argument("--config", default=None,
+                        help="the settings file (default: recorder.json in the configuration "
+                             "directory, if it exists)")
+    parser.add_argument("--root",
+                        help="record into this directory, with status.json and the log beside "
+                             "the segments")
+    parser.add_argument("--segment-seconds", type=int)
+    parser.add_argument("--max-bytes", type=int)
+    parser.add_argument("--status", action="store_true", help="print status.json and exit")
+    parser.add_argument("--tracks", action="store_true",
+                        help="print each audio segment's bytes per side as JSON and exit")
+    parser.add_argument("--tracks-budget", type=float, default=TRACKS_BUDGET_SECONDS,
+                        help="seconds --tracks may spend on segments not measured before")
+    args = parser.parse_args(argv)
+
+    path = args.config
+    if path is None:
+        path = settings_path()
+    elif not os.path.exists(path):
+        # A settings file that was named is meant: its absence is no reason to use defaults.
+        print(f"cannot read {path}", file=sys.stderr)
+        return 1
+    try:
+        cfg = load_config(path)
+    except (OSError, ValueError) as exc:
+        print(f"cannot read {path}: {exc}", file=sys.stderr)
+        return 1
+    for key in ("root", "segment_seconds", "max_bytes"):
+        value = getattr(args, key)
+        if value is not None:
+            cfg[key] = value
+    if args.root:
+        cfg["status_path"] = os.path.join(cfg["root"], "status.json")
+        cfg["log_path"] = os.path.join(cfg["root"], "recorder.log")
+
+    if args.status:
+        try:
+            with open(cfg["status_path"], encoding="utf-8") as source:
+                print(source.read())
+            return 0
+        except OSError as exc:
+            print(f"no status: {exc}", file=sys.stderr)
+            return 1
+    if args.tracks:
+        print(json.dumps(track_sizes(cfg["root"], budget_seconds=args.tracks_budget,
+                                     ffprobe=ffprobe_for(cfg["ffmpeg"]))))
+        return 0
+    if cfg.get("capture") != "auto":
+        missing = [key for key in ("display", "far_source", "near_source") if not cfg.get(key)]
+        if missing:
+            print("without a capture module the settings must name: " + ", ".join(missing),
+                  file=sys.stderr)
+            return 1
+    if shutil.which(cfg["ffmpeg"]) is None:
+        # Said now, and not by the first writer that fails to start once recording is allowed.
+        print(f"cannot find ffmpeg ({cfg['ffmpeg']}): install it, or name it in the settings",
+              file=sys.stderr)
+        return 1
+    return Ring(cfg).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
