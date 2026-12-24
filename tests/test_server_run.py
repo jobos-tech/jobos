@@ -5,13 +5,19 @@ import io
 import json
 import logging
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
 from unittest import mock
 
 from jobos import cli, paths
-from jobos.server import run
+from jobos.server import retention, run
+from jobos.server.store import Store
+
+LIMIT = 60
+"""Seconds a test waits at most for what is due at once. A server that works never takes
+them; one that does not is seen by what it left undone when they are over."""
 
 MISSING_COMMA = '{\n  "keep_video_days": 30\n  "listen": "127.0.0.1:0"\n}\n'
 """A settings file as a person leaves it who added a line: the parser stops at the third
@@ -136,6 +142,93 @@ class Settings(Case):
         self.settings.write_text(MISSING_COMMA, encoding="utf-8")
         self.assertEqual(run.settings(self.dirs), {})
         self.assertEqual(run.client_url(self.dirs), "http://127.0.0.1:8760")
+
+
+class Failing(threading.Event):
+    """The event that ends a server, on which the server's own waiting fails once. The two
+    passes wait on the same event in threads of their own, and theirs does not fail."""
+
+    def __init__(self):
+        super().__init__()
+        self.server = None      # the thread in which the waiting fails
+        self.failed = False
+
+    def wait(self, timeout=None):
+        if threading.current_thread() is self.server and not self.failed:
+            self.failed = True
+            raise RuntimeError("the waiting failed")
+        return super().wait(timeout)
+
+
+class Ending(Case):
+    """What a server does as it ends, by `stop` or by an error."""
+
+    def test_a_server_that_ends_by_an_error_has_told_its_passes_to_end(self):
+        """Nobody set `stop`: the server's waiting failed. The pass that finds meetings
+        runs until `stop` is set and the server waits for it, so a server that did not
+        set it would never end."""
+        self.settings.write_text(json.dumps({"keep_video_days": 30}), encoding="utf-8")
+        before = set(threading.enumerate())
+        stop, ready, outcome = Failing(), threading.Event(), []
+
+        def serve():
+            try:
+                outcome.append(run.serve(self.dirs, listen="127.0.0.1:0", stop=stop,
+                                         ready=ready))
+            except RuntimeError as error:
+                outcome.append(error)
+
+        stop.server = threading.Thread(target=serve)
+        stop.server.start()
+        self.addCleanup(stop.server.join, LIMIT)
+        self.addCleanup(stop.set)       # for a server that did not set it itself
+        stop.server.join(LIMIT)
+        self.assertTrue(ready.is_set() and stop.failed, "the server did not come to wait")
+        self.assertTrue(stop.is_set(), "the server did not tell its passes to end")
+        self.assertFalse(stop.server.is_alive())
+        self.assertEqual([str(found) for found in outcome], ["the waiting failed"],
+                         "the error is the caller's to see")
+        self.assertEqual([thread.name for thread in set(threading.enumerate()) - before
+                          if thread.name in ("keep", "jobos-meetings")], [],
+                         "a pass outlived the server")
+        self.assertEqual(self.left(), ["server.db"], "it still says that a server runs")
+
+    def test_the_keeping_pass_has_ended_before_the_records_are_closed(self):
+        """A pass that is still deleting uses the records. The stand-in for the pass goes
+        on, once it has seen `stop`, until the server either waits for it or has closed
+        the records without waiting, and then uses the records as a pass does."""
+        reached, order, passes = threading.Event(), [], []
+
+        class Records(Store):
+            def close(self):
+                super().close()
+                order.append("the records were closed")
+                reached.set()
+
+        class Pass(threading.Thread):
+            def join(self, timeout=None):
+                reached.set()
+                super().join(timeout)
+
+        def start(store, archive, days, stop):
+            def keep():
+                stop.wait(LIMIT)
+                reached.wait(LIMIT)
+                try:
+                    store.jobs()
+                    order.append("the pass used the records")
+                except sqlite3.Error:
+                    order.append("the pass found the records closed")
+
+            passes.append(Pass(target=keep, name="keep", daemon=True))
+            passes[0].start()
+            return passes[0]
+
+        with mock.patch.object(run, "Store", Records), \
+                mock.patch.object(retention, "start", start):
+            self.assertEqual(self.started(), 0)
+        passes[0].join(LIMIT)
+        self.assertEqual(order, ["the pass used the records", "the records were closed"])
 
 
 if __name__ == "__main__":
