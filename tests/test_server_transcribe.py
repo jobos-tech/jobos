@@ -731,6 +731,9 @@ class Makes(MakerCase):
         while not outcome.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
         self.assertEqual(files.read_json(outcome), {"ok": True})
+        # The child writes its outcome and then ends, which takes it a moment longer. Until
+        # it has ended it is rightly left to run, and nothing would be noted of it.
+        self.maker.child.wait(60)
         seen = self.store.meeting("acme", identifier)
         self.assertEqual(self.meeting(sound="1" * 16), identifier)
         look = mock.patch.object(self.store, "meeting", return_value=seen)
