@@ -286,18 +286,76 @@ class TwoComputers(unittest.TestCase):
         self.assertEqual(list(aside), [unsent])
         self.assertTrue(aside[unsent].parent.name.endswith("-unknown"))
 
-    def test_a_recording_that_cannot_be_moved_keeps_the_computer_unpaired(self):
+    def join_that_cannot_set_aside(self, job="globex"):
+        """Pair for `job` on a computer whose ring holds a recording of another pairing that
+        cannot be moved out of it. Returns what `join` returns and what the server answered
+        to the pairing: the server makes the pairing before this computer finds that out."""
         self.assertEqual(self.join("acme")[0], 0)
-        unsent = self.record("v", T0)
+        self.unsent = self.record("v", T0)
         self.assertEqual(self.client("leave")[0], 0)
         # Nothing can be moved to a directory that cannot be made.
         client_run.set_aside_dir(self.client_dirs).write_text("in the way", encoding="utf-8")
-        code, _, err = self.join("globex")
+        answers, pair = [], client_cli.Api.pair
+
+        def noted(api, code, name):
+            answers.append(pair(api, code, name))
+            return answers[-1]
+
+        with mock.patch.object(client_cli.Api, "pair", noted):
+            code, out, err = self.join(job)
+        [made] = answers
+        return code, out, err, made
+
+    def test_a_recording_that_cannot_be_moved_keeps_the_computer_unpaired(self):
+        code, out, err, made = self.join_that_cannot_set_aside()
         self.assertEqual(code, 1)
         self.assertIn("could not be moved", err)
         self.assertIsNone(pairing.load(self.client_dirs), "or it would be sent for globex")
         self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
-        self.assertTrue((pairing.ring_dir(self.client_dirs) / unsent).exists())
+        self.assertTrue((pairing.ring_dir(self.client_dirs) / self.unsent).exists())
+        self.assertTrue(err.startswith("jobos: "), err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+
+    def test_a_pairing_that_this_computer_could_not_take_up_is_ended_on_the_server(self):
+        """The server made the pairing and issued its token before this computer found that
+        it cannot take the pairing up. Nothing will ever use it, and the server is told."""
+        code, out, err, made = self.join_that_cannot_set_aside()
+        self.assertEqual(code, 1)
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        earlier, failed = store.clients()
+        self.assertEqual((failed.id, failed.job), (made["client"], "globex"))
+        self.assertIsNotNone(failed.left_at, "the server knows that this pairing has ended")
+        self.assertIsNone(failed.revoked_at)
+        self.assertNotIn("could not be told", out + err)
+        # The token is of no use to anybody, and is kept and shown nowhere all the same.
+        self.assertNotIn(made["token"], out + err)
+        kept = [path for path in self.client_home.parent.rglob("*")
+                if path.is_file() and made["token"].encode() in path.read_bytes()]
+        self.assertEqual(kept, [])
+
+    def test_a_server_that_cannot_be_told_of_it_is_said_to_list_the_computer_still(self):
+        asked = []
+        with mock.patch.object(client_cli.Api, "leave",
+                               lambda server, token: asked.append((server, token)) or False):
+            code, out, err, made = self.join_that_cannot_set_aside()
+        self.assertEqual(code, 1)
+        # The stand-in was asked once before, when the earlier pairing was left.
+        self.assertEqual(asked[1:], [(self.url, made["token"])],
+                         "the server is told with the token of the pairing it just made")
+        self.assertIn("could not be moved", err)
+        self.assertTrue(err.rstrip().endswith(
+            " The server could not be told, so it still lists this computer as paired; "
+            "`jobos server revoke` ends the pairing there."), err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertNotIn(made["token"], out + err)
+        self.assertIsNone(pairing.load(self.client_dirs))
+        # It is the sentence that `jobos client leave` says of a server it could not tell.
+        pairing.save(self.client_dirs, pairing.Pairing(
+            server="http://127.0.0.1:9", client=made["client"], token="none", job=made["job"]))
+        _, out, _ = self.client("leave")
+        self.assertIn("The server could not be told, so it still lists this computer as paired; "
+                      "`jobos server revoke` ends the pairing there.", out)
 
     def test_joining_can_fail_in_ways_a_person_understands(self):
         self.server("job", "add", "acme")

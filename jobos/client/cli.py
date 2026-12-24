@@ -94,10 +94,16 @@ def _join(args: argparse.Namespace) -> int:
     try:
         aside, where = run.set_aside(dirs, made)
     except OSError as error:
+        # The server made the pairing a moment ago, and nothing will ever use it. It is told
+        # so with the token that came with the pairing, which is kept nowhere.
+        told = Api.leave(made.server, made.token)
         print("jobos: a recording that was made for an earlier pairing could not be moved out "
               f"of the ring ({error}), and it must not be sent for {_job(made)}. This computer "
               "was not paired. The code is used up: make a new one, and try again once the "
-              "recorder has closed its files.", file=sys.stderr)
+              "recorder has closed its files."
+              + ("" if told else " The server could not be told, so it still lists this "
+                                 "computer as paired; `jobos server revoke` ends the pairing "
+                                 "there."), file=sys.stderr)
         return 1
     pairing.save(dirs, made)
     print(f"This computer now records for {_job(made)}. Recordings go to {made.server}.")

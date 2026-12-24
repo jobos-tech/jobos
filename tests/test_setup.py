@@ -451,8 +451,9 @@ class OnOneComputer(Computer):
         self.assertNotIn("picture", out, "nothing was shown, and nothing was tried")
 
     def test_recordings_of_an_earlier_pairing_that_cannot_be_moved_end_the_setup(self):
-        """The server has made the pairing by then. This computer has not, and a recorder
-        that was started all the same would have nothing to record for."""
+        """The server has made the pairing by then, and is told that it has ended. This
+        computer is not paired, and a recorder that was started all the same would have
+        nothing to record for."""
         root = pairing.ring_dir(self.dirs)
         root.mkdir(parents=True)
         left = root / ring.segment_name("v", T0)
@@ -467,7 +468,8 @@ class OnOneComputer(Computer):
         self.assertIn("This computer was not paired.", err)
         self.assertEqual(self.starts.roles, ["server"], "the recorder is not started")
         self.assertIsNone(pairing.load(self.dirs))
-        self.assertEqual(len(self.records().clients()), 1, "the server had made the pairing")
+        [made] = self.records().clients()
+        self.assertIsNotNone(made.left_at, "the server made the pairing and knows it has ended")
         self.assertTrue(left.exists(), "and the recording is where it was")
         self.assertNotIn("afterward", out, "no summary of what was not done")
 
