@@ -1450,7 +1450,11 @@ class FeederPipeline(Encoders):
     @staticmethod
     def stream(width, height):
         """Two seconds of a picture of that size, with a key frame every half second, as the
-        pipeline writes them. Everything after the source is the feeder's."""
+        pipeline writes them. Everything after the source is the feeder's.
+
+        Sixty pictures go in. Sixty come out of GStreamer 1.26 and sixty-one out of 1.28,
+        where the sixty-first is a key frame, being the first of a fifth fifteen.
+        """
         after_the_source = linux.pipeline(0, 0, 30, 0.5, 28, "veryfast")
         after_the_source = after_the_source[after_the_source.index("!"):]
         return subprocess.check_output(
@@ -1461,7 +1465,7 @@ class FeederPipeline(Encoders):
     def test_every_key_frame_brings_a_description_which_changes_with_the_size(self):
         small, large = self.stream(128, 72), self.stream(160, 90)
         described = linux.DESCRIPTION.findall(small)
-        self.assertEqual(len(described), 4)
+        self.assertIn(len(described), (4, 5), "one for each key frame")
         self.assertEqual(len(set(described)), 1)
         self.assertNotEqual(linux.DESCRIPTION.search(large)[1], described[0])
 
@@ -1469,14 +1473,17 @@ class FeederPipeline(Encoders):
     def test_ffmpeg_makes_files_of_the_stream_with_every_picture_dated(self):
         files_cut = self.cut(self.stream(128, 72))
         pictures = [packet for file in files_cut for packet in file]
-        self.assertEqual(len(pictures), 60)
-        self.assertEqual(sum(packet["flags"].startswith("K") for packet in pictures), 4)
+        self.assertIn(len(pictures), (60, 61))
+        # A key frame every fifteen pictures, the first one included.
+        self.assertEqual(sum(packet["flags"].startswith("K") for packet in pictures),
+                         (len(pictures) + 14) // 15)
         for file in files_cut:
             self.assertEqual(float(file[0]["pts_time"]), 0)
             self.assertTrue(file[0]["flags"].startswith("K"), file[0])
         if len(files_cut) == 1:
             # At thirty pictures a second the last of sixty is dated 59/30 s.
-            self.assertAlmostEqual(float(pictures[-1]["pts_time"]), 59 / 30, places=2)
+            self.assertAlmostEqual(float(pictures[-1]["pts_time"]),
+                                   (len(pictures) - 1) / 30, places=2)
 
 
 if __name__ == "__main__":
