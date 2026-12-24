@@ -8,7 +8,6 @@ from jobos.server import tasks as tasks_module
 from jobos.server.tasks import Tasks, TasksError
 
 SINCE = 1_798_000_000_000  # when the reader was switched on, in milliseconds since 1970
-ENDED = 1_798_120_000.0    # when a pass ended, by the client's clock
 CHAT = "19:abc@thread.v2"
 OTHER_CHAT = "19:def@thread.v2"
 LISTED = {"id": CHAT, "title": "Ben Sample", "section": "chats", "index": 0, "unread": False}
@@ -81,8 +80,8 @@ def read(*messages, chat=CHAT, **more):
 
 
 def delivery(*reads, names=("User Name",), **more):
-    return {"source": "teams", "ended": ENDED, "since": SINCE, "self": list(names),
-            "ok": True, "error": "", "detail": "", "seconds": 9.2,
+    return {"source": "teams", "since": SINCE, "self": list(names),
+            "ok": True, "error": "", "detail": "", "seconds": 9.25,
             "frames": {"asked": 14, "late": 0, "worst": 0.4, "redraws": 0, "redraw": "x11"},
             "list": [], "reads": list(reads), **more}
 
@@ -321,20 +320,20 @@ class Delivery(TasksCase):
             ("source", delivery(source="mail")),
             ("source", delivery(source=None)),
             ("source", delivery(source=["teams"])),
-            ("ended", delivery(ended=None)),
-            ("ended", delivery(ended="now")),
-            ("ended", delivery(ended=True)),
-            ("ended", delivery(ended=0)),
-            ("ended", delivery(ended=float("nan"))),
-            ("ended", delivery(ended=float("inf"))),
-            ("ended", delivery(ended=10 ** 400)),
             ("ok", delivery(ok=1)),
             ("ok", delivery(ok=None)),
             ("error", delivery(error=None)),
             ("detail", delivery(detail=7)),
             ("seconds", delivery(seconds="9")),
-            ("seconds", delivery(seconds=-1)),
             ("seconds", delivery(seconds=None)),
+            ("seconds", delivery(seconds=True)),
+            ("seconds", delivery(seconds=-1)),
+            ("seconds", delivery(seconds=-0.001)),
+            ("seconds", delivery(seconds=3600)),
+            ("seconds", delivery(seconds=3600.0)),
+            ("seconds", delivery(seconds=float("nan"))),
+            ("seconds", delivery(seconds=float("inf"))),
+            ("seconds", delivery(seconds=10 ** 400)),
             ("frames", delivery(frames=[])),
             ("frames.asked", delivery(frames={"asked": 1.5})),
             ("frames.late", delivery(frames={"late": -1})),
@@ -397,7 +396,7 @@ class Delivery(TasksCase):
                   with_message(images=word), with_message(context=word),
                   with_read(title=[word]), with_read(mark={word: word}), with_read(ok=word),
                   with_listed(title=[word]), with_listed(index=word),
-                  delivery(source=word), delivery(since=word), delivery(ended=word),
+                  delivery(source=word), delivery(since=word), delivery(seconds=word),
                   delivery(error=[word]), delivery(detail=[word]), delivery(frames=word),
                   delivery(**{"self": [word, 5]}), delivery(**{"self": word})]
         for body in bodies:
@@ -427,7 +426,7 @@ class Delivery(TasksCase):
     def test_a_delivery_may_leave_out_what_has_a_plain_meaning_when_absent(self):
         bare = {"id": str(SINCE + 5), "author": "Ben Sample", "sent": SINCE + 5,
                 "text": "Please send the report."}
-        body = {"source": "teams", "ended": ENDED, "since": SINCE, "self": ["User Name"],
+        body = {"source": "teams", "since": SINCE, "self": ["User Name"], "seconds": 9.25,
                 "ok": True, "list": [{"id": CHAT}],
                 "reads": [{"id": CHAT, "ok": True, "messages": [bare], "more": "ignored"},
                           {"id": OTHER_CHAT, "skipped": True},
@@ -437,6 +436,27 @@ class Delivery(TasksCase):
         asked = self.whole()["asked"]
         self.assertEqual((asked["quote"], asked["files"], asked["images"], asked["context"]),
                          ("", [], 0, False))
+
+    def test_a_delivery_says_how_long_its_pass_took(self):
+        for seconds in (0, 0.0, 30, 3599.999):
+            with self.subTest(seconds=seconds):
+                self.assertTrue(self.tasks.file("acme", "c_1", delivery(seconds=seconds))["ok"])
+                [health] = self.tasks.reader("acme")
+                self.assertEqual(health["seconds"], seconds)
+        body = delivery(read(said(5)))
+        del body["seconds"]
+        why = self.refused("bad_request", self.tasks.file, "acme", "c_1", body)
+        self.assertTrue(why.startswith("seconds "), why)
+        self.assertEqual(self.count("messages"), 0)
+
+    def test_a_delivery_that_says_when_its_pass_ended_is_filed_as_if_it_did_not(self):
+        """The server's own clock says when a conversation was read. What a body says of the
+        clock of the computer that read is not looked at."""
+        for ended in (1_798_120_000.0, "yesterday", None):
+            with self.subTest(ended=ended):
+                chat = f"19:{ended}@thread.v2"
+                self.deliver(read(said(5), chat=chat), seconds=30, ended=ended)
+                self.assertEqual(self.tasks.plan("acme", "teams")["known"][chat]["age"], 30.0)
 
     def test_a_pass_that_failed_files_nothing_of_what_it_carries(self):
         result = self.deliver(read(said(5)), ok=False, error="not_connected",
@@ -928,9 +948,8 @@ class Plan(TasksCase):
         rows = [listed(), listed(OTHER_CHAT, 1, section="pinned", unread=True)]
         self.deliver(**{"list": rows})
         self.assertEqual(self.plan()["known"], {
-            CHAT: {"index": 0, "section": "chats", "unread": False, "read": 0.0, "last": ""},
-            OTHER_CHAT: {"index": 1, "section": "pinned", "unread": True, "read": 0.0, "last": ""}})
-        self.assertIs(type(self.known()["read"]), float)
+            CHAT: {"index": 0, "section": "chats", "unread": False, "age": None, "last": ""},
+            OTHER_CHAT: {"index": 1, "section": "pinned", "unread": True, "age": None, "last": ""}})
         self.assertIs(self.known()["unread"], False)
         self.assertIs(self.known(OTHER_CHAT)["unread"], True)
 
@@ -939,16 +958,16 @@ class Plan(TasksCase):
         self.deliver(**{"list": [listed(OTHER_CHAT, 0, section="pinned", unread=True),
                                  listed(CHAT, 4)]})
         self.assertEqual((self.known()["index"], self.known(OTHER_CHAT)),
-                         (4, {"index": 0, "section": "pinned", "unread": True, "read": 0.0,
+                         (4, {"index": 0, "section": "pinned", "unread": True, "age": None,
                               "last": ""}))
         self.deliver(**{"list": [listed(OTHER_CHAT, 2)]})
         self.assertEqual(self.known(OTHER_CHAT),
-                         {"index": 2, "section": "chats", "unread": False, "read": 0.0, "last": ""})
+                         {"index": 2, "section": "chats", "unread": False, "age": None, "last": ""})
         self.assertEqual(self.known()["index"], 4,
                          "a conversation the list no longer shows keeps the place it had")
         self.deliver(**{"list": [{"id": CHAT}]})
         self.assertEqual(self.known(),
-                         {"index": None, "section": "", "unread": False, "read": 0.0, "last": ""})
+                         {"index": None, "section": "", "unread": False, "age": None, "last": ""})
 
     def test_a_conversation_goes_by_the_title_of_the_list_when_its_read_gives_none(self):
         self.deliver(read(said(5), title=""), **{"list": [listed()]})
@@ -958,35 +977,58 @@ class Plan(TasksCase):
         self.deliver(**{"list": [listed(title="Ben S. Sample")]})
         self.assertEqual(self.whole()["title"], "Ben S. Sample")
 
-    def test_a_good_read_tells_when_the_conversation_was_read_and_its_newest_message(self):
+    def test_a_conversation_was_read_when_the_pass_that_read_it_began(self):
+        """A pass of 30 seconds began 30 seconds before its delivery was filed, by the
+        server's clock, and a plan tells how long ago that is when it is asked for."""
+        filed = self.clock.now
+        self.deliver(read(said(5)), seconds=30)
+        self.assertEqual(self.known()["age"], 30.0)
+        self.clock.now = filed + 10
+        self.assertEqual(self.known()["age"], 40.0)
+        self.clock.now = filed + 100
+        self.assertEqual(self.known()["age"], 130.0)
+        self.assertIs(type(self.known()["age"]), float)
+        self.deliver(read(chat=OTHER_CHAT), seconds=0)
+        self.assertEqual((self.known()["age"], self.known(OTHER_CHAT)["age"]), (130.0, 0.0),
+                         "each conversation by the pass that read it last")
+        self.deliver(read(said(6)), seconds=20)
+        self.assertEqual(self.known()["age"], 20.0, "of two reads the later one counts")
+        self.assertEqual(sorted(self.known()), ["age", "index", "last", "section", "unread"])
+
+    def test_the_age_of_a_read_is_never_below_zero(self):
+        self.deliver(read(said(5)), seconds=30)
+        self.clock.now -= 100
+        self.assertEqual(self.known()["age"], 0.0, "the server's clock was set back")
+        self.assertIs(type(self.known()["age"]), float)
+
+    def test_a_good_read_tells_the_newest_stored_message_of_its_conversation(self):
         sending = SINCE * 1_000_000 + 9  # the id of a message that is still being sent
         rows = [said(5), said(8, context=True), said(6, author="User Name"),
                 {**said(9), "id": str(sending), "sent": sending}]
         self.deliver(read(*rows))
         self.assertEqual(self.known(), {"index": None, "section": "", "unread": False,
-                                        "read": ENDED, "last": str(SINCE + 8)})
-        self.deliver(read(said(3, context=True)), ended=ENDED + 60)
-        self.assertEqual((self.known()["read"], self.known()["last"]),
-                         (ENDED + 60, str(SINCE + 8)), "an older message is not the newest")
-        self.deliver(read(chat=OTHER_CHAT), ended=ENDED + 120)
-        self.assertEqual((self.known(OTHER_CHAT)["read"], self.known(OTHER_CHAT)["last"]),
-                         (ENDED + 120, ""))
-        self.assertEqual(self.known()["read"], ENDED + 60)
+                                        "age": 9.25, "last": str(SINCE + 8)})
+        self.deliver(read(said(3, context=True)))
+        self.assertEqual(self.known()["last"], str(SINCE + 8), "an older message is not the newest")
+        self.deliver(read(chat=OTHER_CHAT))
+        self.assertEqual(self.known(OTHER_CHAT)["last"], "")
 
     def test_a_read_that_failed_or_was_skipped_tells_nothing_of_its_conversation(self):
-        self.deliver(read(said(5)), read(said(6), chat=OTHER_CHAT))
+        self.deliver(read(said(5)), read(said(6), chat=OTHER_CHAT), seconds=30)
         before = self.plan()["known"]
+        self.clock.now += 60
         self.deliver({**read(said(7)), "ok": False, "error": "not_open"},
                      {**read(said(8), chat=OTHER_CHAT), "skipped": True},
-                     {"id": "19:ghi@thread.v2", "ok": False, "error": "not_open"},
-                     ended=ENDED + 60)
-        self.assertEqual(self.plan()["known"], before)
+                     {"id": "19:ghi@thread.v2", "ok": False, "error": "not_open"}, seconds=0)
+        self.assertEqual(self.plan()["known"],
+                         {chat: {**row, "age": 90.0} for chat, row in before.items()},
+                         "neither was read anew, and both were read a minute longer ago")
         self.assertEqual(sorted(before), [CHAT, OTHER_CHAT])
 
     def test_a_pass_that_failed_changes_nothing_that_is_known(self):
         self.deliver(read(said(5)), **{"list": [listed()]})
         before = self.plan()
-        self.deliver(read(said(6)), ok=False, error="deadline", ended=ENDED + 60,
+        self.deliver(read(said(6)), ok=False, error="deadline", seconds=0,
                      **{"list": [listed(index=3, unread=True), listed(OTHER_CHAT, 0)]})
         self.assertEqual(self.plan(), before)
 
@@ -998,9 +1040,17 @@ class Plan(TasksCase):
         self.brought("working", 15, chat=chats["working"])
         self.assertEqual(self.plan()["force"], [chats["ready"], chats["working"]],
                          "a conversation with two such tasks is named once")
-        self.deliver(read(chat=chats["ready"]), ended=ENDED + 60)
+        self.clock.now += 60
+        self.deliver(read(chat=chats["ready"]))
         self.assertEqual(self.plan()["force"], [chats["working"], chats["ready"]],
                          "the one that was read longest ago comes first")
+        self.connection.execute("UPDATE conversations SET read_at = NULL WHERE id = ?",
+                                (chats["working"],))
+        self.connection.execute("UPDATE conversations SET read_at = read_at - 900 WHERE id = ?",
+                                (chats["ready"],))
+        self.assertEqual(self.plan()["force"], [chats["working"], chats["ready"]],
+                         "and one that was never read before all")
+        self.assertEqual(self.known(chats["working"])["age"], None)
         for task in self.tasks.tasks("acme", "open"):
             self.tasks.close("acme", task["id"], "dismissed")
         self.assertEqual(self.plan()["force"], [])
@@ -1010,9 +1060,9 @@ class Plan(TasksCase):
         self.brought("working", 6, job="globex")
         self.assertEqual((self.plan("acme")["force"], self.plan("globex")["force"]), ([], [CHAT]))
         self.assertEqual(self.known(job="acme"), {"index": 2, "section": "chats", "unread": False,
-                                                  "read": ENDED, "last": str(SINCE + 9)})
+                                                  "age": 9.25, "last": str(SINCE + 9)})
         self.assertEqual(self.known(job="globex"), {"index": None, "section": "", "unread": False,
-                                                    "read": ENDED, "last": str(SINCE + 6)})
+                                                    "age": 9.25, "last": str(SINCE + 6)})
         self.assertEqual(self.plan("initech")["known"], {})
 
     def test_the_plan_is_asked_for_an_application_the_reader_delivers_from(self):
@@ -1052,7 +1102,7 @@ class Health(TasksCase):
         self.deliver(read(said(5)))
         self.assertEqual(self.tasks.reader("acme"), [{
             "client": "c_1", "source": "teams", "last": self.clock.now, "good": self.clock.now,
-            "error": "", "detail": "", "failed": 0, "busy": 0, "seconds": 9.2,
+            "error": "", "detail": "", "failed": 0, "busy": 0, "seconds": 9.25,
             "frames": {"asked": 14, "late": 0, "worst": 0.4, "redraws": 0, "redraw": "x11"}}])
 
     def test_a_delivery_that_failed_is_counted_and_keeps_the_error_and_its_sentence(self):
@@ -1167,11 +1217,9 @@ class Health(TasksCase):
 
     def test_the_figures_of_the_tab_are_those_of_the_last_delivery(self):
         self.deliver()
-        body = delivery(frames={"worst": 24.5, "late": 2, "asked": 3})
-        del body["seconds"]
-        self.tasks.file("acme", "c_1", body)
+        self.deliver(seconds=41.5, frames={"worst": 24.5, "late": 2, "asked": 3})
         self.assertEqual((self.health()["seconds"], self.health()["frames"]),
-                         (None, {"asked": 3, "late": 2, "worst": 24.5}))
+                         (41.5, {"asked": 3, "late": 2, "worst": 24.5}))
 
 
 class Answering(TasksCase):

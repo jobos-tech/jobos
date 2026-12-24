@@ -57,6 +57,7 @@ FILES_LIMIT = 10       # file names of a message
 LIST_LIMIT = 200       # conversations in the list
 READS_LIMIT = 50       # conversations read in one pass
 MESSAGES_LIMIT = 500   # messages of one read
+SECONDS_LIMIT = 3600   # seconds that one pass took, which stay below this
 
 EARLIER = 25
 """How many messages before a task's own `Tasks.task` gives of its conversation."""
@@ -94,10 +95,11 @@ _MESSAGE_ID = re.compile(r"[1-9][0-9]{12}")
 _MILLISECONDS = 10 ** 13  # every time in milliseconds that has 13 digits is below this
 _COUNT = 2 ** 31          # a count below this fits every column and every reader
 
-# Times are seconds since 1970 by the server's clock, with two exceptions. `messages.sent` is
-# the application's time in milliseconds. `conversations.read_at` is the `ended` of the delivery
-# that read the conversation, by the clock of the computer that read it: the reader holds it
-# against that same clock when it plans its next pass.
+# Times are seconds since 1970 by the server's clock, with one exception: `messages.sent` is
+# the application's time in milliseconds. `conversations.read_at` is the moment at which the
+# pass that last read the conversation began: the moment its delivery was filed, less the
+# seconds the pass took. No clock of another computer is kept, so that two computers of one
+# job whose clocks differ are planned for alike.
 TABLES = """
 CREATE TABLE IF NOT EXISTS conversations (
     job      TEXT NOT NULL,
@@ -393,11 +395,14 @@ class Tasks:
                     (*key, message["id"])).fetchone()
                 if latest is not None and latest["state"] != "new":
                     filed += self._version(db, key, message["id"], latest["version"] + 1, at)
-        # The reader is told both with its next plan: when a conversation was read decides
-        # whose turn it is, and its newest stored message is how far the server knows it.
+        # The reader is told both with its next plan: how long ago a conversation was read
+        # decides whose turn it is, and its newest stored message is how far the server knows
+        # it. A conversation was read when the pass that read it began, which is the moment
+        # of this filing less the time the pass took.
         db.execute("UPDATE conversations SET read_at = ?, last = COALESCE((SELECT MAX(id) "
                    "FROM messages WHERE job = ? AND source = ? AND conversation = ?), '') "
-                   "WHERE job = ? AND source = ? AND id = ?", (delivery["ended"], *key, *key))
+                   "WHERE job = ? AND source = ? AND id = ?",
+                   (at - delivery["seconds"], *key, *key))
         return filed, closed
 
     def _offer(self, db, key: tuple, message: dict, at: float) -> int:
@@ -580,12 +585,14 @@ class Tasks:
     def plan(self, job: str, source: str) -> dict:
         """What a reader of the application `source` is told before a pass.
 
-        `known` holds for each conversation `{"index", "section", "unread", "read", "last"}`:
+        `known` holds for each conversation `{"index", "section", "unread", "age", "last"}`:
         its place, its section and its unread mark in the newest list that showed it (`index`
-        is None where none gave one), the `ended` of the delivery that read it last (0 where
-        none did), and the id of its newest stored message ("" where it has none). `force`
-        names the conversations with a task that is `working` or `ready`, which are to be read
-        at every pass, the one read longest ago first. `limits` is `LIMITS`.
+        is None where none gave one), the seconds since the pass that read it last began
+        (None where none did), and the id of its newest stored message ("" where it has
+        none). The age is counted by the server's clock at the moment of this answer, and is
+        never below zero. `force` names the conversations with a task that is `working` or
+        `ready`, where an answer of the person is awaited: the one read longest ago first,
+        and one that was never read before all. `limits` is `LIMITS`.
         """
         if not isinstance(source, str) or source not in SOURCES:
             raise TasksError("bad_request", "source must be one of: " + ", ".join(SOURCES))
@@ -597,8 +604,9 @@ class Tasks:
                 "SELECT 1 FROM tasks t WHERE t.job = c.job AND t.source = c.source "
                 "AND t.conversation = c.id AND t.state IN ('working', 'ready')) "
                 "ORDER BY c.read_at, c.id", (job, source))
+            now = self.clock()
         known = {row["id"]: {"index": row["position"], "section": row["section"],
-                             "unread": bool(row["unread"]), "read": row["read_at"] or 0.0,
+                             "unread": bool(row["unread"]), "age": _age(row["read_at"], now),
                              "last": row["last"]} for row in rows}
         return {"known": known, "force": [row["id"] for row in force], "limits": dict(LIMITS)}
 
@@ -608,8 +616,8 @@ class Tasks:
         Each is `{"client", "source", "last", "good", "error", "detail", "failed", "busy",
         "seconds", "frames"}`: when the last delivery came and when the last good one (None
         where none was good yet), the error of the last delivery and its sentence for a person,
-        how many deliveries failed in a row, how many in a row found the browser busy, and how
-        long the last pass took and how its tab drew, as far as the delivery gave them.
+        how many deliveries failed in a row, how many in a row found the browser busy, how
+        long the last pass took, and how its tab drew as far as the delivery said.
         """
         rows = self._all("SELECT * FROM readers WHERE job = ? ORDER BY client, source", (job,))
         return [{"client": row["client"], "source": row["source"], "last": row["last_at"],
@@ -713,6 +721,12 @@ def _offered(row: sqlite3.Row) -> dict:
                       "text": row["asked"] or ""}}
 
 
+def _age(read_at: float | None, now: float) -> float | None:
+    """How many seconds ago a conversation was read, or None where it never was. A clock
+    that was set back puts no read into the future."""
+    return None if read_at is None else max(0.0, now - read_at)
+
+
 def _name(name: str) -> str:
     """A person's name as it is compared: case and runs of spaces set aside."""
     return " ".join(name.split()).casefold()
@@ -800,11 +814,10 @@ def _delivery(body: Any) -> dict:
         _refuse("frames must be an object")
     return {
         "source": body["source"],
-        "ended": _number(body.get("ended"), "ended", 1.0, 1e11),
         "ok": _flag(body.get("ok"), "ok"),
         "error": _text(body.get("error", ""), "error"),
         "detail": _text(body.get("detail", ""), "detail"),
-        "seconds": _number(body["seconds"], "seconds") if "seconds" in body else None,
+        "seconds": _number(body.get("seconds"), "seconds", 0.0, float(SECONDS_LIMIT)),
         "frames": _frames(frames),
         "list": [_listed(row, f"list[{number}]") for number, row
                  in enumerate(_rows(body.get("list", []), "list", LIST_LIMIT))],
