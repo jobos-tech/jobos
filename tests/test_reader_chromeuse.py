@@ -1253,12 +1253,131 @@ class Input(Tool):
                 self.assertEqual(error.code, "failed")
                 self.assertEqual(self.asked("mouse"), [])
 
-    def test_a_right_click_that_fails_on_its_way_goes_no_further(self):
-        made, tab = self.started(answers=[
-            {"when": ["get", "box"], "data": {"centerX": 40, "centerY": 60}},
-            {"when": ["mouse", "down"], "error": "It broke."}])
+    BOX = {"when": ["get", "box"], "data": {"centerX": 40, "centerY": 60}}
+    DOWN = ["--tab", "t1", "mouse", "down", "right"]
+    UP = ["--tab", "t1", "mouse", "up", "right"]
+
+    def right_click(self, made, tab, then=lambda command: None):
+        """A right click, with `then(command)` called whenever a start of the tool has
+        returned, `command` being its words after the tab's name. Returns the error of the
+        click, or None, and the time limit that each start of a pointer command was given."""
+        real, limits = subprocess.run, {}
+
+        def run(argv, **options):
+            command = tuple(argv[argv.index("--tab") + 2:]) if "--tab" in argv else ()
+            if command[:1] == ("mouse",):
+                limits[command[1]] = options["timeout"]
+            done = real(argv, **options)
+            then(command)
+            return done
+
+        with mock.patch.object(browser.subprocess, "run", side_effect=run):
+            try:
+                made.click(tab, "[data-row]", right=True)
+            except BrowserError as error:
+                return error, limits
+        return None, limits
+
+    def test_a_right_click_that_fails_before_the_press_goes_no_further(self):
+        made, tab = self.started(answers=[self.BOX,
+                                          {"when": ["mouse", "move"], "error": "It broke."}])
         self.assertEqual(failure(made.click, tab, "[data-row]", right=True).code, "failed")
+        self.assertEqual(self.asked("mouse", "down"), [])
         self.assertEqual(self.asked("mouse", "up"), [])
+
+    def test_the_right_button_is_released_when_the_press_failed_or_was_refused(self):
+        for said, code in (("It broke.", "failed"),
+                           ("Refusing to act on `t1`: this session does not own it.", "refused")):
+            with self.subTest(code=code):
+                made, tab = self.started(answers=[
+                    self.BOX, {"when": ["mouse", "down"], "error": said}])
+                error = failure(made.click, tab, "[data-row]", right=True)
+                self.assertEqual(error.code, code)
+                self.assertEqual(self.asked()[-2:], [self.DOWN, self.UP])
+                self.forget()
+
+    def test_an_error_of_the_release_does_not_replace_the_error_that_came_first(self):
+        made, tab = self.started(answers=[
+            self.BOX, {"when": ["mouse", "down"], "error": "The press broke."},
+            {"when": ["mouse", "up"], "error": "The release broke."}])
+        error = failure(made.click, tab, "[data-row]", right=True)
+        self.assertEqual(error.code, "failed")
+        self.assertIn("The press broke.", error.message)
+        self.assertNotIn("release broke", self.shown(error))
+        self.assertEqual(self.asked()[-2:], [self.DOWN, self.UP])
+
+    def test_when_the_release_alone_fails_its_error_is_the_clicks(self):
+        made, tab = self.started(answers=[
+            self.BOX, {"when": ["mouse", "up"], "error": "The release broke."}])
+        error = failure(made.click, tab, "[data-row]", right=True)
+        self.assertEqual(error.code, "failed")
+        self.assertIn("The release broke.", self.shown(error))
+
+    def test_the_right_button_is_released_whatever_ended_the_press(self):
+        made, tab = self.started(answers=[self.BOX])
+        real = subprocess.run
+
+        def run(argv, **options):
+            if argv[-2:] == ["down", "right"]:
+                raise KeyboardInterrupt
+            return real(argv, **options)
+
+        with mock.patch.object(browser.subprocess, "run", side_effect=run):
+            with self.assertRaises(KeyboardInterrupt):
+                made.click(tab, "[data-row]", right=True)
+        self.assertEqual(self.asked("mouse", "down"), [])
+        self.assertEqual(self.asked("mouse", "up"), [self.UP])
+
+    def test_the_release_has_five_seconds_of_its_own(self):
+        made, tab = self.started(answers=[self.BOX])
+        error, limits = self.right_click(made, tab)
+        self.assertIsNone(error)
+        self.assertEqual(limits, {"move": 30, "down": 30, "up": 5})
+
+        def then(command):
+            if command[:2] == ("mouse", "down"):
+                made.deadline = time.monotonic() + 3.0      # less is left than the release has
+
+        error, limits = self.right_click(made, tab, then)
+        self.assertIsNone(error)
+        self.assertEqual(limits["up"], 5, "the deadline of the pass does not shorten it")
+
+    def test_the_release_is_asked_when_the_deadline_cut_the_press(self):
+        made, tab = self.started(answers=[self.BOX, {"when": ["mouse", "down"], "sleep": 30}])
+        ends = []
+
+        def then(command):
+            if command[:2] == ("mouse", "move"):
+                made.deadline = time.monotonic() + 1.0      # the press runs into it
+                ends.append(made.deadline)
+
+        began = time.monotonic()
+        error, limits = self.right_click(made, tab, then)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual((error.code, error.message),
+                         ("deadline", browser.out_of_time("click").message))
+        self.assertLessEqual(limits["down"], 1.0)
+        self.assertEqual(limits.get("up"), 5)
+        self.assertEqual(self.asked("mouse", "up"), [self.UP])
+        # It is the one step that the deadline does not end, and the deadline stands after it.
+        self.assertEqual([made.deadline], ends)
+        self.forget()
+        self.assertEqual(failure(made.key, tab, "Escape").code, "deadline")
+        self.assertEqual(self.calls(), [])
+
+    def test_the_release_is_asked_when_the_deadline_had_passed_before_the_press(self):
+        made, tab = self.started(answers=[self.BOX])
+
+        def then(command):
+            if command[:2] == ("mouse", "move"):
+                made.deadline = time.monotonic() - 1
+
+        error, limits = self.right_click(made, tab, then)
+        self.assertEqual((error.code, error.message),
+                         ("deadline", browser.out_of_time("click").message))
+        self.assertEqual(limits, {"move": 30, "up": 5})
+        self.assertEqual(self.asked("mouse", "down"), [])
+        self.assertEqual(self.asked("mouse", "up"), [self.UP])
 
     def test_a_selector_that_the_tool_would_read_as_an_option_is_not_passed(self):
         made, tab = self.started()

@@ -473,6 +473,9 @@ class ChromeUse:
       JobOS never starts one.
     - A frame, a click and a key wait until the hidden tab has drawn. `redraw` makes a still
       window draw meanwhile, where that is known to work.
+    - A right click is the right button pressed and released, in two starts of the tool.
+      Once the press was asked for, the release is asked for whatever came of the press, so
+      that no page is left with a button held down.
     """
 
     def __init__(self, job: str, program: str | os.PathLike | None = None, *,
@@ -584,8 +587,27 @@ class ChromeUse:
             if place is None:
                 raise BrowserError("failed", "The element to click has no place on the page.")
             self._ask(["--tab", ref, "mouse", "move", *place], 30, "click")
-            self._ask(["--tab", ref, "mouse", "down", "right"], 30, "click")
-            self._ask(["--tab", ref, "mouse", "up", "right"], 30, "click")
+            try:
+                self._ask(["--tab", ref, "mouse", "down", "right"], 30, "click")
+            except BaseException:
+                # Whatever ended the press, the page may have the button down. The release
+                # is asked for all the same, and what ended the press stays the click's error.
+                with contextlib.suppress(BrowserError):
+                    self._release(ref)
+                raise
+            self._release(ref)
+
+    def _release(self, ref: str) -> None:
+        """Ask for the right button to be released in the tab `ref`.
+
+        This is the one step that the deadline of the pass does not end. It has five
+        seconds of its own, also when the deadline has passed.
+        """
+        deadline, self.deadline = self.deadline, None
+        try:
+            self._ask(["--tab", ref, "mouse", "up", "right"], 5, "click")
+        finally:
+            self.deadline = deadline
 
     def key(self, tab: Tab, key: str) -> None:
         """Press `key`, named as a page reads it in a key's event (`Escape`, `Enter`,
