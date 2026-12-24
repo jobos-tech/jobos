@@ -20,8 +20,9 @@ agent has it), `ready` (a draft awaits the person) or `closed`, and a closed tas
 `no_reply` (there was nothing to send) or `dismissed` (the person said so). An edit of a
 message whose task still waits changes that task's words. An edit of one that was taken is a
 new version, and so a new task, because whoever took the first was given the old words. A
-task holds the words of its own version, so what is shown of a task, and what a draft of it
-is held against, is what its message said when the task was filed or last waited.
+task holds the words of its own version: what is shown of a task, and what a draft of it is
+held against, is what its message said when the task was taken, and what the message says
+now while the task still waits.
 
 A draft is the reply the person is to send in the task's conversation. It is `ready` while it
 awaits the person and `superseded` from the moment it no longer does: a newer draft took its
@@ -273,10 +274,10 @@ class Tasks:
     "conversation", "text", "created", "state", "replaced", "asked"}`: both times are
     milliseconds, `replaced` is None for a ready one, and `asked` is the message its task was
     filed for, `{"conversation", "title", "author", "id", "text"}`, with the author and the
-    words of that task's version. `others` are the other
-    stored messages of the message's conversation, the newest `OTHERS` at most, each `{"id",
-    "text"}`, in the order they were sent. It is called inside the transaction that files the
-    delivery, so a fault in it leaves nothing of that delivery.
+    words of that task's version. `others` are the other stored messages of the message's
+    conversation that are whole, the newest `OTHERS` at most, each `{"id", "text"}`, in the
+    order they were sent. It is called inside the transaction that files the delivery, so a
+    fault in it leaves nothing of that delivery.
     """
 
     def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
