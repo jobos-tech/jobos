@@ -38,6 +38,7 @@ FFMPEG = shutil.which("ffmpeg")
 T0 = 1773483300   # 2026-03-14 10:15:00 UTC, the start of a period
 NOW = T0 + 107    # when the tests begin: 193 seconds before the period ends
 CODE = re.compile(r"[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}")
+LEAVE = "Ctrl-C ends the waiting, and the recorder goes on."
 ASKS = setup.Setup.answers      # how the setup asks whether a server answers, unreplaced
 
 HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names its agent's home."""
@@ -398,18 +399,54 @@ class OnOneComputer(Computer):
         self.assertEqual([path.name for path in self.dirs.state.glob("*.jpg")],
                          [f"acme-ltd-{clock_time(NOW + 3, '%Y%m%dT%H%M%S')}.jpg"],
                          "the older picture is not shown")
-        self.assertIn(f"The first one arrives shortly after {clock_time(T0 + 300, '%H:%M')}.",
-                      out)
+        self.assertIn(f"The first one arrives shortly after {clock_time(T0 + 300, '%H:%M')} "
+                      f"or after {clock_time(T0 + 600, '%H:%M')}.", out)
         picture = self.dirs.state / f"acme-ltd-{clock_time(NOW + 3, '%Y%m%dT%H%M%S')}.jpg"
         self.assertEqual(picture.read_bytes()[:2], b"\xff\xd8", "a JPEG")
         self.assertIn("This is your screen as it was recorded at "
                       f"{clock_time(NOW + 3, '%H:%M:%S')}: {picture}", out)
         self.assertEqual(self.clock.now, NOW + 200, "the waiting ends when the file is there")
-        self.assertIn("3 min 13 s", self.person.progressed[0])
-        self.assertIn("0 min 01 s", self.person.progressed[192])
-        self.assertNotIn(" min ", self.person.progressed[193], "the period has ended")
-        self.assertIn("Ctrl-C", self.person.progressed[0])
+        said = self.person.progressed
+        self.assertEqual(said[0], f"The next recording is closed in 3 min 13 s. {LEAVE}")
+        self.assertEqual(said[192], f"The next recording is closed in 0 min 01 s. {LEAVE}")
+        # The period has ended. Whether this computer made a recording in it is not known
+        # before the recording is there.
+        on_its_way = (f"The recording that was closed at {clock_time(T0 + 300, '%H:%M')}, if "
+                      f"this computer made one, is on its way to the server. {LEAVE}")
+        self.assertEqual(said[193:], [on_its_way] * 7)
         self.assertInOrder(out, ["This is your screen", "jobos client status"])
+
+    def test_the_wait_counts_down_to_every_end_of_a_period_until_a_recording_arrives(self):
+        """On a slow computer the first picture is written after the end of the period in
+        which the setup began to wait. Its recording is closed at the end after that, five
+        minutes later, and until then the wait says what the clock tells and no more."""
+        # The picture began five seconds into the next period, and the server has its
+        # recording seven seconds after that period's end.
+        self.clock.after(500, lambda: self.deliver(T0 + 305, picture=False))
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, NOW + 500)
+        first, second = clock_time(T0 + 300, "%H:%M"), clock_time(T0 + 600, "%H:%M")
+        said = self.person.progressed
+        self.assertEqual(len(said), 500, "a line for every second")
+
+        def closed_at(end):
+            return (f"The recording that was closed at {end}, if this computer made one, is "
+                    f"on its way to the server. {LEAVE}")
+
+        def closes_in(minutes, seconds):
+            return f"The next recording is closed in {minutes} min {seconds:02d} s. {LEAVE}"
+
+        self.assertEqual(said[0], closes_in(3, 13))
+        self.assertEqual(said[192], closes_in(0, 1))
+        self.assertEqual(said[193:223], [closed_at(first)] * 30, "for half a minute")
+        self.assertEqual(said[223:493], [closes_in(left // 60, left % 60)
+                                         for left in range(270, 0, -1)],
+                         "then to the next end, and not a word of a recording on its way")
+        self.assertEqual(said[493:], [closed_at(second)] * 7)
+        self.assertInOrder(out, [
+            f"The first one arrives shortly after {first} or after {second}.",
+            "The first recording has arrived"])
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_the_picture_is_asked_for_among_the_recordings_of_this_pairing(self):
@@ -508,7 +545,8 @@ class OnOneComputer(Computer):
         self.assertEqual(self.clock.now, NOW)
         self.assertEqual(self.person.progressed, [])
         self.assertInOrder(out, [
-            f"The first one arrives shortly after {clock_time(T0 + 300, '%H:%M')}.",
+            f"The first one arrives shortly after {clock_time(T0 + 300, '%H:%M')} or after "
+            f"{clock_time(T0 + 600, '%H:%M')}.",
             "`jobos server frame acme-ltd`", "jobos client status"])
 
     def test_without_autostart_the_two_commands_are_named_and_waited_for(self):

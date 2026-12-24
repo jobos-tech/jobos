@@ -45,7 +45,14 @@ FIRST_RECORDING_SECONDS = 600
 recording is closed when its period of five minutes ends, and it reaches the server within
 about a minute and a half of that: once the recorder has opened its next file, or once the
 closed one has been still for a minute, the upload loop sends it on its next look at the
-ring. Ten minutes cover that with room to spare."""
+ring. Ten minutes cover that with room to spare. A recorder whose first picture comes after
+that end closes its first recording at the end that follows, and ten minutes cover that one
+too unless the wait began in the first minute and a half of its period."""
+
+ON_ITS_WAY_SECONDS = 30
+"""For how long after the end of a period the wait for the first recording says that the
+recording of that period is on its way to the server. After that it counts down to the next
+end."""
 
 _ROLES = {"server": "the JobOS server", "client": "the recorder"}
 
@@ -220,6 +227,21 @@ def _gate(status: dict) -> str:
 def _shown(seconds: float, form: str) -> str:
     """A moment as this computer's clock shows it."""
     return time.strftime(form, time.localtime(seconds))
+
+
+def _waiting(now: float) -> str:
+    """What the wait for the first recording says at the moment `now`, which is no more than
+    the clock tells. A recording is closed at every end of a period. Whether this computer
+    made one in a period is not known here before it has arrived, so nothing is said of the
+    first recording: for half a minute after an end, that the recording of that period is on
+    its way if there is one, and otherwise how long it is to the next end."""
+    closes = ring.period_end(int(now))
+    closed = closes - ring.PERIOD
+    if now - closed < ON_ITS_WAY_SECONDS:
+        return (f"The recording that was closed at {_shown(closed, '%H:%M')}, if this "
+                "computer made one, is on its way to the server.")
+    left = closes - int(now)
+    return f"The next recording is closed in {left // 60} min {left % 60:02d} s."
 
 
 class _Owner(Api):
@@ -535,14 +557,19 @@ class Setup:
         The first recording is one of this pairing that began after the setup did. The job
         may hold recordings of other computers, and what an earlier pairing for the same job
         left in this computer's ring is delivered under the new one: neither shows that this
-        setup records."""
+        setup records.
+
+        The recorder may have begun its first recording before the next end of a period or,
+        on a slow computer, after it. So two ends are named before the wait, and the wait
+        itself says what `_waiting` gives for the moment."""
         waiting_since = self.clock()
         closes = ring.period_end(int(waiting_since))
         later = (f"Once a recording has arrived, `jobos server frame {self.slug}` saves a "
                  "picture of the screen as it was recorded.")
         self.terminal.say(f"A recording is closed and delivered every {ring.PERIOD // 60} "
                           "minutes on the clock. The first one arrives shortly after "
-                          f"{_shown(closes, '%H:%M')}.")
+                          f"{_shown(closes, '%H:%M')} or after "
+                          f"{_shown(closes + ring.PERIOD, '%H:%M')}.")
         if not self.wait:
             self.terminal.say(later)
             return
@@ -556,11 +583,7 @@ class Setup:
                             and segment["start"] >= self.began]
                     if mine or self.clock() >= waiting_since + FIRST_RECORDING_SECONDS:
                         break
-                    left = int(closes - self.clock())
-                    self.terminal.progress(
-                        f"The first recording arrives in {left // 60} min {left % 60:02d} s. "
-                        f"{leave}" if left > 0 else
-                        f"The first recording is closed and on its way to the server. {leave}")
+                    self.terminal.progress(f"{_waiting(self.clock())} {leave}")
                     self.sleep(1)
             except KeyboardInterrupt:
                 self.terminal.say("The waiting has ended. The recorder goes on recording.")
