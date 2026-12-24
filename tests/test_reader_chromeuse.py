@@ -11,6 +11,7 @@ import inspect
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -362,6 +363,22 @@ class Tool(unittest.TestCase):
         for call in self.calls():
             for word in FORBIDDEN:
                 self.assertNotIn(word, call["argv"])
+
+    def failed(self, action, *arguments, **named):
+        """The `BrowserError` that `action` raises. An exception of the system's own kind is
+        not what the interface promises, and fails the test."""
+        try:
+            return failure(action, *arguments, **named)
+        except OSError as error:
+            self.fail(f"the caller got {error!r}")
+
+    def refused_by_the_system(self, directory):
+        """What the system says when it is asked to make `directory` and cannot."""
+        try:
+            os.mkdir(directory)
+        except OSError as error:
+            return error.strerror
+        self.fail(f"{directory} could be made")
 
     def shown(self, error):
         """Everything of an error that a log or a message could come to hold."""
@@ -912,6 +929,36 @@ class Starts(Tool):
         self.assertEqual(other.directory, self.dirs.state / "reader" / "jobos-globex")
         self.assertEqual(other.session, "jobos-globex")
 
+    def test_a_directory_that_cannot_be_made_is_a_failure_that_says_why(self):
+        # A file stands where the directories of the reader's sessions belong.
+        self.dirs.state.mkdir(parents=True)
+        (self.dirs.state / "reader").write_text("", encoding="utf-8")
+        made = self.made()
+        reason = self.refused_by_the_system(made.directory)
+        for action, arguments in ((made.open, ("about:blank",)), (made.end, ())):
+            with self.subTest(action=action.__name__):
+                error = self.failed(action, *arguments)
+                self.assertEqual((error.code, error.message), (
+                    "failed", f"The reader's directory {made.directory} could not be made: "
+                              f"{reason}."))
+                self.shown(error)
+        self.assertEqual(self.calls(), [])
+        # A check of the computer says so too, and does not fail.
+        try:
+            found = made.describe()
+        except OSError as error:
+            self.fail(f"the check got {error!r}")
+        self.assertEqual(found["error"], "failed")
+        self.assertIn(str(made.directory), found["message"])
+        # A refusal that comes without a reason of the system's is named by its kind.
+        (self.dirs.state / "reader").unlink()
+        made.directory.parent.mkdir()
+        made.directory.write_text("", encoding="utf-8")
+        error = self.failed(made.open, "about:blank")
+        self.assertEqual((error.code, error.message), (
+            "failed", f"The reader's directory {made.directory} could not be made: "
+                      "NotADirectoryError."))
+
     def test_no_window_is_opened_for_a_start_on_windows(self):
         self.assertEqual(browser.quiet("posix"), {})
         self.assertEqual(browser.quiet("nt"), {"creationflags": 0x08000000})
@@ -1335,6 +1382,76 @@ class Frames(Tool):
         self.assertEqual(failure(made.frame, tab).code, "deadline")
         self.assertEqual(made.frames["asked"], 0)
         self.assertEqual(list(made.directory.iterdir()), [])
+
+    def test_a_frame_whose_directory_cannot_be_made_is_a_failure_that_says_why(self):
+        # A tab that was never seen in a group is not looked up before the frame, so the
+        # frame is the first to need the directory.
+        made, tab = self.started(row("t1", group=None))
+        shutil.rmtree(made.directory.parent)
+        made.directory.parent.write_text("", encoding="utf-8")
+        reason = self.refused_by_the_system(made.directory)
+        error = self.failed(made.frame, tab)
+        self.assertEqual((error.code, error.message), (
+            "failed", f"The reader's directory {made.directory} could not be made: {reason}."))
+        self.shown(error)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(made.frames["asked"], 0)
+
+    def test_a_frame_whose_picture_has_no_place_is_a_failure_that_says_why(self):
+        made, tab = self.started()
+        full = OSError(28, "No space left on device")
+        with mock.patch.object(browser.tempfile, "mkdtemp", side_effect=full) as asked:
+            error = self.failed(made.frame, tab)
+        self.assertEqual(asked.call_args.kwargs.get("dir"), made.directory)
+        self.assertEqual((error.code, error.message), (
+            "failed", f"A directory for a frame's picture in {made.directory} could not be "
+                      "made: No space left on device."))
+        self.shown(error)
+        self.assertEqual(self.asked("screenshot"), [])
+        self.assertEqual(made.frames["asked"], 0)
+
+    def test_a_picture_that_an_earlier_frame_left_is_removed_before_the_next_frame(self):
+        made, tab = self.started()
+        left = [made.directory / "frame-k3x0q7wd", made.directory / "frame-"]
+        kept = [made.directory / "frames", made.directory / "another-frame-k3x0q7wd"]
+        for folder in left + kept:
+            folder.mkdir()
+            (folder / "frame.jpg").write_bytes(b"what the page showed")
+        (made.directory / "frame.jpg").write_bytes(b"not a directory of a frame")
+        made.frame(tab)
+        self.assertEqual(sorted(path.name for path in made.directory.iterdir()),
+                         ["another-frame-k3x0q7wd", "frame.jpg", "frames"])
+        for folder in kept:
+            self.assertEqual((folder / "frame.jpg").read_bytes(), b"what the page showed")
+
+    def test_what_cannot_be_removed_then_either_is_left_and_is_no_error(self):
+        made, tab = self.started()
+        # A file is not removed as a directory is: the system refuses.
+        (made.directory / "frame-in-the-way").write_bytes(b"not a directory")
+        try:
+            made.frame(tab)
+        except OSError as error:
+            self.fail(f"the caller got {error!r}")
+        self.assertEqual([path.name for path in made.directory.iterdir()], ["frame-in-the-way"])
+        self.assertEqual(made.frames["asked"], 1)
+
+    def test_a_directory_that_cannot_be_listed_keeps_no_frame_from_being_drawn(self):
+        made, tab = self.started()
+        real = os.listdir
+
+        def listdir(path="."):
+            if Path(path) == made.directory:
+                raise PermissionError(13, "Permission denied")
+            return real(path)
+
+        with mock.patch.object(browser.os, "listdir", side_effect=listdir) as listed:
+            try:
+                made.frame(tab)
+            except OSError as error:
+                self.fail(f"the caller got {error!r}")
+        self.assertIn(made.directory, [Path(*call.args) for call in listed.call_args_list])
+        self.assertEqual(made.frames["asked"], 1)
+        self.assertEqual(len(self.asked("screenshot")), 1)
 
     def test_a_still_window_is_drawn_again_while_a_frame_a_click_or_a_key_is_waited_for(self):
         drawn = Drawn(lambda: len(self.calls()))

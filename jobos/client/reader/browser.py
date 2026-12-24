@@ -38,7 +38,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Protocol
+from typing import Any, Callable, Iterator, Mapping, Protocol
 
 from jobos import files, paths
 from jobos.client.reader.redraw import Redraw
@@ -461,6 +461,26 @@ def _parsed(text: Any) -> Any:
         return None
 
 
+def _made(make: Callable[[], Any], what: str) -> Any:
+    """What `make()` returns, which makes a directory of the reader's own. Where the system
+    refuses, the caller gets the error that the interface promises and no other: its
+    sentence says that `what` could not be made, and the system's reason."""
+    try:
+        return make()
+    except OSError as error:
+        reason = error.strerror or type(error).__name__
+    raise BrowserError("failed", f"{what} could not be made: {reason}.")
+
+
+def _left(directory: Path) -> list[Path]:
+    """The directories that earlier frames left in `directory`, as far as it can be listed."""
+    try:
+        return [directory / name for name in os.listdir(directory)
+                if name.startswith("frame-")]
+    except OSError:
+        return []
+
+
 def _center(box: dict) -> tuple[str, str] | None:
     """The middle of the element in `box`, in whole pixels of the page as the tool takes a
     place for the pointer. None where the box gives no place on the page: a number below
@@ -578,10 +598,15 @@ class ChromeUse:
 
     def frame(self, tab: Tab, seconds: float = 3.0) -> float:
         ref = self._own(tab, "draw a frame")
-        files.private_dir(self.directory)
+        self._directory()
         # The tool draws a frame for a picture of the tab. The picture shows what the page
-        # shows, so it is written under the reader's own directory and thrown away.
-        folder = tempfile.mkdtemp(prefix="frame-", dir=self.directory)
+        # shows, so it is written under the reader's own directory and thrown away. One
+        # that an earlier frame could not throw away goes first, and what cannot be removed
+        # now either is left.
+        for left in _left(self.directory):
+            shutil.rmtree(left, ignore_errors=True)
+        folder = _made(lambda: tempfile.mkdtemp(prefix="frame-", dir=self.directory),
+                       f"A directory for a frame's picture in {self.directory}")
         began, error = time.monotonic(), None
         try:
             with self._waited():
@@ -852,7 +877,7 @@ class ChromeUse:
         """Start the program once, in its closed environment and from the session's own
         directory. Returns how it ended and what it printed, or None where it was ended
         because it took longer than `seconds`: no process is left behind then."""
-        files.private_dir(self.directory)
+        self._directory()
         options = dict(quiet(), cwd=str(self.directory), capture_output=True, timeout=seconds,
                        env=environment(self.session if session else None, self._home,
                                        self._env, self._platform))
@@ -871,6 +896,11 @@ class ChromeUse:
             raise BrowserError("failed", f"The program {argv[0]} could not be started: {reason}.")
         return (done.returncode, done.stdout.decode("utf-8", "replace"),
                 done.stderr.decode("utf-8", "replace"))
+
+    def _directory(self) -> None:
+        """Make sure of the session's directory, for the person alone."""
+        _made(lambda: files.private_dir(self.directory),
+              f"The reader's directory {self.directory}")
 
     def _end_daemon(self) -> bool:
         """End the background process of the tool's session, whose number the tool keeps in
