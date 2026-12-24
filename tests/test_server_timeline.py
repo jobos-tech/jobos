@@ -219,6 +219,25 @@ class CuttingProgram(unittest.TestCase):
                          "the moment is looked for in the input, before it is decoded")
 
 
+class WithoutACut(TimelineCase):
+    """Answers that are given before a picture is cut. They need no ffmpeg."""
+
+    def test_a_moment_after_the_end_of_a_deleted_file_was_not_recorded(self):
+        """The server deleted the file, and the file had ended before the moment, as its
+        client said: there never was a picture of that moment, kept or not."""
+        name = self.index(self.one, "v", T0, ended=T0 + 40)
+        retention.prune(self.store, self.archive, 1, T0 + 3 * 86400)
+        self.assertIsNotNone(self.store.segment(self.one.id, name)["pruned_at"])
+        with mock.patch.object(timeline, "cut_frame") as cut:
+            for at, code in ((T0 + 2, "not_kept"), (T0 + 40, "not_kept"),
+                             (T0 + 41, "no_picture"), (T0 + 200, "no_picture")):
+                with self.assertRaises(timeline.TimelineError) as caught:
+                    timeline.frame(self.store, self.archive, "acme", at)
+                self.assertEqual(caught.exception.code, code, at - T0)
+            cut.assert_not_called()
+        self.assertIn("stopped", str(caught.exception))
+
+
 @needs_ffmpeg
 class Frames(TimelineCase):
     def video(self, client, start, seconds=4, source="testsrc", ended=None):
