@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from . import schemas, tools
 
-SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": ""}
+SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "state_file": ""}
 """The settings and their defaults, as `plugin.yaml` declares them."""
 
 

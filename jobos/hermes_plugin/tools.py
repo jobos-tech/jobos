@@ -59,29 +59,64 @@ def answering(handler):
 
 
 class Server:
-    """The JobOS server on this computer, asked as the owner, for one job."""
+    """The JobOS server on this computer, asked as the owner, for one job.
+
+    The owner token lets its holder ask the server for anything, and the settings are text
+    that can be wrong, out of date or changed. So the token goes to a loopback address only,
+    and only to a listener that has said that it is a JobOS server. Whatever stands in the
+    way is told before the token is so much as read.
+    """
+
+    ANSWER_SECONDS = 3
+    """How long a listener has to say what it is. A server on this computer answers at once."""
 
     def __init__(self, settings: dict):
         self.job = str(settings.get("job") or "").strip()
         if not self.job:
             raise Failed("This agent has no job set. Set one with: hermes plugins config jobos")
-        self.address = str(settings.get("server") or "").strip().rstrip("/")
-        url = urlsplit(self.address)
-        try:
-            self.host, self.port = url.hostname, url.port or 80
-        except ValueError:      # a port that is no number
-            self.host = None
-        if url.scheme != "http" or not self.host:
-            raise Failed(f"The setting `server` is {self.address!r}, which is not an address "
-                         "like http://127.0.0.1:8760.")
-        # The owner token lets its holder ask the server for anything, and the setting is
-        # text that can be wrong or changed. So the token goes to this computer only, and
-        # a setting that points elsewhere is refused before the token is so much as read.
-        if not self._loopback(self.host):
-            raise Failed(f"The setting `server` is {self.address!r}, whose host is not a "
-                         "loopback address. The JobOS tools ask the server on this computer "
-                         "only, at an address like http://127.0.0.1:8760, and sent nothing. "
-                         "`jobos hermes install` sets it.")
+        state_file = str(settings.get("state_file") or "").strip()
+        if state_file:
+            # A running server says where it listens in this file, which it writes when it
+            # starts and removes when it ends. The setting `server` holds what the server's
+            # settings named when the agent was set up, and is not read.
+            absent = Failed(f"No JobOS server is running on this computer, according to "
+                            f"{state_file}: start it with `jobos server run`, or have it "
+                            "start at login with `jobos server autostart on`.")
+            found = self._written(state_file)
+            if found is None:
+                raise absent
+            self.host, self.port = found
+            if self.host in ("", "0.0.0.0", "::"):
+                self.host = "127.0.0.1"     # a listener on every address has none of its own
+            elif not self._loopback(self.host):
+                raise Failed(f"According to {state_file} the JobOS server listens on "
+                             f"{self.host}, which is not a loopback address, so the JobOS "
+                             "tools sent nothing: they ask the server on this computer only. "
+                             "A server that listens on 127.0.0.1 or on 0.0.0.0 can be asked; "
+                             "its setting is `listen`.")
+            host = f"[{self.host}]" if ":" in self.host else self.host
+            self.address = f"http://{host}:{self.port}"
+        else:
+            # An agent that was set up before there was a `state_file`.
+            self.address = str(settings.get("server") or "").strip().rstrip("/")
+            url = urlsplit(self.address)
+            try:
+                self.host, self.port = url.hostname, url.port or 80
+            except ValueError:      # a port that is no number
+                self.host = None
+            if url.scheme != "http" or not self.host:
+                raise Failed(f"The setting `server` is {self.address!r}, which is not an "
+                             "address like http://127.0.0.1:8760.")
+            if not self._loopback(self.host):
+                raise Failed(f"The setting `server` is {self.address!r}, whose host is not a "
+                             "loopback address. The JobOS tools ask the server on this "
+                             "computer only, at an address like http://127.0.0.1:8760, and "
+                             "sent nothing. `jobos hermes install` sets it.")
+            absent = Failed(f"No JobOS server answers at {self.address}: start it with "
+                            "`jobos server run`, or, if it listens elsewhere by now, run "
+                            "`jobos hermes install` again.")
+        if not self._is_jobos():
+            raise absent
         token_file = str(settings.get("token_file") or "").strip()
         if not token_file:
             raise Failed("The setting `token_file` is empty. `jobos hermes install` sets it.")
@@ -103,6 +138,62 @@ class Server:
             return False
         return (address == ipaddress.ip_address("::1")
                 or address in ipaddress.ip_network("127.0.0.0/8"))
+
+    @staticmethod
+    def _written(state_file: str) -> tuple[str, int] | None:
+        """The host and the port a running server wrote into its state file. None when the
+        file is not there or is not what a server writes, or when the process it names does
+        not exist: a server that was killed leaves its file behind."""
+        try:
+            found = json.loads(Path(state_file).expanduser().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(found, dict):
+            return None
+        pid, port, host = found.get("pid"), found.get("port"), found.get("host")
+        if host is None:
+            host = ""
+        # `type`, because JSON's `true` is a whole number to `isinstance`.
+        if (type(pid) is not int or pid <= 0 or type(port) is not int
+                or not 0 < port < 65536 or not isinstance(host, str)):
+            return None
+        return (host, port) if Server._exists(pid) else None
+
+    @staticmethod
+    def _exists(pid: int) -> bool:
+        """Whether a process with this number exists, where the system can be asked. Only
+        POSIX is asked. On Windows the same call ends the process instead of asking, so
+        every process counts as existing there and the listener's own answer has to tell."""
+        if os.name != "posix":
+            return True
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except OSError:
+            return True         # it exists, and belongs to another account
+        return True
+
+    def _is_jobos(self) -> bool:
+        """Whether what listens at the address answers `GET /v1/health` as a JobOS server
+        does. It is asked without the token, and the token is sent only after this.
+
+        Another program may listen by now where a server did. This does not prove that the
+        listener is the server the token belongs to: a program of the same account that
+        answers like a JobOS server would still get the token, and such a program could
+        read the token file itself.
+        """
+        connection = http.client.HTTPConnection(self.host, self.port,
+                                                timeout=self.ANSWER_SECONDS)
+        try:
+            connection.request("GET", "/v1/health")
+            response = connection.getresponse()
+            answer = json.loads(response.read())
+        except (OSError, http.client.HTTPException, ValueError):
+            return False
+        finally:
+            connection.close()
+        return response.status == 200 and isinstance(answer, dict) and answer.get("ok") is True
 
     def get(self, path: str, **query) -> bytes:
         """The body of a successful answer. `path` is below the job's own address."""

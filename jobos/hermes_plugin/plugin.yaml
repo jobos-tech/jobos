@@ -23,9 +23,14 @@ config_schema:
     type: str
     default: "http://127.0.0.1:8760"
     label: JobOS server
-    description: The address of the JobOS server on this computer. Only a loopback address is asked, such as http://127.0.0.1:8760, so that the owner token goes to no other computer.
+    description: The address of the JobOS server on this computer, which is asked where `state_file` is empty. Only a loopback address is asked, such as http://127.0.0.1:8760, so that the owner token goes to no other computer.
   token_file:
     type: str
     default: ""
     label: Owner token file
     description: The file that holds the server's owner token. `jobos hermes install` sets it.
+  state_file:
+    type: str
+    default: ""
+    label: Server state file
+    description: The file the running JobOS server writes about itself. The tools read from it at every call where the server listens, so they find it on whatever port it was started. `jobos hermes install` sets it.

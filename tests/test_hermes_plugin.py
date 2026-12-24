@@ -1,9 +1,11 @@
 """The Hermes plugin's tools, called the way Hermes calls them, against a server that runs here."""
 
+import http.client
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -44,16 +46,19 @@ class Wire:
     """A stand-in for `http.client.HTTPConnection` as the plugin uses it, which opens no
     connection. It notes where every connection was meant to go and what every request
     carried, and answers a request from `answers` by its path: a status and what to say,
-    as bytes or as something to write as JSON. It is the connection and the answer in one.
+    as bytes or as something to write as JSON, or an exception that the connection raises
+    instead. It is the connection and the answer in one.
     """
 
     def __init__(self, answers):
         self.answers = answers
         self.opened = []        # (host, port) of every connection the plugin made
+        self.waits = []         # and how long each was to wait for its answer, in seconds
         self.asked = []         # (host, port, path, credential) of every request it sent
 
     def __call__(self, host, port=None, timeout=None):
         self.opened.append((host, port))
+        self.waits.append(timeout)
         self.host, self.port = host, port
         return self
 
@@ -63,7 +68,10 @@ class Wire:
                            (headers or {}).get("Authorization")))
 
     def getresponse(self):
-        self.status, said = self.answers.get(self.path, (404, {"error": "not_found"}))
+        answer = self.answers.get(self.path, (404, {"error": "not_found"}))
+        if isinstance(answer, Exception):
+            raise answer
+        self.status, said = answer
         self.body = said if isinstance(said, bytes) else json.dumps(said).encode()
         return self
 
@@ -105,6 +113,13 @@ class Manifest(unittest.TestCase):
     def test_it_declares_the_settings_that_are_read(self):
         self.assertEqual(self.under("config_schema"), list(hermes_plugin.SETTINGS))
 
+    def test_it_declares_the_defaults_that_the_code_has(self):
+        for key, default in hermes_plugin.SETTINGS.items():
+            start = self.lines.index(f"  {key}:")
+            [declared] = [line.split(":", 1)[1] for line in self.lines[start + 1:start + 6]
+                          if line.startswith("    default:")][:1]
+            self.assertEqual(json.loads(declared), default, key)
+
     def test_its_version_is_the_packages(self):
         self.assertIn(f"version: {jobos.__version__}", self.lines)
         self.assertIn("name: jobos", self.lines)
@@ -134,16 +149,9 @@ class Tools(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.dirs = paths.prepare(paths.dirs())
-
-        stop, ready = threading.Event(), threading.Event()
-        thread = threading.Thread(target=run.serve, args=(self.dirs,), kwargs={
-            "listen": "127.0.0.1:0", "stop": stop, "ready": ready})
-        thread.start()
-        self.addCleanup(thread.join, 10)
-        self.addCleanup(stop.set)
-        self.assertTrue(ready.wait(10))
-        running = json.loads((self.dirs.state / "server.json").read_text())
-        self.url = f"http://127.0.0.1:{running['port']}"
+        self.state_file = self.dirs.state / "server.json"
+        self.serve()
+        self.url = f"http://127.0.0.1:{json.loads(self.state_file.read_text())['port']}"
 
         self.store = Store(run.store_path(self.dirs))
         self.addCleanup(self.store.close)
@@ -153,8 +161,25 @@ class Tools(unittest.TestCase):
         self.elsewhere, _ = self.store.pair(self.store.invite("globex"), "other", "windows")
         # A recent moment on a period's boundary, and never one that is still to come.
         self.t0 = int(time.time()) // ring.PERIOD * ring.PERIOD - 2 * ring.PERIOD
-        self.settings = {"job": "acme", "server": self.url,
-                         "token_file": str(self.dirs.config / "owner-token")}
+        # As `jobos hermes install` sets an agent up. The port in `server` is the one the
+        # server's settings named then, and nothing listens there: the state file says
+        # where the server listens now.
+        self.settings = {"job": "acme", "server": "http://127.0.0.1:9",
+                         "token_file": str(self.dirs.config / "owner-token"),
+                         "state_file": str(self.state_file)}
+        # As an agent that was set up before there was a `state_file`.
+        self.earlier = {"server": self.url, "state_file": ""}
+
+    def serve(self):
+        """Start the server of this home on a free port. It ends with the test at the latest,
+        or when a test sets `self.stop`."""
+        self.stop, ready = threading.Event(), threading.Event()
+        self.thread = threading.Thread(target=run.serve, args=(self.dirs,), kwargs={
+            "listen": "127.0.0.1:0", "stop": self.stop, "ready": ready})
+        self.thread.start()
+        self.addCleanup(self.thread.join, 10)
+        self.addCleanup(self.stop.set)
+        self.assertTrue(ready.wait(10))
 
     def call(self, name, settings=None, **args):
         context = Context(self.settings if settings is None else settings)
@@ -163,6 +188,26 @@ class Tools(unittest.TestCase):
         answer = context.tools[name][2](args, task_id="t1", session_id="s1")
         self.assertIsInstance(answer, str)
         return json.loads(answer)
+
+    def test_the_server_is_found_wherever_it_listens_now(self):
+        """The server can be started again on another port after an agent was set up, and
+        the port the agent was given then is not asked."""
+        self.assertEqual(self.call("jobos_computers").get("job"), "acme")
+        self.stop.set()
+        self.thread.join(10)
+        self.assertFalse(self.state_file.exists(), "the server did not end")
+        for name, args in (("jobos_computers", {}), ("jobos_timeline", {}), ("jobos_screen", {}),
+                           ("jobos_meetings", {}), ("jobos_transcript", {"meeting": "m"})):
+            refused = self.call(name, **args)
+            self.assertIn("No JobOS server is running on this computer",
+                          refused.get("error", ""), name)
+            self.assertIn("`jobos server run`", refused["error"])
+        self.serve()
+        self.assertEqual(self.call("jobos_computers").get("job"), "acme")
+
+    def test_an_agent_that_was_set_up_earlier_asks_at_the_address_it_was_given(self):
+        self.assertEqual(self.call("jobos_computers", settings=self.settings | self.earlier),
+                         {"job": "acme", "computers": [mock.ANY]})
 
     def index(self, client, track, start, job="acme", size=1_500_000, ended=None):
         name = ring.segment_name(track, start)
@@ -435,10 +480,12 @@ class Tools(unittest.TestCase):
         for change, said in (
                 ({"job": ""}, "hermes plugins config jobos"),
                 ({"job": "nowhere"}, "nowhere"),
-                ({"server": "tower"}, "http://127.0.0.1:8760"),
-                ({"server": "https://127.0.0.1:8760"}, "http://127.0.0.1:8760"),
-                ({"server": "http://127.0.0.1:port"}, "http://127.0.0.1:8760"),
-                ({"server": "http://127.0.0.1:9"}, "jobos server run"),
+                (self.earlier | {"server": "tower"}, "http://127.0.0.1:8760"),
+                (self.earlier | {"server": "https://127.0.0.1:8760"}, "http://127.0.0.1:8760"),
+                (self.earlier | {"server": "http://127.0.0.1:port"}, "http://127.0.0.1:8760"),
+                (self.earlier | {"server": "http://127.0.0.1:9"}, "jobos server run"),
+                (self.earlier | {"server": "http://127.0.0.1:9"}, "jobos hermes install"),
+                ({"state_file": str(self.tmp / "no-such-state")}, "jobos server autostart on"),
                 ({"token_file": ""}, "jobos hermes install"),
                 ({"token_file": str(self.tmp / "no-such-file")}, "no-such-file")):
             for name in ("jobos_computers", "jobos_timeline", "jobos_screen"):
@@ -484,7 +531,8 @@ class Wired(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.token_file = self.tmp / "owner-token"
         self.token_file.write_text("the-owner-token\n", encoding="utf-8")
-        self.wire = Wire({"/v1/owner/jobs": (200, {"jobs": [{"slug": "acme"}]}),
+        self.wire = Wire({"/v1/health": (200, {"ok": True, "version": jobos.__version__}),
+                          "/v1/owner/jobs": (200, {"jobs": [{"slug": "acme"}]}),
                           "/v1/owner/clients": (200, {"clients": []})})
         patch = mock.patch.object(tools.http.client, "HTTPConnection", self.wire)
         patch.start()
@@ -544,6 +592,167 @@ class OnThisComputerOnly(Wired):
                                  {(host, 8760)})
                 self.assertIn((host, 8760, "/v1/owner/clients", "Bearer the-owner-token"),
                               self.wire.asked)
+
+
+class WhereTheServerListens(Wired):
+    """The port in the setting `server` is the one the server's settings named when the
+    agent was set up. The server says where it listens now in the file it writes about
+    itself, and the plugin reads that file at every call."""
+
+    NOT_RUNNING = "No JobOS server is running on this computer"
+    ANSWERED = {"job": "acme", "computers": []}
+
+    def setUp(self):
+        super().setUp()
+        self.state_file = self.tmp / "state" / "server.json"
+        self.state_file.parent.mkdir()
+        self.settings |= {"state_file": str(self.state_file)}
+        # A token file that is not there: where a call is to be refused before the token is
+        # read, the refusal is still the one that is expected, and not that of the token.
+        self.no_token = {"token_file": str(self.tmp / "no-such-token")}
+
+    def wrote(self, **changed):
+        """Have the state file say what a running server writes, but for what is `changed`."""
+        said = {"pid": os.getpid(), "host": "127.0.0.1", "port": 8899,
+                "started_at": time.time(), "version": jobos.__version__} | changed
+        self.state_file.write_text(json.dumps(said), encoding="utf-8")
+
+    def asked_at(self):
+        return {asked[:2] for asked in self.wire.asked}
+
+    def test_host_and_port_are_read_from_the_file_at_every_call(self):
+        self.wrote()
+        context = Context(self.settings)
+        hermes_plugin.register(context)
+        handler = context.tools["jobos_computers"][2]
+        self.assertEqual(json.loads(handler({})), self.ANSWERED)
+        self.assertEqual(self.asked_at(), {("127.0.0.1", 8899)},
+                         "the port in the setting `server` is 8760, and is not asked")
+        del self.wire.asked[:]
+        self.wrote(port=8901)       # the server was started again and listens elsewhere
+        self.assertEqual(json.loads(handler({})), self.ANSWERED)
+        self.assertEqual(self.asked_at(), {("127.0.0.1", 8901)})
+
+    def test_without_the_file_no_server_runs_and_nothing_is_sent(self):
+        for name, args in (("jobos_computers", {}), ("jobos_timeline", {}),
+                           ("jobos_screen", {}), ("jobos_meetings", {}),
+                           ("jobos_transcript", {"meeting": "m"})):
+            with self.subTest(tool=name):
+                del self.wire.opened[:]
+                refused = self.call(name, self.no_token, **args)
+                self.assertIn(self.NOT_RUNNING, refused.get("error", ""))
+                self.assertIn(str(self.state_file), refused["error"])
+                self.assertIn("`jobos server run`", refused["error"])
+                self.assertIn("`jobos server autostart on`", refused["error"])
+                self.assertEqual(self.wire.opened, [])
+
+    def test_a_file_that_is_not_what_a_server_writes_names_no_server(self):
+        def unusable(what):
+            with self.subTest(what=what):
+                del self.wire.opened[:]
+                refused = self.call("jobos_computers", self.no_token)
+                self.assertIn(self.NOT_RUNNING, refused.get("error", ""))
+                self.assertEqual(self.wire.opened, [])
+
+        for content in (b"", b"not JSON", b"[1, 2]", b'"127.0.0.1:8899"', b"\xff\xfe{}"):
+            self.state_file.write_bytes(content)
+            unusable(content)
+        for changed in ({"pid": None}, {"pid": "7"}, {"pid": 2.5}, {"pid": True}, {"pid": 0},
+                        {"pid": -1}, {"port": None}, {"port": "8899"}, {"port": 88.5},
+                        {"port": True}, {"port": 0}, {"port": 65536}, {"host": 7},
+                        {"host": ["127.0.0.1"]}):
+            self.wrote(**changed)
+            unusable(changed)
+        self.state_file.unlink()
+        self.state_file.mkdir()
+        unusable("a directory")
+
+    def test_a_listener_on_every_address_is_asked_on_this_computer(self):
+        for host in ("0.0.0.0", "::", "", None):
+            with self.subTest(host=host):
+                del self.wire.asked[:]
+                self.wrote(host=host)
+                self.assertEqual(self.call("jobos_computers", {}), self.ANSWERED)
+                self.assertEqual(self.asked_at(), {("127.0.0.1", 8899)})
+
+    def test_any_other_host_in_the_file_has_to_be_a_loopback_address(self):
+        for host in ("192.0.2.10", "tower", "example.com", "2001:db8::7", "::ffff:127.0.0.1"):
+            with self.subTest(host=host):
+                del self.wire.opened[:]
+                self.wrote(host=host)
+                refused = self.call("jobos_computers", self.no_token)
+                self.assertIn(f"listens on {host}, which is not a loopback address",
+                              refused.get("error", ""))
+                self.assertIn(str(self.state_file), refused["error"])
+                self.assertEqual(self.wire.opened, [])
+        for host in ("127.0.0.1", "127.8.9.10", "localhost", "::1"):
+            with self.subTest(host=host):
+                del self.wire.asked[:]
+                self.wrote(host=host)
+                self.assertEqual(self.call("jobos_computers", {}), self.ANSWERED)
+                self.assertEqual(self.asked_at(), {(host, 8899)})
+
+    def test_the_listener_is_asked_what_it_is_once_and_without_the_token(self):
+        self.wrote()
+        for change, port in (({}, 8899), ({"state_file": ""}, 8760)):
+            with self.subTest(change=change):
+                del self.wire.asked[:], self.wire.waits[:]
+                self.assertEqual(self.call("jobos_computers", change), self.ANSWERED)
+                self.assertEqual(self.wire.asked, [
+                    ("127.0.0.1", port, "/v1/health", None),
+                    ("127.0.0.1", port, "/v1/owner/jobs", "Bearer the-owner-token"),
+                    ("127.0.0.1", port, "/v1/owner/clients", "Bearer the-owner-token")])
+                # A program that took the server's port may never answer: it is not waited
+                # for as long as a server that cuts a picture out of a recording.
+                self.assertEqual(self.wire.waits, [tools.Server.ANSWER_SECONDS,
+                                                   tools.TIMEOUT, tools.TIMEOUT])
+                self.assertLess(tools.Server.ANSWER_SECONDS, tools.TIMEOUT)
+
+    def test_a_listener_that_does_not_answer_as_a_jobos_server_gets_no_token(self):
+        """A server that was killed leaves its file behind, and another program may listen
+        by now where it did."""
+        self.wrote()
+        for answer in ((404, {"error": "not_found"}), (500, {"ok": True}), (200, {"ok": False}),
+                       (200, {"ok": 1}), (200, {}), (200, [True]), (200, b"<html></html>"),
+                       (200, b""), ConnectionRefusedError(111, "Connection refused"),
+                       TimeoutError("timed out"), http.client.BadStatusLine("not HTTP")):
+            self.wire.answers["/v1/health"] = answer
+            for change, said in (
+                    ({}, self.NOT_RUNNING),
+                    ({"state_file": ""}, "No JobOS server answers at http://127.0.0.1:8760")):
+                with self.subTest(answer=answer, change=change):
+                    del self.wire.asked[:]
+                    refused = self.call("jobos_computers", change | self.no_token)
+                    self.assertIn(said, refused.get("error", ""))
+                    self.assertIn("`jobos server run`", refused["error"])
+                    self.assertEqual([asked[2:] for asked in self.wire.asked],
+                                     [("/v1/health", None)])
+
+    @unittest.skipUnless(os.name == "posix", "only POSIX is asked whether a process exists")
+    def test_the_process_that_the_file_names_has_to_exist(self):
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        ended.wait(30)
+        self.wrote(pid=ended.pid)
+        refused = self.call("jobos_computers", self.no_token)
+        self.assertIn(self.NOT_RUNNING, refused.get("error", ""))
+        self.assertEqual(self.wire.opened, [], "its listener was asked all the same")
+        self.wrote()        # the control: the process of this test exists
+        self.assertEqual(self.call("jobos_computers", {}), self.ANSWERED)
+
+    def test_a_process_is_asked_after_only_where_that_cannot_end_it(self):
+        """What asks POSIX whether a process exists ends the process on Windows."""
+        with mock.patch.object(tools.os, "name", "nt"), \
+                mock.patch.object(tools.os, "kill") as kill:
+            exists = tools.Server._exists(4242)
+        self.assertIs(exists, True)
+        kill.assert_not_called()
+        for raised, expected in ((None, True), (ProcessLookupError(), False),
+                                 (PermissionError(), True)):
+            with mock.patch.object(tools.os, "name", "posix"), \
+                    mock.patch.object(tools.os, "kill", side_effect=raised) as kill:
+                exists = tools.Server._exists(4242)
+            self.assertIs(exists, expected, raised)
+            kill.assert_called_once_with(4242, 0)
 
 
 if __name__ == "__main__":

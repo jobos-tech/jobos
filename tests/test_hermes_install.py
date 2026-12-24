@@ -6,12 +6,14 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from jobos import cli, hermes, hermes_plugin, paths
-from jobos.server import run
+from jobos.server import run, running
 from jobos.server.store import Store
 
 FAKE = '''"""A stand-in for `hermes`: it answers the four things `jobos hermes install` asks.
@@ -91,6 +93,12 @@ class Install(unittest.TestCase):
     def calls(self):
         return json.loads((self.root / "calls.json").read_text())
 
+    def set_to(self, home=None):
+        """The plugin's settings as the command left them with the agent, by their keys."""
+        stored = json.loads(((home or self.root) / "set.json").read_text())
+        return {key.removeprefix("plugins.entries.jobos.settings."): value
+                for key, value in stored.items()}
+
     def test_the_plugin_is_copied_enabled_and_set_to_the_job(self):
         code, out, err = self.run_command("hermes", "install", "acme")
         self.assertEqual((code, err), (0, ""))
@@ -105,14 +113,40 @@ class Install(unittest.TestCase):
         self.assertEqual(json.loads((self.root / "set.json").read_text()), {
             "plugins.entries.jobos.settings.job": "acme",
             "plugins.entries.jobos.settings.server": "http://127.0.0.1:8760",
-            "plugins.entries.jobos.settings.token_file": str(token_file)})
+            "plugins.entries.jobos.settings.token_file": str(token_file),
+            "plugins.entries.jobos.settings.state_file": str(self.dirs.state / "server.json")})
         self.assertEqual(token_file.read_text().strip(), run.owner_token(self.dirs),
                          "the file the setting names holds the owner token")
         self.assertIn("Acme Ltd", out)
         self.assertIn(str(target), out)
         # The plugin is in place before Hermes is asked to enable it.
         self.assertEqual([call[:2] for call in self.calls()],
-                         [["config", "path"], ["plugins", "enable"]] + [["config", "set"]] * 3)
+                         [["config", "path"], ["plugins", "enable"]] + [["config", "set"]] * 4)
+
+    def test_every_setting_that_the_plugin_reads_is_set(self):
+        self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
+        self.assertEqual(sorted(self.set_to()), sorted(hermes_plugin.SETTINGS))
+        self.assertEqual(self.set_to()["state_file"], str(running.state_file(self.dirs)))
+
+    def test_the_agent_finds_the_server_on_whatever_port_it_listens(self):
+        """The agent is set up while the server's settings name one port, and the server is
+        then started on another. The plugin, called with what the command set, finds it."""
+        self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
+        stop, ready = threading.Event(), threading.Event()
+        thread = threading.Thread(target=run.serve, args=(self.dirs,), kwargs={
+            "listen": "127.0.0.1:0", "stop": stop, "ready": ready})
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(stop.set)
+        self.assertTrue(ready.wait(10))
+        settings, handlers = self.set_to(), {}
+        self.assertNotEqual(settings["server"],
+                            f"http://127.0.0.1:{running.find(self.dirs)['port']}")
+        hermes_plugin.register(types.SimpleNamespace(
+            get_config=lambda key, default=None: settings.get(key, default),
+            register_tool=lambda name, toolset, schema, handler: handlers.update({name: handler})))
+        self.assertEqual(json.loads(handlers["jobos_computers"]({})),
+                         {"job": "acme", "computers": []})
 
     def test_the_address_is_loopback_on_the_servers_own_port(self):
         (self.dirs.config / "server.json").write_text(

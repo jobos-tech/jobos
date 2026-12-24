@@ -2,8 +2,9 @@
 
 Hermes loads a plugin from the `plugins` directory of an agent's home. The JobOS plugin is a
 directory of this package, `jobos/hermes_plugin`, written to stand alone there. Installing it
-is copying that directory, enabling the plugin, and giving it the three settings it reads: the
-job, the server's address on this computer, and the file that holds the owner token.
+is copying that directory, enabling the plugin, and giving it the settings it reads: the job,
+the file the running server writes about itself, the server's address on this computer, and
+the file that holds the owner token.
 
 Hermes's own command is asked where the agent's home is, and it writes the settings, so both
 are right for every way Hermes can be installed. This command therefore needs `hermes` on the
@@ -19,7 +20,7 @@ import sys
 from pathlib import Path
 
 from jobos import files, hermes_plugin, paths
-from jobos.server import run
+from jobos.server import run, running
 from jobos.server.store import Store, StoreError
 
 PLUGIN = "jobos"
@@ -85,13 +86,18 @@ class Hermes:
 
 
 def settings(dirs: paths.Dirs, job: str) -> dict[str, str]:
-    """What the plugin is told: the job, where the server answers on this computer, and the
-    file that holds the owner token. The owner is served on loopback only, whatever other
-    address the server listens on."""
+    """What the plugin is told: the job, where the server answers on this computer, the
+    file that holds the owner token, and the file a running server writes about itself. The
+    owner is served on loopback only, whatever other address the server listens on.
+
+    The port in `server` is the one the server's settings name now. The server can be
+    started on another later, so the plugin reads where it listens from the state file and
+    falls back on `server` only where it is given no such file."""
     run.owner_token(dirs)       # made on first use, so that the file is there to be read
     listen = run.settings(dirs).get("listen") or run.DEFAULT_LISTEN
     return {"job": job, "server": f"http://127.0.0.1:{run.parse_listen(listen)[1]}",
-            "token_file": str(dirs.config / "owner-token")}
+            "token_file": str(dirs.config / "owner-token"),
+            "state_file": str(running.state_file(dirs))}
 
 
 def copy_plugin(home: Path) -> Path:
