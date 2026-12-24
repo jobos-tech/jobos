@@ -395,7 +395,7 @@ class ReadingAChat(Case):
         for name, code in (("frame", "deadline"), ("open", "script"), ("state", "refused"),
                            ("bottom", "failed"), ("messages", "not_connected")):
             with self.subTest(name):
-                self.setUp()
+                self.clock = Clock()
                 page = self.page(chat(A), chat(B))
                 page.answers[name] = [BrowserError(code)]
                 result = self.read(A, B, last={A: at(4), B: at(4)})
@@ -455,7 +455,12 @@ class OlderMessages(Case):
         # The pane can stand at its top while the application still loads what is older.
         page = self.page(chat(A, views=[range(7, 10), range(5, 8), range(3, 6)]))
         usual = page._up
-        page._up = lambda _: usual(_) and "top"
+
+        def up_from_the_top(argument):
+            usual(argument)
+            return "top"
+
+        page._up = up_from_the_top
         found = self.one(A, last={A: at(4)})
         self.assertEqual(page.names().count("up"), 2)
         self.assertEqual((found["complete"], found["messages"]),
@@ -633,7 +638,7 @@ class TheUnreadMark(Case):
         page = self.page(chat(A, unread=True, mark="hand"), menu="second")
         self.assertEqual(self.one(A, last={A: at(2)})["mark"], "restored")
         self.assertEqual(page.clicks(), [self.RIGHT, self.RIGHT, self.ITEM])
-        self.assertEqual(page.names()[8:19], ["click"] + ["frame", "item"] * 5 + [])
+        self.assertEqual(page.names()[8:19], ["click"] + ["frame", "item"] * 5)
         self.assertEqual(self.clock.slept, [0.25] + [0.4] * 5)
         self.assert_a_frame_follows_every_click_and_scroll()
 
@@ -661,7 +666,7 @@ class TheUnreadMark(Case):
     def test_a_click_that_fails_loses_the_mark_and_not_the_read(self):
         for clicks, pressed in (([BrowserError("failed")], 1), ([None, BrowserError("failed")], 2)):
             with self.subTest(pressed):
-                self.setUp()
+                self.clock = Clock()
                 page = self.page(chat(A, unread=True, mark="hand"), chat(B))
                 page.answers["click"] = clicks
                 result = self.read(A, B, last={A: at(2), B: at(4)})
