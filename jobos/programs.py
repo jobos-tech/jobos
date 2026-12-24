@@ -1,0 +1,38 @@
+"""Finding the programs that JobOS starts.
+
+JobOS works through programs of the system, `ffmpeg` above all. A setting names such a
+program by its path, or by a name that is looked up on the `PATH`.
+
+On Windows one more place is looked into. `winget` puts the commands of what it installs
+into one directory of links, and adds that directory to the `PATH` of programs started
+afterward. The terminal it ran in does not have it, nor does anything that terminal starts.
+Right after `winget install Gyan.FFmpeg`, ffmpeg is therefore not on the `PATH` of a JobOS
+started there, and Windows does not find it by its bare name either. So whoever starts a
+program starts the path that `find` returns.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+
+def find(name: str, platform: str | None = None) -> str | None:
+    """The path by which to start the program that `name` names; None when it is not here.
+
+    `name` is a path, or a name to look up on the `PATH`. On Windows a name that is not
+    found there is looked for among the links of winget. `platform` is this system, unless
+    the caller answers for another one.
+    """
+    found = shutil.which(name)
+    if found or (platform or sys.platform) != "win32" or os.path.dirname(name):
+        return found
+    local = os.environ.get("LOCALAPPDATA")
+    if not local:
+        return None
+    # A link is named as its command is typed, with the suffix of a program.
+    link = Path(local, "Microsoft", "WinGet", "Links",
+                name if Path(name).suffix else name + ".exe")
+    return str(link) if link.is_file() else None

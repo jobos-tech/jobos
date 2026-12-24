@@ -9,7 +9,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from jobos import ring
+from jobos import programs, ring
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
@@ -106,8 +106,9 @@ def frame(store: Store, archive: Archive, job: str, at: int, client: str | None 
 def cut_frame(path: Path, offset: float, width: int | None, ffmpeg: str) -> bytes:
     """One picture from a video file: the first at or after `offset` seconds in, the file's
     first for an offset before its start. Empty when the file ends earlier."""
-    command = [ffmpeg, "-v", "error", "-nostdin", "-ss", f"{max(0.0, offset):.3f}", "-i", str(path),
-               "-frames:v", "1"]
+    # Looked up for every picture: an ffmpeg that was installed while the server ran is found.
+    command = [programs.find(ffmpeg) or ffmpeg, "-v", "error", "-nostdin",
+               "-ss", f"{max(0.0, offset):.3f}", "-i", str(path), "-frames:v", "1"]
     if width:
         command += ["-vf", f"scale={int(width)}:-2"]
     command += ["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]

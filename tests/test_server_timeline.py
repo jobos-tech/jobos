@@ -7,6 +7,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos import ring
 from jobos.server import timeline
@@ -105,6 +106,27 @@ class Stretches(TimelineCase):
         got = timeline.stretches(self.store, "acme", start=T0 + 300, end=T0 + 600)
         self.assertEqual([(s["client"], s["start"]) for s in got], [(two.id, T0 + 300)])
         self.assertEqual(timeline.stretches(self.store, "acme", start=T0 + 9000), [])
+
+
+class CuttingProgram(unittest.TestCase):
+    """Which program cuts a picture. Nothing is started here."""
+
+    def test_a_picture_is_cut_by_the_ffmpeg_that_was_found(self):
+        """On Windows that need not be one the system finds by its name."""
+        ran = mock.Mock(return_value=subprocess.CompletedProcess([], 0, b"picture", b""))
+        with mock.patch.object(timeline.programs, "find", lambda name: f"/found/{name}"), \
+                mock.patch.object(timeline.subprocess, "run", ran):
+            self.assertEqual(timeline.cut_frame(Path("v.mkv"), 2.0, None, "ffmpeg"), b"picture")
+        self.assertEqual(ran.call_args.args[0][0], "/found/ffmpeg")
+
+    def test_an_ffmpeg_that_is_not_found_is_started_by_its_name_and_said_to_be_missing(self):
+        with mock.patch.object(timeline.programs, "find", lambda name: None), \
+                mock.patch.object(timeline.subprocess, "run",
+                                  side_effect=FileNotFoundError) as ran, \
+                self.assertRaises(timeline.TimelineError) as caught:
+            timeline.cut_frame(Path("v.mkv"), 0.0, None, "ffmpeg")
+        self.assertEqual(caught.exception.code, "no_ffmpeg")
+        self.assertEqual(ran.call_args.args[0][0], "ffmpeg")
 
 
 @needs_ffmpeg

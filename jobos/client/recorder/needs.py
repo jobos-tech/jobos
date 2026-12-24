@@ -18,6 +18,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
+from jobos import programs
+
 
 @dataclass(frozen=True)
 class Need:
@@ -29,7 +31,7 @@ class Need:
 
 def check(cfg: dict, system: str = sys.platform) -> list[Need]:
     """What the recorder with the settings `cfg` needs on this computer, found or not."""
-    ffmpeg = shutil.which(cfg["ffmpeg"])
+    ffmpeg = programs.find(cfg["ffmpeg"], system)
     needs = [Need("ffmpeg", bool(ffmpeg), ffmpeg or _install_ffmpeg(system))]
     if system == "linux":
         return needs + _linux(cfg, ffmpeg)

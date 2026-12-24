@@ -42,7 +42,7 @@ import time
 import traceback
 from pathlib import Path
 
-from jobos import files, paths, ring
+from jobos import files, paths, programs, ring
 from jobos.client.recorder import AlreadyRunning, helper_environment
 
 VERSION = "1"
@@ -521,10 +521,11 @@ def track_sizes(root: str, budget_seconds: float = TRACKS_BUDGET_SECONDS,
 
 
 def ffprobe_for(ffmpeg: str) -> str:
-    """The `ffprobe` that belongs to an `ffmpeg`: the one beside it, else the one on the PATH."""
-    program = Path(ffmpeg)
+    """The `ffprobe` that belongs to an `ffmpeg`: the one beside it, else the one that is
+    found by its own name."""
+    program = Path(programs.find(ffmpeg) or ffmpeg)
     beside = program.with_name("ffprobe" + program.suffix)
-    return str(beside) if beside.exists() else "ffprobe"
+    return str(beside) if beside.exists() else programs.find("ffprobe") or "ffprobe"
 
 
 # -- one writer ----------------------------------------------------------------------------
@@ -911,6 +912,10 @@ class Ring:
         # having opened the log, loaded a capture module or written a status.
         self.lock = claim(cfg["root"])
         self.logfh = open(cfg["log_path"], "a", encoding="utf-8")
+        # Every command line starts the ffmpeg that was found, which the system need not
+        # find by the name in the settings (see `jobos.programs`). The capture module and
+        # the writers share these settings.
+        cfg["ffmpeg"] = programs.find(cfg["ffmpeg"]) or cfg["ffmpeg"]
         self.writers = ring_writers(cfg, self.logfh)
         self.capture = None
         if cfg.get("capture") == "auto":
@@ -1059,7 +1064,7 @@ def cannot_start(cfg: dict) -> str | None:
         missing = [key for key in ("display", "far_source", "near_source") if not cfg.get(key)]
         if missing:
             return "without a capture module the settings must name: " + ", ".join(missing)
-    if shutil.which(cfg["ffmpeg"]) is None:
+    if programs.find(cfg["ffmpeg"]) is None:
         return f"cannot find ffmpeg ({cfg['ffmpeg']}): install it, or name it in the settings"
     return None
 

@@ -1,5 +1,8 @@
+import os
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from jobos.client.recorder import linux, needs
@@ -37,7 +40,13 @@ class Computer(unittest.TestCase):
         self.session = ("2", "x11", False)
         self.bindings = {linux.SYSTEM_PYTHON}
         self.cfg = {"ffmpeg": "ffmpeg", "python": "/venv/bin/python"}
+        local = tempfile.TemporaryDirectory()
+        self.addCleanup(local.cleanup)
+        # Where winget links what it installs. The links of this computer are no part of
+        # the test.
+        self.links = Path(local.name) / "Microsoft" / "WinGet" / "Links"
         for stand_in in (
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": local.name}),
                 mock.patch.object(needs.shutil, "which", self.which),
                 mock.patch.object(needs.subprocess, "run", self.answer),
                 mock.patch.object(linux, "local_session", lambda: self.session),
@@ -50,7 +59,7 @@ class Computer(unittest.TestCase):
 
     def answer(self, command, **options):
         """What a program of this computer says when it is run."""
-        program = command[0].rsplit("/", 1)[-1]
+        program = os.path.basename(command[0]).removesuffix(".exe")
         if program == "ffmpeg":
             return subprocess.CompletedProcess(command, 0, self.lists[command[-1].lstrip("-")], "")
         if program == "gst-inspect-1.0":
@@ -196,6 +205,20 @@ class OnWindows(Computer):
         self.assertEqual(self.missing("win32"), ["ffmpeg"])
         self.assertIn("winget install Gyan.FFmpeg", found["ffmpeg"].detail)
         self.assertIn("new terminal", found["ffmpeg"].detail)
+
+
+    def test_an_ffmpeg_that_winget_has_just_installed_is_found_where_it_is_linked(self):
+        """winget adds the directory of its links to the `PATH` of programs started
+        afterward. The terminal it ran in does not have it, nor does what that starts."""
+        self.programs.discard("ffmpeg")
+        self.links.mkdir(parents=True)
+        (self.links / "ffmpeg.exe").write_bytes(b"")
+        found = self.check("win32")
+        self.assertEqual(self.missing("win32"), [])
+        self.assertEqual(found["ffmpeg"].detail, str(self.links / "ffmpeg.exe"))
+        self.assertIn("ffmpeg's ddagrab", found, "and that program is asked what it can do")
+        for system in ("linux", "darwin"):
+            self.assertIn("ffmpeg", self.missing(system), "no other system looks there")
 
 
 class Elsewhere(Computer):

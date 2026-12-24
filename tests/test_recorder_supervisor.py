@@ -128,6 +128,9 @@ class Case(unittest.TestCase):
         # A pair of processes is ended in one of two ways, by the system; `Stopping` tests
         # both. Everything else here runs with the one that signals the encoder.
         self.enterContext(mock.patch.object(S, "WINDOWS", False))
+        # Which programs this computer has is no part of these tests: a name in the settings
+        # stays a name, unless a test says where the program was found.
+        self.enterContext(mock.patch.object(S.programs, "find", return_value=None))
 
     def defaults(self):
         with mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}):
@@ -1330,7 +1333,7 @@ class EntryPoint(Case):
         ffmpeg is the test's to say."""
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(S, "Ring") as made, \
-                mock.patch.object(S.shutil, "which", lambda name: name if ffmpeg else None), \
+                mock.patch.object(S.programs, "find", lambda name: name if ffmpeg else None), \
                 mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             made.return_value.run.return_value = 0
@@ -1391,7 +1394,7 @@ class EntryPoint(Case):
     def test_a_recorder_that_is_refused_its_ring_ends_with_one_line(self):
         err = io.StringIO()
         with mock.patch.object(S, "Ring", side_effect=AlreadyRunning()), \
-                mock.patch.object(S.shutil, "which", lambda name: name), \
+                mock.patch.object(S.programs, "find", lambda name: name), \
                 mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}), \
                 contextlib.redirect_stderr(err):
             code = S.main([])
@@ -1429,14 +1432,46 @@ class EntryPoint(Case):
         self.assertEqual(json.loads(done.stdout), {"signal": ""})
 
     def test_the_probe_beside_the_encoder_is_preferred(self):
-        self.assertEqual(S.ffprobe_for("ffmpeg"), "ffprobe")
-        for suffix in ("", ".exe"):
-            ffmpeg = os.path.join(self.tmp, "ffmpeg" + suffix)
-            self.assertEqual(S.ffprobe_for(ffmpeg), "ffprobe")      # none beside it
-            beside = os.path.join(self.tmp, "ffprobe" + suffix)
-            Path(beside).touch()
-            self.assertEqual(S.ffprobe_for(ffmpeg), beside)
-            os.remove(beside)
+        with mock.patch.object(S.programs, "find", lambda name: None):
+            self.assertEqual(S.ffprobe_for("ffmpeg"), "ffprobe")    # neither is found here
+            for suffix in ("", ".exe"):
+                ffmpeg = os.path.join(self.tmp, "ffmpeg" + suffix)
+                self.assertEqual(S.ffprobe_for(ffmpeg), "ffprobe")      # none beside it
+                beside = os.path.join(self.tmp, "ffprobe" + suffix)
+                Path(beside).touch()
+                self.assertEqual(S.ffprobe_for(ffmpeg), beside)
+                os.remove(beside)
+        # A name is looked up first. The probe is the one beside the ffmpeg that was found,
+        # and else the one that is found by its own name.
+        links = os.path.join(self.tmp, "links")
+        os.mkdir(links)
+        found = {"ffmpeg": os.path.join(links, "ffmpeg.exe"), "ffprobe": "/elsewhere/ffprobe"}
+        with mock.patch.object(S.programs, "find", found.get):
+            self.assertEqual(S.ffprobe_for("ffmpeg"), "/elsewhere/ffprobe")
+            Path(links, "ffprobe.exe").touch()
+            self.assertEqual(S.ffprobe_for("ffmpeg"), os.path.join(links, "ffprobe.exe"))
+
+    def test_every_command_line_starts_the_ffmpeg_that_was_found(self):
+        """Where the program is not on the `PATH` of this process, as on Windows right
+        after it was installed, the system would not find it by its name."""
+        device = os.path.join(self.tmp, "renderD128")
+        Path(device).touch()
+        with mock.patch.object(S.programs, "find", lambda name: f"/found/{name}"):
+            made = self.capturing_ring(ffmpeg="ffmpeg", vaapi_device=device)
+        video, audio = made.writers
+        self.assertEqual(video.video_command("v.mkv")[0], "/found/ffmpeg")
+        self.assertEqual(audio.audio_command("a.mkv")[0], "/found/ffmpeg")
+        # The capture module has the same settings, for its feeders and its test encodes.
+        self.assertEqual(made.capture.cfg["ffmpeg"], "/found/ffmpeg")
+        with mock.patch.object(S.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            self.assertTrue(S.vaapi_usable(made.cfg))
+        self.assertEqual(run.call_args.args[0][0], "/found/ffmpeg")
+
+    def test_an_ffmpeg_that_is_not_found_keeps_the_name_the_settings_gave_it(self):
+        with mock.patch.object(S.programs, "find", lambda name: None):
+            made = self.new_ring(ffmpeg="ffmpeg")
+            self.assertIn("cannot find ffmpeg (ffmpeg)", S.cannot_start(made.cfg))
+        self.assertEqual(made.writers[0].video_command("v.mkv")[0], "ffmpeg")
 
 
 def sound(path, far, near, seconds=20, titles=("far", "near")):
