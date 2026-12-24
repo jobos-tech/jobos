@@ -18,11 +18,12 @@ class Helper(unittest.TestCase):
                          "/opt/py/bin/python3")
 
     def test_a_child_started_elsewhere_finds_the_package(self):
-        env = recorder.helper_environment({k: v for k, v in os.environ.items() if k != "PYTHONPATH"})
+        clean = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        env = recorder.helper_environment(clean)
+        program = "import jobos.client.recorder as r; print(r.__name__)"
         with tempfile.TemporaryDirectory() as elsewhere:
-            done = subprocess.run(
-                [sys.executable, "-B", "-c", "import jobos.client.recorder as r; print(r.__name__)"],
-                cwd=elsewhere, env=env, capture_output=True, text=True)
+            done = subprocess.run([sys.executable, "-B", "-c", program],
+                                  cwd=elsewhere, env=env, capture_output=True, text=True)
         self.assertEqual(done.stdout.strip(), "jobos.client.recorder", done.stderr)
 
     def test_the_import_path_is_added_once_and_keeps_what_was_there(self):

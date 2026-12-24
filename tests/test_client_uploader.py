@@ -1,0 +1,268 @@
+import hashlib
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from jobos import ring
+from jobos.client.api import Api, Refused, Unreachable
+from jobos.client.uploader import Uploader
+from jobos.server.app import Service, make_server
+from jobos.server.archive import Archive
+from jobos.server.store import Store
+
+T0 = 1773483300  # 2026-03-14 10:15:00 UTC
+NOW = T0 + 3600
+
+
+def content(name, size):
+    """Bytes that differ from one segment to the next, so a mix-up would show."""
+    return (hashlib.sha256(name.encode()).digest() * (size // 32 + 1))[:size]
+
+
+class EndToEnd(unittest.TestCase):
+    """A ring on one side, a real listener with its archive on the other."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.ring = self.root / "client" / "ring"
+        self.ring.mkdir(parents=True)
+        self.state = self.root / "client" / "uploaded.json"
+
+        self.store = Store(self.root / "server" / "server.db")
+        self.addCleanup(self.store.close)
+        self.archive = Archive(self.root / "server")
+        self.server = make_server(Service(self.store, self.archive, "owner"))
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.url = "http://%s:%s" % self.server.server_address[:2]
+
+        self.store.add_job("acme")
+        self.client, token = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+        self.api = Api(self.url, token)
+        self.addCleanup(self.api.close)
+        self.now = NOW
+
+    def uploader(self, api=None, **more):
+        return Uploader(api or self.api, self.ring, self.state, clock=lambda: self.now, **more)
+
+    def segment(self, track, start, size=3000, age=None):
+        """A segment file whose last write was `age` seconds ago (default: at its end)."""
+        name = ring.segment_name(track, start)
+        (self.ring / name).write_bytes(content(name, size))
+        written = self.now - age if age is not None else start + ring.PERIOD
+        os.utime(self.ring / name, (written, written))
+        return name
+
+    def archived(self, name):
+        return self.archive.path("acme", self.client.id, name)
+
+    def test_finished_segments_reach_the_archive_and_leave_the_ring(self):
+        old = [self.segment(track, T0) for track in "va"]
+        newest = [self.segment(track, T0 + 300) for track in "va"]
+        done = self.uploader().run_once()
+        self.assertEqual(done.sent[:2],
+                         [ring.segment_name("a", T0), ring.segment_name("a", T0 + 300)],
+                         "sound goes first")
+        self.assertEqual(sorted(done.sent), sorted(old + newest))
+        self.assertEqual(done.waiting, 0)
+        for name in old + newest:
+            self.assertEqual(self.archived(name).read_bytes(), content(name, 3000))
+        self.assertEqual(sorted(done.removed), sorted(old))
+        self.assertEqual(sorted(p.name for p in self.ring.iterdir()), sorted(newest))
+        self.assertEqual(len(self.store.segments("acme")), 4)
+
+    def test_what_arrives_is_what_was_recorded(self):
+        name = self.segment("v", T0, size=70_000)
+        self.segment("v", T0 + 300)
+        original = (self.ring / name).read_bytes()
+        self.uploader(piece=16_384).run_once()
+        self.assertEqual(self.archived(name).read_bytes(), original)
+
+    def test_a_segment_still_being_written_waits(self):
+        growing = self.segment("v", T0, age=2)
+        done = self.uploader().run_once()
+        self.assertEqual((done.sent, done.waiting), ([], 0))
+        self.assertTrue((self.ring / growing).exists())
+        self.now += ring.QUIET
+        done = self.uploader().run_once()
+        self.assertEqual(done.sent, [growing])
+        self.assertEqual(done.removed, [], "the newest of a track stays in the ring")
+
+    def test_a_second_pass_sends_nothing_again(self):
+        self.segment("v", T0)
+        self.uploader().run_once()
+        calls = []
+        api = Api(self.url, self.api.token)
+        self.addCleanup(api.close)
+        real = api._ask
+        api._ask = lambda *a, **k: calls.append(a) or real(*a, **k)
+        done = self.uploader(api).run_once()
+        self.assertEqual((done.sent, calls), ([], []))
+
+    def test_a_lost_state_file_costs_no_second_transfer(self):
+        name = self.segment("v", T0, size=50_000)
+        self.uploader().run_once()
+        self.state.unlink()
+        pieces = []
+        api = Api(self.url, self.api.token)
+        self.addCleanup(api.close)
+        real = api.upload_piece
+        api.upload_piece = lambda *a: pieces.append(a) or real(*a)
+        done = self.uploader(api).run_once()
+        self.assertEqual((done.sent, pieces), ([name], []), "the server said it has the segment")
+
+    def test_an_upload_broken_off_continues_where_it_stopped(self):
+        name = self.segment("v", T0, size=100_000)
+        original = (self.ring / name).read_bytes()
+
+        class Breaking(Api):
+            sent = 0
+
+            def upload_piece(self, *args):
+                if self.sent == 2:
+                    raise Unreachable("the connection broke")
+                self.sent += 1
+                return super().upload_piece(*args)
+
+        breaking = Breaking(self.url, self.api.token)
+        self.addCleanup(breaking.close)
+        with self.assertRaises(Unreachable):
+            self.uploader(breaking, piece=30_000).run_once()
+        self.assertFalse(self.archived(name).exists())
+
+        firsts = []
+        api = Api(self.url, self.api.token)
+        self.addCleanup(api.close)
+        real = api.upload_piece
+        api.upload_piece = lambda *a: firsts.append(a[3]) or real(*a)
+        done = self.uploader(api, piece=30_000).run_once()
+        self.assertEqual(done.sent, [name])
+        self.assertEqual(firsts, [60_000, 90_000], "only what was missing is sent")
+        self.assertEqual(self.archived(name).read_bytes(), original)
+
+    def test_segments_delivered_before_a_failure_are_remembered(self):
+        first = self.segment("a", T0)
+        second = self.segment("v", T0)
+
+        class FailingOnVideo(Api):
+            def upload_stands(self, name, *args):
+                if name.startswith("v-"):
+                    raise Unreachable("gone")
+                return super().upload_stands(name, *args)
+
+        failing = FailingOnVideo(self.url, self.api.token)
+        self.addCleanup(failing.close)
+        with self.assertRaises(Unreachable):
+            self.uploader(failing).run_once()
+        done = self.uploader().run_once()
+        self.assertEqual(done.sent, [second], f"{first} was not sent twice")
+
+    def test_a_file_that_changed_after_delivery_is_sent_again(self):
+        name = self.segment("v", T0)
+        self.uploader().run_once()
+        with open(self.ring / name, "ab") as grown:
+            grown.write(b"written after a suspended computer woke up")
+        os.utime(self.ring / name, (self.now - 100, self.now - 100))
+        done = self.uploader().run_once()
+        self.assertEqual(done.sent, [name])
+        self.assertEqual(self.archived(name).read_bytes(), (self.ring / name).read_bytes())
+
+    def test_a_changed_file_is_not_removed_before_it_was_sent_again(self):
+        name = self.segment("v", T0)
+        self.uploader(keep_seconds=10 ** 9).run_once()
+        with open(self.ring / name, "ab") as grown:
+            grown.write(b"more")
+        os.utime(self.ring / name, (self.now - 100, self.now - 100))
+        self.segment("v", T0 + 300)
+        done = self.uploader().run_once(budget_seconds=0)   # no time to send anything
+        self.assertEqual((done.sent, done.removed), ([], []))
+        self.assertTrue((self.ring / name).exists())
+
+    def test_a_piece_whose_answer_was_lost_is_not_sent_into_the_wrong_place(self):
+        name = self.segment("v", T0, size=100_000)
+        original = (self.ring / name).read_bytes()
+
+        class LosingAnAnswer(Api):
+            lost = False
+
+            def upload_piece(self, *args):
+                if not self.lost:
+                    self.lost = True
+                    super().upload_piece(*args)      # it arrived, but the answer did not
+                return super().upload_piece(*args)   # the retry, refused as out of step
+
+        losing = LosingAnAnswer(self.url, self.api.token)
+        self.addCleanup(losing.close)
+        done = self.uploader(losing, piece=30_000).run_once()
+        self.assertEqual(done.sent, [name])
+        self.assertEqual(self.archived(name).read_bytes(), original)
+
+    def test_a_file_that_changes_during_its_upload_is_not_counted_as_delivered(self):
+        name = self.segment("v", T0, size=50_000)
+        path = self.ring / name
+
+        class Touching(Api):
+            def upload_piece(self, *args):
+                answer = super().upload_piece(*args)
+                with open(path, "ab") as grown:
+                    grown.write(b"x")
+                return answer
+
+        touching = Touching(self.url, self.api.token)
+        self.addCleanup(touching.close)
+        done = self.uploader(touching).run_once()
+        self.assertEqual(done.sent, [])
+        os.utime(path, (self.now - 100, self.now - 100))
+        done = self.uploader().run_once()
+        self.assertEqual(done.sent, [name])
+        self.assertEqual(self.archived(name).read_bytes(), path.read_bytes())
+
+    def test_empty_segments_are_dropped_not_sent(self):
+        empty = self.segment("v", T0, size=0)
+        kept = self.segment("v", T0 + 300, size=0)
+        done = self.uploader().run_once()
+        self.assertEqual((done.sent, done.removed), ([], [empty]))
+        self.assertTrue((self.ring / kept).exists())
+
+    def test_delivered_segments_can_be_kept_for_a_while(self):
+        old = self.segment("v", T0)
+        self.segment("v", T0 + 300)
+        self.now = T0 + 700
+        done = self.uploader(keep_seconds=3600).run_once()
+        self.assertEqual(done.removed, [])
+        self.now = T0 + ring.PERIOD + 3600
+        done = self.uploader(keep_seconds=3600).run_once()
+        self.assertEqual(done.removed, [old])
+
+    def test_a_budget_stops_the_pass_and_says_what_is_left(self):
+        for index in range(4):
+            self.segment("v", T0 + 300 * index)
+        done = self.uploader().run_once(budget_seconds=0)
+        self.assertEqual((done.sent, done.waiting), ([], 4))
+        done = self.uploader().run_once(budget_seconds=60)
+        self.assertEqual((len(done.sent), done.waiting), (4, 0))
+
+    def test_a_revoked_client_is_told_and_nothing_is_removed(self):
+        name = self.segment("v", T0)
+        self.segment("v", T0 + 300)
+        self.store.revoke(self.client.id)
+        with self.assertRaises(Refused) as caught:
+            self.uploader().run_once()
+        self.assertEqual(caught.exception.error, "revoked")
+        self.assertTrue((self.ring / name).exists())
+
+    def test_a_server_that_is_not_there_is_unreachable(self):
+        self.segment("v", T0)
+        nowhere = Api("http://127.0.0.1:9", "token", timeout=2)
+        self.addCleanup(nowhere.close)
+        with self.assertRaises(Unreachable):
+            self.uploader(nowhere).run_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

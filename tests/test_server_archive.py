@@ -40,7 +40,8 @@ class Uploads(ArchiveCase):
         self.assertEqual(self.send(self.data[:1000], 0), 1000)
         self.assertEqual(self.send(self.data[1000:], 1000), len(self.data))
         path = self.archive.finish(CLIENT, "acme", NAME, sha(self.data), len(self.data))
-        self.assertEqual(path, self.root / "jobs" / "acme" / "recordings" / CLIENT / "20260314" / NAME)
+        self.assertEqual(
+            path, self.root / "jobs" / "acme" / "recordings" / CLIENT / "20260314" / NAME)
         self.assertEqual(path.read_bytes(), self.data)
         self.assertEqual(list((self.root / "incoming" / CLIENT).iterdir()), [])
 

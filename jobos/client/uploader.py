@@ -1,0 +1,179 @@
+"""Store and forward: send finished segments to the server, then let the ring drop them.
+
+A segment is sent once its writer has finished it. It counts as delivered only when the server
+has said that it holds the same bytes, by SHA-256, and when the file did not change while it
+was being sent. Only then may it be removed here. If the server cannot be reached the ring
+simply keeps the segments, up to the size the recorder allows it, and the next pass goes on
+where this one stopped.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from jobos import files, ring
+from jobos.client.api import Api, Refused
+
+PIECE = 4 * 1024 * 1024
+"""Bytes sent per request. A broken connection costs at most one piece."""
+
+_BLOCK = 1024 * 1024
+_CHECKSUM_TRIES = 2
+
+
+@dataclass
+class Pass:
+    """What one pass over the ring did."""
+
+    sent: list[str] = field(default_factory=list)
+    sent_bytes: int = 0
+    removed: list[str] = field(default_factory=list)
+    waiting: int = 0
+    """Finished segments the server does not have yet."""
+
+
+class Uploader:
+    def __init__(self, api: Api, ring_dir: Path | str, state_file: Path | str,
+                 clock: Callable[[], float] = time.time, piece: int = PIECE,
+                 keep_seconds: float = 0.0):
+        self.api = api
+        self.ring_dir = Path(ring_dir)
+        self.state_file = Path(state_file)
+        self.clock = clock
+        self.piece = piece
+        self.keep_seconds = keep_seconds
+        """How long a delivered segment stays in the ring before it is removed."""
+
+    def run_once(self, budget_seconds: float | None = None) -> Pass:
+        """Send what is finished and not yet delivered; remove what is delivered.
+
+        With a budget the pass stops starting new segments once that much time has gone by, so
+        that a large backlog does not keep the caller from its other duties; `waiting` says
+        what is left. Raises `api.Unreachable` or `api.Refused` when the server stops the pass.
+        Whatever was delivered before that is remembered.
+        """
+        done = Pass()
+        started = time.monotonic()
+        delivered = self._delivered()
+        segments = ring.list_segments(self.ring_dir)
+        present = {segment.name for segment in segments}
+        gone = [name for name in delivered if name not in present]
+        for name in gone:
+            del delivered[name]
+        if gone:
+            self._remember(delivered)
+
+        finished = ring.closed(segments, self.clock())
+        # Sound first: it is small, and the server can work on it before the pictures arrive.
+        finished.sort(key=lambda s: (s.track != ring.AUDIO, s.start, s.track))
+        pending = [s for s in finished if s.size and delivered.get(s.name) != _mark(s)]
+        done.waiting = len(pending)
+        for segment in pending:
+            if budget_seconds is not None and time.monotonic() - started >= budget_seconds:
+                break
+            if self._send(segment):
+                delivered[segment.name] = _mark(segment)
+                done.sent.append(segment.name)
+                done.sent_bytes += segment.size
+                done.waiting -= 1
+                self._remember(delivered)
+
+        done.removed = self._remove(segments, delivered)
+        if done.removed:
+            for name in done.removed:
+                delivered.pop(name, None)
+            self._remember(delivered)
+        return done
+
+    def _send(self, segment: ring.Segment) -> bool:
+        """Deliver one segment. False when it changed under the upload or the bytes that
+        arrived were not the bytes that were read here; the next pass takes it up again."""
+        path = self.ring_dir / segment.name
+        try:
+            before = os.stat(path)
+            digest = _sha256(path)
+        except FileNotFoundError:
+            return False       # pruned by the recorder in the meantime
+        total = before.st_size
+        if not total:
+            return False
+
+        stands = self.api.upload_stands(segment.name, digest, total)
+        checksum_failures = 0
+        with open(path, "rb") as source:
+            while not stands["complete"]:
+                source.seek(stands["received"])
+                data = source.read(self.piece)
+                if not data:
+                    return False   # the file is shorter than it was a moment ago
+                try:
+                    stands = self.api.upload_piece(segment.name, digest, total,
+                                                   stands["received"], data)
+                except Refused as refused:
+                    if refused.error == "out_of_step" and refused.received is not None:
+                        stands = {"complete": False, "received": int(refused.received)}
+                    elif refused.error == "checksum":
+                        checksum_failures += 1
+                        if checksum_failures >= _CHECKSUM_TRIES:
+                            return False
+                        stands = {"complete": False, "received": 0}
+                    else:
+                        raise
+        try:
+            after = os.stat(path)
+        except FileNotFoundError:
+            return True        # delivered, and pruned since
+        return (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+    def _remove(self, segments: list[ring.Segment], delivered: dict) -> list[str]:
+        """Delete delivered segments, and empty ones, which hold nothing to deliver.
+
+        Only a segment that has a later one of its track goes. The newest of a track is left
+        alone even when it looks finished: a writer that was only held up, by a suspended
+        computer for one, goes on writing the file it has open.
+        """
+        newest: dict[str, int] = {}
+        for segment in segments:
+            newest[segment.track] = max(newest.get(segment.track, segment.start), segment.start)
+        removed = []
+        now = self.clock()
+        for segment in segments:
+            if segment.start >= newest[segment.track]:
+                continue
+            is_delivered = (delivered.get(segment.name) == _mark(segment)
+                            and now - segment.end >= self.keep_seconds)
+            if is_delivered or not segment.size:
+                try:
+                    os.unlink(self.ring_dir / segment.name)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    continue   # in use, on Windows; it goes on a later pass
+                removed.append(segment.name)
+        return removed
+
+    def _delivered(self) -> dict[str, list[int]]:
+        found = files.read_json(self.state_file, default={})
+        return found if isinstance(found, dict) else {}
+
+    def _remember(self, delivered: dict) -> None:
+        files.write_json(self.state_file, delivered)
+
+
+def _mark(segment: ring.Segment) -> list[int]:
+    """What identifies the file that was delivered: a segment that changed afterwards no longer
+    matches and is sent again."""
+    return [segment.size, int(segment.mtime * 1_000_000)]
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for block in iter(lambda: source.read(_BLOCK), b""):
+            digest.update(block)
+    return digest.hexdigest()
