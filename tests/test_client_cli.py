@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, paths, ring
+from jobos.client import api as client_api
 from jobos.client import cli as client_cli
 from jobos.client import pairing
 from jobos.client import run as client_run
@@ -26,6 +27,9 @@ from jobos.server.archive import Archive
 from jobos.server.store import Store
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC
+NOT_TOLD = ("The server could not be told, so it still lists this computer as paired; `jobos "
+            "server revoke` ends the pairing there.")
+NOT_KNOWN = "The server no longer knows this computer: the pairing had already ended there."
 
 
 class TwoComputers(unittest.TestCase):
@@ -156,8 +160,8 @@ class TwoComputers(unittest.TestCase):
         self.assertIsNone(self.paired_on_the_server().ended_at)
         code, out, err = self.client("leave")
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("no longer records for Acme Ltd", out)
-        self.assertNotIn("could not be told", out)
+        self.assertEqual(out, "This computer no longer records for Acme Ltd.\n",
+                         "and not a word of a server that took note")
         self.assertIsNotNone(self.paired_on_the_server().left_at)
         self.assertRegex(self.server("clients")[1], r"laptop +ended \d{4}-\d\d-\d\d \(left\)")
         # Paired again, the computer is listed once as paired and once as it was.
@@ -173,25 +177,38 @@ class TwoComputers(unittest.TestCase):
     def test_a_server_that_cannot_be_told_does_not_keep_the_computer_from_leaving(self):
         self.assertEqual(self.join()[0], 0)
         known = pairing.load(self.client_dirs)
-        for change in ({"server": "http://127.0.0.1:9"}, {"token": "not-the-token"}):
-            pairing.save(self.client_dirs, dataclasses.replace(known, **change))
-            code, out, err = self.client("leave")
-            self.assertEqual((code, err), (0, ""), change)
-            self.assertIn("no longer records for Acme Ltd", out)
-            said = [line for line in out.splitlines() if "could not be told" in line]
-            self.assertEqual(len(said), 1, out)
-            self.assertIn("`jobos server revoke` ends the pairing there", said[0])
-            self.assertEqual(said[0].count("."), 1, "one sentence")
-            self.assertIsNone(pairing.load(self.client_dirs))
-            self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
+        # Nothing listens at this address.
+        pairing.save(self.client_dirs, dataclasses.replace(known, server="http://127.0.0.1:9"))
+        code, out, err = self.client("leave")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines(),
+                         ["This computer no longer records for Acme Ltd.", NOT_TOLD])
+        self.assertEqual(NOT_TOLD.count("."), 1, "one sentence")
+        self.assertIsNone(pairing.load(self.client_dirs))
+        self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
         self.assertIsNone(self.paired_on_the_server().ended_at)
+
+    def test_a_server_that_does_not_know_the_computer_is_not_said_to_list_it(self):
+        """The server answers, and says that it does not know the token. It lists no pairing
+        that `jobos server revoke` could end."""
+        self.assertEqual(self.join()[0], 0)
+        known = pairing.load(self.client_dirs)
+        pairing.save(self.client_dirs, dataclasses.replace(known, token="not-the-token"))
+        code, out, err = self.client("leave")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines(),
+                         ["This computer no longer records for Acme Ltd.", NOT_KNOWN])
+        self.assertIsNone(pairing.load(self.client_dirs))
+        self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
+        self.assertIsNone(self.paired_on_the_server().ended_at,
+                          "the pairing of the token that the server knows is not touched")
 
     def test_a_pairing_the_server_ended_already_is_left_without_a_word_about_the_server(self):
         self.assertEqual(self.join()[0], 0)
         self.assertEqual(self.server("revoke", self.paired_on_the_server().id)[0], 0)
         code, out, err = self.client("leave")
         self.assertEqual((code, err), (0, ""))
-        self.assertNotIn("could not be told", out)
+        self.assertEqual(out, "This computer no longer records for Acme Ltd.\n")
         self.assertIsNone(self.paired_on_the_server().left_at)
 
     def set_aside(self):
@@ -337,8 +354,12 @@ class TwoComputers(unittest.TestCase):
 
     def test_a_server_that_cannot_be_told_of_it_is_said_to_list_the_computer_still(self):
         asked = []
-        with mock.patch.object(client_cli.Api, "leave",
-                               lambda server, token: asked.append((server, token)) or False):
+
+        def not_told(server, token):
+            asked.append((server, token))
+            return client_api.NOT_TOLD
+
+        with mock.patch.object(client_cli.Api, "leave", not_told):
             code, out, err, made = self.join_that_cannot_set_aside()
         self.assertEqual(code, 1)
         # The stand-in was asked once before, when the earlier pairing was left.
@@ -346,17 +367,25 @@ class TwoComputers(unittest.TestCase):
                          "the server is told with the token of the pairing it just made")
         self.assertIn("could not be moved", err)
         self.assertTrue(err.rstrip().endswith(
-            " The server could not be told, so it still lists this computer as paired; "
-            "`jobos server revoke` ends the pairing there."), err)
+            f" try again once the recorder has closed its files. {NOT_TOLD}"), err)
         self.assertEqual(len(err.strip().splitlines()), 1, err)
         self.assertNotIn(made["token"], out + err)
         self.assertIsNone(pairing.load(self.client_dirs))
-        # It is the sentence that `jobos client leave` says of a server it could not tell.
-        pairing.save(self.client_dirs, pairing.Pairing(
-            server="http://127.0.0.1:9", client=made["client"], token="none", job=made["job"]))
-        _, out, _ = self.client("leave")
-        self.assertIn("The server could not be told, so it still lists this computer as paired; "
-                      "`jobos server revoke` ends the pairing there.", out)
+
+    def test_a_server_that_no_longer_knows_a_pairing_it_just_made_is_said_so(self):
+        """Joining reads the server's answer as leaving does."""
+        with mock.patch.object(client_cli.Api, "leave",
+                               lambda server, token: client_api.NOT_KNOWN):
+            code, out, err, made = self.join_that_cannot_set_aside()
+            self.assertEqual(code, 1)
+            self.assertTrue(err.rstrip().endswith(
+                f" try again once the recorder has closed its files. {NOT_KNOWN}"), err)
+            self.assertEqual(len(err.strip().splitlines()), 1, err)
+            client_run.set_aside_dir(self.client_dirs).unlink()
+            code, out, err, made = self.join_that_cannot_be_saved("globex")
+        self.assertEqual(code, 1)
+        self.assertTrue(err.rstrip().endswith(f" make a new one to try again. {NOT_KNOWN}"), err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
 
     def join_that_cannot_be_saved(self, job="acme"):
         """Pair for `job` on a computer whose disk is full by the time the pairing is saved:
@@ -413,16 +442,19 @@ class TwoComputers(unittest.TestCase):
 
     def test_a_server_that_cannot_be_told_of_a_pairing_that_was_not_saved_is_said_so(self):
         asked = []
-        with mock.patch.object(client_cli.Api, "leave",
-                               lambda server, token: asked.append((server, token)) or False):
+
+        def not_told(server, token):
+            asked.append((server, token))
+            return client_api.NOT_TOLD
+
+        with mock.patch.object(client_cli.Api, "leave", not_told):
             code, out, err, made = self.join_that_cannot_be_saved()
         self.assertEqual(code, 1)
         self.assertEqual(asked, [(self.url, made["token"])],
                          "the server is told with the token of the pairing it just made")
         self.assertIn("the pairing could not be saved", err)
-        self.assertTrue(err.rstrip().endswith(
-            " make a new one to try again. The server could not be told, so it still lists "
-            "this computer as paired; `jobos server revoke` ends the pairing there."), err)
+        self.assertTrue(err.rstrip().endswith(f" make a new one to try again. {NOT_TOLD}"),
+                        err)
         self.assertEqual(len(err.strip().splitlines()), 1, err)
         self.assertNotIn(made["token"], out + err)
         self.assertIsNone(pairing.load(self.client_dirs))

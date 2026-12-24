@@ -90,7 +90,7 @@ class Talking(unittest.TestCase):
 
     def test_leaving_tells_the_server_which_refuses_the_token_from_then_on(self):
         answer = self.api().pair(self.store.invite("acme"), "laptop")
-        self.assertIs(Api.leave(self.url, answer["token"]), True)
+        self.assertEqual(Api.leave(self.url, answer["token"]), api_module.TOLD)
         self.assertIsNotNone(self.store.client(answer["client"]).left_at)
         with self.assertRaises(Refused) as caught:
             self.api(answer["token"]).status({})
@@ -102,22 +102,36 @@ class Talking(unittest.TestCase):
                 ("http://127.0.0.1:9", answer["token"], "nobody listens there"),
                 ("not an address", answer["token"], "no address at all"),
                 ("http://" + "a" * 64 + ".example.com", answer["token"], "no name can be this"),
-                (self.url, "not-a-token", "the server does not know the token"),
                 (self.url + "/older", answer["token"], "a server without this request")):
             try:
                 told = Api.leave(server, token)
             except Exception as error:
                 self.fail(f"leaving raised {error!r} where {why}")
-            self.assertIs(told, False, why)
+            self.assertEqual(told, api_module.NOT_TOLD, why)
         self.assertIsNone(self.store.client(answer["client"]).left_at)
+
+    def test_a_server_that_does_not_know_the_token_is_no_server_that_was_not_told(self):
+        """Such a server holds no pairing that the token would end, and lists no computer
+        for it: there is nothing that its owner would have to end by hand."""
+        answer = self.api().pair(self.store.invite("acme"), "laptop")
+        try:
+            told = Api.leave(self.url, "not-a-token")
+        except Exception as error:
+            self.fail(f"leaving raised {error!r}")
+        self.assertEqual(told, api_module.NOT_KNOWN)
+        self.assertIsNone(self.store.client(answer["client"]).left_at,
+                          "the pairing of another token is not touched")
+
+    def test_the_three_answers_of_leaving_are_three(self):
+        self.assertEqual(len({api_module.TOLD, api_module.NOT_TOLD, api_module.NOT_KNOWN}), 3)
 
     def test_a_server_that_ended_the_pairing_already_has_nothing_left_to_be_told(self):
         answer = self.api().pair(self.store.invite("acme"), "laptop")
         self.store.revoke(answer["client"])
-        self.assertIs(Api.leave(self.url, answer["token"]), True)
+        self.assertEqual(Api.leave(self.url, answer["token"]), api_module.TOLD)
         other = self.api().pair(self.store.invite("acme"), "desktop")
-        self.assertIs(Api.leave(self.url, other["token"]), True)
-        self.assertIs(Api.leave(self.url, other["token"]), True, "told twice")
+        self.assertEqual(Api.leave(self.url, other["token"]), api_module.TOLD)
+        self.assertEqual(Api.leave(self.url, other["token"]), api_module.TOLD, "told twice")
 
     def test_a_server_that_falls_silent_is_not_waited_for_long(self):
         silent = socket.socket()
@@ -128,7 +142,7 @@ class Talking(unittest.TestCase):
         started = time.monotonic()
         with mock.patch.object(api_module, "LEAVE_SECONDS", 0.3):
             told = Api.leave("http://127.0.0.1:%d" % silent.getsockname()[1], "token")
-        self.assertIs(told, False)
+        self.assertEqual(told, api_module.NOT_TOLD)
         self.assertLess(time.monotonic() - started, 5)
 
     def test_nobody_listening_is_unreachable(self):

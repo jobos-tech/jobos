@@ -16,7 +16,7 @@ from pathlib import Path
 
 from jobos import autostart, files, logfile, paths, ring
 from jobos.client import describe, pairing, run
-from jobos.client.api import Api, Refused, Unreachable, computer_name
+from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
 from jobos.client.recorder import macos_build
 from jobos.client.uploader import Uploader
 
@@ -123,7 +123,11 @@ def _join(args: argparse.Namespace) -> int:
 
 _NOT_TOLD = ("The server could not be told, so it still lists this computer as paired; "
              "`jobos server revoke` ends the pairing there.")
-"""What is said of a server that was to learn that a pairing has ended, and did not."""
+_NOT_KNOWN = "The server no longer knows this computer: the pairing had already ended there."
+
+_SERVER = {TOLD: "", NOT_TOLD: _NOT_TOLD, NOT_KNOWN: _NOT_KNOWN}
+"""What is said of a server that was to learn that a pairing has ended, for each answer of
+`Api.leave`. Of a server that took note, nothing is."""
 
 
 def _not_paired(made: pairing.Pairing, why: str, again: str, more: str = "") -> int:
@@ -135,9 +139,9 @@ def _not_paired(made: pairing.Pairing, why: str, again: str, more: str = "") -> 
     computer from the pairing, `again` what the person does about the code, which is used
     up, and `more` a sentence to follow these.
     """
-    told = Api.leave(made.server, made.token)
+    server = _SERVER[Api.leave(made.server, made.token)]
     print(f"jobos: {why}. This computer was not paired. The code is used up: {again}.{more}"
-          + ("" if told else f" {_NOT_TOLD}"), file=sys.stderr)
+          + (f" {server}" if server else ""), file=sys.stderr)
     return 1
 
 
@@ -159,7 +163,7 @@ def _leave(args: argparse.Namespace) -> int:
     known = pairing.load(dirs)
     # The server is told while this computer still has the token to say it with. Leaving
     # does not depend on the answer: the pairing is forgotten here either way.
-    told = known is None or Api.leave(known.server, known.token)
+    server = "" if known is None else _SERVER[Api.leave(known.server, known.token)]
     pairing.clear(dirs)
     root = pairing.ring_dir(dirs)
     # What the server has is of no use here any more. What it does not have is the person's
@@ -176,8 +180,8 @@ def _leave(args: argparse.Namespace) -> int:
         print("This computer was not paired.")
     else:
         print(f"This computer no longer records for {_job(known)}.")
-    if not told:
-        print(_NOT_TOLD)
+    if server:
+        print(server)
     if left:
         print(f"{_recordings(left)} that {_was(left)} not sent {'is' if len(left) == 1 else 'are'} "
               f"still in {root}. `jobos client leave --delete-recordings` deletes "

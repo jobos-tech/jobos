@@ -30,6 +30,9 @@ LEAVE_SECONDS = 5.0
 """How long a computer that ends its pairing waits for its server to take note. It leaves
 whatever the answer, so it does not wait long for one."""
 
+TOLD, NOT_TOLD, NOT_KNOWN = "told", "not told", "not known"
+"""What became of telling a server that a pairing has ended, as `Api.leave` answers it."""
+
 
 def system_name(platform: str | None = None) -> str:
     platform = sys.platform if platform is None else platform
@@ -59,30 +62,36 @@ class Api:
             self._connection = None
 
     @classmethod
-    def leave(cls, server: str, token: str, timeout: float | None = None) -> bool:
-        """Tell `server` that the computer with `token` ends its pairing.
+    def leave(cls, server: str, token: str, timeout: float | None = None) -> str:
+        """Tell `server` that the computer with `token` ends its pairing. Returns what became
+        of that:
 
-        Returns whether the server knows: it took note, or it answers that the pairing has
-        ended already. False when it could not be told: it did not answer within `timeout`
-        (default `LEAVE_SECONDS`), it refused for another reason, as a server does that is
-        too old to know the request, or `server` is no address. Nothing is raised: a
-        computer leaves whether or not its server can be told.
+        `TOLD`       the server took note, or it answers that the pairing has ended already
+        `NOT_KNOWN`  the server answers that it does not know the token, so it holds no
+                     pairing that this would end and lists no computer for it
+        `NOT_TOLD`   the server could not be told: it did not answer within `timeout`
+                     (default `LEAVE_SECONDS`), it refused for another reason, as a server
+                     does that is too old to know the request, or `server` is no address
+
+        Nothing is raised: a computer leaves whether or not its server can be told.
         """
         try:
             api = cls(server, token, LEAVE_SECONDS if timeout is None else timeout)
         except ValueError:
-            return False
+            return NOT_TOLD
         try:
             api._ask("POST", "/v1/leave", {})
         except Refused as refused:
-            return refused.status == 410
+            if refused.status == 410:
+                return TOLD
+            return NOT_KNOWN if refused.status == 401 else NOT_TOLD
         except Exception:
             # A server that is away, and whatever else goes wrong on the way to it: a name
             # that cannot be looked up fails before any connection is tried.
-            return False
+            return NOT_TOLD
         finally:
             api.close()
-        return True
+        return TOLD
 
     # Requests
 
