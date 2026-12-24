@@ -281,6 +281,66 @@ class Tools(unittest.TestCase):
         refused = self.call("jobos_screen", computer="other")
         self.assertIn("other", refused["error"], "another job's computer is not this job's")
 
+    def screen(self, **args):
+        """The answer of `jobos_screen` and the picture it wrote, if it wrote one."""
+        answer = self.call("jobos_screen", **args)
+        return answer, Path(answer["path"]).read_bytes() if "path" in answer else None
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_a_name_stands_for_a_computer_across_its_pairings(self):
+        """The laptop ended its pairing and was paired anew, so the server knows it under
+        two identifiers and one name."""
+        before = self.t0 - 10 * ring.PERIOD
+        self.video(self.laptop, before, source="testsrc")
+        self.store.leave(self.laptop.id)
+        again, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+        self.assertEqual([found["id"] for found in self.call("jobos_computers")["computers"]],
+                         [again.id], "the pairing in force is the computer that is listed")
+
+        # Without a moment, the newest recording of all its pairings is meant.
+        answer, earlier = self.screen(computer="laptop")
+        self.assertEqual((answer.get("at"), answer.get("computer")), (local(before), "laptop"))
+        self.video(again, self.t0, source="smptebars")
+        answer, later = self.screen(computer="laptop")
+        self.assertEqual((answer.get("at"), answer.get("computer")), (local(self.t0), "laptop"))
+        self.assertNotEqual(later, earlier)
+
+        # With a moment, the pairing that recorded around it.
+        for at, client in ((before + 2, self.laptop), (self.t0 + 2, again)):
+            answer, by_name = self.screen(computer="laptop", at=local(at))
+            self.assertEqual(answer.get("at"), local(at))
+            self.assertEqual(by_name, self.screen(computer=client.id, at=local(at))[1])
+
+        # The timeline names the computer, whichever pairing recorded the stretch.
+        stretches = self.call("jobos_timeline", days=2)["stretches"]
+        self.assertEqual([(found["computer"], found["from"]) for found in stretches],
+                         [("laptop", local(before)), ("laptop", local(self.t0))])
+
+        # Where both recorded around one moment, only an identifier tells them apart.
+        self.video(self.laptop, self.t0 - 100, source="testsrc")
+        for args in ({"computer": "laptop"}, {}):
+            refused, written = self.screen(at=local(self.t0 + 2), **args)
+            self.assertIn("identifier", refused.get("error", ""), args)
+            self.assertEqual((sorted(refused.get("computers", [])), written),
+                             (sorted([self.laptop.id, again.id]), None))
+        answer, written = self.screen(computer=again.id, at=local(self.t0 + 2))
+        self.assertEqual((answer.get("computer"), written[:2]), ("laptop", b"\xff\xd8"))
+        # The newest recording is the newest, whatever else was recorded around it.
+        answer, newest = self.screen(computer="laptop")
+        self.assertEqual(answer.get("at"), local(self.t0))
+        self.assertEqual(newest, self.screen(computer=again.id)[1])
+
+    def test_two_computers_that_share_a_name_are_told_apart_by_identifier_only(self):
+        self.store.leave(self.laptop.id)
+        again, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+        twin, _ = self.store.pair(self.store.invite("acme"), "laptop", "windows")
+        refused = self.call("jobos_screen", computer="laptop")
+        self.assertIn("More than one computer is named", refused.get("error", ""))
+        self.assertEqual(sorted(refused["computers"]),
+                         sorted([self.laptop.id, again.id, twin.id]))
+        refused = self.call("jobos_screen", computer="nobody")
+        self.assertEqual(refused.get("computers"), ["laptop"], "each name once")
+
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_old_pictures_are_dropped_when_a_new_one_is_written(self):
         self.video(self.laptop, self.t0)

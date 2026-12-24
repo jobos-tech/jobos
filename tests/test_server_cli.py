@@ -195,7 +195,7 @@ class WhatWasRecorded(unittest.TestCase):
                                   ended=ended)
         return name
 
-    def video(self, start, client=None):
+    def video(self, start, client=None, source="testsrc"):
         """An archived video segment of four seconds, 320 by 240, made here."""
         client = client or self.client
         name = ring.segment_name("v", start)
@@ -203,8 +203,60 @@ class WhatWasRecorded(unittest.TestCase):
         path = Archive(self.dirs.data).path("acme", client.id, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
-                        "testsrc=size=320x240:rate=5", "-t", "4", "-c:v", "libx264",
+                        f"{source}=size=320x240:rate=5", "-t", "4", "-c:v", "libx264",
                         "-preset", "ultrafast", "-g", "5", str(path)], check=True)
+
+    def picture(self, *words):
+        """What `jobos server frame acme` with these words writes: the exit status, the
+        picture if one was written, what was printed and what was complained of."""
+        target = self.out / "picture.jpg"
+        target.unlink(missing_ok=True)
+        code, out, err = self.run_command("server", "frame", "acme", *words, "-o", str(target))
+        return code, target.read_bytes() if target.exists() else None, out, err
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_a_name_stands_for_a_computer_across_its_pairings(self):
+        """The laptop ended its pairing and was paired anew, so the server knows it under
+        two identifiers and one name."""
+        self.video(self.T0, source="testsrc")
+        self.store.leave(self.client.id)
+        again, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+
+        def said(seconds):
+            return f"({datetime.fromtimestamp(seconds):%Y-%m-%d %H:%M:%S})"
+
+        # Without a moment, the newest recording of all its pairings is meant.
+        code, earlier, out, err = self.picture("--client", "laptop")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(said(self.T0), out)
+        self.video(self.T0 + 3000, client=again, source="smptebars")
+        code, later, out, err = self.picture("--client", "laptop")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(said(self.T0 + 3000), out)
+        self.assertNotEqual(later, earlier)
+
+        # With a moment, the pairing that recorded around it.
+        for at, client in ((self.T0 + 2, self.client), (self.T0 + 3002, again)):
+            code, by_name, _, err = self.picture("--client", "laptop", "--at", str(at))
+            self.assertEqual((code, err), (0, ""), at)
+            self.assertEqual(by_name, self.picture("--client", client.id, "--at", str(at))[1])
+
+        # Where both recorded around one moment, only an identifier tells them apart.
+        self.video(self.T0 + 5900, source="testsrc")
+        self.video(self.T0 + 6000, client=again, source="smptebars")
+        for words in (("--client", "laptop"), ()):
+            code, written, _, err = self.picture(*words, "--at", str(self.T0 + 6002))
+            self.assertEqual((code, written), (1, None), words)
+            self.assertIn(self.client.id, err)
+            self.assertIn(again.id, err)
+            self.assertIn("--client", err)
+        code, written, _, _ = self.picture("--client", again.id, "--at", str(self.T0 + 6002))
+        self.assertEqual((code, written[:2]), (0, b"\xff\xd8"))
+        # The newest recording is the newest, whatever else was recorded around it.
+        code, newest, out, err = self.picture("--client", "laptop")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(said(self.T0 + 6000), out)
+        self.assertEqual(newest, self.picture("--client", again.id)[1])
 
     def test_the_timeline_lists_stretches_with_the_computers_name(self):
         code, out, _ = self.run_command("server", "timeline", "acme")
@@ -300,6 +352,14 @@ class WhatWasRecorded(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(other.id, err)
         self.assertIn(twin.id, err)
+        # Once one of the two has ended its pairing, the name is one computer's again.
+        self.store.leave(twin.id)
+        code, _, err = self.run_command("server", "frame", "acme", "--client", "tower",
+                                        "--at", str(self.T0 + 2), "-o", str(self.out / "one.jpg"))
+        self.assertEqual((code, err), (0, ""))
+        code, _, err = self.run_command("server", "frame", "acme", "--client", "nobody",
+                                        "-o", str(self.out / "none.jpg"))
+        self.assertIn("there are: laptop, tower\n", err, "each name once")
 
     def test_a_frame_of_a_job_without_recordings_is_refused_plainly(self):
         code, _, err = self.run_command("server", "frame", "acme")

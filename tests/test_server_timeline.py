@@ -248,7 +248,7 @@ class Frames(TimelineCase):
         just_after = self.frame(T0 + 302)
         self.assertEqual(just_after[:2], b"\xff\xd8")
         self.assertNotEqual(just_after, self.frame(T0 + 303), "not the new file's picture")
-        self.assertEqual(just_after, self.frame(T0 + 302, client=self.one.id))
+        self.assertEqual(just_after, self.frame(T0 + 302, clients=[self.one.id]))
 
     def test_a_moment_between_two_files_gets_the_first_picture_of_the_later_one(self):
         self.video(self.one, T0, seconds=4, source="testsrc")
@@ -272,8 +272,59 @@ class Frames(TimelineCase):
         self.video(two, T0, source="smptebars")
         error = self.refused("several_clients", T0 + 1)
         self.assertEqual(error.more["clients"], sorted([self.one.id, two.id]))
-        self.assertNotEqual(self.frame(T0 + 1, client=self.one.id),
-                            self.frame(T0 + 1, client=two.id))
+        self.assertNotEqual(self.frame(T0 + 1, clients=[self.one.id]),
+                            self.frame(T0 + 1, clients=[two.id]))
+
+    def test_the_pairings_of_one_computer_are_looked_through_together(self):
+        """A computer that was paired anew has its earlier recordings under another
+        identifier. Whoever asks for the computer names all of them."""
+        again, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+        other, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.video(self.one, T0, source="testsrc")
+        self.video(again, T0 + 3000, source="smptebars")
+        self.video(other, T0, source="smptebars")
+        self.video(other, T0 + 3000, source="testsrc")
+        both = [self.one.id, again.id]
+        self.assertEqual(self.frame(T0 + 1, clients=both),
+                         self.frame(T0 + 1, clients=[self.one.id]))
+        self.assertEqual(self.frame(T0 + 3001, clients=both),
+                         self.frame(T0 + 3001, clients=[again.id]))
+        self.assertNotEqual(self.frame(T0 + 3001, clients=both),
+                            self.frame(T0 + 3001, clients=[other.id]))
+        self.refused("no_picture", T0 + 3001, clients=[self.one.id])
+        # Where two of them recorded around one moment, only an identifier decides.
+        self.video(again, T0 + 100)
+        error = self.refused("several_clients", T0 + 101, clients=both)
+        self.assertEqual(error.more["clients"], sorted(both))
+
+    def test_the_owner_names_one_pairing_or_several(self):
+        again, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+        other, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.video(self.one, T0, source="testsrc")
+        self.video(again, T0 + 3000, source="smptebars")
+        self.video(other, T0 + 3000, source="testsrc")
+        server = make_server(Service(self.store, self.archive, "owner", ffmpeg=FFMPEG))
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+
+        def get(query):
+            connection = http.client.HTTPConnection(*server.server_address[:2], timeout=30)
+            self.addCleanup(connection.close)
+            connection.request("GET", f"/v1/owner/jobs/acme/frame?{query}",
+                               headers={"Authorization": "Bearer owner"})
+            response = connection.getresponse()
+            return response.status, response.read()
+
+        both = f"client={self.one.id}&client={again.id}"
+        self.assertEqual(get(f"at={T0 + 1}&{both}"),
+                         (200, self.frame(T0 + 1, clients=[self.one.id])))
+        self.assertEqual(get(f"at={T0 + 3001}&{both}"),
+                         (200, self.frame(T0 + 3001, clients=[again.id])))
+        self.assertEqual(get(f"at={T0 + 3001}&client={other.id}"),
+                         (200, self.frame(T0 + 3001, clients=[other.id])))
+        status, body = get(f"at={T0 + 3001}")
+        self.assertEqual((status, json.loads(body)["error"]), (409, "several_clients"))
 
     def test_a_missing_ffmpeg_is_said_plainly(self):
         self.video(self.one, T0)

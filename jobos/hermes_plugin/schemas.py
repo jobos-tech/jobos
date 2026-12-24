@@ -54,8 +54,11 @@ SCREEN = {
             },
             "computer": {
                 "type": "string",
-                "description": ("The computer's name, as jobos_computers lists it. Needed only "
-                                "when several computers were recorded at that moment."),
+                "description": ("The computer's name, as jobos_computers and jobos_timeline "
+                                "give it. Needed only when several computers were recorded at "
+                                "that moment. A name also covers what the computer recorded "
+                                "before it was paired anew; where an error lists identifiers, "
+                                "give one of them instead."),
             },
             "width": {
                 "type": "integer",

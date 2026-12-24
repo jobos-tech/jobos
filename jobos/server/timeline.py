@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import Collection
 
 from jobos import programs, ring
 from jobos.server.archive import Archive
@@ -100,21 +101,24 @@ def stretches(store: Store, job: str, start: int | None = None,
     return found
 
 
-def frame(store: Store, archive: Archive, job: str, at: int, client: str | None = None,
-          width: int | None = None, ffmpeg: str = "ffmpeg") -> bytes:
+def frame(store: Store, archive: Archive, job: str, at: int,
+          clients: Collection[str] | None = None, width: int | None = None,
+          ffmpeg: str = "ffmpeg") -> bytes:
     """The screen of the job's computer at the moment `at`, as a JPEG.
 
     It is the first picture recorded at or after the moment: from the file that was being
     written then, or, where that file ended just before, from one that began within
-    `LATE_SECONDS` after. `client` chooses between computers when more than one recorded for
-    the job around that time.
+    `LATE_SECONDS` after. `clients` narrows the question to the pairings with these
+    identifiers: one, to choose between computers when more than one recorded for the job
+    around that time, or the several that one computer has had. Of those, one alone must
+    have recorded around the moment.
     """
     # A segment reaches at most `LATE_SECONDS` past its period, so no earlier one can hold
     # the moment. Of one client's, the latest that began at or before the moment is the one
     # that was being written, if any was.
     near = [s for s in store.segments(job, at - ring.PERIOD - LATE_SECONDS,
                                       at + LATE_SECONDS + 1, ring.VIDEO)
-            if client is None or s["client"] == client]
+            if clients is None or s["client"] in clients]
     written: dict[str, dict] = {}
     following: dict[str, dict] = {}
     for segment in near:
@@ -122,13 +126,13 @@ def frame(store: Store, archive: Archive, job: str, at: int, client: str | None 
             written[segment["client"]] = segment
         else:
             following.setdefault(segment["client"], segment)
-    clients = sorted(set(written) | set(following))
-    if not clients:
+    recorded = sorted(set(written) | set(following))
+    if not recorded:
         raise TimelineError("no_picture", "nothing was recorded for this job at that moment")
-    if len(clients) > 1:
+    if len(recorded) > 1:
         raise TimelineError("several_clients", "more than one computer recorded then; name one",
-                            clients=clients)
-    for segment in (written.get(clients[0]), following.get(clients[0])):
+                            clients=recorded)
+    for segment in (written.get(recorded[0]), following.get(recorded[0])):
         if segment is not None:
             path = archive.path(job, segment["client"], segment["name"])
             picture = cut_frame(path, at - segment["start"], width, ffmpeg)

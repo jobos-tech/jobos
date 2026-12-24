@@ -14,7 +14,8 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/clients         POST /v1/owner/clients/<id>/revoke
     GET  /v1/owner/jobs/<job>/segments
     GET  /v1/owner/jobs/<job>/timeline        stretches of recording
-    GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG
+    GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; `client`,
+                                              once or more, names the pairings to look in
 
 Every answer but a picture is a JSON object. An error has `error`, a stable word, and
 `message`, a sentence.
@@ -199,8 +200,9 @@ class Service:
         width = _number(query, "width")
         if width is not None and not 16 <= width <= 7680:
             raise Refusal(400, "bad_query", "width is between 16 and 7680 pixels")
-        client = query.get("client", [None])[0]
-        return timeline.frame(self.store, self.archive, job, at, client, width, self.ffmpeg)
+        # `client` may be given more than once: the pairings that one computer has had.
+        clients = query.get("client")
+        return timeline.frame(self.store, self.archive, job, at, clients, width, self.ffmpeg)
 
     def _job(self, slug: str) -> dict:
         job = self.store.job(slug)

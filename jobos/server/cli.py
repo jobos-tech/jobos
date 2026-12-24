@@ -211,27 +211,29 @@ def _frame(args: argparse.Namespace) -> int:
     store = Store(run.store_path(dirs))
     try:
         store.job(args.job)
-        computers = {client.id: client.name for client in store.clients()
-                     if client.job == args.job}
-        client = _computer(args.client, computers) if args.client else None
+        paired = [client for client in store.clients() if client.job == args.job]
+        clients = _computer(args.client, paired) if args.client else None
         if args.at is None:
             pictures = store.segments(args.job, track=ring.VIDEO)
-            if client:
-                pictures = [segment for segment in pictures if segment["client"] == client]
+            if clients:
+                pictures = [segment for segment in pictures if segment["client"] in clients]
             if not pictures:
                 raise timeline.TimelineError("no_picture", "nothing is recorded for this job yet")
-            at = max(segment["start"] for segment in pictures)
+            newest = max(pictures, key=lambda segment: segment["start"])
+            at = newest["start"]
+            if clients:
+                # Of a computer's pairings, the one with the newest recording is meant,
+                # whatever another of them recorded around the same time.
+                clients = [newest["client"]]
         else:
             at = _moment(args.at)
         try:
-            picture = timeline.frame(store, Archive(dirs.data), args.job, at, client, args.width,
+            picture = timeline.frame(store, Archive(dirs.data), args.job, at, clients, args.width,
                                      str(run.settings(dirs).get("ffmpeg") or "ffmpeg"))
         except timeline.TimelineError as error:
             if error.code != "several_clients":
                 raise
-            names = ", ".join(computers.get(one, one) for one in error.more["clients"])
-            raise ValueError(f"more than one computer was recorded then: {names}. "
-                             "Name one with --client.") from None
+            raise ValueError(_several(error.more["clients"], paired)) from None
     finally:
         store.close()
     target = Path(args.output or f"{args.job}-{_local(at):%Y%m%dT%H%M%S}.jpg")
@@ -240,19 +242,38 @@ def _frame(args: argparse.Namespace) -> int:
     return 0
 
 
-def _computer(named: str, computers: dict[str, str]) -> str:
-    """The identifier of the job's computer that `named` names, by identifier or by name."""
-    if named in computers:
-        return named
-    found = [identifier for identifier, name in computers.items() if name == named]
-    if len(found) == 1:
-        return found[0]
-    if found:
+def _computer(named: str, paired: list) -> list[str]:
+    """The identifiers of the job's pairings that `named` stands for. `paired` is every
+    client the job has had.
+
+    An identifier stands for its one pairing. A name stands for the computer across its
+    pairings: the one in force and those that ended, of which a computer leaves one behind
+    each time it is paired anew. Two pairings in force under one name are two computers
+    that share it, and only an identifier says which of them is meant.
+    """
+    if any(client.id == named for client in paired):
+        return [named]
+    found = [client for client in paired if client.name == named]
+    if sum(client.ended_at is None for client in found) > 1:
         raise ValueError(f"more than one computer is named {named}; give the identifier of "
-                         f"one: {', '.join(found)}")
+                         f"one: {', '.join(client.id for client in found)}")
+    if found:
+        return [client.id for client in found]
+    names = sorted({client.name for client in paired})
     raise ValueError(f"no computer of this job is named {named}; there "
-                     f"{'is' if len(computers) == 1 else 'are'}: "
-                     f"{', '.join(sorted(computers.values())) or 'none'}")
+                     f"{'is' if len(names) == 1 else 'are'}: {', '.join(names) or 'none'}")
+
+
+def _several(identifiers: list[str], paired: list) -> str:
+    """What to say when the pairings `identifiers` all recorded around the moment asked for."""
+    names = {client.id: client.name for client in paired}
+    shown = [names.get(one, one) for one in identifiers]
+    if len(set(shown)) == len(shown):
+        return (f"more than one computer was recorded then: {', '.join(shown)}. "
+                "Name one with --client.")
+    listed = ", ".join(f"{name} ({one})" for one, name in zip(identifiers, shown))
+    return ("more than one pairing was recorded then, and their names do not tell them "
+            f"apart: {listed}. Give the identifier of one with --client.")
 
 
 def _moment(text: str) -> int:

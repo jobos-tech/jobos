@@ -84,7 +84,7 @@ class Server:
     def get(self, path: str, **query) -> bytes:
         """The body of a successful answer. `path` is below the job's own address."""
         given = {key: value for key, value in query.items() if value is not None}
-        target = path + ("?" + urlencode(given) if given else "")
+        target = path + ("?" + urlencode(given, doseq=True) if given else "")
         connection = http.client.HTTPConnection(self.host, self.port, timeout=TIMEOUT)
         try:
             connection.request("GET", target, headers={"Authorization": f"Bearer {self.token}"})
@@ -119,12 +119,18 @@ class Server:
                          f"{', '.join(sorted(map(str, known))) or 'none'}. Set this agent's "
                          "job with: hermes plugins config jobos")
 
-    def clients(self) -> list[dict]:
-        """The computers paired for this job whose pairing has not been ended, by the owner
-        or by the computer itself."""
+    def clients(self, ended: bool = False) -> list[dict]:
+        """The computers paired for this job whose pairing is in force. With `ended`, also
+        those whose pairing was ended, by the owner or by the computer itself: what they
+        recorded is still the job's."""
         found = json.loads(self.get("/v1/owner/clients"))["clients"]
-        return [client for client in found if client.get("job") == self.job
-                and not client.get("revoked_at") and not client.get("left_at")]
+        return [client for client in found
+                if client.get("job") == self.job and (ended or not _ended(client))]
+
+
+def _ended(client: dict) -> bool:
+    """Whether the pairing of this client has ended."""
+    return bool(client.get("revoked_at") or client.get("left_at"))
 
 
 def _local(seconds: float) -> str:
@@ -203,7 +209,9 @@ def timeline(settings: dict, args: dict) -> dict:
     start = int(datetime.combine(first, datetime.min.time()).astimezone().timestamp())
     end = int(datetime.combine(last + timedelta(days=1), datetime.min.time())
               .astimezone().timestamp())
-    names = {client.get("id"): client.get("name") for client in server.clients()}
+    # A stretch is named after its computer, also when the pairing it was recorded under
+    # has ended since.
+    names = {client.get("id"): client.get("name") for client in server.clients(ended=True)}
     found = json.loads(server.about_job("timeline", start=start, end=end))["stretches"]
     stretches = [{
         "computer": names.get(stretch["client"], stretch["client"]),
@@ -218,7 +226,8 @@ def timeline(settings: dict, args: dict) -> dict:
 @answering
 def screen(settings: dict, args: dict) -> dict:
     server = Server(settings)
-    client = _client(server, args.get("computer"))
+    pairings = _client(server, args.get("computer"))
+    chosen = [found["id"] for found in pairings] if pairings else None
     width = args.get("width")
     if width is not None:
         try:
@@ -230,45 +239,65 @@ def screen(settings: dict, args: dict) -> dict:
     else:
         since = int(time.time()) - NEWEST_DAYS * 24 * 3600
         pictures = json.loads(server.about_job("segments", track="v", start=since))["segments"]
-        if client is not None:
-            pictures = [segment for segment in pictures if segment["client"] == client["id"]]
+        if chosen is not None:
+            pictures = [segment for segment in pictures if segment["client"] in chosen]
         if not pictures:
             raise Failed(f"Nothing was recorded in the last {NEWEST_DAYS} days. Give `at` for "
                          "an older moment; jobos_timeline says when there are recordings.")
-        at = max(segment["start"] for segment in pictures)
+        newest = max(pictures, key=lambda segment: segment["start"])
+        at = newest["start"]
+        if chosen is not None:
+            # Of a computer's pairings, the one with the newest recording is meant, whatever
+            # another of them recorded around the same time.
+            chosen = [newest["client"]]
     try:
-        picture = server.about_job("frame", at=at, width=width,
-                                   client=client["id"] if client else None)
+        picture = server.about_job("frame", at=at, width=width, client=chosen)
     except Failed as failed:
         if failed.more.get("code") == "several_clients":
-            names = {found.get("id"): found.get("name") for found in server.clients()}
-            raise Failed("More than one computer was recorded at that moment. Name one in "
-                         "`computer`.",
-                         computers=[names.get(one, one) for one in failed.more.get("clients", [])]
-                         ) from None
+            raise _several(server, failed.more.get("clients", [])) from None
         raise
-    path = _keep(picture, server.job, at, client["name"] if client else None)
+    name = pairings[0]["name"] if pairings else None
+    path = _keep(picture, server.job, at, name)
     answer = {"path": str(path), "at": _local(at),
               "note": "A JPEG file. Look at it with your image tool."}
-    if client is not None:
-        answer["computer"] = client["name"]
+    if name is not None:
+        answer["computer"] = name
     return answer
 
 
-def _client(server: Server, named) -> dict | None:
-    """The computer the argument names, by its name or its identifier. None for no argument."""
+def _client(server: Server, named) -> list[dict] | None:
+    """The pairings of the computer the argument names. None for no argument.
+
+    An identifier stands for its one pairing. A name stands for the computer across its
+    pairings: the one in force and those that ended, of which a computer leaves one behind
+    each time it is paired anew. Two pairings in force under one name are two computers
+    that share it, and only an identifier says which of them is meant.
+    """
     if named is None or not str(named).strip():
         return None
     named = str(named).strip()
-    known = server.clients()
-    found = [client for client in known if named in (client.get("id"), client.get("name"))]
-    if len(found) == 1:
-        return found[0]
+    known = server.clients(ended=True)
+    found = ([client for client in known if client.get("id") == named]
+             or [client for client in known if client.get("name") == named])
     if not found:
         raise Failed(f"No computer named {named!r} is recorded for {server.job}.",
-                     computers=[client.get("name") for client in known])
-    raise Failed(f"More than one computer is named {named!r}. Give its identifier instead.",
-                 computers=[client.get("id") for client in found])
+                     computers=sorted({str(client.get("name")) for client in known}))
+    if sum(not _ended(client) for client in found) > 1:
+        raise Failed(f"More than one computer is named {named!r}. Give its identifier instead.",
+                     computers=[client.get("id") for client in found])
+    return found
+
+
+def _several(server: Server, identifiers: list) -> Failed:
+    """What to answer when the pairings `identifiers` all recorded around the moment."""
+    names = {found.get("id"): found.get("name") for found in server.clients(ended=True)}
+    shown = [names.get(one, one) for one in identifiers]
+    if len(set(shown)) == len(shown):
+        return Failed("More than one computer was recorded at that moment. Name one in "
+                      "`computer`.", computers=shown)
+    return Failed("More than one pairing was recorded at that moment, and their names do not "
+                  "tell them apart. Give the identifier of one in `computer`.",
+                  computers=list(identifiers))
 
 
 def pictures_dir() -> Path:
