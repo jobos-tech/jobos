@@ -12,7 +12,7 @@ from unittest import mock
 from jobos import ring
 from jobos.server import retention, timeline
 from jobos.server.app import Service, make_server
-from jobos.server.archive import Archive
+from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
@@ -202,6 +202,22 @@ class CuttingProgram(unittest.TestCase):
         self.assertEqual(caught.exception.code, "no_ffmpeg")
         self.assertEqual(ran.call_args.args[0][0], "ffmpeg")
 
+    def test_ffmpeg_is_told_what_kind_of_file_a_segment_is(self):
+        """It is given the file as every program that reads an archived file is given it,
+        and is not left to find out what the file holds."""
+        ran = mock.Mock(return_value=subprocess.CompletedProcess([], 0, b"picture", b""))
+        with mock.patch.object(timeline.programs, "find", lambda name: None), \
+                mock.patch.object(timeline.subprocess, "run", ran):
+            timeline.cut_frame(Path("v.mkv"), 2.0, 160, "ffmpeg")
+        command = ran.call_args.args[0]
+        at = command.index("-i")
+        self.assertEqual(command[at - 4:at + 2], ffmpeg_input(Path("v.mkv")), command)
+        self.assertEqual(command[at - 4:at],
+                         ["-f", "matroska", "-protocol_whitelist", "file"], command)
+        self.assertEqual(command.count("-i"), 1, "a segment is the one input of its run")
+        self.assertEqual(command[at - 6:at - 4], ["-ss", "2.000"],
+                         "the moment is looked for in the input, before it is decoded")
+
 
 @needs_ffmpeg
 class Frames(TimelineCase):
@@ -248,6 +264,19 @@ class Frames(TimelineCase):
         self.assertIn("stopped", str(error))
         error = self.refused("no_picture", T0 + 300)   # the next period, never recorded
         self.assertIn("stopped", str(error))
+
+    def test_a_file_that_is_a_script_for_ffmpeg_gives_no_picture_of_another_recording(self):
+        """A paired computer decides what bytes its segments hold. Left to find out what a
+        file is, ffmpeg takes this one for a list of files and cuts its picture from the
+        recording that the list names."""
+        real = self.video(self.one, T0 + 3000)
+        script = self.archive.path("acme", self.one.id, self.index(self.one, "v", T0))
+        self.assertEqual(script.parent, real.parent, "the file that is named lies beside it")
+        script.write_text(f"ffconcat version 1.0\nfile '{real.name}'\n", encoding="utf-8")
+        picture = timeline.cut_frame(script, 1.0, None, FFMPEG)
+        self.assertEqual(len(picture), 0, "a picture came back, cut from the file that is named")
+        self.refused("no_picture", T0 + 1)
+        self.assertEqual(self.frame(T0 + 3001)[:2], b"\xff\xd8", "a recording is cut as before")
 
     def test_a_moment_just_after_a_period_began_is_in_the_file_of_the_period_before(self):
         """The file of the old period goes on until the new one is opened, here for a whole

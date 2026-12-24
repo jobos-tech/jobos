@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from jobos.server.archive import Archive, ArchiveError
+from jobos.server.archive import Archive, ArchiveError, ffmpeg_input
 
 NAME = "v-20260314T101500.mkv"
 CLIENT = "c_0123456789ab"
@@ -119,6 +119,14 @@ class Refusals(ArchiveCase):
         for bad in ("", "abc", "G" * 64, "../" + "a" * 61):
             self.refused("bad_checksum", self.archive.received, CLIENT, NAME, bad)
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), [])
+
+
+class InputOfFfmpeg(unittest.TestCase):
+    def test_an_archived_file_is_read_as_matroska_from_a_file_and_as_nothing_else(self):
+        path = Path("jobs") / "acme" / "recordings" / CLIENT / "20260314" / NAME
+        self.assertEqual(ffmpeg_input(path),
+                         ["-f", "matroska", "-protocol_whitelist", "file", "-i", str(path)])
+        self.assertEqual(ffmpeg_input(str(path)), ffmpeg_input(path))
 
 
 if __name__ == "__main__":

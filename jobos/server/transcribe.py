@@ -47,7 +47,7 @@ from pathlib import Path
 import jobos
 from jobos import files, programs
 from jobos.server import engines, meetings
-from jobos.server.archive import Archive
+from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store, StoreError
 
 RATE = 16000
@@ -175,7 +175,7 @@ def _streams(path: str, ffprobe: str) -> dict[str, int]:
     try:
         done = engines.run([ffprobe, "-v", "error", "-show_entries",
                             "stream=index,codec_type:stream_tags=title", "-of", "json",
-                            *meetings.archived(path)])
+                            *ffmpeg_input(path)])
         found = json.loads(done.stdout or "{}") if done.returncode == 0 else {}
     except FileNotFoundError:
         raise Failure(f"{ffprobe} was not found on the server; transcripts are made with "
@@ -191,7 +191,7 @@ def _streams(path: str, ffprobe: str) -> dict[str, int]:
 def _decode(path: str, streams: dict[str, int], work: Path, ffmpeg: str) -> dict[str, Path]:
     """The sides of one segment as raw 16-bit sound in `work`; empty where ffmpeg cannot
     read the file."""
-    command = [ffmpeg, "-v", "error", "-nostdin", "-y", *meetings.archived(path)]
+    command = [ffmpeg, "-v", "error", "-nostdin", "-y", *ffmpeg_input(path)]
     raw = {side: work / f"{side}.raw" for side in streams}
     for side, index in streams.items():
         command += ["-map", f"0:{index}", "-ac", "1", "-ar", str(RATE), "-f", "s16le",
@@ -225,8 +225,8 @@ def join(segments: list[dict], start: int, work: Path | str, ffmpeg: str = "ffmp
     that a segment lacks, or has less of, is silent there, so the two files stay in step.
 
     No list of the segments is written for ffmpeg to follow. Each file is the one input of
-    a run of its own and is read as Matroska and nothing else (`meetings.archived`), so what
-    a file holds cannot make ffmpeg open another one.
+    a run of its own and is read as Matroska and nothing else (`archive.ffmpeg_input`), so
+    what a file holds cannot make ffmpeg open another one.
     """
     work = Path(work)
     paths = {side: work / f"{side}.wav" for side in SIDES}

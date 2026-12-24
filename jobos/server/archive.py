@@ -156,6 +156,17 @@ class Archive:
         return size
 
 
+def ffmpeg_input(path: Path | str) -> list[str]:
+    """The arguments that give `ffprobe` or `ffmpeg` one archived segment as its input.
+
+    A paired computer decides what bytes an archived file holds, so neither program is left
+    to find out what kind of file it has before it. A segment is Matroska and is read as
+    nothing else, from a file and from nowhere else. Left to guess, both take a file that
+    begins like a playlist for one, and open the files and addresses that it names.
+    """
+    return ["-f", "matroska", "-protocol_whitelist", "file", "-i", str(path)]
+
+
 def _check(job: str | None, client: str, name: str, sha256: str | None = None) -> None:
     """Refuse anything that could name a place outside the archive."""
     if ring.parse_name(name) is None:

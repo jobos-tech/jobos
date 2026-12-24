@@ -39,7 +39,7 @@ from typing import Callable
 
 from jobos import programs, ring
 from jobos.server import engines
-from jobos.server.archive import Archive
+from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store
 
 log = logging.getLogger("jobos.server")
@@ -124,17 +124,6 @@ def _no_ffprobe(ffprobe: str) -> MeetingsError:
                                        "found with it")
 
 
-def archived(path: Path | str) -> list[str]:
-    """The arguments that give `ffprobe` or `ffmpeg` one archived segment as its input.
-
-    A paired computer decides what bytes an archived file holds, so neither program is left
-    to find out what kind of file it has before it. A segment is Matroska and is read as
-    nothing else, from a file and from nowhere else. Left to guess, both take a file that
-    begins like a playlist for one, and open the files and addresses that it names.
-    """
-    return ["-f", "matroska", "-protocol_whitelist", "file", "-i", str(path)]
-
-
 def sides(streams: list[dict]) -> dict[int, str]:
     """Which side each sound stream of a segment is, `far` or `near`, by the stream's index,
     from what ffprobe says of the streams. The sides are told apart by the titles a recorder
@@ -159,7 +148,7 @@ def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
     command = [ffprobe, "-v", "error", "-show_entries",
                "stream=index,codec_type:stream_tags=title"
                ":packet=stream_index,size,pts_time,duration_time", "-of", "json",
-               *archived(path)]
+               *ffmpeg_input(path)]
     try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=PROBE_SECONDS)
     except FileNotFoundError:
