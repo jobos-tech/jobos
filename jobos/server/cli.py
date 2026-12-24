@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from jobos import files, paths, ring
-from jobos.server import run, timeline
+from jobos.server import run, running, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError
 
@@ -28,6 +28,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     start.add_argument("--listen", metavar="HOST:PORT",
                        help=f"address to listen on (default {run.DEFAULT_LISTEN})")
     start.set_defaults(run=_run)
+    running.add_parser(actions)
 
     job = actions.add_parser("job", help="add or list jobs")
     job_actions = job.add_subparsers(dest="job_action", metavar="ACTION", required=True)

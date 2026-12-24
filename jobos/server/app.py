@@ -16,6 +16,7 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/timeline        stretches of recording
     GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; `client`,
                                               once or more, names the pairings to look in
+    POST /v1/owner/stop                       end the server
 
 Every answer but a picture is a JSON object. An error has `error`, a stable word, and
 `message`, a sentence.
@@ -37,6 +38,7 @@ import json
 import logging
 import re
 import socket
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
@@ -84,6 +86,8 @@ class Service:
         self.owner_token = owner_token
         self.clock = clock
         self.ffmpeg = ffmpeg
+        # Set when the owner asks the server to end. Whoever runs the listener watches it.
+        self.stopping = threading.Event()
 
     # Who is asking
 
@@ -206,6 +210,12 @@ class Service:
         # `client` may be given more than once: the pairings that one computer has had.
         clients = query.get("client")
         return timeline.frame(self.store, self.archive, job, at, clients, width, self.ffmpeg)
+
+    def stop(self) -> dict:
+        """Have the server end. The listener is ended by the thread that runs it and not by
+        the one that answers here, so this request still gets its answer."""
+        self.stopping.set()
+        return {"ok": True}
 
     def _job(self, slug: str) -> dict:
         job = self.store.job(slug)
@@ -342,6 +352,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 201, service.invite(self._json())
             if (method, path) == ("GET", "/v1/owner/clients"):
                 return 200, service.clients()
+            if (method, path) == ("POST", "/v1/owner/stop"):
+                return 200, service.stop()
             match = re.fullmatch(r"/v1/owner/clients/([^/]+)/revoke", path)
             if method == "POST" and match:
                 return 200, service.revoke(match.group(1))

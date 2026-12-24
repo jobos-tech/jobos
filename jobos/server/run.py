@@ -90,6 +90,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
                       ffmpeg=str(configured.get("ffmpeg") or "ffmpeg"))
     server = make_server(service, host, port)
     stop = stop or threading.Event()
+    service.stopping = stop         # what `POST /v1/owner/stop` sets
 
     bound_host, bound_port = server.server_address[:2]
     running = dirs.state / "server.json"
