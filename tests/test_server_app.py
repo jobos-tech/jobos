@@ -2,6 +2,7 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import socket
 import tempfile
 import threading
@@ -11,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import ring
-from jobos.server import retention, timeline
+from jobos.server import app, retention, timeline
 from jobos.server.app import Refusal, Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -93,6 +94,31 @@ class Listening(ListenerCase):
         self.addCleanup(server.server_close)
         self.assertEqual((server.server_name, server.server_port), server.server_address[:2])
         self.assertTrue(server.daemon_threads)
+
+    def test_on_windows_a_listener_takes_its_address_for_itself_alone(self):
+        """Windows lets a second program bind an address that is in use, where the first one
+        asked for reuse. Two servers would then answer on one port, each some of the time."""
+        self.assertEqual(app.socket_options("nt"), [(socket.SOL_SOCKET, app.EXCLUSIVE, 1)])
+        self.assertNotEqual(app.EXCLUSIVE, socket.SO_REUSEADDR)
+
+    def test_elsewhere_a_listener_asks_for_reuse_so_that_a_restart_need_not_wait(self):
+        self.assertEqual(app.socket_options("posix"),
+                         [(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)])
+
+    def test_a_listener_sets_the_options_of_its_system_itself(self):
+        server = make_server(self.service)
+        self.addCleanup(server.server_close)
+        self.assertIs(app.Listener.allow_reuse_address, False)
+        wanted = app.socket_options(os.name)
+        self.assertEqual(len(wanted), 1)
+        for level, name, value in wanted:
+            self.assertEqual(server.socket.getsockopt(level, name) != 0, value != 0)
+
+    def test_a_second_listener_on_the_address_of_one_that_listens_is_refused(self):
+        first = make_server(self.service)
+        self.addCleanup(first.server_close)
+        with self.assertRaises(OSError):
+            make_server(self.service, *first.server_address[:2]).server_close()
 
 
 class Pairing(ListenerCase):

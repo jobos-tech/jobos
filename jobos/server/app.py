@@ -38,6 +38,7 @@ import hmac
 import ipaddress
 import json
 import logging
+import os
 import re
 import socket
 import socketserver
@@ -432,6 +433,28 @@ class _Counted:
         return data
 
 
+EXCLUSIVE = getattr(socket, "SO_EXCLUSIVEADDRUSE", ~socket.SO_REUSEADDR)
+"""The socket option by which a listener on Windows takes its address for itself alone.
+Python names it on Windows only. Elsewhere this value is never given to a socket."""
+
+
+def socket_options(system: str) -> list[tuple[int, int, int]]:
+    """The options a listener sets on its socket before it binds, on the system `system`
+    (`os.name`), each as level, name and value.
+
+    Everywhere but on Windows it asks for reuse of the address, so that a server that is
+    started again need not wait until the system has forgotten the connections of the one
+    before. A second listener on an address that is listened on is refused there all the
+    same. Windows reads the same option as leave to bind an address that is in use: a second
+    server would start beside the first, and each would get some of the requests. So there
+    the listener takes the address for itself alone, which also keeps any other program from
+    binding it.
+    """
+    if system == "nt":
+        return [(socket.SOL_SOCKET, EXCLUSIVE, 1)]
+    return [(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)]
+
+
 class Listener(ThreadingHTTPServer):
     """The server's listener, which binds without a question to the resolver.
 
@@ -440,7 +463,11 @@ class Listener(ThreadingHTTPServer):
     about a loopback address would hold every start of the server for as long.
     """
 
+    allow_reuse_address = False     # `server_bind` sets what the system needs itself
+
     def server_bind(self) -> None:
+        for level, name, value in socket_options(os.name):
+            self.socket.setsockopt(level, name, value)
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
