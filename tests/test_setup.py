@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1075,6 +1076,39 @@ class CommandLine(Computer):
                 self.assertEqual(len(err.strip().splitlines()), 1, err)
                 self.assertIn("`jobos setup`", err)
                 self.assertEqual(self.starts.roles, [])
+
+    def test_records_that_a_newer_jobos_wrote_end_the_setup_with_one_line(self):
+        """The setup reads the server's records for the jobs before it starts anything. A
+        file of a newer schema is refused, and the setup says so as the server's own
+        commands do."""
+        self.add_jobs(("acme", "Acme Ltd"))
+        raw = sqlite3.connect(server_run.store_path(self.dirs))
+        raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'",
+                    (str(server_store.SCHEMA + 1),))
+        raw.commit()
+        raw.close()
+        code, out, err = self.run_command("setup", "--job", "acme", "--yes")
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("jobos: "), err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertNotIn("Traceback", err)
+        self.assertIn(f"has schema {server_store.SCHEMA + 1}", err)
+        self.assertIn("a newer JobOS wrote it", err)
+        self.assertEqual(self.starts.roles, [], "nothing was started")
+        self.assertIsNone(pairing.load(self.dirs))
+        self.assertNotIn("afterward", out, "no summary of what was not done")
+
+    def test_records_that_are_refused_at_a_later_step_end_the_setup_the_same_way(self):
+        """The records are opened again where the first recording is waited for."""
+        refusal = server_store.StoreError("schema", "the records are of a newer JobOS")
+
+        def refused(first_run):
+            raise refusal
+
+        with mock.patch.object(setup.Setup, "first_recording", refused):
+            code, out, err = self.run_command("setup", "--job", "Acme Ltd", "--yes")
+        self.assertEqual((code, err), (1, "jobos: the records are of a newer JobOS\n"))
+        self.assertEqual(self.starts.roles, ["server", "client"], "it came as far as the wait")
 
 
 class Tty(io.StringIO):

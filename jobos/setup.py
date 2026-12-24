@@ -27,7 +27,7 @@ from jobos.client import describe, pairing
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.server import run, timeline
 from jobos.server.archive import Archive
-from jobos.server.store import Store
+from jobos.server.store import Store, StoreError
 
 USAGE = """jobos setup
        jobos setup --job NAME [--yes] [--no-autostart] [--no-wait]
@@ -90,6 +90,11 @@ def _run(args: argparse.Namespace) -> int:
         print("jobos: the setup was left before it was done. What it had done by then stays: "
               "`jobos client status` says how this computer stands, and `jobos setup` can be "
               "run again.", file=sys.stderr)
+        return 1
+    except StoreError as error:
+        # The server's records refuse to be read, as a file does that a newer JobOS wrote.
+        # Whichever step opened them, the setup ends as the server's own commands do.
+        print(f"jobos: {error}", file=sys.stderr)
         return 1
 
 
