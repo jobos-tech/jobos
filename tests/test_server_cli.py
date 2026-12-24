@@ -2,8 +2,11 @@ import contextlib
 import http.client
 import io
 import json
+import logging
 import os
+import re
 import shutil
+import socket
 import stat
 import subprocess
 import tempfile
@@ -160,6 +163,34 @@ class Serving(unittest.TestCase):
                 thread.join(10)
             self.assertFalse(thread.is_alive())
             self.assertFalse((dirs.state / "server.json").exists())
+
+    def test_an_address_that_another_program_has_ends_the_server_with_one_sentence(self):
+        """`jobos server run` says in one line that it cannot listen there. By then it had
+        opened the records: they are closed again, and nothing says that a server runs."""
+        closed = []
+
+        class Records(Store):
+            def close(self):
+                closed.append(self)
+                super().close()
+
+        with tempfile.TemporaryDirectory() as tmp, socket.socket() as other:
+            other.bind(("127.0.0.1", 0))
+            other.listen(1)
+            taken = f"127.0.0.1:{other.getsockname()[1]}"
+            out, err = io.StringIO(), io.StringIO()
+            # The command sets up logging for its process, which here is the test run.
+            with mock.patch.dict(os.environ, {"JOBOS_HOME": tmp}), \
+                    mock.patch.object(run, "Store", Records), \
+                    mock.patch.object(logging, "basicConfig"), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(["server", "run", "--listen", taken])
+                said_to_run = (paths.dirs().state / "server.json").exists()
+        self.assertEqual((code, out.getvalue()), (1, ""), err.getvalue())
+        self.assertRegex(err.getvalue(),
+                         rf"\Ajobos: the server cannot listen on {re.escape(taken)}: \S.*\n\Z")
+        self.assertEqual(len(closed), 1, "the records that the server had opened")
+        self.assertFalse(said_to_run)
 
 
 class KeepingVideo(unittest.TestCase):

@@ -93,6 +93,16 @@ def client_url(dirs: paths.Dirs, listen: str | None = None) -> str:
     return f"http://{host}:{port}"
 
 
+def listener(service: Service, host: str, port: int):
+    """The listener of a server at this address, or in a sentence why there is none: another
+    program has the address, or it is not one of this computer's."""
+    try:
+        return make_server(service, host, port)
+    except OSError as error:
+        raise ValueError(f"the server cannot listen on {host}:{port}: "
+                         f"{error.strerror or error}") from error
+
+
 def serve(dirs: paths.Dirs, listen: str | None = None,
           stop: threading.Event | None = None, ready: threading.Event | None = None) -> int:
     """Run the server until `stop` is set or the process is told to end."""
@@ -101,9 +111,13 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     host, port = parse_listen(listen)
     keep_days = retention.keep_days(configured)
     store = Store(store_path(dirs))
-    service = Service(store, Archive(dirs.data), owner_token(dirs),
-                      ffmpeg=str(configured.get("ffmpeg") or "ffmpeg"))
-    server = make_server(service, host, port)
+    try:
+        service = Service(store, Archive(dirs.data), owner_token(dirs),
+                          ffmpeg=str(configured.get("ffmpeg") or "ffmpeg"))
+        server = listener(service, host, port)
+    except BaseException:
+        store.close()
+        raise
     stop = stop or threading.Event()
     service.stopping = stop         # what `POST /v1/owner/stop` sets
 
