@@ -1,4 +1,10 @@
-"""The page: how a browser on this computer signs in to read a job's recordings.
+"""The page: what the server shows of a job to a browser on this computer, and how that
+browser signs in.
+
+The page is three files in `pagefiles`, written by hand and shipped with the package: one
+HTML file at `/`, and its style sheet and its script under `/page/`. They hold nothing
+of anybody's recordings and are served without a key. What the page shows it asks the
+server for, as the script of a signed-in browser.
 
 The owner token is for programs of the owner's account and never reaches a browser. A
 browser gets less, in two steps:
@@ -16,10 +22,10 @@ address: what the page shows of a job. It changes nothing. Tickets and keys are 
 memory alone, as their SHA-256, so a server that starts again knows none of them, and they
 are compared in constant time.
 
-A ticket is exchanged and a key is honored only for a browser on this computer: the peer
-is a loopback address, no proxy passed the request on, and the request names the server by
-a loopback name with the server's own port in `Host`. The last holds off a page of another
-site whose name was made to resolve to this computer.
+The page is served, a ticket is exchanged and a key is honored only for a browser on this
+computer: the peer is a loopback address, no proxy passed the request on, and the request
+names the server by a loopback name with the server's own port in `Host`. The last holds
+off a page of another site whose name was made to resolve to this computer.
 
 No answer carries a header that lets a page of another origin read it, and every answer
 to the page carries `HEADERS`.
@@ -30,6 +36,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import http.client
+import importlib.resources
 import ipaddress
 import json
 import os
@@ -81,7 +88,21 @@ HEADERS = {
 }
 """What every answer to the page carries."""
 
+FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/page/page.css": ("page.css", "text/css; charset=utf-8"),
+    "/page/page.js": ("page.js", "text/javascript; charset=utf-8"),
+}
+"""The page's own addresses: the file behind each, and the kind it is sent as."""
+
 _BLOCK = 256 * 1024
+
+
+def file(name: str) -> bytes:
+    """One of the page's files. It is read as a resource of the package and not by a path
+    beside this module, so that it is found however the package is installed."""
+    held = importlib.resources.files("jobos.server").joinpath("pagefiles")
+    return held.joinpath(name).read_bytes()
 
 
 class Access:
@@ -244,6 +265,11 @@ def route(handler, method: str, path: str) -> tuple[int, Any] | None:
             raise _app().Refusal(403, "bad_ticket", "this ticket is unknown, used or older "
                                  "than two minutes; get a new one with: jobos server page")
         return 201, {"key": key, "expires_in": KEY_SECONDS}
+    if method == "GET" and path in FILES:
+        handler.of_page = True
+        _local(handler)
+        name, kind = FILES[path]
+        return 200, Answer(kind, file(name))
     return None
 
 

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="One job and one day of what a JobOS server recorded: where each computer was recorded, the meetings, the screen at a moment, and the recording played from there.">
+<title>JobOS: a day of recording</title>
+<link rel="stylesheet" href="/page/page.css">
+<script src="/page/page.js" defer></script>
+</head>
+<body>
+
+<header class="wrap top">
+  <p class="name">
+    <svg id="mark" class="mark" viewBox="0 0 32 32" aria-hidden="true">
+      <circle class="ring" cx="16" cy="16" r="12.5"/>
+      <circle class="dot" cx="16" cy="16" r="5.5"/>
+    </svg>
+    JobOS
+  </p>
+  <div id="choose" class="choose" hidden>
+    <label id="job-label" for="job">Job</label>
+    <select id="job"></select>
+    <span class="days">
+      <button type="button" id="earlier" aria-label="The day before">&larr;</button>
+      <label for="day" class="visually-hidden">Day</label>
+      <input type="date" id="day" required>
+      <button type="button" id="later" aria-label="The day after">&rarr;</button>
+    </span>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1 id="title">A day of recording</h1>
+  <p id="said" class="said" role="status" aria-live="polite">This page needs its script, which the browser has not run.</p>
+
+  <div id="shown" hidden>
+    <section class="part" aria-labelledby="recorded-head">
+      <h2 id="recorded-head">Recorded</h2>
+      <p class="hint">A stretch of color is a stretch of recording, and a mark above it is a meeting. Choose a moment to see the screen: with a click, or with the arrow keys once a bar has the focus.</p>
+      <div id="bars" class="bars"></div>
+    </section>
+
+    <div class="stage">
+      <section class="part viewer" aria-labelledby="screen-head">
+        <h2 id="screen-head">The screen</h2>
+        <p id="moment" class="moment">No moment is chosen.</p>
+        <div id="screen" class="screen">
+          <img id="picture" alt="" hidden>
+          <video id="player" controls playsinline hidden></video>
+        </div>
+        <p class="controls">
+          <button type="button" id="play" class="button" disabled>Play from here</button>
+        </p>
+        <p id="trouble" class="trouble" role="alert"></p>
+      </section>
+
+      <section class="part transcript" aria-labelledby="transcript-head">
+        <h2 id="transcript-head">Transcript</h2>
+        <p id="heard" class="hint">A moment within a meeting shows here what was said in it.</p>
+        <ol id="turns" class="turns"></ol>
+      </section>
+    </div>
+
+    <section class="part" aria-labelledby="meetings-head">
+      <h2 id="meetings-head">Meetings</h2>
+      <p id="met" class="hint"></p>
+      <ul id="meetings" class="meetings"></ul>
+    </section>
+  </div>
+</main>
+
+</body>
+</html>

@@ -1,0 +1,199 @@
+"""The page's script, run once by a headless Chrome against a server of this test.
+
+`tests/test_page_files.py` reads the page's files, which cannot say whether the script runs
+at all. Here a Chrome loads the page with a ticket in its address, and the test reads the
+page as the script left it: signed in, with a day of a job on it. The Chrome has no window,
+a profile and a home in a temporary directory, and no name resolves for it; it is asked for
+loopback only. Where no Chrome is found, or the one found does not start, the tests are
+skipped. `JOBOS_TEST_CHROME` names the Chrome to use.
+"""
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from jobos import ring
+from jobos.server import transcribe
+from jobos.server.app import Service, make_server
+from jobos.server.archive import Archive
+from jobos.server.store import Store
+from tests import test_site as landing
+
+T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
+MARKUP = '<img src=x onerror="document.title=1">'
+SAID = 'It says <b>so</b> <script>document.title = 2</script> here.'
+SECONDS = 120
+
+
+def chrome():
+    """The Chrome to run: the one the environment names, or one that is found."""
+    named = os.environ.get("JOBOS_TEST_CHROME")
+    if named:
+        return named
+    for name in ("google-chrome", "chromium", "chromium-browser", "chrome"):
+        found = shutil.which(name)
+        if found:
+            return found
+    mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    return mac if os.path.exists(mac) else None
+
+
+def loaded(program, home, address):
+    """The page at `address` as a Chrome leaves it once its script has run: its markup.
+    Raises `unittest.SkipTest` where the Chrome does not run."""
+    environment = {**os.environ, "HOME": str(home), "TMPDIR": str(home), "TZ": "UTC",
+                   "XDG_CONFIG_HOME": str(home / "config"),
+                   "XDG_CACHE_HOME": str(home / "cache")}
+    words = [program, "--headless=new", "--no-first-run", "--no-default-browser-check",
+             "--disable-gpu", "--disable-extensions", "--disable-background-networking",
+             "--disable-component-update", "--disable-sync", "--mute-audio",
+             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+             f"--user-data-dir={home / 'profile'}", "--virtual-time-budget=20000",
+             "--dump-dom", address]
+    # A session of its own, so that everything the Chrome started ends with it.
+    started = subprocess.Popen(words, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, env=environment,
+                               start_new_session=sys.platform != "win32")
+    try:
+        out, err = started.communicate(timeout=SECONDS)
+    except subprocess.TimeoutExpired:
+        raise unittest.SkipTest(f"{program} did not end within {SECONDS} seconds") from None
+    finally:
+        if sys.platform != "win32":
+            try:
+                os.killpg(started.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        started.kill()
+        started.communicate()
+    markup = out.decode("utf-8", "replace")
+    if started.returncode != 0 or "<html" not in markup:
+        said = err.decode("utf-8", "replace").strip().splitlines()[-1:]
+        raise unittest.SkipTest(f"{program} did not show the page: {said}")
+    reader = landing.Reader()
+    reader.feed(markup)
+    reader.close()
+    return list(reader.root.walk())
+
+
+class Served(unittest.TestCase):
+    """A server with a job on it, and one Chrome that loads the page from it."""
+
+    ADDRESS = "#ticket={ticket}&job=acme&day=2026-03-14&client={client}&at={at}"
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        cls.store = Store(root / "server.db")
+        cls.addClassCleanup(cls.store.close)
+        cls.store.add_job("acme", "Acme Ltd")
+        laptop, _ = cls.store.pair(cls.store.invite("acme"), "laptop", "linux")
+        other, _ = cls.store.pair(cls.store.invite("acme"), MARKUP, "windows")
+        for client, start in ((laptop, T0), (laptop, T0 + 300), (other, T0 + 3600)):
+            cls.store.record_segment(client.id, "acme", ring.segment_name("v", start), "v",
+                                     start, 100, "0" * 64)
+        cls.store.set_meetings("acme", laptop.id, 0, [
+            {"start": T0, "end": T0 + 600, "sound": "0" * 64}])
+        [meeting] = cls.store.meetings("acme")
+        document = {"input": "0" * 64, "turns": [
+            {"start": T0 + 4.5, "end": T0 + 9, "side": "them", "text": "Good morning."},
+            {"start": T0 + 12, "end": T0 + 20, "side": "me", "text": SAID}]}
+        kept = transcribe.kept(root, "acme", meeting["id"])[0]
+        kept.parent.mkdir(parents=True)
+        kept.write_text(json.dumps(document), encoding="utf-8")
+        cls.store.mark_meeting("acme", meeting["id"], "ready")
+
+        # No ffmpeg is named, so no picture is cut: the page says that in a sentence, and
+        # everything else on it is the same with and without one.
+        cls.service = Service(cls.store, Archive(root), "owner-token-for-tests",
+                              ffmpeg=str(root / "no-ffmpeg"))
+        cls.service.settings = {}
+        server = make_server(cls.service)
+        cls.addClassCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        cls.addClassCleanup(server.shutdown)
+        # A short path of its own: a Chrome keeps a socket under its profile, and the path
+        # of a socket has a limit.
+        home = Path(tempfile.mkdtemp(prefix="c"))
+        cls.addClassCleanup(shutil.rmtree, home, True)
+
+        cls.ticket = cls.service.page.ticket()
+        cls.page = loaded(chrome(), home, f"http://127.0.0.1:{server.server_address[1]}/" +
+                          cls.ADDRESS.format(ticket=cls.ticket, client=laptop.id, at=T0 + 15))
+
+    def found(self, elements, **wanted):
+        """The elements that have these attributes, `tag` and `klass` among them."""
+        def has(element):
+            return all(element.tag == value if name == "tag" else
+                       value in (element.attrs.get("class") or "").split() if name == "klass"
+                       else element.attrs.get(name) == value for name, value in wanted.items())
+        return [element for element in elements if has(element)]
+
+    def one(self, elements, **wanted):
+        (element,) = self.found(elements, **wanted)
+        return element
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SignedIn(Served):
+    def test_the_ticket_in_the_address_signed_the_page_in_and_was_used_up(self):
+        self.assertIsNone(self.service.page.exchange(self.ticket))
+        self.assertEqual(self.one(self.page, id="said").text(), "")
+        self.assertNotIn("hidden", self.one(self.page, id="shown").attrs)
+        self.assertTrue(self.one(self.page, id="title").text().startswith("Acme Ltd, "))
+
+    def test_each_computer_has_a_bar_under_its_name_with_what_was_recorded(self):
+        names = [element.text() for element in self.found(self.page, klass="computer")]
+        self.assertEqual(sorted(names), sorted(["laptop", MARKUP]))
+        bars = self.found(self.page, klass="bar")
+        self.assertEqual([bar.attrs.get("role") for bar in bars], ["slider", "slider"])
+        self.assertEqual(sorted(len(self.found(list(bar.walk()), klass="stretch"))
+                                for bar in bars), [1, 1])
+        self.assertEqual(len(self.found(self.page, klass="meeting")), 1)
+        (hours,) = self.found(self.page, klass="hours")
+        self.assertEqual(len([item for item in hours.walk() if item.tag == "li"]), 24)
+
+    def test_the_moment_of_the_address_is_chosen_and_its_meeting_is_read(self):
+        self.assertTrue(self.one(self.page, id="moment").text().startswith("laptop, "))
+        (meeting,) = [element for element in self.one(self.page, id="meetings").walk()
+                      if element.tag == "button"]
+        self.assertIn("transcript ready", meeting.text())
+        self.assertEqual(meeting.attrs.get("aria-current"), "true")
+        turns = self.found(self.page, klass="turn")
+        self.assertEqual([turn.text().split()[-1] for turn in turns], ["morning.", "here."])
+        self.assertEqual([turn.attrs.get("aria-current") for turn in turns], [None, "true"])
+        self.assertIn("ffmpeg", self.one(self.page, id="trouble").text())
+
+    def test_what_came_from_a_computer_and_from_a_transcript_is_text_and_not_markup(self):
+        words = self.found(self.page, klass="words")
+        self.assertEqual(words[1].text(), SAID)
+        for holder in ("bars", "turns", "meetings"):
+            inside = {element.tag for element in self.one(self.page, id=holder).walk()}
+            self.assertEqual(inside & {"img", "script", "b"}, set(), holder)
+        (title,) = self.found(self.page, tag="title")
+        self.assertTrue(title.text().startswith("JobOS: Acme Ltd"), "markup that ran")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SignedOut(Served):
+    ADDRESS = "#job=acme&day=2026-03-14&client={client}&at={at}"
+
+    def test_a_page_without_a_ticket_says_how_to_get_one_and_shows_nothing(self):
+        self.assertIn("jobos server page", self.one(self.page, id="said").text())
+        self.assertIn("hidden", self.one(self.page, id="shown").attrs)
+        self.assertIn("hidden", self.one(self.page, id="choose").attrs)
+        self.assertEqual(self.found(self.page, klass="bar"), [])
+        self.assertIsNotNone(self.service.page.exchange(self.ticket), "the ticket was not used")
+
+
+if __name__ == "__main__":
+    unittest.main()

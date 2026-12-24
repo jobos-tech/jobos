@@ -25,13 +25,14 @@ For the owner, with the owner token and from this computer only:
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
+    GET  /                         the page, and under /page/ its style sheet and its script
     POST /v1/page/session          exchange a ticket for a page key
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
 timeline, frame, play, meetings and transcripts, and nothing else.
 
-Every answer but a picture and a recording is a JSON object. An error has `error`, a
-stable word, and `message`, a sentence.
+Every answer but a picture, a recording and the page's files is a JSON object. An error has
+`error`, a stable word, and `message`, a sentence.
 
 Delivering a segment: each request carries `Content-Range` and `X-JobOS-SHA256`, the digest of
 the whole file. `Content-Range: bytes */<total>` with an empty body asks where the upload

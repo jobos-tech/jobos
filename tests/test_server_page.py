@@ -440,6 +440,52 @@ class Reading(PageCase):
             self.assertEqual(permissions, [])
 
 
+class Files(PageCase):
+    """The page itself: three files, served to a browser on this computer."""
+
+    KINDS = {"/": "text/html; charset=utf-8", "/page/page.css": "text/css; charset=utf-8",
+             "/page/page.js": "text/javascript; charset=utf-8"}
+
+    def test_the_page_and_its_two_files_are_served_without_a_key(self):
+        held = Path(page.__file__).parent / "pagefiles"
+        for address, name in (("/", "index.html"), ("/page/page.css", "page.css"),
+                              ("/page/page.js", "page.js")):
+            answer = self.ask("GET", address)
+            self.assertEqual((answer.status, answer.headers["Content-Type"]),
+                             (200, self.KINDS[address]), address)
+            self.assertEqual(answer.body, (held / name).read_bytes(), address)
+            self.assertEqual(int(answer.headers["Content-Length"]), len(answer.body))
+            for header, value in HEADERS.items():
+                self.assertEqual(answer.headers.get_all(header), [value], (address, header))
+        self.assertIn(b"/page/page.js", self.ask("GET", "/").body)
+
+    def test_nothing_else_lies_beside_them(self):
+        for address in ("/index.html", "/page", "/page/", "/page/index.html", "/page/page.py",
+                        "/page/../app.py", "/page/%2e%2e/app.py", "/page/page.css/",
+                        "/page/page.js.map", "/pagefiles/page.js", "/favicon.ico"):
+            answer = self.ask("GET", address)
+            self.assertEqual(answer.error, (404, "not_found"), address)
+        for address in self.KINDS:
+            for method in ("POST", "PUT"):
+                self.assertEqual(self.ask(method, address, b"").error, (404, "not_found"))
+
+    def test_the_page_is_served_to_a_browser_on_this_computer_only(self):
+        for address in self.KINDS:
+            for headers in ({"X-Forwarded-For": "192.0.2.7"},
+                            {"Host": f"example.com:{self.port}"}, {"Host": "127.0.0.1"}):
+                answer = self.ask("GET", address, headers=headers)
+                self.assertEqual(answer.error, (403, "page_is_local"), (address, headers))
+                for header, value in HEADERS.items():
+                    self.assertEqual(answer.headers.get_all(header), [value])
+            answer = self.ask("GET", address, headers={"Host": f"localhost:{self.port}"})
+            self.assertEqual(answer.status, 200, address)
+
+    def test_the_address_of_the_page_takes_a_question_and_serves_the_same(self):
+        # What follows the # never reaches the server; what follows a ? does, and is not
+        # taken for another address.
+        self.assertEqual(self.ask("GET", "/?job=acme").body, self.ask("GET", "/").body)
+
+
 class Command(unittest.TestCase):
     """`jobos server page`, against a server that runs for a temporary home."""
 

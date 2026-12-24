@@ -1,0 +1,290 @@
+"""The page under `jobos/server/pagefiles`, read as the files a browser is given.
+
+What the page promises can be held by reading it: that it parses, that it has no script and
+no style in its markup (the server's content security policy would refuse them), that it
+loads nothing from another host, and that its script asks the server only for what a page
+key may read. No browser runs here. What the script does in one is tried by hand, and the
+server's side of the page is in `tests/test_server_page.py`.
+"""
+
+import hashlib
+import importlib.resources
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+import zipfile
+from pathlib import Path
+
+from jobos.server import page
+from tests import test_site as landing
+
+ROOT = Path(__file__).resolve().parent.parent
+FILES = ROOT / "jobos" / "server" / "pagefiles"
+NAMES = ["index.html", "page.css", "page.js"]
+LIMIT = 120_000
+
+# What stands for the parts of an address that the script fills in.
+PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12"}
+
+
+def read(name):
+    return (FILES / name).read_text(encoding="utf-8")
+
+
+def parse():
+    reader = landing.Reader()
+    reader.feed(read("index.html"))
+    reader.close()
+    if reader.open is not reader.root:
+        reader.faults.append(f"<{reader.open.tag}> is never closed")
+    return reader
+
+
+class Markup(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.reader = parse()
+        cls.elements = list(cls.reader.root.walk())
+        cls.ids = [element.attrs["id"] for element in cls.elements if "id" in element.attrs]
+
+    def named(self, *tags):
+        return [element for element in self.elements if element.tag in tags]
+
+    def test_it_parses_with_nothing_left_to_guess(self):
+        self.assertEqual(self.reader.faults, [])
+        self.assertEqual((self.reader.doctype or "").lower(), "doctype html")
+        self.assertEqual([html.attrs.get("lang") for html in self.named("html")], ["en"])
+        (head,) = self.named("head")
+        titles = [element for element in head.walk() if element.tag == "title"]
+        self.assertEqual(len(titles), 1)
+        self.assertIn("JobOS", titles[0].text())
+        metas = {meta.attrs.get("name"): meta.attrs.get("content", "")
+                 for meta in self.named("meta")}
+        self.assertIn("width=device-width", metas.get("viewport", ""))
+        self.assertEqual([meta.attrs["charset"].lower() for meta in self.named("meta")
+                          if "charset" in meta.attrs], ["utf-8"])
+
+    def test_no_id_is_used_twice_and_every_id_it_points_to_exists(self):
+        self.assertEqual(sorted(self.ids), sorted(set(self.ids)))
+        pointed = []
+        for element in self.elements:
+            for name, value in element.attrs.items():
+                if name in ("for", "aria-labelledby", "aria-describedby", "aria-controls"):
+                    pointed += (value or "").split()
+        self.assertIn("job", pointed, "the label of the list of jobs")
+        for name in pointed:
+            with self.subTest(points_to=name):
+                self.assertIn(name, self.ids)
+
+    def test_the_headings_go_down_one_level_at_a_time(self):
+        levels = [int(heading.tag[1]) for heading in self.named("h1", "h2", "h3", "h4")]
+        self.assertEqual((levels[0], levels.count(1)), (1, 1))
+        for above, below in zip(levels, levels[1:]):
+            self.assertLessEqual(below, above + 1)
+
+    def test_its_markup_holds_no_script_and_no_style(self):
+        """The server allows the page its own files and nothing written into the markup,
+        so a script or a style there would not run in a browser."""
+        self.assertEqual([(script.attrs.get("src"), "".join(script.strings()).strip())
+                          for script in self.named("script")], [("/page/page.js", "")])
+        self.assertEqual(self.named("style"), [])
+        for element in self.elements:
+            for name in element.attrs:
+                with self.subTest(element=element.tag, attribute=name):
+                    self.assertNotEqual(name, "style")
+                    self.assertFalse(name.startswith("on"), "a handler in the markup")
+
+    def test_it_loads_its_own_two_files_and_nothing_else(self):
+        loaded = [(element.tag, name, value) for element in self.elements
+                  for name, value in element.attrs.items()
+                  if name in ("href", "src", "srcset", "poster", "data", "action", "formaction",
+                              "background", "ping", "manifest")]
+        self.assertEqual(sorted(loaded), [("link", "href", "/page/page.css"),
+                                          ("script", "src", "/page/page.js")])
+        for _, _, address in loaded:
+            self.assertIn(address, page.FILES, "the server serves it")
+        self.assertEqual(self.named("iframe", "object", "embed", "base", "form", "a"), [])
+
+    def test_every_element_the_script_looks_up_is_on_the_page(self):
+        looked_up = set(re.findall(r'byId\("([^"]+)"\)', read("page.js")))
+        self.assertGreater(len(looked_up), 15)
+        self.assertEqual(looked_up - set(self.ids), set())
+        self.assertNotIn("getElementById", read("page.js").replace(
+            "return document.getElementById(name);", ""), "an element looked up another way")
+
+    def test_what_the_script_fills_is_empty_or_says_so_until_it_runs(self):
+        # Without its script the page shows one sentence, and nothing that looks like a day.
+        hidden = {element.attrs.get("id") for element in self.elements
+                  if "hidden" in element.attrs}
+        self.assertLessEqual({"choose", "shown", "picture", "player"}, hidden)
+        (said,) = [element for element in self.elements if element.attrs.get("id") == "said"]
+        self.assertIn("script", said.text())
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        self.script = read("page.js")
+        self.css = read("page.css")
+
+    def test_they_are_three_files_of_text(self):
+        self.assertEqual(sorted(path.name for path in FILES.iterdir()), NAMES)
+        for name in NAMES:
+            with self.subTest(file=name):
+                self.assertNotIn("\x00", read(name))
+        self.assertLess(sum((FILES / name).stat().st_size for name in NAMES), LIMIT)
+
+    def test_no_file_names_another_host(self):
+        for name in NAMES:
+            with self.subTest(file=name):
+                # No address of another host can be written without two slashes, so the
+                # comments of the script and of the style sheet stand between `/*` and `*/`.
+                self.assertNotIn("//", read(name))
+        self.assertNotIn("@import", self.css)
+        self.assertNotIn("url(", self.css)
+
+    def test_the_script_asks_only_for_what_a_page_key_reads(self):
+        (block,) = re.findall(r"const ADDRESSES = \{(.*?)\};", self.script, re.DOTALL)
+        named = dict(re.findall(r'(\w+): "([^"]*)"', block))
+        self.assertEqual(named.pop("session"), "/v1/page/session")
+        self.assertEqual(len(named), len(page.READS), "one address for each kind on the list")
+        for name, address in named.items():
+            for part, value in PARTS.items():
+                address = address.replace(part, value)
+            with self.subTest(address=name):
+                self.assertNotIn("{", address)
+                self.assertTrue(page.reads("GET", address), address)
+        # No address is written anywhere else, and nothing is asked for in another way.
+        self.assertEqual(sorted(re.findall(r'"(/[^"]*)"', self.script)),
+                         sorted(["/v1/page/session", *named.values()]))
+        asked = re.findall(r"fetch\((.+?), \{", self.script)
+        self.assertEqual(asked, ["address(name, parts, query)", "ADDRESSES.session"])
+        self.assertEqual(self.script.count("fetch("), 2)
+        for other in ("XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "import(",
+                      "importScripts", "serviceWorker", "window.open", "location.assign",
+                      "location.replace", "location.href", "postMessage", "document.cookie",
+                      "localStorage"):
+            with self.subTest(other=other):
+                self.assertNotIn(other, self.script)
+
+    def test_the_script_keeps_its_key_in_the_tab_and_sends_it_as_a_bearer(self):
+        self.assertIn('Authorization: "Bearer " + state.key', self.script)
+        self.assertEqual(sorted(set(re.findall(r"sessionStorage\.(\w+)", self.script))),
+                         ["getItem", "removeItem", "setItem"])
+        self.assertIn('credentials: "omit"', self.script)
+
+    def test_the_ticket_is_out_of_the_address_before_it_is_exchanged(self):
+        """So that it is in no history and in no link copied from the page, also when the
+        exchange takes its time or fails."""
+        begin = self.script[self.script.index("async function begin()"):]
+        begin = begin[:begin.index("\n  }\n")]
+        taken, written, exchanged = (begin.index(step) for step in (
+            'rest.delete("ticket");', "history.replaceState(", "await exchanged(asked.ticket)"))
+        self.assertLess(taken, written)
+        self.assertLess(written, exchanged)
+        self.assertNotIn("ticket", self.script[self.script.index("function note()"):
+                                               self.script.index("/* Asking the server */")])
+
+    def test_the_script_puts_nothing_into_the_page_as_markup(self):
+        for markup in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write",
+                       "DOMParser", "createContextualFragment", "eval(", "Function(",
+                       "srcdoc", "cssText", '"style"', ".style.", "setTimeout(\"",
+                       "javascript:"):
+            with self.subTest(markup=markup):
+                self.assertNotIn(markup, self.script)
+        self.assertIn("element.textContent = text;", self.script)
+
+    def test_a_day_is_found_by_its_date_and_never_by_adding_24_hours(self):
+        self.assertIn("date.getDate() + 1", self.script)
+        self.assertIn("date.getDate() + by", self.script)
+        self.assertNotIn("86400", self.script)
+        self.assertEqual(re.findall(r"\b24\s*\*|\*\s*24\b", self.script), [])
+
+    def test_every_error_is_a_sentence_that_says_what_to_do(self):
+        (block,) = re.findall(r"const SAYS = \{(.*?)\n  \};", self.script, re.DOTALL)
+        says = {}
+        for name, text in re.findall(r'(\w+): ((?:"[^"]*"(?:\s*\+\s*)?)+)', block):
+            says[name] = "".join(re.findall(r'"([^"]*)"', text))
+        for name in ("signin", "used", "unauthorized"):
+            self.assertIn("jobos server page", says[name], name)
+        self.assertIn("jobos server run", says["unreachable"])
+        self.assertIn("no longer kept", says["not_kept"])
+        self.assertIn("Nothing was recorded", says["nothing"])
+        for name, text in says.items():
+            with self.subTest(sentence=name):
+                self.assertRegex(text, r"^[A-Z].*\.$")
+
+    def test_text_stands_out_from_its_ground_in_light_and_in_dark(self):
+        def colors(sheet):
+            return dict(re.findall(r"--([a-z]+):\s*(#[0-9a-f]{6})\b", sheet))
+        light, dark = (colors(part) for part in self.css.split("prefers-color-scheme: dark"))
+        for scheme in (light, dark):
+            for text in ("ink", "muted", "accent"):
+                for ground in ("paper", "surface"):
+                    with self.subTest(text=scheme[text], ground=scheme[ground]):
+                        self.assertGreaterEqual(landing.contrast(scheme[text], scheme[ground]),
+                                                4.5)
+
+    def test_the_colors_and_the_type_are_those_of_the_landing_page(self):
+        """The two pages belong together. The values are copied, since the server serves
+        nothing but the page's own files."""
+        def values(sheet):
+            return re.findall(r"(--(?:paper|surface|ink|muted|line|accent|sans|serif|mono)):"
+                              r"\s*([^;]+);", sheet)
+        there = values(landing.read("style.css"))
+        self.assertEqual(len(there), 15, "six colors twice, and three faces")
+        self.assertEqual(values(self.css), there)
+
+    def test_nothing_moves(self):
+        for moving in ("transition", "animation", "scroll-behavior", "smooth"):
+            with self.subTest(moving=moving):
+                self.assertNotIn(moving, self.css)
+                self.assertNotIn(moving, self.script)
+
+
+class Shipped(unittest.TestCase):
+    """The files travel with the package and are found where it is installed."""
+
+    def test_the_package_is_told_to_take_them_along(self):
+        with open(ROOT / "pyproject.toml", "rb") as file:
+            data = tomllib.load(file)["tool"]["setuptools"]["package-data"]
+        self.assertEqual(data["jobos.server"], ["pagefiles/*"])
+        self.assertFalse((FILES / "__init__.py").exists(), "they are data of jobos.server")
+
+    def test_they_are_read_as_what_the_package_holds(self):
+        held = importlib.resources.files("jobos.server").joinpath("pagefiles")
+        for address, (name, kind) in page.FILES.items():
+            with self.subTest(file=name):
+                self.assertEqual(page.file(name), (FILES / name).read_bytes())
+                self.assertEqual(page.file(name), held.joinpath(name).read_bytes())
+                self.assertIn("charset=utf-8", kind)
+        self.assertEqual(sorted(name for name, _ in page.FILES.values()), NAMES)
+        self.assertEqual(sorted(page.FILES), ["/", "/page/page.css", "/page/page.js"])
+
+    def test_a_copy_that_does_not_lie_in_a_directory_finds_them_too(self):
+        """A package can be imported from an archive, where no path leads to a file beside
+        the code. Whatever reads the page's files by a path of its own fails there."""
+        with tempfile.TemporaryDirectory() as tmp:
+            packed = Path(tmp) / "packed.zip"
+            with zipfile.ZipFile(packed, "w") as archive:
+                for path in sorted((ROOT / "jobos").rglob("*")):
+                    if path.is_file() and "__pycache__" not in path.parts:
+                        archive.write(path, path.relative_to(ROOT).as_posix())
+            asked = ("import hashlib, json, sys; sys.path.insert(0, sys.argv[1]); "
+                     "from jobos.server import page; "
+                     "print(json.dumps([page.__file__] + [hashlib.sha256(page.file(name))"
+                     ".hexdigest() for name in sys.argv[2:]]))")
+            done = subprocess.run([sys.executable, "-I", "-B", "-c", asked, str(packed), *NAMES],
+                                  capture_output=True, text=True, cwd=tmp, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        where, *digests = json.loads(done.stdout)
+        self.assertIn("packed.zip", where, "the copy in the archive is the one that ran")
+        self.assertEqual(digests, [hashlib.sha256((FILES / name).read_bytes()).hexdigest()
+                                   for name in NAMES])
+
+
+if __name__ == "__main__":
+    unittest.main()
