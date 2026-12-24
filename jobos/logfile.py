@@ -7,6 +7,10 @@ place of the missing streams, so that the run can still be read afterward.
 
 The file is kept from growing without bound. At `LIMIT` bytes it becomes the one older file,
 `NAME.1`, and a new file is begun, so a log takes about twice the limit at most.
+
+A program that was given the file notes the number of its process beside it, in `NAME.pid`,
+and `writer` reads that back. A program that a person started in a terminal notes nothing, so
+the two can be told apart later, which the system itself does not do on Windows.
 """
 
 from __future__ import annotations
@@ -88,4 +92,22 @@ def replace_missing(path: Path | str) -> Log | None:
     sys.stderr = log
     if sys.stdout is None:
         sys.stdout = log
+    try:
+        files.write_atomic(_note(path), f"{os.getpid()}\n")
+    except OSError:
+        pass
     return log
+
+
+def writer(path: Path | str) -> int | None:
+    """The number of the process that was last given the log at `path` in the place of a
+    missing standard error; None when there was none. That process may have ended since."""
+    try:
+        return int(_note(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _note(path: Path | str) -> Path:
+    path = Path(path)
+    return path.with_name(path.name + ".pid")

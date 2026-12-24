@@ -221,8 +221,18 @@ class Fixture(unittest.TestCase):
             code = cli.main(list(words))
         return code, out.getvalue(), err.getvalue()
 
+    def without_a_terminal(self, role):
+        """Have the role that runs for this copy be one that was started without a terminal,
+        which is how an entry starts it on Windows. Such a role notes the number of its
+        process beside its log; here that process is the test run, as in the other stand-ins
+        for a running role."""
+        log = paths.prepare(paths.dirs()).state / f"{role}.log"
+        log.with_name(f"{role}.log.pid").write_text(f"{os.getpid()}\n", encoding="utf-8")
+
     def recorder_runs(self, **more):
-        """What a recorder that runs for this copy has written of itself a moment ago."""
+        """What a recorder that runs for this copy has written of itself a moment ago. Its
+        process is the test run, and nothing started it without a terminal: it stands for a
+        recorder that a person started by hand."""
         root = pairing.ring_dir(paths.dirs())
         root.mkdir(parents=True, exist_ok=True)
         status = {"written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -346,6 +356,7 @@ class Systemd(Fixture):
 
     def test_off_stops_the_unit_removes_it_and_reloads(self):
         autostart.on("client")
+        self.recorder_runs()        # as the unit's recorder would say of itself
         said = autostart.off("client")
         self.assertFalse(self.unit(CLIENT).exists())
         self.assertEqual(self.changes()[2:], [systemctl("disable", "--now", CLIENT), RELOAD])
@@ -354,6 +365,8 @@ class Systemd(Fixture):
         self.assertEqual((found["enabled"], found["active"]), ([], []))
         self.assertIn("jobos-client.service is removed", said)
         self.assertIn("no longer starts when you log in", said)
+        self.assertIn("What the entry had started is stopped", said)
+        self.assertNotIn("by hand", said)
 
     def test_off_with_nothing_installed_says_so_and_is_no_failure(self):
         self.tools.clear()
@@ -481,34 +494,69 @@ class Systemd(Fixture):
                       str(failed.exception))
         self.assertTrue(self.unit(CLIENT).exists())
 
-    def test_a_server_that_a_person_started_is_not_started_a_second_time(self):
-        self.server_runs()
+    def test_a_server_started_by_hand_is_not_started_a_second_time_and_off_leaves_it(self):
+        thread = self.server_runs()
+        found = autostart.status("server")
+        self.assertEqual((found["installed"], found["running"], found["how"]),
+                         (False, True, "the systemd user unit jobos-server.service"))
+
         said = autostart.on("server")
-        self.assertEqual(self.changes(), [RELOAD, systemctl("enable", SERVER)])
+        self.assertEqual(self.changes(), [RELOAD, systemctl("enable", SERVER)],
+                         "enabled for the next login, and not started now")
         self.assertEqual(self.manager()["active"], [])
         self.assertIn("jobos-server.service is installed", said)
-        self.assertIn("was started another way and was left alone", said)
-        self.assertIn("at the next login", said)
+        self.assertIn("The server runs already, started by hand, and was left alone", said)
+        self.assertIn("takes over at the next login", said)
         self.assertIn("run `jobos server autostart on` again", said)
         self.assertNotIn("was started now", said)
+        found = autostart.status("server")
+        self.assertEqual((found["installed"], found["running"], found["how"]),
+                         (True, True, "the systemd user unit jobos-server.service"))
 
         # While it still runs, a second `on` finds nothing to do.
         before = self.changes()
         self.assertIn("already installed", autostart.on("server"))
         self.assertEqual(self.changes(), before)
 
-        # Once the person has stopped it, `on` lets the unit start it.
+        said = autostart.off("server")
+        self.assertFalse(self.unit(SERVER).exists())
+        self.assertIn("jobos-server.service is removed", said)
+        self.assertIn("The server that runs now was started by hand and was left alone", said)
+        self.assertIn("`jobos server stop` ends it", said)
+        self.assertNotIn("is stopped", said)
+        self.assertTrue(thread.is_alive())
+        found = autostart.status("server")
+        self.assertEqual((found["installed"], found["running"]), (False, True))
+
+    def test_once_the_person_has_stopped_the_server_on_has_the_unit_start_it(self):
+        self.server_runs()
+        autostart.on("server")
+        before = self.changes()
         self.assertIs(running.stop(paths.dirs()), True)
         self.assertIn("was started now", autostart.on("server"))
         self.assertEqual(self.changes()[len(before):], [systemctl("enable", "--now", SERVER)])
         self.assertEqual(self.manager()["active"], [SERVER])
-
-    def test_a_recorder_that_a_person_started_is_not_started_a_second_time(self):
+        self.assertIn("What the entry had started is stopped", autostart.off("server"))
+    def test_a_recorder_started_by_hand_is_not_started_a_second_time_and_off_leaves_it(self):
         self.recorder_runs()
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"], found["how"]),
+                         (False, True, "the systemd user unit jobos-client.service"))
+
         said = autostart.on("client")
         self.assertEqual(self.changes(), [RELOAD, systemctl("enable", CLIENT)])
+        self.assertIn("The recorder runs already, started by hand, and was left alone", said)
+        self.assertIn("takes over at the next login", said)
         self.assertIn("run `jobos client autostart on` again", said)
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"]), (True, True))
 
+        said = autostart.off("client")
+        self.assertFalse(self.unit(CLIENT).exists())
+        self.assertIn("The recorder that runs now was started by hand and was left alone", said)
+        self.assertIn("`jobos client stop` ends it", said)
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"]), (False, True))
     def test_a_recorder_that_the_unit_runs_is_not_taken_for_a_persons(self):
         """After a change of the unit's text the entry is installed anew while its own
         recorder runs. That recorder is the unit's, and is started again with the new text."""
@@ -522,21 +570,41 @@ class Systemd(Fixture):
                                               systemctl("restart", CLIENT)])
         self.assertIn("was started now", said)
 
-    def test_a_status_file_that_no_running_recorder_wrote_does_not_count(self):
+    @unittest.skipIf(sys.platform == "win32", "Windows tells no start of a process")
+    def test_the_recorder_is_known_by_its_process_as_the_stop_command_knows_it(self):
         ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 300))
         stopped = {"video": {"state": "stopped"}, "audio": {"state": "stopped"}}
-        cases = [{"written_at": ago}, stopped]
-        if sys.platform != "win32":
-            # Where a process's start can be read, a number that another program has by now
-            # is told from the recorder's.
-            cases.append({"started": "another moment"})
-        for said in cases:
+        # A recorder that lives has not always written its status of late, on a full disk for
+        # one, and one that was told to stop still delivers its last recordings. Either is
+        # there for `jobos client stop` to end, and must not get a second recorder beside it.
+        for said in ({"written_at": ago}, stopped):
+            with self.subTest(said):
+                self.recorder_runs(**said)
+                self.assertTrue(autostart.status("client")["running"])
+        self.recorder_runs(written_at=ago)
+        autostart.on("client")
+        self.assertEqual(self.changes(), [RELOAD, systemctl("enable", CLIENT)])
+
+        # A status file outlives its recorder, and its number may be another program's by now.
+        gone = subprocess.Popen([PYTHON, "-c", "pass"])
+        gone.wait(30)
+        for said in ({"started": "another moment"}, {"started": None}, {"pid": gone.pid}):
             with self.subTest(said):
                 self.recorder_runs(**said)
                 self.assertFalse(autostart.status("client")["running"])
-        self.recorder_runs()
-        self.assertTrue(autostart.status("client")["running"], "the control")
 
+    def test_where_no_start_of_a_process_is_told_the_status_has_to_be_new(self):
+        """Windows does not tell when a process started. There a recorder runs for as long as
+        its status is being written, and it has not said that it stopped."""
+        ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 300))
+        stopped = {"video": {"state": "stopped"}, "audio": {"state": "stopped"}}
+        with mock.patch.object(autostart, "_starts_are_told", lambda: False):
+            self.recorder_runs(started=None)
+            self.assertTrue(autostart.status("client")["running"])
+            for said in ({"written_at": ago}, stopped):
+                with self.subTest(said):
+                    self.recorder_runs(started=None, **said)
+                    self.assertFalse(autostart.status("client")["running"])
     def test_a_unit_that_was_disabled_by_hand_is_not_installed_and_on_enables_it(self):
         autostart.on("client")
         self.tool("systemctl", "--user", "disable", "--now", CLIENT)
@@ -690,11 +758,14 @@ class Launchd(Fixture):
 
     def test_off_has_launchd_end_the_agent_and_removes_it(self):
         autostart.on("server")
+        self.server_runs()          # stands for the server that the agent runs
         said = autostart.off("server")
         self.assertEqual(self.changes()[1:], [self.bootout(f"{AGENT}.server")])
         self.assertEqual(self.manager()["loaded"], [])
         self.assertFalse(self.plist(f"{AGENT}.server").exists())
         self.assertIn(f"{AGENT}.server is removed", said)
+        self.assertIn("What the entry had started is stopped", said)
+        self.assertNotIn("by hand", said)
 
     def test_off_with_nothing_installed_says_so_and_is_no_failure(self):
         self.tools.clear()
@@ -725,12 +796,6 @@ class Launchd(Fixture):
         self.assertIn("Input/output error", str(failed.exception))
         self.assertTrue(self.plist(f"{AGENT}.server").exists())
 
-    def test_an_agent_that_was_never_loaded_is_removed_all_the_same(self):
-        self.recorder_runs()
-        autostart.on("client")
-        self.assertEqual(self.manager()["loaded"], [])
-        self.assertIn("is removed", autostart.off("client"))
-        self.assertFalse(self.plist(f"{AGENT}.client").exists())
 
     def test_a_second_copy_has_an_agent_of_its_own_that_passes_its_home_on(self):
         first, second = self.tmp / "first copy", self.tmp / "second"
@@ -777,21 +842,59 @@ class Launchd(Fixture):
         self.assertIn("jobos server run", str(refused.exception))
         self.assertFalse(self.plist(f"{AGENT}.server").exists())
 
-    def test_a_server_that_a_person_started_is_not_started_a_second_time(self):
-        self.server_runs()
+    def test_a_server_started_by_hand_is_not_started_a_second_time_and_off_leaves_it(self):
+        thread = self.server_runs()
+        found = autostart.status("server")
+        self.assertEqual((found["installed"], found["running"], found["how"]),
+                         (False, True, f"the launchd agent {AGENT}.server"))
+
         said = autostart.on("server")
         self.assertTrue(self.plist(f"{AGENT}.server").exists(), "launchd loads it at the login")
         self.assertEqual(self.changes(), [], "loading it now would start a second server")
-        self.assertIn("was started another way and was left alone", said)
+        self.assertIn(f"{AGENT}.server is installed", said)
+        self.assertIn("The server runs already, started by hand, and was left alone", said)
+        self.assertIn("takes over at the next login", said)
         self.assertIn("run `jobos server autostart on` again", said)
+        found = autostart.status("server")
+        self.assertEqual((found["installed"], found["running"]), (True, True))
 
         self.assertIn("already installed", autostart.on("server"))
         self.assertEqual(self.changes(), [])
 
+        said = autostart.off("server")
+        self.assertFalse(self.plist(f"{AGENT}.server").exists())
+        self.assertEqual(self.manager()["loaded"], [])
+        self.assertIn(f"{AGENT}.server is removed", said)
+        self.assertIn("The server that runs now was started by hand and was left alone", said)
+        self.assertIn("`jobos server stop` ends it", said)
+        self.assertTrue(thread.is_alive())
+        found = autostart.status("server")
+        self.assertEqual((found["installed"], found["running"]), (False, True))
+
+    def test_once_the_person_has_stopped_the_server_on_has_launchd_start_it(self):
+        self.server_runs()
+        autostart.on("server")
         self.assertIs(running.stop(paths.dirs()), True)
         self.assertIn("was started now", autostart.on("server"))
         self.assertEqual(self.changes(), [self.bootstrap(f"{AGENT}.server")])
 
+    def test_a_recorder_started_by_hand_is_not_started_a_second_time_and_off_leaves_it(self):
+        self.recorder_runs()
+        self.assertEqual(autostart.status("client")["running"], True)
+        said = autostart.on("client")
+        self.assertTrue(self.plist(f"{AGENT}.client").exists())
+        self.assertEqual((self.changes(), self.manager()["loaded"]), ([], []))
+        self.assertIn("The recorder runs already, started by hand, and was left alone", said)
+        self.assertIn("macOS asks", said, "the agent will run it at the next login")
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"], found["how"]),
+                         (True, True, f"the launchd agent {AGENT}.client"))
+
+        said = autostart.off("client")
+        self.assertFalse(self.plist(f"{AGENT}.client").exists())
+        self.assertIn("The recorder that runs now was started by hand and was left alone", said)
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"]), (False, True))
     def test_an_agent_whose_file_changed_is_loaded_anew(self):
         """launchd reads an agent's file when it loads the agent, and not again. So the
         recorder that the agent runs is ended and started with the new file."""
@@ -965,14 +1068,61 @@ class RunKey(Fixture):
         self.assertIn('"JobOS client"', said)
         self.assertIn("is already installed", said)
 
-    def test_a_role_that_runs_already_is_not_started_a_second_time(self):
+    def test_a_server_started_by_hand_is_not_started_a_second_time_and_off_leaves_it(self):
+        thread = self.server_runs()
+        found = autostart.status("server")
+        self.assertEqual((found["installed"], found["running"], found["how"]), (
+            False, True, 'the value "JobOS server" of the registry key HKCU\\' + RUN))
+
+        said = autostart.on("server")
+        self.assertEqual(self.value("JobOS server"), f'"{self.pythonw}" -m jobos server run')
+        self.assertEqual(self.started, [], "the value is there for the next login, no more")
+        self.assertIn("The server runs already, started by hand, and was left alone", said)
+        self.assertIn("takes over at the next login", said)
+        self.assertIn("run `jobos server autostart on` again", said)
+        found = autostart.status("server")
+        self.assertEqual((found["installed"], found["running"]), (True, True))
+
+        self.assertIn("already installed", autostart.on("server"))
+        self.assertEqual((self.registry.changes, self.started), ([("set", "JobOS server")], []))
+
+        said = autostart.off("server")
+        self.assertEqual(self.registry.keys, {RUN: {}})
+        self.assertIn('"JobOS server"', said)
+        self.assertIn("is removed", said)
+        self.assertIn("The server that runs now was started by hand and was left alone", said)
+        self.assertIn("`jobos server stop` ends it", said)
+        self.assertTrue(thread.is_alive(), "a server that a person started was ended")
+        found = autostart.status("server")
+        self.assertEqual((found["installed"], found["running"]), (False, True))
+
+    def test_once_the_person_has_stopped_the_server_on_starts_it(self):
+        self.server_runs()
+        autostart.on("server")
+        self.assertIs(running.stop(paths.dirs()), True)
+        self.assertIn("was started now", autostart.on("server"))
+        self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "server", "run"]])
+
+    def test_a_recorder_started_by_hand_is_not_started_a_second_time_and_off_leaves_it(self):
         self.recorder_runs()
+        self.assertTrue(autostart.status("client")["running"])
         said = autostart.on("client")
         self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
         self.assertEqual(self.started, [])
-        self.assertIn("was left alone", said)
-        self.assertIn("at the next login", said)
+        self.assertIn("The recorder runs already, started by hand, and was left alone", said)
+        self.assertIn("takes over at the next login", said)
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"], found["how"]), (
+            True, True, 'the value "JobOS client" of the registry key HKCU\\' + RUN))
 
+        with mock.patch.object(windows, "request_stop") as asked:
+            said = autostart.off("client")
+        asked.assert_not_called()
+        self.assertEqual(self.registry.keys, {RUN: {}})
+        self.assertIn("The recorder that runs now was started by hand and was left alone", said)
+        self.assertIn("`jobos client stop` ends it", said)
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"]), (False, True))
     def test_a_value_that_names_another_python_is_written_anew(self):
         """After JobOS was installed anew elsewhere, the value still names the old place."""
         self.registry.keys[RUN] = {"JobOS client": "C:\\old\\pythonw.exe -m jobos client run"}
@@ -980,11 +1130,24 @@ class RunKey(Fixture):
         said = autostart.on("client")
         self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
         self.assertIn("is installed", said)
-        self.assertNotIn("already", said)
+        self.assertNotIn("already installed", said)
+        self.assertEqual(self.started, [], "the recorder a person started is left alone")
 
+    def test_a_role_that_the_old_value_started_is_ended_and_started_with_the_new_one(self):
+        self.registry.keys[RUN] = {"JobOS client": "C:\\old\\pythonw.exe -m jobos client run"}
+        self.recorder_runs()
+        self.without_a_terminal("client")
+        asked = mock.Mock(side_effect=[True, False, False])
+        with mock.patch.object(windows, "request_stop", asked):
+            said = autostart.on("client")
+        self.assertEqual(asked.call_count, 2, "the old recorder was asked to end, and had")
+        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
+        self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "client", "run"]])
+        self.assertIn("was started now", said)
     def test_off_removes_the_value_and_asks_the_recorder_to_end_until_it_has(self):
         autostart.on("client")
         self.recorder_runs()
+        self.without_a_terminal("client")
         asked = mock.Mock(side_effect=[True, True, True, False, False])
         with mock.patch.object(windows, "request_stop", asked):
             said = autostart.off("client")
@@ -992,29 +1155,31 @@ class RunKey(Fixture):
         self.assertEqual(asked.call_count, 4, "it asked until there was no recorder to ask")
         self.assertIn('The value "JobOS client"', said)
         self.assertIn("is removed", said)
-
     def test_off_says_so_when_the_recorder_does_not_end(self):
         autostart.on("client")
         self.recorder_runs()
+        self.without_a_terminal("client")
         with mock.patch.object(windows, "request_stop", return_value=True), \
                 mock.patch.object(client_cli, "STOP_SECONDS", 0.05):
             with self.assertRaises(autostart.Failed) as failed:
                 autostart.off("client")
         self.assertIn("the recorder did not end within 0.05 seconds", str(failed.exception))
         self.assertIsNone(self.value("JobOS client"), "it no longer starts at login, though")
-
-    def test_off_ends_the_server_as_the_stop_command_does(self):
+    def test_off_ends_the_server_that_the_entry_started_as_the_stop_command_does(self):
         thread = self.server_runs()
+        self.without_a_terminal("server")
         autostart.on("server")
         self.assertEqual(self.started, [], "the server ran already")
-        autostart.off("server")
+        said = autostart.off("server")
         self.assertEqual(self.registry.keys, {RUN: {}})
         thread.join(10)
         self.assertFalse(thread.is_alive())
         self.assertIsNone(running.find(paths.dirs()))
-
+        self.assertIn("What the entry had started is stopped", said)
+        self.assertNotIn("by hand", said)
     def test_off_says_what_keeps_the_server_from_ending(self):
-        autostart.on("server")
+        self.server_runs()
+        self.without_a_terminal("server")
         for answer, said in (
                 ({"side_effect": running.Refused("the server at 127.0.0.1:8760 stays")},
                  "the server at 127.0.0.1:8760 stays"),
@@ -1024,7 +1189,6 @@ class RunKey(Fixture):
                 with self.assertRaises(autostart.Failed) as failed:
                     autostart.off("server")
             self.assertIn(said, str(failed.exception))
-
     def test_off_with_nothing_installed_says_so_and_ends_nothing(self):
         self.recorder_runs()
         with mock.patch.object(windows, "request_stop") as asked:
@@ -1053,6 +1217,7 @@ class RunKey(Fixture):
             theirs = self.server_runs()
             self.recorder_runs()
             for role in autostart.ROLES:
+                self.without_a_terminal(role)
                 autostart.on(role)
         for role in autostart.ROLES:
             autostart.on(role)
@@ -1065,7 +1230,6 @@ class RunKey(Fixture):
         self.assertTrue(theirs.is_alive(), "the other copy's server was ended")
         with self.copy(first):
             self.assertIsNotNone(running.find(paths.dirs()))
-
     def test_what_the_registry_refuses_is_said(self):
         self.registry.refuses = True
         with self.assertRaises(autostart.Failed) as failed:

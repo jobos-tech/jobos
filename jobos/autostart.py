@@ -17,8 +17,9 @@ its own. Their names carry eight hexadecimal digits of the SHA-256 of that direc
 pass the directory on with `--home`, so neither copy's `off` touches the other's entry.
 
 Whether a role runs is read from what the role writes about itself and not from the entry,
-because a person may have started it in a terminal. `on` starts no second copy of a role that
-runs that way, and `off` ends what the entry started.
+because a person may have started it by hand in a terminal. `on` starts no second copy of a
+role that runs that way: it installs the entry, which takes over at the next login. `off` ends
+what the entry started and leaves alone what a person started.
 
 Other code calls `on`, `off` and `status`. The first two raise `Unsupported` or `Failed` when
 they cannot do what was asked.
@@ -38,7 +39,7 @@ import sys
 import time
 from pathlib import Path
 
-from jobos import files, paths
+from jobos import files, logfile, paths
 
 ROLES = ("server", "client")
 
@@ -126,9 +127,9 @@ def on(role: str) -> str:
     sentences to print.
 
     With the entry in place and the role running, nothing is changed. A role that runs
-    without the entry having started it is not started a second time: the entry is installed
-    and takes over at the next login. Raises `Unsupported` where there is no way to start a
-    program at login, and `Failed` with what the system's tool answered when it refused.
+    already, started by hand, is not started a second time: the entry is installed and takes
+    over at the next login. Raises `Unsupported` where there is no way to start a program at
+    login, and `Failed` with what the system's tool answered when it refused.
     """
     way, noun = _way(role), _NOUN[role]
     try:
@@ -138,33 +139,38 @@ def on(role: str) -> str:
             return (f"{_capital(way.how)} is already installed, and the {noun} runs. Nothing "
                     "was changed.")
         active = way.active()
-        left_alone = there and not active
-        way.install(start=not left_alone, active=active)
+        by_hand = there and not active
+        way.install(start=not by_hand, active=active)
     except OSError as error:
         raise Failed(f"{way.how} could not be installed: {error}") from None
     said = [f"{_capital(way.how)} is installed: the {noun} starts when you log in."]
-    if left_alone:
-        said.append(f"The {noun} that runs now was started another way and was left alone. "
-                    f"The entry takes over at the next login, or at once if you stop the "
-                    f"running {noun} and run `jobos {role} autostart on` again.")
+    if by_hand:
+        said.append(f"The {noun} runs already, started by hand, and was left alone. The entry "
+                    f"takes over at the next login, or at once if you stop the running {noun} "
+                    f"and run `jobos {role} autostart on` again.")
     else:
         said.append(f"The {noun} was started now.")
     return "\n".join(said + way.notes())
 
 
 def off(role: str) -> str:
-    """Stop what the entry for `role` started and remove the entry. Returns the sentences to
-    print, which say so when there was no entry. Raises as `on` does."""
+    """Stop what the entry for `role` started and remove the entry. A role that runs because
+    a person started it by hand is left running. Returns the sentences to print, which say
+    which of the two it was, or that there was no entry. Raises as `on` does."""
     way, noun = _way(role), _NOUN[role]
     try:
         if not way.exists():
             return (f"Nothing starts the {noun} when you log in: {way.how} is not installed. "
                     "Nothing was changed.")
+        by_hand = runs(role) and not way.active()
         way.remove()
     except OSError as error:
         raise Failed(f"{way.how} could not be removed: {error}") from None
-    return (f"{_capital(way.how)} is removed: the {noun} no longer starts when you log in. "
-            "What the entry had started is stopped.")
+    removed = f"{_capital(way.how)} is removed: the {noun} no longer starts when you log in."
+    if by_hand:
+        return (f"{removed}\nThe {noun} that runs now was started by hand and was left alone. "
+                f"`jobos {role} stop` ends it.")
+    return f"{removed} What the entry had started is stopped."
 
 
 def status(role: str) -> dict:
@@ -200,8 +206,9 @@ def status(role: str) -> dict:
 
 
 def runs(role: str) -> bool:
-    """Whether the role runs now for this installation, by what the role writes itself: the
-    server its state file, the recorder the status file in its ring."""
+    """Whether the role runs now for this installation, however it was started. It is looked
+    for as the command that stops it looks: the server by its state file, the recorder by the
+    process that its status file names."""
     dirs = paths.dirs()
     if role == "server":
         from jobos.server import running
@@ -209,11 +216,26 @@ def runs(role: str) -> bool:
         return running.find(dirs) is not None
     from jobos.client import cli, describe, pairing
 
-    if not describe.runs(files.read_json(pairing.ring_dir(dirs) / "status.json"), time.time()):
-        return False
-    # The status of a recorder that was killed still reads as running for a minute. Where the
-    # system tells when a process started, the recorder is known by that; Windows does not.
-    return sys.platform == "win32" or cli._recorder_pid(dirs) is not None
+    if _starts_are_told():
+        return cli._recorder_pid(dirs) is not None
+    # No start of the process tells the recorder from another program that has its number by
+    # now. So its status has to be a new one, and must not say that the recorder stopped.
+    return describe.runs(_wrote(pairing.ring_dir(dirs) / "status.json"), time.time())
+
+
+def _starts_are_told() -> bool:
+    """Whether the system tells when a process started. Windows does not."""
+    return sys.platform != "win32"
+
+
+def _wrote(path: Path) -> dict:
+    """What a role wrote about itself in the file at `path`; nothing when the file is missing
+    or cannot be read."""
+    try:
+        found = files.read_json(path)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 # -- what an entry is made of ----------------------------------------------------------------
@@ -548,8 +570,8 @@ class _RunKey:
     """A value of the `Run` key in the account's part of the registry.
 
     Windows runs the value's command at each login and keeps no account of what became of it.
-    So there is nothing to ask whether the entry started a role, and `off` ends the role
-    itself, the way `jobos ROLE stop` does.
+    So `off` ends the role itself, the way `jobos ROLE stop` does, and whether it was the
+    value that started the role is read from what the role noted of itself.
     """
 
     def __init__(self, role: str) -> None:
@@ -588,9 +610,30 @@ class _RunKey:
         return self.value() == _windows_line(self.words())
 
     def active(self) -> bool:
-        return False
+        """Whether the role that runs is one that this value started.
+
+        What Windows starts at a login has no terminal, and a role without one notes the
+        number of its process beside its log. A role that a person started in a terminal
+        notes nothing. So the role is the value's when the value is there and the process
+        that the role names as its own is the one that is noted.
+        """
+        if not self.exists():
+            return False
+        dirs = paths.dirs()
+        if self.role == "server":
+            from jobos.server import running
+
+            pid = _wrote(running.state_file(dirs)).get("pid")
+        else:
+            from jobos.client import pairing
+
+            pid = _wrote(pairing.ring_dir(dirs) / "status.json").get("pid")
+        return isinstance(pid, int) and pid == logfile.writer(dirs.state / f"{self.role}.log")
 
     def install(self, start: bool, active: bool) -> None:
+        if active:
+            # The role runs as the value before this one started it, with another command.
+            self.stop()
         winreg = _winreg()
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             winreg.SetValueEx(key, self.name, 0, winreg.REG_SZ, _windows_line(self.words()))
@@ -598,6 +641,7 @@ class _RunKey:
             _detached(self.words())
 
     def remove(self) -> None:
+        mine = self.active()
         winreg = _winreg()
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0,
@@ -605,7 +649,8 @@ class _RunKey:
                 winreg.DeleteValue(key, self.name)
         except FileNotFoundError:
             pass
-        self.stop()
+        if mine:
+            self.stop()
 
     def stop(self) -> None:
         """End the role of this installation, if it runs."""

@@ -44,6 +44,30 @@ class Replacing(unittest.TestCase):
             self.assertIs(sys.stdout, out)
             self.assertIs(sys.stderr, err)
         self.assertFalse(self.path.exists())
+        self.assertIsNone(logfile.writer(self.path), "a program with a terminal notes nothing")
+
+    def test_a_program_without_a_terminal_notes_its_process_beside_the_log(self):
+        """So that it can be told later whether the program that runs was started without a
+        terminal, as what starts it at login starts it, or by a person in one."""
+        with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
+            log = logfile.replace_missing(self.path)
+            self.addCleanup(log.close)
+        note = self.path.with_name("server.log.pid")
+        self.assertEqual(note.read_text(encoding="utf-8"), f"{os.getpid()}\n")
+        self.assertEqual(logfile.writer(self.path), os.getpid())
+        for content in ("", "not a number\n", "12 34\n"):
+            note.write_text(content, encoding="utf-8")
+            self.assertIsNone(logfile.writer(self.path), content)
+
+    def test_a_note_that_cannot_be_written_keeps_nothing_from_running(self):
+        self.path.with_name("server.log.pid").mkdir(parents=True)
+        with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
+            log = logfile.replace_missing(self.path)
+            self.addCleanup(log.close)
+            self.assertIs(sys.stderr, log)
+        self.assertIsNone(logfile.writer(self.path))
+        self.assertEqual(sorted(path.name for path in self.path.parent.iterdir()),
+                         ["server.log", "server.log.pid"])
 
     def test_a_standard_output_that_is_there_is_kept(self):
         out = io.StringIO()
@@ -157,6 +181,7 @@ class CommandsWithoutATerminal(unittest.TestCase):
         self.assertIn("listening on 127.0.0.1:", logged)
         self.assertIn("POST /v1/owner/stop", logged, "the requests are logged as on a terminal")
         self.assertIn("JobOS server stopped", logged)
+        self.assertEqual(logfile.writer(self.dirs.state / "server.log"), os.getpid())
 
     def test_client_run_writes_what_it_would_print_to_client_log(self):
         from jobos.client.recorder import supervisor
