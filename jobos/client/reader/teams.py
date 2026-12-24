@@ -142,10 +142,11 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
       message that is not newer than `since`. The first read of a chat gives every message
       after `since` and the newest older ones, at most `CONTEXT` of them.
     - `{"id", "ok": False, "error"}` for a chat that could not be read. The word is
-      `absent`, `not_open`, `wrong_chat` or `no_pane`; `unsure` for a chat whose title in
-      the list stands in a button, a link or another control, so that no click on it is
-      safe; or the code of the browser's fault. It has a `mark` as well where the mark was
-      restored or lost all the same.
+      `absent`, `not_open`, `wrong_chat` or `no_pane`; `panes` where the page shows more
+      than one message pane; `unsure` for a chat whose title in the list stands in a
+      button, a link or another control, so that no click on it is safe; or the code of
+      the browser's fault. It has a `mark` as well where the mark was restored or lost all
+      the same.
     - `{"id", "skipped": True}` for a chat whose turn came after the time was used up. It
       was not opened, and that is no failure.
 
@@ -224,8 +225,9 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str)
     the read reached back to what is known. `before` is the id of the newest message that
     the pane held before the click, or "" where nothing has to change."""
     browser.frame(tab)
-    if not _wait_open(browser, tab, cid, clock, OPEN_SECONDS, before):
-        raise _Failed("not_open")
+    why_not = _wait_open(browser, tab, cid, clock, OPEN_SECONDS, before)
+    if why_not:
+        raise _Failed(why_not)
     browser.evaluate(tab, scripts.BOTTOM)
     browser.frame(tab)
     clock.sleep(SETTLE)
@@ -253,7 +255,7 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str)
         moved = browser.evaluate(tab, scripts.UP)
         browser.frame(tab)
         clock.sleep(UP_SETTLE)
-        settled = _wait_open(browser, tab, cid, clock, UP_SECONDS)
+        settled = not _wait_open(browser, tab, cid, clock, UP_SECONDS)
         more = browser.evaluate(tab, scripts.MESSAGES, asked)
         if more.get("error"):
             break
@@ -280,9 +282,11 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str)
     return {"title": seen["title"], "complete": complete, "messages": messages}
 
 
-def _wait_open(browser, tab, cid: str, clock, seconds: float, before: str = "") -> bool:
-    """Wait until the chat is open and shows no busy mark. False when `seconds` passed
-    first. A chat that is not there after `OPEN_AGAIN` seconds gets one more frame.
+def _wait_open(browser, tab, cid: str, clock, seconds: float, before: str = "") -> str:
+    """Wait until the chat is open and shows no busy mark. The answer is empty once it is.
+    When `seconds` passed first, it is the word for why not: `panes` where the page held
+    more than one message pane at the last look, and `not_open` otherwise. A chat that is
+    not there after `OPEN_AGAIN` seconds gets one more frame.
 
     The header takes a conversation's id before the pane has changed to its messages, and
     a read made in between would give the last chat's messages as this chat's. So with
@@ -291,16 +295,18 @@ def _wait_open(browser, tab, cid: str, clock, seconds: float, before: str = "") 
     """
     started = clock.monotonic()
     again = False
+    why_not = "not_open"
     while clock.monotonic() - started < seconds:
         state = browser.evaluate(tab, scripts.STATE, cid)
         if (state["open"] and state["pane"] and state["busy"] == 0
                 and (not before or state["newest"] != before)):
-            return True
+            return ""
+        why_not = "panes" if state["panes"] > 1 else "not_open"
         if not again and clock.monotonic() - started > OPEN_AGAIN:
             browser.frame(tab)
             again = True
         clock.sleep(OPEN_EVERY)
-    return False
+    return why_not
 
 
 def _keep_mark(browser, tab, cid: str, clock) -> str:

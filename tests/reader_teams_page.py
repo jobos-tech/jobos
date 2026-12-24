@@ -20,6 +20,9 @@ How it behaves, which is what the reader's waits and retries are for:
 - The pane holds sixteen messages at most. Scrolled near its top it shows a busy mark, and
   `load_frames` frames later six older messages are there and the newest are gone; scrolled
   to its end it shows the newest again.
+- With `side_pane` the page holds a second message pane from its first frame on, beside
+  the chat, with one message in it. With `pinned` an open chat shows its newest message
+  once more above the pane, in other words and under the same ids as in the pane.
 - A right click on a chat opens a menu at the next frame, whose first item marks the chat
   unread, or read where it is unread. With `menu="second"` the first right click opens
   nothing, and with `menu="bare"` the menu lacks that item.
@@ -110,7 +113,8 @@ def chats() -> list:
 
 
 def page(listed: list | None = None, menu: str = "first", open_frames: int = 2,
-         load_frames: int = 1, lag_frames: int = 0) -> str:
+         load_frames: int = 1, lag_frames: int = 0, side_pane: bool = False,
+         pinned: bool = False) -> str:
     """The page's HTML, with `listed` (or `chats()`) as its chats."""
     listed = chats() if listed is None else listed
     sections = []
@@ -119,6 +123,7 @@ def page(listed: list | None = None, menu: str = "first", open_frames: int = 2,
             sections.append(entry["section"])
     data = {"chats": listed, "menu": menu, "openFrames": open_frames,
             "loadFrames": load_frames, "lagFrames": lag_frames,
+            "sidePane": at(90) if side_pane else "", "pinned": pinned,
             "sections": [{"type": kind, "label": LABELS.get(kind, kind)} for kind in sections]}
     # Nothing of the data may end the script element it stands in.
     return _HTML.replace("__DATA__", json.dumps(data).replace("<", "\\u003c"))
@@ -156,7 +161,7 @@ function make(tag, attributes, ...children) {
 }
 
 function pane() {
-  let view = document.querySelector('[data-tid=message-pane-list-viewport]');
+  let view = document.querySelector('#chat [data-tid=message-pane-list-viewport]');
   if (!view) {
     view = make('div', {'data-tid': 'message-pane-list-viewport'});
     document.getElementById('chat').append(view);
@@ -219,6 +224,13 @@ function open() {
     const title = make('span', {'data-tid': 'chat-title'}, chat.title);
     const header = make('div', {id: 'chat-header-' + chat.id}, title);
     document.getElementById('head').replaceChildren(header);
+    const last = chat.messages[chat.messages.length - 1];
+    if (DATA.pinned && last) {
+      const again = {id: last.id, author: 'Pinned by Ben Sample', text: 'Pinned: ' + last.text,
+                     lines: ['pinned.pdf']};
+      document.getElementById('head').append(
+        make('div', {'data-tid': 'pinned-message'}, drawMessage(again)));
+    }
     state.open = chat.id;
     state.loading = null;
   }
@@ -348,9 +360,18 @@ fixture.receive = (id, message) => {
 
 fixture.mark = (id) => { chatOf(id).marked = true; };
 
+// A second message pane, as of a chat that is shown beside the one that is open.
+function drawSide() {
+  if (!DATA.sidePane || document.getElementById('side')) return;
+  const message = {id: DATA.sidePane, author: 'Ben Sample', text: 'A message at the side.'};
+  document.body.append(make('div', {id: 'side'},
+    make('div', {'data-tid': 'message-pane-list-viewport'}, drawMessage(message))));
+}
+
 function draw() {
   state.frames += 1;
   drawList();
+  drawSide();
   if (state.wanted) open(); else if (state.open) scroll();
   drawMenu();
   requestAnimationFrame(draw);

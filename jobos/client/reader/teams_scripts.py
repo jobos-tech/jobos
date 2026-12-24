@@ -38,6 +38,15 @@ _IS_MESSAGE = r"""
   const isMessage = (mid) => /^""" + MESSAGE_ID + r"""$/.test(mid || '');
 """
 
+# The message pane, `[data-tid=message-pane-list-viewport]`, taken only where the page
+# holds exactly one: `pane` is null without one and with several. Which of two panes shows
+# the chat that the header names cannot be told, and a message read from the wrong one
+# would be given as that chat's.
+_PANE = r"""
+  const panes = document.querySelectorAll('[data-tid=message-pane-list-viewport]');
+  const pane = panes.length === 1 ? panes[0] : null;
+"""
+
 # The id of the newest message that a message pane holds, and '' where it holds none or
 # there is no pane.
 _NEWEST = _IS_MESSAGE + r"""
@@ -146,10 +155,9 @@ LIST = r"""() => {""" + _TITLE_OF + _BOLD + _CUT + r"""
 # `unread` says whether the row was drawn unread, and `newest` is the id of the newest
 # message in the message pane, or '': both as they were before the click, so that the
 # reader can tell afterward what the click has changed.
-OPEN = r"""(id) => {""" + _ROW_OF + _TITLE_OF + _BOLD + _NEWEST + _IN_CONTROL + r"""
+OPEN = r"""(id) => {""" + _ROW_OF + _TITLE_OF + _BOLD + _NEWEST + _IN_CONTROL + _PANE + r"""
   const row = rowOf(id);
   const title = row ? titleOf(row) : null;
-  const pane = document.querySelector('[data-tid=message-pane-list-viewport]');
   const found = (answer) => ({answer, unread: bold(title), newest: newestIn(pane)});
   if (document.visibilityState !== 'hidden') return found('shown');
   if (!row) return found('absent');
@@ -161,34 +169,33 @@ OPEN = r"""(id) => {""" + _ROW_OF + _TITLE_OF + _BOLD + _NEWEST + _IN_CONTROL + 
 }"""
 
 # Whether the chat of one conversation is open and has finished loading: `open` says that
-# the header carries the conversation's id, `pane` that the message pane
-# (`[data-tid=message-pane-list-viewport]`) is there, and `busy` how many busy marks
-# (`[role=progressbar]`) the pane shows, or -1 without a pane. `newest` is the id of the
-# newest message in the pane, or '': the header takes a conversation's id before the pane
-# has changed, and by the newest message the reader sees that it has.
-STATE = r"""(id) => {""" + _NEWEST + r"""
-  const pane = document.querySelector('[data-tid=message-pane-list-viewport]');
+# the header carries the conversation's id, `panes` how many message panes the page holds,
+# `pane` that it holds exactly one, and `busy` how many busy marks (`[role=progressbar]`)
+# that pane shows, or -1 without it. `newest` is the id of the newest message in the pane,
+# or '': the header takes a conversation's id before the pane has changed, and by the
+# newest message the reader sees that it has.
+STATE = r"""(id) => {""" + _NEWEST + _PANE + r"""
   return {
     open: !!document.getElementById('chat-header-' + id),
+    panes: panes.length,
     pane: !!pane,
     busy: pane ? pane.querySelectorAll('[role=progressbar]').length : -1,
     newest: newestIn(pane),
   };
 }"""
 
-# Scroll the message pane to its end, where the newest messages are. `none` without a pane.
-BOTTOM = r"""() => {
-  const pane = document.querySelector('[data-tid=message-pane-list-viewport]');
+# Scroll the message pane to its end, where the newest messages are. `none` where the page
+# does not hold exactly one pane.
+BOTTOM = r"""() => {""" + _PANE + r"""
   if (!pane) return 'none';
   pane.scrollTop = pane.scrollHeight;
   return 'ok';
 }"""
 
 # Scroll the message pane up by 85 hundredths of its height, so that the application loads
-# older messages. `top` says that the pane stood at its top already, `none` that there is
-# no pane.
-UP = r"""() => {
-  const pane = document.querySelector('[data-tid=message-pane-list-viewport]');
+# older messages. `top` says that the pane stood at its top already, `none` that the page
+# does not hold exactly one pane.
+UP = r"""() => {""" + _PANE + r"""
   if (!pane) return 'none';
   const before = pane.scrollTop;
   pane.scrollTop = Math.max(0, before - Math.round(pane.clientHeight * 0.85));
@@ -204,7 +211,9 @@ UP = r"""() => {
 # which is the time the service received it, in milliseconds. A message that is still being
 # sent shows a longer number of the sender's own until then, and a line that is no message
 # shows none: neither is read. The words are the text of `content-<id>`, the author that of
-# `author-<id>`, and the files the lines of `attachments-<id>`.
+# `author-<id>`, and the files the lines of `attachments-<id>`. The rows and these three
+# are looked up inside the pane and not on the whole page, which can show a message a
+# second time elsewhere, under the same ids.
 #
 # A quoted message (`[data-tid=quoted-reply-card]`) is taken out of the words and given
 # apart; the preview of a link (`[data-tid=url-preview]`) is taken out and dropped. A file's
@@ -214,22 +223,24 @@ UP = r"""() => {
 # `AMSImage`) are counted.
 #
 # Instead of messages the answer is `{error: 'wrong_chat'}` while the header does not carry
-# the conversation's id, and `{error: 'no_pane'}` without a message pane.
-MESSAGES = r"""({id, after}) => {""" + _CUT + _IS_MESSAGE + r"""
+# the conversation's id, `{error: 'no_pane'}` without a message pane, and
+# `{error: 'panes'}` with more than one.
+MESSAGES = r"""({id, after}) => {""" + _CUT + _IS_MESSAGE + _PANE + r"""
   if (!document.getElementById('chat-header-' + id)) return {error: 'wrong_chat'};
-  if (!document.querySelector('[data-tid=message-pane-list-viewport]')) {
-    return {error: 'no_pane'};
-  }
+  if (!panes.length) return {error: 'no_pane'};
+  if (!pane) return {error: 'panes'};
   const shown = (element) => (element && element.innerText) || '';
+  // An id of 13 digits needs no escaping in a selector.
+  const inPane = (prefix, mid) => pane.querySelector('[id="' + prefix + mid + '"]');
   const floor = isMessage(after) ? Number(after) : 0;
   const rows = [];
   let oldest = '';
-  for (const row of document.querySelectorAll('[data-tid=chat-pane-message]')) {
+  for (const row of pane.querySelectorAll('[data-tid=chat-pane-message]')) {
     const mid = row.dataset.mid || '';
     if (!isMessage(mid)) continue;
     if (!oldest || Number(mid) < Number(oldest)) oldest = mid;
     if (Number(mid) <= floor) continue;
-    const body = document.getElementById('content-' + mid);
+    const body = inPane('content-', mid);
     let words = shown(body), quote = '';
     const quoted = body && body.querySelector('[data-tid=quoted-reply-card]');
     if (quoted) {
@@ -239,7 +250,7 @@ MESSAGES = r"""({id, after}) => {""" + _CUT + _IS_MESSAGE + r"""
     for (const preview of body ? body.querySelectorAll('[data-tid=url-preview]') : []) {
       if (shown(preview)) words = words.replace(shown(preview), '');
     }
-    const cards = document.getElementById('attachments-' + mid);
+    const cards = inPane('attachments-', mid);
     const files = shown(cards).split('\n').map((line) => line.trim()).filter(Boolean);
     for (const card of cards ? cards.querySelectorAll('[role=group][aria-label]') : []) {
       const name = card.getAttribute('aria-label').trim();
@@ -247,7 +258,7 @@ MESSAGES = r"""({id, after}) => {""" + _CUT + _IS_MESSAGE + r"""
     }
     rows.push({
       id: mid,
-      author: shown(document.getElementById('author-' + mid)).trim(),
+      author: shown(inPane('author-', mid)).trim(),
       text: cut(words.trim(), 6000),
       quote,
       files: files.slice(0, 10),

@@ -40,6 +40,11 @@ def tearDownModule():
         CHROME.close()
 
 
+def state(open, busy, newest="", panes=1):
+    """What the script answers that says whether a chat is open."""
+    return {"open": open, "panes": panes, "pane": panes == 1, "busy": busy, "newest": newest}
+
+
 def halves(text):
     """The halves of character pairs in `text` that stand alone."""
     return [character for character in text if 0xD800 <= ord(character) <= 0xDFFF]
@@ -169,20 +174,17 @@ class TheList(InThePage):
 class OpeningAChat(InThePage):
     def test_a_click_inside_the_row_opens_the_chat_some_frames_later(self):
         self.show()
-        closed = {"open": False, "pane": False, "busy": -1, "newest": ""}
+        closed = state(False, -1, panes=0)
         self.assertEqual(self.run_in_page(scripts.STATE, BEN), closed)
         self.assertEqual(self.run_in_page(scripts.OPEN, BEN)["answer"], "clicked")
         self.assertEqual(self.run_in_page(scripts.STATE, BEN), closed,
                          "nothing is drawn before a frame")
         self.frames()
-        self.assertEqual(self.run_in_page(scripts.STATE, BEN),
-                         {"open": True, "pane": True, "busy": 1, "newest": ""})
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN), state(True, 1))
         self.assertEqual(self.messages(BEN)["rows"], [], "the messages are not there yet")
         self.frames()
-        self.assertEqual(self.run_in_page(scripts.STATE, BEN),
-                         {"open": True, "pane": True, "busy": 0, "newest": at(59)})
-        self.assertEqual(self.run_in_page(scripts.STATE, ADA),
-                         {"open": False, "pane": True, "busy": 0, "newest": at(59)},
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN), state(True, 0, at(59)))
+        self.assertEqual(self.run_in_page(scripts.STATE, ADA), state(False, 0, at(59)),
                          "the pane and its newest message are said whatever chat is asked for")
         self.assertEqual(self.run_in_page(OPENED), [BEN])
 
@@ -192,18 +194,15 @@ class OpeningAChat(InThePage):
         self.assertEqual(self.run_in_page(scripts.OPEN, BEN),
                          {"answer": "clicked", "unread": False, "newest": at(2)})
         self.frames()
-        self.assertEqual(self.run_in_page(scripts.STATE, BEN),
-                         {"open": True, "pane": True, "busy": 0, "newest": at(2)},
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN), state(True, 0, at(2)),
                          "open by its header, and the newest message is still the last chat's")
         self.assertEqual([row["id"] for row in self.messages(BEN)["rows"]],
                          [at(0), at(1), at(2)],
                          "read now, the last chat's messages would be taken for this chat's")
         self.frames(2)
-        self.assertEqual(self.run_in_page(scripts.STATE, BEN),
-                         {"open": True, "pane": True, "busy": 1, "newest": ""})
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN), state(True, 1))
         self.frames()
-        self.assertEqual(self.run_in_page(scripts.STATE, BEN),
-                         {"open": True, "pane": True, "busy": 0, "newest": at(59)})
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN), state(True, 0, at(59)))
 
     def test_a_chat_that_is_open_is_not_clicked_again_and_one_not_listed_is_absent(self):
         self.show()
@@ -453,6 +452,40 @@ class Messages(InThePage):
         self.run_in_page(
             "() => document.querySelector('[data-tid=message-pane-list-viewport]').remove()")
         self.assertEqual(self.messages(RELEASE), {"error": "no_pane"})
+
+    def test_two_message_panes_are_none_and_nothing_is_read_or_scrolled(self):
+        self.show(side_pane=True)
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN), state(False, 0, at(90)),
+                         "the one pane the page holds, whatever chat it belongs to")
+        self.assertEqual(self.messages(BEN), {"error": "wrong_chat"})
+        self.assertEqual(self.run_in_page(scripts.OPEN, BEN)["newest"], at(90))
+        self.frames(2)
+        self.assertEqual(self.run_in_page(scripts.STATE, BEN), state(True, -1, panes=2))
+        self.assertEqual(self.messages(BEN), {"error": "panes"})
+        self.assertEqual(self.messages(ADA), {"error": "wrong_chat"})
+        tops = ("() => [...document.querySelectorAll('[data-tid=message-pane-list-viewport]')]"
+                ".map((view) => view.scrollTop)")
+        before = self.run_in_page(tops)
+        self.assertEqual(self.run_in_page(scripts.UP), "none")
+        self.assertEqual(self.run_in_page(scripts.BOTTOM), "none")
+        self.assertEqual((before, self.run_in_page(tops)), ([340, 0], [340, 0]))
+        self.assertEqual(self.run_in_page(scripts.OPEN, ADA)["newest"], "",
+                         "and the click sees no newest message in either")
+
+    def test_a_message_is_read_inside_the_pane_and_nowhere_else_on_the_page(self):
+        self.show(pinned=True)
+        self.open(ADA)
+        outside = self.run_in_page("""(mid) => [
+            document.querySelectorAll('[data-tid=chat-pane-message]').length,
+            document.getElementById('content-' + mid).innerText,
+        ]""", at(2))
+        self.assertEqual(outside, [4, "Pinned: Message 2"],
+                         "the page shows the newest message twice, above the pane first")
+        seen = self.messages(ADA)
+        self.assertEqual([row["id"] for row in seen["rows"]], [at(0), at(1), at(2)])
+        self.assertEqual(seen["rows"][2], {"id": at(2), "author": "Ada Example", "quote": "",
+                                           "text": "Message 2", "files": [], "images": 0})
+        self.assertEqual(self.run_in_page(scripts.STATE, ADA), state(True, 0, at(2)))
 
 
 class Scrolling(InThePage):

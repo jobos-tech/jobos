@@ -53,6 +53,11 @@ def message(number, context=False, shift=0):
             "files": [], "images": 0, "context": context}
 
 
+def state(open=True, pane=True, busy=0, newest="", panes=1):
+    """What the look at a chat that is opening answers."""
+    return {"open": open, "panes": panes, "pane": pane, "busy": busy, "newest": newest}
+
+
 def opened(answer, unread=False, newest=""):
     """What the click on a chat answers."""
     return {"answer": answer, "unread": unread, "newest": newest}
@@ -113,6 +118,7 @@ class Teams:
             entry.setdefault("shift", shift)
         self.kind_of_menu = menu        # first, second, never or bare
         self.visibility = "hidden"
+        self.panes = 1                  # how many message panes an open chat's page holds
         self.steps, self.answers, self.costs = [], {}, {}
         self.opened = []
         self.header, self.pane, self.lag, self.loading, self.place = None, None, 0, 0, 0
@@ -217,9 +223,10 @@ class Teams:
         return row(max(there), entry["shift"])["id"] if there else ""
 
     def _state(self, cid):
-        there = self.header == cid and self.pane is not None
-        return {"open": self.header == cid, "pane": there,
-                "busy": self._busy() if there else -1, "newest": self._newest()}
+        there = self.header == cid and self.pane is not None and self.panes == 1
+        return state(self.header == cid, there, self._busy() if there else -1,
+                     self._newest() if self.panes == 1 else "",
+                     self.panes if self.pane is not None else 0)
 
     def _bottom(self, _):
         self.place = 0
@@ -416,9 +423,7 @@ class ReadingAChat(Case):
 
     def test_a_chat_is_open_when_its_header_its_pane_and_no_busy_mark_are_there(self):
         page = self.page(chat(A))
-        page.answers["state"] = [{"open": False, "pane": True, "busy": 0},
-                                 {"open": True, "pane": False, "busy": 0},
-                                 {"open": True, "pane": True, "busy": 2}]
+        page.answers["state"] = [state(open=False), state(pane=False), state(busy=2)]
         self.assertTrue(self.one(A, last={A: at(4)})["ok"])
         self.assertEqual(page.names(), ["open", "frame"] + ["state"] * 4
                          + ["bottom", "frame", "messages"])
@@ -427,8 +432,7 @@ class ReadingAChat(Case):
     def test_after_a_click_a_chat_is_open_only_when_the_pane_shows_another_newest_message(self):
         page = self.page(chat(A), chat(B))
         # Open by its header, while the pane still holds the chat that was read before.
-        stale = {"open": True, "pane": True, "busy": 0, "newest": at(4)}
-        page.answers["state"] = [None, stale, stale]
+        page.answers["state"] = [None, state(newest=at(4)), state(newest=at(4))]
         result = self.read(A, B, last={A: at(2), B: at(2)})
         self.assertEqual(page.names(), READ + ["open", "frame", "state", "state", "state",
                                                "bottom", "frame", "messages"])
@@ -459,6 +463,22 @@ class ReadingAChat(Case):
                          + ["state"] * 16)
         self.assertEqual(self.clock.slept[:26], [0.35] * 26)
         self.assertTrue(result["reads"][1]["ok"], "the next chat is read all the same")
+
+    def test_a_chat_that_does_not_open_beside_a_second_message_pane_fails_as_panes(self):
+        page = self.page(chat(A, unread=True, mark="hand"), chat(B))
+        page.panes = 2
+        result = self.read(A, B)
+        self.assertEqual(result["reads"][0], {"id": A, "ok": False, "error": "panes",
+                                              "mark": "restored"})
+        self.assertEqual(result["reads"][1], {"id": B, "ok": False, "error": "panes"})
+        self.assertEqual(page.names().count("messages"), 0)
+        self.assertEqual(page.names()[:29], ["open", "frame"] + ["state"] * 10 + ["frame"]
+                         + ["state"] * 16, "it is waited for as long as any chat")
+
+        # What counts is the last look: a second pane that went away is not the reason.
+        page = self.page(chat(A, frames=3))
+        page.answers["state"] = [state(open=False, pane=False, busy=-1, panes=2)]
+        self.assertEqual(self.one(A), {"id": A, "ok": False, "error": "not_open"})
 
     def test_messages_that_cannot_be_read_are_tried_once_more_after_a_frame(self):
         page = self.page(chat(A))
@@ -550,7 +570,7 @@ class OlderMessages(Case):
 
     def test_a_pane_that_is_still_busy_at_its_top_is_not_taken_for_the_top_of_the_chat(self):
         page = self.page(chat(A, views=[range(7, 10)]))
-        page.answers["state"] = [None] + [{"open": True, "pane": True, "busy": 1}] * 12
+        page.answers["state"] = [None] + [state(busy=1)] * 12
         found = self.one(A, last={A: at(3)})
         self.assertEqual(page.steps[6], ("up", None))
         self.assertEqual((page.names().count("up"), found["complete"]), (1, False))
@@ -564,7 +584,7 @@ class OlderMessages(Case):
 
     def test_older_messages_that_are_slow_to_load_are_waited_for_four_seconds(self):
         page = self.page(chat(A, views=[range(7, 10), range(2, 8)]))
-        page.answers["state"] = [None] + [{"open": True, "pane": True, "busy": 1}] * 12
+        page.answers["state"] = [None] + [state(busy=1)] * 12
         found = self.one(A, last={A: at(3)})
         self.assertEqual(found["messages"], [message(number) for number in range(4, 10)])
         self.assertEqual(page.names(), READ + ["up", "frame"] + ["state"] * 10 + ["frame"]
@@ -952,6 +972,18 @@ class OnThePage(unittest.TestCase):
         self.assertEqual(result["reads"][1],
                          {"id": fixture.BEN, "ok": False, "error": "not_open"},
                          "and no message of the chat read before is given as this chat's")
+
+    def test_beside_a_second_message_pane_no_chat_is_read(self):
+        result = self.read(fixture.ADA, side_pane=True)
+        self.assertEqual(result["reads"], [{"id": fixture.ADA, "ok": False, "error": "panes",
+                                            "mark": "restored"}])
+
+    def test_a_message_shown_twice_on_the_page_is_read_as_the_pane_shows_it(self):
+        ada = self.read(fixture.ADA, pinned=True)["reads"][0]
+        self.assertEqual([(entry["id"], entry["author"], entry["text"], entry["files"])
+                          for entry in ada["messages"]],
+                         [(fixture.at(number), "Ada Example", f"Message {number}", [])
+                          for number in range(3)])
 
     def test_a_gap_that_eight_steps_do_not_close_is_said(self):
         listed = fixture.chats()
