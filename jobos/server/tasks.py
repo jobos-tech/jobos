@@ -84,9 +84,14 @@ reads."""
 FAILING = 3
 """How many deliveries in a row must have failed before that is kept as an event."""
 
-BUSY = "busy"
-"""The error of a pass that could not have the browser because another caller was using it.
-Nothing is wrong then, so such deliveries are counted apart from those that failed."""
+NO_FAULT = ("busy", "shown")
+"""The errors of a pass that opened nothing through nobody's fault: another caller was using
+the browser (`busy`), or the person was looking at the reader's tab (`shown`). Nothing is
+wrong then, so such deliveries are counted apart from those that failed, the two together."""
+
+MARKS = ("", "restored", "lost")
+"""What a read says of the unread mark of its conversation: nothing, that it took the mark
+and gave it back, or that it took the mark and could not give it back."""
 
 STATES = ("new", "working", "ready", "closed")
 CARD_STATES = ("working", "blocked", "ended")
@@ -315,18 +320,23 @@ class Tasks:
             at = self.clock()
             self._health(db, reader, delivery, at)
             since = self._since(db, job, delivery)
-            # A pass that failed read nothing, so nothing it carries is taken for read.
+            # A pass that failed read nothing, so neither its list nor its messages are
+            # taken. An unread mark that one of its reads lost is kept all the same.
             if delivery["ok"]:
                 self._listed(db, job, delivery)
                 for read in delivery["reads"]:
                     counts = self._read(db, reader, delivery, read, at, since)
                     filed, closed = filed + counts[0], closed + counts[1]
+            else:
+                for read in delivery["reads"]:
+                    self._lost(db, reader, read, at)
         return {"ok": True, "filed": filed, "closed": closed}
 
     def _health(self, db, reader: tuple, delivery: dict, at: float) -> None:
         """Keep what a delivery says of the reader itself, and an event where that is news:
         the delivery with which a row of failures reaches `FAILING`, and the good one that
-        ends such a row. A pass that found the browser busy neither fails nor ends a row."""
+        ends such a row. A pass that opened nothing through nobody's fault (`NO_FAULT`) is
+        counted in `busy`: it neither counts as failed nor ends a row of failures."""
         was = db.execute("SELECT failed, busy FROM readers WHERE job = ? AND client = ? "
                          "AND source = ?", reader).fetchone()
         failed, busy = (was["failed"], was["busy"]) if was is not None else (0, 0)
@@ -334,7 +344,7 @@ class Tasks:
             if failed >= FAILING:
                 self._event(db, reader, at, "working")
             failed = busy = 0
-        elif delivery["error"] == BUSY:
+        elif delivery["error"] in NO_FAULT:
             busy += 1
         else:
             failed, busy = failed + 1, 0
@@ -393,13 +403,8 @@ class Tasks:
               since: int) -> tuple:
         """File the messages of one conversation that was read. -> how many tasks that filed
         and how many it closed. A message that is not newer than `since` is no work."""
-        if read["skipped"]:
-            return 0, 0
-        if read["mark"] == "lost":
-            # The person had marked the conversation unread, the read took that mark, and it
-            # could not be given back. A read can fail after it took the mark.
-            self._event(db, reader, at, "mark_lost", read["id"])
-        if not read["ok"]:
+        self._lost(db, reader, read, at)
+        if read["skipped"] or not read["ok"]:
             return 0, 0
         job, _, source = reader
         key = (job, source, read["id"])
@@ -444,6 +449,13 @@ class Tasks:
                    "WHERE job = ? AND source = ? AND id = ?",
                    (at - delivery["seconds"], *key, *key))
         return filed, closed
+
+    def _lost(self, db, reader: tuple, read: dict, at: float) -> None:
+        """Keep it as an event where the person had marked a conversation unread, a read took
+        that mark and it could not be given back. A read can fail after it took the mark,
+        and so can its pass."""
+        if not read["skipped"] and read["mark"] == "lost":
+            self._event(db, reader, at, "mark_lost", read["id"])
 
     def _offer(self, db, key: tuple, message: dict, at: float) -> int:
         """Ask which draft, if any, a new message of the person's own is, and close the task
@@ -691,8 +703,11 @@ class Tasks:
         Each is `{"client", "source", "last", "good", "error", "detail", "failed", "busy",
         "seconds", "frames"}`: when the last delivery came and when the last good one (None
         where none was good yet), the error of the last delivery and its sentence for a person,
-        how many deliveries failed in a row, how many in a row found the browser busy, how
-        long the last pass took, and how its tab drew as far as the delivery said.
+        how many deliveries failed in a row, how long the last pass took, and how its tab
+        drew as far as the delivery said. `busy` counts the deliveries in a row of passes that
+        opened nothing through nobody's fault: those that found the browser in use by another
+        caller and those that found the person looking at the reader's tab. Such a pass
+        neither counts as failed nor ends a row of failures.
         """
         rows = self._all("SELECT * FROM readers WHERE job = ? ORDER BY client, source", (job,))
         return [{"client": row["client"], "source": row["source"], "last": row["last_at"],
@@ -860,6 +875,12 @@ def _named(value: Any, name: str) -> str:
     return _text(value, name)
 
 
+def _mark(value: Any, name: str) -> str:
+    if value not in MARKS:
+        _refuse(f'{name} must be "", "restored" or "lost"')
+    return value
+
+
 def _flag(value: Any, name: str) -> bool:
     if not isinstance(value, bool):
         _refuse(f"{name} must be true or false")
@@ -917,7 +938,7 @@ def _delivery(body: Any) -> dict:
         "frames": _frames(frames),
         "list": [_listed(row, f"list[{number}]") for number, row
                  in enumerate(_rows(body.get("list", []), "list", LIST_LIMIT))],
-        "reads": [_reading(row, f"reads[{number}]", own) for number, row
+        "reads": [_reading(row, f"reads[{number}]", own, body["source"]) for number, row
                   in enumerate(_rows(body.get("reads", []), "reads", READS_LIMIT))],
     }
 
@@ -943,22 +964,22 @@ def _listed(row: dict, name: str) -> dict:
             "unread": _flag(row.get("unread", False), f"{name}.unread")}
 
 
-def _reading(row: dict, name: str, own: set[str]) -> dict:
+def _reading(row: dict, name: str, own: set[str], source: str) -> dict:
     read = {"id": _named(row.get("id"), f"{name}.id"),
             "skipped": _flag(row.get("skipped", False), f"{name}.skipped")}
     if read["skipped"]:
         return read
     messages = _rows(row.get("messages", []), f"{name}.messages", MESSAGES_LIMIT)
-    told = (_message(message, f"{name}.messages[{number}]", own)
+    told = (_message(message, f"{name}.messages[{number}]", own, source)
             for number, message in enumerate(messages))
     return {**read, "ok": _flag(row.get("ok"), f"{name}.ok"),
             "title": _text(row.get("title", ""), f"{name}.title"),
             "complete": _flag(row.get("complete", True), f"{name}.complete"),
-            "mark": _text(row.get("mark", ""), f"{name}.mark"),
+            "mark": _mark(row.get("mark", ""), f"{name}.mark"),
             "messages": [message for message in told if message is not None]}
 
 
-def _message(row: dict, name: str, own: set[str]) -> dict | None:
+def _message(row: dict, name: str, own: set[str], source: str) -> dict | None:
     """A message as it is stored, or None for a row that is none: only a row with a settled
     id is looked at any further."""
     identifier = _text(row.get("id"), f"{name}.id")
@@ -966,6 +987,9 @@ def _message(row: dict, name: str, own: set[str]) -> dict | None:
         return None
     author = _text(row.get("author"), f"{name}.author")
     sent = _whole_number(row.get("sent"), f"{name}.sent", 0, _MILLISECONDS)
+    if source == "teams" and sent != int(identifier):
+        # The id of a message of this application is the time at which it was sent.
+        _refuse(f"{name}.sent must be the number of the message's id")
     text = _text(row.get("text"), f"{name}.text", TEXT_LIMIT)
     quote = _text(row.get("quote", ""), f"{name}.quote", QUOTE_LIMIT)
     files = row.get("files", [])

@@ -294,6 +294,23 @@ class Messages(TasksCase):
         rows = [said(5, author="User Name Jr"), said(6, author="User"), said(7, author="Name")]
         self.assertEqual(self.deliver(read(*rows), names=["User Name", " "])["filed"], 3)
 
+    def test_a_message_of_teams_was_sent_at_the_moment_that_is_its_id(self):
+        for sent in (SINCE + 6, SINCE + 4, SINCE, 0):
+            with self.subTest(sent=sent):
+                body = delivery(read(said(7), {**said(5), "sent": sent}))
+                why = self.refused("bad_request", self.tasks.file, "acme", "c_1", body)
+                self.assertTrue(why.startswith("reads[0].messages[1].sent "), why)
+        self.assertEqual(set(self.kept().values()), {0})
+        sending = SINCE * 1_000_000 + 6  # the id of a message that is still being sent
+        body = delivery(read({**said(6), "id": str(sending)}))
+        self.assertEqual(self.tasks.file("acme", "c_1", body)["filed"], 0,
+                         "a row that is no message is passed over before that")
+        self.assertEqual(self.count("messages"), 0)
+        with mock.patch.object(tasks_module, "SOURCES", ("teams", "mail")):
+            body = delivery(read({**said(5), "sent": SINCE + 99}), source="mail")
+            self.assertEqual(self.tasks.file("acme", "c_1", body)["filed"], 1,
+                             "the id of another application's message need not be a time")
+
     def test_a_delivery_that_names_nobody_as_the_person_is_refused(self):
         for names in (None, [], [""], [" "], "User Name", [7]):
             with self.subTest(names=names):
@@ -559,6 +576,11 @@ class Delivery(TasksCase):
             ("reads[0].title", with_read(title=None)),
             ("reads[0].complete", with_read(complete="no")),
             ("reads[0].mark", with_read(mark=None)),
+            ("reads[0].mark", with_read(mark="kept")),
+            ("reads[0].mark", with_read(mark="Lost")),
+            ("reads[0].mark", with_read(mark=" lost")),
+            ("reads[0].mark", delivery({"id": CHAT, "ok": False, "error": "not_open",
+                                        "mark": "gone"})),
             ("reads[0].messages", with_read(messages="none")),
             (message, with_read(messages=[[]])),
             (message + ".id", with_message(id=SINCE + 5)),
@@ -595,6 +617,7 @@ class Delivery(TasksCase):
                   with_message(author=[word]), with_message(sent=word),
                   with_message(images=word), with_message(context=word),
                   with_read(title=[word]), with_read(mark={word: word}), with_read(ok=word),
+                  with_read(mark=word), with_message(sent=SINCE + 6),
                   with_listed(title=[word]), with_listed(index=word),
                   delivery(source=word), delivery(since=word), delivery(seconds=word),
                   delivery(error=[word]), delivery(detail=[word]), delivery(frames=word),
@@ -1546,9 +1569,51 @@ class Health(TasksCase):
                      {"id": OTHER_CHAT, "ok": False, "error": "not_open", "complete": False})
         self.assertEqual(self.events(), [incomplete], "a read that failed left no gap")
 
-    def test_a_pass_that_failed_keeps_no_event_of_its_reads(self):
-        self.fails(reads=[read(said(5), mark="lost", complete=False)])
+    def test_a_pass_that_failed_keeps_the_marks_its_reads_lost_and_nothing_else_of_them(self):
+        """A read can take the person's unread mark and then fail, and so can its pass."""
+        elsewhere = "19:ghi@thread.v2"
+        self.fails(reads=[read(said(5), mark="lost", complete=False),
+                          read(said(6), chat=OTHER_CHAT, mark="restored", complete=False),
+                          {"id": elsewhere, "ok": False, "error": "not_open", "mark": "lost"},
+                          {"id": "19:jkl@thread.v2", "skipped": True, "mark": "lost"}],
+                   **{"list": [listed()]})
+        at = self.clock.now
+        self.assertEqual(self.events(), [("mark_lost", "c_1", "teams", CHAT, "", "", at),
+                                         ("mark_lost", "c_1", "teams", elsewhere, "", "", at)])
+        self.assertEqual((self.count("messages"), self.count("tasks"),
+                          self.count("conversations")), (0, 0, 0))
+        self.assertEqual(self.counted(), (1, 0))
+
+    def test_a_pass_that_opened_nothing_because_the_person_was_looking_is_nobodys_fault(self):
+        sentence = "The person is looking at the tab of the reader."
+        self.deliver()
+        good = self.clock.now
+        for count in (1, 2, 3):
+            self.clock.now += 60
+            self.assertEqual(self.fails("shown", sentence), {"ok": True, "filed": 0, "closed": 0})
+            self.assertEqual(self.counted(), (0, count))
+        health = self.health()
+        self.assertEqual((health["last"], health["good"], health["error"], health["detail"]),
+                         (self.clock.now, good, "shown", sentence))
+        self.assertEqual(self.events(), [], "three such passes in a row are no row of failures")
+        self.fails()
+        self.assertEqual(self.counted(), (1, 0), "the failure after them is the first")
         self.assertEqual(self.events(), [])
+
+    def test_no_pass_that_is_nobodys_fault_ends_a_row_of_failures(self):
+        self.fails()
+        self.fails()
+        for error in ("shown", "busy", "shown"):
+            self.fails(error)
+        self.assertEqual(self.counted(), (2, 3), "both kinds are counted together")
+        self.fails()
+        self.assertEqual(self.counted(), (3, 0))
+        self.assertEqual([event[0] for event in self.events()], ["failing"])
+        self.fails("shown")
+        self.assertEqual(self.counted(), (3, 1))
+        self.deliver()
+        self.assertEqual(self.counted(), (0, 0))
+        self.assertEqual([event[0] for event in self.events()], ["failing", "working"])
 
     def test_the_health_is_kept_for_each_computer_of_each_job(self):
         self.fails(client="c_2")
