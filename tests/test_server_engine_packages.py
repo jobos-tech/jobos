@@ -355,6 +355,65 @@ class Registry(Case):
         _, said = self.choose("no-such-engine")
         self.assertIn("command and only-b,", said, "a name that is not used is not offered")
 
+    def test_one_package_that_holds_a_line_twice_registers_its_engine_once(self):
+        """The same name from the same package, by its name and its version, for the same
+        object is one registration that was read twice, and nothing to choose between."""
+        self.packages.add(points=f"[{engines.GROUP}]\n"
+                                 + "stand-in = stand_in_engine:Engine\n" * 2)
+        self.assertEqual(self.registry()[2:], [("stand-in", f"{PACKAGE} 1.0", None)])
+        with self.assertNoLogs("jobos.server", "WARNING"):
+            engine, missing = self.choose("stand-in")
+        self.assertEqual((engine.name, missing), ("stand-in", None))
+        self.assertEqual(self.packages.notes("imported"), ["stand_in_engine"])
+        self.assertEqual(engines.listed(settings("stand-in"))[2:], [
+            {"name": "stand-in", "source": f"{PACKAGE} 1.0", "chosen": True, "used": True,
+             "says": None}])
+
+    def test_one_package_that_the_environment_lists_twice_registers_its_engine_once(self):
+        self.packages.add()
+        # Read twice, the entry points are what two listings of the one package give.
+        listings = [engines._points(), engines._points()]
+        twice = {name: [point for listing in listings for point in listing[name]]
+                 for name in listings[0]}
+        self.assertEqual([len(points) for points in twice.values()], [2])
+        with mock.patch.object(engines, "_points", return_value=twice):
+            self.assertEqual(self.registry()[2:], [("stand-in", f"{PACKAGE} 1.0", None)])
+            self.assertEqual(self.choose("stand-in")[0].name, "stand-in")
+
+    def test_a_name_that_one_package_registers_for_two_objects_is_used_for_neither(self):
+        self.packages.add(points=f"[{engines.GROUP}]\nstand-in = stand_in_engine:Engine\n"
+                                 "stand-in = stand_in_engine:Bare\n")
+        twice = (f"The name stand-in is registered more than once, by {PACKAGE} 1.0 and "
+                 f"{PACKAGE} 1.0, so it is used from none of them. Uninstall all but one.")
+        self.assertEqual(self.registry()[2:],
+                         [("stand-in", f"{PACKAGE} 1.0, {PACKAGE} 1.0", twice)])
+        self.assertEqual(self.choose("stand-in"),
+                         (None, f"The setting `transcribe.engine` is 'stand-in'. {twice}"))
+        self.assertEqual(self.packages.notes("imported"), [])
+
+    def test_a_name_that_two_packages_register_for_one_object_is_used_from_neither(self):
+        self.packages.add("jobos-engine-b", entries={"same": "stand_in_engine:Engine"})
+        self.packages.add("jobos-engine-a", entries={"same": "stand_in_engine:Engine"},
+                          modules={})
+        twice = ("The name same is registered more than once, by {}, so it is used from "
+                 "none of them. Uninstall all but one.")
+        self.assertEqual(self.registry()[2:], [
+            ("same", "jobos-engine-a 1.0, jobos-engine-b 1.0",
+             twice.format("jobos-engine-a 1.0 and jobos-engine-b 1.0"))])
+        self.assertEqual(self.choose("same")[0], None)
+        self.assertEqual(self.packages.notes("imported"), [])
+        # Two versions of one package are two packages. An environment lists them both
+        # where they lie in two of its directories, which is stood in for here.
+        self.packages.restart()
+        versions = [types.SimpleNamespace(
+            name="same", value="stand_in_engine:Engine",
+            dist=types.SimpleNamespace(name="jobos-engine-a", version=version))
+            for version in ("1.0", "2.0")]
+        with mock.patch.object(engines, "_points", return_value={"same": versions}):
+            self.assertEqual(self.registry()[2:], [
+                ("same", "jobos-engine-a 1.0, jobos-engine-a 2.0",
+                 twice.format("jobos-engine-a 1.0 and jobos-engine-a 2.0"))])
+
     def test_a_name_that_is_not_registered_is_said_with_those_that_are(self):
         said = ("The setting `transcribe.engine` is 'stand-in', and no engine is registered "
                 "under that name: there are faster-whisper and command, and `off` turns "

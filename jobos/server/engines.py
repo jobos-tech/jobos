@@ -41,9 +41,11 @@ the metadata of the installed packages, which imports none of them; a package th
 installed while the server runs is found when the server starts again. Only the engine that
 the settings name is ever loaded, and it is loaded once. The words `faster-whisper`,
 `command` and `off` keep their meaning whatever a package registers under them, and a name
-that is registered more than once is used from no package. An engine that cannot be loaded
-costs a sentence where a transcript would be and a warning in the server's log, and not the
-server. This interface may change until JobOS has a first release.
+that is registered more than once is used from no package. One package that names one
+object twice under a name has registered it once: an environment can list an installed
+package twice. An engine that cannot be loaded costs a sentence where a transcript would be
+and a warning in the server's log, and not the server. This interface may change until
+JobOS has a first release.
 
 `choose` picks one from the server's settings, and `listed` says what there is to choose.
 """
@@ -375,6 +377,18 @@ def _points() -> dict[str, list]:
     return found
 
 
+def _once(named: list[tuple[str, Any]]) -> list[tuple[str, Any]]:
+    """The entry points of one name with the package of each, as `named` has them, without
+    those that say again what one before them says: the same package, by its name and its
+    version, with the same object. A package's file of entry points can hold a line twice,
+    and an environment can list one installed package twice. Either is one registration,
+    and nothing could be uninstalled to make it one."""
+    said: dict[tuple[str, str], tuple[str, Any]] = {}
+    for package, point in named:
+        said.setdefault((package, point.value), (package, point))
+    return list(said.values())
+
+
 def _unused(name: str, packages: list[str]) -> str | None:
     """Why the name that `packages` register is not used, None where it is."""
     own = "an engine of a package needs a name of its own."
@@ -394,8 +408,8 @@ def _read() -> tuple[list[Entry], str | None]:
     try:
         found = []
         for name, points in sorted(_points().items()):
-            named = sorted(((_package(point), point) for point in points),
-                           key=lambda pair: pair[0])
+            named = _once(sorted(((_package(point), point) for point in points),
+                                 key=lambda pair: pair[0]))
             packages = [package for package, _ in named]
             unused = _unused(name, packages)
             found.append(Entry(name, ", ".join(packages), unused=unused,
