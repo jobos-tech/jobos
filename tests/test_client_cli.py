@@ -411,6 +411,66 @@ class TwoComputers(unittest.TestCase):
         self.assertIsNotNone(pairing.load(self.client_dirs))
         self.assertTrue(pairing.paired_flag(self.client_dirs).exists())
 
+    def test_the_loop_forgets_a_pairing_that_the_computer_has_left_on_the_server(self):
+        """`jobos client leave` tells the server first. Where it got no further than that,
+        the running recorder learns from the server's refusal that the pairing is over."""
+        self.assertEqual(self.join()[0], 0)
+        stop = threading.Event()
+        with mock.patch.object(client_run, "_WAITS", (0.05,) * 5):
+            loop = threading.Thread(target=client_run.upload_until, args=(stop, self.client_dirs),
+                                    kwargs={"interval": 0.05, "report_every": 0.0})
+            loop.start()
+            self.addCleanup(loop.join, 10)
+            self.addCleanup(stop.set)
+            store = Store(server_run.store_path(self.server_dirs))
+            self.addCleanup(store.close)
+            [paired] = store.clients()
+            self.wait_for(lambda: store.client(paired.id).status)
+
+            with self.assertLogs("jobos.client", level="WARNING") as logged:
+                store.leave(paired.id)
+                self.wait_for(lambda: pairing.load(self.client_dirs) is None)
+            self.assertIn("recording stops", logged.output[0])
+            self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
+
+    def refused_for_a_pairing_that_was_replaced(self, word):
+        """Have the loop refused with `word` for a pairing that `leave` and `join` replaced
+        while its pass was on the way. The pairing made since has to stay and to be used."""
+        self.assertEqual(self.join()[0], 0)
+        name = self.record("v", T0)
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        real, since = client_run.Uploader.run_once, []
+
+        def run_once(uploader, **more):
+            if not since:
+                client, token = store.pair(store.invite("acme"), "laptop", "linux")
+                since.append(pairing.Pairing(self.url, client.id, token,
+                                             {"slug": "acme", "name": "Acme Ltd"}))
+                pairing.save(self.client_dirs, since[0])
+                raise Refused(410, {"error": word, "message": "this pairing has ended"})
+            return real(uploader, **more)
+
+        stop = threading.Event()
+        with mock.patch.object(client_run, "_WAITS", (0.05,) * 5), \
+                mock.patch.object(client_run.Uploader, "run_once", run_once):
+            loop = threading.Thread(target=client_run.upload_until, args=(stop, self.client_dirs),
+                                    kwargs={"interval": 0.05, "report_every": 0.0})
+            loop.start()
+            self.addCleanup(loop.join, 10)
+            self.addCleanup(stop.set)
+            self.wait_for(lambda: store.segments("acme"))
+        self.assertEqual(pairing.load(self.client_dirs), since[0])
+        self.assertTrue(pairing.paired_flag(self.client_dirs).exists())
+        self.assertEqual([(found["name"], found["client"]) for found in store.segments("acme")],
+                         [(name, since[0].client)], "delivered under the pairing made since")
+
+    def test_a_revocation_of_an_earlier_pairing_does_not_remove_the_one_made_since(self):
+        self.refused_for_a_pairing_that_was_replaced("revoked")
+
+    def test_a_leaving_of_an_earlier_pairing_does_not_remove_the_one_made_since(self):
+        self.refused_for_a_pairing_that_was_replaced("left")
+
     def recorder_that_ends(self, when):
         """A stand-in for the supervisor. It has recorded two segments by the time the upload
         loop starts, and its run ends once `when()` is true or it is told to stop. As it ends

@@ -153,9 +153,10 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
     """Keep the ring delivered until `stop` is set.
 
     A computer that is not paired waits and looks again, so that pairing it needs no restart.
-    When the server says the pairing was ended, the computer forgets the server, which also
-    stops the recorder. A pass that fails, because the server is away or a file of this
-    computer cannot be read or written, is tried again later; nothing ends the loop but `stop`.
+    When the server says the pairing was ended, by its owner or by this computer's own
+    leaving, the computer forgets the server, which also stops the recorder. A pass that
+    fails, because the server is away or a file of this computer cannot be read or written,
+    is tried again later; nothing ends the loop but `stop`.
     """
     loop = _Loop(dirs, interval, report_every)
     try:
@@ -209,10 +210,17 @@ class _Loop:
                 self.api.status(report(dirs, self.last))
                 self.reported = time.monotonic()
         except Refused as refused:
-            if refused.error != "revoked":
+            if refused.error not in ("revoked", "left"):
                 raise
-            log.warning("the server ended this computer's pairing; recording stops")
-            pairing.clear(dirs)
+            # What was refused is the pairing this pass was made with. If the computer has
+            # left and been paired anew since the pass began, another pairing is on disk
+            # by now, and that one is not this refusal's to remove.
+            if pairing.load(dirs) == current:
+                log.warning("%s; recording stops",
+                            "the server ended this computer's pairing"
+                            if refused.error == "revoked" else
+                            "this computer's pairing has ended on the server")
+                pairing.clear(dirs)
             return 0.0
         return 0.0 if self.last.waiting else self.interval
 
