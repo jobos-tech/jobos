@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+from pathlib import Path
 
 from jobos import __version__, paths
 
@@ -14,6 +16,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="Records the work on a job and keeps it, per job, for an agent to use.",
     )
     parser.add_argument("--version", action="version", version=f"jobos {__version__}")
+    parser.add_argument("--home", metavar="DIR",
+                        help="keep the files of this run under DIR, as the variable JOBOS_HOME "
+                             "does: a second, separate copy of JobOS on one account")
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
 
     from jobos import hermes
@@ -43,6 +48,10 @@ def _paths(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.home:
+        # Through the environment, so that the programs this run starts use the same files.
+        # Absolute, because they need not start in this directory.
+        os.environ["JOBOS_HOME"] = str(Path(args.home).expanduser().absolute())
     run = getattr(args, "run", None)
     if run is None:
         parser.print_help()
