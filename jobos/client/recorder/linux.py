@@ -1,0 +1,960 @@
+"""Capture on Linux: where pictures and sound come from, and when recording is allowed.
+
+A writer's ffmpeg reads the sound itself from PulseAudio, or from PipeWire through its
+PulseAudio interface: what the default output plays, and the default input.
+
+On X11 ffmpeg reads the display itself as well, and nothing has to be granted. On Wayland a
+program sees the screen only through a ScreenCast session of the desktop portal, which a person
+grants in the desktop's own dialog. Two programs serve that case. Both are this module, run with
+a verb:
+
+    hold    opens the ScreenCast session, keeps it open, and gives each feeder a PipeWire
+            connection to it
+    feed    reads the session's pictures through GStreamer, encodes them as H.264 and writes
+            them to the writer's ffmpeg, which only cuts the files
+
+The holder is a process of its own because it alone needs the D-Bus and GLib bindings (`dbus`
+and `gi`), which come as packages of the distribution, and because its dialog may stay open
+for as long as the person likes while the supervisor goes on with its passes.
+
+One feeder serves a session from its first file to its last. A desktop sends a picture when a
+share opens and when the screen changes, so a second reader of the same share would see nothing
+for as long as the screen stands still. For the same reason a feeder that has to be replaced is
+given a new session and not the old one.
+
+The portal hands out a restore token with every session it starts. The token is kept, so the
+person is asked once and later sessions open without the dialog.
+
+The state directory holds three files of this module:
+
+    capture.json           the last `Capture.report`, for programs that wait for an answer
+    portal-token           the restore token
+    allow-screen.request   `{"id": "<text>"}`, written by a program that asks for the dialog on
+                           the person's behalf. `capture.json` answers with the same id as
+                           `consent_request`, and the request file is removed.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import re
+import select
+import shlex
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from jobos import files, paths
+from jobos.client.recorder import helper, helper_environment
+
+DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
+"""The variables that name a session's display, and the Hyprland instance that draws it, which
+`hyprctl` needs."""
+
+X11_SOCKETS = Path("/tmp/.X11-unix")
+"""Where a local X server listens: display `:N` on the socket `X<N>`."""
+
+OWN_DISPLAY = "display"
+"""How the session id starts when the session is a display of the user's own X server and not
+a login on a seat."""
+
+NO_PICTURE = 3
+NEW_FILE = 4
+"""Exit codes by which a feeder asks for a fresh ScreenCast session: it got no picture at all,
+or its stream can no longer continue the file being written."""
+
+SLEPT_SECONDS = 5
+"""The stream repeats its last picture while the screen is still, so bytes arrive all the time.
+When none arrive for this long, or the clock jumps by more, the computer slept or the stream
+stopped, as it can when the screen changes its size."""
+
+DESCRIPTION = re.compile(rb"\x00\x00\x01\x67(.+?)\x00\x00\x01", re.S)
+"""The unit of an H.264 byte stream that describes its pictures, their size among the rest. One
+precedes every key frame."""
+
+FIRST_PICTURE_SECONDS = 20
+"""How long a feeder waits for the first bytes of its stream."""
+
+RESTORE_SECONDS = 2
+"""How long opening a session from a saved token may take. A token that still holds is honoured
+at once; a portal that takes longer is showing its dialog, which nobody asked for."""
+
+
+def _read(path: Path) -> dict:
+    """The JSON object in `path`; an empty one when the file is missing, unreadable or holds
+    anything else. These files are written by other programs and by earlier runs."""
+    try:
+        value = files.read_json(path)
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _output(*command: str) -> str:
+    """What a system command prints, or "" when it fails or takes longer than two seconds."""
+    try:
+        return subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL,
+                                       timeout=2).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def local_session() -> tuple[str, str, bool]:
+    """The session to record, as `(id, type, locked)`: this user's graphical login on a seat.
+
+    The login that is in front of its seat is taken. Failing that it is the first local one,
+    which then counts as locked whatever logind's `LockedHint` says: a display manager can lock
+    by starting its greeter on another virtual terminal without setting the hint, as LightDM
+    does, and an X11 session that is not in front records black pictures.
+
+    The logins are logind's, because nothing else tells a login at the screen from the rest.
+    The user's service manager outlives a login and is started by an ssh login too, and
+    `graphical-session.target` is not active in every desktop.
+
+    Without a graphical login, a display of the user's own X server counts (`own_display`). It
+    is never locked: the virtual display behind a remote desktop has no seat that another
+    session could be in front of.
+
+    With neither, the id is "" and the type "none".
+    """
+    found = ("", "none", False)
+    for line in _output("loginctl", "list-sessions", "--no-legend", "--no-pager").splitlines():
+        fields = line.split()
+        if len(fields) < 2 or fields[1] != str(os.getuid()):
+            continue
+        sid = fields[0]
+        shown = _output("loginctl", "show-session", sid, "-p", "Seat", "-p", "Remote",
+                        "-p", "Class", "-p", "Type", "-p", "Active", "-p", "State",
+                        "-p", "LockedHint")
+        props = dict(entry.split("=", 1) for entry in shown.splitlines() if "=" in entry)
+        if (props.get("Remote") != "no" or not props.get("Seat") or props.get("Class") != "user"
+                or props.get("Type") not in ("wayland", "x11")
+                or props.get("State") == "closing"):
+            continue
+        active = props.get("Active") == "yes" or props.get("State") == "active"
+        locked = props.get("LockedHint") == "yes" or not active
+        if active:
+            return sid, props["Type"], locked
+        if not found[0]:
+            found = (sid, props["Type"], locked)
+    if not found[0]:
+        display = own_display(display_environment())
+        if display:
+            return f"{OWN_DISPLAY}{display}", "x11", False
+    return found
+
+
+def own_display(env: dict) -> str:
+    """The display in `env` if an X server of this user draws it outside a login, else "".
+
+    That is Xvfb or Xvnc behind a remote desktop. The display must be local (`:N`, no host
+    part) and its socket must exist and belong to this user. That leaves out a display forwarded
+    over ssh, the server of another account such as a display manager's greeter, and a server
+    that has exited.
+    """
+    display = env.get("DISPLAY", "")
+    match = re.fullmatch(r":(\d+)(?:\.\d+)?", display)
+    if not match:
+        return ""
+    try:
+        info = (X11_SOCKETS / f"X{match.group(1)}").lstat()
+    except OSError:
+        return ""
+    return display if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() else ""
+
+
+def hyprland_locked(env: dict) -> bool:
+    """Whether a lock screen covers a monitor of the Hyprland instance that `env` names.
+
+    A lock screen on Hyprland does not always tell logind, so `LockedHint` can stay unset.
+    While one covers a monitor, Hyprland lists `LOCK` among the reasons that monitor cannot be
+    handed to a single window (`solitaryBlockedBy`). If Hyprland does not answer, the screen
+    counts as unlocked.
+    """
+    if not env.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return False
+    try:
+        monitors = json.loads(subprocess.check_output(
+            ["hyprctl", "-j", "monitors"], text=True, stderr=subprocess.DEVNULL, timeout=2,
+            env={**os.environ, **env}))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+    return isinstance(monitors, list) and any(
+        isinstance(monitor, dict) and "LOCK" in (monitor.get("solitaryBlockedBy") or ())
+        for monitor in monitors)
+
+
+def display_environment() -> dict:
+    """The display variables that the session exported to the user's service manager.
+
+    The recorder is started by that manager and not by the desktop, so its own environment
+    lacks them or holds those of an earlier login.
+    """
+    env = {}
+    for line in _output("systemctl", "--user", "show-environment").splitlines():
+        name, _, value = line.partition("=")
+        if name in DISPLAYS and value:
+            # A value with unusual characters is printed quoted for a shell.
+            try:
+                env[name] = shlex.split(value)[0]
+            except (ValueError, IndexError):
+                pass
+    return env
+
+
+def defaults() -> tuple[str, str]:
+    """The sound server's default output and default input, each "" when there is none."""
+    return _output("pactl", "get-default-sink"), _output("pactl", "get-default-source")
+
+
+def _size_and_time(segment) -> tuple[int, float]:
+    """The size and the time of the last write of a segment, which is either
+    `(path, size, time)` or an object with `size` and `mtime`, as `jobos.ring.Segment` is."""
+    if hasattr(segment, "mtime"):
+        return segment.size, segment.mtime
+    return segment[1], segment[2]
+
+
+class Capture:
+    """The capture side of one recorder on Linux.
+
+    The supervisor calls `signal` on every pass. That finds the session, keeps the holder of
+    the ScreenCast session in step with it and says whether recording is allowed. The other
+    methods answer for a writer the supervisor is about to start or has just lost. The writers
+    still cut and watch their own files.
+    """
+
+    audio_maps = ("0:a", "1:a")
+    """Where ffmpeg finds the far and the near side among the inputs of `audio_inputs`."""
+
+    def __init__(self, cfg, writers, die_with_parent):
+        self.cfg = cfg
+        self.video, self.audio = writers
+        self.die_with_parent = die_with_parent
+        state = Path(cfg.get("state_dir") or paths.dirs().state)
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.status = state / "capture.json"
+        self.token = state / "portal-token"
+        self.request = state / "allow-screen.request"
+        self.pause = Path(cfg["pause_path"])
+        self.session = None     # (id, type) of the session being recorded
+        self.locked = False
+        # Set when the desktop itself ended the share: the monotonic time from which logind is
+        # asked whether a lock or a logout explains it (`_closed_by_whom`).
+        self.closed_at = 0.0
+        self.env = {}           # the session's display variables
+        self.devices = None     # the default output and input the sound writer started with
+        self.check_at = 0       # monotonic time of the next look at the default devices
+        self.holder = None      # the process that holds the ScreenCast session
+        self.socket = None      # where the holder gives out PipeWire connections
+        self.asking = ""        # the request whose dialog is open
+        # A restart must not try a token again that last time needed the dialog, so the answers
+        # are taken over from the previous run. X11's "not_needed" says nothing about a token.
+        before = _read(self.status)
+        self.consent = before.get("consent", "unknown")
+        if self.consent == "not_needed":
+            self.consent = "unknown"
+        self.answered = before.get("consent_request", "")
+        self.last_picture = before.get("last_picture_at")
+        self.portal = "closed"
+        self.error = ""
+        self.gate = "no_session"
+
+    @property
+    def wayland(self) -> bool:
+        return bool(self.session) and self.session[1] == "wayland"
+
+    def set_environment(self, env: dict) -> None:
+        """Put the session's display into `env`, the environment of a process about to start.
+
+        What `env` said about a display before is removed first, so that no process is given the
+        access cookie of an earlier session when the present one has none.
+        """
+        for name in DISPLAYS:
+            env.pop(name, None)
+        env.update(self.env)
+
+    def _session(self) -> None:
+        """Find the session. When it has changed, end what belonged to the old one."""
+        sid, kind, self.locked = local_session()
+        session = (sid, kind)
+        if session != self.session:
+            self.closed_at = 0.0
+            self.video.stop()
+            self.audio.stop()
+            self.close()
+            # The new session chooses its encoder afresh and owes no wait that the old one
+            # earned.
+            self.video.encoder = None
+            self.video.encoder_failures = 0
+            self.video.next_start_at = self.audio.next_start_at = 0
+            self.session = session
+            self.env = {}
+            self.error = ""
+        # During the first passes after a login the service manager may not know the display
+        # yet, and on Wayland it can know an X display before the compositor's own.
+        if sid and (not self.env or self.wayland and not self.env.get("WAYLAND_DISPLAY")):
+            self.env = display_environment()
+            if kind == "x11":
+                self.env.pop("WAYLAND_DISPLAY", None)
+        self.cfg["display"] = self.env.get("DISPLAY", "")
+        self.cfg["xauthority"] = self.env.get("XAUTHORITY")
+        if kind == "wayland" and not self.locked:
+            self.locked = hyprland_locked(self.env)
+
+    def audio_inputs(self) -> list[str]:
+        """ffmpeg's input arguments for the far and the near side, in that order.
+
+        The default devices are looked up at every start of the sound writer, also when it only
+        starts its next file. A side without a device gets silence, so that every file has both
+        tracks.
+        """
+        self.devices = sink, source = defaults()
+        self.check_at = time.monotonic() + 30
+        # Without a microphone the default input can be the monitor of the output, which would
+        # record the far side twice.
+        microphone = source and not source.endswith(".monitor")
+        inputs = []
+        for present, name in ((sink, "@DEFAULT_MONITOR@"), (microphone, "@DEFAULT_SOURCE@")):
+            if present:
+                inputs += ["-f", "pulse", "-use_wallclock_as_timestamps", "1", "-i", name]
+            else:
+                # Generated silence comes as fast as it is taken. `-re` holds it to the clock,
+                # which is what paces the file when neither side has a device.
+                inputs += ["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
+        return inputs
+
+    def _program(self, verb: str, *arguments: object) -> list[str]:
+        return helper("linux", verb, *arguments, python=self.cfg.get("python"))
+
+    @property
+    def lasting(self) -> tuple[str, ...]:
+        """The writers whose feeder serves the whole session while ffmpeg cuts the files.
+
+        On Wayland that is the picture: a second reader of a share has no picture for as long
+        as the screen stands still, so a feeder per file would leave a gap at the start of each.
+        """
+        return ("video",) if self.wayland else ()
+
+    def video_arguments(self):
+        """What encodes the picture, for the status, and the arguments by which the writer's
+        ffmpeg takes the stream a feeder has encoded; None on X11, where ffmpeg grabs and
+        encodes the display itself."""
+        if not self.wayland:
+            return None
+        # The stream is bare H.264 without times; ffmpeg dates the pictures by counting them at
+        # the frame rate. It names its first file when it opens it, which is after it has
+        # studied its input, so it is told to study next to nothing: the name must be the time
+        # the stream began.
+        return "x264enc", ["-fpsprobesize", "0", "-analyzeduration", "100000",
+                           "-fflags", "+genpts", "-f", "h264",
+                           "-framerate", str(self.cfg["fps"]), "-i", "-", "-c", "copy"]
+
+    def feeder_command(self, writer="video"):
+        """The command of the process that feeds `writer`'s ffmpeg, or None when ffmpeg reads
+        its source itself."""
+        if writer != "video" or not self.wayland:
+            return None
+        cfg = self.cfg
+        return self._program("feed", self.socket, cfg["fps"], cfg["gop_seconds"],
+                             cfg["video_crf"], cfg["video_preset"])
+
+    def feeder_exit(self, code, writer="video"):
+        """Told by the supervisor that the feeder of a running writer ended with `code`."""
+        if code == NO_PICTURE:
+            self.error = "no picture from the Wayland stream"
+        elif code != NEW_FILE:
+            return
+        # The holder stays and replaces its session: the next reader of the present one would
+        # wait for the screen to change. The next pass waits for the holder's answer before a
+        # new feeder is given the new stream.
+        self.holder.send_signal(signal.SIGHUP)
+        self.portal = "closed"
+        self.video.next_start_at = time.time() + 1
+
+    def _start(self, request: str) -> None:
+        """Start the holder: with the dialog for `request`, or from the saved token for ""."""
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        if not runtime:
+            self._failed("no XDG_RUNTIME_DIR", request)
+            return
+        self.socket = Path(runtime) / f"jobos-ring-{os.getpid()}.sock"
+        env = helper_environment(dict(os.environ))
+        self.set_environment(env)
+        command = self._program("hold", self.socket, self.token, self.pause,
+                                "ask" if request else "restore")
+        try:
+            self.holder = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=self.video.logfh, env=env, preexec_fn=self.die_with_parent)
+        except OSError as exc:
+            self._failed(str(exc), request)
+            return
+        self.asking = request
+        self.portal = "closed"
+
+    def close(self) -> None:
+        """End the holder and with it the share."""
+        if self.holder:
+            self.holder.terminate()
+            try:
+                self.holder.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.holder.kill()
+                self.holder.wait()
+            self.holder.stdout.close()
+            self.holder = None
+            self.socket.unlink(missing_ok=True)
+        self.asking = ""
+        self.portal = "closed"
+
+    def _failed(self, error: str, request: str) -> None:
+        self.close()
+        self.portal = "error"
+        self.error = error
+        if request:
+            self.answered = request
+            self.consent = "denied"
+
+    def _answer(self) -> None:
+        """Take in what the holder has said, without waiting for it: the person may be looking
+        at the dialog for as long as they like, and the gate must go on meanwhile."""
+        if not self.holder:
+            return
+        pipe = self.holder.stdout
+        if self.portal == "open":
+            if select.select([pipe], [], [], 0)[0]:
+                try:
+                    answer = json.loads(pipe.readline())
+                except ValueError:
+                    answer = {}
+                if answer.get("closed"):
+                    self._outside_close()
+                    return
+            if self.holder.poll() is not None:
+                self._failed("the portal holder exited", "")
+            return
+        if not select.select([pipe], [], [], 0)[0]:
+            return
+        try:
+            answer = json.loads(pipe.readline())
+        except ValueError:
+            self._failed("the portal holder gave no answer", self.asking)
+            return
+        if "error" in answer:
+            self._failed(answer["error"], self.asking)
+            return
+        self.consent = answer["consent"]
+        if self.asking:
+            self.answered = self.asking
+            self.asking = ""
+        if self.consent == "granted":
+            self.portal = "open"
+            self.error = ""
+        else:
+            self.close()
+
+    def _outside_close(self) -> None:
+        """The desktop ended the share. Some desktops do that when the screen locks, GNOME among
+        them, and every desktop does at a logout; only the person's own stop, at the system's
+        sharing indicator, is a pause. Which of these it was is decided a few seconds later,
+        once logind shows a lock or the end of the session."""
+        self.close()
+        self.closed_at = time.monotonic() + 3
+
+    def _closed_by_whom(self) -> None:
+        if not self.closed_at or time.monotonic() < self.closed_at:
+            return
+        self.closed_at = 0.0
+        sid, kind, locked = local_session()
+        if (sid, kind) == self.session and not locked:
+            # Still logged in and not locked: the person stopped the share.
+            self.pause.touch()
+
+    def _wayland(self, wanted: bool, request: str) -> None:
+        """Bring the holder in line with whether a share is `wanted`, and serve `request`."""
+        if self.closed_at:
+            # Not before `_closed_by_whom` has decided.
+            return
+        if self.asking and self.asking != request:
+            # The request was withdrawn or replaced while its dialog was open.
+            self.close()
+        if self.holder and not wanted and not self.asking:
+            self.close()
+        pending = self.holder
+        self._answer()
+        if self.closed_at or (pending and self.portal == "error"):
+            return
+        if request == self.answered:
+            request = ""
+        if request and self.portal == "open":
+            self.answered = request
+            request = ""
+        if self.portal == "open" and not wanted:
+            self.close()
+        if self.holder:
+            return
+        if request:
+            self._start(request)
+        elif not self.env.get("WAYLAND_DISPLAY"):
+            # logind lists a login before its compositor runs. The first call to the portal
+            # starts it, and a portal started before the desktop has set XDG_CURRENT_DESKTOP
+            # offers no screen sharing to any program until the next login.
+            return
+        elif wanted and self.consent not in ("needed", "denied"):
+            if self.token.is_file():
+                self._start("")
+            else:
+                # A first share needs a person, and the dialog is shown only on request.
+                self.consent = "needed"
+
+    def signal(self, desktop_signal) -> str:
+        """One pass: the name of the display to record, or "" while recording is not allowed.
+
+        `desktop_signal(cfg)` is the supervisor's check that the X display in the settings
+        answers. Why recording is off is left in `gate` for `report`. A request for the dialog
+        is served in every state, so that the permission can be given before this computer is
+        paired.
+        """
+        self._session()
+        self._closed_by_whom()
+        request = _read(self.request).get("id", "")
+        if request == self.answered:
+            request = ""
+        bound = self.cfg.get("bound_path")
+        if bound and not os.path.exists(bound):
+            self.gate = "unbound"
+        elif not self.session[0]:
+            self.gate = "no_session"
+        elif self.pause.exists():
+            self.gate = "paused"
+        elif self.locked:
+            # A locked screen shows nothing of the person's work. A desktop that ends the share
+            # for the lock gets it back from the saved token after the unlock.
+            self.gate = "locked"
+        elif self.wayland and self.closed_at:
+            self.gate = "share_ended"
+        else:
+            self.gate = "recording"
+
+        if self.wayland:
+            self._wayland(self.gate == "recording", request)
+            if self.gate == "recording" and self.closed_at:
+                self.gate = "share_ended"
+            elif self.gate == "recording" and self.portal != "open":
+                self.gate = "consent_needed" if self.env.get("WAYLAND_DISPLAY") else "no_session"
+            display = self.env.get("WAYLAND_DISPLAY") or "wayland"
+        else:
+            if request:
+                # X11 has nothing to grant; the request is answered at once.
+                self.answered = request
+                if not self.session[0]:
+                    self.consent = "denied"
+                    self.error = "no local graphical session"
+            display = ""
+            if self.gate == "recording":
+                if self.cfg["display"]:
+                    display = desktop_signal(self.cfg)
+                if not display:
+                    # Read the environment again on the next pass.
+                    self.gate = "no_session"
+                    self.env = {}
+
+        if self.gate != "recording":
+            # A writer with one dead half no longer counts as alive; its other half is stopped
+            # here too.
+            for writer in (self.video, self.audio):
+                if writer.proc or writer.feeder:
+                    writer.stop()
+            return ""
+        if self.audio.alive() and time.monotonic() >= self.check_at:
+            self.check_at = time.monotonic() + 30
+            if defaults() != self.devices:
+                self.audio.stop()
+        return display
+
+    def report(self, segments) -> dict:
+        """The state of capture for the status file. `segments` are the ring's video segments,
+        oldest first.
+
+            session_type      "x11", "wayland" or "none"
+            seat              whether the session is a login on a seat; None without a session
+            consent           "not_needed" on X11; else "unknown", "needed", "granted", "denied"
+            consent_request   the id of the last request for the dialog that was answered
+            portal            "closed", "open" or "error"
+            last_picture_at   when the newest video segment that holds anything was written to
+            gate              "recording", or why not: "unbound" (this computer is not paired),
+                              "no_session", "paused", "locked", "share_ended", "consent_needed"
+            error             the last fault, "" without one
+            updated_at        when this report was made
+        """
+        if segments:
+            size, written = _size_and_time(segments[-1])
+            if size > 0:
+                self.last_picture = written
+                if written >= self.video.started_at and self.gate == "recording":
+                    self.error = ""
+        kind = self.session[1] if self.session else "none"
+        # False for a display of the user's own X server, which has no login seat.
+        seat = None if kind == "none" else not self.session[0].startswith(OWN_DISPLAY)
+        return {"session_type": kind, "seat": seat,
+                "consent": "not_needed" if kind == "x11" else self.consent,
+                "consent_request": self.answered, "portal": self.portal,
+                "last_picture_at": self.last_picture, "gate": self.gate,
+                "error": self.error, "updated_at": time.time()}
+
+    def write_status(self, report: dict) -> None:
+        """Write `report` to `capture.json`, then remove a request that it answers."""
+        try:
+            files.write_json(self.status, report, private=True)
+            if self.answered and _read(self.request).get("id") == self.answered:
+                self.request.unlink(missing_ok=True)
+        except OSError as exc:
+            self.error = str(exc)
+
+
+# -- the holder of the ScreenCast session --------------------------------------------------
+
+BUS = "org.freedesktop.portal.Desktop"
+DESKTOP = "/org/freedesktop/portal/desktop"
+REQUEST = "org.freedesktop.portal.Request"
+SESSION = "org.freedesktop.portal.Session"
+
+
+class Portal:
+    """One ScreenCast session at a time, through the desktop portal.
+
+    A portal method answers twice: its reply names a request object, and the outcome comes
+    later as that object's `Response` signal. `_call` makes one call of the pair.
+    """
+
+    def __init__(self, dbus, glib):
+        self.dbus = dbus
+        self.glib = glib
+        self.bus = dbus.SessionBus()
+        self.sender = self.bus.get_unique_name()[1:].replace(".", "_")
+        self.cast = dbus.Interface(self.bus.get_object(BUS, DESKTOP),
+                                   "org.freedesktop.portal.ScreenCast")
+        self.counter = 0
+        self.session = None
+        self.deadline = None    # monotonic time by which `open` must have its answers
+
+    def _close(self, path, interface) -> None:
+        target = self.bus.get_object(BUS, path, introspect=False)
+        try:
+            self.dbus.Interface(target, interface).Close(timeout=2)
+        except self.dbus.DBusException:
+            pass    # A request that was cancelled may have closed its session already.
+
+    def _call(self, method, *arguments, **options):
+        """Call a portal method and wait for its response; return the results.
+
+        Raises TimeoutError when `deadline` passes first, after withdrawing the request, and
+        PermissionError when the person or the portal refuses.
+        """
+        self.counter += 1
+        token = f"jobos{os.getpid()}n{self.counter}"
+        path = f"{DESKTOP}/request/{self.sender}/{token}"
+        options["handle_token"] = token
+        loop = self.glib.MainLoop()
+        answer = {}
+
+        def response(code, results):
+            answer.update(code=int(code), results=results)
+            loop.quit()
+
+        def failed(error):
+            answer["error"] = error
+            loop.quit()
+
+        # The path of the request follows from the token, so the signal can be awaited before
+        # the call is made: a restore may answer at once.
+        match = self.bus.add_signal_receiver(response, signal_name="Response",
+                                             dbus_interface=REQUEST, bus_name=BUS, path=path)
+        timer = None
+        try:
+            if self.deadline is not None:
+                left = int(1000 * (self.deadline - time.monotonic()))
+                if left <= 0:
+                    raise TimeoutError
+                timer = self.glib.timeout_add(left, loop.quit)
+            method(*arguments, self.dbus.Dictionary(options, signature="sv"),
+                   reply_handler=lambda handle: None, error_handler=failed)
+            loop.run()
+        finally:
+            match.remove()
+            # A timer that has fired is gone already.
+            if timer and answer:
+                self.glib.source_remove(timer)
+        if not answer:
+            # Closing the request takes the dialog off the screen.
+            self._close(path, REQUEST)
+            raise TimeoutError
+        if "error" in answer:
+            raise answer["error"]
+        if answer["code"]:
+            raise PermissionError
+        return answer["results"]
+
+    def open(self, token: str, interactive: bool) -> tuple[int, str]:
+        """Open a session on one monitor; return the stream's PipeWire node and a new restore
+        token, "" if the portal gave none.
+
+        With `interactive` the person has as long as they like. Without it the whole opening
+        has `RESTORE_SECONDS`.
+        """
+        self.deadline = None if interactive else time.monotonic() + RESTORE_SECONDS
+        dbus = self.dbus
+        created = self._call(self.cast.CreateSession,
+                             session_handle_token=f"jobos{os.getpid()}s{self.counter}")
+        self.session = dbus.ObjectPath(created["session_handle"])
+        # One monitor (type 1), the pointer drawn into the picture (cursor mode 2), and a
+        # permission that lasts until the person takes it back (persist mode 2).
+        options = {"types": dbus.UInt32(1), "multiple": False,
+                   "cursor_mode": dbus.UInt32(2), "persist_mode": dbus.UInt32(2)}
+        if token:
+            options["restore_token"] = token
+        self._call(self.cast.SelectSources, self.session, **options)
+        started = self._call(self.cast.Start, self.session, "")
+        return int(started["streams"][0][0]), str(started.get("restore_token", ""))
+
+    def remote(self) -> int:
+        """A new PipeWire connection that sees the session's stream, as a file descriptor."""
+        return self.cast.OpenPipeWireRemote(
+            self.session, self.dbus.Dictionary({}, signature="sv"), timeout=5).take()
+
+    def serve(self, server, node) -> str:
+        """Give every feeder that connects to `server` a connection of its own, until something
+        ends the session.
+
+        Returns "reopen" after SIGHUP, "closed" when the desktop ended the session and "stop"
+        after SIGTERM. The loop runs also while no feeder connects, so that the desktop's close
+        is noticed.
+        """
+        loop = self.glib.MainLoop()
+        outcome = "stop"
+
+        def closed(*_):
+            nonlocal outcome
+            outcome = "closed"
+            loop.quit()
+
+        def reopen():
+            nonlocal outcome
+            outcome = "reopen"
+            loop.quit()
+            return True
+
+        def stop():
+            loop.quit()
+            return True
+
+        def connect(*_):
+            try:
+                with server.accept()[0] as client:
+                    send_remote(client, self.remote(), node)
+            except (OSError, self.dbus.DBusException) as exc:
+                print(f"PipeWire connection: {exc}", file=sys.stderr)
+            return True
+
+        match = self.bus.add_signal_receiver(closed, signal_name="Closed", dbus_interface=SESSION,
+                                             bus_name=BUS, path=self.session)
+        glib = self.glib
+        sources = [glib.io_add_watch(server.fileno(), glib.PRIORITY_DEFAULT, glib.IO_IN, connect),
+                   glib.unix_signal_add(glib.PRIORITY_DEFAULT, signal.SIGHUP, reopen),
+                   glib.unix_signal_add(glib.PRIORITY_DEFAULT, signal.SIGTERM, stop)]
+        try:
+            loop.run()
+        finally:
+            # From here on a close is this program's own and not to be reported.
+            match.remove()
+            for source in sources:
+                glib.source_remove(source)
+        return outcome
+
+    def close(self) -> None:
+        if self.session:
+            self._close(self.session, SESSION)
+            self.session = None
+
+
+def hold(portal, server, token_path: Path, interactive: bool) -> None:
+    """Open a session and serve it, again after each SIGHUP, and tell the supervisor on
+    standard output how each opening went: one JSON object per line.
+
+    Every token the portal gives is saved before the session is served, because a token is
+    good for one use: the next opening needs the one this opening returned.
+    """
+    while True:
+        try:
+            token = token_path.read_text().strip() if token_path.exists() else ""
+            node, replacement = portal.open(token, interactive)
+            if replacement:
+                files.write_atomic(token_path, replacement, private=True)
+            print(json.dumps({"consent": "granted"}), flush=True)
+            outcome = portal.serve(server, node)
+            if outcome == "closed":
+                print(json.dumps({"closed": True}), flush=True)
+            if outcome != "reopen":
+                return
+            # The person granted this share once; its replacement must not ask again.
+            interactive = False
+        except TimeoutError:
+            print(json.dumps({"consent": "needed"}), flush=True)
+            return
+        except PermissionError:
+            print(json.dumps({"consent": "denied"}), flush=True)
+            return
+        finally:
+            portal.close()
+
+
+def run_holder(address, token, pause, mode) -> int:
+    """The program `hold`: keep a ScreenCast session and serve feeders on the socket `address`.
+
+    `mode` is "ask" to show the dialog and "restore" to open from the saved `token` file
+    without one. `pause` is the pause file. The holder leaves it alone: when the desktop ends
+    the share, only the supervisor can tell a locked screen from the person's own stop.
+    """
+    import dbus
+    import dbus.mainloop.glib
+    from gi.repository import GLib
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    address = Path(address)
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            address.unlink(missing_ok=True)
+            server.bind(str(address))
+            address.chmod(0o600)
+            server.listen()
+            hold(Portal(dbus, GLib), server, Path(token), mode == "ask")
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}), flush=True)
+        return 1
+    finally:
+        address.unlink(missing_ok=True)
+    return 0
+
+
+# -- the feeder -----------------------------------------------------------------------------
+
+def send_remote(client, fd: int, node) -> None:
+    """Send a feeder the PipeWire connection `fd` and the stream's node, and let go of `fd`."""
+    try:
+        socket.send_fds(client, [str(node).encode()], [fd])
+    finally:
+        os.close(fd)
+
+
+def receive_remote(client) -> tuple[int, int]:
+    """The PipeWire connection and the stream's node that the holder sends."""
+    node, fds, _, _ = socket.recv_fds(client, 32, 1)
+    if not fds:
+        raise OSError("the portal holder returned no PipeWire connection")
+    return fds[0], int(node)
+
+
+def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
+    """The GStreamer command that reads the stream and writes H.264 to its standard output.
+
+    The source repeats the last picture every 100 ms while the screen is still, and the rate
+    is made constant, because ffmpeg, which cuts the files, dates pictures by counting them.
+    Nothing is held back for a better encode (`zerolatency`), so a file grows within the
+    second. The description of the pictures is sent with every key frame, so that each file can
+    begin with one and a change of the picture's size shows in the stream.
+    """
+    return ["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", f"path={node}",
+            "do-timestamp=true", "keepalive-time=100",
+            "!", "videorate", "!", f"video/x-raw,framerate={fps}/1",
+            "!", "videoconvert", "!", "video/x-raw,format=I420",
+            "!", "x264enc", f"speed-preset={preset}", "tune=zerolatency",
+            "pass=qual", f"quantizer={crf}", f"key-int-max={int(float(gop) * float(fps))}",
+            "!", "h264parse", "config-interval=-1",
+            "!", "video/x-h264,stream-format=byte-stream,alignment=au",
+            "!", "fdsink", "fd=1", "sync=false"]
+
+
+def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
+    """Run the pipeline on the PipeWire connection `fd` and copy what it writes to `out`.
+
+    Returns the feeder's exit code: 0 when the stream ended, NO_PICTURE when nothing came by
+    the monotonic time `deadline`, and NEW_FILE when the pictures changed their size or
+    stopped coming. ffmpeg, downstream, describes every file by the first description it saw
+    and dates pictures by counting them, so neither a new size nor a gap may reach it.
+
+    The pipeline is killed in every case, because an interrupted `gst-launch-1.0` can wait
+    for its source for ever. The kernel is asked to kill it with this process as well, which
+    holds even when the feeder itself is killed. ffmpeg then sees the end of its input and
+    can finish its file.
+    """
+    feeder = os.getpid()
+
+    def die_with_feeder():
+        # prctl(PR_SET_PDEATHSIG, SIGKILL). If the feeder died before this call, there is
+        # nobody left whose death would be reported.
+        if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != feeder:
+            os._exit(1)
+
+    try:
+        proc = subprocess.Popen(pipeline(fd, node, fps, gop, crf, preset),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                pass_fds=[fd], preexec_fn=die_with_feeder)
+    finally:
+        os.close(fd)
+    try:
+        if not select.select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+            return NO_PICTURE
+        data = os.read(proc.stdout.fileno(), 65536)
+        if not data:
+            return NO_PICTURE
+        # The wall clock, because it goes on while the computer sleeps.
+        size, last = None, time.time()
+        while data:
+            found = DESCRIPTION.search(data)
+            if (found and size and found[1] != size) or time.time() - last > SLEPT_SECONDS:
+                return NEW_FILE
+            size = found[1] if found else size
+            last = time.time()
+            out.write(data)
+            out.flush()
+            if not select.select([proc.stdout], [], [], SLEPT_SECONDS)[0]:
+                return NEW_FILE
+            data = os.read(proc.stdout.fileno(), 65536)
+        return 0
+    finally:
+        proc.stdout.close()
+        proc.kill()
+        proc.wait()
+
+
+def feed(address, fps, gop, crf, preset) -> int:
+    """The program `feed`: take a PipeWire connection from the holder at the socket `address`
+    and write the stream, encoded, to standard output. Returns the exit code."""
+    deadline = time.monotonic() + FIRST_PICTURE_SECONDS
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(FIRST_PICTURE_SECONDS)
+            client.connect(address)
+            client.settimeout(max(0, deadline - time.monotonic()))
+            fd, node = receive_remote(client)
+        return encode(fd, node, fps, gop, crf, preset, deadline, sys.stdout.buffer)
+    except BrokenPipeError:
+        # ffmpeg is gone, which is no reason for a new session.
+        return 1
+    except OSError as exc:
+        print(f"Wayland feeder: {exc}", file=sys.stderr)
+        return NO_PICTURE
+
+
+if __name__ == "__main__":
+    programs = {"hold": run_holder, "feed": feed}
+    if len(sys.argv) < 2 or sys.argv[1] not in programs:
+        sys.exit("usage: python -m jobos.client.recorder.linux hold|feed ARGUMENT...")
+    sys.exit(programs[sys.argv[1]](*sys.argv[2:]))

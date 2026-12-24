@@ -1,0 +1,1147 @@
+"""Capture on Linux, against a seat, a sound server, a portal and programs that are all faked.
+
+None of these tests looks at this computer's screen or listens to it. logind, the user's service
+manager, the sound server, Hyprland and GStreamer are shell scripts in a temporary directory
+that answer from files there. The portal is made of mocks. The supervisor's writers are
+stand-ins that start no process. Only the last tests run a real ffmpeg, on a generated stream.
+"""
+
+import io
+import json
+import os
+import shlex
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from jobos import files, ring
+from jobos.client import recorder
+from jobos.client.recorder import linux
+
+linux_only = unittest.skipUnless(
+    sys.platform == "linux", "capture on Linux is put to work on Linux only")
+needs_ffmpeg = unittest.skipUnless(
+    shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
+
+T0 = 1773483300  # 2026-03-14 10:15:00 UTC
+
+
+class Process:
+    """A child process that is only pretended, and remembers what was done to it."""
+
+    def __init__(self, command, **options):
+        self.args = list(command)
+        self.options = options
+        self.returncode = None
+        self.signals = []
+        self.stdout = None
+
+    def poll(self):
+        return self.returncode
+
+    def send_signal(self, number):
+        self.signals.append(number)
+
+    def terminate(self):
+        self.signals.append(signal.SIGTERM)
+        self.returncode = -signal.SIGTERM
+
+    def kill(self):
+        self.returncode = -9
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+class HolderProcess(Process):
+    """The holder of the share as the capture module has it: a process that says on its
+    standard output how the opening went, one JSON object per line."""
+
+    def __init__(self, command, **options):
+        super().__init__(command, **options)
+        reading, writing = os.pipe()
+        self.stdout = os.fdopen(reading, "rb")
+        self.says = os.fdopen(writing, "w")
+
+    def say(self, **answer):
+        print(json.dumps(answer), file=self.says, flush=True)
+
+
+class Writer:
+    """What a capture module has of one of the supervisor's writers, with the part of the
+    supervisor's work that follows the capture module's answers.
+
+    A writer is an ffmpeg process, fed by a second one where the capture module names a
+    feeder. It starts again for each file unless the capture module says that its feeder lasts.
+    """
+
+    def __init__(self, name, cfg):
+        self.name = name
+        self.cfg = cfg
+        self.capture = None
+        self.logfh = None
+        self.proc = self.feeder = None
+        self.encoder = None
+        self.encoder_failures = 0
+        self.next_start_at = 0.0
+        self.started_at = 0.0
+        self.segment_started_at = 0.0
+        self.restarts = 0
+
+    def alive(self):
+        return (self.proc is not None and self.proc.poll() is None
+                and (self.feeder is None or self.feeder.poll() is None))
+
+    def start(self):
+        env = dict(os.environ, TZ="UTC")
+        self.capture.set_environment(env)
+        feed = self.capture.feeder_command(self.name)
+        self.feeder = Process(feed, env=env) if feed else None
+        self.proc = Process(self.ffmpeg_command(), env=env)
+        self.started_at = self.segment_started_at = time.time()
+
+    def ffmpeg_command(self):
+        target = os.path.join(self.cfg["root"], ring.segment_name(self.name[0], time.time()))
+        if self.name == "audio":
+            far, near = self.capture.audio_maps
+            return [self.cfg["ffmpeg"], *self.capture.audio_inputs(),
+                    "-map", far, "-map", near, target]
+        given = self.capture.video_arguments()
+        if given:
+            self.encoder, arguments = given
+            return [self.cfg["ffmpeg"], *arguments, target]
+        return [self.cfg["ffmpeg"], "-f", "x11grab", "-i", self.cfg["display"], target]
+
+    def stop(self):
+        ended = self.proc, self.feeder
+        self.proc = self.feeder = None
+        self.end(*ended)
+
+    @staticmethod
+    def end(proc, feeder):
+        for process, number in ((proc, signal.SIGINT), (feeder, signal.SIGTERM)):
+            if process is not None and process.poll() is None:
+                process.send_signal(number)
+                process.returncode = -number
+
+    def tick(self, recording):
+        if not recording:
+            self.stop()
+            return
+        period = self.cfg["segment_seconds"]
+        if (self.alive() and self.name not in self.capture.lasting
+                and time.time() // period != self.segment_started_at // period):
+            ended = self.proc, self.feeder
+            self.start()
+            self.end(*ended)
+        if not self.alive():
+            if self.proc is not None and self.feeder is not None:
+                self.capture.feeder_exit(self.feeder.poll(), self.name)
+            self.stop()
+            if time.time() >= self.next_start_at:
+                self.start()
+                self.restarts += 1
+
+
+def settings(root, **changes):
+    """Recorder settings as a supervisor hands them over, with every path inside `root`."""
+    state = root / "state"
+    cfg = {
+        "profile": "desktop", "capture": "auto", "root": str(root / "ring"),
+        "state_dir": str(state), "pause_path": str(state / "paused"),
+        "bound_path": str(state / "paired"), "python": sys.executable, "ffmpeg": "ffmpeg",
+        "segment_seconds": 300, "fps": 30, "gop_seconds": 2, "video_crf": 28,
+        "video_preset": "veryfast",
+    }
+    cfg.update(changes)
+    return cfg
+
+
+def recorder_of(cfg):
+    """A capture module and its two writers, wired as a supervisor wires them."""
+    writers = Writer("video", cfg), Writer("audio", cfg)
+    capture = linux.Capture(cfg, writers, None)
+    for writer in writers:
+        writer.capture = capture
+    return capture, writers
+
+
+class OnEverySystem(unittest.TestCase):
+    """The module is imported on macOS and Windows as well, where it is never put to work."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.capture, self.writers = recorder_of(settings(Path(directory.name)))
+
+    def test_on_x11_ffmpeg_reads_the_display_itself(self):
+        self.capture.session = ("5", "x11")
+        self.assertEqual(self.capture.lasting, ())
+        self.assertIsNone(self.capture.video_arguments())
+        self.assertIsNone(self.capture.feeder_command("video"))
+        self.assertIsNone(self.capture.feeder_command("audio"))
+
+    def test_on_wayland_one_feeder_hands_ffmpeg_the_picture_already_encoded(self):
+        self.capture.session = ("5", "wayland")
+        self.capture.socket = Path("holder.sock")
+        self.assertEqual(self.capture.lasting, ("video",))
+        self.assertEqual(self.capture.video_arguments(), ("x264enc", [
+            "-fpsprobesize", "0", "-analyzeduration", "100000", "-fflags", "+genpts",
+            "-f", "h264", "-framerate", "30", "-i", "-", "-c", "copy"]))
+        self.assertEqual(self.capture.feeder_command("video"), [
+            sys.executable, "-B", "-m", "jobos.client.recorder.linux",
+            "feed", "holder.sock", "30", "2", "28", "veryfast"])
+        self.assertIsNone(self.capture.feeder_command("audio"))
+
+    def test_the_pipeline_carries_the_recorders_settings(self):
+        command = " ".join(linux.pipeline(7, 46, "15", "3", "27", "veryfast"))
+        for part in ("pipewiresrc fd=7 path=46 do-timestamp=true keepalive-time=100",
+                     "videorate ! video/x-raw,framerate=15/1",
+                     "x264enc speed-preset=veryfast tune=zerolatency",
+                     "pass=qual quantizer=27 key-int-max=45",
+                     "h264parse config-interval=-1",
+                     "stream-format=byte-stream",
+                     "fdsink fd=1 sync=false"):
+            self.assertIn(part, command)
+
+    def test_the_newest_segment_with_bytes_is_the_last_picture_in_either_form(self):
+        self.capture.session = ("5", "x11")
+        name = ring.segment_name("v", T0)
+        self.assertIsNone(self.capture.report([])["last_picture_at"])
+        self.assertIsNone(self.capture.report([(name, 0, 5.0)])["last_picture_at"])
+        self.assertEqual(self.capture.report([(name, 7, 5.0)])["last_picture_at"], 5.0)
+        listed = ring.Segment(name, "v", T0, 7, 6.0)
+        self.assertEqual(self.capture.report([listed])["last_picture_at"], 6.0)
+
+    def test_a_picture_written_since_the_writer_started_settles_an_earlier_fault(self):
+        video = self.writers[0]
+        self.capture.session = ("5", "wayland")
+        self.capture.gate = "recording"
+        self.capture.error = "no picture from the Wayland stream"
+        video.started_at = 10.0
+        name = ring.segment_name("v", T0)
+        self.assertNotEqual(self.capture.report([(name, 7, 9.0)])["error"], "")
+        self.capture.gate = "paused"
+        self.assertNotEqual(self.capture.report([(name, 7, 11.0)])["error"], "")
+        self.capture.gate = "recording"
+        self.assertEqual(self.capture.report([(name, 7, 11.0)])["error"], "")
+
+    def test_what_an_earlier_run_learned_is_taken_over(self):
+        files.write_json(self.capture.status, {
+            "consent": "needed", "consent_request": "one", "last_picture_at": 5.0})
+        again, _ = recorder_of(self.capture.cfg)
+        self.assertEqual((again.consent, again.answered, again.last_picture),
+                         ("needed", "one", 5.0))
+        # That X11 needed no permission says nothing about a Wayland session to come.
+        files.write_json(self.capture.status, {"consent": "not_needed"})
+        again, _ = recorder_of(self.capture.cfg)
+        self.assertEqual(again.consent, "unknown")
+
+    def test_an_unknown_verb_is_refused(self):
+        done = subprocess.run(recorder.helper("linux", "watch"), capture_output=True, text=True,
+                              env=recorder.helper_environment(dict(os.environ)))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("hold|feed", done.stderr)
+
+
+@linux_only
+class Desktop(unittest.TestCase):
+    """A Linux desktop made of files: programs on the PATH that answer from `facts`."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.bin, self.facts, self.sockets = (
+            self.root / name for name in ("bin", "facts", "x11"))
+        for made in (self.bin, self.facts, self.sockets, self.root / "runtime"):
+            made.mkdir()
+        self.enterContext(mock.patch.dict(os.environ, {
+            "PATH": str(self.bin), "XDG_RUNTIME_DIR": str(self.root / "runtime"),
+            # Left over from an earlier login. No process the module starts may be given them.
+            "DISPLAY": ":99", "XAUTHORITY": "/stale/cookie", "WAYLAND_DISPLAY": "stale"}))
+        # The X servers of this computer are no part of the test.
+        self.enterContext(mock.patch.object(linux, "X11_SOCKETS", self.sockets))
+        self.program("loginctl", """
+            case "$1" in
+                list-sessions) cat sessions ;;
+                show-session) cat "session-$2" ;;
+                *) exit 1 ;;
+            esac""")
+        self.program("systemctl", """
+            test "$*" = "--user show-environment" || exit 1
+            echo asked >> environment.asked
+            cat environment""")
+        self.program("pactl", """
+            case "$1" in
+                get-default-sink) cat sink ;;
+                get-default-source) cat source ;;
+                *) exit 1 ;;
+            esac""")
+        self.sound("headset", "microphone")
+        self.login()
+
+    def program(self, name, text):
+        """Put a shell script on the PATH in place of a system program. It runs in `facts`."""
+        path = self.bin / name
+        path.write_text(f"#!/bin/sh\nPATH=/usr/bin:/bin\ncd {shlex.quote(str(self.facts))} "
+                        f"|| exit 1\n{text}\n")
+        path.chmod(0o700)
+
+    def fact(self, name, text):
+        (self.facts / name).write_text(text)
+
+    def sound(self, output, source):
+        self.fact("sink", output)
+        self.fact("source", source)
+
+    def session(self, sid, **properties):
+        """What logind says about one session: a local login of a user on a seat, in front of
+        it and not locked, except for `properties`."""
+        known = {"Type": "x11", "Remote": "no", "Seat": "seat0", "Class": "user", "Active": "yes"}
+        known.update(properties)
+        self.fact(f"session-{sid}", "".join(f"{key}={value}\n" for key, value in known.items()))
+
+    def login(self, kind="x11", sid="5", environment="DISPLAY=:2\nXAUTHORITY='/cookie file'",
+              **properties):
+        """The one session of this user, and the display its desktop told the service manager."""
+        self.fact("sessions", f"{sid} {os.getuid()} user seat0\n")
+        self.session(sid, Type=kind, **properties)
+        self.fact("environment", environment)
+
+    def wayland(self, **properties):
+        self.login("wayland", environment="DISPLAY=:1\nWAYLAND_DISPLAY=wayland-3", **properties)
+
+    def remote_desktop(self, display=":7"):
+        """No login on a seat, only one over ssh, while the service manager names a display
+        that an X server of the user's own draws."""
+        self.cookie = str(self.root / "cookie")
+        self.fact("sessions", f"9 {os.getuid()} user\n")
+        self.session("9", Type="tty", Remote="yes", Seat="")
+        self.fact("environment", f"DISPLAY={display}\nXAUTHORITY={self.cookie}\n")
+
+    def x_server(self, number):
+        """The socket on which a local X server of this user listens for display `:number`."""
+        path = self.sockets / f"X{number}"
+        os.mknod(path, stat.S_IFSOCK | 0o600)
+        return path
+
+
+class Sessions(Desktop):
+    def test_the_local_graphical_login_in_front_of_its_seat_is_chosen(self):
+        # One login for each reason not to be chosen, the seventh being another user's, and
+        # last the one that is.
+        unfit = ({"Remote": "yes"}, {"Seat": ""}, {"Class": "greeter"}, {"Type": "tty"},
+                 {"State": "closing"}, {"Active": "no"}, {"Type": "wayland"}, {})
+        listed = ""
+        for sid, properties in enumerate(unfit):
+            listed += f"{sid} {os.getuid() + (sid == 6)} user seat0\n"
+            self.session(str(sid), **properties)
+        self.fact("sessions", listed)
+        self.assertEqual(linux.local_session(), ("7", "x11", False))
+        self.session("7", LockedHint="yes")
+        self.assertEqual(linux.local_session(), ("7", "x11", True))
+        # With no login in front, the first local one counts, and as locked: nothing of the
+        # person's work is on the screen.
+        (self.facts / "session-7").unlink()
+        self.assertEqual(linux.local_session(), ("5", "x11", True))
+        (self.facts / "session-5").unlink()
+        self.assertEqual(linux.local_session(), ("", "none", False))
+
+    def test_a_display_of_the_users_own_x_server_counts_without_a_login(self):
+        self.remote_desktop(":7")
+        # No server is running for the display.
+        self.assertEqual(linux.local_session(), ("", "none", False))
+        server = self.x_server(7)
+        self.assertEqual(linux.local_session(), ("display:7", "x11", False))
+        self.assertEqual(linux.own_display({"DISPLAY": ":7.0"}), ":7.0")
+        # Forwarded over ssh; the server of another account; a file that is no socket.
+        self.assertEqual(linux.own_display({"DISPLAY": "localhost:10.0"}), "")
+        with mock.patch.object(linux.os, "getuid", return_value=os.getuid() + 1):
+            self.assertEqual(linux.own_display({"DISPLAY": ":7"}), "")
+        server.unlink()
+        server.write_text("")
+        self.assertEqual(linux.local_session(), ("", "none", False))
+        # A login on a seat comes first even when it is not in front: its lock must stop the
+        # recording.
+        self.x_server(3)
+        self.login(environment="DISPLAY=:3", Active="no")
+        self.assertEqual(linux.local_session(), ("5", "x11", True))
+
+
+class Recording(Desktop):
+    """The capture module through the passes of a supervisor."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = settings(self.root)
+        Path(self.cfg["root"]).mkdir()
+        self.paired = Path(self.cfg["bound_path"])
+        self.holders = []
+        self.display_answers = True
+        popen = subprocess.Popen
+        hold = recorder.helper("linux", "hold", python=self.cfg["python"])
+
+        def launch(command, **options):
+            if list(command[:len(hold)]) != hold:
+                return popen(command, **options)
+            holder = HolderProcess(command, **options)
+            self.addCleanup(holder.says.close)
+            self.holders.append(holder)
+            return holder
+
+        self.enterContext(mock.patch.object(subprocess, "Popen", launch))
+        self.start_recorder()
+        self.paired.touch()
+
+    def start_recorder(self):
+        """A recorder starts and finds what an earlier one left in the state directory."""
+        self.capture, self.writers = recorder_of(self.cfg)
+        self.video, self.audio = self.writers
+        self.addCleanup(self.capture.close)
+
+    def desktop_signal(self, cfg):
+        """The supervisor's check of the X display: its name while it answers."""
+        return cfg["display"] if self.display_answers else ""
+
+    def pictures(self):
+        return [(segment.name, segment.size, segment.mtime)
+                for segment in ring.list_segments(self.cfg["root"]) if segment.track == "v"]
+
+    def tick(self):
+        """One pass of a supervisor. Returns the state of capture that it wrote."""
+        display = self.capture.signal(self.desktop_signal)
+        for writer in self.writers:
+            writer.tick(bool(display))
+        report = self.capture.report(self.pictures())
+        self.capture.write_status(report)
+        written = files.read_json(self.capture.status)
+        self.assertEqual(written, report)
+        return written
+
+    def recording(self):
+        return self.video.alive() and self.audio.alive()
+
+    def stopped(self):
+        return not self.video.alive() and not self.audio.alive()
+
+    def ask(self, ident="one"):
+        """A program asks for the screen-sharing dialog on the person's behalf."""
+        files.write_json(self.capture.request, {"id": ident, "at": time.time()})
+
+    def answer(self, **answer):
+        self.capture.holder.say(**answer)
+        return self.tick()
+
+    def share(self):
+        """A Wayland recording whose share was opened from a saved token."""
+        self.wayland()
+        self.capture.token.write_text("saved")
+        self.tick()
+        self.assertEqual(self.capture.holder.args[-1], "restore")
+        self.assertEqual(self.answer(consent="granted")["gate"], "recording")
+        return self.capture.holder
+
+    def test_on_x11_both_writers_start_again_for_each_file(self):
+        self.tick()
+        self.assertEqual(self.capture.lasting, ())
+        before = [writer.proc for writer in self.writers]
+        for writer in self.writers:
+            self.assertIsNone(writer.feeder)
+            writer.segment_started_at -= 301
+        self.tick()
+        for old, writer in zip(before, self.writers):
+            self.assertIsNot(writer.proc, old)
+            self.assertEqual(old.signals, [signal.SIGINT])
+        self.assertTrue(self.recording())
+
+    def test_an_x11_login_behind_another_session_stops_both_writers_until_it_is_in_front(self):
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertTrue(self.recording())
+        # A display manager locks by showing its greeter on another virtual terminal: the
+        # login stays, is no longer in front, and nobody sets LockedHint.
+        self.session("5", Active="no", State="online")
+        status = self.tick()
+        self.assertEqual((status["gate"], status["consent"]), ("locked", "not_needed"))
+        self.assertTrue(self.stopped())
+        self.assertFalse(self.capture.pause.exists())
+        self.session("5")
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertTrue(self.recording())
+        # A locker inside the session sets the hint and leaves the session in front.
+        self.session("5", LockedHint="yes")
+        self.assertEqual(self.tick()["gate"], "locked")
+        self.assertTrue(self.stopped())
+
+    def test_pairing_a_login_and_the_pause_file_each_gate_both_writers(self):
+        self.paired.unlink()
+        self.ask()
+        status = self.tick()
+        # X11 has nothing to grant, so the request is answered at once, paired or not.
+        self.assertEqual((status["gate"], status["consent"], status["consent_request"]),
+                         ("unbound", "not_needed", "one"))
+        self.assertFalse(self.capture.request.exists())
+        self.assertIsNone(status["last_picture_at"])
+        self.assertEqual((self.video.restarts, self.audio.restarts), (0, 0))
+        self.paired.touch()
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertTrue(self.recording())
+        picture = Path(self.cfg["root"]) / ring.segment_name("v", time.time())
+        picture.write_bytes(b"picture")
+        self.assertEqual(self.tick()["last_picture_at"], picture.stat().st_mtime)
+        self.capture.pause.touch()
+        self.assertEqual(self.tick()["gate"], "paused")
+        self.assertTrue(self.stopped())
+        self.capture.pause.unlink()
+        self.tick()
+        self.paired.unlink()
+        self.assertEqual(self.tick()["gate"], "unbound")
+        self.assertTrue(self.stopped())
+        # Settings that name no flag file ask for no pairing.
+        del self.cfg["bound_path"]
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.fact("sessions", "")
+        self.assertEqual(self.tick()["gate"], "no_session")
+        self.assertTrue(self.stopped())
+
+    def test_a_remote_desktop_is_recorded_from_its_own_display_until_its_server_exits(self):
+        self.remote_desktop(":7")
+        server = self.x_server(7)
+        status = self.tick()
+        self.assertEqual(
+            (status["gate"], status["session_type"], status["seat"], status["consent"]),
+            ("recording", "x11", False, "not_needed"))
+        self.assertTrue(self.recording())
+        env = self.video.proc.options["env"]
+        self.assertEqual((env["DISPLAY"], env["XAUTHORITY"]), (":7", self.cookie))
+        self.assertIn(":7", self.video.proc.args)
+        # The pause file stops it as it does on a seat.
+        self.capture.pause.touch()
+        self.assertEqual(self.tick()["gate"], "paused")
+        self.assertTrue(self.stopped())
+        self.capture.pause.unlink()
+        self.assertEqual(self.tick()["gate"], "recording")
+        server.unlink()
+        status = self.tick()
+        self.assertEqual((status["gate"], status["seat"]), ("no_session", None))
+        self.assertTrue(self.stopped())
+        # A login on a seat says that it has one.
+        self.login()
+        self.assertIs(self.tick()["seat"], True)
+
+    def test_a_change_of_session_reads_the_display_again_and_restarts_both_writers(self):
+        # The service manager outlives a login, so it can still name an earlier one's
+        # Wayland display.
+        self.login(environment="DISPLAY=:2\nXAUTHORITY='/cookie file'\nWAYLAND_DISPLAY=before")
+        self.tick()
+        env = self.video.proc.options["env"]
+        self.assertEqual((env["DISPLAY"], env["XAUTHORITY"]), (":2", "/cookie file"))
+        self.assertNotIn("WAYLAND_DISPLAY", env)
+        self.assertIn(":2", self.video.proc.args)
+        self.tick()
+        # The service manager was asked once, not on every pass.
+        self.assertEqual((self.facts / "environment.asked").read_text(), "asked\n")
+        self.login(sid="6", environment="DISPLAY=:4")
+        self.tick()
+        self.assertEqual((self.video.restarts, self.audio.restarts), (2, 2))
+        self.assertNotIn("XAUTHORITY", self.video.proc.options["env"])
+        self.assertIn(":4", self.video.proc.args)
+        self.login("wayland", sid="6", environment="WAYLAND_DISPLAY=wayland-1")
+        status = self.tick()
+        # Without a saved token a first share needs a person, and nobody is asked unbidden.
+        self.assertEqual((status["gate"], status["consent"]), ("consent_needed", "needed"))
+        self.assertEqual(self.holders, [])
+        self.assertTrue(self.stopped())
+
+    def test_an_x_display_that_does_not_answer_is_no_session_and_is_looked_up_again(self):
+        self.display_answers = False
+        self.assertEqual(self.tick()["gate"], "no_session")
+        self.assertTrue(self.stopped())
+        self.display_answers = True
+        self.fact("environment", "DISPLAY=:4")
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertIn(":4", self.video.proc.args)
+
+    def test_sound_follows_the_default_devices_and_a_missing_one_is_paced_silence(self):
+        self.tick()
+        command = self.audio.proc.args
+        self.assertIn("@DEFAULT_MONITOR@", command)
+        self.assertIn("@DEFAULT_SOURCE@", command)
+        self.assertLess(command.index("@DEFAULT_MONITOR@"), command.index("@DEFAULT_SOURCE@"))
+        self.assertEqual(command[-5:-1], ["-map", "0:a", "-map", "1:a"])
+        self.sound("speakers", "microphone")
+        self.tick()
+        # The devices are compared every 30 seconds, not on every pass.
+        self.assertEqual(self.audio.restarts, 1)
+        self.assertAlmostEqual(self.capture.check_at - time.monotonic(), 30, delta=2)
+        self.capture.check_at = 0
+        self.tick()
+        self.assertEqual(self.audio.restarts, 2)
+        self.capture.check_at = 0
+        self.tick()
+        self.assertEqual(self.audio.restarts, 2)
+        # The default input is the monitor of the output: there is no microphone.
+        self.sound("speakers", "speakers.monitor")
+        self.capture.check_at = 0
+        self.tick()
+        self.assertEqual(self.audio.restarts, 3)
+        self.assertEqual(self.audio.proc.args.count("-re"), 1)
+        self.assertNotIn("@DEFAULT_SOURCE@", self.audio.proc.args)
+        self.sound("", "")
+        self.capture.check_at = 0
+        self.tick()
+        self.assertEqual(self.video.restarts, 1)
+        command = self.audio.proc.args
+        self.assertEqual(command.count("anullsrc=r=48000:cl=mono"), 2)
+        self.assertEqual(command.count("-re"), 2)
+
+    def test_a_token_that_needs_the_dialog_is_tried_once_even_across_a_restart(self):
+        self.wayland()
+        self.capture.token.write_text("expired")
+        self.tick()
+        self.assertEqual(self.capture.holder.args[-1], "restore")
+        status = self.answer(consent="needed")
+        self.assertEqual((status["gate"], status["consent"]), ("consent_needed", "needed"))
+        self.tick()
+        self.start_recorder()
+        self.tick()
+        self.assertEqual(len(self.holders), 1)
+        self.ask()
+        self.tick()
+        self.assertEqual(self.capture.holder.args[-1], "ask")
+        self.assertTrue(self.capture.request.exists())
+        self.assertEqual(self.tick()["consent_request"], "")
+        status = self.answer(consent="denied")
+        self.assertEqual((status["consent"], status["consent_request"]), ("denied", "one"))
+        self.assertFalse(self.capture.request.exists())
+        self.tick()
+        self.assertEqual(len(self.holders), 2)
+        self.assertTrue(self.stopped())
+
+    def test_a_login_opens_the_share_only_once_its_desktop_has_a_display(self):
+        # logind lists a login before its compositor runs, and a portal started that early
+        # offers no screen sharing until the next login.
+        self.capture.token.write_text("saved")
+        self.login("wayland", environment="DISPLAY=:1")
+        for _ in range(3):
+            self.assertEqual(self.tick()["gate"], "no_session")
+        self.assertEqual(self.holders, [])
+        self.wayland()
+        self.assertEqual(self.tick()["gate"], "consent_needed")
+        [holder] = self.holders
+        self.assertEqual(holder.args[-1], "restore")
+        self.assertEqual(holder.options["env"]["WAYLAND_DISPLAY"], "wayland-3")
+        self.assertEqual(self.answer(consent="granted")["gate"], "recording")
+
+    def test_the_persons_own_request_does_not_wait_for_the_display(self):
+        self.login("wayland", environment="")
+        self.ask()
+        self.tick()
+        self.assertEqual(self.holders[0].args[-1], "ask")
+        self.assertEqual([self.answer(consent="granted")["gate"], self.tick()["gate"]],
+                         ["recording", "recording"])
+
+    def test_a_grant_before_pairing_is_kept_and_leaves_no_share_open(self):
+        self.wayland()
+        self.paired.unlink()
+        self.ask()
+        self.tick()
+        holder = self.capture.holder
+        self.assertEqual(holder.args[-1], "ask")
+        status = self.answer(consent="granted")
+        self.assertEqual((status["consent_request"], status["consent"]), ("one", "granted"))
+        self.assertEqual((status["gate"], status["portal"]), ("unbound", "closed"))
+        self.assertFalse(self.capture.request.exists())
+        self.assertEqual(holder.signals, [signal.SIGTERM])
+        self.assertEqual(len(self.holders), 1)
+
+    def test_a_withdrawn_request_takes_its_dialog_away(self):
+        self.wayland()
+        self.ask()
+        self.tick()
+        holder = self.capture.holder
+        self.capture.request.unlink()
+        status = self.tick()
+        self.assertEqual(holder.signals, [signal.SIGTERM])
+        self.assertEqual((status["gate"], status["consent_request"]), ("consent_needed", ""))
+        self.assertIsNone(self.capture.holder)
+
+    def test_a_portal_that_fails_answers_the_request_and_nothing_is_recorded(self):
+        self.wayland()
+        self.ask()
+        self.tick()
+        status = self.answer(error="portal unavailable")
+        self.assertEqual((status["consent_request"], status["consent"]), ("one", "denied"))
+        self.assertEqual((status["portal"], status["error"]), ("error", "portal unavailable"))
+        self.assertTrue(self.stopped())
+        self.tick()
+        self.assertEqual(len(self.holders), 1)
+
+    def test_one_feeder_serves_a_wayland_share_across_files_and_a_pause_ends_both(self):
+        self.wayland()
+        self.ask()
+        self.tick()
+        holder = self.capture.holder
+        env = holder.options["env"]
+        self.assertEqual(env["WAYLAND_DISPLAY"], "wayland-3")
+        # The holder is this module run as a program, so it must find the package.
+        self.assertEqual(recorder.helper_environment(dict(env)), env)
+        self.assertEqual(holder.args, recorder.helper(
+            "linux", "hold", self.capture.socket, self.capture.token, self.capture.pause, "ask",
+            python=sys.executable))
+        self.assertEqual(self.answer(consent="granted")["gate"], "recording")
+        feeder = self.video.feeder
+        self.assertEqual(feeder.args, recorder.helper(
+            "linux", "feed", self.capture.socket, 30, 2, 28, "veryfast", python=sys.executable))
+        self.assertEqual(self.video.encoder, "x264enc")
+        self.assertIsNone(self.audio.feeder)
+        sound = self.audio.proc
+        for writer in self.writers:
+            writer.segment_started_at -= 301
+        self.tick()
+        # A feeder of its own for the next file would have no picture until the screen changes.
+        self.assertIs(self.video.feeder, feeder)
+        self.assertEqual(feeder.signals, [])
+        self.assertIsNot(self.audio.proc, sound)
+        self.assertIs(self.capture.holder, holder)
+        self.assertEqual(holder.signals, [])
+        self.capture.pause.touch()
+        holder.returncode = 0    # the share ended as well, at the system's sharing indicator
+        status = self.tick()
+        self.assertEqual((status["gate"], status["portal"], status["error"]),
+                         ("paused", "closed", ""))
+        self.assertTrue(self.stopped())
+        self.assertEqual(holder.signals, [signal.SIGTERM])
+        self.assertIsNone(self.capture.holder)
+
+    def test_a_request_while_the_share_is_open_is_answered_without_a_dialog(self):
+        holder = self.share()
+        self.ask("two")
+        status = self.tick()
+        self.assertEqual((status["consent_request"], status["consent"]), ("two", "granted"))
+        self.assertFalse(self.capture.request.exists())
+        self.assertEqual(self.holders, [holder])
+        self.assertTrue(self.recording())
+
+    def test_a_holder_that_dies_stops_the_recording_and_is_replaced_from_the_token(self):
+        holder = self.share()
+        holder.returncode = 1
+        status = self.tick()
+        self.assertEqual((status["gate"], status["portal"], status["error"]),
+                         ("consent_needed", "error", "the portal holder exited"))
+        self.assertTrue(self.stopped())
+        self.tick()
+        self.assertEqual(len(self.holders), 2)
+        self.assertEqual(self.capture.holder.args[-1], "restore")
+        status = self.answer(consent="granted")
+        self.assertEqual((status["gate"], status["error"]), ("recording", ""))
+
+    def test_a_lock_ends_the_share_without_a_pause_and_the_unlock_restores_it(self):
+        holder = self.share()
+        self.wayland(LockedHint="yes")
+        holder.say(closed=True)
+        status = self.tick()
+        self.assertEqual((status["gate"], status["portal"]), ("locked", "closed"))
+        self.assertEqual(holder.signals, [signal.SIGTERM])
+        self.assertTrue(self.stopped())
+        # The moment at which a share that the desktop ended is judged.
+        self.capture.closed_at = time.monotonic() - 1
+        self.assertEqual(self.tick()["gate"], "locked")
+        self.assertFalse(self.capture.pause.exists())
+        self.assertEqual(len(self.holders), 1)
+        self.wayland()
+        self.tick()
+        again = self.capture.holder
+        self.assertIsNot(again, holder)
+        self.assertEqual(again.args[-1], "restore")
+        self.assertEqual(self.answer(consent="granted")["gate"], "recording")
+        self.assertTrue(self.recording())
+
+    def test_a_lock_screen_on_hyprland_stops_both_writers_though_logind_is_not_told(self):
+        # Hyprland answers only for the instance that the session names.
+        self.program("hyprctl", """
+            test "$*" = "-j monitors" || exit 1
+            test "$HYPRLAND_INSTANCE_SIGNATURE" = instance_1 || exit 1
+            cat monitors.json""")
+
+        def monitors(locked):
+            reasons = ["LOCK"] * locked + ["WINDOWED", "CANDIDATE"]
+            self.fact("monitors.json", json.dumps(
+                [{"name": "Virtual-1", "dpmsStatus": True, "solitaryBlockedBy": reasons}]))
+
+        self.login("wayland", environment="WAYLAND_DISPLAY=wayland-1\n"
+                                          "HYPRLAND_INSTANCE_SIGNATURE=instance_1")
+        monitors(False)
+        self.capture.token.write_text("saved")
+        self.tick()
+        self.assertEqual(self.answer(consent="granted")["gate"], "recording")
+        holder = self.capture.holder
+        self.assertTrue(self.recording())
+        monitors(True)
+        status = self.tick()
+        self.assertEqual((status["gate"], status["portal"]), ("locked", "closed"))
+        self.assertEqual(holder.signals, [signal.SIGTERM])
+        self.assertTrue(self.stopped())
+        monitors(False)
+        self.tick()
+        self.assertEqual(self.capture.holder.args[-1], "restore")
+        self.assertEqual(self.answer(consent="granted")["gate"], "recording")
+        self.assertTrue(self.recording())
+
+    def test_the_persons_stop_at_the_sharing_indicator_becomes_a_pause_after_a_moment(self):
+        holder = self.share()
+        holder.say(closed=True)
+        status = self.tick()
+        self.assertEqual((status["gate"], status["portal"]), ("share_ended", "closed"))
+        self.assertFalse(self.capture.pause.exists())
+        self.assertIsNone(self.capture.holder)
+        self.assertAlmostEqual(self.capture.closed_at - time.monotonic(), 3, delta=1)
+        # Three seconds on, logind shows neither a lock nor the end of the login.
+        self.capture.closed_at = time.monotonic() - 1
+        self.assertEqual(self.tick()["gate"], "paused")
+        self.assertTrue(self.capture.pause.exists())
+        self.assertEqual(len(self.holders), 1)
+
+    def test_a_feeder_without_a_picture_has_the_share_opened_again(self):
+        holder = self.share()
+        # A second reader of the same share would have no picture either until the screen
+        # changes.
+        self.video.feeder.returncode = linux.NO_PICTURE
+        status = self.tick()
+        self.assertEqual(status["error"], "no picture from the Wayland stream")
+        self.assertEqual(holder.signals, [signal.SIGHUP])
+        self.assertFalse(self.video.alive())
+        self.video.next_start_at = 0
+        status = self.answer(consent="granted")
+        self.assertEqual((status["gate"], status["error"]), ("recording", ""))
+        self.assertTrue(self.video.alive())
+        self.assertIs(self.capture.holder, holder)
+
+    def test_a_feeder_that_needs_a_new_file_has_the_share_opened_again(self):
+        holder = self.share()
+        self.video.feeder.returncode = linux.NEW_FILE
+        status = self.tick()
+        self.assertEqual(status["error"], "")
+        self.assertEqual(holder.signals, [signal.SIGHUP])
+        self.assertFalse(self.video.alive())
+        # The writer is held back for a second, in which the holder opens its new session.
+        self.assertAlmostEqual(self.video.next_start_at - time.time(), 1, delta=0.5)
+        self.video.next_start_at = 0
+        self.answer(consent="granted")
+        self.assertTrue(self.video.alive())
+
+
+class PortalSession(Desktop):
+    """The holder against a portal made of mocks, its signals delivered by a stub main loop."""
+
+    def setUp(self):
+        super().setUp()
+        self.token = self.root / "state" / "portal-token"
+        self.token.parent.mkdir()
+        self.dbus = mock.Mock(DBusException=RuntimeError, ObjectPath=str, UInt32=int)
+        self.dbus.Dictionary.side_effect = lambda values, signature: values
+        self.bus = self.dbus.SessionBus.return_value
+        self.bus.get_unique_name.return_value = ":1.23"
+        self.glib = mock.Mock()
+        self.loop = self.glib.MainLoop.return_value
+        self.portal = linux.Portal(self.dbus, self.glib)
+        self.cast = self.portal.cast
+        self.server = mock.Mock()
+
+    def hold(self, *events, interactive=False):
+        """Run the holder. Each time it enters the main loop, the next of `events` happens: a
+        response of the portal as `(code, results)`, "timeout", "closed" for the desktop ending
+        the session, or the number of a signal sent to the holder. Returns what the holder said.
+        """
+        coming = iter(events)
+
+        def happen():
+            event = next(coming)
+            if isinstance(event, tuple):
+                self.bus.add_signal_receiver.call_args.args[0](*event)
+            elif event == "timeout":
+                self.glib.timeout_add.call_args.args[1]()
+            elif event == "closed":
+                self.bus.add_signal_receiver.call_args.args[0]({})
+            else:
+                handlers = [call.args[2] for call in self.glib.unix_signal_add.call_args_list
+                            if call.args[1] == event]
+                handlers[-1]()
+
+        self.loop.run.side_effect = happen
+        said = io.StringIO()
+        with redirect_stdout(said):
+            linux.hold(self.portal, self.server, self.token, interactive)
+        return [json.loads(line) for line in said.getvalue().splitlines()]
+
+    @staticmethod
+    def opening(token):
+        """The portal's responses to the three calls that open a session."""
+        return [(0, {"session_handle": "/session"}), (0, {}),
+                (0, {"streams": [(46, {})], "restore_token": token})]
+
+    def test_every_token_is_saved_before_serving_and_used_for_the_next_opening(self):
+        self.token.write_text("old")
+        saved = []
+        self.glib.io_add_watch.side_effect = lambda *_: saved.append(self.token.read_text())
+        said = self.hold(*self.opening("first"), signal.SIGHUP,
+                         *self.opening("second"), signal.SIGTERM)
+        self.assertEqual(said, [{"consent": "granted"}, {"consent": "granted"}])
+        self.assertEqual(saved, ["first", "second"])
+        self.assertEqual(stat.S_IMODE(self.token.stat().st_mode), 0o600)
+        self.assertEqual([path.name for path in self.token.parent.iterdir()], ["portal-token"])
+        # Each session is closed: the first before its replacement opens, the second at the end.
+        self.assertEqual(self.dbus.Interface.return_value.Close.call_count, 2)
+        chosen = [call.args[1] for call in self.cast.SelectSources.call_args_list]
+        self.assertEqual([options["restore_token"] for options in chosen], ["old", "first"])
+        for options in chosen:
+            self.assertEqual(
+                (options["types"], options["cursor_mode"], options["persist_mode"]), (1, 2, 2))
+            self.assertIs(options["multiple"], False)
+
+    def test_a_restore_that_wants_the_dialog_is_withdrawn_after_two_seconds(self):
+        with mock.patch.object(time, "monotonic", return_value=50):
+            said = self.hold(*self.opening("unused")[:2], "timeout")
+        self.assertEqual(said, [{"consent": "needed"}])
+        self.assertEqual(self.glib.timeout_add.call_args.args[0], 2000)
+        # Each call had its timer. Those of the two that were answered are taken back; the
+        # one that fired is gone by itself.
+        self.assertEqual(self.glib.timeout_add.call_count, 3)
+        self.assertEqual(self.glib.source_remove.call_count, 2)
+        handle = self.cast.Start.call_args.args[-1]["handle_token"]
+        self.bus.get_object.assert_any_call(
+            linux.BUS, f"{linux.DESKTOP}/request/1_23/{handle}", introspect=False)
+        self.assertIn(linux.REQUEST, [call.args[1] for call in self.dbus.Interface.call_args_list])
+        # The request that got no answer, and the session.
+        self.assertEqual(self.dbus.Interface.return_value.Close.call_count, 2)
+        self.assertEqual(list(self.token.parent.iterdir()), [])
+
+    def test_the_desktop_ending_the_share_is_reported_and_a_dialog_has_no_deadline(self):
+        # The holder only reports the close. A lock ends a share as well, and only the
+        # supervisor can tell the two apart.
+        said = self.hold(*self.opening("new"), "closed", interactive=True)
+        self.assertEqual(said, [{"consent": "granted"}, {"closed": True}])
+        self.glib.timeout_add.assert_not_called()
+        self.assertEqual([path.name for path in self.token.parent.iterdir()], ["portal-token"])
+
+    def test_a_share_opened_again_does_not_wait_for_a_person(self):
+        said = self.hold(*self.opening("first"), signal.SIGHUP,
+                         *self.opening("second"), signal.SIGTERM, interactive=True)
+        self.assertEqual(said, [{"consent": "granted"}, {"consent": "granted"}])
+        # No deadline for the dialog the person asked for; one for each call after it.
+        self.assertEqual(self.glib.timeout_add.call_count, 3)
+
+    def test_cancelling_the_dialog_is_a_denial(self):
+        said = self.hold(*self.opening("unused")[:2], (1, {}), interactive=True)
+        self.assertEqual(said, [{"consent": "denied"}])
+        self.assertEqual(list(self.token.parent.iterdir()), [])
+
+    def test_every_feeder_gets_a_connection_of_its_own_to_the_same_stream(self):
+        # File descriptors really cross a socket here; there is no listener and no PipeWire.
+        self.portal.session = "/session"
+        received = []
+
+        def two_feeders_connect():
+            for content in (b"one", b"two"):
+                ours, theirs = socket.socketpair()
+                with ours, theirs:
+                    self.server.accept.return_value = (ours, None)
+                    reading, writing = os.pipe()
+                    os.write(writing, content)
+                    os.close(writing)
+                    self.cast.OpenPipeWireRemote.return_value.take.return_value = reading
+                    self.glib.io_add_watch.call_args.args[3]()
+                    # The holder keeps no copy of a connection it has given away.
+                    with self.assertRaises(OSError):
+                        os.fstat(reading)
+                    fd, node = linux.receive_remote(theirs)
+                    with os.fdopen(fd, "rb") as connection:
+                        received.append((node, connection.read()))
+
+        self.loop.run.side_effect = two_feeders_connect
+        self.assertEqual(self.portal.serve(self.server, 46), "stop")
+        self.assertEqual(received, [(46, b"one"), (46, b"two")])
+        self.assertEqual(self.cast.OpenPipeWireRemote.call_count, 2)
+
+
+class Feeder(Desktop):
+    """The feeder's copying, with a shell script in place of GStreamer."""
+
+    def encode(self, patience, out=None):
+        """Feed from a file that stands for the PipeWire connection. Returns the exit code and
+        what was written for ffmpeg."""
+        (self.facts / "connection").write_bytes(b"encoded")
+        self.fd = os.open(self.facts / "connection", os.O_RDONLY)
+        out = io.BytesIO() if out is None else out
+        code = linux.encode(self.fd, 46, "15", "3", "27", "veryfast",
+                            time.monotonic() + patience, out)
+        return code, out.getvalue()
+
+    @staticmethod
+    def key_frame(description):
+        """A key frame as the byte stream carries it: the description of the pictures, which
+        holds their size, then the parameters of the picture and the picture."""
+        return b"\0\0\1\x67" + description + b"\0\0\1\x68parameters\0\0\1\x65picture"
+
+    def test_gstreamer_gets_the_connection_and_the_pipeline(self):
+        self.program("gst-launch-1.0", """
+            echo "$@" > started
+            for argument; do
+                case "$argument" in fd=*) exec cat "/proc/self/fd/${argument#fd=}" ;; esac
+            done""")
+        self.assertEqual(self.encode(5), (0, b"encoded"))
+        started = (self.facts / "started").read_text().split()
+        self.assertEqual(
+            started, linux.pipeline(self.fd, 46, "15", "3", "27", "veryfast")[1:])
+
+    def test_a_stream_without_a_first_byte_has_a_deadline_and_an_exit_code_of_its_own(self):
+        self.assertEqual(linux.FIRST_PICTURE_SECONDS, 20)
+        self.program("gst-launch-1.0", "exec sleep 10")
+        began = time.monotonic()
+        self.assertEqual(self.encode(0.1), (linux.NO_PICTURE, b""))
+        self.assertLess(time.monotonic() - began, 3)
+        self.program("gst-launch-1.0", "exit 0")
+        self.assertEqual(self.encode(5), (linux.NO_PICTURE, b""))
+
+    def test_pictures_of_another_size_end_the_feeder_before_they_reach_ffmpeg(self):
+        large, small = self.key_frame(b"large"), self.key_frame(b"small")
+        (self.facts / "large").write_bytes(large)
+        (self.facts / "small").write_bytes(small)
+        self.program("gst-launch-1.0", """
+            cat large; sleep 0.2; cat large; sleep 0.2; cat small
+            exec sleep 10""")
+        self.assertEqual(self.encode(5), (linux.NEW_FILE, large + large))
+
+    def test_a_stream_that_falls_silent_ends_the_feeder(self):
+        # The stream repeats the last picture while nothing changes, so silence is a fault.
+        self.assertEqual(linux.SLEPT_SECONDS, 5)
+        self.program("gst-launch-1.0", "echo before; exec sleep 10")
+        began = time.monotonic()
+        with mock.patch.object(linux, "SLEPT_SECONDS", 0.3):
+            self.assertEqual(self.encode(5), (linux.NEW_FILE, b"before\n"))
+        self.assertLess(time.monotonic() - began, 3)
+
+    def test_a_sleep_of_the_computer_ends_the_feeder(self):
+        self.program("gst-launch-1.0", "echo before; sleep 0.2; echo after; exec sleep 10")
+        out = io.BytesIO()
+        # The clock is a minute further once the first picture has gone out.
+        with mock.patch.object(linux.time, "time", lambda: 160.0 if out.getvalue() else 100.0):
+            self.assertEqual(self.encode(5, out), (linux.NEW_FILE, b"before\n"))
+
+
+@linux_only
+class Programs(unittest.TestCase):
+    def test_a_feeder_that_finds_no_holder_asks_for_a_new_session(self):
+        with tempfile.TemporaryDirectory() as elsewhere:
+            command = recorder.helper(
+                "linux", "feed", os.path.join(elsewhere, "holder.sock"), 30, 2, 28, "veryfast")
+            done = subprocess.run(
+                command, cwd=elsewhere, env=recorder.helper_environment(dict(os.environ)),
+                capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, linux.NO_PICTURE, done.stderr)
+        self.assertEqual(done.stdout, "")
+        self.assertIn("Wayland feeder:", done.stderr)
+
+
+@linux_only
+@needs_ffmpeg
+class SegmentFiles(unittest.TestCase):
+    """What a real ffmpeg makes of the arguments, fed with a generated stream."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.ring = Path(directory.name) / "ring"
+        self.ring.mkdir()
+        self.capture, _ = recorder_of(settings(Path(directory.name)))
+        self.capture.session = ("5", "wayland")
+
+    def video_writer(self, period):
+        """The ffmpeg of a writer whose feeder lasts: the capture module's arguments for the
+        stream, then files cut on the clock and flushed every second."""
+        _, arguments = self.capture.video_arguments()
+        return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *arguments,
+                "-f", "segment", "-segment_time", str(period), "-segment_atclocktime", "1",
+                "-reset_timestamps", "1", "-strftime", "1",
+                "-segment_format_options", "flush_packets=1:cluster_time_limit=1000",
+                str(self.ring / "v-%Y%m%dT%H%M%S.mkv")]
+
+    @staticmethod
+    def packets(path):
+        shown = subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries", "packet=stream_index,size,pts_time,flags",
+            "-of", "json", str(path)])
+        return json.loads(shown)["packets"]
+
+    def test_a_bare_h264_stream_and_two_absent_devices_make_readable_files(self):
+        # A generated stream has no times of its own, like the feeder's output.
+        stream = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=30",
+            "-frames:v", "30", "-c:v", "libx264", "-tune", "zerolatency", "-f", "h264", "-"])
+        subprocess.run(self.video_writer(300), input=stream, check=True, timeout=30,
+                       env=dict(os.environ, TZ="UTC"))
+        [video] = ring.list_segments(self.ring)
+        self.assertEqual(len(self.packets(self.ring / video.name)), 30)
+
+        with mock.patch.object(linux, "defaults", return_value=("", "")):
+            inputs = self.capture.audio_inputs()
+        far, near = self.capture.audio_maps
+        sound = self.ring / ring.segment_name("a", T0)
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                        *inputs, "-map", far, "-map", near, "-c:a", "libopus", "-b:a", "40k",
+                        "-ac", "1", "-t", "1", "-f", "matroska", str(sound)],
+                       check=True, timeout=30)
+        sizes = {}
+        for packet in self.packets(sound):
+            index = packet["stream_index"]
+            sizes[index] = sizes.get(index, 0) + int(packet["size"])
+        self.assertEqual(sorted(sizes), [0, 1])
+        self.assertGreater(min(sizes.values()), 0)
+
+    def test_a_live_stream_is_cut_on_the_clock_and_written_without_delay(self):
+        screen = subprocess.Popen([
+            "ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "color=size=128x72:rate=30",
+            "-t", "6", "-c:v", "libx264", "-tune", "zerolatency", "-g", "15",
+            "-flush_packets", "1", "-f", "h264", "-"], stdout=subprocess.PIPE)
+        self.addCleanup(screen.kill)
+        writer = subprocess.Popen(self.video_writer(2), stdin=screen.stdout,
+                                  env=dict(os.environ, TZ="UTC"))
+        self.addCleanup(writer.kill)
+        screen.stdout.close()
+        written, grew_at, waits = 0, None, []
+        while screen.poll() is None:
+            size = sum(segment.size for segment in ring.list_segments(self.ring))
+            if size > written:
+                if grew_at is not None:
+                    waits.append(time.monotonic() - grew_at)
+                written, grew_at = size, time.monotonic()
+            time.sleep(0.05)
+        self.assertEqual((screen.wait(20), writer.wait(20)), (0, 0))
+        self.assertTrue(waits)
+        self.assertLess(max(waits), 1.7, "a still screen stayed in ffmpeg's queue")
+        segments = ring.list_segments(self.ring)
+        self.assertGreaterEqual(len(segments), 3)
+        count = 0
+        for segment in segments:
+            packets = self.packets(self.ring / segment.name)
+            count += len(packets)
+            # Every file begins with a key frame at time zero.
+            self.assertEqual(float(packets[0]["pts_time"]), 0)
+            self.assertTrue(packets[0]["flags"].startswith("K"), packets[0])
+        self.assertEqual(count, 180)
+        # The first file begins when the stream does; every later one on the clock.
+        for earlier, later in zip(segments[1:], segments[2:]):
+            self.assertAlmostEqual(later.start - earlier.start, 2, delta=1)
+
+
+if __name__ == "__main__":
+    unittest.main()
