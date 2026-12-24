@@ -26,6 +26,7 @@ from unittest import mock
 from jobos import cli, files, paths
 from jobos.server import engines, run, transcribe
 from jobos.server.store import Store
+from tests import test_server_engines as built_in
 from tests import test_server_transcribe as transcripts
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -124,16 +125,20 @@ WORD = "not something to call"
 PACKAGE = "jobos-engine-stand-in"
 WHO = f"The engine stand-in of the package {PACKAGE} 1.0"
 LACKS = ("No speech recognition is installed. Install it with: uv tool install --with "
-         "faster-whisper ./jobos")
+         "faster-whisper git+https://github.com/jobos-tech/jobos")
 OFF = "Speech recognition is turned off: `transcribe.engine` is `off` in the server's settings."
 UNREAD = ("The engines that installed packages register could not be read, so only the "
           "built-in ones are known: TypeError: Pair.__new__() missing 1 required positional "
           "argument: 'value'.")
 
 
+@contextlib.contextmanager
 def no_recognizer():
-    """As on a computer that has neither the recognizer's package nor pip."""
-    return mock.patch.object(engines, "_importable", lambda name: False)
+    """As on a computer that has neither the recognizer's package nor pip, with a JobOS
+    whose metadata does not say what it was installed from."""
+    with mock.patch.object(engines, "_importable", lambda name: False), \
+            built_in.installed(None):
+        yield
 
 
 class Packages:

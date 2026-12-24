@@ -1150,11 +1150,12 @@ class Commands(Home):
         [listed] = json.loads(out)
         self.assertEqual(listed["transcript"], "unavailable")
         self.assertIn("turned off", listed["reason"])
-        with mock.patch.object(engines, "_importable", lambda name: False):
+        with mock.patch.object(engines, "_importable", lambda name: False), \
+                mock.patch.object(engines, "_source", lambda: "git+https://example.com/jobos"):
             self.configure()
             _, out, _ = self.run_command("server", "meetings", "acme")
         self.assertIn("no transcript: No speech recognition is installed", out)
-        self.assertIn("uv tool install --with faster-whisper ./jobos", out)
+        self.assertIn("uv tool install --with faster-whisper git+https://example.com/jobos", out)
         # A transcript that was made before recognition went away is still there.
         self.ready()
         _, out, _ = self.run_command("server", "meetings", "acme")

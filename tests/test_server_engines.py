@@ -3,6 +3,7 @@ how each is called. No recognizer runs here: a stand-in module takes the place o
 `faster-whisper` package, and a stand-in program that of a recognizer of the person's own."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -11,10 +12,30 @@ import time
 import tomllib
 import types
 import unittest
+from importlib import metadata
 from pathlib import Path
 from unittest import mock
 
 from jobos.server import engines
+
+ROOT = Path(__file__).resolve().parent.parent
+
+UV = "uv tool install --with faster-whisper "
+"""How the line begins that installs the recognizer with uv. What JobOS was installed from
+follows."""
+
+REPOSITORY = "git+https://github.com/jobos-tech/jobos"
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+# A directory as this system writes it, the same with a space in its name, and the address
+# of each as an installer writes it into the metadata of what it installs from there.
+if os.name == "nt":
+    DIRECTORY, SPACED = "C:\\opt\\jobos", "C:\\opt\\my jobos"
+    DIRECTORY_ADDRESS, SPACED_ADDRESS = "file:///C:/opt/jobos", "file:///C:/opt/my%20jobos"
+else:
+    DIRECTORY, SPACED = "/opt/jobos", "/opt/my jobos"
+    DIRECTORY_ADDRESS, SPACED_ADDRESS = "file:///opt/jobos", "file:///opt/my%20jobos"
 
 RECOGNIZER = '''"""A stand-in for a recognizer. It notes how it was called in `called.json` beside
 itself, and then does what the file `mode` beside it says: print pieces, fail, or print
@@ -46,6 +67,36 @@ else:
 class Piece:
     def __init__(self, start, end, text):
         self.start, self.end, self.text = start, end, text
+
+
+def installed(said):
+    """Stand in for the JobOS that is installed for this Python, for the length of a `with`.
+
+    `said` is what its metadata says of where it was installed from: the object that the
+    file `direct_url.json` holds, the text of that file as it is, or None for a JobOS
+    without the file. Nothing is read of the packages that this computer has.
+    """
+    class Distribution:
+        def read_text(self, filename):
+            if filename != "direct_url.json":
+                return None
+            return json.dumps(said) if isinstance(said, dict) else said
+
+    def distribution(name):
+        if name != "jobos":
+            raise metadata.PackageNotFoundError(name)
+        return Distribution()
+
+    return mock.patch.object(metadata, "distribution", distribution)
+
+
+def not_installed():
+    """As where JobOS runs from a directory of its source and no package of it is
+    installed, for the length of a `with`."""
+    def distribution(name):
+        raise metadata.PackageNotFoundError(name)
+
+    return mock.patch.object(metadata, "distribution", distribution)
 
 
 def stand_in_package(calls):
@@ -89,15 +140,17 @@ class Choosing(unittest.TestCase):
                                  ("faster-whisper", "small", None), settings)
 
     def test_without_the_package_no_engine_is_chosen_and_the_line_that_installs_it_is_said(self):
-        with self.without_the_package():
+        with self.without_the_package(), installed(None):
             for given in ({}, {"engine": "faster-whisper"}):
                 engine, missing = self.choose(**given)
                 self.assertIsNone(engine)
-                self.assertIn("No speech recognition is installed", missing)
-                self.assertIn("uv tool install --with faster-whisper ./jobos", missing)
+                self.assertEqual(missing, "No speech recognition is installed. Install it "
+                                          f"with: {UV}{REPOSITORY}")
 
     def test_the_line_that_installs_is_for_the_python_that_runs_jobos(self):
-        with mock.patch.object(engines, "_importable", lambda name: name == "pip"):
+        # With pip the recognizer is added to what is there, wherever that came from.
+        with mock.patch.object(engines, "_importable", lambda name: name == "pip"), \
+                installed({"url": DIRECTORY_ADDRESS, "dir_info": {}}):
             self.assertEqual(engines.install_line(),
                              f"{sys.executable} -m pip install faster-whisper"
                              if " " not in sys.executable else
@@ -105,9 +158,6 @@ class Choosing(unittest.TestCase):
             with mock.patch.object(sys, "executable", "/opt/my tools/python"):
                 self.assertEqual(engines.install_line(),
                                  '"/opt/my tools/python" -m pip install faster-whisper')
-        with self.without_the_package():
-            self.assertEqual(engines.install_line(),
-                             "uv tool install --with faster-whisper ./jobos")
 
     def test_whether_a_package_can_be_imported_is_found_without_importing_it(self):
         self.assertTrue(engines._importable("json"))
@@ -145,6 +195,79 @@ class Choosing(unittest.TestCase):
                          {"transcribe": None}):
             self.assertIsNone(engines.language(settings))
             self.assertEqual(engines.words(settings), [])
+
+
+class InstalledFrom(unittest.TestCase):
+    """Where the Python that runs JobOS has no pip, uv installs JobOS anew with the
+    recognizer beside it. The line that says so names what that JobOS was installed from,
+    as its metadata has it."""
+
+    def source(self, said):
+        """What the line names for a JobOS whose metadata says `said`."""
+        with mock.patch.object(engines, "_importable", lambda name: False), installed(said):
+            line = engines.install_line()
+        self.assertEqual(line[:len(UV)], UV)
+        return line[len(UV):]
+
+    def test_a_git_repository_is_named_by_its_address(self):
+        said = {"url": "https://example.com/user/jobos.git",
+                "vcs_info": {"vcs": "git", "commit_id": COMMIT}}
+        # The commit that was installed is not named: nobody asked for that one.
+        self.assertEqual(self.source(said), "git+https://example.com/user/jobos.git")
+
+    def test_a_revision_is_named_where_one_was_asked_for_at_the_install(self):
+        said = {"url": "https://example.com/user/jobos.git",
+                "vcs_info": {"vcs": "git", "commit_id": COMMIT, "requested_revision": "v0.1"}}
+        self.assertEqual(self.source(said), "git+https://example.com/user/jobos.git@v0.1")
+
+    def test_a_directory_is_named_by_its_path(self):
+        for kind in ({}, {"editable": True}):
+            self.assertEqual(self.source({"url": DIRECTORY_ADDRESS, "dir_info": kind}),
+                             DIRECTORY)
+
+    def test_a_path_with_a_space_in_it_is_quoted(self):
+        self.assertEqual(self.source({"url": SPACED_ADDRESS, "dir_info": {}}), f'"{SPACED}"')
+
+    def test_where_the_metadata_does_not_say_the_public_repository_is_named(self):
+        for said in (None, "", "this is not JSON", '{"url": "https://example.com/user/jobos"',
+                     # JSON, and no object.
+                     "[]", "null", "7", '"https://example.com/user/jobos.git"',
+                     # An object without the address, and one that does not say what kind
+                     # of thing the address names.
+                     {}, {"vcs_info": {"vcs": "git", "commit_id": COMMIT}},
+                     {"dir_info": {}}, {"url": "https://example.com/user/jobos.git"},
+                     {"url": "https://example.com/user/jobos.git", "vcs_info": {}},
+                     {"url": "https://example.com/user/jobos.git", "vcs_info": "git"},
+                     {"url": 7, "vcs_info": {"vcs": "git", "commit_id": COMMIT}},
+                     {"url": 7, "dir_info": {}},
+                     {"url": "https://example.com/user/jobos.git",
+                      "vcs_info": {"vcs": "git", "commit_id": COMMIT,
+                                   "requested_revision": 7}}):
+            self.assertEqual(self.source(said), REPOSITORY, said)
+
+    def test_what_is_neither_a_git_repository_nor_a_directory_here_is_not_named(self):
+        for said in (
+                # uv installs from no other version control than Git.
+                {"url": "https://example.com/user/jobos", "vcs_info": {"vcs": "hg",
+                                                                        "commit_id": COMMIT}},
+                # A packed file, on this computer and elsewhere.
+                {"url": DIRECTORY_ADDRESS + "-0.0.1.tar.gz", "archive_info": {}},
+                {"url": "https://example.com/user/jobos-0.0.1.tar.gz", "archive_info": {}},
+                # A directory that is not one of this computer, and one that is written
+                # as a path where its address belongs.
+                {"url": "https://example.com/user/jobos", "dir_info": {}},
+                {"url": "file://files.example.com/share/jobos", "dir_info": {}},
+                {"url": DIRECTORY, "dir_info": {}}):
+            self.assertEqual(self.source(said), REPOSITORY, said)
+
+    def test_a_jobos_that_is_not_installed_names_the_public_repository(self):
+        with mock.patch.object(engines, "_importable", lambda name: False), not_installed():
+            self.assertEqual(engines.install_line(), UV + REPOSITORY)
+
+    def test_the_public_repository_is_what_the_install_scripts_install(self):
+        self.assertEqual(engines.REPOSITORY, REPOSITORY)
+        for script in ("install.sh", "install.ps1"):
+            self.assertIn(REPOSITORY, (ROOT / script).read_text(encoding="utf-8"))
 
 
 class FasterWhisper(unittest.TestCase):

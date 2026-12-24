@@ -73,6 +73,9 @@ log.addHandler(logging.NullHandler())
 
 PACKAGE = "faster-whisper"
 
+REPOSITORY = "git+https://github.com/jobos-tech/jobos"
+"""The public repository as uv is given it, which is what the install scripts install."""
+
 GROUP = "jobos.engines"
 """The entry-point group in which an installed package names its engines."""
 
@@ -170,13 +173,46 @@ def _importable(name: str) -> bool:
         return False
 
 
+def _source() -> str:
+    """What the JobOS that runs was installed from, as `uv tool install` is given it.
+
+    The metadata of an installed package says so in its file `direct_url.json`, whose form
+    the packaging specifications fix: a Git repository by its address, with the revision
+    where one was asked for at the install, and a directory of this computer by its
+    `file:` address. Where there is no such file, where it cannot be read and where it
+    names anything else, the answer is the public repository.
+    """
+    try:
+        # Imported here and not above, as in `_points`.
+        from importlib import metadata
+        said = json.loads(metadata.distribution("jobos").read_text("direct_url.json"))
+        if "vcs_info" in said and said["vcs_info"]["vcs"] == "git":
+            asked = said["vcs_info"].get("requested_revision")
+            return "git+" + said["url"] + ("@" + asked if asked else "")
+        if "dir_info" in said:
+            # Nothing else here needs these two, and the second takes long to import. It
+            # knows how each system writes the path that such an address stands for.
+            from urllib.parse import urlsplit
+            from urllib.request import url2pathname
+            address = urlsplit(said["url"])
+            if address.scheme == "file" and not address.netloc:
+                return url2pathname(address.path)
+    except Exception:
+        # No package, no file, text that is not JSON, or JSON of another form.
+        pass
+    return REPOSITORY
+
+
 def install_line() -> str:
     """The one line that installs the recognizer for the Python that runs JobOS: with pip
-    where that Python has pip, else with uv, whose environments for tools have none."""
+    where that Python has pip, else with uv, whose environments for tools have none. uv
+    installs the tool anew with the recognizer beside it, so it is told what JobOS was
+    installed from."""
     if _importable("pip"):
         python = f'"{sys.executable}"' if " " in sys.executable else sys.executable
         return f"{python} -m pip install {PACKAGE}"
-    return f"uv tool install --with {PACKAGE} ./jobos"
+    source = _source()
+    return f"uv tool install --with {PACKAGE} " + (f'"{source}"' if " " in source else source)
 
 
 class FasterWhisper:
