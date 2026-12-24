@@ -190,15 +190,26 @@ class Store:
         All of it is one transaction, which begins by reading the file's schema number. A
         file of a newer schema is refused before anything is created or altered in it: a
         later JobOS may have laid its tables out so that the statements of this one cannot
-        run against them. A file whose upgrade fails is left as it was, and of two programs
-        that open an older file at once the second finds it upgraded.
+        run against them. So is a file whose `meta` table holds no schema number, or one
+        that is no whole number from 1 on: nothing says how its tables are laid out. A file
+        without that table is a new one. A file whose upgrade fails is left as it was, and
+        of two programs that open an older file at once the second finds it upgraded.
         """
         with self._write() as db:
             found = SCHEMA      # a new file is made at the newest schema and needs no step
             if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
                           "AND name = 'meta'").fetchone():
                 row = db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
-                found = int(row[0]) if row else SCHEMA
+                try:
+                    found = int(row[0]) if row else 0
+                except (TypeError, ValueError):
+                    found = 0
+                if found < 1:
+                    has = ("a schema number that is no whole number from 1 on" if row
+                           else "no schema number")
+                    raise StoreError("schema", f"{self.path} has {has}, and this JobOS "
+                                               "cannot read it: the file is damaged, or "
+                                               "JobOS did not write it")
             if found > SCHEMA:
                 raise StoreError("schema", f"{self.path} has schema {found}, and this JobOS "
                                            f"reads up to {SCHEMA}: a newer JobOS wrote it, "

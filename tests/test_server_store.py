@@ -285,6 +285,75 @@ class Reopening(StoreCase):
         self.assertEqual(layout(), before, "the same tables and columns as before")
 
 
+class SchemaNumbers(unittest.TestCase):
+    """Records whose schema number does not say which schema they have. No JobOS writes
+    such a file: the tables and the number are made in one transaction."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "server.db"
+        store = Store(self.path)
+        store.add_job("acme", "Acme Ltd")
+        store.close()
+
+    def change(self, *statements):
+        raw = sqlite3.connect(self.path)
+        try:
+            for statement in statements:
+                raw.execute(statement)
+            raw.commit()
+        finally:
+            raw.close()
+
+    def refused(self):
+        """Open the file, which has to be refused for its schema and left byte for byte as
+        it was. Returns the sentence of the refusal."""
+        before = self.path.read_bytes()
+        try:
+            Store(self.path).close()
+        except StoreError as error:
+            self.assertEqual(error.code, "schema", str(error))
+            said = str(error)
+        except Exception as error:
+            self.fail(f"the file was not refused for its schema: {error!r}")
+        else:
+            self.fail("the file was opened")
+        self.assertEqual(self.path.read_bytes(), before, "the file is not written to")
+        self.assertIn(str(self.path), said)
+        self.assertIn("this JobOS cannot read it", said)
+        return said
+
+    def test_a_file_without_a_schema_number_is_refused(self):
+        self.change("DELETE FROM meta WHERE key = 'schema'")
+        self.assertIn("no schema number", self.refused())
+
+    def test_a_schema_number_that_is_no_whole_number_from_1_on_is_refused(self):
+        for value in ("0", "-1", "two", "1.5", ""):
+            with self.subTest(value=value):
+                self.change(f"UPDATE meta SET value = '{value}' WHERE key = 'schema'")
+                self.assertIn("no whole number from 1 on", self.refused())
+
+    def test_a_schema_number_that_is_null_is_refused(self):
+        """The table of a JobOS takes no null there. One of another making may."""
+        self.change("DROP TABLE meta", "CREATE TABLE meta (key TEXT PRIMARY KEY, value)",
+                    "INSERT INTO meta (key) VALUES ('schema')")
+        self.refused()
+
+    def test_such_a_file_is_refused_before_anything_in_it_is_created_or_altered(self):
+        """Nothing says how the tables of such a file are laid out, so the refusal must not
+        depend on whether the statements of this JobOS can be run against them."""
+        self.change("DELETE FROM meta WHERE key = 'schema'", "DROP TABLE segments",
+                    "CREATE TABLE segments (client TEXT, name TEXT, work TEXT, begun INTEGER)")
+        self.refused()
+
+    def test_a_file_at_a_schema_this_jobos_knows_is_opened_as_before(self):
+        self.change(f"UPDATE meta SET value = '{store_module.SCHEMA}' WHERE key = 'schema'")
+        store = Store(self.path)
+        self.addCleanup(store.close)
+        self.assertEqual([job["slug"] for job in store.jobs()], ["acme"])
+
+
 SCHEMA_1 = """
 CREATE TABLE meta (
     key   TEXT PRIMARY KEY,
