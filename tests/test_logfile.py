@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, logfile, paths
+from jobos import cli, files, logfile, paths
 from jobos.client import pairing
 from jobos.server import running
 
@@ -82,6 +82,18 @@ class Replacing(unittest.TestCase):
         self.assertNotIn("line  000 ", kept)
         for whole in kept.splitlines():
             self.assertRegex(whole, r"^line  \d\d\d of a long run$")
+
+    def test_a_log_that_cannot_be_put_aside_is_emptied_where_it_is(self):
+        """Windows renames no file that another program has open. The bound holds all the
+        same."""
+        with mock.patch.object(os, "replace", side_effect=PermissionError(13, "in use")), \
+                mock.patch.object(files, "PATIENCE", 1), \
+                logfile.Log(self.path, limit=100) as log:
+            for number in range(20):
+                log.write(f"line {number:02} of the run\n")
+                self.assertLess(self.path.stat().st_size, 100 + len("line 00 of the run\n"))
+        self.assertEqual([path.name for path in self.path.parent.iterdir()], ["server.log"])
+        self.assertTrue(self.path.read_text(encoding="utf-8").endswith("line 19 of the run\n"))
 
     def test_a_line_that_is_written_in_pieces_stays_in_one_file(self):
         """`print` and a traceback hand a line over in pieces. The file is put aside between

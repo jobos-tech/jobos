@@ -68,6 +68,16 @@ class Case(unittest.TestCase):
         thread.join(10)
         return not thread.is_alive()
 
+    def listener(self, handler):
+        """Another program that listens on this computer. Returns its port."""
+        handler.log_message = lambda *args: None
+        listener = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        listener.daemon_threads = True
+        self.addCleanup(listener.server_close)
+        threading.Thread(target=listener.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(listener.shutdown)
+        return listener.server_address[1]
+
 
 class Stop(Case):
     def test_stop_ends_the_server_and_waits_until_its_state_file_is_gone(self):
@@ -170,6 +180,27 @@ class Found(Case):
         code, out, _ = self.run_command("server", "stop")
         self.assertEqual((code, out.strip()), (0, "No server runs on this computer."))
 
+    def test_an_address_that_answers_as_something_else_names_no_server(self):
+        """Another program may listen by now where the server did."""
+        answers = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                status, body = answers[0]
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        files.write_json(self.dirs.state / "server.json", {
+            "pid": os.getpid(), "host": "127.0.0.1", "port": self.listener(Handler)})
+        for answer in ((404, b'{"error": "not_found"}'), (500, b'{"ok": true}'),
+                       (200, b'{"ok": false}'), (200, b"[true]"), (200, b"<html></html>")):
+            answers[:] = [answer]
+            self.assertIsNone(running.find(self.dirs), answer)
+        answers[:] = [(200, b'{"ok": true, "version": "0"}')]
+        self.assertIsNotNone(running.find(self.dirs), "the control: this is how a server answers")
+
     def test_a_file_that_says_nothing_usable_names_no_server(self):
         for content in ("[1, 2]", "not JSON", '{"pid": "7", "port": 8760}', '{"pid": 7}'):
             (self.dirs.state / "server.json").write_text(content, encoding="utf-8")
@@ -206,16 +237,8 @@ class EndsWithoutAnswering(Case):
                 files.remove(state)
                 self.close_connection = True       # and no answer at all
 
-            def log_message(self, *args):
-                pass
-
-        listener = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        listener.daemon_threads = True
-        self.addCleanup(listener.server_close)
-        threading.Thread(target=listener.serve_forever, args=(0.02,), daemon=True).start()
-        self.addCleanup(listener.shutdown)
         files.write_json(state, {"pid": os.getpid(), "host": "127.0.0.1",
-                                 "port": listener.server_address[1]})
+                                 "port": self.listener(Handler)})
         self.assertIs(running.stop(self.dirs), True)
 
 

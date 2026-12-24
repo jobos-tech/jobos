@@ -13,6 +13,7 @@ import json
 import os
 import plistlib
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -79,7 +80,9 @@ if tool == "systemctl":
     verb, unit = words[1], words[-1]
     if verb == fails:
         done(1, said="a line of noise", complaint=f"Failed to {verb} unit: Access denied")
-    units = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user"
+    config = os.environ.get("XDG_CONFIG_HOME", "")
+    config = Path(config) if os.path.isabs(config) else Path.home() / ".config"
+    units = config / "systemd" / "user"
     if verb == "show-environment":
         done(0, "LANG=C")
     if verb == "daemon-reload":
@@ -162,6 +165,12 @@ class Fixture(unittest.TestCase):
         self.fake = self.bin / "fake.py"
         self.fake.write_text(FAKE, encoding="utf-8")
         self.tools = set(self.TOOLS)
+        # Where a process's start is read through `ps`, the code that looks for a running
+        # recorder needs that program. It is linked into the test's `PATH`, which still holds
+        # nothing else of the system.
+        ps = shutil.which("ps")
+        if ps and os.name == "posix":
+            os.symlink(ps, self.bin / "ps")
         self.home = self.tmp / "account"
         self.home.mkdir()
         self.python = "/opt/jobos/bin/python"
@@ -310,6 +319,30 @@ class Systemd(Fixture):
         self.assertEqual(self.unit(CLIENT).stat().st_mtime, 1, "the unit was written again")
         self.assertIn("jobos-client.service is already installed", said)
         self.assertIn("Nothing was changed", said)
+
+    def test_on_again_before_the_recorder_says_that_it_runs_does_not_start_it_anew(self):
+        """A recorder takes a moment to write its first status. Until then systemd's word that
+        the unit is active keeps a second `on` from starting the recorder again."""
+        autostart.on("client")
+        autostart.on("client")
+        self.assertEqual(self.changes(), [RELOAD, systemctl("enable", "--now", CLIENT),
+                                          systemctl("enable", "--now", CLIENT)])
+
+    def test_the_unit_is_where_systemd_looks_for_the_accounts_units(self):
+        elsewhere = self.tmp / "elsewhere"
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(elsewhere)}):
+            autostart.on("client")
+        self.assertTrue((elsewhere / "systemd" / "user" / CLIENT).is_file())
+        # A relative path in that variable does not count, by the variable's own rules.
+        with contextlib.chdir(self.tmp), \
+                mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "relative"}):
+            autostart.on("server")
+        self.assertTrue(self.unit(SERVER).is_file())
+        self.assertFalse((self.tmp / "relative").exists())
+        with mock.patch.dict(os.environ):
+            del os.environ["XDG_CONFIG_HOME"]
+            autostart.on("client")
+        self.assertTrue(self.unit(CLIENT).is_file())
 
     def test_off_stops_the_unit_removes_it_and_reloads(self):
         autostart.on("client")
@@ -683,9 +716,11 @@ class Launchd(Fixture):
 
     def test_an_agent_that_launchd_does_not_end_is_not_removed(self):
         autostart.on("server")
+        asked = time.monotonic()
         with mock.patch.dict(os.environ, {"FAKE_FAILS": "bootout"}):
             with self.assertRaises(autostart.Failed) as failed:
                 autostart.off("server")
+        self.assertLess(time.monotonic() - asked, 30, "a refusal is not waited out")
         self.assertIn(f"`launchctl bootout gui/4242/{AGENT}.server` failed", str(failed.exception))
         self.assertIn("Input/output error", str(failed.exception))
         self.assertTrue(self.plist(f"{AGENT}.server").exists())
@@ -758,14 +793,18 @@ class Launchd(Fixture):
         self.assertEqual(self.changes(), [self.bootstrap(f"{AGENT}.server")])
 
     def test_an_agent_whose_file_changed_is_loaded_anew(self):
-        """launchd reads an agent's file when it loads the agent, and not again."""
-        autostart.on("server")
-        self.plist(f"{AGENT}.server").write_bytes(plistlib.dumps({"Label": f"{AGENT}.server"}))
-        autostart.on("server")
-        self.assertEqual(self.changes()[1:], [self.bootout(f"{AGENT}.server"),
-                                              self.bootstrap(f"{AGENT}.server")])
-        self.assertEqual(plistlib.loads(self.plist(f"{AGENT}.server").read_bytes())[
-            "ProgramArguments"], ["/opt/jobos/bin/python", "-m", "jobos", "server", "run"])
+        """launchd reads an agent's file when it loads the agent, and not again. So the
+        recorder that the agent runs is ended and started with the new file."""
+        autostart.on("client")
+        self.recorder_runs()
+        self.plist(f"{AGENT}.client").write_bytes(plistlib.dumps({"Label": f"{AGENT}.client"}))
+        said = autostart.on("client")
+        self.assertEqual(self.changes()[1:], [self.bootout(f"{AGENT}.client"),
+                                              self.bootstrap(f"{AGENT}.client")])
+        self.assertEqual(plistlib.loads(self.plist(f"{AGENT}.client").read_bytes())[
+            "ProgramArguments"][1:], ["run", "/opt/jobos/bin/python", "-m", "jobos", "client",
+                                      "run"])
+        self.assertIn("was started now", said)
 
     def test_an_agent_whose_program_has_ended_is_started_again(self):
         """After `jobos server stop` the agent is still loaded, and launchd does not start a
@@ -933,6 +972,15 @@ class RunKey(Fixture):
         self.assertEqual(self.started, [])
         self.assertIn("was left alone", said)
         self.assertIn("at the next login", said)
+
+    def test_a_value_that_names_another_python_is_written_anew(self):
+        """After JobOS was installed anew elsewhere, the value still names the old place."""
+        self.registry.keys[RUN] = {"JobOS client": "C:\\old\\pythonw.exe -m jobos client run"}
+        self.recorder_runs()
+        said = autostart.on("client")
+        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
+        self.assertIn("is installed", said)
+        self.assertNotIn("already", said)
 
     def test_off_removes_the_value_and_asks_the_recorder_to_end_until_it_has(self):
         autostart.on("client")
