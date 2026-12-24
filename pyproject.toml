@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jobos"
+dynamic = ["version"]
+description = "Keeps an AI agent in step with a job: records the work computer and remembers each job separately."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "The JobOS Authors" }]
+# The server and the client run on the standard library alone; see ARCHITECTURE.md, "Decisions".
+dependencies = []
+
+[project.scripts]
+jobos = "jobos.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "jobos.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["jobos*"]
