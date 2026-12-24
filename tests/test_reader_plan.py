@@ -253,6 +253,10 @@ class Plan(unittest.TestCase):
                 limits = {"reads": 5, "rotation": rotation, "seconds": 40}
                 self.assertEqual(counts(plan(*busy(0, 2), limits)), (2, 0, 0))
                 self.assertEqual(counts(plan(*busy(0, 0), limits)), (0, 0, 0))
+                # And no read is kept back for it: with more changes than reads, every
+                # read goes to a change, or to a change and a waiting task's chat.
+                self.assertEqual(counts(plan(*busy(0, 6), limits)), (5, 0, 0))
+                self.assertEqual(counts(plan(*busy(2, 6), limits)), (4, 1, 0))
 
     def test_a_chat_the_list_shows_twice_is_opened_once(self):
         def twice(*ids):

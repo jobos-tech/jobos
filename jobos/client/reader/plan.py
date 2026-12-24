@@ -61,7 +61,8 @@ def plan(listed: list, known: dict, force: list, limits: dict) -> list:
 
     What changed is served first, but one read is kept for a waiting task's chat and one
     for the rotation however much has changed: a list that keeps changing would otherwise
-    leave the chats of waiting tasks and the quiet chats unread. The picks begin with the
+    leave the chats of waiting tasks and the quiet chats unread. Where the rotation may
+    take no chat, no read is kept for it. The picks begin with the
     first of each kind and go on with the rest of each, because a pass that runs out of
     time leaves chats out from the end.
 
@@ -120,7 +121,7 @@ def plan(listed: list, known: dict, force: list, limits: dict) -> list:
             take(turn, row["id"], "rotation")
 
     keep_task = 1 if tasks else 0
-    keep_turn = 1 if turn else 0
+    keep_turn = 1 if turn and turns else 0
     n_news = min(len(news), max(0, most - keep_task - keep_turn))
     n_tasks = min(len(tasks), max(0, most - n_news - keep_turn))
     n_turn = min(len(turn), turns, max(0, most - n_news - n_tasks))
