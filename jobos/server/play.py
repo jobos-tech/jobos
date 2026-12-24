@@ -18,8 +18,8 @@ removes it. Nothing that is made here is kept, so no copy of a recording can out
 recording itself.
 
 A paired computer decides what bytes an archived file holds. Every file is therefore given
-to `ffmpeg` and to `ffprobe` as Matroska and as a local file (`_input`), each as an input of
-its own. No list of files is written for either program to follow.
+to `ffmpeg` and to `ffprobe` as Matroska and as a local file (`archive.ffmpeg_input`), each
+as an input of its own. No list of files is written for either program to follow.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import BinaryIO, Callable, Collection
 
 from jobos import files, programs, ring
-from jobos.server.archive import Archive
+from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store
 from jobos.server.timeline import LATE_SECONDS, TimelineError, holding
 
@@ -74,13 +74,6 @@ class Recording:
     """How long it is."""
     at: float
     """The second of the file at which the moment asked for lies."""
-
-
-def _input(path: Path | str) -> list[str]:
-    """The arguments that give `ffmpeg` or `ffprobe` one archived segment as an input: as
-    Matroska and nothing else, read from a file and from nowhere else. Left to guess, both
-    take a file that begins like a playlist for one and open what it names."""
-    return ["-f", "matroska", "-protocol_whitelist", "file", "-i", str(path)]
 
 
 def recording(store: Store, archive: Archive, job: str, at: int,
@@ -177,7 +170,7 @@ def _streams(path: Path, ffprobe: str) -> int:
     """How many sound streams a sound segment has: two as recorders write it, the far side
     and the near one. 0 for a file that cannot be read as a recording."""
     command = [ffprobe, "-v", "error", "-show_entries", "stream=codec_type", "-of", "json",
-               *_input(path)]
+               *ffmpeg_input(path)]
     try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=PROBE_SECONDS)
         found = json.loads(done.stdout or "{}") if done.returncode == 0 else {}
@@ -201,11 +194,11 @@ def command(ffmpeg: str, picture: Path, sounds: list[tuple[Path, int, int]],
     is preceded by silence, both counted in samples. The streams are added and not
     averaged: a side that is silent would otherwise halve the other.
     """
-    words = [ffmpeg, "-v", "error", "-nostdin", "-y", *_input(picture)]
+    words = [ffmpeg, "-v", "error", "-nostdin", "-y", *ffmpeg_input(picture)]
     graph = [f"anullsrc=r={RATE}:cl=mono[silence]"]
     mixed = ["[silence]"]
     for number, (path, shift, streams) in enumerate(sounds, start=1):
-        words += _input(path)
+        words += ffmpeg_input(path)
         if shift < 0:
             placed = f"atrim=start_sample={-shift * RATE}"
         else:
