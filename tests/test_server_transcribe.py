@@ -999,6 +999,33 @@ class WithThePass(MakerCase):
         self.assertEqual(self.state_of(meeting["id"]), "waiting")
 
 
+class Child(unittest.TestCase):
+    """The program that the server starts for one transcript, called in this process."""
+
+    def as_child(self, lowering=None):
+        with mock.patch.object(transcribe.os, "setpriority", create=True,
+                               side_effect=lowering) as lowered, \
+                mock.patch.object(transcribe.os, "PRIO_PROCESS", 0, create=True), \
+                mock.patch.object(transcribe.os, "nice", create=True) as stepped, \
+                mock.patch.object(transcribe, "_end_with_server"), \
+                mock.patch.object(transcribe, "main", return_value=7):
+            code = transcribe._as_child()
+        return code, lowered, stepped
+
+    def test_it_takes_the_lowest_priority_whatever_the_servers_own_is(self):
+        """A step of 19 below the server's own priority reaches the lowest only from the
+        usual one. The child of a server that runs above it stayed above the lowest."""
+        code, lowered, stepped = self.as_child()
+        self.assertEqual(code, 7)
+        lowered.assert_called_once_with(0, 0, 19)
+        stepped.assert_not_called()
+
+    def test_a_priority_that_the_system_does_not_give_is_no_reason_to_make_no_transcript(self):
+        code, lowered, _ = self.as_child(lowering=PermissionError("not permitted"))
+        self.assertEqual(code, 7)
+        lowered.assert_called_once()
+
+
 class OnWindows(MakerCase):
     """What can be seen of Windows from any system: how the child is started and ended
     there. A real child is neither started nor ended."""

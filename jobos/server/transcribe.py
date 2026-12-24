@@ -391,9 +391,11 @@ def _end_with_server() -> None:
 
 
 def _as_child() -> int:
-    if hasattr(os, "nice"):
+    # The lowest priority, and not one so many steps below the server's own: from a server
+    # that runs above the usual priority, a step would end above the lowest.
+    if hasattr(os, "setpriority"):
         try:
-            os.nice(19)
+            os.setpriority(os.PRIO_PROCESS, 0, 19)
         except OSError:
             pass
     threading.Thread(target=_end_with_server, daemon=True).start()
