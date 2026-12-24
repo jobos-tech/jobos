@@ -26,7 +26,7 @@ from unittest import mock
 from jobos import autostart, cli, files, paths
 from jobos.client import cli as client_cli
 from jobos.client import pairing
-from jobos.client.recorder import supervisor, windows
+from jobos.client.recorder import macos, supervisor, windows
 from jobos.server import run, running
 
 PYTHON = sys.executable
@@ -679,9 +679,13 @@ class Launchd(Fixture):
         self.app.write_text("a stand-in for the program", encoding="utf-8")
         files.write_json(paths.prepare(paths.dirs()).config / "recorder.json",
                          {"app": str(self.app)})
-        patch = mock.patch.object(autostart, "POLL_SECONDS", 0.01)
-        patch.start()
-        self.addCleanup(patch.stop)
+        # The two directories in which it is looked for otherwise.
+        self.own = self.home / "Applications" / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+        for patch in (mock.patch.object(autostart, "POLL_SECONDS", 0.01),
+                      mock.patch.object(macos, "app_dirs", lambda: (
+                          self.home / "Applications", self.tmp / "Applications"))):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def plist(self, label):
         return self.home / "Library" / "LaunchAgents" / f"{label}.plist"
@@ -742,11 +746,22 @@ class Launchd(Fixture):
         self.assertIn("for the screen (choose Open System Settings", said)
         self.assertIn("once more when the first recording starts", said)
 
+    def test_without_a_setting_the_recorder_is_started_through_the_application_that_is_found(
+            self):
+        (paths.dirs().config / "recorder.json").unlink()
+        self.own.parent.mkdir(parents=True)
+        self.own.write_text("a stand-in for the program", encoding="utf-8")
+        said = autostart.on("client")
+        agent = plistlib.loads(self.plist(f"{AGENT}.client").read_bytes())
+        self.assertEqual(agent["ProgramArguments"][:2], [str(self.own), "run"])
+        self.assertIn(f"open -n -W {shlex.quote(str(self.home / 'Applications' / 'JobOS.app'))}",
+                      said)
+
     def test_without_the_helper_application_no_agent_is_installed_for_the_recorder(self):
         self.app.unlink()
         with self.assertRaises(autostart.Unsupported) as refused:
             autostart.on("client")
-        self.assertIn(f"is not at {self.app}", str(refused.exception))
+        self.assertIn(f"The helper application is not at {self.own}. ", str(refused.exception))
         self.assertIn("helpers/macos", str(refused.exception))
         self.assertIn("jobos client run", str(refused.exception))
         self.assertFalse(self.plist(f"{AGENT}.client").exists())

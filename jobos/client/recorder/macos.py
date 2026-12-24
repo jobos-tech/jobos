@@ -34,12 +34,13 @@ import sys
 import threading
 import time
 from ctypes import c_bool, c_char_p, c_int, c_long, c_size_t, c_uint32, c_void_p
+from pathlib import Path
 
 from jobos.client.recorder import helper, shared
 from jobos.client.recorder.shared import NO_PICTURE, QUALITY, feed_screen
 
-APP = "/Applications/JobOS.app/Contents/MacOS/JobOS"
-"""The application's program, where the settings do not name another one (`app`)."""
+BUNDLE, PROGRAM = "JobOS.app", "Contents/MacOS/JobOS"
+"""The application's bundle as its build names it, and the program inside the bundle."""
 
 STOPPED, REFUSED = 5, 6
 """The application's exit codes for a stream that the person ended in the menu bar, and for one
@@ -58,6 +59,27 @@ def clock() -> float:
     """Seconds that go on while the Mac sleeps, which those of time.monotonic() do not there. A
     feeder notices by them that the computer slept."""
     return time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+# -- the helper application -----------------------------------------------------------------------
+
+def app_dirs() -> tuple[Path, Path]:
+    """The directories in which the application is looked for: the Applications directory of
+    the person's account, which that account can write to, and the one of the Mac."""
+    return Path.home() / "Applications", Path("/Applications")
+
+
+def app_program(cfg: dict) -> str:
+    """The program of the helper application for a recorder with the settings `cfg`.
+
+    It is the first that exists of the program that the settings name (`app`), the one in
+    the account's Applications directory and the one in the Mac's. Where none exists, the
+    answer is the one in the account's directory: that is the place to name as missing.
+    """
+    places = [str(directory / BUNDLE / PROGRAM) for directory in app_dirs()]
+    named = cfg.get("app")
+    return next((place for place in ([str(named)] if named else []) + places
+                 if os.path.exists(place)), places[0])
 
 
 # -- the session and the screen -------------------------------------------------------------------
@@ -152,7 +174,7 @@ class Capture(shared.Capture):
 
     def __init__(self, cfg, writers, die_with_parent):
         super().__init__(cfg, writers, die_with_parent)
-        self.app = cfg.get("app") or APP
+        self.app = app_program(cfg)
         self.shape = (0, 0, 0)          # the screen's number, and the recording's width and height
         self.consent = "unknown"
         self.microphone = "unknown"

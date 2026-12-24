@@ -428,7 +428,7 @@ def _answered(answer: dict) -> int:
 def _allow_macos(cfg: dict) -> int:
     from jobos.client.recorder import macos
 
-    app = cfg.get("app") or macos.APP
+    app = macos.app_program(cfg)
     if not os.path.exists(app):
         print(f"jobos: the helper application is not at {app}. It is built from "
               "helpers/macos of the JobOS repository, whose README says how.", file=sys.stderr)

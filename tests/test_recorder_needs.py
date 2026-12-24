@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.client.recorder import linux, needs
+from jobos.client.recorder import linux, macos, needs
 
 ENCODERS = """Encoders:
  V..... = Video
@@ -165,10 +165,19 @@ class OnAMac(Computer):
     def setUp(self):
         super().setUp()
         self.release = "27.2.1"
-        self.exists = True
+        # The two directories in which the helper application is looked for, and the
+        # application in the first of them, as its build leaves it.
+        applications = tempfile.TemporaryDirectory()
+        self.addCleanup(applications.cleanup)
+        self.own = Path(applications.name) / "home" / "Applications"
+        self.of_the_mac = Path(applications.name) / "Applications"
+        self.program = self.own / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+        self.program.parent.mkdir(parents=True)
+        self.program.touch()
         for stand_in in (mock.patch.object(needs.platform, "mac_ver",
                                            lambda: (self.release, ("", "", ""), "arm64")),
-                         mock.patch.object(needs.os.path, "exists", lambda path: self.exists)):
+                         mock.patch.object(macos, "app_dirs",
+                                           lambda: (self.own, self.of_the_mac))):
             stand_in.start()
             self.addCleanup(stand_in.stop)
 
@@ -177,14 +186,30 @@ class OnAMac(Computer):
         self.assertEqual(self.missing("darwin"), [])
         self.assertIn("ffmpeg's h264_videotoolbox", found)
         self.assertEqual(found["macOS 15 or later"].detail, "27.2.1")
+        self.assertEqual(found["the helper application"].detail, str(self.program))
+
+    def test_the_application_is_found_in_the_macs_directory_and_where_the_settings_name_it(self):
+        self.program.unlink()
+        of_the_mac = self.of_the_mac / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+        named = self.own.parent / "elsewhere" / "JobOS"
+        self.cfg["app"] = str(named)
+        # First the one in the Mac's directory alone, then the one that the settings name
+        # as well, which comes before it.
+        for program in (of_the_mac, named):
+            with self.subTest(program):
+                program.parent.mkdir(parents=True)
+                program.touch()
+                found = self.check("darwin")
+                self.assertEqual(self.missing("darwin"), [])
+                self.assertEqual(found["the helper application"].detail, str(program))
 
     def test_an_old_macos_and_a_missing_application_are_named(self):
-        self.release, self.exists = "14.7", False
-        self.cfg["app"] = "/opt/JobOS.app/Contents/MacOS/JobOS"
+        self.release = "14.7"
+        self.program.unlink()
         found = self.check("darwin")
         self.assertEqual(self.missing("darwin"), ["macOS 15 or later", "the helper application"])
         self.assertIn("14.7", found["macOS 15 or later"].detail)
-        self.assertIn("/opt/JobOS.app", found["the helper application"].detail)
+        self.assertIn(f"it is not at {self.program}; ", found["the helper application"].detail)
         self.assertIn("helpers/macos/build.sh", found["the helper application"].detail)
 
     def test_a_missing_ffmpeg_names_homebrew(self):

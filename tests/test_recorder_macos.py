@@ -76,8 +76,11 @@ class Supervised(unittest.TestCase):
         self.root = Path(directory.name)
         self.paired = self.root / "paired"
         self.paired.touch()
+        # The program of the helper application, where the settings say it is.
+        self.app = str(self.root / "JobOS")
+        Path(self.app).touch()
         self.cfg = {"state_dir": str(self.root / "state"), "pause_path": str(self.root / "paused"),
-                    "bound_path": str(self.paired), "python": "python3", "app": "JobOS",
+                    "bound_path": str(self.paired), "python": "python3", "app": self.app,
                     "fps": 15, "gop_seconds": 2}
         self.video, self.audio = self.writers = Writer("video"), Writer("audio")
         self.capture = macos.Capture(self.cfg, self.writers, None)
@@ -88,7 +91,7 @@ class Supervised(unittest.TestCase):
         self.started, self.segments = [], []
 
         def state(command, **_):
-            self.assertEqual(command, ["JobOS", "state"])
+            self.assertEqual(command, [self.app, "state"])
             self.asked += 1
             return types.SimpleNamespace(stdout=json.dumps(self.allows).encode())
 
@@ -128,12 +131,12 @@ class Supervised(unittest.TestCase):
         report = self.tick()
         screen, picture, sound, tracks = (process.args for process in self.started)
         feeder = ["python3", "-B", "-m", "jobos.client.recorder.macos"]
-        self.assertEqual(screen, feeder + ["screen", "JobOS", "2560", "1662", "15"])
+        self.assertEqual(screen, feeder + ["screen", self.app, "2560", "1662", "15"])
         picture = " ".join(picture)
         self.assertIn("-pix_fmt nv12 -video_size 2560x1662 -framerate 15", picture)
         self.assertIn("-c:v h264_videotoolbox -allow_sw 1", picture)
         self.assertIn("expr:gte(t,n_forced*2)", picture)
-        self.assertEqual(sound, feeder + ["sound", "JobOS"])
+        self.assertEqual(sound, feeder + ["sound", self.app])
         self.assertIn("-ac 2 -i -", " ".join(tracks))
         self.assertEqual(tracks[-4:], ["-map", "[far]", "-map", "[near]"])
         self.assertEqual(
@@ -147,11 +150,15 @@ class Supervised(unittest.TestCase):
                              ((1440, 2560, 1.0), (1296, 2304))):
             self.assertEqual(macos.recorded_size(*screen), size)
 
-    def test_the_application_is_looked_for_in_applications_unless_the_settings_name_it(self):
+    def test_without_a_setting_the_application_is_the_one_that_is_found(self):
         del self.cfg["app"]
-        capture = macos.Capture(self.cfg, self.writers, None)
-        self.assertEqual(capture.feeder_command("audio")[-2:],
-                         ["sound", "/Applications/JobOS.app/Contents/MacOS/JobOS"])
+        own, of_the_mac = self.root / "home" / "Applications", self.root / "Applications"
+        program = of_the_mac / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+        program.parent.mkdir(parents=True)
+        program.touch()
+        with mock.patch.object(macos, "app_dirs", lambda: (own, of_the_mac)):
+            capture = macos.Capture(self.cfg, self.writers, None)
+        self.assertEqual(capture.feeder_command("audio")[-2:], ["sound", str(program)])
 
     def test_nothing_is_recorded_until_macos_allows_the_screen(self):
         self.allows["screen"] = False
@@ -221,6 +228,63 @@ class Supervised(unittest.TestCase):
         self.assertIn("no picture", self.tick()["error"])
         self.segments.append(("v-new.mkv", 10, self.wall + 1))
         self.assertEqual(self.tick()["error"], "")
+
+
+APP_DIRS = macos.app_dirs
+
+
+class WhereTheApplicationIs(unittest.TestCase):
+    """The program of the helper application: where the settings say, in the Applications
+    directory of the account, or in that of the Mac. Both directories are the test's here."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.own = self.root / "home" / "Applications"
+        self.of_the_mac = self.root / "Applications"
+        self.enterContext(mock.patch.object(macos, "app_dirs",
+                                            lambda: (self.own, self.of_the_mac)))
+        self.named = self.root / "elsewhere" / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+        self.cfg = {"app": str(self.named)}
+
+    def program(self, directory):
+        return directory / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+
+    def build(self, *programs):
+        for program in programs:
+            program.parent.mkdir(parents=True)
+            program.touch()
+
+    def test_the_program_that_the_settings_name_comes_first(self):
+        self.build(self.named, self.program(self.own), self.program(self.of_the_mac))
+        self.assertEqual(macos.app_program(self.cfg), str(self.named))
+
+    def test_the_accounts_own_directory_comes_before_the_macs(self):
+        self.build(self.program(self.own), self.program(self.of_the_mac))
+        self.assertEqual(macos.app_program({}), str(self.program(self.own)))
+        self.assertEqual(macos.app_program(self.cfg), str(self.program(self.own)),
+                         "a setting that names nothing that is there is passed over")
+
+    def test_the_macs_directory_is_looked_into_last(self):
+        self.build(self.program(self.of_the_mac))
+        for cfg in ({}, {"app": ""}, {"app": None}, self.cfg):
+            with self.subTest(cfg):
+                self.assertEqual(macos.app_program(cfg), str(self.program(self.of_the_mac)))
+
+    def test_where_there_is_none_the_place_in_the_accounts_own_directory_is_named(self):
+        for cfg in ({}, self.cfg):
+            with self.subTest(cfg):
+                self.assertEqual(macos.app_program(cfg), str(self.program(self.own)))
+
+    def test_the_two_directories_are_the_accounts_own_and_the_macs(self):
+        home = self.root / "home"
+        with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
+            self.assertEqual(APP_DIRS(), (home / "Applications", Path("/Applications")))
+
+    def test_the_bundle_and_its_program_are_named_as_the_build_names_them(self):
+        self.assertEqual(self.program(self.own),
+                         self.own / macos.BUNDLE / macos.PROGRAM)
 
 
 class Session(unittest.TestCase):
@@ -371,8 +435,7 @@ class HelperApplication(unittest.TestCase):
     def test_the_bundle_names_its_program_and_says_why_it_wants_the_microphone(self):
         info = plistlib.loads((HELPER / "Info.plist").read_bytes())
         self.assertEqual(info["CFBundleIdentifier"], "io.github.jobos-tech.jobos.recorder")
-        self.assertEqual(f"/Applications/JobOS.app/Contents/MacOS/{info['CFBundleExecutable']}",
-                         macos.APP)
+        self.assertEqual(f"Contents/MacOS/{info['CFBundleExecutable']}", macos.PROGRAM)
         self.assertTrue(info["NSMicrophoneUsageDescription"])
         entitlements = plistlib.loads((HELPER / "JobOS.entitlements").read_bytes())
         self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})

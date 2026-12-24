@@ -6,12 +6,19 @@ to the few programs of the system that the build script uses. The script runs on
 the application's sources, so that nothing is written into the repository.
 """
 
+import contextlib
+import io
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from jobos import cli, programs
+from jobos.client import cli as client_cli
+from jobos.client.recorder import macos
 
 SOURCES = Path(__file__).resolve().parents[1] / "helpers" / "macos"
 FILES = ("JobOS.swift", "Info.plist", "JobOS.entitlements", "build.sh")
@@ -209,6 +216,79 @@ class BuildScript(unittest.TestCase):
                 self.assertEqual(out, "", "no application is named as built")
                 self.assertEqual(err, f"the stand-in for {fails} fails\n")
                 self.assertEqual(self.tools.calls(), self.built(app)[:calls])
+
+
+ALLOWED = """#!/bin/sh
+# A stand-in for the program of the helper application, on a Mac that allows everything.
+echo "JobOS $*" >> "$0.calls"
+if [ "$1" = state ]; then
+    echo '{"microphone":"granted","screen":true}'
+fi
+"""
+
+
+class AMac(unittest.TestCase):
+    """This computer as a Mac: a temporary home for the account and for JobOS, and the two
+    directories in which the helper application is looked for, both the test's own."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.own, self.of_the_mac = self.home / "Applications", self.tmp / "Applications"
+        self.program = self.own / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+        for patch in (
+                mock.patch.dict(os.environ, {"HOME": str(self.home),
+                                             "USERPROFILE": str(self.home),
+                                             "JOBOS_HOME": str(self.tmp / "jobos")}),
+                mock.patch.object(client_cli, "_system", lambda: "darwin"),
+                mock.patch.object(macos, "app_dirs", lambda: (self.own, self.of_the_mac))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def client(self, *words):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["client", *words])
+        return code, out.getvalue(), err.getvalue()
+
+
+class CheckAndAllow(AMac):
+    """What `jobos client check` and `jobos client allow` say about the application."""
+
+    def checked(self):
+        """The line of `jobos client check` about the helper application."""
+        with mock.patch.object(programs, "find", lambda name, platform=None: None):
+            _, out, _ = self.client("check")
+        [line] = [line for line in out.splitlines() if "the helper application" in line]
+        return line
+
+    def test_check_names_the_place_where_the_application_is_or_is_missing(self):
+        self.assertTrue(self.checked().startswith(
+            f"missing  the helper application: it is not at {self.program}; "))
+        self.program.parent.mkdir(parents=True)
+        self.program.touch()
+        self.assertEqual(self.checked(), f"ok       the helper application: {self.program}")
+
+    def test_allow_says_where_the_application_is_missing(self):
+        code, out, err = self.client("allow")
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err.startswith(
+            f"jobos: the helper application is not at {self.program}. "), err)
+
+    @with_a_shell
+    def test_allow_asks_through_the_application_that_is_found(self):
+        self.program.parent.mkdir(parents=True)
+        self.program.write_text(ALLOWED, encoding="utf-8")
+        self.program.chmod(0o755)
+        code, out, err = self.client("allow")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("macOS allows the screen, the sound the Mac plays and the microphone.",
+                      out)
+        self.assertEqual(self.program.with_name("JobOS.calls").read_text(encoding="utf-8"),
+                         "JobOS \nJobOS state\n", "asked, and then asked what is allowed")
 
 
 if __name__ == "__main__":

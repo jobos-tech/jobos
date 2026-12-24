@@ -132,7 +132,7 @@ def _macos(cfg: dict, ffmpeg: str | None) -> list[Need]:
     recent = int(release.split(".")[0] or 0) >= 15 if release else False
     needs = [Need("macOS 15 or later", recent,
                   release if recent else f"this is macOS {release or 'of an unknown version'}")]
-    app = cfg.get("app") or macos.APP
+    app = macos.app_program(cfg)
     needs.append(Need("the helper application", os.path.exists(app),
                       app if os.path.exists(app) else
                       f"it is not at {app}; build it with helpers/macos/build.sh of the JobOS "

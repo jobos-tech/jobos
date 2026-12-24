@@ -433,11 +433,11 @@ class _Launchd:
         self.service = f"{self.domain}/{self.label}"
 
     def helper(self) -> str:
-        """The program of the helper application, where the recorder's settings say it is."""
+        """The program of the helper application, where the recorder finds it."""
         from jobos.client.recorder import macos
 
-        named = files.read_json(paths.dirs().config / "recorder.json")
-        return str(isinstance(named, dict) and named.get("app") or macos.APP)
+        settings = files.read_json(paths.dirs().config / "recorder.json")
+        return macos.app_program(settings if isinstance(settings, dict) else {})
 
     def definition(self) -> bytes:
         """The agent's file: the role is started when the agent is loaded and again after a
