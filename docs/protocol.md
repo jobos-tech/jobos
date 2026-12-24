@@ -1,0 +1,410 @@
+# The client's protocol
+
+A JobOS server takes recordings from clients: the computers that are recorded. This document
+describes what a client and the server say to each other, request by request. It is written
+for somebody who wants to deliver recordings from a program of their own, in any language, and
+it is meant to be enough for that without reading JobOS. The server cannot tell such a program
+from the client that JobOS ships, and treats it the same.
+
+A client is paired with a server once, with a code that the server's owner gives it, and gets
+a token. With the token it reports what it is doing, delivers its recordings as files, and in
+the end says that it leaves. The client opens every connection. The server never calls a
+client.
+
+| Request | What it is for |
+|---|---|
+| [`GET /v1/health`](#get-v1health) | finding out that a JobOS server answers at an address |
+| [`POST /v1/pair`](#post-v1pair) | using a pairing code, which gives the client its token |
+| [`POST /v1/status`](#post-v1status) | reporting what the client is doing |
+| [`PUT /v1/segments/<name>`](#put-v1segmentsname) | delivering a recording, whole or in pieces, and asking where its delivery stands |
+| [`POST /v1/leave`](#post-v1leave) | ending the pairing |
+
+[A delivery in two pieces](#a-delivery-in-two-pieces) shows two requests and their answers in
+full. [What a recording is](#what-a-recording-is) says how a file is named and what it has to
+hold, [What a client does](#what-a-client-does) how a client is expected to behave, and
+[What is not promised](#what-is-not-promised) where the limits of this document are.
+
+## What every request has in common
+
+The server speaks HTTP/1.1. A client is given the server's address as `http://HOST:PORT`, or
+as `https://HOST` where the owner has put a proxy that speaks TLS in front of the server, and
+adds the addresses below to it. A server that was not told otherwise listens on
+`127.0.0.1:8760`.
+
+- **Bodies.** A request that has a body says how long it is in `Content-Length`. A body that
+  is sent in chunks is refused. The body of `pair`, `status` and `leave` is one JSON object in
+  UTF-8 of at most 64 KiB, and `Content-Type` is not read. The body of a piece of a recording
+  is the bytes themselves.
+- **The token.** Every request but `health` and `pair` carries `Authorization: Bearer <token>`
+  with the token that `pair` gave.
+- **Answers.** An answer is one JSON object, sent with `Content-Type: application/json` and a
+  `Content-Length`. A status from 200 to 299 says that the request was done. Every other
+  answer is a refusal and holds `error`, a word that a program can act on, and `message`, a
+  sentence for a person.
+- **Connections.** The server leaves a connection open for further requests, and closes one
+  on which nothing arrives for 120 seconds. Where it answers before it has read the whole
+  body of a request, the answer carries `Connection: close`, and the next request needs a new
+  connection.
+
+Beside what HTTP itself gives a meaning to, the server reads these headers of a client's
+request and no others:
+
+| Header | Sent with | Value |
+|---|---|---|
+| `Authorization` | every request but `health` and `pair` | `Bearer <token>` |
+| `Content-Length` | every request that has a body | the length of the body in bytes |
+| `Content-Range` | `PUT /v1/segments/<name>` | which bytes of the file the body holds, or a question; see there |
+| `X-JobOS-SHA256` | `PUT /v1/segments/<name>` | the SHA-256 of the whole file, as 64 hexadecimal digits |
+| `X-JobOS-Ended` | `PUT /v1/segments/<name>`, if the client knows it | when the file was last written, in whole seconds since 1970 |
+| `Transfer-Encoding` | no request | a request that carries it is refused |
+
+Any request can be refused in these ways. The tables further down add what each request can
+be refused for besides.
+
+| Status | `error` | When |
+|---|---|---|
+| 404 | `not_found` | nothing is served at this address, or not with this method |
+| 411 | `length_required` | the request carries `Transfer-Encoding` |
+| 500 | `server` | the server failed on the request; this is a fault of the server, and the request can be sent again later |
+
+A request with another method than `GET`, `POST` and `PUT` is answered with status 501 by the
+HTTP library, and that answer is not JSON.
+
+## `GET /v1/health`
+
+Says that a JobOS server is there. It needs no token and has no body.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"ok": true, "version": "<version>"}` | always; `version` is the version of JobOS that the server runs |
+
+```json
+{"ok": true, "version": "0.0.1"}
+```
+
+## `POST /v1/pair`
+
+Uses a pairing code. It needs no token: the code is what the client has. The owner makes a
+code for one job with `jobos server invite JOB`. A code is good for fifteen minutes and for
+one pairing.
+
+```json
+{"code": "K5K7-A72W-8KGN", "name": "laptop", "system": "linux"}
+```
+
+| Field | Value |
+|---|---|
+| `code` | the pairing code. Hyphens, spaces and the case of its letters do not count. |
+| `name` | the name under which the owner sees this client. White space in it is tidied, it is cut to 80 characters, and a client without one is called `computer`. |
+| `system` | `linux`, `macos` or `windows` |
+
+Other fields are not read. The client that JobOS ships also sends its `version`.
+
+| Status | Body | When |
+|---|---|---|
+| 201 | the pairing, as below | the code was good, and it is used up now |
+
+```json
+{"client": "c_0123456789ab", "token": "the-token-from-pairing",
+ "job": {"slug": "acme", "name": "Acme Ltd"}, "server": {"version": "0.0.1"}}
+```
+
+`client` is the identifier the server gave this client, and `job` is the job its recordings
+are kept for. `token` is the client's credential from now on. The server keeps a digest of it
+and cannot give it out a second time, so an answer that is lost on the way costs the pairing:
+the code is used up, and the owner makes another.
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `bad_json` | the body is not JSON, or is JSON and not an object |
+| 413 | `too_large` | the body is longer than 64 KiB |
+| 400 | `bad_system` | `system` is none of the three words; the code stays good |
+| 403 | `bad_code` | the code is not known, was used before, or is older than fifteen minutes |
+
+## `POST /v1/status`
+
+Reports what the client is doing. The body is a JSON object of the client's own making. The
+server keeps the newest report as it came, with the time at which it came, and shows both to
+the owner. It requires nothing of the object, an empty one is a report too, and a request
+without a body counts as an empty object. The client that JobOS ships reports every 60 seconds,
+and says this of itself:
+
+```json
+{"client": {"version": "0.0.1", "system": "linux"}, "paused": false,
+ "ring": {"segments": 3, "bytes": 5347812, "oldest": 1773483300, "newest": 1773483900},
+ "waiting": 1, "recorder": null}
+```
+
+`ring` describes the recordings that are still on the client and `waiting` counts the
+finished ones that the server does not have yet. `recorder` is what the recorder says of
+itself, an object, or `null` where there is nothing to say.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"ok": true, "job": {...}, "time": <seconds>}` | the report is kept |
+
+```json
+{"ok": true, "job": {"slug": "acme", "name": "Acme Ltd"}, "time": 1773483605.25}
+```
+
+`job` is the job this client records for, and `time` is the server's clock in seconds since
+1970. A report is also how a client that has nothing to deliver learns that its pairing was
+ended.
+
+| Status | `error` | When |
+|---|---|---|
+| 401 | `unauthorized` | there is no token, or the server knows no client by it |
+| 410 | `revoked` | the owner has ended this client's pairing |
+| 410 | `left` | the client has ended its pairing itself |
+| 400 | `bad_json` | the body is not JSON, or is JSON and not an object |
+| 413 | `too_large` | the body is longer than 64 KiB |
+
+## `POST /v1/leave`
+
+Ends the pairing from the client's side. It needs no body; one that is sent has to be a JSON
+object, and nothing in it is read.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"ok": true}` | the pairing is ended |
+
+```json
+{"ok": true}
+```
+
+From then on every request with this token is refused with `left`, a second `leave` among
+them. What the client delivered stays on the server.
+
+| Status | `error` | When |
+|---|---|---|
+| 401 | `unauthorized` | there is no token, or the server knows no client by it |
+| 410 | `revoked` | the owner has ended this client's pairing already |
+| 410 | `left` | the client has left already |
+| 400 | `bad_json` | the body is not JSON, or is JSON and not an object |
+| 413 | `too_large` | the body is longer than 64 KiB |
+
+## `PUT /v1/segments/<name>`
+
+Delivers one recording. A recording is one file, and `<name>` is its name, which says what it
+holds and from when ([What a recording is](#what-a-recording-is)). The address takes two
+kinds of request, which `Content-Range` tells apart:
+
+- **A question** has `Content-Range: bytes */<total>` and no body. It asks where the delivery
+  of this file stands.
+- **A piece** has `Content-Range: bytes <first>-<last>/<total>` and, as its body, the bytes
+  of the file from `<first>` to `<last>`. Both are counted from 0, and `<last>` is the last
+  byte that is sent.
+
+`<total>` is the size of the whole file in bytes, from 1 byte to 4 GiB. One piece holds at
+most 64 MiB, and a file may be sent as a single piece. Every request of a delivery, question
+or piece, carries `X-JobOS-SHA256` with the SHA-256 of the whole file. The server knows a
+delivery by the client, the name and that digest, and what it has of one it keeps until the
+rest arrives, however long that takes. A file that has changed on the client has another
+digest, so its delivery begins at its first byte, and when it is complete it replaces the
+file that the server had under the name.
+
+The pieces of a delivery are sent in order. Each has to begin at the byte where the delivery
+stands, which is the `received` of the answer before it.
+
+`X-JobOS-Ended` says when the file was last written, which is where the recording in it ends,
+in whole seconds since 1970 and in digits alone. The server takes it from the request that
+completes the delivery, so a client that knows it sends it with every request. It is kept
+as the end of the recording when it lies between the start that the name gives and 10 seconds
+after the end of that period. Any other value is left out of the records, and the delivery is
+taken all the same.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"complete": true, "received": <total>}` | The server holds this file: one of this name, digest and size is in its archive. It says so to a question and to a piece alike, and reads nothing of a piece. |
+| 200 | `{"complete": false, "received": <n>}` | To a question: `<n>` bytes of this delivery have arrived, 0 where none has. |
+| 202 | `{"complete": false, "received": <n>}` | To a piece: it is added, and the server now has the first `<n>` bytes. |
+| 201 | `{"complete": true, "received": <total>}` | The last byte is there, the digest of what arrived is the one announced, and the file is in the archive. Said to the piece that brings the last byte, and to a question about a delivery whose last byte arrived earlier without the delivery being finished. |
+
+`complete: true` is the server's word that it has the file, byte for byte. Until a client has
+read it, the file is not delivered.
+
+The server says of a file that it holds it only while the file lies in its archive with the
+size that was noted for it. A file that is gone from there counts as one that was never
+delivered: a question about it is answered with `complete: false`, and the client sends it
+again. That is so as well for a picture file that the server deleted itself because it keeps
+video for a limited number of days.
+
+| Status | `error` | When |
+|---|---|---|
+| 401 | `unauthorized` | there is no token, or the server knows no client by it |
+| 410 | `revoked` | the owner has ended this client's pairing |
+| 410 | `left` | the client has ended its pairing itself |
+| 400 | `bad_name` | `<name>` is not the name of a recording |
+| 400 | `bad_range` | `Content-Range` is missing or has another form; a question has a body; the length of a piece is not what its range says; or the piece reaches past `<total>` |
+| 413 | `too_large` | the piece is longer than 64 MiB |
+| 400 | `bad_checksum` | `X-JobOS-SHA256` is missing or is not 64 hexadecimal digits |
+| 400 | `bad_size` | a piece of a file whose `<total>` is 0 or more than 4 GiB |
+| 409 | `out_of_step` | the piece does not begin where the delivery stands. The answer holds `received`, the byte at which the next piece has to begin. |
+| 422 | `checksum` | the last byte arrived, and the digest of what arrived is not the one announced. The server has dropped all of it: the answer holds `received` with 0, and the delivery begins again at the first byte. |
+| 409 | `incomplete` | two requests for the same delivery crossed, and this one found it changed under it. A question says where it stands now. |
+| 507 | `storage` | the server could not write: its disk is full, or its archive cannot be written. The client keeps the file and tries again later. |
+
+## A delivery in two pieces
+
+A client delivers the sound recording `a-20260314T101500.mkv`, which was last written at
+10:20:00 UTC, in two pieces. So that it can be printed here, the file is the 24 characters
+`0123456789abcdefghijklmn`. A real recording is a Matroska file of some megabytes, and the
+server takes the one as it takes the other.
+
+Each line of a request's head ends with a carriage return and a line feed, the head ends with
+an empty line, and the body follows without a line end of its own. The answers are shown
+without their `Date` header.
+
+The first piece holds the bytes 0 to 15:
+
+```http
+PUT /v1/segments/a-20260314T101500.mkv HTTP/1.1
+Host: 192.0.2.10:8760
+Authorization: Bearer the-token-from-pairing
+Content-Range: bytes 0-15/24
+X-JobOS-SHA256: d5ea2aa9223ac1fa43ccec70b30962690fcfc6686857f99a0c4b2963cf8bee4b
+X-JobOS-Ended: 1773483600
+Content-Length: 16
+
+0123456789abcdef
+```
+
+The server has added it and holds 16 bytes:
+
+```http
+HTTP/1.1 202 Accepted
+Server: jobos
+Content-Type: application/json
+Content-Length: 35
+
+{"complete": false, "received": 16}
+```
+
+The second piece begins where the delivery stands and brings the last byte:
+
+```http
+PUT /v1/segments/a-20260314T101500.mkv HTTP/1.1
+Host: 192.0.2.10:8760
+Authorization: Bearer the-token-from-pairing
+Content-Range: bytes 16-23/24
+X-JobOS-SHA256: d5ea2aa9223ac1fa43ccec70b30962690fcfc6686857f99a0c4b2963cf8bee4b
+X-JobOS-Ended: 1773483600
+Content-Length: 8
+
+ghijklmn
+```
+
+The server has checked the digest of the 24 bytes and put the file into its archive:
+
+```http
+HTTP/1.1 201 Created
+Server: jobos
+Content-Type: application/json
+Content-Length: 34
+
+{"complete": true, "received": 24}
+```
+
+Had the connection broken in the middle of the second piece, the client would have asked with
+`Content-Range: bytes */24` and no body, learned from `received` how many bytes had arrived,
+and sent the rest from there.
+
+## What a recording is
+
+### Its name
+
+A recording is named `<track>-<YYYYMMDD>T<HHMMSS>.mkv`: the track, which is one lower-case
+letter, and the moment at which the recording in the file begins, in UTC.
+`v-20260314T101500.mkv` holds pictures from 10:15:00 UTC on 14 March 2026 on, which is 1773483300
+in seconds since 1970.
+
+| Track | Holds |
+|---|---|
+| `v` | pictures: the screen |
+| `a` | sound |
+
+A file with another letter is taken and kept, and the server does nothing with it. A name of
+another form, or one whose digits are not a date and a time, is refused with `bad_name`. Names
+are a client's own: two clients may deliver files of the same name, and each keeps its own. A
+client that delivers a name a second time, with other bytes, replaces its earlier file.
+
+### Periods
+
+Recordings are cut into periods of 300 seconds on the clock. A period begins where the
+seconds since 1970 are a multiple of 300, which is at every full five minutes. One file holds
+what was recorded from the moment in its name to the end of that period at most. A recorder
+that starts at 10:17:42 writes a file named for 10:17:42 until 10:20:00, then one named for
+10:20:00, and so on. The pictures and the sound of a period are two files, whose names differ
+in the track and may differ by a few seconds.
+
+The server relies on this in three places:
+
+- The timeline joins files into stretches of unbroken recording. A file continues the stretch
+  before it when it begins no more than 10 seconds after that stretch ends. A file ends where
+  `X-JobOS-Ended` said, or with its period where the client said nothing.
+- The picture of a moment is cut from the `v` file that was being written then, at as many
+  seconds into the file as the moment lies after the start in the file's name. So the time
+  stamps inside a file count from the moment in its name.
+- Meetings are found from the sound of whole periods, one period against the others.
+
+### What the file holds
+
+Both tracks are Matroska files. The server reads them with `ffmpeg` and `ffprobe`.
+
+- A `v` file holds one picture stream that `ffmpeg` can decode. The recorders of JobOS write
+  H.264.
+- An `a` file holds one sound stream, or two. A stream whose title is `near` is the side of
+  the person at the computer: the microphone. Every other stream is the far side: what the
+  computer played, which in a call is the other people. With both, a transcript says who
+  spoke. The recorders of JobOS write two mono Opus streams, titled `far` and `near`.
+
+Meetings are found from how many bytes the far side of a period holds, against what the same
+client's silent periods hold. That presumes a codec that spends next to nothing on silence,
+as Opus does.
+
+The server does not look into a file when it takes it; it checks the size and the digest.
+What a file holds shows when it is used. A file that cannot be read still stands in the
+timeline, since its name says when it was recorded, and gives no picture, no meeting and no
+transcript.
+
+## What a client does
+
+- **It keeps its token to itself.** The token is stored where only the account that records
+  can read it, and is sent to the server that gave it and to no other.
+- **It delivers a file when the file is finished**, and sound before pictures: sound is
+  small, and the server works on it first.
+- **It asks before it sends.** A delivery begins with a question. If the answer says
+  `complete`, there is nothing to send. Otherwise the client sends pieces from `received` on
+  until an answer says `complete`. The client that JobOS ships sends pieces of 4 MiB, so a
+  connection that breaks costs it no more than that.
+- **It sends again after a failure.** When the server does not answer, or answers with
+  `server` or `storage`, the file stays where it is and the client tries again later, beginning
+  with a question: the server has kept every piece that arrived, and the part of a piece that
+  arrived before a connection broke. The client that JobOS ships waits 15, 30, 60 and 120
+  seconds after failures that follow each other, and 300 seconds from then on.
+- **It follows the refusals of a delivery.** After `out_of_step` it goes on from the
+  `received` of that answer. After `checksum` it begins again at the first byte; the client
+  that JobOS ships does so once, and leaves a file that fails twice for a later try. After
+  `incomplete` it asks. A refusal with status 400 or 413 says that the request itself is
+  wrong, and the same request will be refused again.
+- **It deletes its copy only after `complete`**, and only if the file is still the one whose
+  digest it sent. A file that changed in the meantime is delivered again.
+- **It stops on `revoked` and `left`.** Either says that the pairing has ended, and status
+  410 goes with both. The client stops recording and delivering and forgets its token; no
+  later request with that token will be taken. To go on, the computer is paired anew with a
+  new code. The client that JobOS ships then delivers what it still holds only if the new
+  pairing is with the same server for the same job.
+- **It says when it leaves.** A client that ends its pairing sends `leave` and forgets its
+  token whatever becomes of the request; the client that JobOS ships waits 5 seconds for the
+  answer.
+
+## What is not promised
+
+- **The protocol may change until JobOS has a first release.** The addresses begin with `/v1`,
+  and nothing is promised about them yet.
+- **The owner's addresses are no part of it.** Everything under `/v1/owner/` is for programs
+  on the server's own computer, which hold the owner's token. A client's token opens none of
+  it, and it changes as JobOS needs.
+- **The wording of a `message` may change.** A program acts on the status and on `error`.
+- **The server does not encrypt.** Between computers it is used on a network that its owner
+  trusts, or behind a proxy that speaks TLS.
