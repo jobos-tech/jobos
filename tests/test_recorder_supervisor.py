@@ -899,8 +899,42 @@ class Encoder(Case):
     def test_a_process_that_is_not_there_has_no_cpu_time(self):
         self.assertIsNone(S.process_cpu_seconds(2 ** 22 + 7))
 
+    def test_the_start_is_read_from_ps_in_one_language(self):
+        """Where there is no `/proc`. `ps` writes the start in the language of its
+        environment, and a recorder that a service started has another environment than the
+        terminal that `jobos client stop` is typed into."""
+        asked = []
+
+        def ps(command, **more):
+            asked.append((command, more))
+            return mock.Mock(stdout=answers.pop(0))
+
+        answers = ["S    Thu Dec 24 11:06:40 2026\n", "Ss+  Thu Dec 24 11:06:40 2026\n",
+                   "Z    Thu Dec 24 11:06:40 2026\n", "", "S\n"]
+        with mock.patch.object(S.sys, "platform", "darwin"), \
+                mock.patch.object(S.subprocess, "run", side_effect=ps), \
+                mock.patch.dict(os.environ, {"LC_ALL": "another", "LANG": "another"}):
+            found = [S.process_start(4321) for _ in range(5)]
+        self.assertEqual(found, ["Thu Dec 24 11:06:40 2026"] * 2 + [None] * 3)
+        command, more = asked[0]
+        self.assertEqual(command, ["ps", "-p", "4321", "-o", "stat=,lstart="])
+        self.assertEqual(more["env"]["LC_ALL"], "C")
+        self.assertEqual(more["env"]["PATH"], os.environ["PATH"])
+
+    def test_windows_is_not_asked_for_a_start(self):
+        """There the recorder is found through a named event, and there is no `ps`."""
+        with mock.patch.object(S.sys, "platform", "win32"), \
+                mock.patch.object(S.subprocess, "run", side_effect=AssertionError):
+            self.assertIsNone(S.process_start(os.getpid()))
+
     @unittest.skipIf(os.name == "nt", "on Windows the recorder is stopped through a named event")
     def test_a_process_is_known_by_its_number_and_its_start(self):
+        for platform in dict.fromkeys((sys.platform, "darwin")):
+            # On Linux the second turn takes the way of a system without `/proc`.
+            with self.subTest(platform), mock.patch.object(S.sys, "platform", platform):
+                self.known_by_number_and_start()
+
+    def known_by_number_and_start(self):
         """A number is given to another program once its process has ended. The start that
         the system notes for a process stays the same for as long as it runs."""
         mine = S.process_start(os.getpid())
@@ -948,6 +982,9 @@ class CaptureSeam(Case):
 
         self.enterContext(mock.patch.object(S.subprocess, "Popen", side_effect=launch))
         self.enterContext(mock.patch.object(S, "display_size", side_effect=AssertionError))
+        # A recorder asks when its own process started, on macOS through `ps`, which is a
+        # child that this stand-in cannot be.
+        self.enterContext(mock.patch.object(S, "process_start", return_value="a start"))
         return children
 
     def test_the_module_is_chosen_by_the_system(self):

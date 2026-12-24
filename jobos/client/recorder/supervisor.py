@@ -340,9 +340,13 @@ def process_start(pid: int) -> str | None:
     once its process is gone, and the status file of a recorder that was killed still names
     it. The text is only compared with what this function returned before on this computer.
     Linux tells the start in clock ticks since it was switched on, which no change of the
-    clock moves; elsewhere `ps` is asked. A process that has ended and whose parent has not
-    asked for its end yet (a zombie) still has its number and counts as ended.
+    clock moves; elsewhere `ps` is asked, in one language whatever the environment, because
+    the recorder and the command that stops it need not share one. A process that has ended
+    and whose parent has not asked for its end yet (a zombie) still has its number and counts
+    as ended. None on Windows, where a recorder is found through a named event.
     """
+    if sys.platform == "win32":
+        return None
     if sys.platform.startswith("linux"):
         try:
             with open(f"/proc/{pid}/stat") as source:
@@ -352,7 +356,8 @@ def process_start(pid: int) -> str | None:
             return None
     try:
         said = subprocess.run(["ps", "-p", str(pid), "-o", "stat=,lstart="], capture_output=True,
-                              text=True, timeout=10).stdout.split()
+                              text=True, timeout=10, env={**os.environ, "LC_ALL": "C"}
+                              ).stdout.split()
     except (OSError, subprocess.SubprocessError):
         return None
     if len(said) < 2 or said[0].startswith("Z"):
@@ -858,7 +863,7 @@ class Ring:
         self.signal_text: str | None = None
         self.started_at = now()
         # With the process's number in the status, what `jobos client stop` knows it by.
-        self.started = None if WINDOWS else process_start(os.getpid())
+        self.started = process_start(os.getpid())
         self.deleted = 0
         self.deleted_bytes = 0
 
