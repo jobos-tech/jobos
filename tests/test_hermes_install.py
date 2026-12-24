@@ -148,6 +148,25 @@ class Install(unittest.TestCase):
         self.assertEqual(json.loads(handlers["jobos_computers"]({})),
                          {"job": "acme", "computers": []})
 
+    def test_the_tools_it_names_are_the_ones_the_plugin_registers(self):
+        """The sentence that names the tools is made from the plugin's own list, so that it
+        names a tool that is added to the plugin without a change to the command."""
+        registered = []
+        hermes_plugin.register(types.SimpleNamespace(
+            get_config=lambda key, default=None: default,
+            register_tool=lambda name, **more: registered.append(name)))
+        code, out, _ = self.run_command("hermes", "install", "acme")
+        self.assertEqual(code, 0)
+        self.assertIn("has the JobOS tools for Acme Ltd: "
+                      f"{', '.join(registered[:-1])} and {registered[-1]}.\n", out)
+
+        further = {"name": "jobos_further", "description": "A tool that is still to come.",
+                   "parameters": {"type": "object", "properties": {}, "required": []}}
+        with mock.patch.object(hermes_plugin.schemas, "FURTHER", further, create=True):
+            code, out, _ = self.run_command("hermes", "install", "acme")
+        self.assertEqual(code, 0)
+        self.assertIn(f"for Acme Ltd: {', '.join(registered)} and jobos_further.\n", out)
+
     def test_the_address_is_loopback_on_the_servers_own_port(self):
         (self.dirs.config / "server.json").write_text(
             json.dumps({"listen": "0.0.0.0:8899", "url": "http://tower:8899"}))

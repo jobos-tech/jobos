@@ -147,8 +147,12 @@ def _install(args: argparse.Namespace) -> int:
     except (HermesFailed, OSError) as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
+    # The tools are named from what the plugin tells the model of them, so that this
+    # sentence names every tool the plugin has, whatever is added to it.
+    tools = [schema["name"] for schema in vars(hermes_plugin.schemas).values()
+             if isinstance(schema, dict) and "name" in schema]
     print(f"The Hermes agent at {home} has the JobOS tools for {job['name'] or job['slug']}: "
-          "jobos_computers, jobos_timeline and jobos_screen.")
+          f"{', '.join(tools[:-1])} and {tools[-1]}.")
     print(f"The plugin is in {target}. A session that is started from now on has the tools; "
           "a gateway that is running has them after `hermes gateway restart`.")
     return 0

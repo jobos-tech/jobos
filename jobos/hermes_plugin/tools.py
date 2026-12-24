@@ -436,7 +436,8 @@ def _keep(picture: bytes, job: str, at: int, client: str | None) -> Path:
     identifier become part of the path as they are. One that is not safe there is refused
     and not rewritten: rewriting is what makes two names one.
     """
-    # What the server takes for the short name of a job, and what it makes an identifier of.
+    # A short name is what the server takes for one. An identifier is `c_` and hexadecimal
+    # digits when the server makes it; any letters, digits, `-` and `_` are safe in a name.
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", job):
         raise Failed(f"The setting `job` is {job!r}, which is not the short name of a job "
                      "(lower-case letters, digits and hyphens), so no picture is written "
