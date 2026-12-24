@@ -17,6 +17,7 @@ import os
 import sys
 import tempfile
 import threading
+import tomllib
 import types
 import unittest
 from pathlib import Path
@@ -27,6 +28,8 @@ from jobos.server import engines, run, transcribe
 from jobos.server.store import Store
 from tests import test_server_transcribe as transcripts
 
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLE = ROOT / "examples" / "jobos-engine-fixed"
 
 ENGINE = '''"""A stand-in for the module of a package that registers engines.
 
@@ -717,6 +720,87 @@ class FromAPackage(transcripts.MakerCase):
         self.assertEqual(self.state_of(identifier), "waiting")
         self.assertEqual((shown["meeting"]["transcript"], shown["meeting"]["reason"]),
                          ("unavailable", sentence))
+
+
+class Example(unittest.TestCase):
+    """The package under `examples/`, found through metadata that is written here from its
+    own `pyproject.toml`. It is neither built nor installed."""
+
+    def setUp(self):
+        self.project = tomllib.loads((EXAMPLE / "pyproject.toml").read_text(encoding="utf-8"))
+        described = self.project["project"]
+        self.entries = described["entry-points"][engines.GROUP]
+        # Its module is imported from the repository, where a test leaves nothing behind.
+        quiet = mock.patch.object(sys, "dont_write_bytecode", True)
+        quiet.start()
+        self.addCleanup(quiet.stop)
+        self.packages = Packages(self)
+        self.packages.add(described["name"], described["version"], entries=self.entries,
+                          modules={})
+        self.packages.on_path(EXAMPLE)
+        self.packages.modules.update(value.partition(":")[0] for value in self.entries.values())
+
+    def test_it_registers_the_engine_fixed_words(self):
+        self.assertEqual(list(self.entries), ["fixed-words"])
+        self.assertEqual([(entry.name, entry.source, entry.unused)
+                          for entry in engines.registered()][2:],
+                         [("fixed-words", "jobos-engine-fixed 0.1", None)])
+        with self.assertNoLogs("jobos.server", "WARNING"):
+            engine, missing = engines.choose(settings("fixed-words"))
+        self.assertEqual((engine.name, engine.model, missing), ("fixed-words", None, None))
+        heard = engine.transcribe(Path("far.wav"), "en", ["Acme"])
+        self.assertEqual(heard, engine.transcribe(Path("near.wav"), None, []),
+                         "the same for any sound")
+        self.assertEqual(engines.pieces(heard, "The example"), heard)
+        self.assertTrue(heard[0]["text"].strip())
+        # The words are a setting of its own, which reaches it with the others.
+        self.packages.restart()
+        engine, _ = engines.choose(settings("fixed-words", fixed_words="Other words."))
+        self.assertEqual([piece["text"] for piece in engine.transcribe(Path("far.wav"))],
+                         ["Other words."])
+
+    def test_its_module_is_the_one_file_that_its_pyproject_packs(self):
+        module = self.entries["fixed-words"].partition(":")[0]
+        self.assertEqual(self.project["tool"]["setuptools"]["py-modules"], [module])
+        self.assertTrue((EXAMPLE / f"{module}.py").is_file())
+        self.assertEqual(self.project["project"]["dependencies"], [])
+        self.assertEqual([path.name for path in EXAMPLE.glob("*.py")], [f"{module}.py"])
+
+    def test_it_is_no_part_of_the_jobos_package(self):
+        packed = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(packed["tool"]["setuptools"]["packages"]["find"]["include"], ["jobos*"])
+        self.assertFalse(EXAMPLE.is_relative_to(ROOT / "jobos"))
+
+    def test_its_readme_says_how_it_is_installed_beside_jobos(self):
+        readme = (EXAMPLE / "README.md").read_text(encoding="utf-8")
+        for said in ("uv tool install --with ./jobos/examples/jobos-engine-fixed ./jobos",
+                     "pip install ./jobos/examples/jobos-engine-fixed",
+                     '{"transcribe": {"engine": "fixed-words"}}', "jobos server engines"):
+            self.assertIn(said, readme)
+        self.assertLessEqual(len(readme.splitlines()), 30)
+
+    @transcripts.needs_tools
+    def test_a_transcript_is_made_with_it(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        work = Path(tmp.name) / "work"
+        work.mkdir()
+        start, period = transcripts.T0, transcripts.P
+        transcripts.tone(work.parent / "a.mkv", far=True)
+        transcripts.tone(work.parent / "b.mkv", near=True)
+        task = {"meeting": {"id": "20260314T1015-abcd", "job": "acme", "client": "c_abcd",
+                            "start": start, "end": start + 3 * period, "state": "running",
+                            "sound": "0" * 16},
+                "segments": [{"path": str(work.parent / "a.mkv"), "start": start},
+                             {"path": str(work.parent / "b.mkv"), "start": start + period}],
+                "settings": settings("fixed-words"), "work": str(work)}
+        document = transcribe.make(task)
+        self.assertEqual((document["engine"], document["model"]), ("fixed-words", None))
+        # The engine says the same of both sides. What it says of the side that is silent
+        # there is dropped, as it is for every engine.
+        [turn] = document["turns"]
+        self.assertEqual((turn["side"], turn["start"]), ("them", start + 0.0))
+        self.assertIn("fixed", turn["text"])
 
 
 if __name__ == "__main__":

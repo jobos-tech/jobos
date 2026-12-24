@@ -33,7 +33,7 @@ and it is the engine's name wherever one is shown: in the listing of `jobos serv
 and in a transcript. The entry's object is called with the `transcribe` part of the
 server's settings, a dict, and returns the engine: an object with `missing` and `transcribe`
 as above and, where it has a model to name, `model`. It needs no `name`, and one that it
-has is not read.
+has is not read. `examples/jobos-engine-fixed` in the repository is such a package.
 
 The code of an installed package runs with the server's rights, so it is the person's
 setting that makes it run and not its presence. The group is read once in a process, from

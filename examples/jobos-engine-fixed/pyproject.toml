@@ -1,0 +1,24 @@
+# An example of a package that adds a speech-recognition engine to JobOS.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jobos-engine-fixed"
+version = "0.1"
+description = "An example engine for JobOS that hears the same few words in any sound."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# The engine imports nothing of JobOS and needs no other package.
+dependencies = []
+
+# What makes the package an engine of JobOS. The name on the left is the word that the
+# setting `transcribe.engine` chooses the engine by. The object on the right is called with
+# the `transcribe` part of the server's settings and returns the engine.
+[project.entry-points."jobos.engines"]
+fixed-words = "jobos_engine_fixed:FixedWords"
+
+[tool.setuptools]
+py-modules = ["jobos_engine_fixed"]
