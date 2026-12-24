@@ -132,6 +132,28 @@ class Passes(RetentionCase):
         self.assertEqual(self.prune(), (1, 1000), "which the next pass tries again")
         self.assertEqual(self.pruned_at(in_use), NOW + 3600)
 
+    def test_a_row_that_the_archive_cannot_name_does_not_end_the_pass(self):
+        """Every pass begins with the oldest rows. A pass that ended at such a row would end
+        there each time, and nothing newer would ever be deleted."""
+        odd = "v-2026\n0304T101500.mkv"     # no name of a segment, and two lines in print
+        self.store.record_segment(self.client.id, "acme", odd, "v", T0 - 11 * DAY, 700,
+                                  "0" * 64)
+        second = self.segment("v", T0 - 10 * DAY)
+        third = self.segment("v", T0 - 9 * DAY, size=500)
+        self.assertEqual([found["name"] for found in self.store.kept(ring.VIDEO, T0)],
+                         [odd, second.name, third.name], "the pass meets the odd row first")
+        with self.assertLogs("jobos.server", "WARNING") as logged:
+            self.assertEqual(self.prune(), (2, 1500), "the two that the archive can name")
+        self.assertEqual((second.exists(), third.exists()), (False, False))
+        self.assertEqual((self.pruned_at(second), self.pruned_at(third)), (NOW, NOW))
+        self.assertIsNone(self.store.segment(self.client.id, odd)["pruned_at"],
+                          "nothing was deleted, so the row is not marked")
+        self.assertEqual(len(logged.records), 1, logged.output)
+        said = logged.records[0].getMessage()
+        self.assertEqual(len(said.splitlines()), 1, said)
+        for part in (repr(odd), self.client.id, "acme", "not a segment name"):
+            self.assertIn(part, said)
+
     def test_the_records_are_free_while_a_file_is_deleted(self):
         self.segment("v", T0 - 10 * DAY)
         real, free = self.archive.remove, []

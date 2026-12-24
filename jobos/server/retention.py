@@ -21,7 +21,7 @@ import time
 from typing import Callable
 
 from jobos import ring
-from jobos.server.archive import Archive
+from jobos.server.archive import Archive, ArchiveError
 from jobos.server.store import Store
 
 DAY = 24 * 3600
@@ -57,7 +57,10 @@ def prune(store: Store, archive: Archive, days: int, now: float,
     it deleted any. The records are asked once for the segments and told of each deleted
     file as it goes; they are not held while a file is deleted. A file that cannot be
     deleted now, as one that is open on Windows, stays kept in the records and is tried by
-    the next pass, and a file that is gone already is noted as no longer kept. The pass
+    the next pass, and a file that is gone already is noted as no longer kept. A row whose
+    job, client or name the archive refuses names no file that could be deleted: it is
+    logged and left as it is, and the pass goes on with the next row, because every pass
+    begins with the oldest rows and would otherwise end at that one each time. The pass
     ends early once `stop` is set.
     """
     if days <= 0:
@@ -71,6 +74,11 @@ def prune(store: Store, archive: Archive, days: int, now: float,
             break
         try:
             size = archive.remove(segment["job"], segment["client"], segment["name"])
+        except ArchiveError as error:
+            log.warning("old video stays: the archive does not know how to name %r of %r "
+                        "for the job %r (%s)", segment["name"], segment["client"],
+                        segment["job"], error)
+            continue
         except OSError as error:
             log.warning("old video stays for now: %s of %s could not be deleted (%s)",
                         segment["name"], segment["client"], error)
