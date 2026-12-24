@@ -63,6 +63,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from jobos import programs
+
 log = logging.getLogger("jobos.server.engines")
 # The running server writes a warning from here into its log. A command prints what
 # `choose` says itself, and without a handler of this logger's own Python would print the
@@ -133,7 +135,7 @@ def run(command: list[str]) -> subprocess.CompletedProcess:
     the children that `stop_children` ends."""
     child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                             errors="replace")
+                             errors="replace", **programs.quiet())
     with _children_lock:
         _children.add(child)
     try:

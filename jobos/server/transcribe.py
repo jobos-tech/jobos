@@ -550,7 +550,7 @@ class Maker:
                 # child is ended: the child and what descends from it.
                 subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"],
                                stdin=subprocess.DEVNULL, capture_output=True,
-                               timeout=END_SECONDS)
+                               timeout=END_SECONDS, **programs.quiet())
             else:
                 # The child leads a session of its own, and what it started is in its group.
                 os.killpg(child.pid, signal.SIGKILL)

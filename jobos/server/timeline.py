@@ -179,7 +179,8 @@ def cut_frame(path: Path, offset: float, width: int | None, ffmpeg: str) -> byte
         command += ["-vf", f"scale={int(width)}:-2"]
     command += ["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]
     try:
-        done = subprocess.run(command, capture_output=True, timeout=FRAME_SECONDS)
+        done = subprocess.run(command, capture_output=True, timeout=FRAME_SECONDS,
+                              **programs.quiet())
     except FileNotFoundError:
         raise TimelineError("no_ffmpeg", "ffmpeg was not found on the server; pictures need it")
     except subprocess.TimeoutExpired:

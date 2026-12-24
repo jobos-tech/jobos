@@ -1,6 +1,8 @@
 """Finding the programs that JobOS starts, on a computer made of two temporary directories."""
 
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -117,3 +119,21 @@ class Probe(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Quiet(unittest.TestCase):
+    """What a start of a program is given so that no console window opens for it."""
+
+    def test_on_windows_a_program_is_started_without_a_window(self):
+        self.assertEqual(programs.quiet("win32"), {"creationflags": 0x08000000})
+
+    def test_no_other_system_is_given_anything(self):
+        for platform in ("linux", "darwin"):
+            self.assertEqual(programs.quiet(platform), {})
+
+    def test_this_system_is_meant_unless_another_is_named(self):
+        self.assertEqual(programs.quiet(), programs.quiet(sys.platform))
+
+    def test_a_program_starts_with_what_this_system_is_given(self):
+        done = subprocess.run([sys.executable, "-c", ""], **programs.quiet())
+        self.assertEqual(done.returncode, 0)

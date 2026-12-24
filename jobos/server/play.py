@@ -172,7 +172,8 @@ def _streams(path: Path, ffprobe: str) -> int:
     command = [ffprobe, "-v", "error", "-show_entries", "stream=codec_type", "-of", "json",
                *ffmpeg_input(path)]
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=PROBE_SECONDS)
+        done = subprocess.run(command, capture_output=True, text=True, timeout=PROBE_SECONDS,
+                              **programs.quiet())
         found = json.loads(done.stdout or "{}") if done.returncode == 0 else {}
     except FileNotFoundError:
         raise TimelineError("no_ffprobe", f"{ffprobe} was not found on the server; the sound "
@@ -225,7 +226,7 @@ def run(command: list[str], gone: Callable[[], bool] | None = None) -> int:
     too, which is the error `timeout`.
     """
     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.PIPE)
+                               stderr=subprocess.PIPE, **programs.quiet())
     deadline = time.monotonic() + PLAY_SECONDS
     try:
         while True:

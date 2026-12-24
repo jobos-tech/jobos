@@ -1,4 +1,4 @@
-"""Finding the programs that JobOS starts.
+"""Finding the programs that JobOS starts, and starting them without a window.
 
 JobOS works through programs of the system, `ffmpeg` above all. A setting names such a
 program by its path, or by a name that is looked up on the `PATH`.
@@ -9,6 +9,11 @@ afterward. The terminal it ran in does not have it, nor does anything that termi
 Right after `winget install Gyan.FFmpeg`, ffmpeg is therefore not on the `PATH` of a JobOS
 started there, and Windows does not find it by its bare name either. So whoever starts a
 program starts the path that `find` returns.
+
+Windows also gives a console program a window of its own when the process that starts it
+has no console, as a server or a recorder that was started at login has none. The window
+stands on the screen for as long as the program runs. `quiet` is what a start is given so
+that none opens.
 """
 
 from __future__ import annotations
@@ -36,6 +41,19 @@ def find(name: str, platform: str | None = None) -> str | None:
     link = Path(local, "Microsoft", "WinGet", "Links",
                 name if Path(name).suffix else name + ".exe")
     return str(link) if link.is_file() else None
+
+
+NO_WINDOW = 0x08000000
+"""`CREATE_NO_WINDOW` of Windows. `subprocess` has the name on Windows alone."""
+
+
+def quiet(platform: str | None = None) -> dict:
+    """The keyword arguments with which `subprocess` starts a program so that Windows
+    opens no console window for it; none on any other system. `platform` is this system,
+    unless the caller answers for another one."""
+    if (platform or sys.platform) != "win32":
+        return {}
+    return {"creationflags": NO_WINDOW}
 
 
 def ffprobe_for(ffmpeg: str) -> str:
