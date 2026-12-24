@@ -2,9 +2,10 @@
 
 macOS grants the screen and the microphone to an application. `JobOS.app` is the small application
 that holds these permissions for JobOS. It captures the main screen, the sound the Mac plays and
-the microphone with ScreenCaptureKit and writes them to its standard output. The recorder's capture module
-([`jobos/client/recorder/macos.py`](../../jobos/client/recorder/macos.py)) starts it, puts the
-pictures and the samples on the clock and hands them to `ffmpeg`, which writes the segments.
+the microphone with ScreenCaptureKit and writes them to its standard output. The recorder's
+capture module ([`jobos/client/recorder/macos.py`](../../jobos/client/recorder/macos.py)) starts
+it, puts the pictures and the samples on the clock and hands them to `ffmpeg`, which writes the
+segments.
 
 The application is one Swift file, [`JobOS.swift`](JobOS.swift), and uses nothing but the
 frameworks of macOS.
@@ -31,7 +32,7 @@ It can be anywhere else if the recorder's settings (`recorder.json` in the `conf
 `jobos paths` prints) name the program inside the bundle:
 
 ```
-{"app": "/opt/jobos/JobOS.app/Contents/MacOS/JobOS"}
+{"app": "/opt/apps/JobOS.app/Contents/MacOS/JobOS"}
 ```
 
 ### The signature
@@ -134,8 +135,10 @@ ffmpeg -hide_banner -encoders | grep -E 'h264_videotoolbox|libopus'
 - The application is written for Macs with Apple silicon. `build.sh` builds for the processor of
   the Mac it runs on, but an Intel Mac has not been tried.
 - It does not run on macOS before 15.
-- With the ad hoc signature every changed build has to be allowed again, and the application
-  cannot be passed on to another Mac through a download ([The signature](#the-signature)).
+- With the ad hoc signature every changed build has to be allowed again
+  ([The signature](#the-signature)).
+- The application is not notarized, whatever signs it, so it cannot be passed on to another Mac
+  through a download.
 - Nothing in this repository starts the recorder at login yet. Until then the recorder runs from
   a terminal, with the terminal's permissions.
 - The application has no icon.

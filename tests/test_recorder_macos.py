@@ -42,7 +42,8 @@ class Process:
 
 
 class Writer:
-    """What a capture module uses of one of the supervisor's writers."""
+    """What a capture module uses of one of the supervisor's writers: its name, its two
+    processes, when it was started, and stop()."""
 
     def __init__(self, name):
         self.name, self.proc, self.feeder, self.started_at = name, None, None, 0.0

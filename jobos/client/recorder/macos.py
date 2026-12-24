@@ -16,8 +16,8 @@ delivers it. This module is the rest:
 
   APP is the program inside the application's bundle.
 
-The tests import this module on every system, so nothing of macOS is loaded before a function
-needs it.
+The module can be imported on every system: nothing of macOS is loaded before a function needs
+it.
 """
 
 from __future__ import annotations
@@ -318,7 +318,7 @@ def end(code):
 
 
 def main(argv):
-    # The application's processes watch the one that started them and end with it.
+    # Asked to stop, end at once. The application's process watches this one and ends with it.
     signal.signal(signal.SIGTERM, lambda *_: end(0))
     out = sys.stdout.buffer
     if argv[0] == "sound":
