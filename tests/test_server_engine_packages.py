@@ -1,5 +1,5 @@
 """Engines that Python packages register: the registry, the one engine that is loaded, what
-a broken one costs, and a transcript that a child process makes with one.
+a broken one costs, the listing, and a transcript that a child process makes with one.
 
 Nothing is installed here. An installed package is found through its metadata, a directory
 `NAME-VERSION.dist-info` on the path that holds the files `METADATA` and `entry_points.txt`.
@@ -8,8 +8,10 @@ points name beside them, and puts it on the path for the length of one test. So
 `importlib.metadata` reads here what it reads of a real package.
 """
 
+import contextlib
 import http.client
 import importlib
+import io
 import json
 import os
 import sys
@@ -20,8 +22,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import files, paths
+from jobos import cli, files, paths
 from jobos.server import engines, run, transcribe
+from jobos.server.store import Store
 from tests import test_server_transcribe as transcripts
 
 
@@ -117,6 +120,8 @@ WORD = "not something to call"
 
 PACKAGE = "jobos-engine-stand-in"
 WHO = f"The engine stand-in of the package {PACKAGE} 1.0"
+LACKS = ("No speech recognition is installed. Install it with: uv tool install --with "
+         "faster-whisper ./jobos")
 OFF = "Speech recognition is turned off: `transcribe.engine` is `off` in the server's settings."
 UNREAD = ("The engines that installed packages register could not be read, so only the "
           "built-in ones are known: TypeError: Pair.__new__() missing 1 required positional "
@@ -277,6 +282,8 @@ class Registry(Case):
         self.choose("off")
         with no_recognizer():
             self.choose()
+            engines.listed(settings())
+        engines.listed(settings("command", command=[sys.executable]))
         _, said = self.choose("no-such-engine")
         self.assertIn("stand-in", said, "an error text names it all the same")
         self.assertEqual(self.packages.notes("imported"), [])
@@ -362,6 +369,7 @@ class Registry(Case):
             first = engines.registered()
             self.choose("stand-in")
             self.choose("command")
+            engines.listed(settings("another"))
             self.assertIs(engines.registered(), first)
             self.assertIsNone(engines.unread())
         self.assertEqual(read.call_count, 1)
@@ -472,6 +480,161 @@ class Home(Case):
     def configure(self, engine=None, **more):
         self.dirs = paths.prepare(paths.dirs())
         files.write_json(self.dirs.config / "server.json", settings(engine, **more))
+
+
+class Listing(Home):
+    """`jobos server engines`."""
+
+    def listing(self, *more, fails=""):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["server", "engines", *more])
+        self.assertEqual((code, err.getvalue()), (1 if fails else 0, fails))
+        return out.getvalue()
+
+    def lines(self, *more):
+        return self.listing(*more).splitlines()
+
+    def test_every_name_is_a_line_and_the_chosen_one_says_what_it_is_missing(self):
+        self.packages.add()
+        with no_recognizer():
+            # Without a settings file the choice is the built-in recognizer, and the
+            # listing leaves nothing behind.
+            self.assertEqual(self.lines(), [
+                f"faster-whisper   {'built in':25}   chosen   {LACKS}",
+                "command          built in",
+                f"stand-in         {PACKAGE} 1.0"])
+            self.assertFalse(self.home.exists())
+            self.assertEqual(json.loads(self.listing("--json")), [
+                {"name": "faster-whisper", "source": "built in", "chosen": True, "used": True,
+                 "says": LACKS},
+                {"name": "command", "source": "built in", "chosen": False, "used": True,
+                 "says": None},
+                {"name": "stand-in", "source": f"{PACKAGE} 1.0", "chosen": False, "used": True,
+                 "says": None}])
+        self.assertEqual(self.packages.notes("imported"), [], "the listing loads no engine")
+
+    def test_a_chosen_engine_that_lacks_nothing_says_nothing(self):
+        self.packages.add()
+        self.configure("stand-in")
+        self.assertEqual(self.lines(), ["faster-whisper   built in",
+                                        "command          built in",
+                                        f"stand-in         {PACKAGE} 1.0   chosen"])
+        self.assertEqual([(line["name"], line["chosen"], line["says"])
+                          for line in json.loads(self.listing("--json"))],
+                         [("faster-whisper", False, None), ("command", False, None),
+                          ("stand-in", True, None)])
+        self.assertEqual(self.packages.notes("imported"), ["stand_in_engine"],
+                         "the chosen engine is the one that is loaded")
+
+    def test_a_chosen_engine_that_is_broken_says_so_on_its_line_and_nowhere_else(self):
+        self.packages.add()
+        self.packages.mode("import fails")
+        self.configure("stand-in")
+        sentence = f"{WHO} could not be loaded: RuntimeError: the model file is damaged."
+        # `listing` holds that nothing went to the standard error: the warning is the
+        # running server's to write, and a command says the sentence itself.
+        self.assertEqual(self.lines()[2], f"stand-in         {PACKAGE} 1.0   chosen   {sentence}")
+        self.packages.restart()
+        self.assertEqual(json.loads(self.listing("--json"))[2], {
+            "name": "stand-in", "source": f"{PACKAGE} 1.0", "chosen": True, "used": True,
+            "says": sentence})
+
+    def test_a_built_in_engine_that_is_chosen_says_what_it_is_missing(self):
+        self.packages.add()
+        self.configure("command", command=["no-such-recognizer"])
+        self.assertEqual(self.lines()[:2], [
+            "faster-whisper   built in",
+            f"command          {'built in':25}   chosen   The recognizer no-such-recognizer, "
+            "which the setting `transcribe.command` names, was not found."])
+
+    def test_a_name_that_is_not_used_has_its_reason_on_its_line(self):
+        self.packages.add("jobos-engine-b", "2.0", modules={"stand_in_b": ENGINE},
+                          entries={"same": "stand_in_b:Engine", "off": "stand_in_b:Engine"})
+        self.packages.add("jobos-engine-a", modules={"stand_in_a": ENGINE},
+                          entries={"same": "stand_in_a:Engine", "command": "stand_in_a:Engine"})
+        self.configure("command", command=[sys.executable])
+        both = "jobos-engine-a 1.0, jobos-engine-b 2.0"
+        taken = "an engine of a package needs a name of its own."
+        twice = ("The name same is registered more than once, by jobos-engine-a 1.0 and "
+                 "jobos-engine-b 2.0, so it is used from none of them. Uninstall all but one.")
+        self.assertEqual(self.lines(), [
+            "faster-whisper   built in",
+            f"command          {'built in':{len(both)}}   chosen",
+            f"command          {'jobos-engine-a 1.0':{len(both)}}            The name command "
+            f"is that of a built-in engine, which is the one used; {taken}",
+            f"off              {'jobos-engine-b 2.0':{len(both)}}            The name off "
+            f"turns recognition off and names no engine; {taken}",
+            f"same             {both}            {twice}"])
+        self.assertEqual([(line["name"], line["source"], line["chosen"], line["used"])
+                          for line in json.loads(self.listing("--json"))], [
+            ("faster-whisper", "built in", False, True), ("command", "built in", True, True),
+            ("command", "jobos-engine-a 1.0", False, False),
+            ("off", "jobos-engine-b 2.0", False, False), ("same", both, False, False)])
+        # Chosen, the name that is registered twice is marked, and its reason stays.
+        self.configure("same")
+        self.assertEqual(self.lines()[4], f"same             {both}   chosen   {twice}")
+        self.assertEqual(self.packages.notes("imported"), [])
+
+    def test_with_recognition_turned_off_no_line_is_chosen_and_a_last_line_says_so(self):
+        self.packages.add(entries={"stand-in": "stand_in_engine:Engine",
+                                   "off": "stand_in_engine:Engine"})
+        self.configure("off")
+        lines = self.lines()
+        self.assertEqual(lines[:3], ["faster-whisper   built in", "command          built in",
+                                     f"off              {PACKAGE} 1.0            The name off "
+                                     "turns recognition off and names no engine; an engine "
+                                     "of a package needs a name of its own."])
+        self.assertEqual(lines[3:], [f"stand-in         {PACKAGE} 1.0", OFF])
+        self.assertEqual([line["chosen"] for line in json.loads(self.listing("--json"))],
+                         [False] * 4)
+
+    def test_a_chosen_name_that_is_not_registered_is_said_in_a_last_line(self):
+        self.configure("whisper")
+        lines = self.lines()
+        self.assertEqual(lines[:2], ["faster-whisper   built in", "command          built in"])
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[2].startswith("The setting `transcribe.engine` is 'whisper', and "
+                                            "no engine is registered under that name"))
+
+    def test_where_the_engines_of_packages_cannot_be_read_the_listing_says_so_and_fails(self):
+        self.packages.add()
+        damaged = TypeError("Pair.__new__() missing 1 required positional argument: 'value'")
+        for more in ((), ("--json",)):
+            self.packages.restart()
+            with mock.patch.object(engines, "_points", side_effect=damaged):
+                out = self.listing(*more, fails=f"jobos: {UNREAD}\n")
+            if more:
+                self.assertEqual([line["name"] for line in json.loads(out)],
+                                 ["faster-whisper", "command"])
+            else:
+                self.assertEqual([line.split()[0] for line in out.splitlines()],
+                                 ["faster-whisper", "command"])
+
+    def test_the_other_commands_say_what_is_broken_once(self):
+        """A command prints what `choose` says. The warning is for the server's log."""
+        self.packages.add()
+        self.packages.mode("import fails")
+        self.configure("stand-in")
+        store = Store(run.store_path(self.dirs))
+        self.addCleanup(store.close)
+        store.add_job("acme")
+        laptop, _ = store.pair(store.invite("acme"), "laptop", "linux")
+        start = transcripts.T0
+        [meeting] = store.set_meetings("acme", laptop.id, start, [
+            {"start": start, "end": start + 900, "sound": "0" * 16}])["added"]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["server", "transcribe", "acme", meeting])
+        self.assertEqual((code, out.getvalue(), err.getvalue()), (
+            1, "", f"jobos: {WHO} could not be loaded: RuntimeError: the model file is "
+                   "damaged.\n"))
+
+    def test_the_command_is_listed_with_the_servers_others(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            cli.main(["server", "--help"])
+        self.assertRegex(out.getvalue(), r"\n\s+engines\s+list the engines")
 
 
 class Serving(Home):

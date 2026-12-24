@@ -41,9 +41,9 @@ def settings(dirs: paths.Dirs) -> dict:
     optional as well. Sound is read with the `ffmpeg` above and the `ffprobe` beside it.
 
     `engine`    `faster-whisper`, `command`, the name of an engine that an installed
-                package registers, or `off`. Without it `faster-whisper` is used where that
-                Python package is installed; where it is not, meetings are found and listed
-                without transcripts.
+                package registers (`jobos server engines` lists them), or `off`. Without it
+                `faster-whisper` is used where that Python package is installed; where it
+                is not, meetings are found and listed without transcripts.
     `model`     the model `faster-whisper` loads (default `small`)
     `language`  a language code such as `en`; without it the engine decides
     `words`     a list of names and terms that the recognizer should know

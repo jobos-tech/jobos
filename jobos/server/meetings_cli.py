@@ -1,5 +1,6 @@
 """`jobos server meetings`, `transcript` and `transcribe`: the meetings of a job and what was
-said in them, read from the server's records.
+said in them, read from the server's records. And `jobos server engines`: the engines of
+speech recognition that transcripts can be made with.
 
 Like the other managing commands they work on the records directly and do not need the
 server to be running. Finding meetings and making transcripts is the running server's work;
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from datetime import datetime
 
@@ -38,6 +40,11 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     again.add_argument("job")
     again.add_argument("meeting", help="its identifier, as `jobos server meetings` shows it")
     again.set_defaults(run=guarded(_transcribe))
+
+    listing = actions.add_parser("engines", help="list the engines of speech recognition, "
+                                                 "built in and from installed packages")
+    listing.add_argument("--json", action="store_true")
+    listing.set_defaults(run=guarded(_engines))
 
 
 def _meetings(args: argparse.Namespace) -> int:
@@ -135,6 +142,32 @@ def _transcribe(args: argparse.Namespace) -> int:
     else:
         print(f"The transcript of {args.meeting} will be made again when the server runs: "
               "jobos server run")
+    return 0
+
+
+def _engines(args: argparse.Namespace) -> int:
+    """List every registered engine on a line of its own: its name, where it comes from,
+    `chosen` on the one that the settings name, and what that one is missing or why a name
+    is not used. Only the settings file is read, and nothing is written. Where the engines
+    of packages could not be read, the built-in ones are listed and the command fails."""
+    settings = run.settings(paths.dirs())
+    found = engines.listed(settings)
+    if args.json:
+        print(json.dumps(found, indent=2))
+    else:
+        wide = {column: max(len(line[column]) for line in found)
+                for column in ("name", "source")}
+        for line in found:
+            print(f"{line['name']:{wide['name']}}   {line['source']:{wide['source']}}   "
+                  f"{'chosen' if line['chosen'] else '':6}   {line['says'] or ''}".rstrip())
+        if not any(line["chosen"] for line in found):
+            # Recognition is turned off, or the settings name what is not registered.
+            print(engines.choose(settings)[1])
+    unread = engines.unread()
+    if unread:
+        # The list is short of every engine that a package registers.
+        print(f"jobos: {unread}", file=sys.stderr)
+        return 1
     return 0
 
 

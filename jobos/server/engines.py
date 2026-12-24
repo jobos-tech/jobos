@@ -29,10 +29,11 @@ its `pyproject.toml` for one:
     fixed-words = "jobos_engine_fixed:FixedWords"
 
 The entry's name is the word that the setting `transcribe.engine` chooses the engine by,
-and it is the engine's name in a transcript. The entry's object is called with the
-`transcribe` part of the server's settings, a dict, and returns the engine: an object with
-`missing` and `transcribe` as above and, where it has a model to name, `model`. It needs no
-`name`, and one that it has is not read.
+and it is the engine's name wherever one is shown: in the listing of `jobos server engines`
+and in a transcript. The entry's object is called with the `transcribe` part of the
+server's settings, a dict, and returns the engine: an object with `missing` and `transcribe`
+as above and, where it has a model to name, `model`. It needs no `name`, and one that it
+has is not read.
 
 The code of an installed package runs with the server's rights, so it is the person's
 setting that makes it run and not its presence. The group is read once in a process, from
@@ -44,7 +45,7 @@ that is registered more than once is used from no package. An engine that cannot
 costs a sentence where a transcript would be and a warning in the server's log, and not the
 server. This interface may change until JobOS has a first release.
 
-`choose` picks one from the server's settings.
+`choose` picks one from the server's settings, and `listed` says what there is to choose.
 """
 
 from __future__ import annotations
@@ -77,7 +78,7 @@ OFF = "off"
 """What `transcribe.engine` is set to where no transcripts are wanted. It names no engine."""
 
 BUILT_IN = "built in"
-"""Where an engine of JobOS itself comes from."""
+"""Where an engine of JobOS itself comes from, as the listing says it."""
 
 MODEL = "small"
 """The model used where the settings name none: one that knows many languages and that a
@@ -483,6 +484,24 @@ def choose(settings: dict) -> tuple[object | None, str | None]:
         return None, broken
     missing = engine.missing()
     return (None, missing) if missing else (engine, None)
+
+
+def listed(settings: dict) -> list[dict]:
+    """The registry as `jobos server engines` lists it, one object for each name: `name`,
+    `source` (`built in`, or the name and the version of the package), whether the settings
+    choose it (`chosen`), whether it is `used`, and `says`. For the chosen name `says` is
+    what `choose` says is missing or broken, for a name that is not used it is the reason,
+    and for every other it is None. No engine but the chosen one is loaded.
+    """
+    chosen = _chosen(settings)[1]
+    found = []
+    for entry in registered():
+        says = entry.unused
+        if entry is chosen and not says:
+            says = choose(settings)[1]
+        found.append({"name": entry.name, "source": entry.source, "chosen": entry is chosen,
+                      "used": entry.unused is None, "says": says})
+    return found
 
 
 def language(settings: dict) -> str | None:
