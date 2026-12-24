@@ -121,6 +121,37 @@ class Pairing(ListenerCase):
         self.assertEqual((status, answer["error"]), (410, "revoked"))
 
 
+    def test_a_client_that_leaves_is_refused_from_then_on(self):
+        client, token = self.paired()
+        status, answer = self.ask("POST", "/v1/leave", {}, token=token)
+        self.assertEqual((status, answer), (200, {"ok": True}))
+        self.assertIsNotNone(self.store.client(client).left_at)
+        for again in (lambda: self.ask("POST", "/v1/status", {}, token=token),
+                      lambda: self.put(token, b"data", first=0),
+                      lambda: self.ask("POST", "/v1/leave", {}, token=token)):
+            status, answer = again()
+            self.assertEqual((status, answer.get("error")), (410, "left"))
+        self.assertFalse((self.root / "incoming").exists())
+        _, answer = self.ask("GET", "/v1/owner/clients", token=OWNER)
+        self.assertEqual([(found["id"], found["left_at"]) for found in answer["clients"]],
+                         [(client, self.store.client(client).left_at)])
+
+    def test_a_client_ends_no_pairing_but_its_own(self):
+        client, token = self.paired()
+        other, other_token = self.paired(name="desktop")
+        for wrong in (None, "wrong", OWNER):
+            status, answer = self.ask("POST", "/v1/leave", {}, token=wrong)
+            self.assertEqual((status, answer.get("error")), (401, "unauthorized"))
+        status, _ = self.ask("POST", "/v1/leave", token=other_token)   # a body is not needed
+        self.assertEqual(status, 200)
+        self.assertIsNone(self.store.client(client).left_at)
+        self.assertEqual(self.ask("POST", "/v1/status", {}, token=token)[0], 200)
+        self.store.revoke(client)
+        status, answer = self.ask("POST", "/v1/leave", {}, token=token)
+        self.assertEqual((status, answer.get("error")), (410, "revoked"))
+        self.assertIsNone(self.store.client(client).left_at)
+
+
 class Delivery(ListenerCase):
     def setUp(self):
         super().setUp()

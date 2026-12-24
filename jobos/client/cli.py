@@ -121,6 +121,9 @@ def _was(segments: list) -> str:
 def _leave(args: argparse.Namespace) -> int:
     dirs = paths.dirs()
     known = pairing.load(dirs)
+    # The server is told while this computer still has the token to say it with. Leaving
+    # does not depend on the answer: the pairing is forgotten here either way.
+    told = known is None or Api.leave(known.server, known.token)
     pairing.clear(dirs)
     root = pairing.ring_dir(dirs)
     # What the server has is of no use here any more. What it does not have is the person's
@@ -137,6 +140,9 @@ def _leave(args: argparse.Namespace) -> int:
         print("This computer was not paired.")
     else:
         print(f"This computer no longer records for {_job(known)}.")
+    if not told:
+        print("The server could not be told, so it still lists this computer as paired; "
+              "`jobos server revoke` ends the pairing there.")
     if left:
         print(f"{_recordings(left)} that {_was(left)} not sent {'is' if len(left) == 1 else 'are'} "
               f"still in {root}. `jobos client leave --delete-recordings` deletes "

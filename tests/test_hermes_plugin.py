@@ -162,6 +162,12 @@ class Tools(unittest.TestCase):
         self.assertEqual(self.call("jobos_computers")["computers"], [],
                          "a computer whose pairing was ended is not listed")
 
+    def test_a_computer_that_ended_its_pairing_is_not_listed(self):
+        tower, _ = self.store.pair(self.store.invite("acme"), "tower", "windows")
+        self.store.leave(self.laptop.id)
+        self.assertEqual([found["name"] for found in self.call("jobos_computers")["computers"]],
+                         ["tower"])
+
     def state(self):
         return self.call("jobos_computers")["computers"][0]["state"]
 

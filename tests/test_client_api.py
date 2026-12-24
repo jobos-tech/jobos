@@ -1,8 +1,10 @@
 import http.client
 import os
+import socket
 import stat
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -85,6 +87,49 @@ class Talking(unittest.TestCase):
             api.upload_stands("v-20260314T101500.mkv", "0" * 64, 8)
             api.upload_piece("v-20260314T101500.mkv", "0" * 64, 8, 0, b"recorded")
         self.assertEqual(sent, ["1773483420", "1773483420", None, None])
+
+    def test_leaving_tells_the_server_which_refuses_the_token_from_then_on(self):
+        answer = self.api().pair(self.store.invite("acme"), "laptop")
+        self.assertIs(Api.leave(self.url, answer["token"]), True)
+        self.assertIsNotNone(self.store.client(answer["client"]).left_at)
+        with self.assertRaises(Refused) as caught:
+            self.api(answer["token"]).status({})
+        self.assertEqual((caught.exception.status, caught.exception.error), (410, "left"))
+
+    def test_a_server_that_cannot_be_told_is_said_so_and_nothing_is_raised(self):
+        answer = self.api().pair(self.store.invite("acme"), "laptop")
+        for server, token, why in (
+                ("http://127.0.0.1:9", answer["token"], "nobody listens there"),
+                ("not an address", answer["token"], "no address at all"),
+                ("http://" + "a" * 64 + ".example.com", answer["token"], "no name can be this"),
+                (self.url, "not-a-token", "the server does not know the token"),
+                (self.url + "/older", answer["token"], "a server without this request")):
+            try:
+                told = Api.leave(server, token)
+            except Exception as error:
+                self.fail(f"leaving raised {error!r} where {why}")
+            self.assertIs(told, False, why)
+        self.assertIsNone(self.store.client(answer["client"]).left_at)
+
+    def test_a_server_that_ended_the_pairing_already_has_nothing_left_to_be_told(self):
+        answer = self.api().pair(self.store.invite("acme"), "laptop")
+        self.store.revoke(answer["client"])
+        self.assertIs(Api.leave(self.url, answer["token"]), True)
+        other = self.api().pair(self.store.invite("acme"), "desktop")
+        self.assertIs(Api.leave(self.url, other["token"]), True)
+        self.assertIs(Api.leave(self.url, other["token"]), True, "told twice")
+
+    def test_a_server_that_falls_silent_is_not_waited_for_long(self):
+        silent = socket.socket()
+        self.addCleanup(silent.close)
+        silent.bind(("127.0.0.1", 0))
+        silent.listen(1)                  # connections are taken, and nothing ever answers
+        self.assertLessEqual(api_module.LEAVE_SECONDS, 10)
+        started = time.monotonic()
+        with mock.patch.object(api_module, "LEAVE_SECONDS", 0.3):
+            told = Api.leave("http://127.0.0.1:%d" % silent.getsockname()[1], "token")
+        self.assertIs(told, False)
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_nobody_listening_is_unreachable(self):
         with self.assertRaises(Unreachable):

@@ -146,6 +146,28 @@ class Clients(StoreCase):
         self.clock.now += 10
         self.assertEqual(self.store.revoke(self.client.id).revoked_at, first)
 
+    def test_a_client_that_left_is_still_known_by_its_token(self):
+        self.assertIsNone(self.client.left_at)
+        self.clock.now += 5
+        left = self.store.leave(self.client.id)
+        self.assertEqual((left.left_at, left.revoked_at), (self.clock.now, None))
+        self.assertEqual(self.store.client_by_token(self.token).left_at, left.left_at)
+        self.clock.now += 10
+        self.assertEqual(self.store.leave(self.client.id).left_at, left.left_at,
+                         "it left when it first said so")
+        self.refused("no_client", self.store.leave, "c_missing")
+
+    def test_a_pairing_ends_when_either_side_first_ends_it(self):
+        self.assertIsNone(self.client.ended_at)
+        other, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.clock.now += 5
+        left = self.store.leave(self.client.id).left_at
+        revoked = self.store.revoke(other.id).revoked_at
+        self.clock.now += 5
+        self.assertEqual(self.store.revoke(self.client.id).ended_at, left)
+        self.assertEqual(self.store.client(other.id).ended_at, revoked)
+        self.assertEqual((left, revoked), (self.clock.now - 5, self.clock.now - 5))
+
     def test_an_unknown_token_belongs_to_nobody(self):
         self.assertIsNone(self.store.client_by_token("not-a-token"))
         self.refused("no_client", self.store.revoke, "c_missing")

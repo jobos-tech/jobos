@@ -146,6 +146,9 @@ def _clients(args: argparse.Namespace) -> int:
         clients = store.clients()
     finally:
         store.close()
+    # The pairings in force come first, then those that have ended. The sort keeps the
+    # order of pairing within each.
+    clients.sort(key=lambda client: client.ended_at is not None)
     if args.json:
         print(json.dumps([vars(client) for client in clients], indent=2))
         return 0
@@ -154,8 +157,9 @@ def _clients(args: argparse.Namespace) -> int:
         return 0
     now = time.time()
     for client in clients:
-        if client.revoked_at is not None:
-            seen = "revoked"
+        if client.ended_at is not None:
+            how = "left" if client.ended_at == client.left_at else "revoked"
+            seen = f"ended {_local(client.ended_at):%Y-%m-%d} ({how})"
         elif client.seen_at is None:
             seen = "never reported"
         else:

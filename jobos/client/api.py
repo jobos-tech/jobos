@@ -26,6 +26,11 @@ class Refused(Exception):
         self.received = body.get("received")
 
 
+LEAVE_SECONDS = 5.0
+"""How long a computer that ends its pairing waits for its server to take note. It leaves
+whatever the answer, so it does not wait long for one."""
+
+
 def system_name(platform: str | None = None) -> str:
     platform = sys.platform if platform is None else platform
     return {"win32": "windows", "darwin": "macos"}.get(platform, "linux")
@@ -52,6 +57,32 @@ class Api:
         if self._connection is not None:
             self._connection.close()
             self._connection = None
+
+    @classmethod
+    def leave(cls, server: str, token: str, timeout: float | None = None) -> bool:
+        """Tell `server` that the computer with `token` ends its pairing.
+
+        Returns whether the server knows: it took note, or it answers that the pairing has
+        ended already. False when it could not be told: it did not answer within `timeout`
+        (default `LEAVE_SECONDS`), it refused for another reason, as a server does that is
+        too old to know the request, or `server` is no address. Nothing is raised: a
+        computer leaves whether or not its server can be told.
+        """
+        try:
+            api = cls(server, token, LEAVE_SECONDS if timeout is None else timeout)
+        except ValueError:
+            return False
+        try:
+            api._ask("POST", "/v1/leave", {})
+        except Refused as refused:
+            return refused.status == 410
+        except Exception:
+            # A server that is away, and whatever else goes wrong on the way to it: a name
+            # that cannot be looked up fails before any connection is tried.
+            return False
+        finally:
+            api.close()
+        return True
 
     # Requests
 

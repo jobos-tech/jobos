@@ -62,6 +62,37 @@ class ServerCommands(unittest.TestCase):
         code, out, _ = self.run_command("server", "clients")
         self.assertIn("revoked", out)
 
+    def test_pairings_that_ended_are_listed_after_those_in_force_with_the_day(self):
+        self.run_command("server", "job", "add", "acme")
+        store = Store(run.store_path(paths.dirs()))
+        self.addCleanup(store.close)
+        left, _ = store.pair(store.invite("acme"), "laptop", "linux")
+        revoked, _ = store.pair(store.invite("acme"), "tower", "windows")
+        both, _ = store.pair(store.invite("acme"), "netbook", "linux")
+        paired, _ = store.pair(store.invite("acme"), "laptop", "linux")
+        store.clock = lambda: 1773483300.0      # 2026-03-14 10:15:00 UTC
+        store.leave(left.id)
+        store.revoke(revoked.id)
+        store.leave(both.id)
+        store.clock = lambda: 1773483300.0 + 3 * 86400
+        store.revoke(both.id)
+        store.report(paired.id, {})
+        day = f"{datetime.fromtimestamp(1773483300):%Y-%m-%d}"
+        code, out, _ = self.run_command("server", "clients")
+        lines = out.splitlines()
+        self.assertEqual([line.split()[0] for line in lines],
+                         [paired.id, left.id, revoked.id, both.id], "those in force come first")
+        self.assertNotIn("ended", lines[0])
+        self.assertTrue(lines[1].endswith(f"laptop                   ended {day} (left)"), lines)
+        self.assertTrue(lines[2].endswith(f"ended {day} (revoked)"), lines[2])
+        self.assertTrue(lines[3].endswith(f"ended {day} (left)"), "what ended it first")
+        code, out, _ = self.run_command("server", "clients", "--json")
+        self.assertEqual([(found["id"], found["left_at"], found["revoked_at"])
+                          for found in json.loads(out)],
+                         [(paired.id, None, None), (left.id, 1773483300.0, None),
+                          (revoked.id, None, 1773483300.0),
+                          (both.id, 1773483300.0, 1773483300.0 + 3 * 86400)])
+
     def test_what_the_records_refuse_is_one_line_and_a_failure(self):
         self.run_command("server", "job", "add", "acme")
         for words in (("server", "job", "add", "acme"), ("server", "job", "add", "Bad Name"),

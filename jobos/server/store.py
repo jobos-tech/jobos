@@ -113,6 +113,14 @@ class Client:
     seen_at: float | None
     status: dict | None
     revoked_at: float | None
+    left_at: float | None = None
+
+    @property
+    def ended_at(self) -> float | None:
+        """When the pairing ended: the client left or the owner revoked it, whichever came
+        first. None while the pairing is in force."""
+        ends = [at for at in (self.left_at, self.revoked_at) if at is not None]
+        return min(ends) if ends else None
 
 
 def digest(secret: str) -> str:
@@ -268,7 +276,8 @@ class Store:
         return [_client(row) for row in self._all("SELECT * FROM clients ORDER BY created_at, id")]
 
     def client_by_token(self, token: str) -> Client | None:
-        """The client a token belongs to, revoked ones included; None for an unknown token."""
+        """The client a token belongs to, also one whose pairing has ended; None for an
+        unknown token."""
         row = self._one("SELECT * FROM clients WHERE token_hash = ?", (digest(token),))
         return _client(row) if row is not None else None
 
@@ -281,6 +290,15 @@ class Store:
         self.client(identifier)
         with self._write() as db:
             db.execute("UPDATE clients SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?",
+                       (self.clock(), identifier))
+        return self.client(identifier)
+
+    def leave(self, identifier: str) -> Client:
+        """Note that the client ended its pairing from its own side. It left when it first
+        said so."""
+        self.client(identifier)
+        with self._write() as db:
+            db.execute("UPDATE clients SET left_at = COALESCE(left_at, ?) WHERE id = ?",
                        (self.clock(), identifier))
         return self.client(identifier)
 
@@ -328,5 +346,5 @@ def _client(row: sqlite3.Row) -> Client:
         id=row["id"], name=row["name"], system=row["system"], job=row["job"],
         created_at=row["created_at"], seen_at=row["seen_at"],
         status=json.loads(row["status"]) if row["status"] else None,
-        revoked_at=row["revoked_at"],
+        revoked_at=row["revoked_at"], left_at=row["left_at"],
     )

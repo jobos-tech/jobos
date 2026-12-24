@@ -4,6 +4,7 @@ For a client, with the token it got when it was paired:
 
     POST /v1/pair                  use a pairing code (no token yet)
     POST /v1/status                report what the recorder is doing
+    POST /v1/leave                 end the pairing; the token is refused from then on
     PUT  /v1/segments/<name>       deliver a segment, whole or in pieces
 
 For the owner, with the owner token and from this computer only:
@@ -90,6 +91,8 @@ class Service:
             raise Refusal(401, "unauthorized", "this request needs a client's token")
         if client.revoked_at is not None:
             raise Refusal(410, "revoked", "this client is no longer paired with the server")
+        if client.left_at is not None:
+            raise Refusal(410, "left", "this client has ended its pairing with the server")
         return client
 
     def owner(self, authorization: str | None, peer: str, forwarded: bool) -> None:
@@ -117,6 +120,11 @@ class Service:
     def status(self, client: Client, body: dict) -> dict:
         self.store.report(client.id, body)
         return {"ok": True, "job": self._job(client.job), "time": self.clock()}
+
+    def leave(self, client: Client) -> dict:
+        self.store.leave(client.id)
+        log.info("%s (%s) ended its pairing with job %s", client.id, client.name, client.job)
+        return {"ok": True}
 
     def upload(self, client: Client, name: str, content_range: str | None, sha256: str | None,
                length: int, source, ended: str | None = None) -> tuple[int, dict]:
@@ -214,7 +222,8 @@ def _bearer(authorization: str | None) -> str:
 def _shown(client: Client) -> dict:
     return {"id": client.id, "name": client.name, "system": client.system, "job": client.job,
             "created_at": client.created_at, "seen_at": client.seen_at,
-            "status": client.status, "revoked_at": client.revoked_at}
+            "status": client.status, "revoked_at": client.revoked_at,
+            "left_at": client.left_at}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -305,6 +314,10 @@ class Handler(BaseHTTPRequestHandler):
             return 201, service.pair(self._json())
         if (method, path) == ("POST", "/v1/status"):
             return 200, service.status(service.client(authorization), self._json())
+        if (method, path) == ("POST", "/v1/leave"):
+            client = service.client(authorization)
+            self._json()
+            return 200, service.leave(client)
         if method == "PUT" and path.startswith("/v1/segments/"):
             client = service.client(authorization)
             status, body = service.upload(

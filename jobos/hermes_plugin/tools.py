@@ -120,10 +120,11 @@ class Server:
                          "job with: hermes plugins config jobos")
 
     def clients(self) -> list[dict]:
-        """The computers paired for this job whose pairing has not been ended."""
+        """The computers paired for this job whose pairing has not been ended, by the owner
+        or by the computer itself."""
         found = json.loads(self.get("/v1/owner/clients"))["clients"]
-        return [client for client in found
-                if client.get("job") == self.job and not client.get("revoked_at")]
+        return [client for client in found if client.get("job") == self.job
+                and not client.get("revoked_at") and not client.get("left_at")]
 
 
 def _local(seconds: float) -> str:

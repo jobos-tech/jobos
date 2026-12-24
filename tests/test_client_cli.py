@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import io
 import json
 import logging
@@ -139,6 +140,58 @@ class TwoComputers(unittest.TestCase):
         code, out, _ = self.client("leave", "--delete-recordings")
         self.assertIn("was not paired", out)
         self.assertEqual(ring.list_segments(pairing.ring_dir(self.client_dirs)), [])
+
+    def paired_on_the_server(self):
+        """The server's record of the one computer that was paired."""
+        store = Store(server_run.store_path(self.server_dirs))
+        try:
+            [paired] = store.clients()
+        finally:
+            store.close()
+        return paired
+
+    def test_leaving_ends_the_pairing_on_the_server_too(self):
+        self.assertEqual(self.join()[0], 0)
+        self.assertIsNone(self.paired_on_the_server().ended_at)
+        code, out, err = self.client("leave")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("no longer records for Acme Ltd", out)
+        self.assertNotIn("could not be told", out)
+        self.assertIsNotNone(self.paired_on_the_server().left_at)
+        self.assertRegex(self.server("clients")[1], r"laptop +ended \d{4}-\d\d-\d\d \(left\)")
+        # Paired again, the computer is listed once as paired and once as it was.
+        self.assertEqual(self.join()[0], 0)
+        lines = self.server("clients")[1].splitlines()
+        self.assertEqual(len(lines), 2, lines)
+        self.assertIn("never reported", lines[0])
+        self.assertIn("(left)", lines[1])
+        code, out, _ = self.client("leave")
+        code, out, _ = self.client("leave")
+        self.assertEqual((code, out.strip()), (0, "This computer was not paired."))
+
+    def test_a_server_that_cannot_be_told_does_not_keep_the_computer_from_leaving(self):
+        self.assertEqual(self.join()[0], 0)
+        known = pairing.load(self.client_dirs)
+        for change in ({"server": "http://127.0.0.1:9"}, {"token": "not-the-token"}):
+            pairing.save(self.client_dirs, dataclasses.replace(known, **change))
+            code, out, err = self.client("leave")
+            self.assertEqual((code, err), (0, ""), change)
+            self.assertIn("no longer records for Acme Ltd", out)
+            said = [line for line in out.splitlines() if "could not be told" in line]
+            self.assertEqual(len(said), 1, out)
+            self.assertIn("`jobos server revoke` ends the pairing there", said[0])
+            self.assertEqual(said[0].count("."), 1, "one sentence")
+            self.assertIsNone(pairing.load(self.client_dirs))
+            self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
+        self.assertIsNone(self.paired_on_the_server().ended_at)
+
+    def test_a_pairing_the_server_ended_already_is_left_without_a_word_about_the_server(self):
+        self.assertEqual(self.join()[0], 0)
+        self.assertEqual(self.server("revoke", self.paired_on_the_server().id)[0], 0)
+        code, out, err = self.client("leave")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("could not be told", out)
+        self.assertIsNone(self.paired_on_the_server().left_at)
 
     def set_aside(self):
         """The recordings that were set aside, by name."""
