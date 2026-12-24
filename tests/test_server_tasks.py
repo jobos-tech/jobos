@@ -26,14 +26,27 @@ class Clock:
 
 
 class Failing:
-    """A connection whose disk fails at the first statement that holds `text`."""
+    """A connection whose disk fails at every statement that holds one of `texts`, or with
+    `once` at the first such statement only. With `ends` the failure ends the transaction as
+    well, as a full disk does. `statements` are all that were sent to it."""
 
-    def __init__(self, connection, text):
-        self.connection, self.text = connection, text
+    def __init__(self, connection, *texts, once=False, ends=False):
+        self.connection, self.texts, self.once, self.ends = connection, list(texts), once, ends
+        self.statements = []
+
+    @property
+    def in_transaction(self):
+        return self.connection.in_transaction
 
     def execute(self, statement, values=()):
-        if self.text in statement:
-            raise sqlite3.OperationalError("disk I/O error")
+        self.statements.append(statement)
+        for text in self.texts:
+            if text in statement:
+                if self.once:
+                    self.texts.remove(text)
+                if self.ends:
+                    self.connection.execute("ROLLBACK")
+                raise sqlite3.OperationalError(f"disk I/O error at {text}")
         return self.connection.execute(statement, values)
 
 
@@ -514,6 +527,53 @@ class Delivery(TasksCase):
         self.assertTrue(done.wait(10), "the second delivery was filed once the first had ended")
         self.assertEqual(waited, [False], "and not before")
         self.assertEqual(self.count("tasks"), 2)
+
+
+class Transactions(TasksCase):
+    """Every change is one transaction on a connection that is the whole server's."""
+
+    def test_a_commit_that_fails_leaves_no_transaction_open(self):
+        writes = {
+            "file": lambda tasks, task: tasks.file("acme", "c_1", delivery(read(said(90)))),
+            "draft": lambda tasks, task: tasks.draft("acme", task, "It is attached."),
+            "card": lambda tasks, task: tasks.card("acme", task, "card-1", "blocked", "Asked."),
+            "close": lambda tasks, task: tasks.close("acme", task, "dismissed", "Not for me."),
+        }
+        for number, (kind, write) in enumerate(writes.items()):
+            with self.subTest(kind=kind):
+                task = self.filed(5 + number)
+                before = (self.kept(), self.tasks.task("acme", task))
+                broken = Tasks(Failing(self.connection, "COMMIT", once=True), threading.RLock(),
+                               self.clock)
+                with self.assertRaises(sqlite3.OperationalError):
+                    write(broken, task)
+                self.assertFalse(self.connection.in_transaction)
+                self.assertEqual((self.kept(), self.tasks.task("acme", task)), before,
+                                 "nothing of the write is kept")
+                # The next write, of another kind, finds the connection free.
+                if kind == "file":
+                    self.assertEqual(broken.draft("acme", task, "It is attached.")["task"], task)
+                else:
+                    body = delivery(read(said(50 + number)))
+                    self.assertEqual(broken.file("acme", "c_1", body)["filed"], 1)
+
+    def test_a_failure_that_ended_the_transaction_is_not_rolled_back_once_more(self):
+        failing = Failing(self.connection, "INTO tasks", ends=True)
+        broken = Tasks(failing, threading.RLock(), self.clock)
+        with self.assertRaises(sqlite3.OperationalError) as caught:
+            broken.file("acme", "c_1", delivery(read(said(5))))
+        self.assertIn("INTO tasks", str(caught.exception))
+        self.assertNotIn("ROLLBACK", failing.statements)
+        self.assertFalse(self.connection.in_transaction)
+        self.assertEqual(set(self.kept().values()), {0})
+
+    def test_the_first_error_is_the_one_raised_when_the_rollback_fails_as_well(self):
+        broken = Tasks(Failing(self.connection, "COMMIT", "ROLLBACK"), threading.RLock(),
+                       self.clock)
+        with self.assertRaises(sqlite3.OperationalError) as caught:
+            broken.file("acme", "c_1", delivery(read(said(5))))
+        self.assertIn("COMMIT", str(caught.exception))
+        self.connection.execute("ROLLBACK")
 
 
 class Versions(TasksCase):

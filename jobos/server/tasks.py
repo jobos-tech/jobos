@@ -263,10 +263,17 @@ class Tasks:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 yield self._connection
+                self._connection.execute("COMMIT")
             except BaseException:
-                self._connection.execute("ROLLBACK")
+                # The commit can fail as well as anything before it, and the connection is
+                # the whole server's: left inside a transaction, it would refuse the next
+                # one of everybody. A failure that ended the transaction by itself leaves
+                # nothing to roll back. Whatever comes of the rollback, the first error is
+                # the one to raise.
+                with contextlib.suppress(sqlite3.Error):
+                    if self._connection.in_transaction:
+                        self._connection.execute("ROLLBACK")
                 raise
-            self._connection.execute("COMMIT")
 
     def _all(self, query: str, values: tuple | list = ()) -> list[sqlite3.Row]:
         with self._lock:
