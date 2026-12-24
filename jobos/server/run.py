@@ -97,10 +97,21 @@ def owner_token(dirs: paths.Dirs) -> str:
 
 
 def parse_listen(listen: str) -> tuple[str, int]:
+    """The host and the port of an address to listen on, `HOST:PORT`.
+
+    The host is an IPv4 address or a name. An IPv6 address, which is written in brackets
+    or has a colon in it, is refused here with a sentence: the listener's socket is an
+    IPv4 one, and the system refuses to bind it to such an address in words about an
+    address family, which do not tell a person what to change.
+    """
     host, separator, port = listen.rpartition(":")
     if not separator or not host or not port.isdigit() or not 0 <= int(port) <= 65535:
         raise ValueError(f"an address to listen on is HOST:PORT, not {listen!r}")
-    return host.strip("[]"), int(port)
+    if host.startswith("[") or ":" in host:
+        raise ValueError("the server listens on an IPv4 address or on a name, not on an "
+                         f"IPv6 address as in {listen!r}; a proxy in front of it can serve "
+                         "IPv6")
+    return host, int(port)
 
 
 def client_url(dirs: paths.Dirs, listen: str | None = None) -> str:
@@ -113,10 +124,8 @@ def client_url(dirs: paths.Dirs, listen: str | None = None) -> str:
     if configured.get("url"):
         return str(configured["url"]).rstrip("/")
     host, port = parse_listen(listen or configured.get("listen") or DEFAULT_LISTEN)
-    if host in ("0.0.0.0", "::", ""):
+    if host in ("0.0.0.0", ""):
         host = socket.gethostname()
-    if ":" in host:
-        host = f"[{host}]"
     return f"http://{host}:{port}"
 
 

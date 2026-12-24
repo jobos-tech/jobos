@@ -61,7 +61,10 @@ class Case(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
 
         def main():
-            outcome.append(cli.main(list(words)))
+            try:
+                outcome.append(cli.main(list(words)))
+            except Exception as error:      # what the command did not turn into a line
+                outcome.append(error)
 
         # The command sets up logging for its process, which here is the test run. It runs
         # in a thread, so that a server takes no signal of the test run for its own.
@@ -142,6 +145,78 @@ class Settings(Case):
         self.settings.write_text(MISSING_COMMA, encoding="utf-8")
         self.assertEqual(run.settings(self.dirs), {})
         self.assertEqual(run.client_url(self.dirs), "http://127.0.0.1:8760")
+
+
+class Listening(Case):
+    """The address that a server is told to listen on."""
+
+    IPV6 = ("[::1]:8760", "[::]:8760", "::1:8760", "[2001:db8::1]:8760", "[tower]:8760")
+    """Addresses whose host is an IPv6 address as it is written, in brackets or bare. The
+    last is in brackets too, which nothing but such an address is written in."""
+
+    def setUp(self):
+        super().setUp()
+        # None of these servers may come to listen: the address is refused before.
+        patch = mock.patch.object(run, "listener", side_effect=AssertionError(
+            "the server went on to listen"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def sentence(self, listen):
+        return ("the server listens on an IPv4 address or on a name, not on an IPv6 address "
+                f"as in {listen!r}; a proxy in front of it can serve IPv6")
+
+    def test_an_ipv6_address_is_refused_where_it_is_read(self):
+        for listen in self.IPV6:
+            with self.subTest(listen=listen):
+                with self.assertRaises(ValueError) as caught:
+                    run.parse_listen(listen)
+                self.assertEqual(str(caught.exception), self.sentence(listen))
+
+    def test_a_name_and_an_ipv4_address_are_read_as_before(self):
+        for listen, read in (("127.0.0.1:8760", ("127.0.0.1", 8760)),
+                             ("192.0.2.10:9000", ("192.0.2.10", 9000)),
+                             ("0.0.0.0:0", ("0.0.0.0", 0)), ("tower:8760", ("tower", 8760)),
+                             ("server.example.com:65535", ("server.example.com", 65535))):
+            self.assertEqual(run.parse_listen(listen), read)
+        for listen in ("8760", "tower:", ":8760", "tower:port", "tower:70000"):
+            with self.subTest(listen=listen):
+                with self.assertRaises(ValueError) as caught:
+                    run.parse_listen(listen)
+                self.assertEqual(str(caught.exception),
+                                 f"an address to listen on is HOST:PORT, not {listen!r}")
+
+    def test_a_server_does_not_start_on_an_ipv6_address(self):
+        for listen in self.IPV6:
+            with self.subTest(listen=listen):
+                error = self.started(listen)
+                self.assertIsInstance(error, ValueError)
+                self.assertEqual(str(error), self.sentence(listen))
+                self.assertEqual(self.left(), [], "the records were opened")
+
+    def test_nor_on_one_that_its_settings_name(self):
+        self.settings.write_text(json.dumps({"listen": "[::1]:8760"}), encoding="utf-8")
+        error = self.started(listen=None)
+        self.assertIsInstance(error, ValueError)
+        self.assertEqual(str(error), self.sentence("[::1]:8760"))
+        self.assertEqual(self.left(), [])
+        # The address that a client is given is worked out from the same setting.
+        with self.assertRaises(ValueError) as caught:
+            run.client_url(self.dirs)
+        self.assertEqual(str(caught.exception), self.sentence("[::1]:8760"))
+
+    def test_the_command_ends_with_the_sentence_as_its_one_line(self):
+        for listen in self.IPV6:
+            with self.subTest(listen=listen):
+                code, out, err = self.command("server", "run", "--listen", listen)
+                self.assertEqual((code, out, err), (1, "", f"jobos: {self.sentence(listen)}\n"))
+                self.assertEqual(self.left(), [])
+
+    def test_a_client_is_given_the_computers_name_for_a_server_on_every_address(self):
+        with mock.patch.object(run.socket, "gethostname", return_value="tower"):
+            self.assertEqual(run.client_url(self.dirs, "0.0.0.0:9000"), "http://tower:9000")
+        self.assertEqual(run.client_url(self.dirs, "192.0.2.10:9000"), "http://192.0.2.10:9000")
+        self.assertEqual(run.client_url(self.dirs, "tower:9000"), "http://tower:9000")
 
 
 class Failing(threading.Event):

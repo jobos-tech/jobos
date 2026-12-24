@@ -110,7 +110,7 @@ class ServerCommands(unittest.TestCase):
         dirs = paths.prepare(paths.dirs())
         self.assertEqual(run.client_url(dirs), "http://127.0.0.1:8760")
         self.assertEqual(run.client_url(dirs, "192.0.2.10:9000"), "http://192.0.2.10:9000")
-        self.assertEqual(run.client_url(dirs, "[::1]:9000"), "http://[::1]:9000")
+        self.assertRaises(ValueError, run.client_url, dirs, "[::1]:9000")
         with mock.patch("jobos.server.run.socket.gethostname", return_value="tower"):
             self.assertEqual(run.client_url(dirs, "0.0.0.0:8760"), "http://tower:8760")
         (dirs.config / "server.json").write_text(
@@ -122,7 +122,7 @@ class ServerCommands(unittest.TestCase):
 
     def test_an_address_to_listen_on_is_host_and_port(self):
         self.assertEqual(run.parse_listen("127.0.0.1:8760"), ("127.0.0.1", 8760))
-        self.assertEqual(run.parse_listen("[::1]:80"), ("::1", 80))
+        self.assertRaises(ValueError, run.parse_listen, "[::1]:80")
         for bad in ("8760", "host:", ":80", "host:port", "host:70000"):
             with self.assertRaises(ValueError, msg=bad):
                 run.parse_listen(bad)
