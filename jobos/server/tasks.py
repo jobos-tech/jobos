@@ -81,6 +81,9 @@ LIMITS = {"reads": 5, "rotation": 3, "seconds": 40}
 many of those may go to the conversations read longest ago, and the seconds it has for its
 reads."""
 
+EVENTS_LIMIT = 500
+"""How many events of a job's readers `Tasks.events` gives at most."""
+
 FAILING = 3
 """How many deliveries in a row must have failed before that is kept as an event."""
 
@@ -94,7 +97,7 @@ MARKS = ("", "restored", "lost")
 and gave it back, or that it took the mark and could not give it back."""
 
 STATES = ("new", "working", "ready", "closed")
-CARD_STATES = ("working", "blocked", "ended")
+CARD_STATES = ("queued", "working", "blocked", "ended")
 """What can be reported of the card on which an agent works on a task."""
 CLOSINGS = ("dismissed", "no_reply")
 """Why a task can be closed on request."""
@@ -221,9 +224,11 @@ CREATE TABLE IF NOT EXISTS reader_since (
 _TITLE = "title = CASE WHEN excluded.title != '' THEN excluded.title ELSE title END"
 
 # A task with what the list says of it: the task itself, which holds the author and the words
-# of its version, and the title of its conversation.
+# of its version, the title of its conversation, and the words of its draft that awaits the
+# person. A task has at most one such draft.
 _TASK = (
-    "SELECT t.*, c.title FROM tasks t "
+    "SELECT t.*, c.title, (SELECT d.text FROM drafts d WHERE d.task = t.id "
+    "AND d.state = 'ready') AS draft FROM tasks t "
     "LEFT JOIN conversations c ON c.job = t.job AND c.source = t.source "
     "AND c.id = t.conversation WHERE t.job = ?")
 
@@ -574,12 +579,13 @@ class Tasks:
              note: str = "") -> dict:
         """Take what is reported of the card on which an agent works on a task. -> the task.
 
-        `working` takes a task that waits. `blocked` changes no state. `ended` closes the task
-        as `no_reply`, unless a draft of it awaits the person: then the card is done and the
-        person's part is not, and the task stays `ready`. A note that is not empty replaces the
-        task's note. A task has one card: its id is kept from the first report on, and a report
-        from another card is refused. A report about a closed task changes nothing but the
-        note.
+        `queued` says that the card exists and nobody has taken it: the task still waits, and
+        an edit of its message still replaces its words. `working` takes a task that waits.
+        `blocked` changes no state. `ended` closes the task as `no_reply`, unless a draft of
+        it awaits the person: then the card is done and the person's part is not, and the
+        task stays `ready`. A note that is not empty replaces the task's note. A task has
+        one card: its id is kept from the first report on, and a report from another card is
+        refused. A report about a closed task changes nothing but the note.
         """
         if not isinstance(state, str) or state not in CARD_STATES:
             raise TasksError("bad_request", "state must be one of: " + ", ".join(CARD_STATES))
@@ -715,15 +721,39 @@ class Tasks:
                  "failed": row["failed"], "busy": row["busy"], "seconds": row["seconds"],
                  "frames": json.loads(row["frames"])} for row in rows]
 
+    def events(self, job: str, limit: int = 50) -> list[dict]:
+        """What somebody should hear of the job's readers: the newest events, newest first,
+        `limit` of them at most, which is a whole number from 1 to `EVENTS_LIMIT`.
+
+        Each is `{"id", "at", "client", "source", "kind", "conversation", "title", "error",
+        "detail"}`. `kind` is `failing` (the delivery with which a row of failures reached
+        `FAILING`, with its error and its sentence), `working` (the good delivery that ended
+        such a row), `mark_lost` (a read took the person's unread mark of the conversation
+        and could not give it back) or `incomplete` (a read could not reach the messages
+        stored before it, so messages of the conversation may be missing). `conversation`
+        and `title` are the id and the title of the conversation, "" where the event has
+        none or the title is not known.
+        """
+        limit = _whole_number(limit, "limit", 1, EVENTS_LIMIT + 1)
+        rows = self._all(
+            "SELECT e.*, c.title FROM reader_events e LEFT JOIN conversations c "
+            "ON c.job = e.job AND c.source = e.source AND c.id = e.conversation "
+            "WHERE e.job = ? ORDER BY e.id DESC LIMIT ?", (job, limit))
+        return [{"id": row["id"], "at": row["at"], "client": row["client"],
+                 "source": row["source"], "kind": row["kind"],
+                 "conversation": row["conversation"], "title": row["title"] or "",
+                 "error": row["error"], "detail": row["detail"]} for row in rows]
+
     def tasks(self, job: str, state: str | None = None) -> list[dict]:
         """The job's tasks, newest first: all of them, those of one state, or with `open`
         those that are not closed.
 
         Each is `{"id", "state", "why", "note", "card", "filed", "closed", "source",
-        "conversation", "title", "message", "version", "author", "text"}`: `message` is the id
-        of the message the task was filed for, `author` who wrote it and `text` the first
-        characters of its words, both as the task's own version holds them, and `title` the
-        title of its conversation. Times are seconds since 1970 by the server's clock.
+        "conversation", "title", "message", "version", "author", "text", "draft"}`: `message`
+        is the id of the message the task was filed for, `author` who wrote it and `text` the
+        first characters of its words, both as the task's own version holds them, `title` the
+        title of its conversation, and `draft` the words of its draft that awaits the person,
+        None where none does. Times are seconds since 1970 by the server's clock.
         """
         query, values = _TASK, [job]
         if state == "open":
@@ -782,7 +812,7 @@ def _task(row: sqlite3.Row) -> dict:
             "card": row["card"], "filed": row["filed_at"], "closed": row["closed_at"],
             "source": row["source"], "conversation": row["conversation"],
             "title": row["title"] or "", "message": row["message"], "version": row["version"],
-            "author": row["author"], "text": row["text"][:PREVIEW]}
+            "author": row["author"], "text": row["text"][:PREVIEW], "draft": row["draft"]}
 
 
 def _words(message: dict) -> tuple:

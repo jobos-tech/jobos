@@ -897,12 +897,41 @@ class Cards(TasksCase):
         task = self.filed()
         closed = self.tasks.close("acme", task, "dismissed", "Not for me.")
         self.clock.now += 60
-        for state in ("working", "blocked", "ended"):
+        for state in ("queued", "working", "blocked", "ended"):
             with self.subTest(state=state):
                 got = self.tasks.card("acme", task, "card-1", state, f"Said when {state}.")
                 self.assertEqual(got, {**closed, "note": f"Said when {state}."})
         self.assertEqual(self.tasks.card("acme", task, "card-1", "ended")["note"],
                          "Said when ended.")
+
+    def test_a_card_that_is_queued_is_kept_and_takes_nothing(self):
+        """The card exists and nobody has taken it, so the task still waits."""
+        task = self.filed()
+        got = self.tasks.card("acme", task, "card-1", "queued")
+        self.assertEqual((got["state"], got["why"], got["card"], got["note"]),
+                         ("new", None, "card-1", ""))
+        self.assertEqual(self.tasks.tasks("acme", "new"), [got])
+        self.assertEqual(self.deliver(read(said(5, "Please send the budget.")))["filed"], 0)
+        [only] = self.tasks.tasks("acme")
+        self.assertEqual((only["id"], only["version"], only["state"], only["card"], only["text"]),
+                         (task, 1, "new", "card-1", "Please send the budget."),
+                         "an edit still replaces the words of the task")
+        self.refused("not_allowed", self.tasks.card, "acme", task, "card-2", "queued")
+        self.assertEqual(self.tasks.card("acme", task, "card-1", "working")["state"], "working")
+        got = self.tasks.card("acme", task, "card-1", "queued", "Back in the queue.")
+        self.assertEqual((got["state"], got["note"]), ("working", "Back in the queue."),
+                         "a task that was taken is not given back")
+
+    def test_what_each_of_the_four_reports_makes_of_a_task_that_waits(self):
+        becomes = {"queued": ("new", None), "working": ("working", None),
+                   "blocked": ("new", None), "ended": ("closed", "no_reply")}
+        self.assertEqual(tuple(becomes), tasks_module.CARD_STATES)
+        for number, (state, (after, why)) in enumerate(becomes.items()):
+            with self.subTest(state=state):
+                task = self.filed(5 + number)
+                got = self.tasks.card("acme", task, f"card-{number}", state)
+                self.assertEqual((got["state"], got["why"], got["card"]),
+                                 (after, why, f"card-{number}"))
 
     def test_a_task_has_one_card(self):
         task = self.filed()
@@ -1615,6 +1644,54 @@ class Health(TasksCase):
         self.assertEqual(self.counted(), (0, 0))
         self.assertEqual([event[0] for event in self.events()], ["failing", "working"])
 
+    def test_the_incidents_of_a_jobs_readers_are_answered_newest_first(self):
+        self.assertEqual(self.tasks.events("acme"), [])
+        first = self.clock.now
+        self.deliver(read(said(5), mark="lost"), **{"list": [listed()]})
+        self.clock.now += 60
+        self.deliver(read(said(6), chat=OTHER_CHAT, title="Ada Example", complete=False),
+                     client="c_2")
+        self.clock.now += 60
+        for _ in range(3):
+            self.fails("signed_out", "The application asks for a sign-in.")
+        elsewhere = "19:ghi@thread.v2"
+        self.fails(reads=[{"id": elsewhere, "ok": False, "error": "not_open", "mark": "lost"}])
+        event = {"source": "teams", "conversation": "", "title": "", "error": "", "detail": ""}
+        self.assertEqual(self.tasks.events("acme"), [
+            {**event, "id": 4, "at": first + 120, "client": "c_1", "kind": "mark_lost",
+             "conversation": elsewhere},
+            {**event, "id": 3, "at": first + 120, "client": "c_1", "kind": "failing",
+             "error": "signed_out", "detail": "The application asks for a sign-in."},
+            {**event, "id": 2, "at": first + 60, "client": "c_2", "kind": "incomplete",
+             "conversation": OTHER_CHAT, "title": "Ada Example"},
+            {**event, "id": 1, "at": first, "client": "c_1", "kind": "mark_lost",
+             "conversation": CHAT, "title": "Ben Sample"}])
+
+    def test_the_incidents_are_answered_for_one_job_with_its_own_titles(self):
+        self.deliver(read(said(5), mark="lost", title="Ada Example"), job="globex")
+        self.deliver(read(said(5), mark="lost"), job="acme")
+        self.deliver(read(said(6), chat=OTHER_CHAT, mark="lost", title="Ada Example"), job="acme")
+        self.assertEqual([(event["conversation"], event["title"])
+                          for event in self.tasks.events("acme")],
+                         [(OTHER_CHAT, "Ada Example"), (CHAT, "Ben Sample")])
+        self.assertEqual([(event["conversation"], event["title"])
+                          for event in self.tasks.events("globex")], [(CHAT, "Ada Example")])
+        self.assertEqual(self.tasks.events("initech"), [])
+
+    def test_the_newest_50_incidents_are_answered_unless_another_number_is_asked_for(self):
+        chats = [f"19:{number}@thread.v2" for number in range(30)]
+        for _ in range(2):
+            self.deliver(*[read(chat=chat, mark="lost") for chat in chats])
+        self.assertEqual([event["id"] for event in self.tasks.events("acme")],
+                         list(range(60, 10, -1)))
+        self.assertEqual([event["id"] for event in self.tasks.events("acme", 1)], [60])
+        self.assertEqual(len(self.tasks.events("acme", 500)), 60)
+        self.assertEqual(len(self.tasks.events("acme", limit=7)), 7)
+        for limit in (0, 501, -1, "50", None, 2.5, True):
+            with self.subTest(limit=limit):
+                why = self.refused("bad_request", self.tasks.events, "acme", limit)
+                self.assertTrue(why.startswith("limit "), why)
+
     def test_the_health_is_kept_for_each_computer_of_each_job(self):
         self.fails(client="c_2")
         self.fails(client="c_2")
@@ -1709,8 +1786,8 @@ class Answering(TasksCase):
                 _, drafts, _ = self.answers.asked[-1]
                 self.assertEqual([offered["id"] for offered in drafts], [draft])
                 whole = self.tasks.task("acme", task)
-                self.assertEqual((whole["state"], whole["why"], whole["closed"]),
-                                 ("closed", "sent", self.clock.now))
+                self.assertEqual((whole["state"], whole["why"], whole["closed"], whole["draft"]),
+                                 ("closed", "sent", self.clock.now, None))
                 self.assertEqual(whole["drafts"], [{
                     "id": draft, "task": task, "conversation": chat, "state": "sent",
                     "text": "It is attached.", "created": self.clock.now - 60, "replaced": None,
@@ -1967,6 +2044,24 @@ class Views(TasksCase):
         self.assertEqual({task["title"] for task in self.tasks.tasks("acme")}, {"Ben Sample"})
         self.deliver(read(said(7), title="Ben S. Sample"))
         self.assertEqual({task["title"] for task in self.tasks.tasks("acme")}, {"Ben S. Sample"})
+
+    def test_the_list_gives_each_task_the_draft_that_awaits_the_person(self):
+        def drafts():
+            return {task["id"]: task["draft"] for task in self.tasks.tasks("acme")}
+
+        one, two = self.filed(5), self.filed(6, chat=OTHER_CHAT)
+        self.assertEqual(drafts(), {one: None, two: None})
+        self.tasks.draft("acme", one, "It is attached.")
+        self.assertEqual(drafts(), {one: "It is attached.", two: None})
+        self.clock.now += 30
+        self.tasks.draft("acme", one, "It is attached, with the chart.")
+        self.assertEqual(drafts(), {one: "It is attached, with the chart.", two: None},
+                         "of two drafts of a task, the one that awaits the person")
+        self.assertEqual(self.tasks.task("acme", one)["draft"], "It is attached, with the chart.")
+        self.tasks.draft("acme", two, "x" * 300)
+        self.assertEqual(drafts()[two], "x" * 300, "a draft is given whole")
+        self.tasks.close("acme", one, "dismissed")
+        self.assertEqual(drafts()[one], None, "the draft of a closed task awaits nobody")
 
     def test_a_task_that_does_not_exist_is_not_found(self):
         self.deliver(read(said(5)))
