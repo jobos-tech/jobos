@@ -214,7 +214,8 @@ def _run(args: argparse.Namespace) -> int:
 
     The recorder has the main thread, because it is the one that takes the signals. It records
     only while this computer is paired and not paused, so the program may be started before
-    either and left running.
+    either and left running. When the recorder fails, the program ends with it: one line says
+    what failed, and the traceback is in the recorder's log.
     """
     from jobos.client.recorder import AlreadyRunning, supervisor
 
@@ -236,6 +237,10 @@ def _run(args: argparse.Namespace) -> int:
     except AlreadyRunning as refused:
         print(f"jobos: {refused}", file=sys.stderr)
         return 1
+    except Exception as error:
+        print(f"jobos: {supervisor.failure(cfg, 'the recorder could not start', error)}",
+              file=sys.stderr)
+        return 1
     stop, broken = threading.Event(), []
 
     def deliver() -> None:
@@ -250,16 +255,24 @@ def _run(args: argparse.Namespace) -> int:
 
     uploader = threading.Thread(target=deliver, name="uploader", daemon=True)
     uploader.start()
-    # The recorder writes to its log, so without this a terminal shows nothing at all.
-    print("The recorder runs until it is stopped: with `jobos client stop`, or with Ctrl-C "
-          "here.\n`jobos client status` says what it is doing.", flush=True)
     try:
+        # The recorder writes to its log, so without this a terminal shows nothing at all.
+        print("The recorder runs until it is stopped: with `jobos client stop`, or with Ctrl-C "
+              "here.\n`jobos client status` says what it is doing.", flush=True)
         code = recorder.run()
+    except Exception as error:
+        # A recorder that ended this way may not have closed its files, so what it wrote
+        # last is not delivered now. It stays in the ring for the next start.
+        print(f"jobos: {supervisor.failure(cfg, 'the recorder failed', error)}", file=sys.stderr)
+        return 1
     finally:
         stop.set()
         uploader.join(30)
     if broken:
         return 1
+    if code:
+        print(f"jobos: the recorder ended with status {code}. Its log may say why: "
+              f"{cfg['log_path']}", file=sys.stderr)
     # The recorder has closed its files. Without this pass the last minutes it recorded
     # would stay here until the next start.
     try:

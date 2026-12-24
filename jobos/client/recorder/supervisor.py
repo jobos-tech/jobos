@@ -39,6 +39,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 from jobos import files, paths, ring
@@ -214,6 +215,25 @@ def log(fh, msg: str) -> None:
     # A Windows process started without a terminal has no stderr at all.
     if sys.stderr and sys.stderr.isatty():
         sys.stderr.write(line)
+
+
+def failure(cfg: dict, what: str, error: BaseException) -> str:
+    """The one line that tells a person `what` went wrong with the recorder, once the
+    traceback of `error` is in the recorder's log.
+
+    The line is for the terminal of whoever started the recorder, where a traceback would
+    bury it; the traceback is for whoever looks into the fault. The log is written to
+    directly and not through `log`, which shows a terminal every line it adds. Where the log
+    cannot be written either, the line is all there is.
+    """
+    said = f"{what}: {traceback.format_exception_only(error)[-1].strip()}".replace("\n", " ")
+    try:
+        with open(cfg["log_path"], "a", encoding="utf-8") as out:
+            out.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {what}\n"
+                      + "".join(traceback.format_exception(error)))
+    except OSError:
+        return said
+    return f"{said}. Its log has the traceback: {cfg['log_path']}"
 
 
 class Listing:

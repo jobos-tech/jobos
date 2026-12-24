@@ -524,6 +524,99 @@ class TwoComputers(unittest.TestCase):
         self.assertTrue(self.recorder.stop_flag, "the recorder was told to stop")
         self.assertIn("the upload loop ended", logged.output[0])
 
+    def recorder_whose_run(self, ends):
+        """A stand-in for the supervisor whose run is `ends()`: it returns the recorder's
+        status or raises. The upload loops that ran at that moment are kept."""
+        case = self
+
+        class Recorder:
+            def __init__(self, cfg):
+                self.cfg, self.stop_flag = cfg, False
+
+            def run(self):
+                case.loops = [thread for thread in threading.enumerate()
+                              if thread.name == "uploader"]
+                return ends()
+        return Recorder
+
+    def run_that_fails(self, ring, out=None):
+        """`jobos client run` with `ring` in the supervisor's place, which fails. Returns the
+        program's status, what it printed, its one line of complaint, the pass that delivers
+        a recorder's last files, and the recorder's log."""
+        from jobos.client.recorder import supervisor
+        out, err = out or io.StringIO(), io.StringIO()
+        began = time.monotonic()
+        with mock.patch.object(supervisor, "Ring", ring), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None), \
+                mock.patch.object(client_run, "deliver_the_rest", return_value=None) as last, \
+                self.at(self.client_home), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = cli.main(["client", "run"])
+        self.assertLess(time.monotonic() - began, 15, "it ended without waiting for anything")
+        self.assertFalse([thread for thread in threading.enumerate()
+                          if thread.name == "uploader"], "no thread is left behind")
+        said = err.getvalue()
+        self.assertNotIn("Traceback", said)
+        self.assertEqual((said.count("\n"), said[:7]), (1, "jobos: "), said)
+        log = self.client_dirs.state / "recorder.log"
+        return (code, out.getvalue(), said, last,
+                log.read_text(encoding="utf-8") if log.exists() else "")
+
+    @staticmethod
+    def a_fault():
+        raise KeyError("consent")
+
+    def test_run_says_in_one_line_that_the_recorder_could_not_start(self):
+        ring = mock.Mock(side_effect=PermissionError(13, "Permission denied", "/the/ring"))
+        code, out, said, last, log = self.run_that_fails(ring)
+        self.assertEqual((code, out), (1, ""), "nothing runs, so nothing is said to run")
+        self.assertEqual(said, "jobos: the recorder could not start: PermissionError: [Errno 13] "
+                               "Permission denied: '/the/ring'. Its log has the traceback: "
+                               f"{self.client_dirs.state / 'recorder.log'}\n")
+        # The traceback is for whoever looks into the fault, not for the terminal.
+        self.assertIn("the recorder could not start\nTraceback", log)
+        self.assertIn("PermissionError: [Errno 13]", log)
+        last.assert_not_called()
+
+    def test_run_ends_in_one_line_when_the_recorder_fails_while_it_runs(self):
+        code, _, said, last, log = self.run_that_fails(self.recorder_whose_run(self.a_fault))
+        self.assertEqual(code, 1)
+        self.assertTrue(self.loops, "the upload loop ran when the recorder failed")
+        self.assertEqual(said, "jobos: the recorder failed: KeyError: 'consent'. Its log has the "
+                               f"traceback: {self.client_dirs.state / 'recorder.log'}\n")
+        self.assertRegex(log, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ the recorder failed\nTraceback")
+        self.assertIn("KeyError: 'consent'", log)
+        # What such a recorder wrote last may not be closed. It waits for the next start.
+        last.assert_not_called()
+
+    def test_a_failure_is_said_where_the_log_cannot_take_the_traceback(self):
+        (self.client_dirs.config / "recorder.json").write_text(json.dumps(
+            {"log_path": str(self.client_home / "no such directory" / "recorder.log")}),
+            encoding="utf-8")
+        code, _, said, _, _ = self.run_that_fails(self.recorder_whose_run(self.a_fault))
+        self.assertEqual((code, said), (1, "jobos: the recorder failed: KeyError: 'consent'\n"))
+
+    def test_run_ends_with_the_status_of_a_recorder_that_says_it_failed(self):
+        code, _, said, last, _ = self.run_that_fails(self.recorder_whose_run(lambda: 3))
+        self.assertEqual(code, 3)
+        self.assertEqual(said, "jobos: the recorder ended with status 3. Its log may say why: "
+                               f"{self.client_dirs.state / 'recorder.log'}\n")
+        # It ended by itself, so its files are closed and the last of them are delivered.
+        last.assert_called_once()
+
+    def test_run_leaves_no_upload_loop_when_it_cannot_say_that_it_runs(self):
+        class Closed(io.StringIO):
+            """A standard output whose reader has gone away."""
+
+            def write(self, text):
+                raise BrokenPipeError(32, "Broken pipe")
+
+        ran = mock.Mock(return_value=0)
+        code, _, said, _, _ = self.run_that_fails(self.recorder_whose_run(ran), Closed())
+        self.assertEqual(code, 1)
+        self.assertIn("BrokenPipeError", said)
+        ran.assert_not_called()
+
     def test_run_says_at_once_what_keeps_the_recorder_from_working(self):
         from jobos.client.recorder import supervisor
         settings = self.client_dirs.config / "recorder.json"

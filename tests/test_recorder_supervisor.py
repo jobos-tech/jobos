@@ -596,6 +596,25 @@ class OneRecorderPerRing(Case):
         S.claim(self.root).close()
 
 
+class Failures(Case):
+    def test_a_failure_is_told_in_one_line_and_its_traceback_is_in_the_log(self):
+        try:
+            raise ValueError("two\nlines")
+        except ValueError as error:
+            said = S.failure(self.cfg, "the recorder failed", error)
+        self.assertEqual(said, "the recorder failed: ValueError: two lines. Its log has the "
+                               f"traceback: {self.cfg['log_path']}")
+        text = self.log_text()
+        self.assertRegex(text, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ the recorder failed\n"
+                               r"Traceback \(most recent call last\):\n")
+        self.assertTrue(text.endswith("ValueError: two\nlines\n"), text)
+
+    def test_without_a_log_the_line_is_all_there_is(self):
+        self.cfg["log_path"] = os.path.join(self.tmp, "missing", "recorder.log")
+        said = S.failure(self.cfg, "the recorder could not start", OSError(28, "No space left"))
+        self.assertEqual(said, "the recorder could not start: OSError: [Errno 28] No space left")
+
+
 class OneListingPerPass(Case):
     """The supervisor reads the ring's directory once in a pass and shares what it read."""
 
