@@ -423,18 +423,35 @@ class Broken(Case):
 
     def test_an_entry_that_names_what_is_not_there(self):
         self.packages.add(entries={"stand-in": "no_such_module_of_jobos:Engine",
-                                   "absent": "stand_in_engine:Absent",
-                                   "words": "not a reference at all"})
+                                   "absent": "stand_in_engine:Absent"})
         self.broken(f"{WHO} could not be loaded: ModuleNotFoundError: No module named "
                     "'no_such_module_of_jobos'.")
         who = f"The engine absent of the package {PACKAGE} 1.0"
         self.broken(f"{who} could not be loaded: AttributeError: module 'stand_in_engine' "
                     "has no attribute 'Absent'.", "absent")
-        # What an entry point that is no reference raises differs between Pythons.
+
+    def test_an_entry_that_is_no_reference_at_all(self):
+        """What a Python makes of such an entry differs. Up to 3.14 it is read like any
+        other and found to name nothing when it is loaded, which costs that engine alone.
+        From 3.15 on the metadata that holds it is refused when it is read, and that costs
+        the engines of every package, as other metadata that cannot be read does."""
+        self.packages.add(entries={"words": "not a reference at all"})
+        self.packages.add("jobos-engine-other", entries={"other": "stand_in_engine:Engine"},
+                          modules={})
         with self.assertLogs("jobos.server", "WARNING"):
-            _, said = self.choose("words")
-        self.assertTrue(said.startswith(f"The engine words of the package {PACKAGE} 1.0 "
-                                        "could not be loaded: "), said)
+            engine, said = self.choose("words")
+        self.assertIsNone(engine)
+        if engines.unread() is None:
+            self.assertTrue(said.startswith(f"The engine words of the package {PACKAGE} 1.0 "
+                                            "could not be loaded: "), said)
+            self.assertEqual(self.choose("other")[0].name, "other")
+        else:
+            self.assertIn("not a reference at all", engines.unread())
+            self.assertEqual([name for name, _, _ in self.registry()],
+                             ["faster-whisper", "command"])
+            self.assertIn("no engine is registered under that name", said)
+            self.assertIsInstance(self.choose("command", command=[sys.executable])[0],
+                                  engines.Command)
 
     def test_an_entry_whose_object_raises_or_cannot_be_called(self):
         self.packages.add(entries={"stand-in": "stand_in_engine:Engine",
