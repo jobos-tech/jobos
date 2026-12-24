@@ -44,6 +44,48 @@ class Jobs(StoreCase):
         for bad in ("", "Acme", "-acme", "ac me", "a/b", "..", "a" * 64):
             self.refused("bad_slug", self.store.add_job, bad)
 
+    def test_a_short_name_is_checked_as_a_whole(self):
+        """A line feed at its end is no part of a name, and would be part of the name of the
+        job's directory."""
+        for bad in ("acme\n", "\nacme", "ac\nme", "acme\r\n", "acme\n\n"):
+            with self.subTest(bad=bad):
+                self.refused("bad_slug", self.store.add_job, bad)
+        self.assertEqual(self.store.jobs(), [])
+
+    def test_the_names_that_windows_keeps_for_devices_are_refused_on_every_system(self):
+        """No directory of such a name can be made on Windows, and a job's recordings are
+        kept in a directory of its short name."""
+        kept = ["con", "prn", "aux", "nul"] + [f"{port}{number}" for port in ("com", "lpt")
+                                               for number in range(1, 10)]
+        self.assertEqual(len(kept), 22)
+        for name in kept:
+            with self.subTest(name=name):
+                with self.assertRaises(StoreError) as caught:
+                    self.store.add_job(name, "Acme Ltd")
+                self.assertEqual(caught.exception.code, "bad_slug")
+                self.assertIn(f"the short name {name}:", str(caught.exception))
+                self.assertIn("Windows keeps that name for a device", str(caught.exception))
+        self.assertEqual(self.store.jobs(), [])
+        for name in ("console", "com10"):
+            with self.subTest(name=name):
+                try:
+                    added = self.store.add_job(name)
+                except StoreError as error:
+                    self.fail(f"a name that is no device's was refused: {error}")
+                self.assertEqual(added["slug"], name)
+
+    def test_a_job_that_has_such_a_name_already_is_left_as_it_is(self):
+        self.store.close()
+        raw = sqlite3.connect(self.path)
+        raw.execute("INSERT INTO jobs (slug, name, created_at) VALUES ('con', 'Acme Ltd', 9.0)")
+        raw.commit()
+        raw.close()
+        self.store = Store(self.path, clock=self.clock)
+        self.assertEqual(self.store.jobs(),
+                         [{"slug": "con", "name": "Acme Ltd", "created_at": 9.0}])
+        client, _ = self.store.pair(self.store.invite("con"), "laptop", "linux")
+        self.assertEqual(client.job, "con")
+
     def test_a_job_cannot_be_added_twice(self):
         self.store.add_job("acme")
         self.refused("job_exists", self.store.add_job, "acme")

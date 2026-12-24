@@ -28,7 +28,12 @@ PAIRING_SECONDS = 15 * 60
 _CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _CODE_GROUPS, _CODE_GROUP_LENGTH = 3, 4
 
-_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+_SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+_DEVICES = frozenset(["con", "prn", "aux", "nul",
+                      *(f"{port}{number}" for port in ("com", "lpt") for number in range(1, 10))])
+"""The names that Windows keeps for its devices, as a job's short name would spell them.
+Windows makes no directory of such a name, and a job's recordings are kept in a directory
+of the job's short name."""
 SYSTEMS = ("linux", "macos", "windows")
 
 _TABLES = """
@@ -280,9 +285,14 @@ class Store:
     # Jobs
 
     def add_job(self, slug: str, name: str | None = None) -> dict:
-        if not _SLUG.match(slug):
+        if not _SLUG.fullmatch(slug):
             raise StoreError("bad_slug", "a job's short name is lower-case letters, digits and "
                                          "hyphens, at most 63, and does not start with a hyphen")
+        if slug in _DEVICES:
+            # On every system, so that a server's data can be moved from one to another.
+            raise StoreError("bad_slug", f"a job cannot have the short name {slug}: Windows "
+                                         "keeps that name for a device, and a job's "
+                                         "recordings are kept in a directory of that name")
         try:
             with self._write() as db:
                 db.execute("INSERT INTO jobs (slug, name, created_at) VALUES (?, ?, ?)",
