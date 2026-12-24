@@ -24,6 +24,12 @@ this long after the one before it ended still continues it, and the picture of a
 in a file that began in the period before, or in one whose name is this much later."""
 
 
+END_TOLERANCE = 60
+"""How much later than a file of its period can be open a segment's reported end may be and
+still be taken. A file that a writer closed late by less is believed; one that was written
+long after its period, as by a computer that slept with the file open, is not."""
+
+
 class TimelineError(Exception):
     """A question the recordings cannot answer. `code` is a stable word for the caller."""
 
@@ -33,33 +39,61 @@ class TimelineError(Exception):
         self.more = more
 
 
+def reported_end(start: int, said: str | None) -> int | None:
+    """The end a client reports for the segment that began at `start`, if it can be true.
+
+    `said` is the text of the request's header. None when there is none, when it is not a
+    whole number of seconds, or when it lies before the start or after the latest moment a
+    file of that period is written: the period's end, the `LATE_SECONDS` the next file may
+    take to open, and `END_TOLERANCE`. An end that is not believed costs the segment
+    nothing; the timeline then reads it as it reads a segment of an older client.
+    """
+    if said is None or not (said.isascii() and said.isdigit()):
+        return None
+    end = int(said)
+    if not start <= end <= ring.period_end(start) + LATE_SECONDS + END_TOLERANCE:
+        return None
+    return end
+
+
 def stretches(store: Store, job: str, start: int | None = None,
               end: int | None = None) -> list[dict]:
     """The job's recordings as stretches of unbroken recording, oldest first, per client.
 
-    Segments that follow each other without a missing period form one stretch, each
-    beginning no more than `LATE_SECONDS` after the period before it ended. A stretch's `end`
-    is the end of its last period: the recording stopped somewhere in that period, and only
-    the file itself knows where.
+    A segment continues the stretch before it when it begins no more than `LATE_SECONDS`
+    after the end that stretch has so far. That end is where the files were last written,
+    the later of the picture's and the sound's, for the segments whose client said so. So
+    a recorder that was stopped and started again shows as two stretches, also within one
+    period. A segment whose end is not known is taken to reach the end of its period: the
+    recording stopped somewhere in that period, and only the file itself knows where.
     """
     by_client: dict[str, dict[int, dict]] = {}
     for segment in store.segments(job, start, end):
         period = by_client.setdefault(segment["client"], {}).setdefault(
-            segment["start"], {"video_bytes": 0, "audio_bytes": 0})
+            segment["start"], {"video_bytes": 0, "audio_bytes": 0, "ended": None})
         if segment["track"] == ring.VIDEO:
             period["video_bytes"] += segment["bytes"]
         elif segment["track"] == ring.AUDIO:
             period["audio_bytes"] += segment["bytes"]
+        if segment["ended"] is not None:
+            period["ended"] = max(period["ended"] or 0, segment["ended"])
 
     found = []
     for client, periods in by_client.items():
-        current = None
+        current, known = None, 0
         for begin in sorted(periods):
             if current is None or begin > current["end"] + LATE_SECONDS:
-                current = {"client": client, "start": begin, "end": ring.period_end(begin),
+                current = {"client": client, "start": begin, "end": begin,
                            "video_bytes": 0, "audio_bytes": 0}
                 found.append(current)
-            current["end"] = ring.period_end(begin)
+            # `known` is the latest end a client reported within this stretch. The picture
+            # and the sound of a period are often named a second apart and so are counted
+            # one after the other here; the later of their ends is the stretch's.
+            ended = periods[begin]["ended"]
+            if ended is None:
+                current["end"] = max(known, ring.period_end(begin))
+            else:
+                known = current["end"] = max(known, ended)
             current["video_bytes"] += periods[begin]["video_bytes"]
             current["audio_bytes"] += periods[begin]["audio_bytes"]
     found.sort(key=lambda stretch: (stretch["start"], stretch["client"]))

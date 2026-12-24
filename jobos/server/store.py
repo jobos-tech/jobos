@@ -291,17 +291,20 @@ class Store:
         return dict(row) if row is not None else None
 
     def record_segment(self, client: str, job: str, name: str, track: str, start: int,
-                       size: int, sha256: str) -> None:
-        """Note that the archive holds this segment, replacing an earlier upload of its name."""
+                       size: int, sha256: str, ended: int | None = None) -> None:
+        """Note that the archive holds this segment, replacing an earlier upload of its name.
+
+        `ended` is when its file was last written, where the client said so.
+        """
         with self._write() as db:
             db.execute(
                 "INSERT INTO segments "
-                "(client, name, job, track, start, bytes, sha256, received_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "(client, name, job, track, start, bytes, sha256, received_at, ended) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (client, name) DO UPDATE SET job = excluded.job, "
                 "bytes = excluded.bytes, sha256 = excluded.sha256, "
-                "received_at = excluded.received_at",
-                (client, name, job, track, start, size, sha256, self.clock()))
+                "received_at = excluded.received_at, ended = excluded.ended",
+                (client, name, job, track, start, size, sha256, self.clock(), ended))
 
     def segments(self, job: str, start: int | None = None, end: int | None = None,
                  track: str | None = None) -> list[dict]:

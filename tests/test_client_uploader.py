@@ -80,6 +80,23 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.ring.iterdir()), sorted(newest))
         self.assertEqual(len(self.store.segments("acme")), 4)
 
+    def test_the_server_learns_when_each_file_was_last_written(self):
+        """A writer closes a file when it ends or when the next file begins, so the last
+        write is the end of what the file holds."""
+        whole = self.segment("v", T0)
+        stopped = self.segment("v", T0 + 300, size=70_000)
+        os.utime(self.ring / stopped, (T0 + 530.9, T0 + 530.9))   # the recorder ended here
+        said, real = [], self.api._send
+        self.api._send = lambda method, path, body, headers: (
+            said.append((path.rsplit("/", 1)[1], headers.get("X-JobOS-Ended")))
+            or real(method, path, body, headers))
+        self.uploader(piece=16_384).run_once()
+        self.assertEqual(set(said), {(whole, str(T0 + 300)), (stopped, str(T0 + 530))},
+                         "every request of a delivery says it")
+        self.assertGreater(len(said), 6, "the question and each piece")
+        self.assertEqual(self.store.segment(self.client.id, whole)["ended"], T0 + 300)
+        self.assertEqual(self.store.segment(self.client.id, stopped)["ended"], T0 + 530)
+
     def test_what_arrives_is_what_was_recorded(self):
         name = self.segment("v", T0, size=70_000)
         self.segment("v", T0 + 300)

@@ -43,13 +43,18 @@ class TimelineCase(unittest.TestCase):
         self.store.add_job("acme")
         self.one, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
 
-    def index(self, client, track, start, size=100):
+    def index(self, client, track, start, size=100, ended=None):
         name = ring.segment_name(track, start)
-        self.store.record_segment(client.id, client.job, name, track, start, size, "0" * 64)
+        self.store.record_segment(client.id, client.job, name, track, start, size, "0" * 64,
+                                  ended=ended)
         return name
 
 
 class Stretches(TimelineCase):
+    def spans(self):
+        """The start and the end of each stretch of the job."""
+        return [(found["start"], found["end"]) for found in timeline.stretches(self.store, "acme")]
+
     def test_segments_without_a_gap_are_one_stretch(self):
         for step in range(3):
             self.index(self.one, "v", T0 + 300 * step, size=1000)
@@ -89,11 +94,71 @@ class Stretches(TimelineCase):
         [stretch] = timeline.stretches(self.store, "acme")
         self.assertEqual((stretch["start"], stretch["end"]), (T0 + 143, T0 + 600))
 
-    def test_two_recordings_within_one_period_are_one_stretch(self):
+    def test_two_recordings_within_one_period_whose_ends_are_not_known_are_one_stretch(self):
         self.index(self.one, "v", T0 + 10)
         self.index(self.one, "v", T0 + 200)
         [stretch] = timeline.stretches(self.store, "acme")
         self.assertEqual((stretch["start"], stretch["end"]), (T0 + 10, T0 + 300))
+
+    def test_a_stretch_ends_where_its_last_file_was_last_written(self):
+        for track in "va":
+            self.index(self.one, track, T0, ended=T0 + 300)
+        self.index(self.one, "v", T0 + 300, ended=T0 + 530)    # the recorder was stopped here
+        self.index(self.one, "a", T0 + 300, ended=T0 + 531)
+        self.assertEqual(self.spans(), [(T0, T0 + 531)],
+                         "the later of the picture's end and the sound's")
+
+    def test_an_unbroken_recording_whose_ends_are_known_is_one_stretch(self):
+        """Each file is named two or three seconds into its period and is written until the
+        next one is opened, the sound's a second apart from the picture's."""
+        starts = (T0, T0 + 303, T0 + 602)
+        for start, following in zip(starts, starts[1:] + (T0 + 901,)):
+            self.index(self.one, "v", start, ended=following)
+            self.index(self.one, "a", start - 1 if start > T0 else start, ended=following - 1)
+        self.assertEqual(self.spans(), [(T0, T0 + 901)])
+
+    def test_a_recorder_stopped_and_started_again_within_a_period_is_two_stretches(self):
+        self.index(self.one, "v", T0 + 10, ended=T0 + 100)
+        self.index(self.one, "v", T0 + 200, ended=T0 + 290)
+        self.assertEqual(self.spans(), [(T0 + 10, T0 + 100), (T0 + 200, T0 + 290)])
+
+    def test_a_file_continues_the_one_before_until_the_late_seconds_after_its_known_end(self):
+        self.index(self.one, "v", T0, ended=T0 + 100)
+        self.index(self.one, "v", T0 + 100 + timeline.LATE_SECONDS, ended=T0 + 150)
+        self.assertEqual(self.spans(), [(T0, T0 + 150)])
+        self.index(self.one, "v", T0 + 150 + timeline.LATE_SECONDS + 1, ended=T0 + 200)
+        self.assertEqual(self.spans(),
+                         [(T0, T0 + 150), (T0 + 150 + timeline.LATE_SECONDS + 1, T0 + 200)])
+
+    def test_sound_that_ended_early_does_not_break_the_stretch_of_the_picture(self):
+        self.index(self.one, "v", T0, ended=T0 + 303)
+        self.index(self.one, "a", T0 + 2, ended=T0 + 40)       # its writer ended early
+        self.index(self.one, "v", T0 + 303, ended=T0 + 600)
+        self.assertEqual(self.spans(), [(T0, T0 + 600)])
+
+    def test_the_ends_one_computer_reported_do_not_count_for_another(self):
+        two, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")
+        self.index(self.one, "v", T0, ended=T0 + 100)
+        self.index(self.one, "v", T0 + 3000, ended=T0 + 3100)
+        self.index(two, "v", T0 + 300, ended=T0 + 400)
+        got = timeline.stretches(self.store, "acme")
+        self.assertEqual([(s["client"], s["start"], s["end"]) for s in got],
+                         [(self.one.id, T0, T0 + 100), (two.id, T0 + 300, T0 + 400),
+                          (self.one.id, T0 + 3000, T0 + 3100)])
+
+    def test_where_one_end_is_known_and_the_other_is_not(self):
+        # A file whose end is not known may have been written until its period ended, so
+        # what begins within that period continues it; the known end that follows counts.
+        self.index(self.one, "v", T0)
+        self.index(self.one, "v", T0 + 200, ended=T0 + 250)
+        self.assertEqual(self.spans(), [(T0, T0 + 250)])
+        # After a known end, a file of an unknown end is a new stretch like any other.
+        self.index(self.one, "v", T0 + 300)
+        self.assertEqual(self.spans(), [(T0, T0 + 250), (T0 + 300, T0 + 600)])
+        # A file that is known to have run past the period counts beside an unknown end.
+        self.index(self.one, "v", T0 + 900, ended=T0 + 1203)
+        self.index(self.one, "a", T0 + 902)
+        self.assertEqual(self.spans()[2:], [(T0 + 900, T0 + 1203)])
 
     def test_each_computer_has_its_own_stretches_and_a_range_narrows_them(self):
         two, _ = self.store.pair(self.store.invite("acme"), "desktop", "windows")

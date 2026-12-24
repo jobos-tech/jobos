@@ -158,9 +158,10 @@ class WhatWasRecorded(unittest.TestCase):
             code = cli.main(list(words))
         return code, out.getvalue(), err.getvalue()
 
-    def index(self, track, start, size=1_500_000):
+    def index(self, track, start, size=1_500_000, ended=None):
         name = ring.segment_name(track, start)
-        self.store.record_segment(self.client.id, "acme", name, track, start, size, "0" * 64)
+        self.store.record_segment(self.client.id, "acme", name, track, start, size, "0" * 64,
+                                  ended=ended)
         return name
 
     def video(self, start, client=None):
@@ -192,6 +193,17 @@ class WhatWasRecorded(unittest.TestCase):
         code, _, err = self.run_command("server", "timeline", "nowhere")
         self.assertEqual(code, 1)
         self.assertIn("nowhere", err)
+
+    def test_the_timeline_ends_a_stretch_where_the_recording_really_ended(self):
+        self.index("v", self.T0, ended=self.T0 + 300)
+        self.index("v", self.T0 + 300, ended=self.T0 + 530)
+        code, out, _ = self.run_command("server", "timeline", "acme")
+        self.assertEqual(code, 0)
+        self.assertIn(f"{datetime.fromtimestamp(self.T0):%H:%M:%S} to "
+                      f"{datetime.fromtimestamp(self.T0 + 530):%H:%M:%S}  ", out)
+        code, out, _ = self.run_command("server", "timeline", "acme", "--json")
+        self.assertEqual([(s["start"], s["end"]) for s in json.loads(out)],
+                         [(self.T0, self.T0 + 530)])
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_a_frame_is_saved_for_a_moment_or_for_the_newest_recording(self):

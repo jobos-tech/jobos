@@ -159,8 +159,8 @@ class Segments(StoreCase):
         self.a, _ = self.store.pair(self.store.invite("acme"), "one", "linux")
         self.b, _ = self.store.pair(self.store.invite("beta"), "two", "windows")
 
-    def put(self, client, name, start, sha="aa", size=10):
-        self.store.record_segment(client.id, client.job, name, name[0], start, size, sha)
+    def put(self, client, name, start, sha="aa", size=10, **more):
+        self.store.record_segment(client.id, client.job, name, name[0], start, size, sha, **more)
 
     def test_segments_are_listed_per_job_oldest_first(self):
         self.put(self.a, "v-20260314T102000.mkv", 600)
@@ -185,6 +185,14 @@ class Segments(StoreCase):
         self.assertEqual((got["sha256"], got["bytes"], got["received_at"]),
                          ("two", 20, self.clock.now))
         self.assertEqual(len(self.store.segments("acme")), 1)
+
+    def test_a_segment_keeps_the_end_it_was_delivered_with(self):
+        self.put(self.a, "v-20260314T101500.mkv", 300, sha="one", ended=470)
+        self.assertEqual(self.store.segment(self.a.id, "v-20260314T101500.mkv")["ended"], 470)
+        self.assertEqual([s["ended"] for s in self.store.segments("acme")], [470])
+        # A second upload of the name is another file, whose end may not be known.
+        self.put(self.a, "v-20260314T101500.mkv", 300, sha="two")
+        self.assertIsNone(self.store.segment(self.a.id, "v-20260314T101500.mkv")["ended"])
 
     def test_the_same_name_from_two_clients_is_two_segments(self):
         self.store.add_job("shared")

@@ -130,9 +130,10 @@ class Tools(unittest.TestCase):
         self.assertIsInstance(answer, str)
         return json.loads(answer)
 
-    def index(self, client, track, start, job="acme", size=1_500_000):
+    def index(self, client, track, start, job="acme", size=1_500_000, ended=None):
         name = ring.segment_name(track, start)
-        self.store.record_segment(client.id, job, name, track, start, size, "0" * 64)
+        self.store.record_segment(client.id, job, name, track, start, size, "0" * 64,
+                                  ended=ended)
         return name
 
     def video(self, client, start, source="testsrc"):
@@ -220,6 +221,11 @@ class Tools(unittest.TestCase):
         long_ago = (datetime.now().date() - timedelta(days=40)).isoformat()
         answer = self.call("jobos_timeline", day=long_ago)
         self.assertEqual((answer["from_day"], answer["stretches"]), (long_ago, []))
+
+    def test_a_stretch_ends_where_the_recording_really_ended(self):
+        self.index(self.laptop, "v", self.t0, ended=self.t0 + 170)
+        [stretch] = self.call("jobos_timeline", days=2)["stretches"]
+        self.assertEqual((stretch["to"], stretch["minutes"]), (local(self.t0 + 170), 3))
 
     def test_a_stretch_that_is_still_recorded_does_not_end_in_time_to_come(self):
         now = int(time.time())

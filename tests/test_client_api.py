@@ -72,6 +72,20 @@ class Talking(unittest.TestCase):
         api._connection.sock.close()          # as an idle timeout on the server would
         self.assertTrue(api.health()["ok"])
 
+    def test_each_request_of_a_delivery_says_when_the_file_was_last_written(self):
+        api, sent = self.api("token"), []
+
+        def send(method, path, body, headers):
+            sent.append(headers.get("X-JobOS-Ended"))
+            return 200, b'{"complete": false, "received": 0}'
+
+        with mock.patch.object(api, "_send", send):
+            api.upload_stands("v-20260314T101500.mkv", "0" * 64, 8, 1773483420)
+            api.upload_piece("v-20260314T101500.mkv", "0" * 64, 8, 0, b"recorded", 1773483420)
+            api.upload_stands("v-20260314T101500.mkv", "0" * 64, 8)
+            api.upload_piece("v-20260314T101500.mkv", "0" * 64, 8, 0, b"recorded")
+        self.assertEqual(sent, ["1773483420", "1773483420", None, None])
+
     def test_nobody_listening_is_unreachable(self):
         with self.assertRaises(Unreachable):
             Api("http://127.0.0.1:9", timeout=2).health()

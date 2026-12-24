@@ -66,15 +66,21 @@ class Api:
     def status(self, report: dict) -> dict:
         return self._ask("POST", "/v1/status", report)
 
-    def upload_stands(self, name: str, sha256: str, total: int) -> dict:
-        """Where the upload of this segment stands: `{"complete": ..., "received": ...}`."""
-        return self._ask("PUT", f"/v1/segments/{name}", b"", {
-            "Content-Range": f"bytes */{total}", "X-JobOS-SHA256": sha256})
+    def upload_stands(self, name: str, sha256: str, total: int,
+                      ended: int | None = None) -> dict:
+        """Where the upload of this segment stands: `{"complete": ..., "received": ...}`.
 
-    def upload_piece(self, name: str, sha256: str, total: int, first: int, data: bytes) -> dict:
-        return self._ask("PUT", f"/v1/segments/{name}", data, {
-            "Content-Range": f"bytes {first}-{first + len(data) - 1}/{total}",
-            "X-JobOS-SHA256": sha256})
+        `ended`, here and with a piece, is when the file was last written, in whole seconds
+        since 1970. The server keeps it as the end of the recording. It goes with every
+        request, because any of them may be the one that completes the segment.
+        """
+        return self._ask("PUT", f"/v1/segments/{name}", b"", _delivery(
+            f"bytes */{total}", sha256, ended))
+
+    def upload_piece(self, name: str, sha256: str, total: int, first: int, data: bytes,
+                     ended: int | None = None) -> dict:
+        return self._ask("PUT", f"/v1/segments/{name}", data, _delivery(
+            f"bytes {first}-{first + len(data) - 1}/{total}", sha256, ended))
 
     # Transport
 
@@ -120,6 +126,14 @@ class Api:
         if response.will_close:
             self.close()
         return response.status, data
+
+
+def _delivery(content_range: str, sha256: str, ended: int | None) -> dict[str, str]:
+    """The headers of one request of a segment's delivery."""
+    headers = {"Content-Range": content_range, "X-JobOS-SHA256": sha256}
+    if ended is not None:
+        headers["X-JobOS-Ended"] = str(int(ended))
+    return headers
 
 
 def computer_name() -> str:

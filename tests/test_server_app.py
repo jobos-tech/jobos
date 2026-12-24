@@ -8,11 +8,14 @@ import time
 import unittest
 from pathlib import Path
 
+from jobos import ring
+from jobos.server import timeline
 from jobos.server.app import Refusal, Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
 NAME = "v-20260314T101500.mkv"
+T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period and of the segment NAME
 OWNER = "owner-token-for-tests"
 
 
@@ -63,17 +66,18 @@ class ListenerCase(unittest.TestCase):
         return answer["client"], answer["token"]
 
     def put(self, token, data, first=None, total=None, digest=None, name=NAME, piece=None,
-            connection=None):
+            connection=None, ended=None):
         total = len(data) if total is None else total
         piece = data if piece is None else piece
         if first is None:
             content_range = f"bytes */{total}"
         else:
             content_range = f"bytes {first}-{first + len(piece) - 1}/{total}"
+        headers = {"Content-Range": content_range, "X-JobOS-SHA256": digest or sha(data)}
+        if ended is not None:
+            headers["X-JobOS-Ended"] = str(ended)
         return self.ask("PUT", f"/v1/segments/{name}", body=piece if first is not None else b"",
-                        token=token, connection=connection, headers={
-                            "Content-Range": content_range,
-                            "X-JobOS-SHA256": digest or sha(data)})
+                        token=token, connection=connection, headers=headers)
 
 
 class Pairing(ListenerCase):
@@ -181,6 +185,38 @@ class Delivery(ListenerCase):
         self.assertEqual(status, 201)
         self.assertEqual(self.stored().read_bytes(), longer)
         self.assertEqual(self.store.segment(self.client, NAME)["bytes"], len(longer))
+
+    def test_the_end_a_client_reports_is_kept_with_the_segment(self):
+        self.put(self.token, self.data, first=0, piece=self.data[:5000], ended=T0 + 170)
+        status, _ = self.put(self.token, self.data, first=5000, piece=self.data[5000:],
+                             ended=T0 + 170)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.store.segment(self.client, NAME)["ended"], T0 + 170)
+        _, answer = self.ask("GET", "/v1/owner/jobs/acme/segments", token=OWNER)
+        self.assertEqual([found["ended"] for found in answer["segments"]], [T0 + 170])
+
+    def test_an_end_that_cannot_be_true_is_not_kept_and_the_segment_is_taken(self):
+        latest = T0 + ring.PERIOD + timeline.LATE_SECONDS + 60
+        cases = [(None, None), ("soon", None), ("12.5", None), (f"{T0 + 170}.0", None),
+                 (-5, None), (T0 - 1, None), (T0, T0), (latest, latest), (latest + 1, None),
+                 (10 ** 30, None)]
+        for index, (sent, kept) in enumerate(cases):
+            with self.subTest(sent=sent):
+                # Other bytes each time, so that every case is a delivery of its own. The
+                # one before left an end behind, which this one has to replace.
+                data = self.data + bytes([index])
+                status, answer = self.put(self.token, data, first=0, ended=sent)
+                self.assertEqual(status, 201, answer)
+                self.assertEqual(self.store.segment(self.client, NAME)["ended"], kept)
+
+    def test_the_latest_end_is_counted_from_the_period_not_from_the_start(self):
+        """A recording that began within a period ends with that period all the same."""
+        name = ring.segment_name("v", T0 + 162)
+        for sent, kept in ((T0 + 162 + ring.PERIOD, None), (T0 + ring.PERIOD + 3, T0 + 303)):
+            data = self.data + str(sent).encode()
+            status, _ = self.put(self.token, data, first=0, name=name, ended=sent)
+            self.assertEqual(status, 201)
+            self.assertEqual(self.store.segment(self.client, name)["ended"], kept)
 
     def test_what_is_not_a_segment_is_refused(self):
         for name in ("status.json", "..%2Fv-20260314T101500.mkv", "v-20260314T101500.mkv/x"):

@@ -107,8 +107,11 @@ class Uploader:
         total = before.st_size
         if not total:
             return False
+        # A writer closes a file when it ends or when the next file begins, so the last
+        # write is where the recording in this file ends.
+        ended = int(before.st_mtime)
 
-        stands = self.api.upload_stands(segment.name, digest, total)
+        stands = self.api.upload_stands(segment.name, digest, total, ended)
         checksum_failures = 0
         with open(path, "rb") as source:
             while not stands["complete"]:
@@ -118,7 +121,7 @@ class Uploader:
                     return False   # the file is shorter than it was a moment ago
                 try:
                     stands = self.api.upload_piece(segment.name, digest, total,
-                                                   stands["received"], data)
+                                                   stands["received"], data, ended)
                 except Refused as refused:
                     if refused.error == "out_of_step" and refused.received is not None:
                         stands = {"complete": False, "received": int(refused.received)}

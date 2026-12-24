@@ -207,8 +207,6 @@ def timeline(settings: dict, args: dict) -> dict:
     stretches = [{
         "computer": names.get(stretch["client"], stretch["client"]),
         "from": _local(stretch["start"]),
-        # The end of the last five-minute recording of the stretch; the recording may have
-        # stopped anywhere within those five minutes.
         "to": _local(min(stretch["end"], time.time())),
         "minutes": round((min(stretch["end"], time.time()) - stretch["start"]) / 60),
     } for stretch in found]

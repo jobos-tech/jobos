@@ -21,7 +21,10 @@ Every answer but a picture is a JSON object. An error has `error`, a stable word
 Delivering a segment: each request carries `Content-Range` and `X-JobOS-SHA256`, the digest of
 the whole file. `Content-Range: bytes */<total>` with an empty body asks where the upload
 stands; `bytes <first>-<last>/<total>` adds a piece, which must start where the upload stands.
-The answer says how much is `received` and whether the segment is `complete`.
+The answer says how much is `received` and whether the segment is `complete`. A request may
+also carry `X-JobOS-Ended`, the moment the file was last written, in whole seconds since
+1970: it is kept as the end of the recording when it can be true of a segment of that name,
+and left out of the records otherwise. The delivery succeeds either way.
 """
 
 from __future__ import annotations
@@ -116,7 +119,7 @@ class Service:
         return {"ok": True, "job": self._job(client.job), "time": self.clock()}
 
     def upload(self, client: Client, name: str, content_range: str | None, sha256: str | None,
-               length: int, source) -> tuple[int, dict]:
+               length: int, source, ended: str | None = None) -> tuple[int, dict]:
         """One request of a segment's delivery. Returns the HTTP status and the answer."""
         parsed = ring.parse_name(name)
         match = _RANGE.match(content_range or "")
@@ -146,7 +149,8 @@ class Service:
         if held < total:
             return 202, {"complete": False, "received": held}
         self.archive.finish(client.id, client.job, name, sha256, total)
-        self.store.record_segment(client.id, client.job, name, parsed[0], parsed[1], total, sha256)
+        self.store.record_segment(client.id, client.job, name, parsed[0], parsed[1], total, sha256,
+                                  timeline.reported_end(parsed[1], ended))
         return 201, {"complete": True, "received": total}
 
     # What the owner asks
@@ -305,7 +309,8 @@ class Handler(BaseHTTPRequestHandler):
             client = service.client(authorization)
             status, body = service.upload(
                 client, path.removeprefix("/v1/segments/"), headers.get("Content-Range"),
-                headers.get("X-JobOS-SHA256"), self._unread, _Counted(self))
+                headers.get("X-JobOS-SHA256"), self._unread, _Counted(self),
+                headers.get("X-JobOS-Ended"))
             return status, body
 
         if path.startswith("/v1/owner/"):
