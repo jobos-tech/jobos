@@ -95,6 +95,12 @@ at once; a portal that takes longer is showing its dialog, which nobody asked fo
 SYSTEM_PYTHON = "/usr/bin/python3"
 """The distribution's interpreter, which can import the distribution's `dbus` and `gi`."""
 
+NO_BINDINGS = ("the interpreter {python} lacks a binding of the desktop ({lacking}). Debian and "
+               "Ubuntu: apt install python3-dbus python3-gi, or name an interpreter that has "
+               "them as \"holder_python\" in the recorder's settings")
+"""What the holder answers when it cannot import `dbus` or `gi`. The status reports it, so
+it says what to do about it."""
+
 
 def has_bindings(python: str) -> bool:
     """Whether the interpreter `python` can import what the holder needs."""
@@ -488,6 +494,11 @@ class Capture:
         except ValueError:
             self._failed("the portal holder gave no answer", self.asking)
             return
+        if answer.get("closed"):
+            # The desktop ended the session in the moment the holder was told to open a new
+            # one. Nothing was answered; the share has ended as one that was open does.
+            self._outside_close()
+            return
         if "error" in answer:
             self._failed(answer["error"], self.asking)
             return
@@ -863,9 +874,16 @@ def run_holder(address, token, pause, mode) -> int:
     without one. `pause` is the pause file. The holder leaves it alone: when the desktop ends
     the share, only the supervisor can tell a locked screen from the person's own stop.
     """
-    import dbus
-    import dbus.mainloop.glib
-    from gi.repository import GLib
+    try:
+        import dbus
+        import dbus.mainloop.glib
+        from gi.repository import GLib
+    except ImportError as lacking:
+        # Answered like every other failure. A traceback in the log would leave the status
+        # with nothing to say but that the holder gave no answer.
+        print(json.dumps({"error": NO_BINDINGS.format(python=sys.executable, lacking=lacking)}),
+              flush=True)
+        return 1
 
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     address = Path(address)

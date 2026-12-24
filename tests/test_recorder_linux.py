@@ -761,7 +761,7 @@ class Recording(Desktop):
         self.assertEqual(len(self.holders), 1)
 
     def test_a_holder_that_ends_without_a_word_denies_the_request_and_is_not_tried_again(self):
-        # As when its interpreter lacks the D-Bus bindings and it ends before it can answer.
+        # As when it is killed before it can answer.
         self.wayland()
         self.ask()
         self.tick()
@@ -914,6 +914,25 @@ class Recording(Desktop):
         self.assertEqual((status["gate"], status["error"]), ("recording", ""))
         self.assertTrue(self.video.alive())
         self.assertIs(self.capture.holder, holder)
+
+    def test_a_share_that_the_desktop_ends_while_it_is_opened_again_is_ended_and_no_fault(self):
+        holder = self.share()
+        self.video.feeder.returncode = linux.NEW_FILE
+        self.tick()
+        self.assertEqual(holder.signals, [signal.SIGHUP])
+        # The desktop ended the session in that moment. The holder then says so, and not
+        # how a new opening went: there was none.
+        holder.say(closed=True)
+        status = self.tick()
+        self.assertEqual((status["gate"], status["portal"], status["consent"], status["error"]),
+                         ("share_ended", "closed", "granted", ""))
+        self.assertIsNone(self.capture.holder)
+        self.assertTrue(self.stopped())
+        # It is judged as a share that ended while it was open: the person's own stop is a
+        # pause.
+        self.capture.closed_at = time.monotonic() - 1
+        self.assertEqual(self.tick()["gate"], "paused")
+        self.assertEqual(len(self.holders), 1)
 
     def test_a_feeder_that_needs_a_new_file_has_the_share_opened_again(self):
         holder = self.share()
@@ -1073,6 +1092,25 @@ class PortalSession(Desktop):
         code, said = self.hold_program("restore")
         self.assertEqual((code, said), (1, [{"error": "no session bus"}]))
         self.assertFalse(self.address.exists())
+
+    def test_the_program_says_which_binding_its_interpreter_lacks(self):
+        """The holder runs with the interpreter that was found for it. One without the
+        desktop's bindings holds no share, and its answer is what the status then reports."""
+        there = {"dbus": self.dbus, "dbus.mainloop": self.dbus.mainloop,
+                 "dbus.mainloop.glib": self.dbus.mainloop.glib}
+        for lacking, modules in (("dbus", {"dbus": None}),
+                                 ("gi.repository", dict(there, **{"gi.repository": None}))):
+            with self.subTest(lacking), mock.patch.dict(sys.modules, modules):
+                code, said = self.happening((), lambda: linux.run_holder(
+                    str(self.address), str(self.token), str(self.root / "paused"), "ask"))
+                self.assertEqual(code, 1)
+                [answer] = said
+                self.assertEqual(list(answer), ["error"])
+                self.assertIn(f"the interpreter {sys.executable} lacks", answer["error"])
+                self.assertIn(f"import of {lacking} halted", answer["error"])
+                self.assertIn("apt install python3-dbus python3-gi", answer["error"])
+                self.assertIn('"holder_python"', answer["error"])
+                self.assertFalse(self.address.exists())
 
     def test_every_feeder_gets_a_connection_of_its_own_to_the_same_stream(self):
         # File descriptors really cross a socket here; there is no listener and no PipeWire.
@@ -1241,6 +1279,45 @@ class FeederProgram(Desktop):
         # It fails, but with neither of the exit codes that have the share opened again.
         self.assertNotIn(code, (0, linux.NO_PICTURE, linux.NEW_FILE))
         self.assertNotIn(b"Wayland feeder:", complaints)
+
+
+@linux_only
+class HolderProgram(unittest.TestCase):
+    """The program `hold`, started the way a supervisor starts it, with stand-ins for the
+    desktop's bindings first on its import path. Nothing here reaches a bus or a portal."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.address = self.root / "holder.sock"
+
+    def holder(self, bindings, mode="restore", python=sys.executable):
+        """A holder whose interpreter finds the files of `bindings`, by name, before any
+        binding of its own."""
+        for name, text in bindings.items():
+            module = self.root / "bindings" / name
+            module.parent.mkdir(parents=True, exist_ok=True)
+            module.write_text(text)
+        env = recorder.helper_environment(dict(os.environ))
+        env["PYTHONPATH"] = os.pathsep.join([str(self.root / "bindings"), env["PYTHONPATH"]])
+        started = subprocess.Popen(
+            recorder.helper("linux", "hold", self.address, self.root / "portal-token",
+                            self.root / "paused", mode, python=python),
+            cwd=self.root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE)
+        for cleanup in (started.stderr.close, started.stdout.close, started.wait, started.kill):
+            self.addCleanup(cleanup)
+        return started
+
+    def test_an_interpreter_without_a_binding_answers_in_one_line_and_no_traceback(self):
+        holder = self.holder({"dbus.py": "raise ModuleNotFoundError(\"No module named 'dbus'\", "
+                                         "name='dbus')\n"})
+        said, complaints = holder.communicate(timeout=60)
+        self.assertEqual((holder.returncode, complaints), (1, b""))
+        [answer] = [json.loads(line) for line in said.splitlines()]
+        self.assertIn("(No module named 'dbus')", answer["error"])
+        self.assertFalse(self.address.exists())
 
 
 HOLDER_LOOP = """
