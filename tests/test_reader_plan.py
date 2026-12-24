@@ -80,6 +80,11 @@ class Plan(unittest.TestCase):
             ("a chat that came into another section did not move up",
              listed("c", "a", "b", sections={"c": "meetings"}), known(*"abc", age=20), [],
              LIMITS, []),
+            ("a chat whose place the server does not hold did not move up",
+             listed("c", "a", "b"),
+             {**known(*"ab", age=20), "c": {"index": None, "section": "chats", "unread": False,
+                                            "read": NOW - 20, "last": ""}},
+             [], LIMITS, []),
             ("a chat higher up in a folder of the person's own did not move up",
              listed("a", "y", "x", sections=folder),
              {**known("a", "x", "y", age=20),
@@ -141,6 +146,9 @@ class Plan(unittest.TestCase):
             ("never more reads than the limit",
              listed(*ids), holds, ["c1", "c2", "c3"], {"reads": 2, "rotation": 3, "seconds": 40},
              [("c1", "task"), ("c9", "rotation")]),
+            ("never more reads than the limit where no chat waits for the rotation",
+             listed(*"abcd"), known(*"abcd"), ["a", "b", "c"],
+             {"reads": 2, "rotation": 3, "seconds": 40}, [("a", "task"), ("b", "task")]),
             ("a chat never read comes before every chat that was",
              listed(*ids, "fresh"), {**holds, "fresh": {"index": 10, "section": "chats",
                                                         "unread": False, "read": 0, "last": ""}},
@@ -150,11 +158,13 @@ class Plan(unittest.TestCase):
         ])
 
     def test_each_pick_carries_the_last_message_the_server_holds(self):
-        holds = known(*"abc")
+        holds = known(*"abce")
         holds["b"]["last"] = "1798119990123"
-        found = plan(listed(*"abcd"), holds, ["b"], NOW, LIMITS)
+        holds["e"].update(last="1798119990456", read=NOW - 400)
+        found = plan(listed(*"abcde"), holds, ["b"], NOW, LIMITS)
         self.assertEqual(found, [{"id": "b", "reason": "task", "last": "1798119990123"},
-                                 {"id": "d", "reason": "new", "last": ""}])
+                                 {"id": "d", "reason": "new", "last": ""},
+                                 {"id": "e", "reason": "rotation", "last": "1798119990456"}])
 
     def test_a_row_without_an_id_is_no_chat(self):
         rows = listed("a", "", "b")
