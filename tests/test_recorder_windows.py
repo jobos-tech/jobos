@@ -1,11 +1,14 @@
 """Capture on Windows, as far as another system can run it.
 
-What only Windows answers (the session, the screen, the microphone switch, its kernel) is
-replaced, and writers stand in for the supervisor's. The tests at the end run on Windows alone
-and use the real kernel; none of them reads the screen or the sound.
+What only Windows answers (the session, the screen, the microphone switch, the sound devices,
+its kernel) is replaced, and writers stand in for the supervisor's. The tests at the end run on
+Windows alone and use the real kernel; none of them reads the screen or the sound.
 """
 
+import array
+import contextlib
 import ctypes
+import io
 import os
 import shutil
 import signal
@@ -17,6 +20,7 @@ import threading
 import time
 import unittest
 import uuid
+from ctypes import POINTER, c_int, c_int64, c_uint32, c_void_p
 from pathlib import Path
 from unittest import mock
 
@@ -437,6 +441,223 @@ class Feeders(unittest.TestCase):
         self.assertEqual(bytes(form), struct.pack("<HHIIHHH", 1, 1, 48000, 96000, 2, 16, 0))
         self.assertEqual(bytes(W.GUID(W.AUDIO_CLIENT)), uuid.UUID(W.AUDIO_CLIENT).bytes_le)
         self.assertEqual(ctypes.sizeof(W.GUID), 16)
+
+
+PROTOTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+FAILED = -2147023728
+"""A failure as a COM method returns one: 0x80070490, "element not found"."""
+
+
+class Result(ctypes._SimpleCData):
+    """Stands in for ctypes.HRESULT on a system whose ctypes has none: a failure raises."""
+
+    _type_ = "l"
+
+    @staticmethod
+    def _check_retval_(value):
+        if value < 0:
+            raise OSError(value, "the call failed")
+        return value
+
+
+class Com:
+    """A COM object whose methods are Python functions, by their place in its table."""
+
+    def __init__(self, methods):
+        self.released, self.kept = 0, []
+        self.table = (c_void_p * 16)()
+        self.method(2, ctypes.c_ulong, (), self.release)
+        for index, (types, function) in methods.items():
+            self.method(index, ctypes.c_long, types, function)
+        self.object = c_void_p(ctypes.addressof(self.table))
+        self.address = ctypes.addressof(self.object)
+
+    def method(self, index, result, types, function):
+        entry = PROTOTYPE(result, c_void_p, *types)(lambda this, *given: function(*given))
+        self.kept.append(entry)
+        self.table[index] = ctypes.cast(entry, c_void_p).value
+
+    def release(self):
+        self.released += 1
+        return 0
+
+    def into(self, out):
+        out[0] = self.address
+        return 0
+
+
+def samples(*values):
+    return array.array("h", values).tobytes()
+
+
+class Devices:
+    """Stands in for the sound devices of a computer, and for the library that finds them:
+    one default device per direction, or none."""
+
+    def __init__(self):
+        self.default = {W.RENDER: "speakers", W.RECORD: "microphone"}
+        self.packets = {"speakers": [], "microphone": [], "headset": []}
+        self.refusing, self.failing, self.no_enumerator = set(), set(), False
+        self.created, self.opened, self.objects, self.freed = [], [], [], []
+        self.enumerator = Com({4: ((c_int, c_int, POINTER(c_void_p)), self.default_device)})
+
+    def default_device(self, flow, role, out):
+        name = self.default[flow]
+        if name is None:
+            return FAILED
+        text, waiting, held = ctypes.create_unicode_buffer(name), self.packets[name], []
+
+        def identity(out):
+            out[0] = ctypes.addressof(text)
+            return 0
+
+        def initialize(mode, flags, duration, period, layout, session):
+            self.opened.append((name, role, mode, flags, duration, ctypes.string_at(layout, 18)))
+            return FAILED if name in self.refusing else 0
+
+        def size(out):
+            out[0] = len(waiting[0][0]) // 2 if waiting else 0
+            return FAILED if name in self.failing else 0
+
+        def take(data, frames, flags, position, counter):
+            packet, flag = waiting[0]
+            held[:] = [ctypes.create_string_buffer(packet, len(packet))]
+            data[0], frames[0], flags[0] = ctypes.addressof(held[0]), len(packet) // 2, flag
+            return 0
+
+        def give_back(frames):
+            del waiting[0]
+            return 0
+
+        capture = Com({5: ((POINTER(c_uint32),), size), 4: ((c_uint32,), give_back),
+                       3: ((POINTER(c_void_p), POINTER(c_uint32), POINTER(c_uint32), c_void_p,
+                            c_void_p), take)})
+        client = Com({3: ((c_int, c_uint32, c_int64, c_int64, c_void_p, c_void_p), initialize),
+                      14: ((c_void_p, POINTER(c_void_p)), lambda iid, out: capture.into(out)),
+                      10: ((), lambda: 0)})
+        device = Com({5: ((POINTER(c_void_p),), identity),
+                      3: ((c_void_p, c_uint32, c_void_p, POINTER(c_void_p)),
+                          lambda iid, context, parameters, out: client.into(out))})
+        self.objects.append((text, device, client, capture))
+        return device.into(out)
+
+    def given_up(self, number):
+        """How often the device, the client and the capture client of one look were released."""
+        return [one.released for one in self.objects[number][1:]]
+
+    # The library that makes the enumerator and frees what it handed out.
+
+    def CoInitializeEx(self, reserved, threads):
+        return 0
+
+    def CoCreateInstance(self, kind, outer, context, interface, out):
+        self.created.append((bytes(kind._obj), context, bytes(interface._obj)))
+        if self.no_enumerator:
+            return FAILED
+        out._obj.value = self.enumerator.address
+        return 0
+
+    def CoTaskMemFree(self, memory):
+        self.freed.append(memory.value)
+
+
+class Sound(unittest.TestCase):
+    """The reader of WASAPI against devices that the test makes. No real device is opened."""
+
+    def setUp(self):
+        if not hasattr(ctypes, "WINFUNCTYPE"):
+            for name, stand_in in (("WINFUNCTYPE", ctypes.CFUNCTYPE), ("HRESULT", Result),
+                                   ("WinError", lambda code: OSError(code, "the call failed"))):
+                self.enterContext(mock.patch.object(ctypes, name, stand_in, create=True))
+        self.devices = Devices()
+        self.enterContext(mock.patch.object(W, "dll", lambda name: self.devices))
+        enumerator = c_void_p(self.devices.enumerator.address)
+        self.far = W.Side(enumerator, W.RENDER, W.CONSOLE)
+        self.near = W.Side(enumerator, W.RECORD, W.COMMUNICATIONS)
+
+    def test_each_side_reads_its_default_device_as_mono_at_the_recorders_rate(self):
+        self.far.follow()
+        self.near.follow()
+        form = struct.pack("<HHIIHHH", 1, 1, 48000, 96000, 2, 16, 0)
+        self.assertEqual(self.devices.opened, [
+            ("speakers", W.CONSOLE, 0, 0x88020000, 10_000_000, form),       # with the loopback
+            ("microphone", W.COMMUNICATIONS, 0, 0x88000000, 10_000_000, form)])
+        self.devices.packets["speakers"] += [(samples(1, 2, 3), 0), (samples(4, 5), 0)]
+        self.devices.packets["microphone"] += [(samples(-6), 0)]
+        for side in (self.far, self.near):
+            side.read()
+        self.assertEqual((list(self.far.take(9)), list(self.near.take(9))),
+                         ([1, 2, 3, 4, 5], [-6]))
+        self.assertEqual(self.devices.packets["speakers"], [])
+        self.assertEqual(len(self.devices.freed), 2)
+
+    def test_a_packet_that_is_flagged_silent_is_silence(self):
+        self.far.follow()
+        self.devices.packets["speakers"] += [(samples(7, 7), 2), (samples(8), 0)]
+        self.far.read()
+        self.assertEqual(list(self.far.take(9)), [0, 0, 8])
+
+    def test_another_default_device_is_followed_and_the_old_one_given_up(self):
+        self.far.follow()
+        self.far.follow()       # still the same device: only the second look at it is given up
+        self.assertEqual((self.devices.given_up(0), self.devices.given_up(1)),
+                         ([0, 0, 0], [1, 0, 0]))
+        self.devices.default[W.RENDER] = "headset"
+        self.far.follow()
+        self.assertEqual(self.devices.given_up(0), [1, 1, 1])
+        self.assertEqual([name for name, *_ in self.devices.opened], ["speakers", "headset"])
+        self.devices.packets["headset"].append((samples(9), 0))
+        self.far.read()
+        self.assertEqual(list(self.far.take(9)), [9])
+
+    def test_a_device_that_went_away_is_silence_until_there_is_one_again(self):
+        self.near.follow()
+        self.devices.default[W.RECORD] = None
+        self.near.follow()
+        self.assertEqual((self.near.held, self.devices.given_up(0)), ([], [1, 1, 1]))
+        self.near.read()
+        self.assertEqual(len(self.near.take(9)), 0)
+        self.devices.default[W.RECORD] = "microphone"
+        self.near.follow()
+        self.assertEqual(len(self.devices.opened), 2)
+
+    def test_a_device_that_fails_while_it_is_read_is_closed_and_opened_again(self):
+        self.far.follow()
+        self.devices.failing.add("speakers")
+        self.far.read()
+        self.assertEqual((self.far.held, self.devices.given_up(0)), ([], [1, 1, 1]))
+        self.devices.failing.clear()
+        self.far.follow()
+        self.assertEqual(len(self.devices.opened), 2)
+
+    def test_a_device_that_cannot_be_opened_is_named_and_tried_again(self):
+        self.devices.refusing.add("speakers")
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.far.follow()
+        self.assertTrue(said.getvalue().startswith("sound device speakers: "), said.getvalue())
+        self.assertEqual((self.far.held, self.devices.given_up(0)), ([], [1, 1, 0]))
+        self.devices.refusing.clear()
+        self.far.follow()
+        self.assertEqual((len(self.far.held), len(self.devices.opened)), (3, 2))
+
+    def test_the_far_side_is_what_plays_and_the_near_side_the_microphone_for_calls(self):
+        out = io.BytesIO()
+        with mock.patch.object(W.shared, "interleave") as interleave:
+            self.assertEqual(W.feed_sound(out), 0)
+        (far, near), to = interleave.call_args.args
+        self.assertIs(to, out)
+        self.assertEqual([(side.flow, side.role) for side in (far, near)],
+                         [(W.RENDER, W.CONSOLE), (W.RECORD, W.COMMUNICATIONS)])
+        kind, interface = (uuid.UUID(text).bytes_le for text in W.ENUMERATOR)
+        self.assertEqual(self.devices.created, [(kind, 1, interface)])
+        near.follow()
+        self.assertEqual(self.devices.opened[0][:2], ("microphone", W.COMMUNICATIONS))
+
+    def test_without_the_list_of_devices_the_sound_feeder_fails(self):
+        self.devices.no_enumerator = True
+        with self.assertRaises(OSError):
+            W.feed_sound(io.BytesIO())
 
 
 RECORDER = r"""
