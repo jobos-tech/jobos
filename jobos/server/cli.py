@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from jobos import autostart, files, logfile, paths, ring
-from jobos.server import run, running, timeline
+from jobos.server import meetings_cli, run, running, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError
 
@@ -71,6 +71,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     frame.add_argument("--width", type=int, help="scale the picture to this many pixels across")
     frame.add_argument("-o", "--output", metavar="FILE", help="where to write the JPEG")
     frame.set_defaults(run=_frame)
+
+    meetings_cli.add_parsers(actions, _guarded)
 
 
 def _store() -> Store:

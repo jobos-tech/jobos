@@ -1,0 +1,332 @@
+"""Meetings: the stretches of a job's recording in which a conversation was heard.
+
+Nothing has to be started for a meeting. A computer is recorded all day, and conversations are
+found afterward from the sound it delivered, in three steps:
+
+1. **Measure.** A sound segment holds two mono streams: `far`, what the computer played, and
+   `near`, its microphone. Opus spends next to nothing on silence, so the bytes of a stream
+   say whether there was sound in it, and nothing has to be decoded to find out. Each
+   archived segment is measured once with `ffprobe`: the bytes of each side, and how long it
+   is. The records keep the result.
+2. **Judge.** A period of five minutes has sound when its far side holds more than `FACTOR`
+   times what a silent stream of its length holds. Only the far side is judged: a person
+   who talks in the room with nothing playing fills the microphone's side and the file, and
+   is not in a meeting. What silence holds is taken from the measurements themselves,
+   because it depends on the encoder (`floor`).
+3. **Join.** Periods with sound that follow each other are a run, and a run that has ended
+   becomes a meeting, widened by a period at each end (`found`).
+
+`Pass` does this in the running server about once a minute and brings the meetings in the
+records in line with what it finds. The numbers below were measured on real working days
+against sound that was decoded and listened to. They are kept as they were measured.
+
+Two limits follow from reading sizes. A call taken somewhere else than on the recorded
+computer plays nothing there, so it has no far side and is not found. And any sound the
+computer plays counts: a video that is watched for a few minutes looks like a conversation.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from jobos import ring
+from jobos.server.archive import Archive
+from jobos.server.store import Store
+
+log = logging.getLogger("jobos.server")
+
+PERIOD = ring.PERIOD
+
+FACTOR = 6.0
+"""A period has sound when its far side holds more than this many times the floor. Periods
+that were decoded and found to hold a conversation lay at 8.8 times the floor and above,
+and periods without one at 4.6 times and below: a stream that is not digital silence costs
+some bytes whether or not anybody speaks. Between 6 and 8 the meetings found did not
+change."""
+
+BUCKET = 5000
+"""Sizes are sorted into buckets of this many bytes before the commonest is taken. Silent
+periods lie within a few hundred bytes of each other. A stream that holds less than one
+bucket for a period is empty, and an empty stream is not a measurement of silence."""
+
+WHOLE_SHARE = 0.9
+"""A segment counts toward the floor only if it is at least this share of a period long. A
+writer that is restarted again and again leaves more short files than whole ones, and their
+sizes say nothing about silence."""
+
+GAP_PERIODS = 1
+"""How many periods without sound a run may hold in a row. A conversation has pauses, and
+a period that straddles one can fall under the factor; two such periods end the run."""
+
+PAD_PERIODS = 1
+"""A meeting is its run and this many periods before and after it: people greet each other
+before a period reaches the factor."""
+
+GRACE = 600
+"""A run whose last period ended less than this many seconds ago may still be going, and is
+left until it is certain to have ended."""
+
+LONG = 90 * 60
+"""A meeting longer than this is marked as long: it may be two that followed each other.
+Sizes cannot tell where the first ended, so it is kept whole. Where one meeting and where
+two that touched were known, the deepest dip between neighboring periods was as deep in the
+one as between the two."""
+
+WINDOW = 7 * 24 * 3600
+"""How far back a pass judges again when a client has something new, and how much earlier
+than that it reads to find the floor. A floor is only as good as the silence it has seen: a
+computer whose first recording is a meeting has none until quiet periods follow. What is
+older than this is judged again only when a segment for that time arrives."""
+
+MEASURE_SECONDS = 20.0
+"""How long one pass may spend on segments that were not measured before. An archive that
+was never measured is caught up over several passes, newest segments first."""
+
+MEASURE_AT_ONCE = 500
+"""How many unmeasured segments one pass asks the records for."""
+
+PROBE_SECONDS = 60
+"""How long `ffprobe` may take for one segment. A sound segment takes a fraction of a
+second."""
+
+EVERY = 60.0
+"""Seconds from one pass to the next."""
+
+
+class MeetingsError(Exception):
+    """Something the pass cannot do now. `code` is a stable word for the caller."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def ffprobe_for(ffmpeg: str) -> str:
+    """The `ffprobe` that belongs to an `ffmpeg`: the one beside it, else the one on the
+    `PATH`."""
+    program = Path(ffmpeg)
+    beside = program.with_name("ffprobe" + program.suffix)
+    return str(beside) if beside.exists() else "ffprobe"
+
+
+def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
+    """`{"far": bytes, "near": bytes, "seconds": length}` of one sound segment, or None for a
+    file that cannot be measured: one that is damaged, missing or without sound.
+
+    The sides are told apart by the titles a recorder gives the streams, not by their order,
+    and a sound stream that is not titled `near` counts as the far side. The length is what
+    the packets cover, from the first one's start to the last one's end. A writer that was
+    ended before it could close its file leaves no length in the header, and its packets
+    are all there.
+    """
+    command = [ffprobe, "-v", "error", "-show_entries",
+               "stream=index,codec_type:stream_tags=title"
+               ":packet=stream_index,size,pts_time,duration_time", "-of", "json", str(path)]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=PROBE_SECONDS)
+    except FileNotFoundError:
+        raise MeetingsError("no_ffprobe", f"{ffprobe} was not found on the server; meetings "
+                                          "are found with it") from None
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    try:
+        data = json.loads(done.stdout or "{}")
+    except ValueError:
+        return None
+    sides = {}
+    for stream in data.get("streams") or []:
+        if stream.get("codec_type") == "audio":
+            title = str((stream.get("tags") or {}).get("title") or "").lower()
+            sides[stream.get("index")] = "near" if title == "near" else "far"
+    if not sides:
+        return None
+    sizes = {"far": 0, "near": 0}
+    first = last = None
+    for packet in data.get("packets") or []:
+        side = sides.get(packet.get("stream_index"))
+        try:
+            size, begins = int(packet["size"]), float(packet["pts_time"])
+            ends = begins + float(packet.get("duration_time") or 0)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if side:
+            sizes[side] += size
+            first = begins if first is None else min(first, begins)
+            last = ends if last is None else max(last, ends)
+    if first is None or last <= first:
+        return None
+    return {**sizes, "seconds": round(last - first, 3)}
+
+
+def _measured(rows: list[dict]) -> list[dict]:
+    return [row for row in rows if row["far"] is not None and row["seconds"]]
+
+
+def floor(rows: list[dict]) -> float:
+    """The bytes the far side of a silent period holds, found from measurements; 0 where
+    there is nothing to find it from.
+
+    It is the commonest size, not the smallest: silence is what a working day holds most
+    of, and the small sizes are those of files that were cut short. Sizes are compared as
+    what the stream would hold over a whole period. Of two sizes that are equally common
+    the smaller is taken, silence being the floor.
+    """
+    buckets: dict[int, list[float]] = {}
+    for row in _measured(rows):
+        if row["seconds"] < WHOLE_SHARE * PERIOD:
+            continue
+        size = row["far"] * PERIOD / row["seconds"]
+        if size >= BUCKET:
+            buckets.setdefault(int(size // BUCKET), []).append(size)
+    if not buckets:
+        return 0
+    commonest = max(sorted(buckets), key=lambda bucket: len(buckets[bucket]))
+    return sum(buckets[commonest]) / len(buckets[commonest])
+
+
+def sounding(rows: list[dict]) -> list[int]:
+    """The periods that have sound, as their numbers (the start divided by the period), in
+    order. The segments of one period are judged together, against what silence of their
+    length holds."""
+    level = floor(rows)
+    heard: dict[int, list[float]] = {}
+    for row in _measured(rows):
+        # Never rounded: a segment that was opened three seconds late belongs to the period
+        # it is named for.
+        total = heard.setdefault(row["start"] // PERIOD, [0, 0.0])
+        total[0] += row["far"]
+        total[1] += row["seconds"]
+    return sorted(period for period, (far, seconds) in heard.items()
+                  if level > 0 and far * PERIOD > level * FACTOR * seconds)
+
+
+def runs(periods: list[int]) -> list[tuple[int, int]]:
+    """Periods with sound, joined into runs: `(first, last)` of each, in order. A period
+    without sound, or one that was not recorded, is a pause within a run; more than
+    `GAP_PERIODS` of them in a row end it. A run begins and ends with sound."""
+    joined: list[tuple[int, int]] = []
+    for period in periods:
+        if joined and period - joined[-1][1] <= GAP_PERIODS + 1:
+            joined[-1] = (joined[-1][0], period)
+        else:
+            joined.append((period, period))
+    return joined
+
+
+def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
+    """The meetings in one client's measurements, oldest first, and where the first run
+    begins that may still be going (None if none is).
+
+    A meeting is `start`, `end` and `sound`, a digest of the segments in between: when a
+    segment arrives late or is delivered again, the digest differs and the transcript is
+    made again. A run that may still be going is left out with all that follows it, so that
+    half a meeting is never taken for a whole one.
+    """
+    pad = PAD_PERIODS * PERIOD
+    meetings = []
+    for first, last in runs(sounding(rows)):
+        start, end = first * PERIOD - pad, (last + 1) * PERIOD + pad
+        if end - pad >= now - GRACE:
+            return meetings, start
+        digest = hashlib.sha256()
+        for row in rows:
+            if start <= row["start"] < end:
+                digest.update(f"{row['name']} {row['sha256']}\n".encode())
+        meetings.append({"start": start, "end": end, "sound": digest.hexdigest()[:16]})
+    return meetings, None
+
+
+def shown(meeting: dict) -> dict:
+    """A meeting as the commands and the owner's addresses give it."""
+    return {"id": meeting["id"], "client": meeting["client"], "start": meeting["start"],
+            "end": meeting["end"], "long": meeting["end"] - meeting["start"] > LONG,
+            "transcript": meeting["state"], "reason": meeting["reason"]}
+
+
+def listed(store: Store, job: str, start: int | None = None,
+           end: int | None = None) -> list[dict]:
+    """The job's meetings that begin in `[start, end)`, oldest first, read from the records."""
+    store.job(job)
+    return [shown(meeting) for meeting in store.meetings(job, start, end)]
+
+
+class Pass:
+    """What the running server does for meetings about once a minute: measure the sound
+    segments that are new, work the meetings out again, and bring the records in line.
+
+    Working them out again is safe to repeat. A meeting that is found as the records have
+    it is not touched; one that a late segment extended, or joined with the next, is
+    updated and its transcript is due again.
+    """
+
+    def __init__(self, store: Store, archive: Archive, settings: dict | None = None,
+                 clock: Callable[[], float] = time.time):
+        self.store = store
+        self.archive = archive
+        self.clock = clock
+        self.ffprobe = ffprobe_for(str((settings or {}).get("ffmpeg") or "ffmpeg"))
+        self._said = False
+
+    def once(self, stop: threading.Event | None = None) -> dict:
+        """One pass. Returns how many segments were `measured` and the identifiers of the
+        meetings `added`, `changed` and `removed`."""
+        return {"measured": self._measure(stop), **self._work_out()}
+
+    def _measure(self, stop: threading.Event | None) -> int:
+        deadline = time.monotonic() + MEASURE_SECONDS
+        count = 0
+        for segment in self.store.unmeasured(MEASURE_AT_ONCE):
+            if (stop is not None and stop.is_set()) or (count and time.monotonic() >= deadline):
+                break
+            path = self.archive.path(segment["job"], segment["client"], segment["name"])
+            try:
+                measured = measure(path, self.ffprobe)
+            except MeetingsError as error:
+                # Not a fault of this segment: none can be measured now, and none is noted
+                # as one that cannot be.
+                if not self._said:
+                    log.warning("no meetings are found: %s", error)
+                    self._said = True
+                break
+            self._said = False
+            self.store.note_sound(segment["client"], segment["job"], segment["name"],
+                                  segment["start"], segment["sha256"], measured)
+            count += 1
+        return count
+
+    def _work_out(self) -> dict:
+        done: dict[str, list[str]] = {"added": [], "changed": [], "removed": []}
+        now = self.clock()
+        for due in self.store.sound_clients():
+            # Everything from `since` on is judged again: the last days, and further back
+            # where a measurement is new. A segment can change the meeting next to it and
+            # no other, so what ended before `since` stays as it is.
+            since = min(int(now - WINDOW), due["fresh"])
+            meetings, hold = found(self.store.sound(due["client"], since - WINDOW), now)
+            changes = self.store.set_meetings(
+                due["job"], due["client"], since,
+                [meeting for meeting in meetings if meeting["end"] >= since], hold)
+            for what, identifiers in changes.items():
+                done[what] += identifiers
+                for identifier in identifiers:
+                    log.info("meeting %s of %s: %s", identifier, due["job"], what)
+        return done
+
+    def run(self, stop: threading.Event, every: float = EVERY) -> None:
+        """Pass after pass until `stop` is set. A pass that fails is logged, and the next
+        one is tried: the listener must not lose its meetings to one bad file."""
+        while not stop.is_set():
+            try:
+                self.once(stop)
+            except Exception as error:
+                log.exception("the pass for meetings failed: %s", error)
+            stop.wait(every)

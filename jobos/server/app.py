@@ -16,6 +16,7 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/timeline        stretches of recording
     GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; `client`,
                                               once or more, names the pairings to look in
+    GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings
     POST /v1/owner/stop                       end the server
 
 Every answer but a picture is a JSON object. An error has `error`, a stable word, and
@@ -47,6 +48,7 @@ from urllib.parse import parse_qs, urlsplit
 import jobos
 from jobos import ring
 from jobos.server import timeline
+from jobos.server import meetings
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError
 
@@ -217,6 +219,10 @@ class Service:
         self.stopping.set()
         return {"ok": True}
 
+    def meetings(self, job: str, query: dict[str, list[str]]) -> dict:
+        return {"meetings": meetings.listed(self.store, job, _number(query, "start"),
+                                            _number(query, "end"))}
+
     def _job(self, slug: str) -> dict:
         job = self.store.job(slug)
         return {"slug": job["slug"], "name": job["name"]}
@@ -361,6 +367,9 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and match:
                 answer = getattr(service, match.group(2))(match.group(1), parse_qs(url.query))
                 return 200, answer
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/meetings", path)
+            if method == "GET" and match:
+                return 200, service.meetings(match.group(1), parse_qs(url.query))
         raise Refusal(404, "not_found", "there is nothing at this address")
 
     def _length(self) -> int:

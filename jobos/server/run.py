@@ -13,7 +13,7 @@ from pathlib import Path
 
 import jobos
 from jobos import files, paths
-from jobos.server import retention
+from jobos.server import meetings, retention
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -107,15 +107,21 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     thread = threading.Thread(target=server.serve_forever, args=(0.2,), daemon=True)
     thread.start()
     keeper = retention.start(store, service.archive, keep_days, stop)
+    # Meetings are found by a pass of its own, about once a minute, which ends with `stop`.
+    watch = threading.Thread(target=meetings.Pass(store, service.archive, configured).run,
+                             args=(stop,), name="jobos-meetings")
+    watch.start()
     if ready is not None:
         ready.set()
     try:
         while not stop.wait(0.5):
             pass
     finally:
+        # The two passes use the records, so both have ended before the records are closed.
+        stop.set()
+        watch.join()
         server.shutdown()
         server.server_close()
-        stop.set()          # for the pass that deletes old video, which uses the records
         keeper.join(30)
         store.close()
         files.remove(running)

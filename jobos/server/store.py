@@ -74,6 +74,33 @@ CREATE TABLE IF NOT EXISTS segments (
     PRIMARY KEY (client, name)
 );
 CREATE INDEX IF NOT EXISTS segments_by_job_start ON segments (job, start);
+CREATE TABLE IF NOT EXISTS sound (
+    client      TEXT NOT NULL REFERENCES clients(id),
+    name        TEXT NOT NULL,
+    job         TEXT NOT NULL REFERENCES jobs(slug),
+    start       INTEGER NOT NULL,
+    sha256      TEXT NOT NULL,
+    far         INTEGER,
+    near        INTEGER,
+    seconds     REAL,
+    taken       INTEGER NOT NULL DEFAULT 0,
+    measured_at REAL NOT NULL,
+    PRIMARY KEY (client, name)
+);
+CREATE INDEX IF NOT EXISTS sound_by_client_start ON sound (client, start);
+CREATE TABLE IF NOT EXISTS meetings (
+    job        TEXT NOT NULL REFERENCES jobs(slug),
+    id         TEXT NOT NULL,
+    client     TEXT NOT NULL REFERENCES clients(id),
+    start      INTEGER NOT NULL,
+    "end"      INTEGER NOT NULL,
+    sound      TEXT NOT NULL,
+    state      TEXT NOT NULL,
+    reason     TEXT,
+    changed_at REAL NOT NULL,
+    PRIMARY KEY (job, id)
+);
+CREATE INDEX IF NOT EXISTS meetings_by_client_start ON meetings (client, start);
 """
 
 _STEPS = {
@@ -366,6 +393,153 @@ class Store:
                        "WHERE client = ? AND name = ? AND received_at = ?",
                        (self.clock(), segment["client"], segment["name"],
                         segment["received_at"]))
+
+    # Sound and meetings
+    #
+    # `sound` holds what was measured of each sound segment: the bytes of its two sides and
+    # its length, or nothing but the note that it could not be measured. `taken` says whether
+    # the meetings have been worked out with that measurement. `meetings` holds what was
+    # found, and where the transcript of each stands: waiting, running, ready or failed.
+
+    def unmeasured(self, limit: int, job: str | None = None) -> list[dict]:
+        """Sound segments whose two sides are not measured as they are archived now, newest
+        first. A segment that was delivered again with other bytes is among them."""
+        query = ("SELECT s.client, s.name, s.job, s.start, s.sha256 FROM segments s "
+                 "LEFT JOIN sound m ON m.client = s.client AND m.name = s.name "
+                 "WHERE s.track = 'a' AND (m.name IS NULL OR m.sha256 <> s.sha256)")
+        values: list[Any] = []
+        if job is not None:
+            query += " AND s.job = ?"
+            values.append(job)
+        rows = self._all(query + " ORDER BY s.start DESC, s.client LIMIT ?", [*values, limit])
+        return [dict(row) for row in rows]
+
+    def note_sound(self, client: str, job: str, name: str, start: int, sha256: str,
+                   measured: dict | None) -> None:
+        """Keep the measurement of a sound segment: `far`, `near` and `seconds`. None notes
+        that the segment could not be measured."""
+        measured = measured or {}
+        with self._write() as db:
+            db.execute(
+                "INSERT INTO sound (client, name, job, start, sha256, far, near, seconds, "
+                "taken, measured_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?) "
+                "ON CONFLICT (client, name) DO UPDATE SET sha256 = excluded.sha256, "
+                "far = excluded.far, near = excluded.near, seconds = excluded.seconds, "
+                "taken = 0, measured_at = excluded.measured_at",
+                (client, name, job, start, sha256, measured.get("far"), measured.get("near"),
+                 measured.get("seconds"), self.clock()))
+
+    def sound(self, client: str, since: int) -> list[dict]:
+        """What was measured of the client's sound segments that begin at or after `since`,
+        oldest first."""
+        rows = self._all("SELECT name, start, sha256, far, near, seconds FROM sound "
+                         "WHERE client = ? AND start >= ? ORDER BY start, name", (client, since))
+        return [dict(row) for row in rows]
+
+    def sound_clients(self) -> list[dict]:
+        """The clients whose meetings have to be worked out again: those with a measurement
+        that is not taken into account yet. `fresh` is where the earliest such one begins."""
+        rows = self._all("SELECT client, job, MIN(start) AS fresh FROM sound WHERE taken = 0 "
+                         "GROUP BY client, job ORDER BY client")
+        return [dict(row) for row in rows]
+
+    def set_meetings(self, job: str, client: str, since: int, found: list[dict],
+                     hold: int | None = None) -> dict:
+        """Bring the client's meetings that end at or after `since` in line with `found`.
+
+        `found` is what the measurements say now: `start`, `end` and `sound`, a digest of the
+        segments in between. A meeting that is found as it is recorded is left as it is. One
+        whose end or sound differs is updated, and its transcript is due again. One that
+        begins where none is recorded is added, and one that is no longer found is removed.
+        The measurements of segments that begin before `hold`, or all of them without one,
+        count as taken into account from then on. Returns the identifiers `added`, `changed`
+        and `removed`.
+        """
+        done: dict[str, list[str]] = {"added": [], "changed": [], "removed": []}
+        now = self.clock()
+        with self._write() as db:
+            known = {row["start"]: row for row in db.execute(
+                'SELECT * FROM meetings WHERE client = ? AND "end" >= ?', (client, since))}
+            for meeting in found:
+                row = known.pop(meeting["start"], None) or db.execute(
+                    "SELECT * FROM meetings WHERE client = ? AND start = ?",
+                    (client, meeting["start"])).fetchone()
+                if row is None:
+                    identifier = self._meeting_id(db, job, client, meeting["start"])
+                    db.execute(
+                        'INSERT INTO meetings (job, id, client, start, "end", sound, state, '
+                        "changed_at) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?)",
+                        (job, identifier, client, meeting["start"], meeting["end"],
+                         meeting["sound"], now))
+                    done["added"].append(identifier)
+                elif (row["end"], row["sound"]) != (meeting["end"], meeting["sound"]):
+                    db.execute(
+                        'UPDATE meetings SET "end" = ?, sound = ?, state = \'waiting\', '
+                        "reason = NULL, changed_at = ? WHERE job = ? AND id = ?",
+                        (meeting["end"], meeting["sound"], now, row["job"], row["id"]))
+                    done["changed"].append(row["id"])
+            for row in known.values():
+                db.execute("DELETE FROM meetings WHERE job = ? AND id = ?",
+                           (row["job"], row["id"]))
+                done["removed"].append(row["id"])
+            db.execute("UPDATE sound SET taken = 1 WHERE client = ? AND taken = 0 "
+                       "AND (? IS NULL OR start < ?)", (client, hold, hold))
+        return done
+
+    @staticmethod
+    def _meeting_id(db: sqlite3.Connection, job: str, client: str, start: int) -> str:
+        """A meeting's identifier: the minute it begins, in UTC, and as much of its client's
+        identifier as tells it from another computer's meeting of the same minute."""
+        stamp = time.strftime("%Y%m%dT%H%M", time.gmtime(start))
+        digits = client.removeprefix("c_")
+        for length in range(4, len(digits) + 1, 2):
+            identifier = f"{stamp}-{digits[:length]}"
+            if db.execute("SELECT 1 FROM meetings WHERE job = ? AND id = ?",
+                          (job, identifier)).fetchone() is None:
+                return identifier
+        return f"{stamp}-{digits}"
+
+    def meetings(self, job: str, start: int | None = None, end: int | None = None) -> list[dict]:
+        """The job's meetings that begin in `[start, end)`, oldest first."""
+        query = "SELECT * FROM meetings WHERE job = ?"
+        values: list[Any] = [job]
+        if start is not None:
+            query += " AND start >= ?"
+            values.append(start)
+        if end is not None:
+            query += " AND start < ?"
+            values.append(end)
+        return [dict(row) for row in self._all(query + " ORDER BY start, client", values)]
+
+    def meeting(self, job: str, identifier: str) -> dict:
+        row = self._one("SELECT * FROM meetings WHERE job = ? AND id = ?", (job, identifier))
+        if row is None:
+            raise StoreError("no_meeting", f"the job {job} has no meeting {identifier}")
+        return dict(row)
+
+    def due_meeting(self) -> dict | None:
+        """The oldest meeting whose transcript is waiting to be made."""
+        row = self._one("SELECT * FROM meetings WHERE state = 'waiting' "
+                        "ORDER BY start, client LIMIT 1")
+        return dict(row) if row is not None else None
+
+    def mark_meeting(self, job: str, identifier: str, state: str, reason: str | None = None,
+                     was: dict | None = None) -> bool:
+        """Note where a meeting's transcript stands. With `was`, only if the meeting still
+        has that `state` and that `sound`. Returns whether it was noted."""
+        query = "UPDATE meetings SET state = ?, reason = ?, changed_at = ? WHERE job = ? AND id = ?"
+        values: list[Any] = [state, reason, self.clock(), job, identifier]
+        if was is not None:
+            query += " AND state = ? AND sound = ?"
+            values += [was["state"], was["sound"]]
+        with self._write() as db:
+            return db.execute(query, values).rowcount == 1
+
+    def requeue_meetings(self) -> None:
+        """Let every transcript that was being made wait again. For a server that starts:
+        whatever made them ended with the server before it."""
+        with self._write() as db:
+            db.execute("UPDATE meetings SET state = 'waiting' WHERE state = 'running'")
 
 
 def _client(row: sqlite3.Row) -> Client:
