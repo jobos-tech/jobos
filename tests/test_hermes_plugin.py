@@ -526,8 +526,10 @@ class Tools(unittest.TestCase):
                 (self.earlier | {"server": "tower"}, "http://127.0.0.1:8760"),
                 (self.earlier | {"server": "https://127.0.0.1:8760"}, "http://127.0.0.1:8760"),
                 (self.earlier | {"server": "http://127.0.0.1:port"}, "http://127.0.0.1:8760"),
-                (self.earlier | {"server": "http://127.0.0.1:9"}, "jobos server run"),
-                (self.earlier | {"server": "http://127.0.0.1:9"}, "jobos hermes install"),
+                (self.earlier | {"server": "http://127.0.0.1:9"},
+                 "The JobOS server does not answer at http://127.0.0.1:9 ("),
+                (self.earlier | {"server": "http://127.0.0.1:9"},
+                 "). Start it with: jobos server run"),
                 ({"state_file": str(self.tmp / "no-such-state")}, "jobos server autostart on"),
                 ({"token_file": ""}, "jobos hermes install"),
                 ({"token_file": str(self.tmp / "no-such-file")}, "no-such-file")):
@@ -903,21 +905,30 @@ class WhereTheServerListens(Wired):
         """A server that was killed leaves its file behind, and another program may listen
         by now where it did."""
         self.wrote()
-        for answer in ((404, {"error": "not_found"}), (500, {"ok": True}), (200, {"ok": False}),
-                       (200, {"ok": 1}), (200, {}), (200, [True]), (200, b"<html></html>"),
-                       (200, b""), ConnectionRefusedError(111, "Connection refused"),
-                       TimeoutError("timed out"), http.client.BadStatusLine("not HTTP")):
+        stranger = "what answers there is not a JobOS server"
+        for answer, why in (
+                ((404, {"error": "not_found"}), stranger), ((500, {"ok": True}), stranger),
+                ((200, {"ok": False}), stranger), ((200, {"ok": 1}), stranger),
+                ((200, {}), stranger), ((200, [True]), stranger),
+                ((200, b"<html></html>"), stranger), ((200, b""), stranger),
+                (http.client.BadStatusLine("not HTTP"), stranger),
+                (ConnectionRefusedError(111, "Connection refused"),
+                 "[Errno 111] Connection refused"),
+                (TimeoutError("timed out"), "timed out")):
             self.wire.answers["/v1/health"] = answer
-            for change, said in (
-                    ({}, self.NOT_RUNNING),
-                    ({"state_file": ""}, "No JobOS server answers at http://127.0.0.1:8760")):
+            # An agent without a state file is told what it was told before there was one.
+            earlier = (f"The JobOS server does not answer at http://127.0.0.1:8760 ({why}). "
+                       "Start it with: jobos server run")
+            for change, said in (({}, self.NOT_RUNNING), ({"state_file": ""}, earlier)):
                 with self.subTest(answer=answer, change=change):
                     del self.wire.asked[:]
                     refused = self.call("jobos_computers", change | self.no_token)
                     self.assertIn(said, refused.get("error", ""))
-                    self.assertIn("`jobos server run`", refused["error"])
+                    self.assertIn("jobos server run", refused["error"])
                     self.assertEqual([asked[2:] for asked in self.wire.asked],
                                      [("/v1/health", None)])
+        self.assertEqual(self.call("jobos_computers", {"state_file": ""} | self.no_token),
+                         {"error": earlier})
 
     @unittest.skipUnless(os.name == "posix", "only POSIX is asked whether a process exists")
     def test_the_process_that_the_file_names_has_to_exist(self):

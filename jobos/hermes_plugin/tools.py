@@ -113,11 +113,12 @@ class Server:
                              "loopback address. The JobOS tools ask the server on this "
                              "computer only, at an address like http://127.0.0.1:8760, and "
                              "sent nothing. `jobos hermes install` sets it.")
-            absent = Failed(f"No JobOS server answers at {self.address}: start it with "
-                            "`jobos server run`, or, if it listens elsewhere by now, run "
-                            "`jobos hermes install` again.")
-        if not self._is_jobos():
-            raise absent
+        stranger = self._stranger()
+        if stranger is not None:
+            if state_file:
+                raise absent
+            raise Failed(f"The JobOS server does not answer at {self.address} ({stranger}). "
+                         "Start it with: jobos server run")
         token_file = str(settings.get("token_file") or "").strip()
         if not token_file:
             raise Failed("The setting `token_file` is empty. `jobos hermes install` sets it.")
@@ -175,9 +176,10 @@ class Server:
             return True         # it exists, and belongs to another account
         return True
 
-    def _is_jobos(self) -> bool:
-        """Whether what listens at the address answers `GET /v1/health` as a JobOS server
-        does. It is asked without the token, and the token is sent only after this.
+    def _stranger(self) -> str | None:
+        """Why what listens at the address is not taken for a JobOS server, in a few words.
+        None when it answers `GET /v1/health` as a JobOS server does. It is asked without
+        the token, and the token is sent only after this.
 
         Another program may listen by now where a server did. This does not prove that the
         listener is the server the token belongs to: a program of the same account that
@@ -190,11 +192,15 @@ class Server:
             connection.request("GET", "/v1/health")
             response = connection.getresponse()
             answer = json.loads(response.read())
-        except (OSError, http.client.HTTPException, ValueError):
-            return False
+            if response.status == 200 and isinstance(answer, dict) and answer.get("ok") is True:
+                return None
+        except OSError as error:
+            return str(error)
+        except (http.client.HTTPException, ValueError):
+            pass        # it answered, and not as a JobOS server does
         finally:
             connection.close()
-        return response.status == 200 and isinstance(answer, dict) and answer.get("ok") is True
+        return "what answers there is not a JobOS server"
 
     def get(self, path: str, **query) -> bytes:
         """The body of a successful answer. `path` is below the job's own address."""
