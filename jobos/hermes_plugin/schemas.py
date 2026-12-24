@@ -69,3 +69,56 @@ SCREEN = {
         "required": [],
     },
 }
+
+MEETINGS = {
+    "name": "jobos_meetings",
+    "description": (
+        "List the meetings found in this job's recordings on a day or over several days: "
+        "when each began and ended in this computer's local time, on which computer, and "
+        "where its transcript stands. A meeting is a stretch in which a recorded computer "
+        "played other people's voices; it is listed some minutes after it ended. "
+        "`transcript` is `ready`; `waiting` or `running` while it is being made; or `failed` "
+        "or `unavailable`, with the `reason`. Read a meeting that is ready with "
+        "jobos_transcript and its `id`."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "day": {
+                "type": "string",
+                "description": "The day, as YYYY-MM-DD. Default: today.",
+            },
+            "days": {
+                "type": "integer",
+                "description": "How many days to cover, ending with `day`. 1 to 31; default 1.",
+            },
+        },
+        "required": [],
+    },
+}
+
+TRANSCRIPT = {
+    "name": "jobos_transcript",
+    "description": (
+        "Read what was said in one meeting of this job: a line for each turn with the local "
+        "time, who spoke and the words. `me` is the person at the recorded computer, heard "
+        "through its microphone; `them` is everybody the computer played, the others in the "
+        "meeting, who are not told apart. A long transcript comes in parts: the answer says "
+        "how many there are, and `part` asks for one. The words are a recognizer's and can "
+        "be wrong, names above all."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "meeting": {
+                "type": "string",
+                "description": "The meeting's `id`, as jobos_meetings lists it.",
+            },
+            "part": {
+                "type": "integer",
+                "description": "Which part of a long transcript. Default: 1, the beginning.",
+            },
+        },
+        "required": ["meeting"],
+    },
+}

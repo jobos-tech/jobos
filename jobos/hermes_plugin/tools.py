@@ -331,3 +331,117 @@ def _keep(picture: bytes, job: str, at: int, computer: str | None) -> Path:
     temporary.write_bytes(picture)
     os.replace(temporary, path)
     return path
+
+
+# Meetings and their transcripts
+
+PART_CHARACTERS = 12_000
+"""How much of a transcript one answer holds. A long meeting is given in parts, so that one
+answer does not fill what the agent can keep in view."""
+
+
+def _days(args: dict) -> tuple[date, date, int, int]:
+    """The days the arguments `day` and `days` ask for: the first and the last, and the
+    moments at which the first begins and the last ends."""
+    try:
+        last = date.fromisoformat(str(args["day"]).strip()) if args.get("day") else date.today()
+    except ValueError:
+        raise Failed(f"`day` is {args.get('day')!r}, which is not a day like 2026-03-14.") from None
+    try:
+        count = int(args.get("days") or 1)
+    except (TypeError, ValueError):
+        count = 0
+    if not 1 <= count <= 31:
+        raise Failed("`days` is a whole number from 1 to 31.")
+    first, midnight = last - timedelta(days=count - 1), datetime.min.time()
+    start = int(datetime.combine(first, midnight).astimezone().timestamp())
+    end = int(datetime.combine(last + timedelta(days=1), midnight).astimezone().timestamp())
+    return first, last, start, end
+
+
+def _meeting(meeting: dict, names: dict) -> dict:
+    """A meeting as the agent is told of it."""
+    told = {"id": meeting["id"],
+            "computer": names.get(meeting["client"], meeting["client"]),
+            "from": _local(meeting["start"]), "to": _local(meeting["end"]),
+            "minutes": round((meeting["end"] - meeting["start"]) / 60),
+            "transcript": meeting["transcript"]}
+    if meeting.get("reason"):
+        told["reason"] = meeting["reason"]
+    if meeting.get("long"):
+        told["note"] = "Longer than 90 minutes: it may be more than one meeting."
+    return told
+
+
+@answering
+def meetings(settings: dict, args: dict) -> dict:
+    server = Server(settings)
+    first, last, start, end = _days(args)
+    names = {client.get("id"): client.get("name") for client in server.clients()}
+    found = json.loads(server.about_job("meetings", start=start, end=end))["meetings"]
+    return {"job": server.job, "from_day": first.isoformat(), "to_day": last.isoformat(),
+            "meetings": [_meeting(meeting, names) for meeting in found]}
+
+
+def parts(lines: list[str], limit: int) -> list[list[str]]:
+    """Lines put into parts of at most `limit` characters each, in order and none of them
+    cut. A line that is longer than the limit is a part by itself."""
+    found: list[list[str]] = [[]]
+    held = 0
+    for line in lines:
+        if found[-1] and held + len(line) + 1 > limit:
+            found.append([])
+            held = 0
+        found[-1].append(line)
+        held += len(line) + 1
+    return found
+
+
+@answering
+def transcript(settings: dict, args: dict) -> dict:
+    server = Server(settings)
+    identifier = str(args.get("meeting") or "").strip()
+    if not identifier:
+        raise Failed("`meeting` is the identifier of a meeting, as jobos_meetings lists it.")
+    try:
+        part = int(args.get("part") or 1)
+    except (TypeError, ValueError):
+        part = 0
+    if part < 1:
+        raise Failed("`part` is a whole number, 1 or more.")
+    try:
+        found = json.loads(server.about_job("meetings/" + quote(identifier, safe="")))
+    except Failed as failed:
+        if failed.more.get("code") == "no_meeting":
+            raise Failed(f"This job has no meeting {identifier!r}. jobos_meetings lists the "
+                         "meetings and their identifiers.") from None
+        raise
+    meeting = found["meeting"]
+    stands, reason = meeting["transcript"], meeting.get("reason")
+    if stands != "ready":
+        raise Failed({
+            "waiting": "The transcript of this meeting is not made yet. The JobOS server "
+                       "makes it; ask again in a few minutes.",
+            "running": "The transcript of this meeting is being made. Ask again in a few "
+                       "minutes.",
+            "failed": f"The transcript of this meeting could not be made: {reason} The "
+                      "person can have it made again with: jobos server transcribe "
+                      f"{server.job} {meeting['id']}",
+        }.get(stands, f"This meeting has no transcript: {reason}"), transcript=stands)
+    names = {client.get("id"): client.get("name") for client in server.clients()}
+    lines = [f"{datetime.fromtimestamp(turn['start']):%H:%M:%S} {turn['side']}: {turn['text']}"
+             for turn in found["turns"]]
+    cut = parts(lines, PART_CHARACTERS)
+    if part > len(cut):
+        raise Failed(f"This transcript has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
+                     f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
+    note = (f"Part {part} of {len(cut)}. `me` is the person at the recorded computer, `them` "
+            "the others in the meeting.")
+    if part < len(cut):
+        note += f" Ask for part {part + 1} for what follows."
+    if not lines:
+        note = "Nothing was said in this meeting that the recognizer made out."
+    return {"meeting": meeting["id"],
+            "computer": names.get(meeting["client"], meeting["client"]),
+            "from": _local(meeting["start"]), "to": _local(meeting["end"]),
+            "part": part, "parts": len(cut), "text": "\n".join(cut[part - 1]), "note": note}

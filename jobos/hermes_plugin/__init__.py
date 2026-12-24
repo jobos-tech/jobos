@@ -31,3 +31,5 @@ def register(ctx) -> None:
     tool(schemas.COMPUTERS, tools.computers)
     tool(schemas.TIMELINE, tools.timeline)
     tool(schemas.SCREEN, tools.screen)
+    tool(schemas.MEETINGS, tools.meetings)
+    tool(schemas.TRANSCRIPT, tools.transcript)
