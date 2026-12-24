@@ -399,8 +399,15 @@ def _short(said: str) -> str:
 
 
 def _answer(printed: str) -> dict | None:
-    """The tool's answer in what it printed: the last line that is a JSON object."""
-    for line in reversed(printed.splitlines()):
+    """The tool's answer in what it printed: the last line that is a JSON object.
+
+    A line ends at a line feed and nowhere else. JSON lets U+2028, U+2029 and U+0085 stand
+    in a text as they are, and an answer that carries a page's text can hold them: cut at
+    every character that Unicode takes for the end of a line, such an answer would fall
+    into pieces of which none is JSON. A carriage return before the line feed is white
+    space to JSON, and so no part of the answer.
+    """
+    for line in reversed(printed.split("\n")):
         found = _parsed(line)
         if isinstance(found, dict):
             return found

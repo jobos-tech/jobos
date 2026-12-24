@@ -145,6 +145,14 @@ def page(value=None, kind=None, **more):
     return dict({"when": ["eval", "--stdin"], "data": {"result": json.dumps(said)}}, **more)
 
 
+def plain(value):
+    """The tool's answer to a script as a serializer writes it that escapes only what it
+    must: one line of UTF-8 in which every character of `value` stands as it is."""
+    result = json.dumps({"ok": True, "value": value}, ensure_ascii=False)
+    line = json.dumps({"success": True, "data": {"result": result}}, ensure_ascii=False)
+    return {"when": ["eval", "--stdin"], "raw": (line + "\n").encode("utf-8").hex()}
+
+
 def failure(action, *arguments, **named):
     """The `BrowserError` that `action` raises."""
     try:
@@ -766,6 +774,19 @@ class Starts(Tool):
                    *listing(row("t1")))
         self.assertEqual(made.evaluate(tab, "() => 5"), 5)
 
+    def test_a_line_of_what_the_tool_prints_ends_at_a_line_feed_and_nowhere_else(self):
+        answer = json.dumps({"success": True, "data": {}})
+        refusal = json.dumps({"success": False, "error": "It broke."})
+        made, tab = self.started(answers=[
+            # A carriage return before the line feed is not part of the line.
+            {"when": ["press"], "raw": f"a notice\r\n{answer}\r\n".encode().hex()},
+            # One that stands alone ends no line: this is one line, and it is no answer.
+            {"when": ["click"], "raw": f"{refusal}\r{answer}\n".encode().hex()}])
+        made.key(tab, "Escape")
+        error = failure(made.click, tab, "#send")
+        self.assertEqual(error.code, "failed")
+        self.assertIn("no answer", error.message)
+
     def test_the_tools_own_code_for_a_refusal_is_read(self):
         made, tab = self.started(answers=[
             {"when": ["click"], "code": "selector_ambiguous",
@@ -1017,6 +1038,19 @@ class Scripts(Tool):
         value = made.evaluate(tab, "() => rows()")
         self.assertEqual(value, {"text": "cut \ufffd", "\ufffdkey": ["\ufffd"]})
         json.dumps(value, ensure_ascii=False).encode("utf-8")
+
+    def test_a_value_comes_back_whole_with_a_character_that_ends_a_line_elsewhere(self):
+        # JSON lets these three characters stand in a text as they are, and a message that
+        # was pasted from an office program often holds the first.
+        made, tab = self.started()
+        for character in ("\u2028", "\u2029", "\u0085"):
+            with self.subTest(character=f"U+{ord(character):04X}"):
+                value = {"text": f"a line{character}and what follows it", "rows": [character]}
+                answer = plain(value)
+                self.assertIn(character.encode("utf-8"), bytes.fromhex(answer["raw"]),
+                              "the stand-in prints the character itself")
+                self.table(answer, *listing(row("t1")))
+                self.assertEqual(made.evaluate(tab, "() => rows()"), value)
 
     def test_an_exception_in_the_script_is_named_by_its_kind_and_never_by_the_pages_words(self):
         made, tab = self.started(answers=[
