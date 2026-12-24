@@ -1,0 +1,290 @@
+"""The server's records: jobs, clients, pairing codes and the index of received segments.
+
+One SQLite file. Recordings themselves are files in the archive; this is the index that says
+which exist, and the only place where credentials are checked. Credentials are stored as SHA-256
+digests, so the file does not give anyone a token or a code.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+SCHEMA = 1
+
+PAIRING_SECONDS = 15 * 60
+"""How long a pairing code can be used."""
+
+# Letters and digits that are not mistaken for each other when read aloud or typed from a screen.
+_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+_CODE_GROUPS, _CODE_GROUP_LENGTH = 3, 4
+
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+SYSTEMS = ("linux", "macos", "windows")
+
+_TABLES = """
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS jobs (
+    slug       TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS clients (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    system     TEXT NOT NULL,
+    job        TEXT NOT NULL REFERENCES jobs(slug),
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at REAL NOT NULL,
+    seen_at    REAL,
+    status     TEXT,
+    revoked_at REAL
+);
+CREATE TABLE IF NOT EXISTS pairings (
+    code_hash  TEXT PRIMARY KEY,
+    job        TEXT NOT NULL REFERENCES jobs(slug),
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    used_at    REAL
+);
+CREATE TABLE IF NOT EXISTS segments (
+    client      TEXT NOT NULL REFERENCES clients(id),
+    name        TEXT NOT NULL,
+    job         TEXT NOT NULL REFERENCES jobs(slug),
+    track       TEXT NOT NULL,
+    start       INTEGER NOT NULL,
+    bytes       INTEGER NOT NULL,
+    sha256      TEXT NOT NULL,
+    received_at REAL NOT NULL,
+    PRIMARY KEY (client, name)
+);
+CREATE INDEX IF NOT EXISTS segments_by_job_start ON segments (job, start);
+"""
+
+
+class StoreError(Exception):
+    """A request the records do not allow. `code` is a stable word for the caller."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Client:
+    id: str
+    name: str
+    system: str
+    job: str
+    created_at: float
+    seen_at: float | None
+    status: dict | None
+    revoked_at: float | None
+
+
+def digest(secret: str) -> str:
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+
+def normal_code(code: str) -> str:
+    """A pairing code as it is compared: upper case, without the hyphens and spaces of display."""
+    return re.sub(r"[\s-]", "", code).upper()
+
+
+class Store:
+    """All access goes through one connection behind a lock.
+
+    The listener serves each request on a thread of its own, and nothing here is busy enough for
+    one connection to be a limit. Another process, such as the command line while the server
+    runs, opens the same file with a `Store` of its own; SQLite's write-ahead log lets the two
+    work side by side.
+    """
+
+    def __init__(self, path: Path | str, clock: Callable[[], float] = time.time):
+        self.path = Path(path)
+        self.clock = clock
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._connection = sqlite3.connect(self.path, timeout=30, check_same_thread=False,
+                                           isolation_level=None)
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA journal_mode = WAL")
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        with self._write() as db:
+            for statement in filter(None, map(str.strip, _TABLES.split(";"))):
+                db.execute(statement)
+            db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
+                       (str(SCHEMA),))
+        found = int(self._one("SELECT value FROM meta WHERE key = 'schema'")["value"])
+        if found != SCHEMA:
+            self.close()
+            raise StoreError("schema", f"{self.path} has schema {found}; this JobOS reads {SCHEMA}")
+
+    @contextlib.contextmanager
+    def _write(self):
+        """One transaction that takes the write lock at its start, so that what it read still
+        holds when it writes, also against another process."""
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._connection
+            except BaseException:
+                self._connection.execute("ROLLBACK")
+                raise
+            self._connection.execute("COMMIT")
+
+    def _all(self, query: str, values: tuple | list = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._connection.execute(query, values).fetchall()
+
+    def _one(self, query: str, values: tuple | list = ()) -> sqlite3.Row | None:
+        with self._lock:
+            return self._connection.execute(query, values).fetchone()
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
+
+    # Jobs
+
+    def add_job(self, slug: str, name: str | None = None) -> dict:
+        if not _SLUG.match(slug):
+            raise StoreError("bad_slug", "a job's short name is lower-case letters, digits and "
+                                         "hyphens, at most 63, and does not start with a hyphen")
+        try:
+            with self._write() as db:
+                db.execute("INSERT INTO jobs (slug, name, created_at) VALUES (?, ?, ?)",
+                           (slug, name or slug, self.clock()))
+        except sqlite3.IntegrityError:
+            raise StoreError("job_exists", f"a job called {slug} exists already") from None
+        return self.job(slug)
+
+    def job(self, slug: str) -> dict:
+        row = self._one("SELECT slug, name, created_at FROM jobs WHERE slug = ?", (slug,))
+        if row is None:
+            raise StoreError("no_job", f"there is no job called {slug}")
+        return dict(row)
+
+    def jobs(self) -> list[dict]:
+        rows = self._all("SELECT slug, name, created_at FROM jobs ORDER BY slug")
+        return [dict(row) for row in rows]
+
+    # Pairing
+
+    def invite(self, job: str, seconds: float = PAIRING_SECONDS) -> str:
+        """A new pairing code for `job`, usable once within `seconds`."""
+        self.job(job)
+        groups = ["".join(secrets.choice(_CODE_ALPHABET) for _ in range(_CODE_GROUP_LENGTH))
+                  for _ in range(_CODE_GROUPS)]
+        code = "-".join(groups)
+        now = self.clock()
+        with self._write() as db:
+            db.execute("DELETE FROM pairings WHERE expires_at < ? OR used_at IS NOT NULL", (now,))
+            db.execute("INSERT INTO pairings (code_hash, job, created_at, expires_at) "
+                       "VALUES (?, ?, ?, ?)", (digest(normal_code(code)), job, now, now + seconds))
+        return code
+
+    def pair(self, code: str, name: str, system: str) -> tuple[Client, str]:
+        """Use a pairing code. Returns the new client and its token, which is not stored."""
+        if system not in SYSTEMS:
+            raise StoreError("bad_system", f"system is one of {', '.join(SYSTEMS)}")
+        name = " ".join(str(name).split())[:80] or "computer"
+        token = secrets.token_urlsafe(32)
+        identifier = "c_" + secrets.token_hex(6)
+        now = self.clock()
+        # One transaction, so that two computers cannot both use a code.
+        with self._write() as db:
+            row = db.execute("SELECT job FROM pairings WHERE code_hash = ? AND used_at IS NULL "
+                             "AND expires_at >= ?", (digest(normal_code(code)), now)).fetchone()
+            if row is None:
+                raise StoreError("bad_code", "this pairing code is unknown, used or expired")
+            db.execute("UPDATE pairings SET used_at = ? WHERE code_hash = ?",
+                       (now, digest(normal_code(code))))
+            db.execute("INSERT INTO clients (id, name, system, job, token_hash, created_at) "
+                       "VALUES (?, ?, ?, ?, ?, ?)",
+                       (identifier, name, system, row["job"], digest(token), now))
+        return self.client(identifier), token
+
+    # Clients
+
+    def client(self, identifier: str) -> Client:
+        row = self._one("SELECT * FROM clients WHERE id = ?", (identifier,))
+        if row is None:
+            raise StoreError("no_client", f"there is no client {identifier}")
+        return _client(row)
+
+    def clients(self) -> list[Client]:
+        return [_client(row) for row in self._all("SELECT * FROM clients ORDER BY created_at, id")]
+
+    def client_by_token(self, token: str) -> Client | None:
+        """The client a token belongs to, revoked ones included; None for an unknown token."""
+        row = self._one("SELECT * FROM clients WHERE token_hash = ?", (digest(token),))
+        return _client(row) if row is not None else None
+
+    def report(self, identifier: str, status: dict) -> None:
+        with self._write() as db:
+            db.execute("UPDATE clients SET seen_at = ?, status = ? WHERE id = ?",
+                       (self.clock(), json.dumps(status, sort_keys=True), identifier))
+
+    def revoke(self, identifier: str) -> Client:
+        self.client(identifier)
+        with self._write() as db:
+            db.execute("UPDATE clients SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?",
+                       (self.clock(), identifier))
+        return self.client(identifier)
+
+    # Segments
+
+    def segment(self, client: str, name: str) -> dict | None:
+        row = self._one("SELECT * FROM segments WHERE client = ? AND name = ?", (client, name))
+        return dict(row) if row is not None else None
+
+    def record_segment(self, client: str, job: str, name: str, track: str, start: int,
+                       size: int, sha256: str) -> None:
+        """Note that the archive holds this segment, replacing an earlier upload of its name."""
+        with self._write() as db:
+            db.execute(
+                "INSERT INTO segments "
+                "(client, name, job, track, start, bytes, sha256, received_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (client, name) DO UPDATE SET job = excluded.job, "
+                "bytes = excluded.bytes, sha256 = excluded.sha256, "
+                "received_at = excluded.received_at",
+                (client, name, job, track, start, size, sha256, self.clock()))
+
+    def segments(self, job: str, start: int | None = None, end: int | None = None,
+                 track: str | None = None) -> list[dict]:
+        """The job's segments that begin in `[start, end)`, oldest first."""
+        query = "SELECT * FROM segments WHERE job = ?"
+        values: list[Any] = [job]
+        if start is not None:
+            query += " AND start >= ?"
+            values.append(start)
+        if end is not None:
+            query += " AND start < ?"
+            values.append(end)
+        if track is not None:
+            query += " AND track = ?"
+            values.append(track)
+        return [dict(row) for row in self._all(query + " ORDER BY start, track, client", values)]
+
+
+def _client(row: sqlite3.Row) -> Client:
+    return Client(
+        id=row["id"], name=row["name"], system=row["system"], job=row["job"],
+        created_at=row["created_at"], seen_at=row["seen_at"],
+        status=json.loads(row["status"]) if row["status"] else None,
+        revoked_at=row["revoked_at"],
+    )
