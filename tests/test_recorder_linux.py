@@ -969,6 +969,8 @@ class PortalSession(Desktop):
         self.bus.get_unique_name.return_value = ":1.23"
         self.glib = mock.Mock()
         self.loop = self.glib.MainLoop.return_value
+        # The `GLibUnix` of a newer binding, for the tests that give it to the holder.
+        self.unix = mock.Mock(spec=["signal_add"])
         self.portal = linux.Portal(self.dbus, self.glib)
         self.cast = self.portal.cast
         self.server = mock.Mock()
@@ -991,7 +993,8 @@ class PortalSession(Desktop):
             elif event == "closed":
                 self.bus.add_signal_receiver.call_args.args[0]({})
             else:
-                handlers = [call.args[2] for call in self.glib.unix_signal_add.call_args_list
+                asked = (self.glib.unix_signal_add, self.unix.signal_add)
+                handlers = [call.args[2] for source in asked for call in source.call_args_list
                             if call.args[1] == event]
                 handlers[-1]()
 
@@ -1005,12 +1008,14 @@ class PortalSession(Desktop):
         return self.happening(events, lambda: linux.hold(
             self.portal, self.server, self.token, interactive))[1]
 
-    def hold_program(self, mode, *events):
+    def hold_program(self, mode, *events, unix=None):
         """The program `hold` run in this process, with the mocks as its D-Bus and GLib
-        bindings. Returns its exit code and what it said."""
+        bindings: a binding without a `GLibUnix`, unless `unix` is one. Returns its exit code
+        and what it said."""
+        namespaces = {"GLib": self.glib} | ({} if unix is None else {"GLibUnix": unix})
         bindings = {"dbus": self.dbus, "dbus.mainloop": self.dbus.mainloop,
-                    "dbus.mainloop.glib": self.dbus.mainloop.glib,
-                    "gi": mock.Mock(), "gi.repository": mock.Mock(GLib=self.glib)}
+                    "dbus.mainloop.glib": self.dbus.mainloop.glib, "gi": mock.Mock(),
+                    "gi.repository": mock.Mock(spec=list(namespaces), **namespaces)}
         with mock.patch.dict(sys.modules, bindings):
             return self.happening(events, lambda: linux.run_holder(
                 str(self.address), str(self.token), str(self.root / "paused"), mode))
@@ -1119,6 +1124,73 @@ class PortalSession(Desktop):
                 self.assertIn("apt install python3-dbus python3-gi", answer["error"])
                 self.assertIn('"holder_python"', answer["error"])
                 self.assertFalse(self.address.exists())
+
+    def test_a_newer_binding_gives_the_signals_under_the_name_it_does_not_warn_about(self):
+        """PyGObject 3.56 has the source for a Unix signal as `GLibUnix.signal_add`. Each time
+        the older name in `GLib` is as much as looked up there, the binding warns that it is
+        deprecated, on the standard error of a holder and so in the recorder's log."""
+        glib = mock.Mock(spec=["MainLoop", "io_add_watch", "source_remove", "PRIORITY_DEFAULT",
+                               "IO_IN"])
+        glib.io_add_watch.return_value = 10
+        self.unix.signal_add.side_effect = [11, 12]
+        portal = linux.Portal(self.dbus, glib, self.unix)
+        portal.session = "/session"
+
+        def hang_up():
+            [handler] = [call.args[2] for call in self.unix.signal_add.call_args_list
+                         if call.args[1] == signal.SIGHUP]
+            handler()
+
+        glib.MainLoop.return_value.run.side_effect = hang_up
+        self.assertEqual(portal.serve(self.server, 46), "reopen")
+        self.assertEqual([call.args[:2] for call in self.unix.signal_add.call_args_list],
+                         [(glib.PRIORITY_DEFAULT, signal.SIGHUP),
+                          (glib.PRIORITY_DEFAULT, signal.SIGTERM)])
+        self.assertEqual([call.args for call in glib.source_remove.call_args_list],
+                         [(10,), (11,), (12,)])
+
+    def test_a_binding_whose_unix_namespace_lacks_that_name_keeps_the_older_one(self):
+        """PyGObject 3.50 has a `GLibUnix` too, and in it the source for a signal under a
+        third name only."""
+        unix = mock.Mock(spec=["signal_add_full"])
+        portal = linux.Portal(self.dbus, self.glib, unix)
+        portal.session = "/session"
+        self.assertEqual(portal.serve(self.server, 46), "stop")
+        self.assertEqual([call.args[1] for call in self.glib.unix_signal_add.call_args_list],
+                         [signal.SIGHUP, signal.SIGTERM])
+        unix.signal_add_full.assert_not_called()
+
+    def test_the_program_gives_the_portal_the_unix_namespace_of_its_binding(self):
+        code, said = self.hold_program("restore", *self.opening("first"), signal.SIGTERM,
+                                       unix=self.unix)
+        self.assertEqual((code, said), (0, [{"consent": "granted"}]))
+        self.assertEqual(self.unix.signal_add.call_count, 2)
+        self.glib.unix_signal_add.assert_not_called()
+
+    def test_the_unix_namespace_is_asked_for_by_its_version_before_it_is_imported(self):
+        """A namespace that is imported without a version makes the binding warn as well. A
+        binding without the namespace says so at either step, and then has none."""
+        unix, steps = self.unix, []
+
+        class Repository:
+            @property
+            def GLibUnix(self):
+                steps.append("imported")
+                return unix
+
+        gi = mock.Mock()
+        gi.require_version.side_effect = lambda *asked: steps.append(asked)
+        with mock.patch.dict(sys.modules, {"gi": gi, "gi.repository": Repository()}):
+            self.assertIs(linux.glib_unix(), unix)
+        self.assertEqual(steps, [("GLibUnix", "2.0"), "imported"])
+        without = {"gi": mock.Mock(), "gi.repository": mock.Mock(spec=["GLib"])}
+        with mock.patch.dict(sys.modules, without):
+            self.assertIsNone(linux.glib_unix())
+        gi.require_version.side_effect = ValueError("Namespace GLibUnix not available")
+        with mock.patch.dict(sys.modules, {"gi": gi, "gi.repository": Repository()}):
+            self.assertIsNone(linux.glib_unix())
+        with mock.patch.dict(sys.modules, {"gi": None}):
+            self.assertIsNone(linux.glib_unix())
 
     def test_every_feeder_gets_a_connection_of_its_own_to_the_same_stream(self):
         # File descriptors really cross a socket here; there is no listener and no PipeWire.
@@ -1488,7 +1560,7 @@ from jobos.client.recorder import linux
 dbus = mock.Mock(DBusException=RuntimeError)
 dbus.Dictionary.side_effect = lambda values, signature: values
 dbus.SessionBus.return_value.get_unique_name.return_value = ":1.23"
-portal = linux.Portal(dbus, GLib)
+portal = linux.Portal(dbus, GLib, linux.glib_unix())
 portal.session = "/session"
 reading, writing = os.pipe()
 os.write(writing, b"stream")

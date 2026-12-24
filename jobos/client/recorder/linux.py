@@ -686,9 +686,13 @@ class Portal:
     later as that object's `Response` signal. `_call` makes one call of the pair.
     """
 
-    def __init__(self, dbus, glib):
+    def __init__(self, dbus, glib, unix=None):
         self.dbus = dbus
         self.glib = glib
+        # What has the main loop call back on a Unix signal. `unix` is the binding's
+        # `GLibUnix`. PyGObject 3.56 has the source there as `signal_add` and warns on every
+        # use of the older name in `GLib`; earlier bindings do not have the new name.
+        self.on_signal = getattr(unix, "signal_add", None) or glib.unix_signal_add
         self.bus = dbus.SessionBus()
         self.sender = self.bus.get_unique_name()[1:].replace(".", "_")
         self.cast = dbus.Interface(self.bus.get_object(BUS, DESKTOP),
@@ -819,8 +823,8 @@ class Portal:
                                              bus_name=BUS, path=self.session)
         glib = self.glib
         sources = [glib.io_add_watch(server.fileno(), glib.PRIORITY_DEFAULT, glib.IO_IN, connect),
-                   glib.unix_signal_add(glib.PRIORITY_DEFAULT, signal.SIGHUP, reopen),
-                   glib.unix_signal_add(glib.PRIORITY_DEFAULT, signal.SIGTERM, stop)]
+                   self.on_signal(glib.PRIORITY_DEFAULT, signal.SIGHUP, reopen),
+                   self.on_signal(glib.PRIORITY_DEFAULT, signal.SIGTERM, stop)]
         try:
             loop.run()
         finally:
@@ -867,6 +871,21 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
             portal.close()
 
 
+def glib_unix():
+    """The `GLibUnix` of the interpreter's GLib binding, or None where the binding has none.
+
+    It is asked for by its version first. A namespace that is imported without one makes the
+    binding warn, and what a holder writes to its standard error is in the recorder's log.
+    """
+    try:
+        import gi
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix
+    except (ImportError, ValueError):
+        return None
+    return GLibUnix
+
+
 def run_holder(address, token, pause, mode) -> int:
     """The program `hold`: keep a ScreenCast session and serve feeders on the socket `address`.
 
@@ -893,7 +912,7 @@ def run_holder(address, token, pause, mode) -> int:
             server.bind(str(address))
             address.chmod(0o600)
             server.listen()
-            hold(Portal(dbus, GLib), server, Path(token), mode == "ask")
+            hold(Portal(dbus, GLib, glib_unix()), server, Path(token), mode == "ask")
     except Exception as exc:
         print(json.dumps({"error": str(exc)}), flush=True)
         return 1
