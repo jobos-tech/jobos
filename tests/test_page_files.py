@@ -203,6 +203,21 @@ class Files(unittest.TestCase):
         self.assertNotIn("86400", self.script)
         self.assertEqual(re.findall(r"\b24\s*\*|\*\s*24\b", self.script), [])
 
+    def test_a_request_for_the_screen_that_is_no_longer_wanted_is_given_up(self):
+        """The server ends the making of a recording whose asker has gone. The page is such
+        an asker only if it closes the request it no longer waits for."""
+        (turned,) = re.findall(r"function turned\(\) \{(.*?)\n  \}", self.script, re.DOTALL)
+        self.assertEqual(turned.split(), "underWay.abort(); underWay = new AbortController(); "
+                         "turnOf.screen += 1; return turnOf.screen;".split())
+        # Every choice of a moment, every recording and every day begins with it, and the
+        # picture and the recording are asked for with its signal.
+        self.assertEqual(len(re.findall(r"const turn = turned\(\);\n    const signal = "
+                                        r"underWay\.signal;", self.script)), 2)
+        self.assertEqual(self.script.count("turned();"), 3)
+        self.assertNotIn("++turnOf.screen", self.script)
+        self.assertEqual(len(re.findall(r"signal\)", self.script)), 3, "ask, frame and play")
+        self.assertIn("        signal: signal\n", self.script)
+
     def test_every_time_is_written_as_the_readers_language_writes_it(self):
         """The hours under the bars too. Written in one way for every reader, they would
         say 15 beside a meeting at 3 PM."""

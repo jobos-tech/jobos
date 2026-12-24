@@ -96,6 +96,19 @@
      request counts its own. */
   const turnOf = { day: 0, screen: 0, heard: 0 };
 
+  /* The request for the screen that is under way: a picture or a recording. Once the
+     person has chosen something else it is given up. The browser then closes it, and the
+     server, which sees that its asker has gone, ends the program that was making the
+     recording. */
+  let underWay = new AbortController();
+
+  function turned() {
+    underWay.abort();
+    underWay = new AbortController();
+    turnOf.screen += 1;
+    return turnOf.screen;
+  }
+
   function byId(name) {
     return document.getElementById(name);
   }
@@ -250,13 +263,14 @@
     return new Trouble(answer.error || "server", answer.message || "status " + response.status);
   }
 
-  async function ask(name, parts, query) {
+  async function ask(name, parts, query, signal) {
     let response;
     try {
       response = await fetch(address(name, parts, query), {
         headers: { Authorization: "Bearer " + state.key },
         cache: "no-store",
-        credentials: "omit"
+        credentials: "omit",
+        signal: signal
       });
     } catch (error) {
       throw new Trouble("unreachable");
@@ -281,8 +295,6 @@
     }
     state.key = null;
     turnOf.day += 1;
-    turnOf.screen += 1;
-    turnOf.heard += 1;
     quiet();
     byId("choose").hidden = true;
     byId("shown").hidden = true;
@@ -625,7 +637,7 @@
 
   /* Back to a page on which no moment is chosen. */
   function quiet() {
-    turnOf.screen += 1;
+    turned();
     turnOf.heard += 1;
     stopped();
     pictured(null);
@@ -690,7 +702,8 @@
   /* A click on a bar or on a meeting, or a key on a bar: the screen at that moment, as a
      picture. `held` says that the moment may move on at once, as it does under a key. */
   async function choose(client, at, held) {
-    const turn = ++turnOf.screen;
+    const turn = turned();
+    const signal = underWay.signal;
     stopped();
     state.client = client;
     state.at = at;
@@ -707,7 +720,8 @@
     try {
       const width = Math.round(byId("screen").clientWidth * (window.devicePixelRatio || 1));
       blob = await (await ask("frame", { job: state.job },
-        { at: at, client: client, width: Math.max(320, Math.min(1920, width)) })).blob();
+        { at: at, client: client, width: Math.max(320, Math.min(1920, width)) },
+        signal)).blob();
     } catch (found) {
       if (turn === turnOf.screen) {
         pictured(null);
@@ -725,13 +739,14 @@
   /* Play the recording that holds the moment, from the moment on. `after` is the
      recording that was played to its end, when this one is to follow it. */
   async function play(client, at, after) {
-    const turn = ++turnOf.screen;
+    const turn = turned();
+    const signal = underWay.signal;
     trouble.textContent = "";
     playButton.disabled = true;
     let response;
     let blob;
     try {
-      response = await ask("play", { job: state.job }, { client: client, at: at });
+      response = await ask("play", { job: state.job }, { client: client, at: at }, signal);
       blob = await response.blob();
     } catch (found) {
       if (turn === turnOf.screen) {
