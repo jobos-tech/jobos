@@ -10,6 +10,8 @@ import hashlib
 import io
 import json
 import os
+import plistlib
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -26,23 +28,25 @@ from jobos.server import run, running
 
 PYTHON = sys.executable
 
-FAKE = r'''"""A stand-in for `systemctl` and `loginctl`: the first argument says which.
+FAKE = r'''"""A stand-in for `systemctl`, `loginctl` and `launchctl`: the first argument says which.
 
 What a service manager would remember is kept in `manager.json` in the directory that
-FAKE_ROOT names: every call, the units that are enabled, those that are active, and the unit
-files that were there at each reload. FAKE_FAILS names a verb that is refused,
-FAKE_NO_MANAGER makes `systemctl --user` fail as it does in a login without a user manager,
-and FAKE_LINGER is what `loginctl` answers.
+FAKE_ROOT names: every call, the units that are enabled, those that are active, the unit
+files that were there at each reload, and the agents that are loaded. FAKE_FAILS names a verb
+that is refused, FAKE_NO_MANAGER makes `systemctl --user` fail as it does in a login without
+a user manager, FAKE_LINGER is what `loginctl` answers, and with FAKE_BOOTOUT at `slow` an
+agent is still loaded for a moment after `launchctl` was told to end it.
 """
 import json
 import os
+import plistlib
 import sys
 from pathlib import Path
 
 root = Path(os.environ["FAKE_ROOT"])
 tool, words = sys.argv[1], sys.argv[2:]
 store = root / "manager.json"
-kept = {"calls": [], "enabled": [], "active": [], "reloads": []}
+kept = {"calls": [], "enabled": [], "active": [], "reloads": [], "loaded": [], "leaving": []}
 if store.exists():
     kept = json.loads(store.read_text())
 kept["calls"].append([tool] + words)
@@ -101,10 +105,39 @@ if tool == "loginctl":
     if linger == "unknown":
         done(1, complaint="Failed to get user: No such process")
     done(0, linger)
+if tool == "launchctl":
+    verb = words[0]
+    if verb == fails:
+        done(5, complaint=f"{verb.capitalize()} failed: 5: Input/output error")
+    label = words[1].rpartition("/")[2]
+    if verb == "print":
+        if label in kept["leaving"]:
+            # Still there for this one question: its program was closing its files.
+            put(kept["leaving"], label, False)
+            put(kept["loaded"], label, False)
+            done(0, f"{words[1]} = running")
+        if label in kept["loaded"]:
+            done(0, f"{words[1]} = running")
+        done(113, complaint=f"Could not find service \"{label}\" in domain for user gui")
+    if verb == "bootstrap":
+        label = plistlib.loads(Path(words[2]).read_bytes())["Label"]
+        if label in kept["loaded"]:
+            done(5, complaint="Bootstrap failed: 5: Input/output error")
+        put(kept["loaded"], label, True)
+        done()
+    if verb == "bootout":
+        if label not in kept["loaded"]:
+            done(3, complaint="Boot-out failed: 3: No such process")
+        if os.environ.get("FAKE_BOOTOUT") == "slow":
+            put(kept["leaving"], label, True)
+            done(36, complaint="Boot-out failed: 36: Operation now in progress")
+        put(kept["loaded"], label, False)
+        done()
+    done(64, complaint=f"Unrecognized subcommand: {verb}")
 done(2, complaint=f"no stand-in for {tool}")
 '''
 
-QUESTIONS = {"show-environment", "is-enabled", "is-active", "show-user"}
+QUESTIONS = {"show-environment", "is-enabled", "is-active", "show-user", "print"}
 """The words of a call that only asks. Every other call changes something."""
 
 
@@ -145,7 +178,7 @@ class Fixture(unittest.TestCase):
                       mock.patch.object(autostart, "program", self.program)):
             patch.start()
             self.addCleanup(patch.stop)
-        for name in ("JOBOS_HOME", "FAKE_FAILS", "FAKE_NO_MANAGER", "FAKE_LINGER"):
+        for name in ("JOBOS_HOME", "FAKE_FAILS", "FAKE_NO_MANAGER", "FAKE_LINGER", "FAKE_BOOTOUT"):
             os.environ.pop(name, None)
 
     def program(self, name):
@@ -517,6 +550,238 @@ class Systemd(Fixture):
         code, out, err = self.run_command("client", "autostart", "off")
         self.assertEqual((code, err), (0, ""))
         self.assertIn("jobos-client.service is removed", out)
+
+
+AGENT = "io.github.jobos-tech.jobos"
+
+
+class Launchd(Fixture):
+    """macOS: a launchd agent."""
+
+    SYSTEM = "darwin"
+    TOOLS = ("launchctl",)
+
+    def setUp(self):
+        super().setUp()
+        # The program of the helper application, where the recorder's settings say it is.
+        self.app = self.tmp / "Apps" / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+        self.app.parent.mkdir(parents=True)
+        self.app.write_text("a stand-in for the program", encoding="utf-8")
+        files.write_json(paths.prepare(paths.dirs()).config / "recorder.json",
+                         {"app": str(self.app)})
+        patch = mock.patch.object(autostart, "POLL_SECONDS", 0.01)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def plist(self, label):
+        return self.home / "Library" / "LaunchAgents" / f"{label}.plist"
+
+    def bootstrap(self, label):
+        return ["launchctl", "bootstrap", "gui/4242", str(self.plist(label))]
+
+    def bootout(self, label):
+        return ["launchctl", "bootout", f"gui/4242/{label}"]
+
+    def ffmpeg(self):
+        """Put a program called ffmpeg on this test's `PATH`."""
+        program = self.bin / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        program.write_text("", encoding="utf-8")
+        program.chmod(0o755)
+
+    def test_on_writes_the_agent_and_has_launchd_load_it(self):
+        self.ffmpeg()
+        said = autostart.on("server")
+        log = str(paths.dirs().state / "server.log")
+        self.assertEqual(plistlib.loads(self.plist(f"{AGENT}.server").read_bytes()), {
+            "Label": f"{AGENT}.server",
+            "ProgramArguments": ["/opt/jobos/bin/python", "-m", "jobos", "server", "run"],
+            "RunAtLoad": True,
+            "KeepAlive": {"SuccessfulExit": False},
+            "ExitTimeOut": 60,
+            "StandardOutPath": log,
+            "StandardErrorPath": log,
+            "EnvironmentVariables": {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin"},
+        })
+        self.assertEqual(self.changes(), [self.bootstrap(f"{AGENT}.server")])
+        self.assertEqual(self.manager()["loaded"], [f"{AGENT}.server"])
+        self.assertIn(f"The launchd agent {AGENT}.server is installed", said)
+        self.assertIn("the server starts when you log in", said)
+        self.assertIn("was started now", said)
+        self.assertNotIn("macOS asks", said, "the server records nothing")
+
+    def test_the_directory_of_the_log_is_there_before_launchd_needs_it(self):
+        with self.copy(self.tmp / "a new copy"):
+            autostart.on("server")
+            self.assertTrue(paths.dirs().state.is_dir())
+
+    def test_without_ffmpeg_the_path_is_the_systems_own(self):
+        autostart.on("server")
+        agent = plistlib.loads(self.plist(f"{AGENT}.server").read_bytes())
+        self.assertEqual(agent["EnvironmentVariables"], {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"})
+
+    def test_the_recorder_is_started_through_the_helper_application(self):
+        said = autostart.on("client")
+        agent = plistlib.loads(self.plist(f"{AGENT}.client").read_bytes())
+        self.assertEqual(agent["ProgramArguments"], [
+            str(self.app), "run", "/opt/jobos/bin/python", "-m", "jobos", "client", "run"])
+        self.assertEqual(agent["StandardErrorPath"], str(paths.dirs().state / "client.log"))
+        # What the person will be asked, and about which program.
+        self.assertIn("about that application, not about the terminal", said)
+        self.assertIn(f"open -n -W {shlex.quote(str(self.tmp / 'Apps' / 'JobOS.app'))}", said)
+        self.assertIn("asks for the microphone (choose Allow)", said)
+        self.assertIn("for the screen (choose Open System Settings", said)
+        self.assertIn("once more when the first recording starts", said)
+
+    def test_without_the_helper_application_no_agent_is_installed_for_the_recorder(self):
+        self.app.unlink()
+        with self.assertRaises(autostart.Unsupported) as refused:
+            autostart.on("client")
+        self.assertIn(f"is not at {self.app}", str(refused.exception))
+        self.assertIn("helpers/macos", str(refused.exception))
+        self.assertIn("jobos client run", str(refused.exception))
+        self.assertFalse(self.plist(f"{AGENT}.client").exists())
+        self.assertEqual(self.changes(), [])
+        self.assertIn("is installed", autostart.on("server"), "the server needs no helper")
+
+    def test_on_a_second_time_changes_nothing_and_says_that_the_entry_is_there(self):
+        autostart.on("client")
+        self.recorder_runs()
+        os.utime(self.plist(f"{AGENT}.client"), (1, 1))
+        before = self.changes()
+        said = autostart.on("client")
+        self.assertEqual(self.changes(), before)
+        self.assertEqual(self.plist(f"{AGENT}.client").stat().st_mtime, 1)
+        self.assertIn(f"{AGENT}.client is already installed", said)
+
+    def test_off_has_launchd_end_the_agent_and_removes_it(self):
+        autostart.on("server")
+        said = autostart.off("server")
+        self.assertEqual(self.changes()[1:], [self.bootout(f"{AGENT}.server")])
+        self.assertEqual(self.manager()["loaded"], [])
+        self.assertFalse(self.plist(f"{AGENT}.server").exists())
+        self.assertIn(f"{AGENT}.server is removed", said)
+
+    def test_off_with_nothing_installed_says_so_and_is_no_failure(self):
+        self.tools.clear()
+        code, out, err = self.run_command("client", "autostart", "off")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"{AGENT}.client is not installed", out)
+        self.assertIsNone(self.manager())
+
+    def test_off_waits_for_an_agent_whose_program_is_still_closing_its_files(self):
+        autostart.on("client")
+        with mock.patch.dict(os.environ, {"FAKE_BOOTOUT": "slow"}):
+            autostart.off("client")
+        found = self.manager()
+        self.assertEqual((found["loaded"], found["leaving"]), ([], []))
+        asked = ["launchctl", "print", f"gui/4242/{AGENT}.client"]
+        self.assertEqual(found["calls"][-2:], [asked, asked],
+                         "it asked again until the agent was gone")
+        self.assertFalse(self.plist(f"{AGENT}.client").exists())
+
+    def test_an_agent_that_launchd_does_not_end_is_not_removed(self):
+        autostart.on("server")
+        with mock.patch.dict(os.environ, {"FAKE_FAILS": "bootout"}):
+            with self.assertRaises(autostart.Failed) as failed:
+                autostart.off("server")
+        self.assertIn(f"`launchctl bootout gui/4242/{AGENT}.server` failed", str(failed.exception))
+        self.assertIn("Input/output error", str(failed.exception))
+        self.assertTrue(self.plist(f"{AGENT}.server").exists())
+
+    def test_an_agent_that_was_never_loaded_is_removed_all_the_same(self):
+        self.recorder_runs()
+        autostart.on("client")
+        self.assertEqual(self.manager()["loaded"], [])
+        self.assertIn("is removed", autostart.off("client"))
+        self.assertFalse(self.plist(f"{AGENT}.client").exists())
+
+    def test_a_second_copy_has_an_agent_of_its_own_that_passes_its_home_on(self):
+        first, second = self.tmp / "first copy", self.tmp / "second"
+        labels = {}
+        for home in (first, second):
+            digest = hashlib.sha256(str(home).encode("utf-8")).hexdigest()[:8]
+            labels[home] = f"{AGENT}.server.{digest}"
+            with self.copy(home):
+                autostart.on("server")
+        autostart.on("server")
+        agent = plistlib.loads(self.plist(labels[first]).read_bytes())
+        self.assertEqual(agent["Label"], labels[first])
+        self.assertEqual(agent["ProgramArguments"], [
+            "/opt/jobos/bin/python", "-m", "jobos", "--home", str(first), "server", "run"])
+        self.assertEqual(agent["StandardOutPath"], str(first / "state" / "server.log"))
+        self.assertEqual(sorted(self.manager()["loaded"]),
+                         sorted([f"{AGENT}.server", *labels.values()]))
+
+        with self.copy(second):
+            autostart.off("server")
+        autostart.off("server")
+        self.assertEqual(self.manager()["loaded"], [labels[first]])
+        self.assertEqual([path.name for path in self.plist("x").parent.iterdir()],
+                         [f"{labels[first]}.plist"])
+        with self.copy(first):
+            self.assertEqual(autostart.status("server")["how"],
+                             f"the launchd agent {labels[first]}")
+
+    def test_what_launchctl_refuses_is_said_with_its_own_words(self):
+        with mock.patch.dict(os.environ, {"FAKE_FAILS": "bootstrap"}):
+            with self.assertRaises(autostart.Failed) as failed:
+                autostart.on("server")
+            self.assertIn("`launchctl bootstrap gui/4242 ", str(failed.exception))
+            self.assertIn("Bootstrap failed: 5: Input/output error", str(failed.exception))
+            code, out, err = self.run_command("server", "autostart", "on")
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err.startswith("jobos: `launchctl bootstrap"), err)
+
+    def test_without_launchctl_the_person_is_told_how_to_start_by_hand(self):
+        self.tools.clear()
+        with self.assertRaises(autostart.Unsupported) as refused:
+            autostart.on("server")
+        self.assertIn("launchctl", str(refused.exception))
+        self.assertIn("jobos server run", str(refused.exception))
+        self.assertFalse(self.plist(f"{AGENT}.server").exists())
+
+    def test_a_server_that_a_person_started_is_not_started_a_second_time(self):
+        self.server_runs()
+        said = autostart.on("server")
+        self.assertTrue(self.plist(f"{AGENT}.server").exists(), "launchd loads it at the login")
+        self.assertEqual(self.changes(), [], "loading it now would start a second server")
+        self.assertIn("was started another way and was left alone", said)
+        self.assertIn("run `jobos server autostart on` again", said)
+
+        self.assertIn("already installed", autostart.on("server"))
+        self.assertEqual(self.changes(), [])
+
+        self.assertIs(running.stop(paths.dirs()), True)
+        self.assertIn("was started now", autostart.on("server"))
+        self.assertEqual(self.changes(), [self.bootstrap(f"{AGENT}.server")])
+
+    def test_an_agent_whose_file_changed_is_loaded_anew(self):
+        """launchd reads an agent's file when it loads the agent, and not again."""
+        autostart.on("server")
+        self.plist(f"{AGENT}.server").write_bytes(plistlib.dumps({"Label": f"{AGENT}.server"}))
+        autostart.on("server")
+        self.assertEqual(self.changes()[1:], [self.bootout(f"{AGENT}.server"),
+                                              self.bootstrap(f"{AGENT}.server")])
+        self.assertEqual(plistlib.loads(self.plist(f"{AGENT}.server").read_bytes())[
+            "ProgramArguments"], ["/opt/jobos/bin/python", "-m", "jobos", "server", "run"])
+
+    def test_an_agent_whose_program_has_ended_is_started_again(self):
+        """After `jobos server stop` the agent is still loaded, and launchd does not start a
+        program again that ended well. `on` starts it by loading the agent anew."""
+        autostart.on("server")
+        self.assertIn("was started now", autostart.on("server"))
+        self.assertEqual(self.changes()[1:], [self.bootout(f"{AGENT}.server"),
+                                              self.bootstrap(f"{AGENT}.server")])
+
+    def test_status_says_whether_the_agent_is_there_and_whether_the_role_runs(self):
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"], found["how"]),
+                         (False, False, f"the launchd agent {AGENT}.client"))
+        autostart.on("client")
+        self.recorder_runs()
+        found = autostart.status("client")
+        self.assertEqual((found["installed"], found["running"]), (True, True))
+        self.assertIn(f"{AGENT}.client is installed", found["detail"])
 
 
 class Elsewhere(Fixture):

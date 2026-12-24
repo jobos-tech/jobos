@@ -4,6 +4,7 @@
 remove and describe an entry of the system's own way of starting a program for one account:
 
     Linux    a systemd user unit, `jobos-server.service` or `jobos-client.service`
+    macOS    a launchd agent, `io.github.jobos-tech.jobos.server` or `...jobos.client`
 
 The entry runs a role as `PYTHON -m jobos ROLE run`, with the Python that runs this
 installation, so that nothing depends on a `jobos` command being found by the session that
@@ -27,7 +28,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import plistlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -41,9 +44,21 @@ ROLES = ("server", "client")
 _NOUN = {"server": "server", "client": "recorder"}
 """What a person calls the program of each role."""
 
+STOP_SECONDS = 60
+"""How long an entry gives its role to end before the system ends it by force. The recorder
+ends its encoders, which close their files, and then delivers its last recordings."""
+
 TOOL_SECONDS = 120
-"""How long one call of a system tool may take. Stopping an entry waits for the recorder to
-close its files, for which the entry gives it a minute."""
+"""How long one call of a system tool may take. Stopping an entry waits for its role to end."""
+
+POLL_SECONDS = 0.5
+"""How often a role that was told to end is looked at again."""
+
+AGENT = "io.github.jobos-tech.jobos"
+"""What the labels of the launchd agents begin with."""
+
+SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+"""The `PATH` launchd gives an agent, which is where macOS keeps its own programs."""
 
 _UNIT = """[Unit]
 Description=JobOS {noun}
@@ -55,7 +70,7 @@ RestartSec=10
 # The stop signal goes to the main process alone, which ends what it started itself and
 # closes its recordings. It has a minute for that.
 KillMode=mixed
-TimeoutStopSec=60
+TimeoutStopSec={stop}
 
 [Install]
 WantedBy=default.target
@@ -241,6 +256,8 @@ def _way(role: str):
     system = _system()
     if system.startswith("linux"):
         return _Systemd(role)
+    if system == "darwin":
+        return _Launchd(role)
     raise Unsupported(f"JobOS knows no way of starting a program at login on this system "
                       f"({system}). Start the {_NOUN[role]} by hand with: jobos {role} run")
 
@@ -309,7 +326,7 @@ class _Systemd:
         self.how = f"the systemd user unit {self.unit}"
 
     def text(self) -> str:
-        return _UNIT.format(noun=_NOUN[self.role], command=" ".join(
+        return _UNIT.format(noun=_NOUN[self.role], stop=STOP_SECONDS, command=" ".join(
             _systemd_word(word) for word in command(self.role)))
 
     def ready(self) -> None:
@@ -366,3 +383,125 @@ class _Systemd:
             return []
         return ["It stops when you log out, because this account does not linger. "
                 "`loginctl enable-linger` keeps it running."]
+
+
+# -- macOS -----------------------------------------------------------------------------------
+
+class _Launchd:
+    """A launchd agent in the account's `Library/LaunchAgents`, which launchd loads at every
+    login of the account at the screen."""
+
+    def __init__(self, role: str) -> None:
+        self.role = role
+        suffix = _suffix()
+        self.label = f"{AGENT}.{role}{'.' + suffix if suffix else ''}"
+        self.path = Path.home() / "Library" / "LaunchAgents" / f"{self.label}.plist"
+        self.how = f"the launchd agent {self.label}"
+        self.domain = f"gui/{_uid()}"
+        self.service = f"{self.domain}/{self.label}"
+
+    def helper(self) -> str:
+        """The program of the helper application, where the recorder's settings say it is."""
+        from jobos.client.recorder import macos
+
+        named = files.read_json(paths.dirs().config / "recorder.json")
+        return str(isinstance(named, dict) and named.get("app") or macos.APP)
+
+    def definition(self) -> bytes:
+        """The agent's file: the role is started when the agent is loaded and again after a
+        failure, has a minute to end, and writes to a log in the state directory."""
+        run = command(self.role)
+        if self.role == "client":
+            # macOS holds the program that launchd starts responsible for all that it starts,
+            # and gives the permission to record to that program. So launchd starts the helper
+            # application, which holds the permissions and runs the recorder as its child.
+            run = [self.helper(), "run", *run]
+        log = str(paths.dirs().state / f"{self.role}.log")
+        # launchd's `PATH` lacks the directories of package managers, where ffmpeg is.
+        ffmpeg = shutil.which("ffmpeg")
+        return plistlib.dumps({
+            "Label": self.label,
+            "ProgramArguments": run,
+            "RunAtLoad": True,
+            "KeepAlive": {"SuccessfulExit": False},
+            "ExitTimeOut": STOP_SECONDS,
+            "StandardOutPath": log,
+            "StandardErrorPath": log,
+            "EnvironmentVariables": {"PATH": ":".join(
+                ([os.path.dirname(ffmpeg)] if ffmpeg else []) + [SYSTEM_PATH])},
+        })
+
+    def ready(self) -> None:
+        noun = _NOUN[self.role]
+        if program("launchctl") is None:
+            raise Unsupported(
+                "`launchctl`, which is what starts a program at login on this system, was not "
+                f"found. Start the {noun} by hand with: jobos {self.role} run")
+        if self.role == "client" and not os.path.exists(self.helper()):
+            raise Unsupported(
+                f"The helper application is not at {self.helper()}. macOS gives the permission "
+                "to record to that application, and the entry starts the recorder through it. "
+                "Build it as helpers/macos of the JobOS repository describes, then run `jobos "
+                "client autostart on` again. Until then, start the recorder by hand with: "
+                "jobos client run")
+
+    def exists(self) -> bool:
+        return self.path.is_file()
+
+    installed = exists
+
+    def current(self) -> bool:
+        """Whether the agent's file is there as `install` would leave it."""
+        return self.exists() and self.path.read_bytes() == self.definition()
+
+    def active(self) -> bool:
+        """Whether launchd has the agent loaded."""
+        return _yes("launchctl", "print", self.service)
+
+    def install(self, start: bool, active: bool) -> None:
+        wanted = self.definition()
+        if start and active:
+            # launchd reads an agent's file when it loads the agent, and starts a program
+            # again that has ended well only by loading the agent anew.
+            self.unload()
+        if not self.exists() or self.path.read_bytes() != wanted:
+            files.write_atomic(self.path, wanted)
+        # launchd makes the log, but not the directory it is in.
+        paths.prepare(paths.dirs())
+        if start:
+            _do("launchctl", "bootstrap", self.domain, str(self.path))
+
+    def unload(self) -> None:
+        """Have launchd end the agent's program and forget the agent, and wait until it has.
+
+        launchd answers at once. Of an agent whose program is still closing its files it says
+        that this is in progress (36), and the agent is gone once the program has ended.
+        """
+        asked = _ask("launchctl", "bootout", self.service)
+        said = (asked.stderr.strip() or asked.stdout.strip()).splitlines()
+        patience = STOP_SECONDS + 10 if asked.returncode in (0, 36) else 0
+        deadline = time.monotonic() + patience
+        while self.active():
+            if time.monotonic() >= deadline:
+                raise Failed(f"`launchctl bootout {self.service}` failed: "
+                             f"{said[-1] if said else 'the agent is still loaded'}")
+            time.sleep(POLL_SECONDS)
+
+    def remove(self) -> None:
+        self.unload()
+        files.remove(self.path)
+
+    def notes(self) -> list[str]:
+        """For the recorder: what macOS will ask, and about which program."""
+        if self.role != "client":
+            return []
+        helper = Path(self.helper())
+        bundle = next((parent for parent in helper.parents if parent.suffix == ".app"), helper)
+        return [
+            "Started this way the recorder runs as the application JobOS, and macOS asks its "
+            "questions about recording about that application, not about the terminal.",
+            f"Open the application once to be asked: open -n -W {shlex.quote(str(bundle))}",
+            "macOS asks for the microphone (choose Allow), then for the screen (choose Open "
+            "System Settings and turn JobOS on in the list there), and once more when the "
+            "first recording starts (choose Allow).",
+        ]
