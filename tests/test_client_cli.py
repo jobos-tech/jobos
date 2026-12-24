@@ -336,6 +336,87 @@ class TwoComputers(unittest.TestCase):
         self.assertEqual((code, out.strip()), (0, "No recorder runs on this computer."))
         self.assertIsNone(other.poll(), "the other program still runs")
 
+    def recorder_status(self, **more):
+        """The status file of a recorder that runs on the client and wrote it just now."""
+        root = pairing.ring_dir(self.client_dirs)
+        root.mkdir(parents=True, exist_ok=True)
+        status = {"written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                  "video": {"state": "running"}, "audio": {"state": "running"},
+                  "capture": {"gate": "recording", "error": ""}}
+        status.update(more)
+        (root / "status.json").write_text(json.dumps(status), encoding="utf-8")
+
+    def test_status_says_what_the_recorder_does(self):
+        self.assertIn("The recorder has not run yet.", self.client("status")[1])
+        self.recorder_status()
+        self.assertIn("The recorder is recording the screen and the sound.",
+                      self.client("status")[1])
+        self.recorder_status(capture={"gate": "locked", "error": ""})
+        self.assertIn("The screen is locked", self.client("status")[1])
+        self.recorder_status(video={"state": "stopped"}, audio={"state": "stopped"})
+        self.assertIn("The recorder is stopped", self.client("status")[1])
+
+    def answering(self, **answer):
+        """A stand-in for the recorder's side of `allow`: it answers the request it finds."""
+        request = self.client_dirs.state / "allow-screen.request"
+
+        def answer_it():
+            deadline = time.monotonic() + 10
+            while not request.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            asked = json.loads(request.read_text(encoding="utf-8"))["id"]
+            (self.client_dirs.state / "capture.json").write_text(
+                json.dumps(dict(answer, consent_request=asked)), encoding="utf-8")
+
+        thread = threading.Thread(target=answer_it)
+        thread.start()
+        self.addCleanup(thread.join, 10)
+
+    def allow(self, system="linux"):
+        with mock.patch.object(client_cli, "_system", lambda: system), \
+                mock.patch.object(client_cli, "ALLOW_SECONDS", 1.0):
+            return self.client("allow")
+
+    def test_allow_asks_through_the_recorder_and_tells_the_answer(self):
+        self.recorder_status()
+        self.answering(consent="granted", error="")
+        code, out, err = self.allow()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("shares the screen", out)
+
+        self.answering(consent="denied", error="the dialog was closed")
+        code, out, err = self.allow()
+        self.assertEqual(code, 1)
+        self.assertIn("the dialog was closed", err)
+
+        self.answering(consent="not_needed", error="")
+        code, out, err = self.allow()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Nothing to allow", out)
+
+    def test_allow_takes_no_earlier_answer_for_its_own(self):
+        self.recorder_status()
+        (self.client_dirs.state / "capture.json").write_text(
+            json.dumps({"consent": "granted", "consent_request": "an earlier one"}),
+            encoding="utf-8")
+        code, _, err = self.allow()
+        self.assertEqual(code, 1)
+        self.assertIn("no answer", err)
+        self.assertFalse((self.client_dirs.state / "allow-screen.request").exists(),
+                         "the request is withdrawn, so that no dialog opens later")
+
+    def test_allow_needs_a_running_recorder(self):
+        code, _, err = self.allow()
+        self.assertEqual(code, 1)
+        self.assertIn("jobos client run", err)
+        self.assertFalse((self.client_dirs.state / "allow-screen.request").exists())
+
+    def test_allow_on_windows_has_nothing_to_ask(self):
+        code, out, err = self.allow("win32")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("Nothing to allow", out)
+        self.assertFalse((self.client_dirs.state / "allow-screen.request").exists())
+
     def wait_for(self, condition, seconds=10):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:

@@ -1,0 +1,107 @@
+"""What the recorder's status file says, as sentences for the person at this computer.
+
+The recorder writes `status.json` into the ring on every pass, and once more when it is told to
+stop. Nothing here asks the recorder itself, so a status can be described while no recorder
+runs and on a computer the status was copied from.
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from calendar import timegm
+
+STALE_SECONDS = 60
+"""A recorder writes its status every few seconds. One whose status is older than this has
+ended without saying so."""
+
+START = "Start it with: jobos client run"
+
+_NOT_RECORDING = {
+    "unbound": "The recorder runs and waits for this computer to be paired.",
+    "paused": "The recorder runs and waits: recording is paused.",
+    "locked": "The recorder runs. The screen is locked, so nothing is recorded.",
+    "no_session": "The recorder runs. Nobody is logged in at this computer's screen, so nothing "
+                  "is recorded.",
+    "share_ended": "The recorder runs. The desktop has just ended the sharing of the screen.",
+}
+
+
+def size(count: float) -> str:
+    """A number of bytes as a person reads it, in steps of a thousand."""
+    if count < 1000:
+        return f"{int(count)} bytes"
+    for unit in ("KB", "MB"):
+        count /= 1000
+        if count < 1000:
+            return f"{count:.1f} {unit}"
+    return f"{count / 1000:.1f} GB"
+
+
+def written(status: object) -> float | None:
+    """When the status was written, in seconds since 1970; None if it does not say."""
+    if not isinstance(status, dict):
+        return None
+    try:
+        return timegm(time.strptime(status.get("written_at") or "", "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _stopped(status: dict) -> bool:
+    """Whether this is the status a recorder writes when it is told to stop."""
+    return all((status.get(track) or {}).get("state") == "stopped"
+               for track in ("video", "audio"))
+
+
+def runs(status: object, now: float) -> bool:
+    """Whether the recorder that wrote `status` is still running."""
+    if not isinstance(status, dict) or _stopped(status):
+        return False
+    at = written(status)
+    return at is not None and now - at <= STALE_SECONDS
+
+
+def lines(status: object, now: float, system: str = sys.platform) -> list[str]:
+    """The state of the recorder in sentences: whether it runs, whether it records and why
+    not, what it reports as wrong, and what it had to delete."""
+    if not isinstance(status, dict) or not status:
+        return [f"The recorder has not run yet. {START}"]
+    at = written(status)
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at is not None else None
+    if _stopped(status):
+        return [f"The recorder is stopped{f' since {when}' if when else ''}. {START}"]
+    if not runs(status, now):
+        last = f"its last report is from {when}" if when else "its report bears no time"
+        return [f"The recorder is not running: {last}, and it did not say that it stopped. "
+                f"{START}"]
+
+    capture = status.get("capture")
+    if isinstance(capture, dict):
+        gate = capture.get("gate") or "recording"
+    else:
+        # Without a capture module the signal is the display, and empty while none answers.
+        capture, gate = {}, "recording" if status.get("signal") else "no_session"
+    if gate == "recording":
+        idle = [name for name, track in (("picture", "video"), ("sound", "audio"))
+                if (status.get(track) or {}).get("state") != "running"]
+        if idle:
+            said = [f"The recorder runs, but the {' and the '.join(idle)} "
+                    f"{'are' if len(idle) > 1 else 'is'} not being written at the moment."]
+        else:
+            said = ["The recorder is recording the screen and the sound."]
+    elif gate == "consent_needed":
+        missing = ("macOS does not let it record the screen" if system == "darwin"
+                   else "the desktop has not been allowed to share the screen")
+        said = [f"The recorder runs, but {missing}. Allow it with: jobos client allow"]
+    else:
+        said = [_NOT_RECORDING.get(gate, f"The recorder runs and records nothing ({gate}).")]
+
+    if capture.get("error"):
+        said.append(f"It reports: {capture['error']}")
+    deleted = status.get("pruned") or {}
+    if deleted.get("files"):
+        said.append(f"It has deleted {deleted['files']} recordings "
+                    f"({size(deleted.get('bytes') or 0)}) to keep room on the disk, which has "
+                    f"{size(status.get('disk_free_bytes') or 0)} free.")
+    return said

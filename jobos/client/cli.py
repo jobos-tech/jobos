@@ -6,14 +6,16 @@ import argparse
 import json
 import logging
 import os
+import secrets
 import signal
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 from jobos import files, paths, ring
-from jobos.client import pairing, run
+from jobos.client import describe, pairing, run
 from jobos.client.api import Api, Refused, Unreachable, computer_name
 from jobos.client.uploader import Uploader
 
@@ -46,6 +48,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     record.set_defaults(run=_run)
     stop = actions.add_parser("stop", help="end the recorder that runs on this computer")
     stop.set_defaults(run=_stop)
+
+    allow = actions.add_parser(
+        "allow", help="let the recorder see the screen, where the system has to be asked")
+    allow.set_defaults(run=_allow)
 
     upload = actions.add_parser("upload", help="send finished recordings to the server")
     upload.add_argument("--once", action="store_true",
@@ -121,6 +127,8 @@ def _status(args: argparse.Namespace) -> int:
         print("Not paired. Pair this computer with: jobos client join SERVER CODE")
     else:
         print(f"Paired with {known.server}, recording for {_job(known)}.")
+    for line in describe.lines(found["recorder"], time.time()):
+        print(line)
     if found["paused"]:
         print("Recording is paused. `jobos client resume` allows it again.")
     held = found["ring"]
@@ -252,6 +260,117 @@ def _stop(args: argparse.Namespace) -> int:
     return 0
 
 
+ALLOW_SECONDS = 300.0
+"""How long `jobos client allow` waits for the person's answer to the desktop's question."""
+
+
+def _system() -> str:
+    return sys.platform
+
+
+def _allow(args: argparse.Namespace) -> int:
+    """Have the person give what the system wants before a program may see the screen.
+
+    On Wayland that is the desktop's dialog for sharing a screen, which the recorder opens
+    when it is asked to through a file in its state directory; it answers in `capture.json`.
+    On macOS the helper application asks in the name of whatever started it. X11 and Windows
+    let a program record without asking.
+    """
+    from jobos.client.recorder import supervisor
+
+    dirs = paths.prepare(paths.dirs())
+    system = _system()
+    if system == "win32":
+        print("Nothing to allow: Windows lets a program record the screen and the sound "
+              "without asking.")
+        return 0
+    try:
+        cfg = supervisor.load_config(supervisor.settings_path())
+    except (OSError, ValueError) as error:
+        print(f"jobos: cannot read {supervisor.settings_path()}: {error}", file=sys.stderr)
+        return 1
+    if system == "darwin":
+        return _allow_macos(cfg)
+
+    if not describe.runs(_read(pairing.ring_dir(dirs) / "status.json"), time.time()):
+        print("jobos: the recorder is not running, and it is the recorder that asks the "
+              f"desktop. {describe.START}", file=sys.stderr)
+        return 1
+    state = Path(cfg["state_dir"])
+    request, asked = state / "allow-screen.request", secrets.token_hex(8)
+    files.write_json(request, {"id": asked}, private=True)
+    print("If the desktop asks which screen to share, choose the whole screen and allow it.",
+          flush=True)
+    deadline = time.monotonic() + ALLOW_SECONDS
+    try:
+        while time.monotonic() < deadline:
+            answer = _read(state / "capture.json")
+            if answer.get("consent_request") == asked:
+                return _answered(answer)
+            time.sleep(0.2)
+    finally:
+        # Withdrawn if it was not answered, so that no dialog opens once nobody waits for it.
+        # The recorder removes a request it has answered by itself.
+        if _read(request).get("id") == asked:
+            files.remove(request)
+    print(f"jobos: no answer within {int(ALLOW_SECONDS)} seconds. The request is withdrawn; "
+          "`jobos client allow` asks again.", file=sys.stderr)
+    return 1
+
+
+def _answered(answer: dict) -> int:
+    consent = answer.get("consent")
+    if consent == "granted":
+        print("The desktop shares the screen with the recorder, and will not ask again "
+              "unless the share is ended.")
+        return 0
+    if consent == "not_needed":
+        print("Nothing to allow: on X11 a program can record the screen without asking.")
+        return 0
+    why = answer.get("error") or f"the recorder answered {consent!r}"
+    print(f"jobos: the screen is not shared: {why}", file=sys.stderr)
+    return 1
+
+
+def _allow_macos(cfg: dict) -> int:
+    from jobos.client.recorder import macos
+
+    app = cfg.get("app") or macos.APP
+    if not os.path.exists(app):
+        print(f"jobos: the helper application is not at {app}. It is built from "
+              "helpers/macos of the JobOS repository, whose README says how.", file=sys.stderr)
+        return 1
+    print("macOS asks for the microphone, then for the screen. For the screen choose Open "
+          "System Settings and turn the application on in the list there.", flush=True)
+    subprocess.run([app], stdin=subprocess.DEVNULL)
+    try:
+        allowed = json.loads(subprocess.run([app, "state"], stdin=subprocess.DEVNULL,
+                                            capture_output=True, timeout=20).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        allowed = {}
+    if not allowed.get("screen"):
+        print("jobos: macOS does not allow the screen yet (System Settings, Privacy & "
+              "Security, Screen & System Audio Recording). `jobos client allow` asks again.",
+              file=sys.stderr)
+        return 1
+    if allowed.get("microphone") != "granted":
+        print("macOS allows the screen and the sound the Mac plays. The microphone is not "
+              "allowed, so your own voice is not recorded.")
+    else:
+        print("macOS allows the screen, the sound the Mac plays and the microphone.")
+    return 0
+
+
+def _read(path: Path) -> dict:
+    """The JSON object in `path`; an empty one when the file is missing or holds anything
+    else. These files are replaced by another program while they are read here."""
+    try:
+        found = files.read_json(path)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def _recorder_pid(dirs: paths.Dirs) -> int | None:
     """The process that the recorder's status file names, if it still runs and is JobOS.
 
@@ -275,11 +394,4 @@ def _job(known: pairing.Pairing) -> str:
     return str(known.job.get("name") or known.job.get("slug") or "its job")
 
 
-def _size(count: float) -> str:
-    if count < 1000:
-        return f"{int(count)} bytes"
-    for unit in ("KB", "MB"):
-        count /= 1000
-        if count < 1000:
-            return f"{count:.1f} {unit}"
-    return f"{count / 1000:.1f} GB"
+_size = describe.size

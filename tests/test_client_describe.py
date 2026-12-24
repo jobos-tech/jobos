@@ -1,0 +1,113 @@
+import time
+import unittest
+
+from jobos.client import describe
+
+NOW = 1773483330.0  # 2026-03-14 10:15:30 UTC
+
+
+def status(gate="recording", written=NOW - 3, video="running", audio="running", **capture):
+    """A recorder's status file as the supervisor writes it, cut down to what is read here."""
+    return {
+        "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(written)),
+        "video": {"state": video}, "audio": {"state": audio},
+        "pruned": {"files": 0, "bytes": 0}, "disk_free_bytes": 50 * 1000 ** 3,
+        "capture": dict({"gate": gate, "error": ""}, **capture),
+    }
+
+
+class Runs(unittest.TestCase):
+    def test_a_recorder_that_reported_a_moment_ago_runs(self):
+        self.assertTrue(describe.runs(status(), NOW))
+        self.assertTrue(describe.runs(status("locked", video="idle", audio="idle"), NOW))
+
+    def test_one_that_said_it_stopped_does_not(self):
+        self.assertFalse(describe.runs(status(video="stopped", audio="stopped"), NOW))
+
+    def test_one_that_fell_silent_does_not(self):
+        self.assertTrue(describe.runs(status(written=NOW - describe.STALE_SECONDS), NOW))
+        self.assertFalse(describe.runs(status(written=NOW - describe.STALE_SECONDS - 1), NOW))
+
+    def test_no_status_or_one_without_a_time_is_no_running_recorder(self):
+        for found in (None, {}, [], {"written_at": "yesterday"}, {"video": {"state": "running"}}):
+            self.assertFalse(describe.runs(found, NOW), found)
+
+
+class Lines(unittest.TestCase):
+    def said(self, found, system="linux"):
+        return " ".join(describe.lines(found, NOW, system))
+
+    def test_a_computer_whose_recorder_never_ran_is_told_how_to_start_it(self):
+        for found in (None, {}):
+            self.assertEqual(describe.lines(found, NOW),
+                             ["The recorder has not run yet. Start it with: jobos client run"])
+
+    def test_a_stopped_recorder_says_since_when(self):
+        local = time.strftime("%Y-%m-%d %H:%M", time.localtime(NOW - 3))
+        self.assertEqual(
+            describe.lines(status(video="stopped", audio="stopped"), NOW),
+            [f"The recorder is stopped since {local}. Start it with: jobos client run"])
+
+    def test_a_recorder_that_fell_silent_is_not_said_to_run(self):
+        said = self.said(status(written=NOW - 3600))
+        self.assertIn("The recorder is not running", said)
+        self.assertIn("did not say that it stopped", said)
+        self.assertIn("jobos client run", said)
+        self.assertNotIn("recording the screen", said)
+
+    def test_recording_is_said_in_one_sentence(self):
+        self.assertEqual(describe.lines(status(), NOW),
+                         ["The recorder is recording the screen and the sound."])
+
+    def test_a_track_that_is_not_written_is_named(self):
+        self.assertIn("the picture is not being written", self.said(status(video="waiting")))
+        self.assertIn("the sound is not being written", self.said(status(audio="idle")))
+        said = self.said(status(video="waiting", audio="waiting"))
+        self.assertIn("the picture and the sound are not being written", said)
+        self.assertNotIn("is recording", said)
+
+    def test_every_reason_for_not_recording_has_its_sentence(self):
+        for gate, word in (("unbound", "paired"), ("paused", "paused"), ("locked", "locked"),
+                           ("no_session", "logged in"), ("share_ended", "ended")):
+            said = self.said(status(gate, video="idle", audio="idle"))
+            self.assertIn("The recorder runs", said, gate)
+            self.assertIn(word, said, gate)
+            self.assertNotIn("is recording", said, gate)
+
+    def test_a_missing_permission_names_the_command_that_asks_for_it(self):
+        on_linux = self.said(status("consent_needed", video="idle", audio="idle"))
+        self.assertIn("the desktop has not been allowed to share the screen", on_linux)
+        self.assertIn("jobos client allow", on_linux)
+        on_a_mac = self.said(status("consent_needed", video="idle", audio="idle"), "darwin")
+        self.assertIn("macOS does not let it record the screen", on_a_mac)
+        self.assertIn("jobos client allow", on_a_mac)
+
+    def test_a_reason_this_program_does_not_know_is_still_told(self):
+        said = self.said(status("eclipse", video="idle", audio="idle"))
+        self.assertIn("records nothing", said)
+        self.assertIn("eclipse", said)
+
+    def test_what_the_recorder_reports_is_passed_on(self):
+        said = describe.lines(status(error="Windows gave no picture of the screen."), NOW)
+        self.assertEqual(said[1], "It reports: Windows gave no picture of the screen.")
+
+    def test_recordings_deleted_for_want_of_room_are_counted(self):
+        found = status()
+        found["pruned"] = {"files": 8, "bytes": 3_486_839}
+        found["disk_free_bytes"] = 3_108_192_256
+        said = describe.lines(found, NOW)
+        self.assertEqual(said[1], "It has deleted 8 recordings (3.5 MB) to keep room on the disk, "
+                                  "which has 3.1 GB free.")
+        self.assertEqual(len(describe.lines(status(), NOW)), 1, "nothing is said of none")
+
+    def test_a_recorder_without_a_capture_module_goes_by_its_signal(self):
+        found = status()
+        del found["capture"]
+        found["signal"] = ":0"
+        self.assertIn("is recording", self.said(found))
+        found["signal"] = ""
+        self.assertIn("Nobody is logged in", self.said(found))
+
+
+if __name__ == "__main__":
+    unittest.main()
