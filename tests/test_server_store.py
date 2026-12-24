@@ -248,6 +248,43 @@ class Reopening(StoreCase):
         self.assertEqual(after, before, "a file this JobOS cannot read is not written to")
 
 
+    def test_a_newer_file_is_refused_before_anything_in_it_is_created_or_altered(self):
+        """A later JobOS may lay its tables out so that what this one would create or add
+        cannot even be run against them. The refusal must not depend on that."""
+        self.store.close()
+        raw = sqlite3.connect(self.path)
+        raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'",
+                    (str(store_module.SCHEMA + 1),))
+        raw.execute("DROP TABLE pairings")
+        raw.execute("DROP TABLE segments")
+        raw.execute("CREATE TABLE segments (client TEXT, name TEXT, work TEXT, begun INTEGER)")
+        raw.commit()
+        raw.close()
+
+        def layout():
+            raw = sqlite3.connect(self.path)
+            try:
+                made = raw.execute("SELECT type, name, sql FROM sqlite_master "
+                                   "ORDER BY type, name").fetchall()
+                return made, {name: raw.execute(f"PRAGMA table_info({name})").fetchall()
+                              for kind, name, _ in made if kind == "table"}
+            finally:
+                raw.close()
+
+        before = layout()
+        self.assertNotIn("pairings", before[1])
+        try:
+            Store(self.path).close()
+        except StoreError as error:
+            self.assertEqual(error.code, "schema")
+            self.assertIn(str(store_module.SCHEMA + 1), str(error))
+        except Exception as error:
+            self.fail(f"the file was not refused for its schema: {error!r}")
+        else:
+            self.fail("a file of a newer schema was opened")
+        self.assertEqual(layout(), before, "the same tables and columns as before")
+
+
 SCHEMA_1 = """
 CREATE TABLE meta (
     key   TEXT PRIMARY KEY,

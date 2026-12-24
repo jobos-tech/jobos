@@ -160,20 +160,26 @@ class Store:
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
 
-        All of it is one transaction that also reads the file's schema number. So a file
-        that is refused, or whose upgrade fails, is left as it was, and of two programs that
-        open an older file at once the second finds it upgraded.
+        All of it is one transaction, which begins by reading the file's schema number. A
+        file of a newer schema is refused before anything is created or altered in it: a
+        later JobOS may have laid its tables out so that the statements of this one cannot
+        run against them. A file whose upgrade fails is left as it was, and of two programs
+        that open an older file at once the second finds it upgraded.
         """
         with self._write() as db:
-            for statement in filter(None, map(str.strip, _TABLES.split(";"))):
-                db.execute(statement)
-            db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
-                       (str(SCHEMA),))
-            found = int(db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0])
+            found = SCHEMA      # a new file is made at the newest schema and needs no step
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                          "AND name = 'meta'").fetchone():
+                row = db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
+                found = int(row[0]) if row else SCHEMA
             if found > SCHEMA:
                 raise StoreError("schema", f"{self.path} has schema {found}, and this JobOS "
                                            f"reads up to {SCHEMA}: a newer JobOS wrote it, "
                                            "and that is the one to run")
+            for statement in filter(None, map(str.strip, _TABLES.split(";"))):
+                db.execute(statement)
+            db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
+                       (str(SCHEMA),))
             for step in range(found + 1, SCHEMA + 1):
                 for statement in _STEPS[step]:
                     db.execute(statement)
