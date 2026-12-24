@@ -1,0 +1,207 @@
+import subprocess
+import unittest
+from unittest import mock
+
+from jobos.client.recorder import linux, needs
+
+ENCODERS = """Encoders:
+ V..... = Video
+ ------
+ V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+ V....D h264_videotoolbox    VideoToolbox H.264 Encoder (codec h264)
+ A....D libopus              libopus Opus (codec opus)
+"""
+DEVICES = """Devices:
+ D. = Demuxing supported
+ .E = Muxing supported
+ ---
+ DE pulse           Pulse audio output
+ D  x11grab         X11 screen capture, using XCB
+ D  gdigrab         GDI API Windows frame grabber
+"""
+FILTERS = """Filters:
+  T.. = Timeline support
+ ... ddagrab           |->V       Grab Windows Desktop images using Desktop Duplication API
+ ... scale             V->V       Scale the input video size and/or convert the image format.
+"""
+
+
+class Computer(unittest.TestCase):
+    """A computer made of answers: which programs exist and what they say."""
+
+    def setUp(self):
+        self.programs = {"ffmpeg", "pactl", "loginctl", "xdpyinfo", "gst-launch-1.0",
+                         "gst-inspect-1.0"}
+        self.lists = {"encoders": ENCODERS, "devices": DEVICES, "filters": FILTERS}
+        self.elements = {"pipewiresrc", "videorate", "videoconvert", "x264enc", "h264parse"}
+        self.session = ("2", "x11", False)
+        self.bindings = {linux.SYSTEM_PYTHON}
+        self.cfg = {"ffmpeg": "ffmpeg", "python": "/venv/bin/python"}
+        for stand_in in (
+                mock.patch.object(needs.shutil, "which", self.which),
+                mock.patch.object(needs.subprocess, "run", self.answer),
+                mock.patch.object(linux, "local_session", lambda: self.session),
+                mock.patch.object(linux, "has_bindings", lambda python: python in self.bindings)):
+            stand_in.start()
+            self.addCleanup(stand_in.stop)
+
+    def which(self, name):
+        return f"/usr/bin/{name}" if name in self.programs else None
+
+    def answer(self, command, **options):
+        """What a program of this computer says when it is run."""
+        program = command[0].rsplit("/", 1)[-1]
+        if program == "ffmpeg":
+            return subprocess.CompletedProcess(command, 0, self.lists[command[-1].lstrip("-")], "")
+        if program == "gst-inspect-1.0":
+            return subprocess.CompletedProcess(command, 0 if command[-1] in self.elements else 1)
+        raise AssertionError(f"not expected: {command}")
+
+    def check(self, system="linux"):
+        return {need.what: need for need in needs.check(self.cfg, system)}
+
+    def missing(self, system="linux"):
+        return sorted(what for what, need in self.check(system).items() if not need.found)
+
+
+class Lists(Computer):
+    def test_the_names_of_one_of_ffmpegs_lists(self):
+        self.assertTrue({"libx264", "libopus"} <= needs.listed("/usr/bin/ffmpeg", "encoders"))
+        self.assertIn("ddagrab", needs.listed("/usr/bin/ffmpeg", "filters"))
+        self.assertNotIn("libvpx", needs.listed("/usr/bin/ffmpeg", "encoders"))
+
+    def test_no_ffmpeg_or_one_that_does_not_run_lists_nothing(self):
+        self.assertEqual(needs.listed(None, "encoders"), set())
+        with mock.patch.object(needs.subprocess, "run", side_effect=OSError("exec format")):
+            self.assertEqual(needs.listed("/usr/bin/ffmpeg", "encoders"), set())
+
+
+class OnLinux(Computer):
+    def test_on_x11_with_everything_there_nothing_is_missing(self):
+        found = self.check()
+        self.assertEqual(self.missing(), [])
+        self.assertEqual(found["ffmpeg"].detail, "/usr/bin/ffmpeg")
+        self.assertIn("ffmpeg's x11grab", found)
+        self.assertIn("xdpyinfo", found)
+        self.assertFalse([what for what in found if "GStreamer" in what or "Python" in what],
+                         "what only Wayland needs is not asked for")
+
+    def test_a_missing_program_is_named_with_its_use_and_its_package(self):
+        self.programs -= {"xdpyinfo", "pactl"}
+        found = self.check()
+        self.assertEqual(self.missing(), ["pactl", "xdpyinfo"])
+        self.assertIn("apt install x11-utils", found["xdpyinfo"].detail)
+        self.assertIn("whether the display answers", found["xdpyinfo"].detail)
+        self.assertIn("apt install pulseaudio-utils", found["pactl"].detail)
+
+    def test_an_ffmpeg_without_an_encoder_or_a_device_is_said_to_lack_it(self):
+        self.lists["encoders"] = ENCODERS.replace("libopus", "opus")
+        self.lists["devices"] = DEVICES.replace("x11grab", "xcbgrab")
+        found = self.check()
+        self.assertEqual(self.missing(), ["ffmpeg's libopus", "ffmpeg's x11grab"])
+        self.assertIn("to encode the sound", found["ffmpeg's libopus"].detail)
+
+    def test_without_ffmpeg_only_ffmpeg_is_said_to_be_missing_of_what_it_would_bring(self):
+        self.programs.discard("ffmpeg")
+        found = self.check()
+        self.assertEqual(self.missing(), ["ffmpeg"])
+        self.assertIn("apt install ffmpeg", found["ffmpeg"].detail)
+        self.assertNotIn("ffmpeg's libx264", found)
+
+    def test_on_wayland_the_desktops_own_way_is_asked_for(self):
+        self.session = ("2", "wayland", False)
+        found = self.check()
+        self.assertEqual(self.missing(), [])
+        self.assertNotIn("xdpyinfo", found)
+        self.assertNotIn("ffmpeg's x11grab", found)
+        self.assertEqual(found["a Python with the D-Bus and GLib bindings"].detail,
+                         linux.SYSTEM_PYTHON, "the recorder's own has none; the system's does")
+
+    def test_on_wayland_each_missing_part_names_its_package(self):
+        self.session = ("2", "wayland", False)
+        self.elements -= {"x264enc", "pipewiresrc"}
+        self.programs.discard("gst-launch-1.0")
+        self.bindings = set()
+        found = self.check()
+        self.assertEqual(self.missing(), ["GStreamer's pipewiresrc", "GStreamer's x264enc",
+                                          "a Python with the D-Bus and GLib bindings",
+                                          "gst-launch-1.0"])
+        self.assertIn("gstreamer1.0-plugins-ugly", found["GStreamer's x264enc"].detail)
+        self.assertIn("gstreamer1.0-pipewire", found["GStreamer's pipewiresrc"].detail)
+        self.assertIn("python3-dbus python3-gi",
+                      found["a Python with the D-Bus and GLib bindings"].detail)
+
+    def test_a_named_interpreter_for_the_holder_counts(self):
+        self.session = ("2", "wayland", False)
+        self.bindings = {"/opt/python"}
+        self.cfg["holder_python"] = "/opt/python"
+        self.assertEqual(self.check()["a Python with the D-Bus and GLib bindings"].detail,
+                         "/opt/python")
+
+    def test_without_loginctl_nothing_is_said_about_a_session_that_cannot_be_known(self):
+        self.programs.discard("loginctl")
+        found = self.check()
+        self.assertEqual(self.missing(), ["loginctl"])
+        self.assertNotIn("xdpyinfo", found)
+        self.assertNotIn("a login at this computer's screen", found)
+
+    def test_without_a_login_at_the_screen_that_is_what_is_missing(self):
+        self.session = ("", "none", False)
+        found = self.check()
+        self.assertEqual(self.missing(), ["a login at this computer's screen"])
+        self.assertIn("SSH", found["a login at this computer's screen"].detail)
+
+
+class OnAMac(Computer):
+    def setUp(self):
+        super().setUp()
+        self.release = "27.2.1"
+        self.exists = True
+        for stand_in in (mock.patch.object(needs.platform, "mac_ver",
+                                           lambda: (self.release, ("", "", ""), "arm64")),
+                         mock.patch.object(needs.os.path, "exists", lambda path: self.exists)):
+            stand_in.start()
+            self.addCleanup(stand_in.stop)
+
+    def test_with_the_application_built_and_a_recent_macos_nothing_is_missing(self):
+        found = self.check("darwin")
+        self.assertEqual(self.missing("darwin"), [])
+        self.assertIn("ffmpeg's h264_videotoolbox", found)
+        self.assertEqual(found["macOS 15 or later"].detail, "27.2.1")
+
+    def test_an_old_macos_and_a_missing_application_are_named(self):
+        self.release, self.exists = "14.7", False
+        self.cfg["app"] = "/opt/JobOS.app/Contents/MacOS/JobOS"
+        found = self.check("darwin")
+        self.assertEqual(self.missing("darwin"), ["macOS 15 or later", "the helper application"])
+        self.assertIn("14.7", found["macOS 15 or later"].detail)
+        self.assertIn("/opt/JobOS.app", found["the helper application"].detail)
+        self.assertIn("helpers/macos/build.sh", found["the helper application"].detail)
+
+    def test_an_ffmpeg_without_videotoolbox_is_said_to_lack_it(self):
+        self.lists["encoders"] = ENCODERS.replace("h264_videotoolbox", "h264_vt")
+        self.assertEqual(self.missing("darwin"), ["ffmpeg's h264_videotoolbox"])
+
+
+class OnWindows(Computer):
+    def test_both_ways_to_the_screen_are_asked_for(self):
+        found = self.check("win32")
+        self.assertEqual(self.missing("win32"), [])
+        self.assertTrue({"ffmpeg's ddagrab", "ffmpeg's gdigrab", "ffmpeg's libx264",
+                         "ffmpeg's libopus"} <= set(found))
+
+    def test_a_missing_ffmpeg_names_winget_and_the_new_terminal(self):
+        self.programs.discard("ffmpeg")
+        found = self.check("win32")
+        self.assertEqual(self.missing("win32"), ["ffmpeg"])
+        self.assertIn("winget install Gyan.FFmpeg", found["ffmpeg"].detail)
+        self.assertIn("new terminal", found["ffmpeg"].detail)
+
+
+class Elsewhere(Computer):
+    def test_another_system_has_no_capture_module(self):
+        self.assertEqual(self.missing("freebsd14"), ["a capture module for freebsd14"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -52,6 +52,9 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     allow = actions.add_parser(
         "allow", help="let the recorder see the screen, where the system has to be asked")
     allow.set_defaults(run=_allow)
+    check = actions.add_parser("check", help="see whether this computer has what the recorder "
+                                             "needs")
+    check.set_defaults(run=_check)
 
     upload = actions.add_parser("upload", help="send finished recordings to the server")
     upload.add_argument("--once", action="store_true",
@@ -257,6 +260,28 @@ def _stop(args: argparse.Namespace) -> int:
         print(f"jobos: the recorder did not end within {STOP_SECONDS} seconds", file=sys.stderr)
         return 1
     print("The recorder has ended.")
+    return 0
+
+
+def _check(args: argparse.Namespace) -> int:
+    from jobos.client.recorder import needs, supervisor
+
+    settings = supervisor.settings_path()
+    try:
+        cfg = supervisor.load_config(settings)
+    except (OSError, ValueError) as error:
+        print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
+        return 1
+    found = needs.check(cfg, _system())
+    for need in found:
+        print(f"{'ok      ' if need.found else 'missing '} {need.what}"
+              f"{': ' if need.detail else ''}{need.detail}")
+    missing = sum(not need.found for need in found)
+    if missing:
+        print(f"{missing} of {len(found)} missing. The recorder starts all the same, and "
+              "records once they are there.")
+        return 1
+    print("This computer has what the recorder needs.")
     return 0
 
 

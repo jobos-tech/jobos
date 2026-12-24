@@ -405,6 +405,23 @@ class TwoComputers(unittest.TestCase):
         self.assertFalse((self.client_dirs.state / "allow-screen.request").exists(),
                          "the request is withdrawn, so that no dialog opens later")
 
+    def test_check_lists_what_is_there_and_what_is_missing(self):
+        from jobos.client.recorder import needs
+        found = [needs.Need("ffmpeg", True, "/usr/bin/ffmpeg"),
+                 needs.Need("ffmpeg's libopus", True),
+                 needs.Need("xdpyinfo", False, "it tells whether the display answers")]
+        with mock.patch.object(needs, "check", lambda cfg, system: found):
+            code, out, _ = self.client("check")
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines()[:3], [
+            "ok       ffmpeg: /usr/bin/ffmpeg", "ok       ffmpeg's libopus",
+            "missing  xdpyinfo: it tells whether the display answers"])
+        self.assertIn("1 of 3 missing", out)
+        with mock.patch.object(needs, "check", lambda cfg, system: found[:2]):
+            code, out, _ = self.client("check")
+        self.assertEqual(code, 0)
+        self.assertIn("has what the recorder needs", out)
+
     def test_allow_needs_a_running_recorder(self):
         code, _, err = self.allow()
         self.assertEqual(code, 1)

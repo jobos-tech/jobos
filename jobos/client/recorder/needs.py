@@ -1,0 +1,145 @@
+"""What the recorder needs on this computer, and whether it is there.
+
+The recorder is Python and needs no Python package, but it works through programs of the
+system: `ffmpeg` everywhere, and per system what the capture module's own description names.
+A missing one does not stop the recorder from starting. It stops it from recording, and what
+the recorder can then say about it is not always clear. `jobos client check` asks beforehand.
+
+The hints name the packages of Debian and Ubuntu, where they were tried. Other distributions
+have the same programs under their own names.
+"""
+
+from __future__ import annotations
+
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Need:
+    what: str
+    found: bool
+    detail: str = ""
+    """Where it is, when found; what to do about it, when not."""
+
+
+def check(cfg: dict, system: str = sys.platform) -> list[Need]:
+    """What the recorder with the settings `cfg` needs on this computer, found or not."""
+    ffmpeg = shutil.which(cfg["ffmpeg"])
+    needs = [Need("ffmpeg", bool(ffmpeg), ffmpeg or _install_ffmpeg(system))]
+    if system == "linux":
+        return needs + _linux(cfg, ffmpeg)
+    if system == "darwin":
+        return needs + _macos(cfg, ffmpeg)
+    if system == "win32":
+        return needs + _windows(ffmpeg)
+    return needs + [Need(f"a capture module for {system}", False,
+                         "JobOS records on Linux, macOS and Windows")]
+
+
+def _install_ffmpeg(system: str) -> str:
+    how = {"linux": "Debian and Ubuntu: apt install ffmpeg",
+           "darwin": "with Homebrew: brew install ffmpeg",
+           "win32": "winget install Gyan.FFmpeg, then open a new terminal"}.get(system, "")
+    return f"install it ({how}) or name its place as \"ffmpeg\" in the recorder's settings"
+
+
+def listed(ffmpeg: str | None, what: str) -> set[str]:
+    """The names in one of ffmpeg's lists: `encoders`, `devices` or `filters`.
+
+    Every line of such a list is a column of flags and then the name.
+    """
+    if not ffmpeg:
+        return set()
+    try:
+        shown = subprocess.run([ffmpeg, "-hide_banner", f"-{what}"], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {fields[1] for line in shown.splitlines() if len(fields := line.split()) >= 2}
+
+
+def _can(ffmpeg: str | None, what: str, wanted: dict[str, str]) -> list[Need]:
+    """One need for each of ffmpeg's `what` in `wanted`, which maps a name to its use."""
+    if not ffmpeg:
+        return []
+    names = listed(ffmpeg, what)
+    return [Need(f"ffmpeg's {name}", name in names,
+                 "" if name in names else f"this ffmpeg lacks it; it is needed {use}")
+            for name, use in wanted.items()]
+
+
+def _program(name: str, use: str, package: str) -> Need:
+    found = shutil.which(name)
+    return Need(name, bool(found),
+                found or f"{use}. Debian and Ubuntu: apt install {package}")
+
+
+def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
+    from jobos.client.recorder import linux
+
+    needs = _can(ffmpeg, "encoders", {"libx264": "to encode the pictures",
+                                     "libopus": "to encode the sound"})
+    needs += _can(ffmpeg, "devices", {"pulse": "to read the sound"})
+    needs.append(_program("pactl", "it tells which sound devices are in use",
+                          "pulseaudio-utils"))
+    needs.append(_program("loginctl", "it tells who is logged in at the screen", "systemd"))
+    if not needs[-1].found:
+        return needs
+    _session, kind, _locked = linux.local_session()
+    if kind == "x11":
+        needs += _can(ffmpeg, "devices", {"x11grab": "to read the screen"})
+        needs.append(_program("xdpyinfo", "it tells whether the display answers", "x11-utils"))
+    elif kind == "wayland":
+        needs.append(_program("gst-launch-1.0", "it reads the screen that the desktop shares",
+                              "gstreamer1.0-tools"))
+        inspect = shutil.which("gst-inspect-1.0")
+        for element, package in (("pipewiresrc", "gstreamer1.0-pipewire"),
+                                 ("videorate", "gstreamer1.0-plugins-base"),
+                                 ("videoconvert", "gstreamer1.0-plugins-base"),
+                                 ("x264enc", "gstreamer1.0-plugins-ugly"),
+                                 ("h264parse", "gstreamer1.0-plugins-bad")):
+            found = bool(inspect) and subprocess.run(
+                [inspect, "--exists", element], stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+            needs.append(Need(f"GStreamer's {element}", found,
+                              "" if found else f"Debian and Ubuntu: apt install {package}"))
+        python = next((python for python in (cfg.get("holder_python"), cfg.get("python"),
+                                             linux.SYSTEM_PYTHON)
+                       if python and linux.has_bindings(python)), None)
+        needs.append(Need("a Python with the D-Bus and GLib bindings", bool(python),
+                          python or "it asks the desktop to share the screen. Debian and "
+                                    "Ubuntu: apt install python3-dbus python3-gi"))
+    else:
+        needs.append(Need("a login at this computer's screen", False,
+                          "run this in a terminal of the desktop that is to be recorded; "
+                          "a login over SSH has no screen"))
+    return needs
+
+
+def _macos(cfg: dict, ffmpeg: str | None) -> list[Need]:
+    from jobos.client.recorder import macos
+
+    release = platform.mac_ver()[0]
+    recent = int(release.split(".")[0] or 0) >= 15 if release else False
+    needs = [Need("macOS 15 or later", recent,
+                  release if recent else f"this is macOS {release or 'of an unknown version'}")]
+    app = cfg.get("app") or macos.APP
+    needs.append(Need("the helper application", os.path.exists(app),
+                      app if os.path.exists(app) else
+                      f"it is not at {app}; build it with helpers/macos/build.sh of the JobOS "
+                      "repository, whose README says how"))
+    return needs + _can(ffmpeg, "encoders", {"h264_videotoolbox": "to encode the pictures",
+                                            "libopus": "to encode the sound"})
+
+
+def _windows(ffmpeg: str | None) -> list[Need]:
+    return (_can(ffmpeg, "encoders", {"libx264": "to encode the pictures",
+                                     "libopus": "to encode the sound"})
+            + _can(ffmpeg, "filters", {"ddagrab": "to read the screen"})
+            + _can(ffmpeg, "devices", {"gdigrab": "to read the screen where the first way "
+                                                  "gives no picture"}))
