@@ -28,6 +28,16 @@ ROW_SELECTOR = '[role=treeitem][data-item-type=chat][data-fui-tree-item-value$="
 MARKED_ITEM = "[role=menuitem][data-jobos-mark]"
 """The selector of the menu item that `MARK_ITEM` has tagged."""
 
+MESSAGE_ID = "[1-9][0-9]{12}"
+"""The pattern of a message's id: the time the service received the message, in
+milliseconds, which is 13 digits and begins with no zero. The scripts and the reader go by
+this one pattern, so that they cannot disagree about which row is a message."""
+
+# Whether a text is the id of a message, and nothing else beside it.
+_IS_MESSAGE = r"""
+  const isMessage = (mid) => /^""" + MESSAGE_ID + r"""$/.test(mid || '');
+"""
+
 # A chat's row in the list is a tree item of the type `chat` whose value ends with a bar
 # and the conversation's id.
 _ROW_OF = r"""
@@ -146,10 +156,10 @@ UP = r"""() => {
 # and `oldest`, the id of the oldest message on the page whether it is given or not: by it
 # the reader sees whether what it has read reaches back to what is known already.
 #
-# A message is `[data-tid=chat-pane-message]` with a `data-mid` of 13 digits, which is the
-# time the service received it, in milliseconds. A message that is still being sent shows a
-# longer number of the sender's own until then, and a line that is no message shows none:
-# neither is read. The words are the text of `content-<id>`, the author that of
+# A message is `[data-tid=chat-pane-message]` with a `data-mid` of the pattern `MESSAGE_ID`,
+# which is the time the service received it, in milliseconds. A message that is still being
+# sent shows a longer number of the sender's own until then, and a line that is no message
+# shows none: neither is read. The words are the text of `content-<id>`, the author that of
 # `author-<id>`, and the files the lines of `attachments-<id>`.
 #
 # A quoted message (`[data-tid=quoted-reply-card]`) is taken out of the words and given
@@ -161,18 +171,18 @@ UP = r"""() => {
 #
 # Instead of messages the answer is `{error: 'wrong_chat'}` while the header does not carry
 # the conversation's id, and `{error: 'no_pane'}` without a message pane.
-MESSAGES = r"""({id, after}) => {""" + _CUT + r"""
+MESSAGES = r"""({id, after}) => {""" + _CUT + _IS_MESSAGE + r"""
   if (!document.getElementById('chat-header-' + id)) return {error: 'wrong_chat'};
   if (!document.querySelector('[data-tid=message-pane-list-viewport]')) {
     return {error: 'no_pane'};
   }
   const shown = (element) => (element && element.innerText) || '';
-  const floor = /^\d{13}$/.test(after || '') ? Number(after) : 0;
+  const floor = isMessage(after) ? Number(after) : 0;
   const rows = [];
   let oldest = '';
   for (const row of document.querySelectorAll('[data-tid=chat-pane-message]')) {
     const mid = row.dataset.mid || '';
-    if (!/^\d{13}$/.test(mid)) continue;
+    if (!isMessage(mid)) continue;
     if (!oldest || Number(mid) < Number(oldest)) oldest = mid;
     if (Number(mid) <= floor) continue;
     const body = document.getElementById('content-' + mid);

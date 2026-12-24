@@ -226,6 +226,23 @@ class Messages(InThePage):
                                            "text": "Which tests are still open?",
                                            "files": [], "images": 0})
 
+    def test_a_row_whose_id_only_resembles_a_message_id_is_no_message(self):
+        self.show()
+        self.open(RELEASE)
+        # Thirteen digits that begin with a zero, and a longer number that ends as an id does.
+        self.run_in_page("""(ids) => {
+            const row = document.querySelector('[data-tid=chat-pane-message][data-mid]');
+            for (const mid of ids) {
+                const copy = row.cloneNode(true);
+                copy.setAttribute('data-mid', mid);
+                row.parentElement.append(copy);
+            }
+        }""", ["0798000000000", "55" + at(1)])
+        seen = self.messages(RELEASE)
+        self.assertEqual([row["id"] for row in seen["rows"]],
+                         [at(n) for n in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12)])
+        self.assertEqual(seen["oldest"], at(0), "and it is not the oldest message either")
+
     def test_a_quote_is_given_apart_and_a_link_preview_is_left_out(self):
         self.show()
         self.open(RELEASE)

@@ -19,10 +19,10 @@ A hidden tab draws nothing by itself, and the application finishes showing a cha
 switched to only when a frame is drawn. So a frame is asked for after each click and each
 scroll.
 
-A message is a row whose id has 13 digits, which is the time the service received it in
-milliseconds. A message that is still being sent shows a longer number. Taken for the
-newest message of its chat, that number would hide every later message, so no such id is
-ever read or read after.
+A message is a row whose id has 13 digits and begins with no zero, which is the time the
+service received it in milliseconds. A message that is still being sent shows a longer
+number. Taken for the newest message of its chat, that number would hide every later
+message, so no such id is ever read or read after.
 
 Nothing here types, sends, reacts or changes a setting.
 """
@@ -92,7 +92,7 @@ SAFE_ID = re.compile(r"[A-Za-z0-9:@._-]+")
 with a quote or a bracket in it would make the selector, and so the click, mean something
 else."""
 
-MESSAGE_ID = re.compile(r"\d{13}")
+MESSAGE_ID = re.compile(scripts.MESSAGE_ID)
 
 
 class _Failed(Exception):

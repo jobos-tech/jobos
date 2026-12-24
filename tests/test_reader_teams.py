@@ -534,12 +534,15 @@ class TheFirstRead(Case):
 
     def test_an_id_that_is_no_message_id_is_not_read_after(self):
         # A message that is being sent shows a longer number; taken as the newest message
-        # held it would hide every later one.
-        page = self.page(chat(A))
-        found = self.one(A, last={A: "1798000600000123456"}, since=int(at(1)))
-        self.assertEqual(page.steps[5], ("messages", {"id": A, "after": ""}))
-        self.assertEqual(found["messages"], [message(0, True), message(1, True), message(2),
-                                             message(3), message(4)])
+        # held it would hide every later one. And an id is a time, which begins with no zero.
+        for last in ("1798000600000123456", "0798000600000"):
+            with self.subTest(last):
+                self.clock = Clock()
+                page = self.page(chat(A))
+                found = self.one(A, last={A: last}, since=int(at(1)))
+                self.assertEqual(page.steps[5], ("messages", {"id": A, "after": ""}))
+                self.assertEqual(found["messages"], [message(0, True), message(1, True),
+                                                     message(2), message(3), message(4)])
 
     def test_a_later_read_gives_no_older_rows_and_marks_what_came_while_switched_off(self):
         self.page(chat(A, numbers=range(40)))
