@@ -56,6 +56,11 @@ def delivery(*reads, names=("User Name",), **more):
             "list": [], "reads": list(reads), **more}
 
 
+def listed(chat=CHAT, index=0, **more):
+    """A row of the list of conversations as a reader delivers it."""
+    return {**LISTED, "id": chat, "index": index, **more}
+
+
 def with_message(**changes):
     return delivery(read({**said(5), **changes}))
 
@@ -829,6 +834,265 @@ class Edits(TasksCase):
         self.assertEqual(self.edit(since=SINCE + 100), 0)
         self.assertEqual(self.versions(), [(1, "working")])
         self.assertEqual(self.whole()["text"], "Please send the report today.")
+
+
+class Plan(TasksCase):
+    def plan(self, job="acme"):
+        return self.tasks.plan(job, "teams")
+
+    def known(self, chat=CHAT, job="acme"):
+        return self.plan(job)["known"][chat]
+
+    def test_the_plan_tells_what_the_list_said_of_each_conversation(self):
+        self.assertEqual(self.plan(), {"known": {}, "force": [],
+                                       "limits": {"reads": 5, "rotation": 3, "seconds": 40}})
+        rows = [listed(), listed(OTHER_CHAT, 1, section="pinned", unread=True)]
+        self.deliver(**{"list": rows})
+        self.assertEqual(self.plan()["known"], {
+            CHAT: {"index": 0, "section": "chats", "unread": False, "read": 0.0, "last": ""},
+            OTHER_CHAT: {"index": 1, "section": "pinned", "unread": True, "read": 0.0, "last": ""}})
+        self.assertIs(type(self.known()["read"]), float)
+        self.assertIs(self.known()["unread"], False)
+        self.assertIs(self.known(OTHER_CHAT)["unread"], True)
+
+    def test_a_newer_list_replaces_what_an_older_one_said(self):
+        self.deliver(**{"list": [listed(), listed(OTHER_CHAT, 1)]})
+        self.deliver(**{"list": [listed(OTHER_CHAT, 0, section="pinned", unread=True),
+                                 listed(CHAT, 4)]})
+        self.assertEqual((self.known()["index"], self.known(OTHER_CHAT)),
+                         (4, {"index": 0, "section": "pinned", "unread": True, "read": 0.0,
+                              "last": ""}))
+        self.deliver(**{"list": [listed(OTHER_CHAT, 2)]})
+        self.assertEqual(self.known(OTHER_CHAT),
+                         {"index": 2, "section": "chats", "unread": False, "read": 0.0, "last": ""})
+        self.assertEqual(self.known()["index"], 4,
+                         "a conversation the list no longer shows keeps the place it had")
+        self.deliver(**{"list": [{"id": CHAT}]})
+        self.assertEqual(self.known(),
+                         {"index": None, "section": "", "unread": False, "read": 0.0, "last": ""})
+
+    def test_a_conversation_goes_by_the_title_of_the_list_when_its_read_gives_none(self):
+        self.deliver(read(said(5), title=""), **{"list": [listed()]})
+        self.assertEqual(self.whole()["title"], "Ben Sample")
+        self.deliver(**{"list": [listed(title="")]})
+        self.assertEqual(self.whole()["title"], "Ben Sample")
+        self.deliver(**{"list": [listed(title="Ben S. Sample")]})
+        self.assertEqual(self.whole()["title"], "Ben S. Sample")
+
+    def test_a_good_read_tells_when_the_conversation_was_read_and_its_newest_message(self):
+        sending = SINCE * 1_000_000 + 9  # the id of a message that is still being sent
+        rows = [said(5), said(8, context=True), said(6, author="User Name"),
+                {**said(9), "id": str(sending), "sent": sending}]
+        self.deliver(read(*rows))
+        self.assertEqual(self.known(), {"index": None, "section": "", "unread": False,
+                                        "read": ENDED, "last": str(SINCE + 8)})
+        self.deliver(read(said(3, context=True)), ended=ENDED + 60)
+        self.assertEqual((self.known()["read"], self.known()["last"]),
+                         (ENDED + 60, str(SINCE + 8)), "an older message is not the newest")
+        self.deliver(read(chat=OTHER_CHAT), ended=ENDED + 120)
+        self.assertEqual((self.known(OTHER_CHAT)["read"], self.known(OTHER_CHAT)["last"]),
+                         (ENDED + 120, ""))
+        self.assertEqual(self.known()["read"], ENDED + 60)
+
+    def test_a_read_that_failed_or_was_skipped_tells_nothing_of_its_conversation(self):
+        self.deliver(read(said(5)), read(said(6), chat=OTHER_CHAT))
+        before = self.plan()["known"]
+        self.deliver({**read(said(7)), "ok": False, "error": "not_open"},
+                     {**read(said(8), chat=OTHER_CHAT), "skipped": True},
+                     {"id": "19:ghi@thread.v2", "ok": False, "error": "not_open"},
+                     ended=ENDED + 60)
+        self.assertEqual(self.plan()["known"], before)
+        self.assertEqual(sorted(before), [CHAT, OTHER_CHAT])
+
+    def test_a_pass_that_failed_changes_nothing_that_is_known(self):
+        self.deliver(read(said(5)), **{"list": [listed()]})
+        before = self.plan()
+        self.deliver(read(said(6)), ok=False, error="deadline", ended=ENDED + 60,
+                     **{"list": [listed(index=3, unread=True), listed(OTHER_CHAT, 0)]})
+        self.assertEqual(self.plan(), before)
+
+    def test_the_conversations_of_tasks_that_were_taken_are_to_be_read_at_every_pass(self):
+        chats = {state: f"19:{state}@thread.v2" for state in tasks_module.STATES}
+        for number, (state, chat) in enumerate(chats.items()):
+            self.brought(state, 5 + number, chat=chat)
+        self.assertEqual(self.plan()["force"], [chats["ready"], chats["working"]])
+        self.brought("working", 15, chat=chats["working"])
+        self.assertEqual(self.plan()["force"], [chats["ready"], chats["working"]],
+                         "a conversation with two such tasks is named once")
+        self.deliver(read(chat=chats["ready"]), ended=ENDED + 60)
+        self.assertEqual(self.plan()["force"], [chats["working"], chats["ready"]],
+                         "the one that was read longest ago comes first")
+        for task in self.tasks.tasks("acme", "open"):
+            self.tasks.close("acme", task["id"], "dismissed")
+        self.assertEqual(self.plan()["force"], [])
+
+    def test_the_plan_is_made_for_one_job(self):
+        self.deliver(read(said(9)), job="acme", **{"list": [listed(index=2)]})
+        self.brought("working", 6, job="globex")
+        self.assertEqual((self.plan("acme")["force"], self.plan("globex")["force"]), ([], [CHAT]))
+        self.assertEqual(self.known(job="acme"), {"index": 2, "section": "chats", "unread": False,
+                                                  "read": ENDED, "last": str(SINCE + 9)})
+        self.assertEqual(self.known(job="globex"), {"index": None, "section": "", "unread": False,
+                                                    "read": ENDED, "last": str(SINCE + 6)})
+        self.assertEqual(self.plan("initech")["known"], {})
+
+    def test_the_plan_is_asked_for_an_application_the_reader_delivers_from(self):
+        for source in ("mail", "", None, ["teams"]):
+            with self.subTest(source=source):
+                why = self.refused("bad_request", self.tasks.plan, "acme", source)
+                self.assertTrue(why.startswith("source "), why)
+
+    def test_what_a_caller_does_with_a_plan_changes_no_later_plan(self):
+        plan = self.plan()
+        plan["limits"]["reads"] = 99
+        self.assertEqual(self.plan()["limits"], {"reads": 5, "rotation": 3, "seconds": 40})
+
+
+class Health(TasksCase):
+    SENTENCE = "Chrome is closed or the extension is not connected."
+
+    def fails(self, error="not_connected", detail=SENTENCE, **more):
+        return self.deliver(ok=False, error=error, detail=detail, **more)
+
+    def health(self, client="c_1", job="acme"):
+        [row] = [row for row in self.tasks.reader(job) if row["client"] == client]
+        return row
+
+    def counted(self, client="c_1", job="acme"):
+        health = self.health(client, job)
+        return health["failed"], health["busy"]
+
+    def events(self, job="acme"):
+        rows = self.connection.execute(
+            "SELECT kind, client, source, conversation, error, detail, at FROM reader_events "
+            "WHERE job = ? ORDER BY id", (job,))
+        return [tuple(row) for row in rows]
+
+    def test_a_good_delivery_is_the_last_and_the_last_good_one(self):
+        self.assertEqual(self.tasks.reader("acme"), [])
+        self.deliver(read(said(5)))
+        self.assertEqual(self.tasks.reader("acme"), [{
+            "client": "c_1", "source": "teams", "last": self.clock.now, "good": self.clock.now,
+            "error": "", "detail": "", "failed": 0, "busy": 0, "seconds": 9.2,
+            "frames": {"asked": 14, "late": 0, "worst": 0.4, "redraws": 0, "redraw": "x11"}}])
+
+    def test_a_delivery_that_failed_is_counted_and_keeps_the_error_and_its_sentence(self):
+        self.deliver()
+        good = self.clock.now
+        for count in (1, 2):
+            self.clock.now += 60
+            self.assertEqual(self.fails(), {"ok": True, "filed": 0, "closed": 0})
+            health = self.health()
+            self.assertEqual((health["last"], health["good"], health["failed"]),
+                             (self.clock.now, good, count))
+            self.assertEqual((health["error"], health["detail"]),
+                             ("not_connected", self.SENTENCE))
+        self.clock.now += 60
+        self.deliver()
+        health = self.health()
+        self.assertEqual((health["last"], health["good"], health["failed"], health["error"],
+                          health["detail"]), (self.clock.now, self.clock.now, 0, "", ""))
+
+    def test_a_reader_that_never_read_has_no_last_good_delivery(self):
+        self.fails()
+        self.assertEqual((self.health()["good"], self.health()["failed"]), (None, 1))
+
+    def test_a_delivery_that_found_the_browser_busy_is_counted_apart(self):
+        self.deliver()
+        good = self.clock.now
+        self.fails()
+        self.fails()
+        self.clock.now += 60
+        self.fails("busy", "The browser is busy.")
+        health = self.health()
+        self.assertEqual((health["failed"], health["busy"], health["error"], health["detail"]),
+                         (2, 1, "busy", "The browser is busy."))
+        self.assertEqual((health["last"], health["good"]), (self.clock.now, good))
+        self.fails("busy")
+        self.assertEqual(self.counted(), (2, 2))
+        self.assertEqual(self.events(), [])
+        self.fails()
+        self.assertEqual(self.counted(), (3, 0), "busy passes between do not end a row of failures")
+        self.assertEqual([event[0] for event in self.events()], ["failing"])
+        self.fails("busy")
+        self.assertEqual(self.counted(), (3, 1))
+        self.deliver()
+        self.assertEqual(self.counted(), (0, 0))
+
+    def test_an_event_is_kept_when_the_third_delivery_in_a_row_fails_and_when_it_works_again(self):
+        self.deliver()
+        self.fails()
+        self.fails()
+        self.assertEqual(self.events(), [])
+        self.clock.now += 60
+        self.fails("signed_out", "The application asks for a sign-in.")
+        failing = ("failing", "c_1", "teams", "", "signed_out",
+                   "The application asks for a sign-in.", self.clock.now)
+        self.assertEqual(self.events(), [failing])
+        self.clock.now += 60
+        self.deliver()
+        working = ("working", "c_1", "teams", "", "", "", self.clock.now)
+        self.assertEqual(self.events(), [failing, working])
+        self.deliver()
+        self.assertEqual(self.events(), [failing, working], "a second good delivery is no news")
+        for _ in range(4):
+            self.fails()
+        self.assertEqual([event[0] for event in self.events()], ["failing", "working", "failing"],
+                         "and neither is the fourth failure in a row")
+        self.deliver()
+        self.assertEqual([event[0] for event in self.events()],
+                         ["failing", "working", "failing", "working"])
+
+    def test_reading_that_works_again_after_fewer_failures_is_no_event(self):
+        for _ in range(2):
+            self.fails()
+            self.fails()
+            self.deliver()
+        self.assertEqual(self.events(), [])
+        self.assertEqual(self.counted(), (0, 0))
+
+    def test_an_event_is_kept_when_a_read_could_not_give_back_an_unread_mark(self):
+        elsewhere = "19:ghi@thread.v2"
+        self.deliver(read(said(5), mark="restored"), read(said(6), chat=OTHER_CHAT, mark="lost"),
+                     {"id": elsewhere, "ok": False, "error": "not_open", "mark": "lost"})
+        at = self.clock.now
+        self.assertEqual(self.events(), [("mark_lost", "c_1", "teams", OTHER_CHAT, "", "", at),
+                                         ("mark_lost", "c_1", "teams", elsewhere, "", "", at)])
+        self.assertEqual(self.count("tasks"), 2, "what such a read gave is filed all the same")
+
+    def test_an_event_is_kept_when_a_read_could_not_reach_what_was_read_before(self):
+        self.assertEqual(self.deliver(read(said(5), said(6), complete=False))["filed"], 2)
+        incomplete = ("incomplete", "c_1", "teams", CHAT, "", "", self.clock.now)
+        self.assertEqual(self.events(), [incomplete])
+        self.deliver(read(said(7)),
+                     {"id": OTHER_CHAT, "ok": False, "error": "not_open", "complete": False})
+        self.assertEqual(self.events(), [incomplete], "a read that failed left no gap")
+
+    def test_a_pass_that_failed_keeps_no_event_of_its_reads(self):
+        self.fails(reads=[read(said(5), mark="lost", complete=False)])
+        self.assertEqual(self.events(), [])
+
+    def test_the_health_is_kept_for_each_computer_of_each_job(self):
+        self.fails(client="c_2")
+        self.fails(client="c_2")
+        self.deliver(client="c_1")
+        self.fails(client="c_2", job="globex")
+        self.fails(client="c_2")
+        self.assertEqual([(row["client"], row["failed"]) for row in self.tasks.reader("acme")],
+                         [("c_1", 0), ("c_2", 3)])
+        self.assertEqual([(row["client"], row["failed"]) for row in self.tasks.reader("globex")],
+                         [("c_2", 1)])
+        self.assertEqual([event[:2] for event in self.events()], [("failing", "c_2")])
+        self.assertEqual(self.events("globex"), [])
+        self.assertEqual(self.tasks.reader("initech"), [])
+
+    def test_the_figures_of_the_tab_are_those_of_the_last_delivery(self):
+        self.deliver()
+        body = delivery(frames={"worst": 24.5, "late": 2, "asked": 3})
+        del body["seconds"]
+        self.tasks.file("acme", "c_1", body)
+        self.assertEqual((self.health()["seconds"], self.health()["frames"]),
+                         (None, {"asked": 3, "late": 2, "worst": 24.5}))
 
 
 class Jobs(TasksCase):

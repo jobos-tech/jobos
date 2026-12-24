@@ -20,6 +20,12 @@ A draft is the reply the person is to send in the task's conversation. It is `re
 awaits the person and `superseded` from the moment it no longer does: a newer draft took its
 place, or its task was closed. A task has at most one draft that is ready, and a task is
 `ready` exactly while it has one.
+
+A reader keeps nothing itself. Before each pass it asks for a plan: what the server knows of
+each conversation, and which conversations it must read now. So a second computer of the same
+job, or a computer that was paired anew, goes on where the first one stopped. What each
+delivery says of the reader itself is kept as the health of that reader, and the few things
+somebody should hear of are kept as events.
 """
 
 from __future__ import annotations
@@ -51,6 +57,18 @@ EARLIER = 25
 PREVIEW = 200
 """How many characters of its message the list of tasks gives for each task."""
 
+LIMITS = {"reads": 5, "rotation": 3, "seconds": 40}
+"""What one pass may take, as every plan says it: the conversations it opens at most, how
+many of those may go to the conversations read longest ago, and the seconds it has for its
+reads."""
+
+FAILING = 3
+"""How many deliveries in a row must have failed before that is kept as an event."""
+
+BUSY = "busy"
+"""The error of a pass that could not have the browser because another caller was using it.
+Nothing is wrong then, so such deliveries are counted apart from those that failed."""
+
 STATES = ("new", "working", "ready", "closed")
 CARD_STATES = ("working", "blocked", "ended")
 """What can be reported of the card on which an agent works on a task."""
@@ -65,12 +83,21 @@ _MESSAGE_ID = re.compile(r"[1-9][0-9]{12}")
 _MILLISECONDS = 10 ** 13  # every time in milliseconds that has 13 digits is below this
 _COUNT = 2 ** 31          # a count below this fits every column and every reader
 
+# Times are seconds since 1970 by the server's clock, with two exceptions. `messages.sent` is
+# the application's time in milliseconds. `conversations.read_at` is the `ended` of the delivery
+# that read the conversation, by the clock of the computer that read it: the reader holds it
+# against that same clock when it plans its next pass.
 TABLES = """
 CREATE TABLE IF NOT EXISTS conversations (
-    job    TEXT NOT NULL,
-    source TEXT NOT NULL,
-    id     TEXT NOT NULL,
-    title  TEXT NOT NULL DEFAULT '',
+    job      TEXT NOT NULL,
+    source   TEXT NOT NULL,
+    id       TEXT NOT NULL,
+    title    TEXT NOT NULL DEFAULT '',
+    section  TEXT NOT NULL DEFAULT '',
+    position INTEGER,
+    unread   INTEGER NOT NULL DEFAULT 0,
+    read_at  REAL,
+    last     TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (job, source, id)
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -118,7 +145,37 @@ CREATE TABLE IF NOT EXISTS drafts (
     replaced_at  REAL
 );
 CREATE INDEX IF NOT EXISTS drafts_by_task ON drafts (task);
+CREATE TABLE IF NOT EXISTS readers (
+    job     TEXT NOT NULL,
+    client  TEXT NOT NULL,
+    source  TEXT NOT NULL,
+    last_at REAL NOT NULL,
+    good_at REAL,
+    error   TEXT NOT NULL DEFAULT '',
+    detail  TEXT NOT NULL DEFAULT '',
+    failed  INTEGER NOT NULL DEFAULT 0,
+    busy    INTEGER NOT NULL DEFAULT 0,
+    seconds REAL,
+    frames  TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (job, client, source)
+);
+CREATE TABLE IF NOT EXISTS reader_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    job          TEXT NOT NULL,
+    client       TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    at           REAL NOT NULL,
+    kind         TEXT NOT NULL,
+    conversation TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
+    detail       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS reader_events_by_job ON reader_events (job, id);
 """
+
+# A conversation goes by the newest title that was given for it. A list or a read that gives
+# none leaves the title that is known.
+_TITLE = "title = CASE WHEN excluded.title != '' THEN excluded.title ELSE title END"
 
 # A task with what the list says of it: the author and the words of its message and the title
 # of its conversation.
@@ -184,23 +241,86 @@ class Tasks:
         closed.
         """
         delivery = _delivery(body)
+        reader = (job, client, delivery["source"])
         filed = 0
         with self._write() as db:
             at = self.clock()
+            self._health(db, reader, delivery, at)
+            # A pass that failed read nothing, so nothing it carries is taken for read.
             if delivery["ok"]:
+                self._listed(db, job, delivery)
                 for read in delivery["reads"]:
-                    filed += self._read(db, job, delivery, read, at)
+                    filed += self._read(db, reader, delivery, read, at)
         return {"ok": True, "filed": filed, "closed": 0}
 
-    def _read(self, db, job: str, delivery: dict, read: dict, at: float) -> int:
+    def _health(self, db, reader: tuple, delivery: dict, at: float) -> None:
+        """Keep what a delivery says of the reader itself, and an event where that is news:
+        the delivery with which a row of failures reaches `FAILING`, and the good one that
+        ends such a row. A pass that found the browser busy neither fails nor ends a row."""
+        was = db.execute("SELECT failed, busy FROM readers WHERE job = ? AND client = ? "
+                         "AND source = ?", reader).fetchone()
+        failed, busy = (was["failed"], was["busy"]) if was is not None else (0, 0)
+        if delivery["ok"]:
+            if failed >= FAILING:
+                self._event(db, reader, at, "working")
+            failed = busy = 0
+        elif delivery["error"] == BUSY:
+            busy += 1
+        else:
+            failed, busy = failed + 1, 0
+            if failed == FAILING:
+                self._event(db, reader, at, "failing", error=delivery["error"],
+                            detail=delivery["detail"])
+        db.execute(
+            "INSERT INTO readers (job, client, source, last_at, good_at, error, detail, failed, "
+            "busy, seconds, frames) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (job, client, source) DO UPDATE SET last_at = excluded.last_at, "
+            "good_at = COALESCE(excluded.good_at, good_at), error = excluded.error, "
+            "detail = excluded.detail, failed = excluded.failed, busy = excluded.busy, "
+            "seconds = excluded.seconds, frames = excluded.frames",
+            (*reader, at, at if delivery["ok"] else None, delivery["error"], delivery["detail"],
+             failed, busy, delivery["seconds"], json.dumps(delivery["frames"])))
+
+    def _event(self, db, reader: tuple, at: float, kind: str, conversation: str = "",
+               error: str = "", detail: str = "") -> None:
+        """Keep something somebody should hear of. `kind` is `failing`, `working`,
+        `mark_lost` or `incomplete`."""
+        db.execute("INSERT INTO reader_events (job, client, source, at, kind, conversation, "
+                   "error, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (*reader, at, kind, conversation, error, detail))
+
+    def _listed(self, db, job: str, delivery: dict) -> None:
+        """Keep what the list of conversations shows of each. A conversation the list does
+        not show keeps what was known of it."""
+        for row in delivery["list"]:
+            db.execute(
+                "INSERT INTO conversations (job, source, id, title, section, position, unread) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (job, source, id) DO UPDATE SET "
+                + _TITLE + ", section = excluded.section, position = excluded.position, "
+                "unread = excluded.unread",
+                (job, delivery["source"], row["id"], row["title"], row["section"], row["index"],
+                 row["unread"]))
+
+    def _read(self, db, reader: tuple, delivery: dict, read: dict, at: float) -> int:
         """File the messages of one conversation that was read. -> how many tasks it filed."""
-        if read["skipped"] or not read["ok"]:
+        if read["skipped"]:
             return 0
-        key = (job, delivery["source"], read["id"])
+        if read["mark"] == "lost":
+            # The person had marked the conversation unread, the read took that mark, and it
+            # could not be given back. A read can fail after it took the mark.
+            self._event(db, reader, at, "mark_lost", read["id"])
+        if not read["ok"]:
+            return 0
+        job, _, source = reader
+        key = (job, source, read["id"])
         db.execute("INSERT INTO conversations (job, source, id, title) VALUES (?, ?, ?, ?) "
-                   "ON CONFLICT (job, source, id) DO UPDATE SET title = "
-                   "CASE WHEN excluded.title != '' THEN excluded.title ELSE title END",
+                   "ON CONFLICT (job, source, id) DO UPDATE SET " + _TITLE,
                    (*key, read["title"]))
+        if not read["complete"]:
+            # Messages between what was stored before and what this read gave may be missing.
+            # The newest stored message moves on all the same, so that nothing but this event
+            # shows the gap afterward.
+            self._event(db, reader, at, "incomplete", read["id"])
         filed = 0
         for message in read["messages"]:
             was = self._store(db, key, message)
@@ -218,6 +338,11 @@ class Tasks:
                     (*key, message["id"])).fetchone()
                 if latest is not None and latest["state"] != "new":
                     filed += self._version(db, key, message["id"], latest["version"] + 1, at)
+        # The reader is told both with its next plan: when a conversation was read decides
+        # whose turn it is, and its newest stored message is how far the server knows it.
+        db.execute("UPDATE conversations SET read_at = ?, last = COALESCE((SELECT MAX(id) "
+                   "FROM messages WHERE job = ? AND source = ? AND conversation = ?), '') "
+                   "WHERE job = ? AND source = ? AND id = ?", (delivery["ended"], *key, *key))
         return filed
 
     def _store(self, db, key: tuple, message: dict) -> str:
@@ -352,6 +477,46 @@ class Tasks:
                    "WHERE task = ? AND state = 'ready'", (at, identifier))
 
     # Asking
+
+    def plan(self, job: str, source: str) -> dict:
+        """What a reader of the application `source` is told before a pass.
+
+        `known` holds for each conversation `{"index", "section", "unread", "read", "last"}`:
+        its place, its section and its unread mark in the newest list that showed it (`index`
+        is None where none gave one), the `ended` of the delivery that read it last (0 where
+        none did), and the id of its newest stored message ("" where it has none). `force`
+        names the conversations with a task that is `working` or `ready`, which are to be read
+        at every pass, the one read longest ago first. `limits` is `LIMITS`.
+        """
+        if not isinstance(source, str) or source not in SOURCES:
+            raise TasksError("bad_request", "source must be one of: " + ", ".join(SOURCES))
+        with self._lock:
+            rows = self._all("SELECT * FROM conversations WHERE job = ? AND source = ?",
+                             (job, source))
+            force = self._all(
+                "SELECT c.id FROM conversations c WHERE c.job = ? AND c.source = ? AND EXISTS ("
+                "SELECT 1 FROM tasks t WHERE t.job = c.job AND t.source = c.source "
+                "AND t.conversation = c.id AND t.state IN ('working', 'ready')) "
+                "ORDER BY c.read_at, c.id", (job, source))
+        known = {row["id"]: {"index": row["position"], "section": row["section"],
+                             "unread": bool(row["unread"]), "read": row["read_at"] or 0.0,
+                             "last": row["last"]} for row in rows}
+        return {"known": known, "force": [row["id"] for row in force], "limits": dict(LIMITS)}
+
+    def reader(self, job: str) -> list[dict]:
+        """The health of the job's readers, one for each computer and application.
+
+        Each is `{"client", "source", "last", "good", "error", "detail", "failed", "busy",
+        "seconds", "frames"}`: when the last delivery came and when the last good one (None
+        where none was good yet), the error of the last delivery and its sentence for a person,
+        how many deliveries failed in a row, how many in a row found the browser busy, and how
+        long the last pass took and how its tab drew, as far as the delivery gave them.
+        """
+        rows = self._all("SELECT * FROM readers WHERE job = ? ORDER BY client, source", (job,))
+        return [{"client": row["client"], "source": row["source"], "last": row["last_at"],
+                 "good": row["good_at"], "error": row["error"], "detail": row["detail"],
+                 "failed": row["failed"], "busy": row["busy"], "seconds": row["seconds"],
+                 "frames": json.loads(row["frames"])} for row in rows]
 
     def tasks(self, job: str, state: str | None = None) -> list[dict]:
         """The job's tasks, newest first: all of them, those of one state, or with `open`
