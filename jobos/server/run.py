@@ -13,7 +13,7 @@ from pathlib import Path
 
 import jobos
 from jobos import files, paths
-from jobos.server import meetings, retention, transcribe
+from jobos.server import engines, meetings, retention, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -40,9 +40,10 @@ def settings(dirs: paths.Dirs) -> dict:
     `transcribe`  how the transcripts of meetings are made: an object, every key of which is
     optional as well. Sound is read with the `ffmpeg` above and the `ffprobe` beside it.
 
-    `engine`    `faster-whisper`, `command` or `off`. Without it `faster-whisper` is used
-                where that Python package is installed; where it is not, meetings are found
-                and listed without transcripts.
+    `engine`    `faster-whisper`, `command`, the name of an engine that an installed
+                package registers, or `off`. Without it `faster-whisper` is used where that
+                Python package is installed; where it is not, meetings are found and listed
+                without transcripts.
     `model`     the model `faster-whisper` loads (default `small`)
     `language`  a language code such as `en`; without it the engine decides
     `words`     a list of names and terms that the recognizer should know
@@ -139,6 +140,9 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # Meetings are found by a pass of its own, about once a minute. It also has their
     # transcripts made, one at a time in a child process, and ends both with `stop`.
     service.settings = configured
+    # The engine that the settings choose is asked for now, so that one that is broken
+    # stands in the log from the start and not from the first meeting on.
+    engines.choose(configured)
     maker = transcribe.Maker(store, service.archive, dirs.state, configured)
     watch = threading.Thread(
         target=meetings.Pass(store, service.archive, configured, maker=maker).run,

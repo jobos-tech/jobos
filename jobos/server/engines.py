@@ -22,6 +22,28 @@ An engine is an object with
   sound file and the language code (empty where none is set), and prints the list above
   as JSON.
 
+A Python package adds an engine by naming it in the entry-point group `jobos.engines`, in
+its `pyproject.toml` for one:
+
+    [project.entry-points."jobos.engines"]
+    fixed-words = "jobos_engine_fixed:FixedWords"
+
+The entry's name is the word that the setting `transcribe.engine` chooses the engine by,
+and it is the engine's name in a transcript. The entry's object is called with the
+`transcribe` part of the server's settings, a dict, and returns the engine: an object with
+`missing` and `transcribe` as above and, where it has a model to name, `model`. It needs no
+`name`, and one that it has is not read.
+
+The code of an installed package runs with the server's rights, so it is the person's
+setting that makes it run and not its presence. The group is read once in a process, from
+the metadata of the installed packages, which imports none of them; a package that is
+installed while the server runs is found when the server starts again. Only the engine that
+the settings name is ever loaded, and it is loaded once. The words `faster-whisper`,
+`command` and `off` keep their meaning whatever a package registers under them, and a name
+that is registered more than once is used from no package. An engine that cannot be loaded
+costs a sentence where a transcript would be and a warning in the server's log, and not the
+server. This interface may change until JobOS has a first release.
+
 `choose` picks one from the server's settings.
 """
 
@@ -30,14 +52,32 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
+import logging
 import math
 import shutil
 import subprocess
 import sys
 import threading
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Callable
+
+log = logging.getLogger("jobos.server.engines")
+# The running server writes a warning from here into its log. A command prints what
+# `choose` says itself, and without a handler of this logger's own Python would print the
+# warning on the command's standard error as well.
+log.addHandler(logging.NullHandler())
 
 PACKAGE = "faster-whisper"
+
+GROUP = "jobos.engines"
+"""The entry-point group in which an installed package names its engines."""
+
+OFF = "off"
+"""What `transcribe.engine` is set to where no transcripts are wanted. It names no engine."""
+
+BUILT_IN = "built in"
+"""Where an engine of JobOS itself comes from."""
 
 MODEL = "small"
 """The model used where the settings name none: one that knows many languages and that a
@@ -209,6 +249,196 @@ class Command:
 
 
 ENGINES = {FasterWhisper.name: FasterWhisper, Command.name: Command}
+"""The built-in engines, by their names."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One name of the registry.
+
+    `source` says where it comes from: `built in`, or the name and the version of the
+    package that registers it. `make` is what a built-in engine is made with. `point` is
+    the entry point of a package's engine, which is loaded only when the settings choose
+    the name. `unused` is one sentence for a name that packages register and that is not
+    used, and None for every other.
+    """
+
+    name: str
+    source: str
+    make: Callable[[dict], object] | None = None
+    point: Any = None
+    unused: str | None = None
+
+
+class _Known:
+    """What a process knows of the registry. It is found once and holds until the process
+    ends: the names, the engine of each package's entry that was chosen (or the sentence
+    that says why there is none), and the names for which a warning was logged."""
+
+    def __init__(self):
+        # One thread at a time reads the group or loads an engine: the listener answers
+        # each request on a thread of its own, and the pass for meetings has another.
+        self.lock = threading.RLock()
+        self.entries: list[Entry] | None = None
+        self.unread: str | None = None
+        self.loaded: dict[str, tuple[object | None, str | None]] = {}
+        self.warned: set[str] = set()
+
+
+_known = _Known()
+
+
+def _said(error: BaseException) -> str:
+    """What code that is not ours raised, for the end of a sentence: the kind of the error
+    and its text, on one line and cut to 300 characters."""
+    text = " ".join(str(error).split())[:300].rstrip(".")
+    return f"{type(error).__name__}: {text}." if text else f"{type(error).__name__}."
+
+
+def _and(words: list[str]) -> str:
+    return " and ".join(filter(None, [", ".join(words[:-1]), words[-1]]))
+
+
+def _warn(name: str, sentence: str) -> str:
+    """Log `sentence` as a warning, unless one was logged for the engine `name` before in
+    this process. Returns the sentence."""
+    with _known.lock:
+        if name not in _known.warned:
+            _known.warned.add(name)
+            log.warning("%s", sentence)
+    return sentence
+
+
+def _package(point: Any) -> str:
+    """The package that an entry point belongs to, as the listing names it: its name and
+    its version. Metadata that lacks one of them is that of a damaged install; a Python
+    gives None for it or raises, depending on its version."""
+    def read(what: str) -> str | None:
+        try:
+            return getattr(point.dist, what) or None
+        except Exception:
+            return None
+    return " ".join(filter(None, [read("name") or "an unnamed package", read("version")]))
+
+
+def _points() -> dict[str, list]:
+    """The entry points of the group, by their names. This reads the metadata of the
+    installed packages and imports none of them."""
+    # Imported here and not above: it takes longer to import than the rest of this module
+    # together, and most commands of JobOS never read the group.
+    from importlib import metadata
+    found: dict[str, list] = {}
+    for point in metadata.entry_points(group=GROUP):
+        found.setdefault(point.name, []).append(point)
+    return found
+
+
+def _unused(name: str, packages: list[str]) -> str | None:
+    """Why the name that `packages` register is not used, None where it is."""
+    own = "an engine of a package needs a name of its own."
+    if name in ENGINES:
+        return f"The name {name} is that of a built-in engine, which is the one used; {own}"
+    if name == OFF:
+        return f"The name {name} turns recognition off and names no engine; {own}"
+    if len(packages) > 1:
+        return (f"The name {name} is registered more than once, by {_and(packages)}, so it "
+                "is used from none of them. Uninstall all but one.")
+    return None
+
+
+def _read() -> tuple[list[Entry], str | None]:
+    """The registry, and one sentence where the group could not be read."""
+    entries = [Entry(name, BUILT_IN, make=make) for name, make in ENGINES.items()]
+    try:
+        found = []
+        for name, points in sorted(_points().items()):
+            named = sorted(((_package(point), point) for point in points),
+                           key=lambda pair: pair[0])
+            packages = [package for package, _ in named]
+            unused = _unused(name, packages)
+            found.append(Entry(name, ", ".join(packages), unused=unused,
+                               point=None if unused else named[0][1]))
+    except Exception as error:
+        # Metadata that is damaged in one installed package can make all of it unreadable.
+        unread = ("The engines that installed packages register could not be read, so only "
+                  f"the built-in ones are known: {_said(error)}")
+        log.warning("%s", unread)
+        return entries, unread
+    return entries + found, None
+
+
+def registered() -> list[Entry]:
+    """Every name of the registry: the built-in engines, then what installed packages
+    register in the group `jobos.engines`, in the order of the names.
+
+    The group is read once in a process, when the registry is first asked for. Reading it
+    loads no engine and runs nothing of any package.
+    """
+    with _known.lock:
+        if _known.entries is None:
+            _known.entries, _known.unread = _read()
+        return _known.entries
+
+
+def unread() -> str | None:
+    """One sentence where the engines of installed packages could not be read at all, which
+    leaves the built-in ones in the registry; None where they could."""
+    registered()
+    return _known.unread
+
+
+class Packaged:
+    """The engine of a package, as `choose` gives it out: under the name of the registry,
+    which is its name everywhere, whatever name the package's own object has."""
+
+    def __init__(self, entry: Entry, engine: Any):
+        self.name = entry.name
+        model = getattr(engine, "model", None)
+        self.model = None if model is None else str(model)
+        self._who = f"The engine {entry.name} of the package {entry.source}"
+        self._engine = engine
+
+    def missing(self) -> str | None:
+        try:
+            missing = self._engine.missing()
+        except Exception as error:
+            return _warn(self.name, f"{self._who} failed when it was asked what it is "
+                                    f"missing: {_said(error)}")
+        return str(missing) if missing else None
+
+    def transcribe(self, path: Path | str, language: str | None = None,
+                   words: list[str] | None = None) -> list[dict]:
+        return self._engine.transcribe(path, language, words)
+
+
+def _made(entry: Entry, given: dict) -> tuple[Packaged | None, str | None]:
+    """The engine of a package's entry, or None and the sentence that says how it is
+    broken. Whatever the package's code raises is caught, since it is not ours."""
+    who = f"The engine {entry.name} of the package {entry.source}"
+    try:
+        make = entry.point.load()
+    except Exception as error:
+        return None, _warn(entry.name, f"{who} could not be loaded: {_said(error)}")
+    try:
+        engine = make(given)
+        lacks = [f"no method `{method}`" for method in ("missing", "transcribe")
+                 if not callable(getattr(engine, method, None))]
+        packaged = None if lacks else Packaged(entry, engine)
+    except Exception as error:
+        return None, _warn(entry.name, f"{who} could not be made: {_said(error)}")
+    if lacks:
+        return None, _warn(entry.name, f"{who} is no engine: what its entry point gave has "
+                                       f"{_and(lacks)}.")
+    return packaged, None
+
+
+def _load(entry: Entry, given: dict) -> tuple[Packaged | None, str | None]:
+    """What `_made` gave for the entry when it was first chosen in this process: an engine
+    is imported and made once, and one that is broken is not tried again."""
+    with _known.lock:
+        if entry.name not in _known.loaded:
+            _known.loaded[entry.name] = _made(entry, given)
+        return _known.loaded[entry.name]
 
 
 def options(settings: dict) -> dict:
@@ -217,19 +447,40 @@ def options(settings: dict) -> dict:
     return given if isinstance(given, dict) else {}
 
 
+def _chosen(settings: dict) -> tuple[str, Entry | None]:
+    """The name the settings choose, and its entry in the registry: the first of that
+    name, so a built-in engine and not what a package registers under its name. No entry
+    where recognition is turned off or nothing is registered under the name."""
+    name = str(options(settings).get("engine") or FasterWhisper.name)
+    if name == OFF:
+        return name, None
+    return name, next((entry for entry in registered() if entry.name == name), None)
+
+
 def choose(settings: dict) -> tuple[object | None, str | None]:
-    """The engine the server's settings ask for, or None and one sentence that says why no
-    transcript can be made: recognition is turned off, the engine is not known, or what it
-    needs is missing. Without a choice in the settings it is `faster-whisper`."""
-    given = options(settings)
-    name = str(given.get("engine") or FasterWhisper.name)
-    if name == "off":
+    """The engine the server's settings ask for, or None and what says why no transcript
+    can be made: recognition is turned off, no engine is registered under the name or the
+    name is not used, the engine of a package is broken, or what the engine needs is
+    missing. Without a choice in the settings it is `faster-whisper`.
+
+    The engine of a package is loaded here, when it is first chosen, and nowhere else.
+    """
+    name, entry = _chosen(settings)
+    if name == OFF:
         return None, ("Speech recognition is turned off: `transcribe.engine` is `off` in the "
                       "server's settings.")
-    if name not in ENGINES:
-        return None, (f"The setting `transcribe.engine` is {name!r}. It is one of "
-                      f"{', '.join(ENGINES)} and off.")
-    engine = ENGINES[name](given)
+    if entry is None:
+        names = [one.name for one in registered() if not one.unused]
+        return None, (f"The setting `transcribe.engine` is {name!r}, and no engine is "
+                      f"registered under that name: there are {_and(names)}, and `off` turns "
+                      "recognition off. An engine of a package that was installed since the "
+                      "server started is found when the server is started again.")
+    if entry.unused:
+        return None, f"The setting `transcribe.engine` is {name!r}. {entry.unused}"
+    given = options(settings)
+    engine, broken = (entry.make(given), None) if entry.make else _load(entry, given)
+    if engine is None:
+        return None, broken
     missing = engine.missing()
     return (None, missing) if missing else (engine, None)
 
