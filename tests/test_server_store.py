@@ -285,6 +285,63 @@ class Reopening(StoreCase):
         self.assertEqual(layout(), before, "the same tables and columns as before")
 
 
+class RecordsThatSqliteRefuses(unittest.TestCase):
+    """Records that SQLite cannot open are refused in one sentence, and nothing of the
+    attempt stays open."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "server.db"
+
+    def refused(self):
+        """Open the records, which has to be refused with SQLite's words. Returns the
+        sentence, after a look at every connection that was made on the way."""
+        made, real = [], sqlite3.connect
+
+        def connect(*args, **kwargs):
+            made.append(real(*args, **kwargs))
+            self.addCleanup(made[-1].close)
+            return made[-1]
+
+        with mock.patch.object(sqlite3, "connect", connect):
+            try:
+                Store(self.path).close()
+            except StoreError as error:
+                self.assertEqual(error.code, "records", str(error))
+                said = str(error)
+            except Exception as error:
+                self.fail(f"the open ended with {error!r}")
+            else:
+                self.fail("the records were opened")
+        for connection in made:
+            try:
+                connection.execute("SELECT 1")
+            except sqlite3.ProgrammingError:
+                continue        # a closed connection answers nothing
+            except sqlite3.Error:
+                pass
+            self.fail("a connection to the records was left open")
+        self.assertIn(str(self.path), said)
+        return said
+
+    def test_a_file_that_is_no_database_is_refused_with_what_sqlite_says_of_it(self):
+        written = bytes(range(100))
+        self.path.write_bytes(written)
+        raw = sqlite3.connect(self.path)
+        try:
+            with self.assertRaises(sqlite3.DatabaseError) as plain:
+                raw.execute("PRAGMA journal_mode = WAL")
+        finally:
+            raw.close()
+        self.assertIn(str(plain.exception), self.refused())
+        self.assertEqual(self.path.read_bytes(), written)
+
+    def test_a_path_that_sqlite_cannot_open_is_refused(self):
+        self.path.mkdir()
+        self.assertNotIn("\n", self.refused())
+
+
 class SchemaNumbers(unittest.TestCase):
     """Records whose schema number does not say which schema they have. No JobOS writes
     such a file: the tables and the number are made in one transaction."""
@@ -484,8 +541,17 @@ class Upgrading(unittest.TestCase):
         failing = {store_module.SCHEMA: ["ALTER TABLE segments ADD COLUMN ended INTEGER",
                                          "ALTER TABLE no_such_table ADD COLUMN nothing TEXT"]}
         with mock.patch.dict(store_module._STEPS, failing):
-            with self.assertRaises(sqlite3.OperationalError):
-                Store(self.path)
+            try:
+                Store(self.path).close()
+            except StoreError as error:
+                self.assertEqual(error.code, "records", str(error))
+                self.assertIn(str(self.path), str(error))
+                self.assertIsInstance(error.__cause__, sqlite3.OperationalError)
+                self.assertIn(str(error.__cause__), str(error), "what SQLite said of the step")
+            except Exception as error:
+                self.fail(f"the open ended with {error!r}")
+            else:
+                self.fail("the upgrade did not fail")
         self.assertEqual(self.dump(), before, "the column that was added went with the failure")
         Store(self.path).close()
         self.assertIn("ended", self.columns("segments"))

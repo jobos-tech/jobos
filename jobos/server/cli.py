@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import sqlite3
 import sys
 import time
 import webbrowser
@@ -18,7 +19,7 @@ from pathlib import Path
 from jobos import autostart, files, logfile, paths, ring
 from jobos.server import meetings_cli, page, run, running, timeline
 from jobos.server.archive import Archive
-from jobos.server.store import Store, StoreError
+from jobos.server.store import Store, StoreError, unusable
 
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
@@ -87,12 +88,18 @@ def _store() -> Store:
 
 
 def _guarded(function):
-    """Print what the records refuse as one line instead of a traceback."""
+    """Print what the records refuse, and what SQLite fails on, as one line instead of a
+    traceback."""
     def command(args: argparse.Namespace) -> int:
         try:
             return function(args)
         except (StoreError, timeline.TimelineError, ValueError) as error:
             print(f"jobos: {error}", file=sys.stderr)
+            return 1
+        except sqlite3.Error as error:
+            # The records were open and SQLite failed on them since: the disk is full, or
+            # the file was taken away. The line is the one for records that do not open.
+            print(f"jobos: {unusable(run.store_path(paths.dirs()), error)}", file=sys.stderr)
             return 1
     return command
 

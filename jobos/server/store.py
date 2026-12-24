@@ -150,6 +150,12 @@ class Client:
         return min(ends) if ends else None
 
 
+def unusable(path: Path | str, error: sqlite3.Error) -> StoreError:
+    """The refusal for records that SQLite fails on: the code `records`, and a sentence
+    with the file at `path` and SQLite's own words."""
+    return StoreError("records", f"the server's records in {path} cannot be used: {error}")
+
+
 def digest(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
@@ -169,19 +175,30 @@ class Store:
     """
 
     def __init__(self, path: Path | str, clock: Callable[[], float] = time.time):
+        """Open the records at `path`, a new file or one that a JobOS wrote.
+
+        Raises `StoreError`: `schema` for a file whose schema this JobOS cannot read, and
+        `records`, with SQLite's own words, for a file that SQLite cannot open, read or
+        bring up to date. No connection stays open behind either.
+        """
         self.path = Path(path)
         self.clock = clock
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._connection = sqlite3.connect(self.path, timeout=30, check_same_thread=False,
-                                           isolation_level=None)
-        self._connection.row_factory = sqlite3.Row
-        self._connection.execute("PRAGMA journal_mode = WAL")
-        self._connection.execute("PRAGMA foreign_keys = ON")
         try:
+            self._connection = sqlite3.connect(self.path, timeout=30, check_same_thread=False,
+                                               isolation_level=None)
+        except sqlite3.Error as error:
+            raise unusable(self.path, error) from error
+        self._connection.row_factory = sqlite3.Row
+        try:
+            self._connection.execute("PRAGMA journal_mode = WAL")
+            self._connection.execute("PRAGMA foreign_keys = ON")
             self._prepare()
-        except BaseException:
+        except BaseException as error:
             self.close()
+            if isinstance(error, sqlite3.Error):
+                raise unusable(self.path, error) from error
             raise
 
     def _prepare(self) -> None:
