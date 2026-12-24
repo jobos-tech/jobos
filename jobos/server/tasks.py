@@ -6,6 +6,10 @@ message from somebody else, and keeps the replies that are drafted for a task. I
 SQLite and nothing else: a delivery and a few requests come in as plain values, and rows go
 out.
 
+Nothing comes of a message until a read gives its author and something of its content. A page
+that is still drawing gives a row without one or the other. Such a row is stored and waits: it
+is no task, closes none and is in no answer, until a later read gives it whole.
+
 Every table carries the job's short name and every question is asked for one job, so that two
 jobs on one server never see each other's messages, also where the application gave both the
 same ids. Whether a job exists is for the caller to know.
@@ -131,6 +135,7 @@ CREATE TABLE IF NOT EXISTS messages (
     digest       TEXT NOT NULL,
     context      INTEGER NOT NULL,
     edited       INTEGER NOT NULL DEFAULT 0,
+    waiting      INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (job, source, conversation, id)
 );
 CREATE TABLE IF NOT EXISTS tasks (
@@ -424,7 +429,7 @@ class Tasks:
                 continue
             if was == "new":
                 filed += self._version(db, key, message["id"], 1, at)
-            elif was in ("edited", "shown"):
+            elif was == "edited":
                 # A task that still waits reads the stored message and so has the new words.
                 # Whoever took a task was given the old ones, so the new ones are a new task. A
                 # message that never was a task stays what it was.
@@ -466,6 +471,7 @@ class Tasks:
                            "AND id = ?", key).fetchone()
         drafts = db.execute(_DRAFTS, (job, source)).fetchall()
         others = db.execute("SELECT id, text FROM messages WHERE job = ? AND source = ? "
+                            "AND waiting = 0 "
                             "AND conversation = ? AND id != ? ORDER BY id DESC LIMIT ?",
                             (*key, message["id"], OTHERS)).fetchall()
         answer = self._answered(
@@ -490,37 +496,37 @@ class Tasks:
     def _store(self, db, key: tuple, message: dict) -> str:
         """Keep one message of the conversation `key`, once, and say what this read of it was.
 
-        `new`, or `context` for a new message that is no work. `edited` where the words, the
-        quote or the file names differ from the stored ones. `shown` where the message was
-        stored without words and files and this read has them, which is no edit: its author
-        changed nothing. Otherwise `same`, and a read without words and files leaves a stored
-        message as it is. An edit or a showing that reads as context is `context` too: the
-        message takes the words, and nothing else comes of it.
+        `waiting` for a message that is read for the first time and is not whole: it is
+        stored as it is, and nothing comes of it. `new` for the first read that gives a
+        message whole, or `context` where that message is no work: a stored row that waited
+        takes everything from that read. `edited` where the words, the quote or the file
+        names of a whole message differ from the stored ones, or `context` where that read
+        is no work: the message takes the words, and nothing else comes of it. Otherwise
+        `same`: a read that is not whole changes nothing of a stored message, whole or not.
         """
         where = " WHERE job = ? AND source = ? AND conversation = ? AND id = ?"
         values = (*key, message["id"])
-        stored = db.execute("SELECT text, quote, files, digest FROM messages" + where,
-                            values).fetchone()
+        stored = db.execute("SELECT digest, waiting FROM messages" + where, values).fetchone()
         files = json.dumps(message["files"], ensure_ascii=False)
-        if stored is None:
+        whole = _whole(message)
+        if stored is None or (stored["waiting"] and whole):
             db.execute(
-                "INSERT INTO messages (job, source, conversation, id, author, own, sent, text, "
-                "quote, files, images, digest, context) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                "?, ?)",
+                "INSERT OR REPLACE INTO messages (job, source, conversation, id, author, own, "
+                "sent, text, quote, files, images, digest, context, waiting) VALUES (?, ?, ?, ?, "
+                "?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (*values, message["author"], message["own"], message["sent"], message["text"],
                  message["quote"], files, message["images"], message["digest"],
-                 message["context"]))
+                 message["context"], not whole))
+            if not whole:
+                return "waiting"
             return "context" if message["context"] else "new"
-        if stored["digest"] == message["digest"] or _bare(message):
+        if not whole or stored["digest"] == message["digest"]:
             return "same"
-        shown = _bare({**stored, "files": json.loads(stored["files"])})
         db.execute("UPDATE messages SET text = ?, quote = ?, files = ?, images = ?, digest = ?, "
-                   "edited = MAX(edited, ?)" + where,
+                   "edited = 1" + where,
                    (message["text"], message["quote"], files, message["images"],
-                    message["digest"], 0 if shown else 1, *values))
-        if message["context"]:
-            return "context"
-        return "shown" if shown else "edited"
+                    message["digest"], *values))
+        return "context" if message["context"] else "edited"
 
     def _version(self, db, key: tuple, message: str, version: int, at: float) -> int:
         """File one version of a message as a task that waits. A version exists once, and
@@ -708,7 +714,8 @@ class Tasks:
         """
         with self._lock:
             row = self._found(job, identifier)
-            where = "SELECT * FROM messages WHERE job = ? AND source = ? AND conversation = ? "
+            where = ("SELECT * FROM messages WHERE job = ? AND source = ? AND conversation = ? "
+                     "AND waiting = 0 ")
             key = (job, row["source"], row["conversation"], row["message"])
             asked = self._all(where + "AND id = ?", key)
             earlier = self._all(where + "AND id < ? ORDER BY id DESC LIMIT ?", (*key, EARLIER))
@@ -780,10 +787,13 @@ def _name(name: str) -> str:
     return " ".join(name.split()).casefold()
 
 
-def _bare(message) -> bool:
-    """Whether a message has neither words nor files, as one that the page has not drawn
-    yet."""
-    return not (message["text"].strip() or message["quote"].strip() or message["files"])
+def _whole(message: dict) -> bool:
+    """Whether a read gave a message's author and something of its content: words, a quote,
+    a file name or a picture. A page that is still drawing gives a row without one or the
+    other."""
+    content = (message["text"].strip() or message["quote"].strip() or message["files"]
+               or message["images"])
+    return bool(message["author"].strip() and content)
 
 
 # Reading a delivery. Every check is made here, before anything is written, so that a delivery

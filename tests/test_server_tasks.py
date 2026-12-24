@@ -247,15 +247,6 @@ class Messages(TasksCase):
         self.assertEqual((asked["edited"], asked["images"], asked["author"]),
                          (False, 0, "Ben Sample"))
 
-    def test_a_message_stored_without_words_takes_them_and_is_not_edited(self):
-        self.deliver(read(said(5, text=" ", images=1)))
-        self.deliver(read(said(5, text="Here is the chart.", files=["chart.png"], images=2)))
-        asked = self.whole()["asked"]
-        self.assertEqual((asked["text"], asked["files"], asked["images"], asked["edited"]),
-                         ("Here is the chart.", ["chart.png"], 2, False))
-        self.deliver(read(said(5, text="Here is the new chart.", files=["chart.png"])))
-        self.assertTrue(self.whole()["asked"]["edited"], "an edit of it is seen from then on")
-
     def test_a_read_without_words_leaves_a_stored_message_as_it_is(self):
         self.deliver(read(said(5, files=["a.pdf"])))
         self.deliver(read(said(5, text="", files=[])))
@@ -300,7 +291,7 @@ class Messages(TasksCase):
         self.assertFalse(whole["asked"]["own"])
 
     def test_a_name_that_only_resembles_the_persons_is_somebody_else(self):
-        rows = [said(5, author="User Name Jr"), said(6, author="User"), said(7, author="")]
+        rows = [said(5, author="User Name Jr"), said(6, author="User"), said(7, author="Name")]
         self.assertEqual(self.deliver(read(*rows), names=["User Name", " "])["filed"], 3)
 
     def test_a_delivery_that_names_nobody_as_the_person_is_refused(self):
@@ -375,6 +366,149 @@ class Since(TasksCase):
             self.assertEqual(self.deliver(read(said(50)))["filed"], 1)
             self.assertEqual((self.since(), self.tasks.plan("acme", "mail")["since"]),
                              (SINCE, SINCE + 100))
+
+
+class Whole(TasksCase):
+    """A page that is still drawing gives a row before its author's name or its content is
+    there. Nothing comes of a message until a read gives both."""
+
+    def setUp(self):
+        super().setUp()
+        self.answers = Answers()
+        self.tasks = Tasks(self.connection, threading.RLock(), self.clock, self.answers)
+
+    def stored(self, number=5):
+        row = self.connection.execute("SELECT * FROM messages WHERE id = ?",
+                                      (str(SINCE + number),)).fetchone()
+        return dict(row)
+
+    def test_a_row_read_without_an_author_is_no_task_until_a_read_gives_one(self):
+        for author in ("", "  ", "\u00a0"):
+            with self.subTest(author=author):
+                self.assertEqual(self.deliver(read(said(5, author=author)))["filed"], 0)
+        self.assertEqual((self.tasks.tasks("acme"), self.count("messages"), self.answers.asked),
+                         ([], 1, []))
+        self.clock.now += 60
+        self.assertEqual(self.deliver(read(said(5))), {"ok": True, "filed": 1, "closed": 0})
+        whole = self.whole()
+        self.assertEqual((whole["author"], whole["version"], whole["filed"]),
+                         ("Ben Sample", 1, self.clock.now))
+        asked = whole["asked"]
+        self.assertEqual((asked["author"], asked["own"], asked["edited"]),
+                         ("Ben Sample", False, False))
+        self.assertEqual(self.deliver(read(said(5)))["filed"], 0, "read again, it is the same")
+        self.assertEqual(self.count("tasks"), 1)
+
+    def test_the_persons_own_row_read_without_an_author_is_nobody_elses_task(self):
+        """The person sent the draft that awaited, and the row was read before the page had
+        drawn whose it is."""
+        task = self.filed()
+        draft = self.tasks.draft("acme", task, "It is attached.")["id"]
+        self.answers.answer = {"draft": draft, "share": 1.0, "how": "same"}
+        nameless = said(50, "It is attached.", author="")
+        self.assertEqual(self.deliver(read(nameless)), {"ok": True, "filed": 0, "closed": 0})
+        self.assertEqual((self.answers.asked, self.count("tasks")), ([], 1))
+        self.assertEqual(self.tasks.task("acme", task)["state"], "ready")
+        self.assertEqual(self.deliver(read(own(50))), {"ok": True, "filed": 0, "closed": 1})
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["why"]), ("closed", "sent"))
+        self.assertEqual([(m["id"], m["author"], m["own"]) for m in whole["later"]],
+                         [(str(SINCE + 50), "User Name", True)])
+        self.deliver(read(own(50)))
+        self.assertEqual([message["id"] for message, _, _ in self.answers.asked],
+                         [str(SINCE + 50)], "it is put to the function once")
+
+    def test_a_row_read_without_content_is_no_task_until_a_read_gives_some(self):
+        content = {"text": "Here is the chart.", "quote": "The chart, please",
+                   "files": ["chart.png"], "images": 1}
+        for field, value in content.items():
+            with self.subTest(field=field):
+                chat = f"19:{field}@thread.v2"
+                empty = said(5, text=" \n")
+                self.assertEqual(self.deliver(read(empty, chat=chat))["filed"], 0)
+                self.assertEqual([task for task in self.tasks.tasks("acme")
+                                  if task["conversation"] == chat], [])
+                self.assertEqual(self.deliver(read({**empty, field: value}, chat=chat))["filed"],
+                                 1)
+                asked = self.whole(chat)["asked"]
+                self.assertEqual((asked[field], asked["edited"]), (value, False),
+                                 "its author changed nothing")
+                self.assertEqual(self.deliver(read({**empty, field: value}, chat=chat))["filed"],
+                                 0)
+        self.assertEqual(self.count("tasks"), 4)
+
+    def test_a_row_that_waits_for_its_content_is_in_no_answer_of_the_records(self):
+        self.deliver(read(said(5, "first"), said(6, ""), said(7, "third")))
+        later, earlier = self.tasks.tasks("acme")
+        self.assertEqual((earlier["message"], later["message"]),
+                         (str(SINCE + 5), str(SINCE + 7)))
+        self.assertEqual([m["text"] for m in self.tasks.task("acme", earlier["id"])["later"]],
+                         ["third"])
+        self.assertEqual([m["text"] for m in self.tasks.task("acme", later["id"])["earlier"]],
+                         ["first"])
+        self.deliver(read(own(50)))
+        [(_, _, others)] = self.answers.asked
+        self.assertEqual([other["text"] for other in others], ["first", "third"])
+        self.assertEqual(self.deliver(read(said(6, "second")))["filed"], 1)
+        self.assertEqual([m["text"] for m in self.tasks.task("acme", earlier["id"])["later"]],
+                         ["second", "third", "It is attached."])
+        self.assertEqual([m["text"] for m in self.tasks.task("acme", later["id"])["earlier"]],
+                         ["first", "second"])
+        self.deliver(read(own(51)))
+        self.assertEqual([other["text"] for other in self.answers.asked[-1][2]],
+                         ["first", "second", "third", "It is attached."])
+
+    def test_a_row_that_waits_is_stored_and_so_is_how_far_its_conversation_is_known(self):
+        self.deliver(read(said(5), said(6, "")))
+        self.assertEqual(self.tasks.plan("acme", "teams")["known"][CHAT]["last"], str(SINCE + 6))
+
+    def test_a_later_read_that_is_not_whole_changes_nothing(self):
+        self.deliver(read(said(5, "half a line", author="")))
+        before = self.stored()
+        for row in (said(5, "another half", author=" "), said(5, ""), said(5, "", author="")):
+            with self.subTest(stored="not whole", row=row):
+                self.assertEqual(self.deliver(read(row))["filed"], 0)
+                self.assertEqual(self.stored(), before)
+        self.deliver(read(said(6, files=["a.pdf"])))
+        before = (self.stored(6), self.tasks.tasks("acme"))
+        for row in (said(6, "Changed.", author=""), said(6, " ")):
+            with self.subTest(stored="whole", row=row):
+                self.assertEqual(self.deliver(read(row))["filed"], 0)
+                self.assertEqual((self.stored(6), self.tasks.tasks("acme")), before)
+        self.assertEqual(before[0]["text"], "Please send the report.")
+
+    def test_the_read_that_gives_a_row_whole_is_its_first(self):
+        """The stored row takes everything from that read, and what comes of it is what
+        comes of a message that is read whole at once."""
+        self.deliver(read(said(5, "", author="B.")))
+        row = said(5, "Here it is.", quote="Please send", files=["a.pdf"], images=2)
+        self.assertEqual(self.deliver(read(row))["filed"], 1)
+        self.assertEqual(self.whole()["asked"], {
+            "id": str(SINCE + 5), "author": "Ben Sample", "own": False, "sent": SINCE + 5,
+            "text": "Here it is.", "quote": "Please send", "files": ["a.pdf"], "images": 2,
+            "edited": False, "context": False})
+        with self.subTest("the reader gives the whole row as context"):
+            self.deliver(read(said(6, "")))
+            self.assertEqual(self.deliver(read(said(6, "Earlier.", context=True)))["filed"], 0)
+            self.assertEqual((self.stored(6)["context"], self.stored(6)["text"]),
+                             (1, "Earlier."))
+        with self.subTest("the row was given as context before it was whole"):
+            self.deliver(read(said(107, "", context=True)))
+            self.assertEqual(self.deliver(read(said(107, "Now with words.")))["filed"], 1)
+            self.assertEqual(self.stored(107)["context"], 0)
+        with self.subTest("the moment the job goes by has moved past the row meanwhile"):
+            self.deliver(read(said(8, "")))
+            self.assertEqual(self.deliver(read(said(8, "Earlier.")), since=SINCE + 100)["filed"],
+                             0)
+            self.assertEqual(self.stored(8)["context"], 1)
+        self.assertEqual(self.count("tasks"), 2)
+
+    def test_a_picture_alone_is_content_and_words_that_come_after_it_are_an_edit(self):
+        self.assertEqual(self.deliver(read(said(5, "", images=1)))["filed"], 1)
+        self.assertEqual(self.deliver(read(said(5, "The chart.", images=1)))["filed"], 0)
+        asked = self.whole()["asked"]
+        self.assertEqual((asked["text"], asked["edited"]), ("The chart.", True))
+        self.assertEqual(self.count("tasks"), 1)
 
 
 class Delivery(TasksCase):
@@ -974,13 +1108,6 @@ class Edits(TasksCase):
         self.assertEqual(self.edit(text="Please send the report by ten."), 1)
         self.assertEqual(self.versions(), [(3, "new"), (2, "working"), (1, "working")])
         self.assertEqual(self.whole()["text"], "Please send the report by ten.")
-
-    def test_a_message_that_got_its_words_is_a_new_task_once_its_task_was_taken(self):
-        self.deliver(read(said(5, text="", images=1)))
-        self.tasks.card("acme", self.whole()["id"], "card-1", "working")
-        self.assertEqual(self.edit(text="Here is the chart."), 1)
-        self.assertEqual(self.versions(), [(2, "new"), (1, "working")])
-        self.assertFalse(self.whole()["asked"]["edited"], "its author changed nothing")
 
     def test_an_edit_of_a_message_that_never_was_a_task_files_nothing(self):
         """What was read as context first is no task, also when a later read gives it with
