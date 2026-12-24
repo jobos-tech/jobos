@@ -37,6 +37,7 @@ FFMPEG = shutil.which("ffmpeg")
 T0 = 1773483300   # 2026-03-14 10:15:00 UTC, the start of a period
 NOW = T0 + 107    # when the tests begin: 193 seconds before the period ends
 CODE = re.compile(r"[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}")
+ASKS = setup.Setup.answers      # how the setup asks whether a server answers, unreplaced
 
 HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names its agent's home."""
 import os
@@ -173,8 +174,16 @@ class Computer(unittest.TestCase):
         self.allows = True      # whether the person allows the recording when asked
         self.gate = "recording"
         self.recorder_says = None
+        self.served = False     # whether this test has started a server
         for patch in (
                 mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.home)}),
+                # Windows takes two seconds to refuse a connection to a port where nothing
+                # listens, and a setup that waits for a server asks once a second by its
+                # clock, which the tests move: a wait of five minutes was three hundred
+                # refusals. Until a test has started a server, the setup is told at once
+                # what a refusal would tell it. One test below does the asking.
+                mock.patch.object(setup.Setup, "answers",
+                                  lambda flow: self.served and ASKS(flow)),
                 mock.patch.object(hermes, "program", lambda: None),
                 mock.patch.object(needs, "check", self.check),
                 mock.patch.object(client_cli, "_allow", self.allow)):
@@ -216,6 +225,7 @@ class Computer(unittest.TestCase):
         computer ask for ports all the time. Such a program has it for a moment, so a start
         that finds the address taken is made again."""
         dirs, deadline = dirs or self.dirs, time.monotonic() + 30
+        self.served = True
         while True:
             stop, ready, ended = threading.Event(), threading.Event(), []
 
@@ -538,6 +548,11 @@ class OnOneComputer(Computer):
         self.assertEqual(self.starts.roles, ["server"])
         self.assertInOrder(out, ["The recorder runs already.", "The recorder ran already"])
         self.assertNotIn("    jobos client run", out)
+
+    def test_a_port_where_nothing_listens_is_asked_and_does_not_answer(self):
+        flow = setup.Setup(Person([], True), self.starts)
+        flow.url = self.url
+        self.assertIs(ASKS(flow), False)
 
     def test_a_server_that_nobody_starts_ends_the_setup(self):
         code, out, err = self.first_run(job="Acme Ltd", yes=True, autostart=False)
