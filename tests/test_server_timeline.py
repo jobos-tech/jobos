@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import ring
-from jobos.server import timeline
+from jobos.server import retention, timeline
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -325,6 +325,23 @@ class Frames(TimelineCase):
                          (200, self.frame(T0 + 3001, clients=[other.id])))
         status, body = get(f"at={T0 + 3001}")
         self.assertEqual((status, json.loads(body)["error"]), (409, "several_clients"))
+
+    def test_a_moment_whose_picture_was_deleted_is_not_kept(self):
+        self.video(self.one, T0)
+        self.video(self.one, T0 + 300, source="smptebars")
+        # The first of the two files is older than the server keeps video.
+        now = T0 + ring.PERIOD + 86400 + 10
+        self.assertEqual(retention.prune(self.store, self.archive, 1, now)[0], 1)
+        error = self.refused("not_kept", T0 + 2)
+        self.assertIn("no longer kept", str(error))
+        self.assertIn("keep_video_days", str(error))
+        # The file that was being written at the moment is the one that counts, also where
+        # a later one that is kept begins within the late seconds.
+        self.refused("not_kept", T0 + 299)
+        self.assertEqual(self.frame(T0 + 301)[:2], b"\xff\xd8")
+        self.assertIn("nothing was recorded", str(self.refused("no_picture", T0 - 60)))
+        self.assertEqual([(s["start"], s["end"]) for s in timeline.stretches(self.store, "acme")],
+                         [(T0, T0 + 600)], "the stretch is shown as before")
 
     def test_a_missing_ffmpeg_is_said_plainly(self):
         self.video(self.one, T0)

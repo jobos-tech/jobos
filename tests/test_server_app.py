@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from jobos import ring
-from jobos.server import timeline
+from jobos.server import retention, timeline
 from jobos.server.app import Refusal, Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -248,6 +248,43 @@ class Delivery(ListenerCase):
             status, _ = self.put(self.token, data, first=0, name=name, ended=sent)
             self.assertEqual(status, 201)
             self.assertEqual(self.store.segment(self.client, name)["ended"], kept)
+
+    def test_a_segment_delivered_again_after_its_file_was_deleted_is_taken(self):
+        """A client with an old ring delivers what the server no longer keeps."""
+        self.put(self.token, self.data, first=0)
+        self.assertEqual(retention.prune(self.store, self.archive, 1, T0 + 3 * 86400),
+                         (1, len(self.data)))
+        self.assertFalse(self.stored().exists())
+        status, answer = self.put(self.token, self.data)
+        self.assertEqual((status, answer), (200, {"complete": False, "received": 0}),
+                         "the server does not say that it has what it deleted")
+        status, answer = self.put(self.token, self.data, first=0)
+        self.assertEqual(status, 201, answer)
+        self.assertEqual(self.stored().read_bytes(), self.data)
+        self.assertIsNone(self.store.segment(self.client, NAME)["pruned_at"], "in force again")
+        _, answer = self.ask("GET", "/v1/owner/jobs/acme/segments", token=OWNER)
+        self.assertEqual([found["pruned_at"] for found in answer["segments"]], [None])
+        # The next pass deletes it once more, and it is taken again with other bytes too.
+        self.assertEqual(retention.prune(self.store, self.archive, 1, T0 + 3 * 86400)[0], 1)
+        self.assertIsNotNone(self.store.segment(self.client, NAME)["pruned_at"])
+        other = self.data + b"written since"
+        status, answer = self.put(self.token, other, first=0)
+        self.assertEqual(status, 201, answer)
+        self.assertEqual(self.stored().read_bytes(), other)
+        self.assertIsNone(self.store.segment(self.client, NAME)["pruned_at"])
+
+    def test_a_picture_that_is_no_longer_kept_is_answered_as_gone(self):
+        self.put(self.token, self.data, first=0)
+        retention.prune(self.store, self.archive, 1, T0 + 3 * 86400)
+        status, answer = self.ask("GET", f"/v1/owner/jobs/acme/frame?at={T0 + 1}", token=OWNER)
+        self.assertEqual((status, answer.get("error")), (410, "not_kept"))
+        self.assertIn("no longer kept", answer["message"])
+        self.assertIn("keep_video_days", answer["message"])
+        _, answer = self.ask("GET", "/v1/owner/jobs/acme/timeline", token=OWNER)
+        self.assertEqual([(found["start"], found["end"]) for found in answer["stretches"]],
+                         [(T0, T0 + ring.PERIOD)], "the stretch is still shown")
+        status, answer = self.ask("GET", f"/v1/owner/jobs/acme/frame?at={T0 - 60}", token=OWNER)
+        self.assertEqual((status, answer.get("error")), (404, "no_picture"))
 
     def test_what_is_not_a_segment_is_refused(self):
         for name in ("status.json", "..%2Fv-20260314T101500.mkv", "v-20260314T101500.mkv/x"):

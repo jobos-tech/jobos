@@ -8,13 +8,14 @@ import stat
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 from jobos import cli, paths, ring
-from jobos.server import run
+from jobos.server import retention, run
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
@@ -159,6 +160,91 @@ class Serving(unittest.TestCase):
                 thread.join(10)
             self.assertFalse(thread.is_alive())
             self.assertFalse((dirs.state / "server.json").exists())
+
+
+class KeepingVideo(unittest.TestCase):
+    """The setting `keep_video_days`, as the running server reads it."""
+
+    T0 = 1773483300  # 2026-03-14 10:15:00 UTC, long ago by the server's clock
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": tmp.name}):
+            self.dirs = paths.prepare(paths.dirs())
+
+    def configure(self, **settings):
+        (self.dirs.config / "server.json").write_text(json.dumps(settings), encoding="utf-8")
+
+    def recorded(self):
+        """An old picture and its sound in the archive. Returns the two paths."""
+        store = Store(run.store_path(self.dirs))
+        self.addCleanup(store.close)
+        store.add_job("acme")
+        client, _ = store.pair(store.invite("acme"), "laptop", "linux")
+        found = []
+        for track in "va":
+            name = ring.segment_name(track, self.T0)
+            path = Archive(self.dirs.data).path("acme", client.id, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"recorded")
+            store.record_segment(client.id, "acme", name, track, self.T0, 8, "0" * 64)
+            found.append(path)
+        return found
+
+    def serve(self):
+        stop, ready = threading.Event(), threading.Event()
+        thread = threading.Thread(target=run.serve, args=(self.dirs,), kwargs={
+            "listen": "127.0.0.1:0", "stop": stop, "ready": ready})
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(stop.set)
+        self.assertTrue(ready.wait(10))
+        return stop, thread
+
+    def test_a_running_server_deletes_the_video_that_is_older_than_the_setting_allows(self):
+        picture, sound = self.recorded()
+        self.configure(keep_video_days=30)
+        stop, thread = self.serve()
+        deadline = time.monotonic() + 10
+        while picture.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(picture.exists(), "the pass at the server's start")
+        self.assertTrue(sound.exists())
+        stop.set()
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual([found.name for found in threading.enumerate() if found.name == "keep"],
+                         [], "the pass ended with the server")
+
+    def test_without_the_setting_a_server_keeps_everything(self):
+        picture, _ = self.recorded()
+        self.configure(listen="127.0.0.1:0")
+        with mock.patch.object(retention, "prune", side_effect=AssertionError("a pass ran")):
+            stop, thread = self.serve()
+            stop.set()
+            thread.join(10)
+        self.assertTrue(picture.exists())
+
+    def test_a_setting_that_is_no_number_of_days_keeps_the_server_from_starting(self):
+        picture, _ = self.recorded()
+        self.configure(keep_video_days="30")
+        stop, refused = threading.Event(), []
+        stop.set()      # a server that starts all the same ends at once
+
+        def serve():
+            try:
+                run.serve(self.dirs, listen="127.0.0.1:0", stop=stop)
+            except ValueError as error:
+                refused.append(str(error))
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        thread.join(20)
+        self.assertEqual(len(refused), 1, "the server started")
+        self.assertIn("keep_video_days", refused[0])
+        self.assertTrue(picture.exists())
+        self.assertFalse((self.dirs.state / "server.json").exists())
 
 
 class WhatWasRecorded(unittest.TestCase):
@@ -360,6 +446,18 @@ class WhatWasRecorded(unittest.TestCase):
         code, _, err = self.run_command("server", "frame", "acme", "--client", "nobody",
                                         "-o", str(self.out / "none.jpg"))
         self.assertIn("there are: laptop, tower\n", err, "each name once")
+
+    def test_a_frame_that_is_no_longer_kept_is_refused_with_the_setting(self):
+        self.index("v", self.T0)
+        retention.prune(self.store, Archive(self.dirs.data), 1, self.T0 + 3 * 86400)
+        for words in (("--at", str(self.T0 + 2)), ()):
+            code, _, err = self.run_command("server", "frame", "acme", *words)
+            self.assertEqual(code, 1)
+            self.assertIn("no longer kept", err)
+            self.assertIn("keep_video_days", err)
+        self.assertEqual(list(self.out.iterdir()), [])
+        code, out, _ = self.run_command("server", "timeline", "acme")
+        self.assertEqual((code, len(out.splitlines())), (0, 1), "the stretch is still listed")
 
     def test_a_frame_of_a_job_without_recordings_is_refused_plainly(self):
         code, _, err = self.run_command("server", "frame", "acme")

@@ -111,7 +111,8 @@ def frame(store: Store, archive: Archive, job: str, at: int,
     `LATE_SECONDS` after. `clients` narrows the question to the pairings with these
     identifiers: one, to choose between computers when more than one recorded for the job
     around that time, or the several that one computer has had. Of those, one alone must
-    have recorded around the moment.
+    have recorded around the moment. A file that the server has deleted, because video is
+    kept for a limited time, is answered with the error `not_kept`.
     """
     # A segment reaches at most `LATE_SECONDS` past its period, so no earlier one can hold
     # the moment. Of one client's, the latest that began at or before the moment is the one
@@ -134,6 +135,10 @@ def frame(store: Store, archive: Archive, job: str, at: int,
                             clients=recorded)
     for segment in (written.get(recorded[0]), following.get(recorded[0])):
         if segment is not None:
+            if segment["pruned_at"] is not None:
+                raise TimelineError("not_kept", "the picture of that time is no longer kept; "
+                                    "the server's setting keep_video_days says for how many "
+                                    "days video stays")
             path = archive.path(job, segment["client"], segment["name"])
             picture = cut_frame(path, at - segment["start"], width, ffmpeg)
             if picture:

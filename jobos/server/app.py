@@ -63,6 +63,7 @@ _STATUS = {
     "bad_code": 403, "no_job": 404, "no_client": 404, "job_exists": 409,
     "out_of_step": 409, "checksum": 422, "incomplete": 409,
     "no_picture": 404, "several_clients": 409, "no_ffmpeg": 503, "timeout": 504,
+    "not_kept": 410,
 }
 
 
@@ -148,7 +149,9 @@ class Service:
             raise Refusal(413, "too_large", "one piece is at most 64 MiB")
 
         known = self.store.segment(client.id, name)
-        if known and known["sha256"] == sha256 and known["bytes"] == total:
+        # A segment whose file was deleted here is not held, and is taken again if sent.
+        if (known and known["pruned_at"] is None and known["sha256"] == sha256
+                and known["bytes"] == total):
             return 200, {"complete": True, "received": total}
         if first is None:
             return 200, {"complete": False,

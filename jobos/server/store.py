@@ -312,7 +312,8 @@ class Store:
                        size: int, sha256: str, ended: int | None = None) -> None:
         """Note that the archive holds this segment, replacing an earlier upload of its name.
 
-        `ended` is when its file was last written, where the client said so.
+        `ended` is when its file was last written, where the client said so. A segment whose
+        file the server had deleted is in force again.
         """
         with self._write() as db:
             db.execute(
@@ -321,7 +322,8 @@ class Store:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (client, name) DO UPDATE SET job = excluded.job, "
                 "bytes = excluded.bytes, sha256 = excluded.sha256, "
-                "received_at = excluded.received_at, ended = excluded.ended",
+                "received_at = excluded.received_at, ended = excluded.ended, "
+                "pruned_at = NULL",
                 (client, name, job, track, start, size, sha256, self.clock(), ended))
 
     def segments(self, job: str, start: int | None = None, end: int | None = None,
@@ -339,6 +341,25 @@ class Store:
             query += " AND track = ?"
             values.append(track)
         return [dict(row) for row in self._all(query + " ORDER BY start, track, client", values)]
+
+    def kept(self, track: str, before: int) -> list[dict]:
+        """The segments of `track`, of every job, that began before `before` and whose files
+        the archive still holds, oldest first."""
+        rows = self._all("SELECT * FROM segments WHERE track = ? AND start < ? "
+                         "AND pruned_at IS NULL ORDER BY start, client", (track, before))
+        return [dict(row) for row in rows]
+
+    def mark_pruned(self, segment: dict) -> None:
+        """Note that the server deleted the file of `segment`, a row as `kept` gave it.
+
+        A segment that was delivered again since the row was read has a file once more,
+        and stays in force: only the delivery that the row describes is marked.
+        """
+        with self._write() as db:
+            db.execute("UPDATE segments SET pruned_at = ? "
+                       "WHERE client = ? AND name = ? AND received_at = ?",
+                       (self.clock(), segment["client"], segment["name"],
+                        segment["received_at"]))
 
 
 def _client(row: sqlite3.Row) -> Client:

@@ -127,6 +127,25 @@ class Archive:
             files.patiently(os.replace, part, target)
             return target
 
+    def remove(self, job: str, client: str, name: str) -> int | None:
+        """Delete the complete segment `name` of `client` from the archive of `job`.
+
+        Returns the bytes this freed, or None when the file was not there. The directory of
+        its day goes with the day's last file. Raises `OSError` when the file is there and
+        cannot be deleted, as one that is open on Windows.
+        """
+        path = self.path(job, client, name)
+        try:
+            size = path.stat().st_size
+            files.remove(path)
+        except FileNotFoundError:
+            size = None
+        try:
+            path.parent.rmdir()
+        except OSError:
+            pass   # the day has other segments, or its directory went before
+        return size
+
 
 def _check(job: str | None, client: str, name: str, sha256: str | None = None) -> None:
     """Refuse anything that could name a place outside the archive."""

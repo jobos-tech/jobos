@@ -13,6 +13,7 @@ from pathlib import Path
 
 import jobos
 from jobos import files, paths
+from jobos.server import retention
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -32,6 +33,9 @@ def settings(dirs: paths.Dirs) -> dict:
     `listen`  the address to listen on, `HOST:PORT`
     `url`     the address clients are told to use, when it differs from `listen`
     `ffmpeg`  the ffmpeg program to cut pictures with, when it is not on the `PATH`
+    `keep_video_days`  for how many days the archive keeps video, a whole number; 0 or no
+                       setting keeps it for good. Older picture segments are deleted while
+                       the server runs. Sound is kept whatever this says.
     """
     return files.read_json(dirs.config / "server.json", default={}) or {}
 
@@ -80,6 +84,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     configured = settings(dirs)
     listen = listen or configured.get("listen") or DEFAULT_LISTEN
     host, port = parse_listen(listen)
+    keep_days = retention.keep_days(configured)
     store = Store(store_path(dirs))
     service = Service(store, Archive(dirs.data), owner_token(dirs),
                       ffmpeg=str(configured.get("ffmpeg") or "ffmpeg"))
@@ -100,6 +105,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
 
     thread = threading.Thread(target=server.serve_forever, args=(0.2,), daemon=True)
     thread.start()
+    keeper = retention.start(store, service.archive, keep_days, stop)
     if ready is not None:
         ready.set()
     try:
@@ -108,6 +114,8 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     finally:
         server.shutdown()
         server.server_close()
+        stop.set()          # for the pass that deletes old video, which uses the records
+        keeper.join(30)
         store.close()
         files.remove(running)
         log.info("JobOS server stopped")

@@ -15,7 +15,7 @@ from unittest import mock
 import jobos
 from jobos import hermes_plugin, paths, ring
 from jobos.hermes_plugin import schemas, tools
-from jobos.server import run
+from jobos.server import retention, run
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
@@ -378,6 +378,19 @@ class Tools(unittest.TestCase):
         refused = self.call("jobos_screen")
         self.assertIn(str(where), refused["error"])
         self.assertEqual(list(elsewhere.iterdir()), [], "nothing is written through a link")
+
+    def test_a_picture_that_is_no_longer_kept_is_said_so_with_the_setting(self):
+        self.index(self.laptop, "v", self.t0)
+        # As a server that keeps video for one day does, two days from now.
+        retention.prune(self.store, Archive(self.dirs.data), 1, time.time() + 2 * 86400)
+        for args in ({"at": local(self.t0 + 2)}, {}):
+            refused = self.call("jobos_screen", **args)
+            self.assertIn("no longer kept", refused.get("error", ""), args)
+            self.assertIn("keep_video_days", refused["error"])
+            self.assertEqual(refused.get("code"), "not_kept")
+            self.assertNotIn("path", refused)
+        [stretch] = self.call("jobos_timeline", days=2)["stretches"]
+        self.assertEqual(stretch["from"], local(self.t0), "the stretch is still listed")
 
     def test_nothing_recorded_lately_is_said_so(self):
         self.index(self.laptop, "v", self.t0 - 5 * 24 * 3600)
