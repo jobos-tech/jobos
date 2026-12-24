@@ -209,14 +209,35 @@ class Computer(unittest.TestCase):
         return 0
 
     def serve(self, dirs=None):
-        """Run a server, as the system or a person in another terminal would start it."""
-        stop, ready = threading.Event(), threading.Event()
-        thread = threading.Thread(target=server_run.serve, args=(dirs or self.dirs,),
-                                  kwargs={"stop": stop, "ready": ready})
-        thread.start()
+        """Run a server, as the system or a person in another terminal would start it.
+
+        The port it listens on was chosen when the test began. Until the server has it, the
+        system can give it to another program, and other runs of these tests on the same
+        computer ask for ports all the time. Such a program has it for a moment, so a start
+        that finds the address taken is made again."""
+        dirs, deadline = dirs or self.dirs, time.monotonic() + 30
+        while True:
+            stop, ready, ended = threading.Event(), threading.Event(), []
+
+            def run():
+                try:
+                    server_run.serve(dirs, stop=stop, ready=ready)
+                except Exception as error:      # for the test to show, not lost with the thread
+                    ended.append(error)
+
+            thread = threading.Thread(target=run)
+            thread.start()
+            while thread.is_alive() and not ready.wait(0.02):
+                pass
+            if ready.is_set():
+                break
+            thread.join()
+            taken = bool(ended) and isinstance(ended[0].__cause__, OSError)
+            if not taken or time.monotonic() > deadline:
+                self.fail(f"the server did not start: {ended}")
+            time.sleep(0.1)
         self.addCleanup(thread.join, 10)
         self.addCleanup(stop.set)
-        self.assertTrue(ready.wait(10))
 
     def recorder(self, gate=None, state="running"):
         """Let a recorder run on this computer: its status file says this from now on, and
