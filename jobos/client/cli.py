@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from jobos import files, logfile, paths, ring
+from jobos import autostart, files, logfile, paths, ring
 from jobos.client import describe, pairing, run
 from jobos.client.api import Api, Refused, Unreachable, computer_name
 from jobos.client.uploader import Uploader
@@ -48,6 +48,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     record.set_defaults(run=_run)
     stop = actions.add_parser("stop", help="end the recorder that runs on this computer")
     stop.set_defaults(run=_stop)
+    autostart.add_parser(actions, "client")
 
     allow = actions.add_parser(
         "allow", help="let the recorder see the screen, where the system has to be asked")

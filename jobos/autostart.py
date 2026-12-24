@@ -1,0 +1,368 @@
+"""Starting the server and the recorder when the person logs in.
+
+`jobos server autostart on|off|status` and `jobos client autostart on|off|status` install,
+remove and describe an entry of the system's own way of starting a program for one account:
+
+    Linux    a systemd user unit, `jobos-server.service` or `jobos-client.service`
+
+The entry runs a role as `PYTHON -m jobos ROLE run`, with the Python that runs this
+installation, so that nothing depends on a `jobos` command being found by the session that
+starts the entry. Everything is the account's own: nothing here asks for elevated rights or
+writes outside the account's directories.
+
+A second, separate copy of JobOS on the account, which `JOBOS_HOME` sets apart, has entries of
+its own. Their names carry eight hexadecimal digits of the SHA-256 of that directory, and they
+pass the directory on with `--home`, so neither copy's `off` touches the other's entry.
+
+Whether a role runs is read from what the role writes about itself and not from the entry,
+because a person may have started it in a terminal. `on` starts no second copy of a role that
+runs that way, and `off` ends what the entry started.
+
+Other code calls `on`, `off` and `status`, and expects `Unsupported` and `Failed` of the first
+two.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from jobos import files, paths
+
+ROLES = ("server", "client")
+
+_NOUN = {"server": "server", "client": "recorder"}
+"""What a person calls the program of each role."""
+
+TOOL_SECONDS = 120
+"""How long one call of a system tool may take. Stopping an entry waits for the recorder to
+close its files, for which the entry gives it a minute."""
+
+_UNIT = """[Unit]
+Description=JobOS {noun}
+
+[Service]
+ExecStart={command}
+Restart=on-failure
+RestartSec=10
+# The stop signal goes to the main process alone, which ends what it started itself and
+# closes its recordings. It has a minute for that.
+KillMode=mixed
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target
+"""
+
+
+class Unsupported(Exception):
+    """This system or this login has no way of starting a program at login. The text is a
+    sentence for the person, and says what to do instead."""
+
+
+class Failed(Exception):
+    """The system's tool refused. The text says what it answered."""
+
+
+# -- what the commands and other code call ---------------------------------------------------
+
+def add_parser(actions: argparse._SubParsersAction, role: str) -> None:
+    """Register `jobos ROLE autostart on|off|status` among the actions of a role."""
+    noun = _NOUN[role]
+    parser = actions.add_parser(
+        "autostart", help=f"start the {noun} when you log in, or stop doing so")
+    parser.add_argument("switch", choices=("on", "off", "status"),
+                        help=f"on: install the entry and start the {noun}; off: stop it and "
+                             "remove the entry; status: say which of the two holds")
+    parser.set_defaults(run=_command, role=role)
+
+
+def _command(args: argparse.Namespace) -> int:
+    try:
+        if args.switch == "on":
+            print(on(args.role))
+        elif args.switch == "off":
+            print(off(args.role))
+        else:
+            print(status(args.role)["detail"])
+    except (Unsupported, Failed) as error:
+        print(f"jobos: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def on(role: str) -> str:
+    """Install the entry that starts `role` at login, and start the role. Returns the
+    sentences to print.
+
+    With the entry in place and the role running, nothing is changed. A role that runs
+    without the entry having started it is not started a second time: the entry is installed
+    and takes over at the next login. Raises `Unsupported` where there is no way to start a
+    program at login, and `Failed` with what the system's tool answered when it refused.
+    """
+    way, noun = _way(role), _NOUN[role]
+    try:
+        way.ready()
+        there = runs(role)
+        if there and way.current():
+            return (f"{_capital(way.how)} is already installed, and the {noun} runs. Nothing "
+                    "was changed.")
+        active = way.active()
+        left_alone = there and not active
+        way.install(start=not left_alone, active=active)
+    except OSError as error:
+        raise Failed(f"{way.how} could not be installed: {error}") from None
+    said = [f"{_capital(way.how)} is installed: the {noun} starts when you log in."]
+    if left_alone:
+        said.append(f"The {noun} that runs now was started another way and was left alone. "
+                    f"The entry takes over at the next login, or at once if you stop the "
+                    f"running {noun} and run `jobos {role} autostart on` again.")
+    else:
+        said.append(f"The {noun} was started now.")
+    return "\n".join(said + way.notes())
+
+
+def off(role: str) -> str:
+    """Stop what the entry for `role` started and remove the entry. Returns the sentences to
+    print, which say so when there was no entry. Raises as `on` does."""
+    way, noun = _way(role), _NOUN[role]
+    try:
+        if not way.exists():
+            return (f"Nothing starts the {noun} when you log in: {way.how} is not installed. "
+                    "Nothing was changed.")
+        way.remove()
+    except OSError as error:
+        raise Failed(f"{way.how} could not be removed: {error}") from None
+    return (f"{_capital(way.how)} is removed: the {noun} no longer starts when you log in. "
+            "What the entry had started is stopped.")
+
+
+def status(role: str) -> dict:
+    """How things stand for `role`, without changing anything:
+
+    `installed`  whether the entry is in place
+    `running`    whether the role runs now, however it was started; None if that cannot be told
+    `how`        the entry by its name in the system's own tools; empty where there is no way
+    `detail`     the same in sentences, as `jobos ROLE autostart status` prints them
+    """
+    noun = _NOUN[role]
+    try:
+        there = runs(role)
+    except OSError:
+        there = None
+    now = {True: f"The {noun} runs now.", False: f"The {noun} does not run now.",
+           None: f"Whether the {noun} runs now cannot be told."}[there]
+    try:
+        way = _way(role)
+    except Unsupported as none:
+        return {"installed": False, "running": there, "how": "", "detail": f"{none}\n{now}"}
+    try:
+        installed = way.installed()
+    except (Failed, OSError):
+        installed = False
+    if installed:
+        entry = f"The {noun} starts when you log in: {way.how} is installed."
+    else:
+        entry = (f"Nothing starts the {noun} when you log in: {way.how} is not installed. "
+                 f"`jobos {role} autostart on` installs it.")
+    return {"installed": installed, "running": there, "how": way.how,
+            "detail": f"{entry}\n{now}"}
+
+
+def runs(role: str) -> bool:
+    """Whether the role runs now for this installation, by what the role writes itself: the
+    server its state file, the recorder the status file in its ring."""
+    dirs = paths.dirs()
+    if role == "server":
+        from jobos.server import running
+
+        return running.find(dirs) is not None
+    from jobos.client import cli, describe, pairing
+
+    if not describe.runs(files.read_json(pairing.ring_dir(dirs) / "status.json"), time.time()):
+        return False
+    # The status of a recorder that was killed still reads as running for a minute. Where the
+    # system tells when a process started, the recorder is known by that; Windows does not.
+    return sys.platform == "win32" or cli._recorder_pid(dirs) is not None
+
+
+# -- what an entry is made of ----------------------------------------------------------------
+
+def _system() -> str:
+    return sys.platform
+
+
+def _python() -> str:
+    """The Python that runs this installation."""
+    return sys.executable
+
+
+def _uid() -> int:
+    return os.getuid()
+
+
+def program(name: str) -> list[str] | None:
+    """A tool of the system as the start of a command; None when the `PATH` has none."""
+    found = shutil.which(name)
+    return [found] if found else None
+
+
+def _home() -> str | None:
+    """The directory of `JOBOS_HOME`, absolute, when this copy of JobOS is set apart by one."""
+    root = os.environ.get("JOBOS_HOME")
+    return str(Path(root).expanduser().absolute()) if root else None
+
+
+def _suffix() -> str:
+    """What the names of a copy's entries carry to tell them from another copy's."""
+    home = _home()
+    return hashlib.sha256(home.encode("utf-8")).hexdigest()[:8] if home else ""
+
+
+def command(role: str) -> list[str]:
+    """What an entry runs: the role, through this installation's Python and for its home."""
+    home = _home()
+    return [_python(), "-m", "jobos", *(["--home", home] if home else []), role, "run"]
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _way(role: str):
+    """This system's way of starting `role` at login."""
+    system = _system()
+    if system.startswith("linux"):
+        return _Systemd(role)
+    raise Unsupported(f"JobOS knows no way of starting a program at login on this system "
+                      f"({system}). Start the {_NOUN[role]} by hand with: jobos {role} run")
+
+
+# -- the system's tools ----------------------------------------------------------------------
+
+def _ask(name: str, *words: str) -> subprocess.CompletedProcess:
+    """One call of a system tool, with what it printed. Raises `Failed` when the tool is not
+    there or does not end."""
+    start = program(name)
+    if start is None:
+        raise Failed(f"the program `{name}` was not found")
+    try:
+        return subprocess.run(start + list(words), capture_output=True, text=True,
+                              errors="replace", stdin=subprocess.DEVNULL, timeout=TOOL_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Failed(f"`{name} {' '.join(words)}` failed: {error}") from None
+
+
+def _do(name: str, *words: str) -> None:
+    """A call that has to succeed. Raises `Failed` with the tool's last line when it does not."""
+    done = _ask(name, *words)
+    if done.returncode != 0:
+        said = (done.stderr.strip() or done.stdout.strip()).splitlines()
+        raise Failed(f"`{name} {' '.join(words)}` failed: "
+                     f"{said[-1] if said else 'it said nothing'}")
+
+
+def _yes(name: str, *words: str) -> bool:
+    """Whether a tool answers a question with yes, which the tools here do by ending well."""
+    try:
+        return _ask(name, *words).returncode == 0
+    except Failed:
+        return False
+
+
+# -- Linux -----------------------------------------------------------------------------------
+
+def _config_home() -> Path:
+    """`XDG_CONFIG_HOME` as the XDG rules read it: a relative path there does not count."""
+    value = os.environ.get("XDG_CONFIG_HOME")
+    return Path(value) if value and os.path.isabs(value) else Path.home() / ".config"
+
+
+def _systemd_word(word: str) -> str:
+    """One word of a command as systemd reads it back unchanged from an `ExecStart=` line.
+
+    systemd replaces `%` specifiers and `$` variables in a command and splits it at blanks.
+    So both signs are doubled, and a word that holds anything but plain characters stands in
+    double quotes, with the quote and the backslash escaped.
+    """
+    doubled = word.replace("%", "%%").replace("$", "$$")
+    if re.fullmatch(r"[\w%$@:,./+=-]+", doubled):
+        return doubled
+    return '"' + doubled.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+class _Systemd:
+    """A systemd user unit in the account's own unit directory."""
+
+    def __init__(self, role: str) -> None:
+        self.role = role
+        suffix = _suffix()
+        self.unit = f"jobos-{suffix + '-' if suffix else ''}{role}.service"
+        self.path = _config_home() / "systemd" / "user" / self.unit
+        self.how = f"the systemd user unit {self.unit}"
+
+    def text(self) -> str:
+        return _UNIT.format(noun=_NOUN[self.role], command=" ".join(
+            _systemd_word(word) for word in command(self.role)))
+
+    def ready(self) -> None:
+        if not _yes("systemctl", "--user", "show-environment"):
+            raise Unsupported(
+                "This login has no systemd user manager, which is what starts a program at "
+                "login on this system (`systemctl --user` does not answer). Start the "
+                f"{_NOUN[self.role]} by hand with: jobos {self.role} run")
+
+    def exists(self) -> bool:
+        return self.path.is_file()
+
+    def installed(self) -> bool:
+        return self.exists() and _yes("systemctl", "--user", "is-enabled", self.unit)
+
+    def current(self) -> bool:
+        """Whether the unit is there as `install` would leave it."""
+        return (self.exists() and self.path.read_text(encoding="utf-8") == self.text()
+                and self.installed())
+
+    def active(self) -> bool:
+        """Whether the role runs as this unit."""
+        return _yes("systemctl", "--user", "is-active", self.unit)
+
+    def install(self, start: bool, active: bool) -> None:
+        text = self.text()
+        changed = not self.exists() or self.path.read_text(encoding="utf-8") != text
+        if changed:
+            files.write_atomic(self.path, text)
+            _do("systemctl", "--user", "daemon-reload")
+        if not start:
+            _do("systemctl", "--user", "enable", self.unit)
+            return
+        _do("systemctl", "--user", "enable", "--now", self.unit)
+        if changed and active:
+            # A unit that runs keeps the command it was started with, and enabling it with a
+            # start does nothing to it.
+            _do("systemctl", "--user", "restart", self.unit)
+
+    def remove(self) -> None:
+        _do("systemctl", "--user", "disable", "--now", self.unit)
+        files.remove(self.path)
+        _do("systemctl", "--user", "daemon-reload")
+
+    def notes(self) -> list[str]:
+        """For the server: that it stops at logout, where the account does not linger."""
+        if self.role != "server":
+            return []
+        try:
+            asked = _ask("loginctl", "show-user", str(_uid()), "-p", "Linger", "--value")
+        except Failed:
+            return []
+        if asked.returncode != 0 or asked.stdout.strip().removeprefix("Linger=") != "no":
+            return []
+        return ["It stops when you log out, because this account does not linger. "
+                "`loginctl enable-linger` keeps it running."]
