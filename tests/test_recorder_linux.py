@@ -171,6 +171,9 @@ def settings(root, **changes):
         "bound_path": str(state / "paired"), "python": sys.executable, "ffmpeg": "ffmpeg",
         "segment_seconds": 300, "fps": 30, "gop_seconds": 2, "video_crf": 28,
         "video_preset": "veryfast",
+        # Named, so that no test goes looking for an interpreter with the desktop's bindings
+        # and starts a real holder with it. `HolderPython` tests the looking.
+        "holder_python": sys.executable,
     }
     cfg.update(changes)
     return cfg
@@ -344,6 +347,67 @@ class Desktop(unittest.TestCase):
         path = self.sockets / f"X{number}"
         os.mknod(path, stat.S_IFSOCK | 0o600)
         return path
+
+
+@unittest.skipUnless(sys.platform == "linux", "the holder is a Linux program")
+class HolderPython(unittest.TestCase):
+    """Which interpreter runs the holder, the one program that needs `dbus` and `gi`."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.asked = self.root / "asked"
+
+    def interpreter(self, name, has_bindings):
+        """A stand-in interpreter: it notes that it was tried and says whether it can import."""
+        path = self.root / name
+        path.write_text(f"#!/bin/sh\necho {name} >> '{self.asked}'\n"
+                        f"exit {0 if has_bindings else 1}\n")
+        path.chmod(0o755)
+        return str(path)
+
+    def chosen(self, own, system, named=None):
+        capture, _ = recorder_of(settings(self.root, python=own, holder_python=named))
+        self.addCleanup(capture.close)
+        with mock.patch.object(linux, "SYSTEM_PYTHON", system):
+            first = capture.holder_python()
+            self.assertEqual(capture.holder_python(), first)
+        return first
+
+    def tried(self):
+        return self.asked.read_text().split() if self.asked.exists() else []
+
+    def test_the_recorders_own_interpreter_is_taken_when_it_has_the_bindings(self):
+        own, system = self.interpreter("own", True), self.interpreter("system", True)
+        self.assertEqual(self.chosen(own, system), own)
+        self.assertEqual(self.tried(), ["own"], "asked once, and the system's not at all")
+
+    def test_the_systems_interpreter_is_taken_when_the_recorders_own_lacks_them(self):
+        own, system = self.interpreter("own", False), self.interpreter("system", True)
+        self.assertEqual(self.chosen(own, system), system)
+        self.assertEqual(self.tried(), ["own", "system"])
+
+    def test_without_the_bindings_anywhere_the_recorders_own_is_kept(self):
+        own, system = self.interpreter("own", False), str(self.root / "no-such-python")
+        self.assertEqual(self.chosen(own, system), own)
+
+    def test_a_named_interpreter_is_taken_unasked(self):
+        own, system = self.interpreter("own", True), self.interpreter("system", True)
+        named = self.interpreter("named", False)
+        self.assertEqual(self.chosen(own, system, named), named)
+        self.assertEqual(self.tried(), [])
+
+    def test_the_holder_is_started_with_the_chosen_interpreter(self):
+        own, system = self.interpreter("own", False), self.interpreter("system", True)
+        cfg = settings(self.root, python=own, holder_python=None)
+        capture, _ = recorder_of(cfg)
+        self.addCleanup(capture.close)
+        with mock.patch.object(linux, "SYSTEM_PYTHON", system):
+            command = capture._program("hold", "socket")
+            feeder = capture._program("feed", "socket")
+        self.assertEqual(command[:4], [system, "-B", "-m", "jobos.client.recorder.linux"])
+        self.assertEqual(feeder[0], own, "a feeder needs no bindings and keeps the recorder's own")
 
 
 class Sessions(Desktop):

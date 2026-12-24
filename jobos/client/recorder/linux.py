@@ -28,7 +28,9 @@ person is asked once and later sessions open without the dialog.
 The module asks `loginctl` and `systemctl --user` about the session, `pactl` about the default
 sound devices, and `hyprctl` where Hyprland runs. The feeder runs `gst-launch-1.0` and needs
 GStreamer's PipeWire source and its x264 encoder. The setting `python` names the interpreter
-of both programs; for the holder it must be one that has `dbus` and `gi`.
+of the feeder, and of the holder too if it can import `dbus` and `gi`. If it cannot, as one in
+a virtual environment usually cannot, the holder runs with the system's interpreter, or with
+the one that the setting `holder_python` names.
 
 The state directory holds three files of this module:
 
@@ -89,6 +91,21 @@ FIRST_PICTURE_SECONDS = 20
 RESTORE_SECONDS = 2
 """How long opening a session from a saved token may take. A token that still holds is honoured
 at once; a portal that takes longer is showing its dialog, which nobody asked for."""
+
+SYSTEM_PYTHON = "/usr/bin/python3"
+"""The distribution's interpreter, which can import the distribution's `dbus` and `gi`."""
+
+
+def has_bindings(python: str) -> bool:
+    """Whether the interpreter `python` can import what the holder needs."""
+    try:
+        tried = subprocess.run(
+            [python, "-c", "import dbus, dbus.mainloop.glib, gi.repository.GLib"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return tried.returncode == 0
 
 
 def _read(path: Path) -> dict:
@@ -257,6 +274,7 @@ class Capture:
         self.devices = None     # the default output and input the sound writer started with
         self.check_at = 0       # monotonic time of the next look at the default devices
         self.holder = None      # the process that holds the ScreenCast session
+        self._holder_python = None  # the interpreter that runs it, once it has been looked for
         self.socket = None      # where the holder gives out PipeWire connections
         self.asking = ""        # the request whose dialog is open
         # A restart must not try a token again that last time needed the dialog, so the answers
@@ -336,7 +354,25 @@ class Capture:
         return inputs
 
     def _program(self, verb: str, *arguments: object) -> list[str]:
-        return helper("linux", verb, *arguments, python=self.cfg.get("python"))
+        python = self.holder_python() if verb == "hold" else self.cfg.get("python")
+        return helper("linux", verb, *arguments, python=python)
+
+    def holder_python(self) -> str:
+        """The interpreter that runs the holder, the one program that needs `dbus` and `gi`.
+
+        Those bindings are packages of the distribution, which the system's interpreter can
+        import and one in a virtual environment usually cannot. The setting `holder_python`
+        names an interpreter. Without it the recorder's own is taken if it has the bindings,
+        and the system's otherwise; that is looked into once.
+        """
+        named = self.cfg.get("holder_python")
+        if named:
+            return named
+        if self._holder_python is None:
+            own = self.cfg.get("python") or sys.executable
+            self._holder_python = next(
+                (python for python in (own, SYSTEM_PYTHON) if has_bindings(python)), own)
+        return self._holder_python
 
     @property
     def lasting(self) -> tuple[str, ...]:
