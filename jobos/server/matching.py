@@ -25,7 +25,22 @@ MOVED_WORDS = 8
 """The fewest distinct words by which a draft is known in another conversation than the one
 it was written for. A short reply reads the same about anything. A trial value."""
 
+QUOTE_LETTERS = 20
+"""The fewest letters and digits of a quote that tie the person's message to the message it
+quotes."""
+
 _WORD = re.compile(r"\w+")
+
+# How the identifiers that name a piece of work are written, one pattern for each kind.
+_WORK = (
+    # A pull request by its number: "PR 12", "PR #12", "pull request 12", and the two forms
+    # of a link to one, ".../pull/12" and ".../pullrequest/12".
+    re.compile(r"\b(?:PR\s*#?\s*|pull\s*requests?\s*[#/:]?\s*|pull/)(\d+)\b", re.IGNORECASE),
+    # A ticket by its key, which is written in capitals: "OPS-311".
+    re.compile(r"\b([A-Z][A-Z0-9]{1,9}-\d+)\b"),
+    # A service-desk number, a known prefix and four digits or more: "INC0012345".
+    re.compile(r"\b((?:REQ|RITM|INC|CHG|SCTASK|PRB)\d{4,})\b", re.IGNORECASE),
+)
 
 
 def share(draft: str, message: str) -> float:
@@ -48,12 +63,13 @@ def share(draft: str, message: str) -> float:
     return len(words & _words(holding)) / len(words) if words else 0.0
 
 
-def answered(message, drafts) -> dict | None:
+def answered(message, drafts, others=()) -> dict | None:
     """The waiting draft that the person's own `message` is, or None.
 
     `message` is the new message, `{"conversation", "title", "id", "sent", "text",
     "quote"}`: `sent` in milliseconds, `title` the title of the conversation it was sent in,
-    and `text` the message without the reply it quotes.
+    `text` the message without the reply it quotes, and `quote` the words of that quoted
+    reply, or `""`.
 
     `drafts` are the drafts that are `ready` or `superseded`, each `{"id", "conversation",
     "text", "created", "state", "replaced", "asked"}`: `created` and `replaced` in
@@ -61,10 +77,14 @@ def answered(message, drafts) -> dict | None:
     one, and `asked` the message the draft's task was filed for, `{"conversation", "title",
     "author", "id", "text"}`. A draft is written for the conversation of its task.
 
+    `others` are the other stored messages of the message's conversation, each `{"id",
+    "text"}`. Only the rule about a quote reads them.
+
     The answer is `{"draft": <id>, "share": <0 to 1, to three places>, "how": <word>}`:
     which draft, how much of it the message carries, and how it was sent. `how` is `same`
     where the draft was sent as written, `respaced` where only its lines, spaces or capitals
-    differ, and `words` where the message carries the draft's words with changes.
+    differ, `words` where the message carries the draft's words with changes, and `quoted`
+    where the person answered in their own words, quoting the message they were asked in.
 
     The rules:
 
@@ -79,6 +99,18 @@ def answered(message, drafts) -> dict | None:
       author of the message the task was filed for, with spaces and case set aside.
     - The message is the one draft it carries best. Of several carried equally well it is
       the one written for its conversation, if that is one draft, and otherwise none.
+    - A message that carries no draft is one only as an answer in the person's own words:
+      exactly one draft that counts was written for the message's conversation, and the
+      message quotes the message that draft's task was filed for. The quote has
+      `QUOTE_LETTERS` letters and digits or more, that message carries the quote as a
+      draft is carried, no other message of the conversation does, and the person's
+      message has a letter or a digit of its own besides the quote. `share` is then what
+      the message carries of the draft, which may be nothing.
+    - A message that names other work than a draft is not that draft, in whichever of the
+      two ways it was found. The message on one side, and the draft with the message its
+      task was filed for on the other, then name identifiers of one kind (pull requests by
+      number, tickets by key, service-desk numbers) and share none of that kind; a plain
+      number that both name ties nothing. No other draft is taken in its place.
     """
     here, text = message["conversation"], message["text"]
     stood = [draft for draft in drafts if _stood(draft, message["sent"])]
@@ -88,12 +120,14 @@ def answered(message, drafts) -> dict | None:
         if part >= MATCH and (draft["conversation"] == here or _moved(draft, message)):
             carried.append((part, draft))
     if not carried:
-        return None
+        return _quoted(message, stood, others)
     best = max(part for part, _ in carried)
     top = [draft for part, draft in carried if part == best]
     if len(top) > 1:
         top = [draft for draft in top if draft["conversation"] == here]
     if len(top) != 1:
+        return None
+    if _other_work(top[0], text):
         return None
     return {"draft": top[0]["id"], "share": round(best, 3), "how": _how(top[0]["text"], text)}
 
@@ -123,6 +157,45 @@ def _how(draft: str, text: str) -> str:
     return "same" if _lines(draft) == _lines(text) else "respaced"
 
 
+def _quoted(message, stood, others) -> dict | None:
+    """What `answered` says of a message that carries no draft: the one draft that stood
+    for its conversation, where the message quotes the message of that draft's task."""
+    here, text = message["conversation"], message["text"]
+    own = [draft for draft in stood if draft["conversation"] == here]
+    if len(own) != 1 or not _quotes(message, own[0], others) or _other_work(own[0], text):
+        return None
+    return {"draft": own[0]["id"], "share": round(share(own[0]["text"], text), 3),
+            "how": "quoted"}
+
+
+def _quotes(message, draft, others) -> bool:
+    """Whether a message quotes the message a draft's task was filed for and says something
+    of its own. The quote must be long enough, the task's message must carry it as a draft
+    is carried, and no other message of the conversation may: a quote that two messages
+    carry ties the answer to neither."""
+    quote, asked = message["quote"], draft["asked"]
+    if not _letters(message["text"]) or _letters(quote) < QUOTE_LETTERS:
+        return False
+    if share(quote, asked["text"]) < MATCH:
+        return False
+    return not any(share(quote, other["text"]) >= MATCH
+                   for other in others if other["id"] != asked["id"])
+
+
+def _other_work(draft, text: str) -> bool:
+    """Whether a message names other work than a draft: the message on one side, and the
+    draft with the message its task was filed for on the other, name identifiers of one
+    kind and share none of that kind."""
+    about = _named(f'{draft["text"]}\n{draft["asked"]["text"]}')
+    return any(one and other and not one & other for one, other in zip(about, _named(text)))
+
+
+def _named(text: str) -> list:
+    """The identifiers of work that a text names: a set for each kind of `_WORK`, their
+    letters in capitals."""
+    return [{found.upper() for found in kind.findall(text)} for kind in _WORK]
+
+
 def _lines(text: str | None) -> str:
     """A text as it was written, but for the kind of its line ends and for the spaces and
     empty lines around it."""
@@ -138,3 +211,8 @@ def _flat(text: str | None) -> str:
 def _words(text: str | None) -> frozenset:
     """The distinct words of a text, case set aside."""
     return frozenset(_WORD.findall(_flat(text)))
+
+
+def _letters(text: str | None) -> int:
+    """How many letters and digits a text has."""
+    return sum(1 for sign in text or "" if sign.isalnum())

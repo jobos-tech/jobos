@@ -31,20 +31,33 @@ def asked(text=ASKED, author="Ada Example", conversation=TEAM, number=1):
 
 
 def draft(number, text=REPLY, conversation=TEAM, created=SENT - MINUTE, state="ready",
-          replaced=None, task=None, **of_asked):
+          replaced=None, task=None, about=ASKED, **of_asked):
     """A waiting draft for the conversation its task was filed from, written a minute before
     the message unless `created` says otherwise. Its task is its own unless `task` names
-    another draft's, and `of_asked` is what differs in the message the task was filed for."""
+    another draft's. `about` is the text of the message the task was filed for, and
+    `of_asked` is what else differs in that message."""
     return {"id": number, "conversation": conversation, "text": text, "created": created,
             "state": state, "replaced": replaced,
-            "asked": asked(conversation=conversation, number=task or number, **of_asked)}
+            "asked": asked(about, conversation=conversation, number=task or number, **of_asked)}
 
 
-def message(text, conversation=TEAM, title=None, sent=SENT):
-    """A message of the person's own."""
+def message(text, conversation=TEAM, title=None, sent=SENT, quote=""):
+    """A message of the person's own, a reply to the message it quotes where `quote` is
+    given."""
     return {"conversation": conversation,
             "title": TITLES[conversation] if title is None else title,
-            "id": str(sent), "sent": sent, "text": text, "quote": ""}
+            "id": str(sent), "sent": sent, "text": text, "quote": quote}
+
+
+def stored(number, text):
+    """Another message that is stored of a conversation."""
+    return {"id": str(SENT - 30 * MINUTE + number), "text": text}
+
+
+def task_of(draft):
+    """The message a draft's task was filed for, as one of its conversation's stored
+    messages."""
+    return {"id": draft["asked"]["id"], "text": draft["asked"]["text"]}
 
 
 def taken(number, how, part=1.0):
@@ -106,13 +119,15 @@ class Share(unittest.TestCase):
 
 
 class Case(unittest.TestCase):
-    def answer(self, message, drafts):
-        """What `answered` says. The order of the drafts must not decide it, and it must
-        leave what it was given as it was."""
-        before = copy.deepcopy((message, drafts))
-        got = answered(message, drafts)
-        self.assertEqual(answered(message, drafts[::-1]), got, "the order of the drafts decided")
-        self.assertEqual((message, drafts), before, "what was given has been changed")
+    def answer(self, message, drafts, others=()):
+        """What `answered` says. Neither the order of the drafts nor that of the other
+        messages must decide it, and it must leave what it was given as it was."""
+        others = list(others)
+        before = copy.deepcopy((message, drafts, others))
+        got = answered(message, drafts, others)
+        self.assertEqual(answered(message, drafts[::-1], others[::-1]), got,
+                         "the order of what was given decided")
+        self.assertEqual((message, drafts, others), before, "what was given has been changed")
         return got
 
 
@@ -335,6 +350,245 @@ class HowItWasSent(Case):
         named = draft("7-b", task=1)
         self.assertEqual(self.answer(message(REPLY), [named]), taken("7-b", "same"))
         self.assertEqual(sorted(self.answer(message(REPLY), [draft(1)])), ["draft", "how", "share"])
+
+
+class DifferentWork(Case):
+    """A message that names other work than a draft and its task is not that draft."""
+
+    PLAIN = "It can go in, I have read it and the tests pass."   # names no work
+
+    def test_identifiers_of_one_kind_that_share_none_are_different_work(self):
+        """The message of the task names one thing and the person's message another. The
+        draft, which the message holds whole, names nothing."""
+        link = "https://example.com/acme/app"
+        for named, said, apart, why in (
+            ("PR 12", "PR 12", False, "the same pull request"),
+            ("PR 12", "PR 13", True, "another pull request"),
+            ("PR 12", "pr #13", True, "in small letters, with a number sign"),
+            ("PR12", "PR#13", True, "without a space before the number"),
+            ("pull request 12", "Pull Request 13", True, "the words written out"),
+            ("pull requests 12", "PR 13", True, "the words in the plural"),
+            ("PR 12", "pull request #13", True, "the words and a number sign"),
+            ("PR 12", "pull request: 13", True, "the words and a colon"),
+            ("PR 12", f"{link}/pull/13", True, "a link to another one"),
+            ("PR 12", f"{link}/pullrequest/13", True, "a link of the other form"),
+            ("PR 12", f"{link}/pull/12", False, "a link to the same one"),
+            (f"{link}/pullrequest/12", "pull request 12", False, "its link and its number"),
+            ("PR 12", "number 13", False, "a plain number names no work"),
+            ("PR 12", "#13", False, "nor does a number sign alone"),
+            ("PR 12", "SPR 13", False, "nor letters that only end in PR"),
+            ("PR 12", "PR 13b", False, "nor a number that runs on into a letter"),
+            ("PR 12", "pull 13", False, "nor the word pull without a slash"),
+            ("OPS-311", "OPS-311", False, "the same ticket"),
+            ("OPS-311", "OPS-312", True, "another ticket"),
+            ("OPS-311", "WEB-311", True, "the same number under another key"),
+            ("OPS-311", "ops-312", False, "a key in small letters is none"),
+            ("AB-1", "AB-2", True, "a key of two characters"),
+            ("A-1", "A-2", False, "one character is no key"),
+            ("ABCDEFGHIJ-1", "ABCDEFGHIJ-2", True, "a key of ten characters"),
+            ("ABCDEFGHIJK-1", "ABCDEFGHIJK-2", False, "eleven characters are no key"),
+            ("X1Y2-7", "X1Y2-8", True, "digits after the first letter of a key"),
+            ("2B-7", "2B-8", False, "a key starts with a letter"),
+            ("OPS-311", "OPS-312b", False, "a ticket's number that runs on into a letter"),
+            ("INC0012345", "INC0012346", True, "another service-desk number"),
+            ("INC0012345", "inc0012345", False, "the same one in small letters"),
+            ("inc0012345", "Inc0012346", True, "another one, in letters of either size"),
+            ("REQ1001", "REQ1002", True, "the prefix REQ"),
+            ("RITM1001", "RITM1002", True, "the prefix RITM"),
+            ("CHG1001", "CHG1002", True, "the prefix CHG"),
+            ("SCTASK1001", "SCTASK1002", True, "the prefix SCTASK"),
+            ("PRB1001", "PRB1002", True, "the prefix PRB"),
+            ("INC1001", "INC1002", True, "the prefix INC, and four digits"),
+            ("INC101", "INC102", False, "three digits are no service-desk number"),
+            ("DOC1001", "DOC1002", False, "nor are digits after other letters"),
+            ("INC1001", "REQ1001", True, "the same digits after another prefix"),
+            ("INC1001", "INC1002b", False, "digits that run on into a letter"),
+            ("INC1001", "ZINC1002", False, "a prefix at the end of a longer word"),
+            ("PR 12", "OPS-13", False, "a pull request and a ticket are not compared"),
+            ("PR 12 for OPS-311", "PR 12 for OPS-312", True, "one kind shared, another not"),
+            ("PR 12 for OPS-311", "PR 12", False, "what the message names is shared"),
+            ("PR 12 and PR 14", "PR 14", False, "one of two is shared"),
+            ("PR 12 in build 88", "PR 13 in build 88", True, "a plain number both name"),
+            ("PR 12", "PR 13, while 12 waits", True, "the other's number, named plainly"),
+            ("build 88", "build 89", False, "plain numbers name no work"),
+            ("PR 12", "as agreed", False, "the message names no work"),
+            ("the list", "PR 13", False, "the draft and its task name no work"),
+        ):
+            with self.subTest(why, named=named, said=said):
+                waiting = [draft(1, self.PLAIN, about=f"Can you look at {named} today?")]
+                got = self.answer(message(f"{self.PLAIN} ({said})"), waiting)
+                self.assertEqual(got, None if apart else taken(1, "words"))
+
+    def test_a_draft_is_about_what_it_and_the_message_of_its_task_name(self):
+        plain, look = self.PLAIN, "Can you look at PR 12 today?"
+        for about, text, said, expected, why in (
+            (look, plain, f"{plain} So can PR 13.", None,
+             "the message of the task names the pull request, the draft does not"),
+            (ASKED, f"{plain} That was PR 12.", f"{plain} That was PR 13.", None,
+             "the draft names it, the message of its task does not"),
+            (ASKED, f"{plain} That was PR 12.", f"{plain} That was PR 12, thank you.",
+             taken(1, "words"), "the draft's pull request, with other words"),
+            (look, f"{plain} PR 13 replaces it.", f"{plain} PR 13 replaces it.",
+             taken(1, "same"), "the draft names what the message names, its task another"),
+            (look, plain, plain, taken(1, "same"), "the message names no work"),
+            (None, plain, f"{plain} So can PR 13.", taken(1, "words"),
+             "the message of the task was stored without its words"),
+        ):
+            with self.subTest(why):
+                waiting = [draft(1, text, about=about)]
+                self.assertEqual(self.answer(message(said), waiting), expected)
+
+    def test_no_weaker_draft_is_taken_in_place_of_one_about_other_work(self):
+        """The message is the draft it carries best or none: what it carries less well is
+        not looked at again."""
+        best = draft(1, "PR 4127 is reviewed, two small remarks.", about="Please review PR 4127.")
+        weaker = draft(2, "PR 4130 is reviewed, two small remarks about names.",
+                       about="And PR 4130, please?")
+        said = message("PR 4130 is reviewed, two small remarks.")
+        self.assertEqual(self.answer(said, [weaker]), taken(2, "words", 0.778))
+        self.assertEqual(self.answer(message(best["text"]), [best, weaker]), taken(1, "same"))
+        self.assertIsNone(self.answer(said, [best, weaker]))
+
+    def test_own_words_about_other_work_are_not_the_draft(self):
+        about = "Please review PR 4127 before the release."
+        waiting = [draft(1, "PR 4127 is reviewed, I left two remarks.", about=about)]
+        for said, expected, why in (
+            ("Done, PR 4127 can go in.", taken(1, "quoted", 0.25), "the same pull request"),
+            ("Done, it can go in.", taken(1, "quoted", 0.0), "no work named"),
+            ("Done, PR 4130 can go in, 4127 waits.", None,
+             "another pull request, and the first by its number alone"),
+        ):
+            with self.subTest(why):
+                self.assertEqual(self.answer(message(said, quote=about), waiting), expected)
+
+
+class OwnWords(Case):
+    """A message that carries no draft is the one draft that waits in its conversation, but
+    only where it quotes the message that draft's task was filed for."""
+
+    JOIN = "Will you join the review on Friday?"
+    QUOTED = taken(1, "quoted", 0.1)     # `OWN` has one of the ten words of `REPLY`
+
+    def test_own_words_that_quote_the_message_of_the_task(self):
+        for said, quote, expected, why in (
+            (OWN, ASKED, self.QUOTED, "the message of the task, quoted whole"),
+            ("Sure, I will do that.", ASKED, taken(1, "quoted", 0.0), "none of the draft's words"),
+            (OWN, ASKED.upper().replace(" ", "\n"), self.QUOTED, "other lines and capitals"),
+            (OWN, "", None, "own words that quote nothing"),
+            (OWN, None, None, "no quote"),
+            (OWN, "Is the build green yet, and who looks at it?", None,
+             "a quote of some other message"),
+            ("", ASKED, None, "a quote and nothing of the person's own"),
+            (None, ASKED, None, "a quote and no text"),
+            ("👍", ASKED, None, "a quote and an emoji"),
+            ("?!", ASKED, None, "a quote and two marks"),
+            ("Ok", ASKED, taken(1, "quoted", 0.0), "a quote and one short word"),
+            ("7", ASKED, taken(1, "quoted", 0.0), "a quote and one digit"),
+        ):
+            with self.subTest(why):
+                self.assertEqual(self.answer(message(said, quote=quote), [draft(1)]), expected)
+
+    def test_a_quote_ties_from_twenty_letters_and_digits(self):
+        numbers = "Is it 1234567890 and 0987654321 again?"
+        for about, quote, expected, why in (
+            (ASKED, "Can you send me the figur", self.QUOTED, "twenty letters"),
+            (ASKED, "Can you send me the figu", None, "nineteen letters, 24 characters"),
+            (numbers, "1234567890 and 0987654", self.QUOTED, "twenty letters and digits"),
+            (numbers, "1234567890 and 098765", None, "nineteen letters and digits"),
+        ):
+            with self.subTest(why):
+                said = message(OWN, quote=quote)
+                self.assertEqual(self.answer(said, [draft(1, about=about)]), expected)
+
+    def test_the_message_of_the_task_carries_the_quote_as_a_draft_is_carried(self):
+        for about, quote, expected, why in (
+            (words(7) + " and other things", words(10), self.QUOTED, "seven tenths of its words"),
+            (words(6) + " and other things", words(10), None, "six tenths of its words"),
+            (f"{ASKED} {words(40)}", ASKED, self.QUOTED, "a part of a long message"),
+        ):
+            with self.subTest(why):
+                said = message(OWN, quote=quote)
+                self.assertEqual(self.answer(said, [draft(1, about=about)]), expected)
+
+    def test_a_quote_that_another_message_carries_as_well_ties_to_neither(self):
+        waiting = [draft(1)]
+        task = task_of(waiting[0])
+        for others, expected, why in (
+            ([], self.QUOTED, "nothing else is stored of the conversation"),
+            ([task], self.QUOTED, "the message of the task is no other message"),
+            ([task, stored(1, "Good morning!"), stored(2, OWN), stored(3, None)], self.QUOTED,
+             "the others say other things, and one has no words"),
+            ([task, stored(1, f"{ASKED} I need them by noon.")], None, "the words once more"),
+            ([stored(1, ASKED)], None, "the same words in another message"),
+        ):
+            with self.subTest(why):
+                said = message(OWN, quote=ASKED)
+                self.assertEqual(self.answer(said, waiting, others), expected)
+
+    def test_another_message_carries_the_quote_from_seven_tenths_of_its_words(self):
+        waiting = [draft(1, about=f"{words(10)} please")]
+        for text, expected in ((f"{words(7)} and so on", None),
+                               (f"{words(6)} and so on", self.QUOTED)):
+            with self.subTest(text=text):
+                others = [task_of(waiting[0]), stored(1, text)]
+                said = message(OWN, quote=words(10))
+                self.assertEqual(self.answer(said, waiting, others), expected)
+
+    def test_the_other_messages_may_be_left_out(self):
+        self.assertEqual(answered(message(OWN, quote=ASKED), [draft(1)]), self.QUOTED)
+
+    def test_only_the_one_draft_that_waits_in_the_conversation_is_answered_so(self):
+        here = draft(2, REVIEW, about=self.JOIN)
+        in_ops = draft(2, REVIEW, conversation=OPS, about=self.JOIN)
+        in_chat = draft(2, REVIEW, conversation=ADA, about=self.JOIN)
+        for drafts, where, quote, expected, why in (
+            ([draft(1)], TEAM, ASKED, self.QUOTED, "the only draft that waits here"),
+            ([draft(1), here], TEAM, ASKED, None, "two wait here"),
+            ([draft(1), in_ops], TEAM, ASKED, self.QUOTED, "the second one waits elsewhere"),
+            ([draft(1)], ADA, ASKED, None, "the draft waits in another conversation"),
+            ([draft(1), in_chat], ADA, ASKED, None, "the task of a draft that waits elsewhere"),
+            ([draft(1), in_chat], ADA, self.JOIN, taken(2, "quoted", 0.125),
+             "the task of the chat's own draft"),
+        ):
+            with self.subTest(why):
+                said = message(OWN, conversation=where, quote=quote)
+                self.assertEqual(self.answer(said, drafts), expected)
+
+    def test_only_a_draft_that_stood_when_the_message_was_sent_is_answered_so(self):
+        newer = "No, the figures are not ready, I will send them on Monday."
+        pair = [draft(1, created=SENT - 10 * MINUTE, state="superseded", replaced=SENT),
+                draft(2, newer, created=SENT, task=1)]
+        for sent, expected, why in (
+            (SENT - 1, self.QUOTED, "before the replacement"),
+            (SENT, self.QUOTED, "in the millisecond of the replacement"),
+            (SENT + 1, taken(2, "quoted", 0.083), "after the replacement"),
+        ):
+            with self.subTest(why):
+                said = message(OWN, sent=sent, quote=ASKED)
+                self.assertEqual(self.answer(said, pair), expected)
+        said = message(OWN, quote=ASKED)
+        gone = draft(1, state="superseded", replaced=SENT - 1)
+        self.assertIsNone(self.answer(said, [gone]), "a draft that no longer stood")
+        self.assertIsNone(self.answer(said, [draft(1, created=SENT)]), "a draft not written yet")
+        later = draft(2, REVIEW, created=SENT + 1, about=self.JOIN)
+        self.assertEqual(self.answer(said, [draft(1), later, gone]), self.QUOTED,
+                         "drafts that did not stand are no second and third one")
+
+    def test_a_message_that_carries_a_draft_is_no_answer_in_own_words(self):
+        self.assertEqual(self.answer(message(REPLY, quote=ASKED), [draft(1)]), taken(1, "same"),
+                         "the draft, sent as a reply to the message of its task")
+        groups = [draft(1, conversation=TEAM), draft(2, conversation=OPS),
+                  draft(3, REVIEW, conversation=ADA, about=self.JOIN)]
+        said = message(REPLY, conversation=ADA, quote=self.JOIN)
+        self.assertEqual(self.answer(said, groups[1:]), taken(2, "same"),
+                         "it carries one draft and quotes the task of another")
+        self.assertIsNone(self.answer(said, groups),
+                          "two carried alike: the chat's own draft, whose task is quoted, waits")
+        few = [draft(1, BRIEF, conversation=TEAM),
+               draft(3, REVIEW, conversation=ADA, about=self.JOIN)]
+        self.assertEqual(self.answer(message(BRIEF, conversation=ADA, quote=self.JOIN), few),
+                         taken(3, "quoted", 0.125),
+                         "a short draft from elsewhere is not carried here: the quote decides")
 
 
 if __name__ == "__main__":
