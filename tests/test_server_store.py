@@ -53,6 +53,76 @@ class Jobs(StoreCase):
         self.refused("no_job", self.store.invite, "nowhere")
 
 
+class Standing:
+    """Stands around the connection of a `Store` and runs its statements, but for those a
+    test names in `instead`: such a statement is answered once by what is given for it,
+    which raises."""
+
+    def __init__(self, connection):
+        self.connection = connection
+        self.instead = {}
+        self.failed = []        # the statements that SQLite itself refused
+
+    def execute(self, statement, *values):
+        if statement in self.instead:
+            self.instead.pop(statement)()
+        try:
+            return self.connection.execute(statement, *values)
+        except sqlite3.Error:
+            self.failed.append(statement)
+            raise
+
+    def close(self):
+        self.connection.close()
+
+
+class Commits(StoreCase):
+    """A change whose commit fails. Every later call uses the same connection, so the
+    transaction of the failed change must not stay open on it."""
+
+    def setUp(self):
+        super().setUp()
+        self.standing = self.store._connection = Standing(self.store._connection)
+
+    def add(self, slug):
+        """Add a job. Returns the error that reached the caller, if one did."""
+        try:
+            self.store.add_job(slug)
+        except Exception as error:
+            return error
+        return None
+
+    def test_a_change_whose_commit_fails_is_rolled_back_and_the_next_one_succeeds(self):
+        busy = sqlite3.OperationalError("database is locked")
+
+        def commit():       # as when the file stays locked past the timeout
+            raise busy
+
+        self.standing.instead["COMMIT"] = commit
+        self.assertIs(self.add("acme"), busy, "the error reaches the caller as it was")
+        error = self.add("globex")
+        self.assertIsNone(error, f"the next change failed: {error}")
+        self.assertEqual([job["slug"] for job in self.store.jobs()], ["globex"],
+                         "the change that was not committed is gone")
+        self.assertEqual(self.standing.failed, [])
+
+    def test_a_rollback_that_fails_as_well_does_not_hide_the_error_of_the_commit(self):
+        """SQLite ends a transaction itself where it cannot go on, as on a full disk. The
+        rollback that follows is then refused, with words that say nothing of the cause."""
+        full = sqlite3.OperationalError("database or disk is full")
+
+        def commit():
+            self.standing.connection.execute("ROLLBACK")
+            raise full
+
+        self.standing.instead["COMMIT"] = commit
+        self.assertIs(self.add("acme"), full)
+        self.assertEqual(self.standing.failed, ["ROLLBACK"],
+                         "the failed commit was followed by a rollback, which SQLite refused")
+        self.assertIsNone(self.add("globex"))
+        self.assertEqual([job["slug"] for job in self.store.jobs()], ["globex"])
+
+
 class Pairing(StoreCase):
     def setUp(self):
         super().setUp()

@@ -243,7 +243,12 @@ class Store:
     @contextlib.contextmanager
     def _write(self):
         """One transaction that takes the write lock at its start, so that what it read still
-        holds when it writes, also against another process."""
+        holds when it writes, also against another process.
+
+        A commit that fails is followed by a rollback, because every later call uses this
+        one connection and could not begin a transaction inside one that was left open.
+        The error of the commit is raised, whatever becomes of the rollback.
+        """
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
@@ -251,7 +256,14 @@ class Store:
             except BaseException:
                 self._connection.execute("ROLLBACK")
                 raise
-            self._connection.execute("COMMIT")
+            try:
+                self._connection.execute("COMMIT")
+            except BaseException:
+                # SQLite may have ended the transaction itself, as it can on a full disk, and
+                # then refuses the rollback. That says nothing of why the commit failed.
+                with contextlib.suppress(sqlite3.Error):
+                    self._connection.execute("ROLLBACK")
+                raise
 
     def _all(self, query: str, values: tuple | list = ()) -> list[sqlite3.Row]:
         with self._lock:
