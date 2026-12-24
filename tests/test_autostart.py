@@ -1144,10 +1144,11 @@ class RunKey(Fixture):
         self.registry.keys[RUN] = {"JobOS client": "C:\\old\\pythonw.exe -m jobos client run"}
         self.recorder_runs()
         self.without_a_terminal("client")
-        asked = mock.Mock(side_effect=[True, False, False])
+        asked = mock.create_autospec(windows.request_stop, side_effect=[True, False, False])
         with mock.patch.object(windows, "request_stop", asked):
             said = autostart.on("client")
         self.assertEqual(asked.call_count, 2, "the old recorder was asked to end, and had")
+        asked.assert_called_with(pairing.ring_dir(paths.dirs()))
         self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
         self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "client", "run"]])
         self.assertIn("was started now", said)
@@ -1155,18 +1156,22 @@ class RunKey(Fixture):
         autostart.on("client")
         self.recorder_runs()
         self.without_a_terminal("client")
-        asked = mock.Mock(side_effect=[True, True, True, False, False])
+        asked = mock.create_autospec(windows.request_stop,
+                                     side_effect=[True, True, True, False, False])
         with mock.patch.object(windows, "request_stop", asked):
             said = autostart.off("client")
         self.assertEqual(self.registry.keys, {RUN: {}})
         self.assertEqual(asked.call_count, 4, "it asked until there was no recorder to ask")
+        self.assertEqual({call.args for call in asked.call_args_list},
+                         {(pairing.ring_dir(paths.dirs()),)},
+                         "the recorder of this copy's ring is the one that is asked")
         self.assertIn('The value "JobOS client"', said)
         self.assertIn("is removed", said)
     def test_off_says_so_when_the_recorder_does_not_end(self):
         autostart.on("client")
         self.recorder_runs()
         self.without_a_terminal("client")
-        with mock.patch.object(windows, "request_stop", return_value=True), \
+        with mock.patch.object(windows, "request_stop", autospec=True, return_value=True), \
                 mock.patch.object(client_cli, "STOP_SECONDS", 0.05):
             with self.assertRaises(autostart.Failed) as failed:
                 autostart.off("client")
@@ -1197,8 +1202,8 @@ class RunKey(Fixture):
                     autostart.off("server")
             self.assertIn(said, str(failed.exception))
     def test_off_ends_no_other_copys_recorder_for_one_of_its_own_that_has_ended(self):
-        """The event that ends a recorder belongs to the login and not to one copy of JobOS.
-        What this copy's recorder left behind when it ended must not have it set."""
+        """A recorder is asked to end only while this copy's own notes say that it runs.
+        What a recorder left behind when it ended must not have anything asked."""
         autostart.on("client")
         self.recorder_runs(started="another moment", video={"state": "stopped"},
                            audio={"state": "stopped"})

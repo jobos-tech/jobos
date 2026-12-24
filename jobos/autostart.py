@@ -664,15 +664,16 @@ class _RunKey:
             if ended is False:
                 raise Failed(f"the server did not end within {running.STOP_SECONDS} seconds")
             return
-        # The event that ends a recorder belongs to the login and not to one copy of JobOS, so
-        # it is set only when it is this copy's recorder that runs.
+        # A recorder is asked only while this copy's own notes say that it runs, and through
+        # the event of this copy's ring, so the recorder of another copy is not ended.
         if not runs("client"):
             return
-        from jobos.client import cli
+        from jobos.client import cli, pairing
         from jobos.client.recorder import windows
 
+        ring = pairing.ring_dir(paths.dirs())
         deadline = time.monotonic() + cli.STOP_SECONDS
-        while windows.request_stop():
+        while windows.request_stop(ring):
             if time.monotonic() >= deadline:
                 raise Failed(f"the recorder did not end within {cli.STOP_SECONDS} seconds")
             time.sleep(POLL_SECONDS)
