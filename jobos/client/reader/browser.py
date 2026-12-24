@@ -228,6 +228,9 @@ _REPEATS_THE_PAGE = frozenset(("selector_ambiguous", "element_occluded", "stale_
                                "kept_ref_unverified"))
 """The tool's own codes for refusals whose words repeat what stands in the page."""
 
+SCRIPT = "run a script"
+"""What the step that runs a script is called in a sentence. `fault` knows the step by it."""
+
 _REF = re.compile(r"t[0-9]+")
 _KEY = re.compile(r"[A-Za-z0-9]+(?:\+[A-Za-z0-9]+)*")
 _ADDRESS = re.compile(r"wss?://(127\.0\.0\.1|localhost|\[::1\]):(\d+)/")
@@ -359,7 +362,9 @@ def fault(doing: str, said: str, code: str = "") -> tuple[str, str]:
     `said` is the tool's message and `code` its own code for it, where it gave one. An
     exception of a script comes first, because the rest of such a message is the page's and
     can say anything. The tool's words are repeated only for a failure of no other kind, and
-    not where the tool's code says that they repeat the page.
+    not where the tool's code says that they repeat the page. They are not repeated for the
+    step that runs a script either: of every other step the tool speaks about itself, and of
+    this one it can speak in the page's words.
     """
     if said.startswith("Evaluation error"):
         error = script_error(said.partition(":")[2].partition(":")[0].strip())
@@ -374,6 +379,10 @@ def fault(doing: str, said: str, code: str = "") -> tuple[str, str]:
     elif code == "timeout" or _OUT_OF_TIME.search(said):
         error = BrowserError("deadline",
                              f"The browser did not {doing} in the time its tool gives it.")
+    elif doing == SCRIPT:
+        error = BrowserError("failed", f"The browser tool could not {doing}, and what it said "
+                                       "of the reason is not repeated here: it can be the "
+                                       "page's words.")
     else:
         error = BrowserError("failed", f"The browser tool could not {doing}: {_short(said)}")
     return error.code, error.message
@@ -526,8 +535,8 @@ class ChromeUse:
     def evaluate(self, tab: Tab, script: str, argument: Any = None,
                  seconds: float = 10.0) -> Any:
         text = source(script, argument)
-        ref = self._own(tab, "run a script")
-        answer = _parsed(self._ask(["--tab", ref, "eval", "--stdin"], seconds, "run a script",
+        ref = self._own(tab, SCRIPT)
+        answer = _parsed(self._ask(["--tab", ref, "eval", "--stdin"], seconds, SCRIPT,
                                    text).get("result"))
         if isinstance(answer, dict) and answer.get("ok") is True:
             return whole(answer.get("value"))
@@ -749,8 +758,11 @@ class ChromeUse:
             said = mask(complained.strip() or printed.strip())[-300:]
             if _NOT_CONNECTED.search(said):
                 return {}, ("not_connected", CLOSED, False)
+            # What stands where an answer should can be a page's text, whatever went wrong.
+            # So it is counted and not repeated.
             return {}, ("failed", f"The browser tool gave no answer when it was asked to "
-                                  f"{doing}: {_short(said)}", False)
+                                  f"{doing} (characters it printed instead: "
+                                  f"{len(printed) + len(complained)}).", False)
         if answer.get("success") is False or answer.get("ok") is False or status != 0:
             error = answer.get("error")
             said = error if isinstance(error, str) else json.dumps(error)

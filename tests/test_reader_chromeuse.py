@@ -524,6 +524,25 @@ class Faults(unittest.TestCase):
                 self.assertNotIn("own words", message)
                 self.assertIn(code, message)
 
+    def test_a_script_step_that_fails_otherwise_is_told_without_the_tools_words(self):
+        # For this one step the tool's words can be the page's.
+        code, message = browser.fault("run a script", "Unexpected token: the page's own words",
+                                      "element_not_found")
+        self.assertEqual(code, "failed")
+        self.assertIn("run a script", message)
+        for word in ("own words", "Unexpected", "element_not_found"):
+            self.assertNotIn(word, message)
+        self.assertEqual(browser.fault("run a script", "It broke.")[1], message)
+        # What is known before that is known for this step as for every other.
+        self.assertEqual(browser.fault("run a script", "Evaluation error: TypeError: words"),
+                         ("script", browser.script_error("TypeError").message))
+        self.assertEqual(browser.fault("run a script", "It timed out.")[0], "deadline")
+        self.assertEqual(browser.fault("run a script", "The browser is not connected.")[0],
+                         "not_connected")
+        self.assertEqual(browser.fault("run a script", "this session does not own it")[0],
+                         "refused")
+        self.assertIn("stale_ref", browser.fault("run a script", "words", "stale_ref")[1])
+
     def test_anything_else_is_a_failure_in_the_tools_words_shortened_and_masked(self):
         code, message = self.of("No element matches\n   the selector  #send.", "element_not_found")
         self.assertEqual(code, "failed")
@@ -773,6 +792,26 @@ class Starts(Tool):
         self.table({"when": ["eval"], "raw": ("\n".join(lines) + "\n").encode().hex()},
                    *listing(row("t1")))
         self.assertEqual(made.evaluate(tab, "() => 5"), 5)
+
+    def test_what_the_tool_printed_instead_of_an_answer_is_counted_and_not_repeated(self):
+        # What the tool prints when something went wrong can be a page's text.
+        printed, complained = "Quarterly figures: are down \u00e9\n", "it panicked over them"
+        made, tab = self.started(answers=[
+            {"when": ["press"], "raw": printed.encode("utf-8").hex(), "stderr": complained,
+             "exit": 1},
+            {"when": ["click"], "raw": "", "exit": 3}])
+        error = failure(made.key, tab, "Escape")
+        count = len(printed) + len(complained)
+        self.assertNotIn(count, (len(printed), len(complained), len(printed.encode("utf-8"))))
+        self.assertEqual((error.code, error.message), (
+            "failed", "The browser tool gave no answer when it was asked to press a key "
+                      f"(characters it printed instead: {count})."))
+        for word in ("Quarterly", "figures", "panicked", "\u00e9"):
+            self.assertNotIn(word, self.shown(error))
+        error = failure(made.click, tab, "#send")
+        self.assertEqual((error.code, error.message), (
+            "failed", "The browser tool gave no answer when it was asked to click "
+                      "(characters it printed instead: 0)."))
 
     def test_a_line_of_what_the_tool_prints_ends_at_a_line_feed_and_nowhere_else(self):
         answer = json.dumps({"success": True, "data": {}})
@@ -1066,6 +1105,17 @@ class Scripts(Tool):
             self.assertNotIn("own words", self.shown(error))
             self.assertNotIn("Quarterly", self.shown(error))
 
+    def test_a_script_the_tool_could_not_run_is_told_without_a_word_of_the_tool(self):
+        made, tab = self.started(answers=[
+            {"when": ["eval"], "error": "Unexpected end of input: the page's own words"}])
+        error = failure(made.evaluate, tab, "() => rows()")
+        self.assertEqual((error.code, error.message),
+                         browser.fault("run a script", "It broke."))
+        self.assertEqual(error.code, "failed")
+        self.assertIn("run a script", error.message)
+        for word in ("own words", "Unexpected"):
+            self.assertNotIn(word, self.shown(error))
+
     def test_an_answer_that_is_not_the_scripts_is_a_failure(self):
         for result in ("not json", json.dumps(["ok"]), json.dumps({"ok": "yes"}), 7, None,
                        json.dumps({"value": 1})):
@@ -1315,6 +1365,16 @@ class Secret(Tool):
                 self.assert_no_address(self.shown(error))
                 self.assert_no_address(json.dumps(made.describe()))
                 self.assert_no_address(json.dumps(made.frames))
+
+    def test_nothing_that_stands_in_the_address_is_taken_for_a_word_of_the_tool(self):
+        # The address is taken out of what the tool printed before the words for a browser
+        # that is not connected are looked for.
+        made, tab = self.started(answers=[
+            {"when": ["press"], "raw": "", "exit": 1,
+             "stderr": f"it gave up on {self.secret}/disconnected"}])
+        error = failure(made.key, tab, "Escape")
+        self.assertEqual(error.code, "failed")
+        self.assert_no_address(self.shown(error))
 
     def test_it_is_read_only_to_see_whether_it_accepts(self):
         self.address_file.write_text(f"ws://127.0.0.1:1/{GUID}", encoding="utf-8")
