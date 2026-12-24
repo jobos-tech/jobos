@@ -1,0 +1,443 @@
+"""The feeders' loops and the gate, as far as any system can run them.
+
+The loops run for real: the sound against a clock that the test moves, the screen against small
+programs that stand in for one that grabs the screen.
+"""
+
+import array
+import contextlib
+import io
+import itertools
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos.client.recorder import shared
+
+FFMPEG = shutil.which("ffmpeg")
+
+SIZE = 64 * 48 * 3 // 2
+"""The bytes of one picture in these tests: 64 by 48 pixels as NV12."""
+
+
+class Clock:
+    """Time that passes only while the code under test sleeps. `step` runs after each sleep."""
+
+    def __init__(self, step=lambda clock: None):
+        self.now, self.step = 0.0, step
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        self.step(self)
+
+
+class Device(shared.Samples):
+    """A side of the sound whose device delivers `value`, `rate` times a second."""
+
+    def __init__(self, value, rate=shared.RATE):
+        super().__init__()
+        self.value, self.rate, self.followed = value, rate, 0
+
+    def deliver(self, seconds):
+        self.samples.extend([self.value] * int(seconds * self.rate))
+
+    def follow(self):
+        self.followed += 1
+
+    def read(self):
+        pass
+
+
+class Reader(io.BytesIO):
+    """The other end of a feeder's pipe: it takes `limit` bytes and is gone after that."""
+
+    def __init__(self, limit):
+        super().__init__()
+        self.limit = limit
+
+    def write(self, data):
+        if self.tell() >= self.limit:
+            raise BrokenPipeError
+        return super().write(data)
+
+
+class Sound(unittest.TestCase):
+    def mix(self, far, near, seconds):
+        """The two sides through `interleave` for `seconds` of the test's clock."""
+        clock = Clock(lambda _: [side.deliver(0.04) for side in (far, near)])
+        out = Reader(int(seconds * shared.RATE) * 4)
+        shared.interleave([far, near], out, clock, clock.sleep)
+        samples = array.array("h", out.getvalue())
+        return samples[0::2], samples[1::2], clock
+
+    def test_the_far_side_is_left_and_the_near_side_right(self):
+        far, near, _ = self.mix(Device(100), Device(-7), 3)
+        self.assertEqual((set(far), set(near)), ({100}, {-7}))
+
+    def test_a_device_that_sends_nothing_is_silence_as_long_as_the_other_side(self):
+        far, near, _ = self.mix(Device(100, rate=0), Device(-7), 3)
+        self.assertEqual(set(far), {0})
+        self.assertEqual(len(far), len(near))
+
+    def test_the_stream_keeps_to_the_clock_when_a_device_runs_fast(self):
+        fast = Device(100, rate=int(shared.RATE * 1.02))
+        far, _, clock = self.mix(fast, Device(-7), 60)
+        self.assertAlmostEqual(len(far) / shared.RATE, clock.now, delta=0.3)
+        self.assertLess(len(fast.samples), shared.RATE)
+
+    def test_a_backlog_beyond_half_a_second_is_dropped_down_to_a_tenth(self):
+        side = shared.Samples()
+        side.samples.extend(range(shared.RATE // 2 + 3))
+        self.assertEqual(list(side.take(3)), [0, 1, 2])
+        self.assertEqual(len(side.samples), shared.RATE // 2)
+        side.samples.append(9)
+        self.assertEqual(len(side.take(0)), 0)
+        self.assertEqual((len(side.samples), side.samples[-1]), (shared.RATE // 10, 9))
+
+    def test_it_ends_when_the_computer_slept(self):
+        def sleep_through(clock):
+            self.assertLess(clock.now, 4000, "the stream went on after the sleep")
+            if 2 < clock.now < 3:
+                clock.now += 3600
+        clock = Clock(sleep_through)
+        out = io.BytesIO()
+        shared.interleave([Device(1), Device(2)], out, clock, clock.sleep)
+        self.assertLess(len(out.getvalue()), 3 * shared.RATE * 4)
+
+    def test_it_follows_the_default_device_every_two_seconds(self):
+        far, near = Device(1), Device(2)
+        self.mix(far, near, 10)
+        self.assertIn(far.followed, (5, 6))
+        self.assertEqual(far.followed, near.followed)
+
+
+def program(body):
+    """The command of a Python program that stands in for one that grabs the screen. Its body
+    finds `out`, the binary standard output, and `SIZE`."""
+    head = f"import sys, time\nout = sys.stdout.buffer\nSIZE = {SIZE}\n"
+    return [sys.executable, "-B", "-c", head + textwrap.dedent(body)]
+
+
+ONE_THEN_NOTHING = program("""
+    out.write(bytes([7]) * SIZE)
+    out.flush()
+    time.sleep(60)
+""")
+CHANGING = program("""
+    for value in range(1, 250):
+        whole = bytes([value]) * SIZE
+        for at in range(0, SIZE, 1000):     # in pieces, as a pipe may hand them over
+            out.write(whole[at:at + 1000])
+            out.flush()
+        time.sleep(0.02)
+""")
+TWO_THEN_THE_END = program("out.write(bytes([1]) * SIZE + bytes([2]) * SIZE)")
+SAYS_WHY = program("""
+    print("stopped by the person", file=sys.stderr)
+    raise SystemExit(5)
+""")
+FAILS = program("raise SystemExit(1)")
+SILENT = program("time.sleep(60)")
+AS_IT_IS = program("out.write(bytes([5]) * SIZE)")
+
+
+class Screen(unittest.TestCase):
+    def feed(self, *arguments, **options):
+        """`feed_screen`, with what it says kept in `self.said`."""
+        self.said = io.StringIO()
+        with contextlib.redirect_stderr(self.said):
+            return shared.feed_screen(*arguments, **options)
+
+    def pictures(self, out):
+        data = out.getvalue()
+        self.assertEqual(len(data) % SIZE, 0)
+        return [data[at:at + SIZE] for at in range(0, len(data), SIZE)]
+
+    def test_a_still_screen_repeats_its_picture(self):
+        out = Reader(3 * SIZE)
+        with mock.patch.object(shared, "REPEAT_SECONDS", 0.05):
+            self.assertEqual(self.feed(ONE_THEN_NOTHING, SIZE, out), 0)
+        self.assertEqual(self.pictures(out), [bytes([7]) * SIZE] * 3)
+
+    def test_changed_pictures_come_through_whole(self):
+        out = Reader(8 * SIZE)
+        self.assertEqual(self.feed(CHANGING, SIZE, out), 0)
+        pictures = self.pictures(out)
+        self.assertEqual([len(set(picture)) for picture in pictures], [1] * 8)
+        self.assertGreater(len(set(pictures)), 4)
+
+    def test_a_grabber_that_ends_is_started_again(self):
+        out = Reader(6 * SIZE)
+        with mock.patch.object(shared, "REPEAT_SECONDS", 0.05), \
+                mock.patch.object(shared, "Grabber", wraps=shared.Grabber) as made:
+            self.assertEqual(self.feed(TWO_THEN_THE_END, SIZE, out), 0)
+        self.assertGreater(made.call_count, 1)
+        self.assertIn("the screen is out of reach: exit 0\n", self.said.getvalue())
+
+    def test_an_exit_code_that_says_why_is_passed_on_at_once(self):
+        out = io.BytesIO()
+        with mock.patch.object(shared, "Grabber", wraps=shared.Grabber) as made:
+            self.assertEqual(self.feed(SAYS_WHY, SIZE, out, final=(5, 6)), 5)
+        self.assertEqual((made.call_count, out.getvalue()), (1, b""))
+        self.assertEqual(self.said.getvalue(), "stopped by the person\n")
+
+    def test_no_picture_at_all_is_its_own_exit_code(self):
+        with mock.patch.object(shared, "LOST_SECONDS", 0.3), \
+                mock.patch.object(shared, "REPEAT_SECONDS", 0.05):
+            for grabber in (FAILS, SILENT):
+                self.assertEqual(self.feed(grabber, SIZE, io.BytesIO()), shared.NO_PICTURE)
+
+    def test_a_screen_that_never_changed_yet_starts_with_its_present_picture(self):
+        out = Reader(3 * SIZE)
+        with mock.patch.object(shared, "REPEAT_SECONDS", 0.05), \
+                mock.patch.object(shared, "FIRST_SECONDS", 0.1):
+            self.assertEqual(self.feed(SILENT, SIZE, out, AS_IT_IS), 0)
+        self.assertEqual(self.pictures(out), [bytes([5]) * SIZE] * 3)
+
+    def test_a_grabber_that_misses_a_change_is_found_out(self):
+        # The grabber stays silent while the screen shows something else at the third look.
+        looks = iter([bytes(SIZE), bytes(SIZE), bytes([200]) * SIZE])
+        out = io.BytesIO()
+        with mock.patch.object(shared, "REPEAT_SECONDS", 0.05), \
+                mock.patch.object(shared, "FIRST_SECONDS", 0.1), \
+                mock.patch.object(shared, "AGAIN_SECONDS", 0.2), \
+                mock.patch.object(shared, "one_picture", side_effect=lambda *_: next(looks)):
+            self.assertEqual(self.feed(SILENT, SIZE, out, ["look"]), shared.NO_PICTURE)
+        self.assertEqual(set(self.pictures(out)), {bytes(SIZE)})
+
+    def test_one_picture_is_what_a_command_writes_if_it_has_the_size(self):
+        self.assertEqual(shared.one_picture(AS_IT_IS, SIZE), bytes([5]) * SIZE)
+        self.assertIsNone(shared.one_picture(AS_IT_IS, SIZE + 1))
+        self.assertIsNone(shared.one_picture(FAILS, SIZE))
+        self.assertIsNone(shared.one_picture([str(Path(__file__).with_name("absent"))], SIZE))
+
+    def test_the_clock_and_the_pointer_are_no_change(self):
+        wide, high = 1920, 1080
+        before = bytes(wide * high * 3 // 2)
+        after = bytearray(before)
+        for row in range(1040, 1070):       # a clock in the corner: 150 by 30 pixels
+            after[row * wide + 1700:row * wide + 1850] = bytes([255]) * 150
+        for row in range(500, 532):         # a pointer: 32 by 32
+            after[row * wide + 900:row * wide + 932] = bytes([255]) * 32
+        self.assertFalse(shared.differs(before, after))
+        for row in range(0, 270):           # an eighth of the screen
+            after[row * wide:row * wide + wide // 2] = bytes([255]) * (wide // 2)
+        self.assertTrue(shared.differs(before, after))
+
+    def test_it_ends_when_the_screen_takes_another_shape(self):
+        same_screen = mock.Mock(return_value=False)
+        steps = itertools.count()
+        out = Reader(1000 * SIZE)
+        code = self.feed(CHANGING, SIZE, out, same_screen=same_screen,
+                         clock=lambda: next(steps) * 0.6)
+        self.assertEqual(code, 0)
+        same_screen.assert_called_once_with()
+        self.assertLess(len(out.getvalue()), 1000 * SIZE)
+
+    def test_it_ends_when_the_computer_slept(self):
+        same_screen = mock.Mock(return_value=True)
+        moments = iter([0.0, 0.5, 3600.0])
+        code = self.feed(CHANGING, SIZE, Reader(1000 * SIZE), same_screen=same_screen,
+                         clock=lambda: next(moments))
+        self.assertEqual(code, 0)
+        self.assertEqual(list(moments), [])
+        same_screen.assert_not_called()
+
+
+class Writer:
+    """What a capture module uses of one of the supervisor's writers."""
+
+    def __init__(self, name):
+        self.name = name
+        self.proc = self.feeder = None
+        self.stopped = 0
+
+    def start(self):
+        self.proc, self.feeder = object(), object()
+
+    def stop(self):
+        self.stopped += 1
+        self.proc = self.feeder = None
+
+
+class Simple(shared.Capture):
+    """A system that answers what the test tells it to."""
+
+    kind = "simple"
+    at_screen, locked, needs = True, False, "recording"
+
+    def login(self):
+        return self.at_screen, self.locked
+
+    def ready(self):
+        return self.needs
+
+    def screen(self):
+        return "640x480"
+
+
+class WithCapture(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.paired, self.paused = self.root / "paired", self.root / "paused"
+        self.paired.touch()
+        self.cfg = {"state_dir": str(self.root / "state"), "pause_path": str(self.paused),
+                    "bound_path": str(self.paired)}
+        self.video, self.audio = self.writers = Writer("video"), Writer("audio")
+        self.capture = Simple(self.cfg, self.writers, None)
+
+    def look(self):
+        """One pass of the supervisor: the gate, and writers that run while it is open."""
+        screen = self.capture.signal(None)
+        if screen:
+            for writer in self.writers:
+                writer.start()
+        return screen
+
+    def running(self):
+        return [bool(writer.proc and writer.feeder) for writer in self.writers]
+
+
+class Gate(WithCapture):
+    def test_recording_runs_while_nothing_stands_against_it(self):
+        self.assertEqual((self.look(), self.capture.gate), ("640x480", "recording"))
+        self.assertEqual((self.look(), self.running()), ("640x480", [True, True]))
+        self.assertEqual((self.video.stopped, self.audio.stopped), (0, 0))
+
+    def test_lock_pause_and_unpairing_stop_both_writers(self):
+        for gate, enter, leave in (
+                ("locked", lambda: setattr(self.capture, "locked", True),
+                 lambda: setattr(self.capture, "locked", False)),
+                ("paused", self.paused.touch, self.paused.unlink),
+                ("unbound", self.paired.unlink, self.paired.touch)):
+            with self.subTest(gate):
+                self.assertEqual(self.look(), "640x480")
+                enter()
+                self.assertEqual((self.look(), self.capture.gate, self.running()),
+                                 ("", gate, [False, False]))
+                leave()
+                self.assertEqual((self.look(), self.capture.gate), ("640x480", "recording"))
+
+    def test_nobody_at_the_screen_is_no_session(self):
+        self.look()
+        self.capture.at_screen = False
+        self.assertEqual((self.look(), self.capture.gate, self.running()),
+                         ("", "no_session", [False, False]))
+        self.assertEqual(self.capture.report([])["session_type"], "none")
+
+    def test_what_the_system_still_lacks_is_the_gate(self):
+        self.capture.needs = "consent_needed"
+        self.assertEqual((self.look(), self.capture.gate), ("", "consent_needed"))
+
+    def test_the_gate_names_the_first_thing_that_stands_against_recording(self):
+        self.capture.at_screen, self.capture.locked = False, True
+        self.paused.touch()
+        self.paired.unlink()
+        gates = []
+        for lift in (self.paired.touch, lambda: setattr(self.capture, "at_screen", True),
+                     self.paused.unlink, lambda: setattr(self.capture, "locked", False)):
+            self.look()
+            gates.append(self.capture.gate)
+            lift()
+        self.assertEqual(gates, ["unbound", "no_session", "paused", "locked"])
+        self.assertEqual(self.look(), "640x480")
+
+    def test_a_writer_with_one_process_left_is_stopped_and_an_idle_one_left_alone(self):
+        self.video.feeder = object()
+        self.paused.touch()
+        self.look()
+        self.assertEqual((self.video.stopped, self.video.feeder, self.audio.stopped),
+                         (1, None, 0))
+
+    def test_settings_without_a_pairing_file_do_not_ask_for_one(self):
+        del self.cfg["bound_path"]
+        self.paired.unlink()
+        self.assertEqual(self.look(), "640x480")
+
+
+class Status(WithCapture):
+    def test_the_report_names_the_session_and_the_gate(self):
+        self.look()
+        report = self.capture.report([])
+        self.assertLessEqual(abs(report.pop("updated_at") - time.time()), 60)
+        self.assertEqual(report, {"session_type": "simple", "seat": True, "gate": "recording",
+                                  "consent": "not_needed", "last_picture_at": None,
+                                  "error": ""})
+
+    def test_the_last_picture_is_the_newest_video_segment_if_it_holds_any(self):
+        segments = [("v-20260314T101500.mkv", 5000, 1000.0)]
+        self.assertEqual(self.capture.report(segments)["last_picture_at"], 1000.0)
+        segments.append(("v-20260314T102000.mkv", 0, 1300.0))
+        self.assertEqual(self.capture.report(segments)["last_picture_at"], 1000.0)
+        segments[-1] = ("v-20260314T102000.mkv", 700, 1302.0)
+        self.assertEqual(self.capture.report(segments)["last_picture_at"], 1302.0)
+        self.assertEqual(self.capture.report([])["last_picture_at"], 1302.0)
+
+    def test_the_status_file_holds_the_report_and_tells_the_next_start_the_last_picture(self):
+        self.look()
+        report = self.capture.report([("v-20260314T101500.mkv", 5000, 1000.0)])
+        self.capture.write_status(report)
+        self.assertEqual(shared.read(self.capture.status), report)
+        self.assertEqual(sorted(p.name for p in self.capture.status.parent.iterdir()),
+                         ["capture.json"])
+        again = Simple(self.cfg, self.writers, None)
+        self.assertEqual(again.report([])["last_picture_at"], 1000.0)
+
+    def test_a_status_file_that_cannot_be_written_does_not_stop_the_recorder(self):
+        in_the_way = self.root / "file"
+        in_the_way.touch()
+        self.capture.status = in_the_way / "capture.json"
+        self.capture.write_status(self.capture.report([]))
+        with self.assertRaises(OSError):
+            shared.save(self.capture.status, {})
+
+    def test_reading_gives_nothing_for_a_missing_broken_or_other_file(self):
+        self.assertEqual(shared.read(self.root / "absent.json"), {})
+        for content in (b"{not json", b"[1, 2]", b"\xff\xfe"):
+            (self.root / "value.json").write_bytes(content)
+            self.assertEqual(shared.read(self.root / "value.json"), {})
+        self.assertEqual(shared.read(self.root), {})
+
+    def test_the_sound_is_one_stereo_stream_split_into_the_two_sides(self):
+        inputs = self.capture.audio_inputs()
+        self.assertEqual(inputs[:8], ["-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "-"])
+        for side in self.capture.audio_maps:
+            self.assertIn(side, inputs[-1])
+        self.assertEqual((self.capture.audio_maps, self.capture.lasting),
+                         (("[far]", "[near]"), ()))
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_ffmpeg_puts_the_left_channel_on_the_far_side_and_the_right_on_the_near(self):
+        frames = shared.RATE // 2
+        stereo = array.array("h", bytes(4 * frames))
+        # What the computer plays is a tone; the microphone hears nothing.
+        stereo[0::2] = array.array("h", [8000 if n // 24 % 2 else -8000 for n in range(frames)])
+        target = self.root / "sound.mkv"
+        far, near = self.capture.audio_maps
+        quiet = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin"]
+        made = subprocess.run(
+            [*quiet, "-y", *self.capture.audio_inputs(), "-map", far, "-map", near,
+             "-c:a", "pcm_s16le", "-f", "matroska", str(target)],
+            input=stereo.tobytes(), capture_output=True, timeout=60)
+        self.assertEqual((made.returncode, made.stderr), (0, b""))
+        sides = [array.array("h", subprocess.run(
+            [*quiet, "-i", str(target), "-map", f"0:a:{stream}", "-f", "s16le", "-"],
+            capture_output=True, timeout=60).stdout) for stream in (0, 1)]
+        self.assertEqual([len(side) for side in sides], [frames, frames])
+        self.assertGreater(max(sides[0]), 7000)
+        self.assertEqual(set(sides[1]), {0})
+
+
+if __name__ == "__main__":
+    unittest.main()

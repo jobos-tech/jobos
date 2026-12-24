@@ -1,0 +1,422 @@
+"""What capture on macOS and capture on Windows have in common.
+
+On both systems `ffmpeg` cannot read the screen and both sides of the sound by itself, so each
+writer gets its input from a feeder: a second process, run by the system's capture module, that
+writes raw pictures or raw samples to the writer's standard input. This module holds what the
+two systems do alike:
+
+- `Capture`, the base of both capture classes: the gate that decides on every pass of the
+  supervisor whether recording is allowed now, and the capture part of the status;
+- `interleave`, the loop of a sound feeder: both sides of the sound as one stereo stream that
+  keeps to the clock;
+- `feed_screen`, the loop of a screen feeder: each new picture of a program that grabs the
+  screen, and the last one again while the screen is still.
+
+The sound travels as one stereo stream, what the computer plays on the left and the microphone
+on the right. The audio writer splits it into the two mono streams, `far` and `near`, that an
+audio segment has on every system.
+"""
+
+from __future__ import annotations
+
+import array
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from jobos import files
+
+RATE = 48000
+"""Samples per second of each side of the sound."""
+
+NO_PICTURE = 3
+"""The exit code of a screen feeder that never got a picture."""
+
+SLEPT_SECONDS = 5.0
+"""A feeder whose loop stood still for longer than this ends: the computer was asleep. The
+supervisor then starts a new segment, so that the name of a file still says when its content
+began."""
+
+REPEAT_SECONDS = 1.0
+"""How long the screen feeder waits for a new picture before it writes the last one again."""
+
+LOST_SECONDS = 20.0
+"""How long the screen may be out of reach before the screen feeder gives up. Windows, for one,
+asks for an administrator's approval on a desktop of its own, and a grabber of the person's
+desktop gets nothing meanwhile."""
+
+FIRST_SECONDS = 1.0
+"""How long the grabbing program has for its first picture before the `still` command of
+`feed_screen` supplies one."""
+
+AGAIN_SECONDS = 10.0
+"""How often `still` is asked again while the grabbing program has delivered nothing yet."""
+
+QUALITY = (
+    "-g", "600", "-force_key_frames", "expr:gte(t,n_forced*{gop})",
+    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+    "-color_range", "tv",
+)
+"""Arguments that follow the encoder's own on both systems. The capture module fills in `{gop}`.
+
+Pictures come when the screen changes, so a keyframe every so many pictures would fall at no
+fixed time. The expression forces one every `gop` seconds of the stream instead, and `-g` is an
+upper bound that stays out of its way. The colour arguments name what the feeders deliver,
+BT.709 in limited range, so that a player does not have to guess."""
+
+HIDDEN = {"creationflags": 0x08000000} if os.name == "nt" else {}
+"""Keyword arguments for a program that a feeder starts. On Windows a console program started
+by a process that has no console opens a console window of its own; CREATE_NO_WINDOW keeps it
+from doing so."""
+
+
+def read(path: Path | str) -> dict:
+    """The JSON object in the file; empty when the file is missing, unreadable or holds
+    anything else."""
+    try:
+        value = files.read_json(path)
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def save(path: Path | str, value: dict) -> None:
+    """Replace the file with `value` in one step, readable by its owner alone.
+
+    Raises OSError when that cannot be done, as on Windows while a reader holds the file open.
+    """
+    files.write_json(path, value, private=True)
+
+
+class Capture:
+    """The gate and the capture status, as the capture classes of both systems start from them.
+
+    A subclass says who is at the screen (`login`), what recording needs beyond that (`ready`)
+    and what the screen is called (`screen`). It also gives the supervisor what this class
+    cannot know: `video_arguments()`, `feeder_command(writer)` and `feeder_exit(code, writer)`.
+    """
+
+    kind = "none"
+    """The name of the session in the status."""
+
+    lasting = ()
+    """The names of the writers whose feeder goes on from one segment to the next. None here:
+    every segment gets feeders of its own."""
+
+    audio_maps = ("[far]", "[near]")
+    """The two sides of the sound, as the filter in `audio_inputs` names them."""
+
+    def __init__(self, cfg, writers, die_with_parent):
+        """`writers` is the supervisor's pair `(video, audio)`. `die_with_parent` belongs to
+        the signature every capture module has; nothing here uses it."""
+        self.cfg = cfg
+        self.video, self.audio = writers
+        state = Path(cfg["state_dir"])
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.status = state / "capture.json"
+        self.pause = Path(cfg["pause_path"])
+        # A recorder that starts while recording is not allowed still says when it last
+        # recorded.
+        self.last_picture = read(self.status).get("last_picture_at")
+        self.gate = "no_session"
+        self.present = False
+        self.error = ""
+        self.consent = "not_needed"
+
+    # What each system answers.
+
+    def login(self) -> tuple[bool, bool]:
+        """Whether the person is logged in at this computer's screen, and whether the screen
+        is locked."""
+        raise NotImplementedError
+
+    def ready(self) -> str:
+        """The gate once nothing else stands against recording: "recording", or the name of
+        what the system still lacks."""
+        return "recording"
+
+    def screen(self) -> str:
+        """The screen as the log and the status name it."""
+        raise NotImplementedError
+
+    # What the supervisor asks.
+
+    def set_environment(self, env) -> None:
+        """Nothing to add: the feeders find the screen and the devices without it."""
+
+    def audio_inputs(self) -> list[str]:
+        """The input of the audio writer: the feeder's stereo stream, and the filter that
+        splits it into the two sides."""
+        # No timestamps from the clock here. The feeder writes exactly as many samples as time
+        # has passed, so their count is the time.
+        return ["-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "-", "-filter_complex",
+                "[0:a]asplit[l][r];[l]pan=mono|c0=c0[far];[r]pan=mono|c0=c1[near]"]
+
+    def signal(self, desktop_signal) -> str:
+        """Decide the gate, once per pass of the supervisor.
+
+        Returns the screen's name while recording may run. Otherwise it returns "" after
+        stopping both writers, and `gate` names the first thing that stands against recording.
+        """
+        self.present, locked = self.login()
+        bound = self.cfg.get("bound_path")
+        if bound and not os.path.exists(bound):
+            self.gate = "unbound"
+        elif not self.present:
+            self.gate = "no_session"
+        elif self.pause.exists():
+            self.gate = "paused"
+        elif locked:
+            self.gate = "locked"
+        else:
+            self.gate = self.ready()
+        if self.gate == "recording":
+            return self.screen()
+        for writer in (self.video, self.audio):
+            # Not "is it alive": a writer whose one process has ended still has the other.
+            if writer.proc or writer.feeder:
+                writer.stop()
+        return ""
+
+    def report(self, segments) -> dict:
+        """The capture part of the status.
+
+        `segments` is the listing of the video track, oldest first, each `(path, size,
+        modified)`. The newest one tells when the last picture was written, if it holds any.
+        """
+        if segments and segments[-1][1] > 0:
+            self.last_picture = segments[-1][2]
+        return {
+            "session_type": self.kind if self.present else "none",
+            "seat": self.present or None,
+            "consent": self.consent,
+            "last_picture_at": self.last_picture,
+            "gate": self.gate,
+            "error": self.error,
+            "updated_at": time.time(),
+        }
+
+    def write_status(self, report) -> None:
+        """Keep `report` for the next start of the recorder. A file that cannot be written now
+        is written on a later pass, with a newer report."""
+        try:
+            save(self.status, report)
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        """The supervisor has stopped its writers and is about to end."""
+
+
+# The sound feeder.
+
+def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0):
+    """Write the two `sides` to `out` as one stereo stream of 16-bit samples that keeps to the
+    clock, until the reader is gone or the computer has slept.
+
+    A side has `read()`, which collects what its device has delivered, `take(n)`, which hands
+    over at most n samples of that, and `follow()`, which moves to the system's default device
+    when that has changed; `Samples` is the base for one. A side that has fewer samples than
+    are due is filled up with silence: it has no device, or its device delivers nothing while
+    nothing plays.
+    """
+    start = last = clock()
+    follow_at, sent = start, 0
+    while True:
+        sleep(0.04)
+        now = clock()
+        if now - last > SLEPT_SECONDS:
+            return
+        last = now
+        if now >= follow_at:
+            follow_at = now + follow_every
+            for side in sides:
+                side.follow()
+        for side in sides:
+            side.read()
+        # The stream runs 100 ms behind the clock, so that samples a device delivers late
+        # still find their place.
+        due = int((now - start - 0.1) * RATE) - sent
+        if due <= 0:
+            continue
+        block = array.array("h", bytes(4 * due))
+        for channel, side in enumerate(sides):
+            samples = side.take(due)
+            block[channel:2 * len(samples):2] = samples
+        try:
+            out.write(block.tobytes())
+            out.flush()
+        except OSError:
+            return
+        sent += due
+
+
+class Samples:
+    """One side of the sound as `interleave` takes it: the samples its device has delivered
+    and that no stream has taken yet."""
+
+    def __init__(self):
+        self.samples = array.array("h")
+
+    def take(self, count):
+        """At most `count` samples, oldest first.
+
+        A device whose clock runs ahead of the computer's delivers more than the stream takes.
+        Once more than half a second has piled up, all but the newest tenth of a second is
+        dropped: the stream skips once and does not fall further and further behind.
+        """
+        samples = self.samples[:count]
+        del self.samples[:count]
+        if len(self.samples) > RATE // 2:
+            del self.samples[:-(RATE // 10)]
+        return samples
+
+
+# The screen feeder.
+
+def one_picture(command, size):
+    """The output of a command that writes one picture of `size` bytes, or None when it wrote
+    anything else."""
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              timeout=20, **HIDDEN)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if len(done.stdout) == size else None
+
+
+def differs(before, after) -> bool:
+    """Whether two pictures of one size differ by more than a clock and a mouse pointer do.
+
+    One byte in 997 is compared, and the pictures differ when more than a fiftieth of those do.
+    """
+    pairs = list(zip(before[::997], after[::997]))
+    return sum(a != b for a, b in pairs) > len(pairs) / 50
+
+
+class Grabber:
+    """A program that writes pictures of `size` bytes to its standard output, and a thread
+    that keeps the newest whole one."""
+
+    def __init__(self, command, size):
+        self.changed = threading.Condition()
+        self.picture, self.count, self.ended = None, 0, False
+        self.size = size
+        self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        bufsize=0, **HIDDEN)
+        self.reader = threading.Thread(target=self.read, daemon=True)
+        self.reader.start()
+
+    def read(self):
+        """The reader thread: one whole picture after the other, until the pipe ends."""
+        source = self.process.stdout
+        while True:
+            picture = bytearray(self.size)
+            window, filled = memoryview(picture), 0
+            while filled < self.size:
+                got = source.readinto(window[filled:])
+                if not got:
+                    with self.changed:
+                        self.ended = True
+                        self.changed.notify()
+                    return
+                filled += got
+            with self.changed:
+                self.picture, self.count = picture, self.count + 1
+                self.changed.notify()
+
+    def newest(self, seen, wait):
+        """The newest picture and its number, after waiting up to `wait` seconds for one whose
+        number is not `seen`."""
+        with self.changed:
+            if self.count == seen and not self.ended:
+                self.changed.wait(wait)
+            return self.picture, self.count
+
+    def why(self) -> str:
+        """What the program said before it ended, or else its exit code. Call it only once
+        `ended` is set."""
+        said = self.process.stderr.read().decode(errors="replace").strip().splitlines()
+        return said[0] if said else f"exit {self.process.wait()}"
+
+    def close(self):
+        self.process.kill()
+        self.process.wait()
+        self.reader.join(5)     # it reads until the pipe ends, which it does with the process
+        if not self.reader.is_alive():
+            # Only now: a pipe closed under its reader hands its number to the next file that
+            # is opened, and the reader would then take that file's data.
+            for pipe in (self.process.stdout, self.process.stderr):
+                pipe.close()
+
+
+def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=(),
+                clock=time.monotonic, sleep=time.sleep):
+    """Write the pictures of the grabbing program `command` to `out`: each new one, and the
+    last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
+
+    The loop ends with 0 when the reader is gone, when `same_screen()` says that the screen has
+    another shape now, when the computer has slept, and when the screen has been out of reach
+    for `LOST_SECONDS` after pictures had come. It ends with `NO_PICTURE` when no picture came
+    at all. A grabber that ends is started again, unless its exit code is one of `final`, which
+    is then returned at once.
+
+    `still` is a command that writes one picture of the screen as it is now. It supplies the
+    first picture of a screen that does not change, for a grabber that delivers changes only.
+    It also finds out a grabber that stays silent although the screen does change, which ends
+    the loop with `NO_PICTURE` too.
+    """
+    grabber, seen, picture = Grabber(command, size), 0, None
+    good = last = checked = clock()
+    ask_at, given, restarts = good + FIRST_SECONDS, False, 0
+    try:
+        while True:
+            found, count = grabber.newest(seen, REPEAT_SECONDS)
+            now = clock()
+            if now - last > SLEPT_SECONDS:
+                return 0
+            last = now
+            if count != seen:
+                # The grabber delivers, so `still` has nothing left to do.
+                picture, seen, good, ask_at, restarts = found, count, now, None, 0
+            elif grabber.ended:
+                if final and grabber.process.wait() in final:
+                    print(grabber.why(), file=sys.stderr, flush=True)
+                    return grabber.process.returncode
+                # Another desktop is in front for a while, or the graphics driver restarted.
+                if now - good > LOST_SECONDS:
+                    return 0 if picture else NO_PICTURE
+                if not restarts:
+                    print("the screen is out of reach:", grabber.why(), file=sys.stderr,
+                          flush=True)
+                grabber.close()
+                sleep(REPEAT_SECONDS * min(2.0, 2.0 ** (restarts - 1)))
+                restarts += 1
+                grabber, seen = Grabber(command, size), 0
+            elif still and ask_at is not None and now >= ask_at:
+                shown = one_picture(still, size)
+                if given and shown and differs(picture, shown):
+                    return NO_PICTURE
+                if shown:
+                    picture, given, good = shown, True, now
+                # Taking that picture took time, which must not pass for sleep.
+                last = clock()
+                ask_at = last + AGAIN_SECONDS
+            elif picture is None and now - good > LOST_SECONDS:
+                return NO_PICTURE
+            if now - checked >= 1:
+                checked = now
+                if not same_screen():
+                    return 0
+            if picture is not None:
+                try:
+                    out.write(picture)
+                    out.flush()
+                except OSError:
+                    return 0
+    finally:
+        grabber.close()
