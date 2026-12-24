@@ -213,6 +213,40 @@ class Delivery(ListenerCase):
         status, answer = self.put(self.token, self.data, first=0)
         self.assertEqual((status, answer["complete"]), (200, True))
 
+    def test_a_segment_whose_archived_file_is_gone_is_not_acknowledged_and_is_taken_again(self):
+        """The records hold the segment and the archive does not, as after a disk that was
+        restored or a file that was removed by hand. A client deletes its copy when it is
+        told that the server has the segment, and that copy is the only one."""
+        self.put(self.token, self.data, first=0, ended=T0 + 170)
+        first = self.store.segment(self.client, NAME)
+        self.stored().unlink()
+        status, answer = self.put(self.token, self.data)
+        self.assertEqual((status, answer), (200, {"complete": False, "received": 0}),
+                         "the question is answered from the state of the upload")
+        self.store.clock = lambda: first["received_at"] + 60
+        status, answer = self.put(self.token, self.data, first=0, ended=T0 + 180)
+        self.assertEqual((status, answer), (201, {"complete": True, "received": len(self.data)}),
+                         "the piece is taken, and not answered from the records")
+        self.assertEqual(self.stored().read_bytes(), self.data)
+        row = self.store.segment(self.client, NAME)
+        self.assertEqual((row["received_at"], row["ended"], row["pruned_at"]),
+                         (first["received_at"] + 60, T0 + 180, None),
+                         "the row is that of the second delivery, and in force")
+        status, answer = self.put(self.token, self.data)
+        self.assertEqual((status, answer), (200, {"complete": True, "received": len(self.data)}))
+
+    def test_a_segment_whose_archived_file_has_another_size_is_not_acknowledged(self):
+        self.put(self.token, self.data, first=0)
+        for left in (self.data[:-1], self.data + b"more", b""):
+            self.stored().write_bytes(left)
+            status, answer = self.put(self.token, self.data)
+            self.assertEqual((status, answer), (200, {"complete": False, "received": 0}),
+                             len(left))
+            status, answer = self.put(self.token, self.data, first=0)
+            self.assertEqual(status, 201, answer)
+            self.assertEqual(self.stored().read_bytes(), self.data)
+            self.assertIsNone(self.store.segment(self.client, NAME)["pruned_at"])
+
     def left_in_the_part(self, data):
         """Leave `data` as what has arrived of the segment, the way a request leaves it that
         ended after it had written its bytes and before the segment was finished."""

@@ -127,6 +127,15 @@ class Archive:
             files.patiently(os.replace, part, target)
             return target
 
+    def size(self, job: str, client: str, name: str) -> int | None:
+        """The bytes of the complete segment `name` of `client` as the archive of `job` holds
+        it now, None when its file is not there. The records say what was archived once;
+        this says what is on the disk."""
+        try:
+            return self.path(job, client, name).stat().st_size
+        except FileNotFoundError:
+            return None
+
     def remove(self, job: str, client: str, name: str) -> int | None:
         """Delete the complete segment `name` of `client` from the archive of `job`.
 

@@ -80,6 +80,19 @@ class Uploads(ArchiveCase):
         path = self.archive.finish(CLIENT, "acme", NAME, sha(longer), len(longer))
         self.assertEqual(path.read_bytes(), longer)
 
+    def test_the_size_of_a_segment_is_that_of_its_archived_file(self):
+        self.assertIsNone(self.archive.size("acme", CLIENT, NAME), "nothing is archived yet")
+        self.send(self.data, 0)
+        self.assertIsNone(self.archive.size("acme", CLIENT, NAME), "what arrives is not archived")
+        path = self.archive.finish(CLIENT, "acme", NAME, sha(self.data), len(self.data))
+        self.assertEqual(self.archive.size("acme", CLIENT, NAME), len(self.data))
+        self.assertIsNone(self.archive.size("globex", CLIENT, NAME), "another job's archive")
+        path.write_bytes(self.data[:100])
+        self.assertEqual(self.archive.size("acme", CLIENT, NAME), 100)
+        path.unlink()
+        self.assertIsNone(self.archive.size("acme", CLIENT, NAME))
+        self.refused("bad_job", self.archive.size, "..", CLIENT, NAME)
+
     def test_two_uploads_of_one_name_with_different_content_do_not_mix(self):
         other = bytes(reversed(self.data))
         self.send(self.data[:500], 0)
