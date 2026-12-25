@@ -51,6 +51,13 @@ TEXT_LIMIT = 30_000
 EXCERPT = 300
 """How many characters of its text a list gives for each note."""
 
+BRIEF_TITLE = "Brief"
+"""The title of the brief that a person sets with `jobos server brief`."""
+
+BRIEF_SHOWN = 2000
+"""How many characters of a job's brief a chat of the job's agent starts with. The agent
+reads the rest of a longer one when it asks for it."""
+
 GIVEN = 20
 """How many notes one question of the owner's address is answered with, unless it asks for
 another number."""
