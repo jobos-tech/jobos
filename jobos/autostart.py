@@ -413,13 +413,17 @@ class _Systemd:
         if changed:
             files.write_atomic(self.path, text)
             _do("systemctl", "--user", "daemon-reload")
-        if not start:
-            _do("systemctl", "--user", "enable", self.unit)
-            return
-        _do("systemctl", "--user", "enable", "--now", self.unit)
-        if changed and active:
-            # A unit that runs keeps the command it was started with, and enabling it with a
-            # start does nothing to it.
+        _do("systemctl", "--user", "enable", self.unit)
+        if start and (changed or not active):
+            # A unit that runs keeps the command it was started with, so one whose file
+            # changed is started anew. A unit that does not run is started with `restart`
+            # too, and neither with `start` nor by enabling it with `--now`, which is a
+            # start. It may be one that failed and that systemd waits to start again. A
+            # start of such a unit is honored at once and leaves systemd's count of its
+            # restarts as it is, which was seen with systemd 257. The wait of the server's
+            # unit grows with that count, so a server that later failed once would be
+            # started again after five minutes and not after ten seconds. `restart` sets
+            # the count back, and starts a unit that is stopped as `start` does.
             _do("systemctl", "--user", "restart", self.unit)
 
     def remove(self) -> None:

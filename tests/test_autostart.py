@@ -298,7 +298,8 @@ class Systemd(Fixture):
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
             noun="recorder", more="", command="/opt/py/bin/python3 -m jobos client run"))
-        self.assertEqual(self.changes(), [RELOAD, systemctl("enable", "--now", CLIENT)])
+        self.assertEqual(self.changes(), [RELOAD, systemctl("enable", CLIENT),
+                                          systemctl("restart", CLIENT)])
         found = self.manager()
         self.assertEqual(found["reloads"], [[CLIENT]], "the unit was there when systemd looked")
         self.assertEqual((found["enabled"], found["active"]), ([CLIENT], [CLIENT]))
@@ -354,8 +355,9 @@ class Systemd(Fixture):
         the unit is active keeps a second `on` from starting the recorder again."""
         autostart.on("client")
         autostart.on("client")
-        self.assertEqual(self.changes(), [RELOAD, systemctl("enable", "--now", CLIENT),
-                                          systemctl("enable", "--now", CLIENT)])
+        self.assertEqual(self.changes(), [RELOAD, systemctl("enable", CLIENT),
+                                          systemctl("restart", CLIENT),
+                                          systemctl("enable", CLIENT)])
 
     def test_the_unit_is_where_systemd_looks_for_the_accounts_units(self):
         elsewhere = self.tmp / "elsewhere"
@@ -378,7 +380,7 @@ class Systemd(Fixture):
         self.recorder_runs()        # as the unit's recorder would say of itself
         said = autostart.off("client")
         self.assertFalse(self.unit(CLIENT).exists())
-        self.assertEqual(self.changes()[2:], [systemctl("disable", "--now", CLIENT), RELOAD])
+        self.assertEqual(self.changes()[3:], [systemctl("disable", "--now", CLIENT), RELOAD])
         found = self.manager()
         self.assertEqual(found["reloads"][-1], [], "the file was gone when systemd looked")
         self.assertEqual((found["enabled"], found["active"]), ([], []))
@@ -413,7 +415,8 @@ class Systemd(Fixture):
         self.assertIn(f"ExecStart=/opt/py/bin/python3 -m jobos --home {quoted} server run\n",
                       self.unit(named).read_text(encoding="utf-8"))
         self.assertFalse(self.unit(SERVER).exists(), "the copy without a home of its own")
-        self.assertEqual(self.changes()[-1], systemctl("enable", "--now", named))
+        self.assertEqual(self.changes()[-2:], [systemctl("enable", named),
+                                               systemctl("restart", named)])
 
     def test_the_home_option_names_the_copy_as_the_variable_does(self):
         first = self.tmp / "first copy"
@@ -502,7 +505,7 @@ class Systemd(Fixture):
         with mock.patch.dict(os.environ, {"FAKE_FAILS": "enable"}):
             with self.assertRaises(autostart.Failed) as failed:
                 autostart.on("server")
-            self.assertIn("`systemctl --user enable --now jobos-server.service` failed",
+            self.assertIn("`systemctl --user enable jobos-server.service` failed",
                           str(failed.exception))
             self.assertIn("Access denied", str(failed.exception))
             self.assertNotIn("noise", str(failed.exception))
@@ -561,7 +564,8 @@ class Systemd(Fixture):
         before = self.changes()
         self.assertIs(running.stop(paths.dirs()), True)
         self.assertIn("was started now", autostart.on("server"))
-        self.assertEqual(self.changes()[len(before):], [systemctl("enable", "--now", SERVER)])
+        self.assertEqual(self.changes()[len(before):], [systemctl("enable", SERVER),
+                                                        systemctl("restart", SERVER)])
         self.assertEqual(self.manager()["active"], [SERVER])
         self.assertIn("What the entry had started is stopped", autostart.off("server"))
     def test_a_recorder_started_by_hand_is_not_started_a_second_time_and_off_leaves_it(self):
@@ -593,7 +597,7 @@ class Systemd(Fixture):
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
             noun="recorder", more="", command="/opt/py/bin/python3 -m jobos client run"))
-        self.assertEqual(self.changes()[2:], [RELOAD, systemctl("enable", "--now", CLIENT),
+        self.assertEqual(self.changes()[3:], [RELOAD, systemctl("enable", CLIENT),
                                               systemctl("restart", CLIENT)])
         self.assertIn("was started now", said)
 
@@ -638,8 +642,73 @@ class Systemd(Fixture):
         self.assertFalse(autostart.status("client")["installed"])
         before = self.changes()
         autostart.on("client")
-        self.assertEqual(self.changes()[len(before):], [systemctl("enable", "--now", CLIENT)],
+        self.assertEqual(self.changes()[len(before):], [systemctl("enable", CLIENT),
+                                                        systemctl("restart", CLIENT)],
                          "the unit's text is as it should be, so nothing is written or reloaded")
+
+    def installing(self, start, active, changed):
+        """The calls that change something while the server's unit is installed anew: with
+        or without a start, for a unit that runs or does not, whose file is as it should be
+        or holds another text."""
+        way = autostart._Systemd("server")
+        way.install(start=False, active=False)
+        if changed:
+            way.path.write_text("[Unit]\nDescription=an older text\n", encoding="utf-8")
+        before = self.changes()
+        way.install(start=start, active=active)
+        return self.changes()[len(before):]
+
+    def test_a_unit_that_does_not_run_is_enabled_and_then_restarted(self):
+        """A unit that is stopped, one that failed, and one that systemd waits to start
+        again after a failure. A restart sets back the count of restarts by which the wait
+        of the server's unit grows. A start keeps that count, and so does enabling the
+        unit with `--now`, which starts it."""
+        self.assertEqual(self.installing(start=True, active=False, changed=False),
+                         [systemctl("enable", SERVER), systemctl("restart", SERVER)])
+        self.assertEqual(self.installing(start=True, active=False, changed=True),
+                         [RELOAD, systemctl("enable", SERVER), systemctl("restart", SERVER)])
+
+    def test_a_unit_that_runs_and_whose_file_is_the_same_is_enabled_and_left_alone(self):
+        self.assertEqual(self.installing(start=True, active=True, changed=False),
+                         [systemctl("enable", SERVER)])
+
+    def test_a_unit_that_runs_and_whose_file_changed_is_restarted_with_the_new_file(self):
+        self.assertEqual(self.installing(start=True, active=True, changed=True),
+                         [RELOAD, systemctl("enable", SERVER), systemctl("restart", SERVER)])
+
+    def test_without_a_start_a_unit_is_enabled_and_nothing_more(self):
+        for active in (False, True):
+            with self.subTest(active=active):
+                self.assertEqual(self.installing(start=False, active=active, changed=False),
+                                 [systemctl("enable", SERVER)])
+                self.assertEqual(self.installing(start=False, active=active, changed=True),
+                                 [RELOAD, systemctl("enable", SERVER)])
+
+    def test_on_restarts_a_server_whose_unit_is_installed_and_does_not_run(self):
+        """So for a server that failed and that systemd waits to start again: of such a
+        unit `systemctl is-active` says no, as the stand-in does of one that was stopped."""
+        autostart.on("server")
+        self.tool("systemctl", "--user", "stop", SERVER)
+        before = self.changes()
+        said = autostart.on("server")
+        self.assertEqual(self.changes()[len(before):],
+                         [systemctl("enable", SERVER), systemctl("restart", SERVER)])
+        self.assertEqual(self.manager()["active"], [SERVER])
+        self.assertIn("The server was started now.", said)
+
+    def test_on_never_enables_a_unit_with_a_start_in_the_same_call(self):
+        """Not the first time, not for a unit that does not run, and not for one whose
+        file changed."""
+        for role in autostart.ROLES:
+            way = autostart._Systemd(role)
+            autostart.on(role)
+            self.tool("systemctl", "--user", "stop", way.unit)
+            autostart.on(role)
+            way.path.write_text("[Unit]\nDescription=an older text\n", encoding="utf-8")
+            autostart.on(role)
+        asked = [call for call in self.manager()["calls"] if "enable" in call]
+        self.assertEqual(len(asked), 6)
+        self.assertEqual([call for call in asked if "--now" in call], [])
 
     def test_status_says_whether_the_entry_is_there_and_whether_the_role_runs(self):
         found = autostart.status("server")
