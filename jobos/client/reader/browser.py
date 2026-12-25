@@ -30,7 +30,6 @@ import math
 import os
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -242,10 +241,6 @@ and the person's."""
 CLOSED = "Chrome is closed, or the chrome-use extension in it is not connected."
 NO_WINDOW = "Chrome has no open window in which the reader could keep its tabs."
 
-UNRECORDED = "could not be recorded before reconnecting"
-"""What the tool says on Windows when a session refuses every command after the browser was
-started anew: it could not note which tabs the session holds, and it then runs nothing."""
-
 NO_PROCESS = "no running daemon"
 """What the tool says when it is asked for every tab of the browser under a session of which
 it has a record and no background process. It lists nothing then, and begins no process."""
@@ -261,13 +256,6 @@ selector that was looked for there."""
 
 SCRIPT = "run a script"
 """What the step that runs a script is called in a sentence. `fault` knows the step by it."""
-
-TASKLIST = ("tasklist",)
-"""The command with which Windows is asked which program runs as a process."""
-
-_TASK = re.compile(r'"([^"\r\n]+)","([0-9]+)"(?:,.*)?')
-"""One process as `tasklist` prints it in CSV without a heading: the file name of its
-program, its number, and what else is said of it."""
 
 MATCHES = ("(selector) => {\n"
            "  try {\n"
@@ -403,27 +391,6 @@ def version_of(said: str) -> tuple[int, ...] | None:
             and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", words[1])):
         return tuple(int(part) for part in words[1].split("."))
     return None
-
-
-def program_of(number: int, env: Mapping[str, str], seconds: float = 5.0) -> str | None:
-    """The file name of the program that runs as the process `number` on Windows.
-
-    `tasklist` is asked for that one process and prints one line for it, in which the
-    program's file name stands first. None where it names no program for the number: there
-    is no such process, there is no `tasklist`, it ended badly or took longer than
-    `seconds`, or what it printed is not that line. `env` is the whole environment of its
-    start, and no console window opens for it.
-    """
-    try:
-        done = subprocess.run([*TASKLIST, "/FI", f"PID eq {number}", "/FO", "CSV", "/NH"],
-                              **dict(quiet(), capture_output=True, timeout=seconds,
-                                     stdin=subprocess.DEVNULL, env=dict(env)))
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    row = _TASK.fullmatch(done.stdout.decode("utf-8", "replace").strip())
-    if done.returncode != 0 or row is None or int(row.group(2)) != number:
-        return None
-    return row.group(1)
 
 
 def fault(doing: str, said: str, code: str = "") -> tuple[str, str]:
@@ -852,8 +819,8 @@ class ChromeUse:
         `rows` in the list of every tab has.
 
         The session's own list keeps a tab that the person has closed. Such a tab is closed
-        for the tool as well, once and under the name that the list has just given it, and
-        whatever comes of that, the tab is told as closed.
+        for the tool as well, under the name that the list has just given it, and whatever
+        comes of that, the tab is told as closed.
         """
         listed = self._ask(["tab", "list", "--full"], 30, "list the tabs").get("tabs")
         names = [row.get("tabId") for row in listed if isinstance(row, dict)
@@ -862,7 +829,7 @@ class ChromeUse:
         if names and isinstance(names[0], str) and _REF.fullmatch(names[0]):
             error = closed()
             with contextlib.suppress(BrowserError):
-                self._once(["tab", "close", names[0]], 30, "close a tab", None, None)
+                self._ask(["tab", "close", names[0]], 30, "close a tab")
         if not rows:
             self._forget()      # a session without a tab is begun anew by the next tab
         return error
@@ -876,10 +843,10 @@ class ChromeUse:
         session's own list is asked once, which begins one, and then this list again.
         """
         words = ["tab", "list", "--all", "--limit", "500"]
-        answer, problem = self._try(words, 30, "list the tabs")
+        answer, problem = self._once(words, 30, "list the tabs")
         if problem is not None and NO_PROCESS in problem[2]:
             self._ask(["tab", "list", "--full"], 30, "list the tabs")
-            answer, problem = self._try(words, 30, "list the tabs")
+            answer, problem = self._once(words, 30, "list the tabs")
         if problem is not None:
             raise BrowserError(problem[0], problem[1])
         rows = answer.get("browserTabs")
@@ -913,28 +880,10 @@ class ChromeUse:
         longer than its `seconds`. With `tab` the step is one in that tab, which `_own` has
         found for it.
         """
-        answer, problem = self._try(words, seconds, doing, script, cut, tab)
+        answer, problem = self._once(self._words(words, tab), seconds, doing, script, cut)
         if problem is not None:
             raise BrowserError(problem[0], problem[1])
         return answer
-
-    def _try(self, words: list[str], seconds: float, doing: str, script: str | None = None,
-             cut: str | None = None, tab: Tab | None = None,
-             ) -> tuple[dict, tuple[str, str, str] | None]:
-        """What `_once` returns for the step, asked once more where the tool refused it for
-        a fault of the session's background process and that process could be ended.
-
-        The process that begins for the second start names the session's tabs anew. A step
-        in a tab is therefore not repeated under the name that the tab had: the tab is
-        looked for by its identifier again.
-        """
-        answer, problem = self._once(self._words(words, tab), seconds, doing, script, cut)
-        if problem is not None and UNRECORDED in problem[2] and self._platform == "win32" \
-                and self._end_daemon():
-            if tab is not None:
-                self._own(tab, doing)
-            answer, problem = self._once(self._words(words, tab), seconds, doing, script, cut)
-        return answer, problem
 
     def _words(self, words: list[str], tab: Tab | None) -> list[str]:
         """The command `words` with the tool's name for `tab` where the tool takes it:
@@ -944,8 +893,8 @@ class ChromeUse:
         name = self._names[tab.id]
         return [*words, name] if words == ["tab", "close"] else ["--tab", name, *words]
 
-    def _once(self, words: list[str], seconds: float, doing: str, script: str | None,
-              cut: str | None) -> tuple[dict, tuple[str, str, str] | None]:
+    def _once(self, words: list[str], seconds: float, doing: str, script: str | None = None,
+              cut: str | None = None) -> tuple[dict, tuple[str, str, str] | None]:
         """One start of the tool for a step: its answer, or the reason code and the sentence
         for a step it refused, with the tool's own words for the refusal where it gave any."""
         self._in_time(doing)
@@ -1032,38 +981,6 @@ class ChromeUse:
         """Make sure of the session's directory, for the person alone."""
         _made(lambda: files.private_dir(self.directory),
               f"The reader's directory {self.directory}")
-
-    def _end_daemon(self) -> bool:
-        """End the background process of the tool's session, whose number the tool keeps in
-        a file. False where nothing was ended. This runs on Windows only, after a start of
-        the tool.
-
-        Windows ends a process without asking it, so the session's tabs stay open. The next
-        start of the tool makes a new background process, which finds those tabs and names
-        them anew from `t1`, in an order of its own. A name from before can mean another tab
-        afterward, so nothing is asked under one.
-        """
-        try:
-            said = (self._home / ".chrome-use" / f"{self.session}.pid").read_text("ascii").strip()
-        except (OSError, ValueError):
-            return False
-        # Only the number of one process is taken. Zero and the numbers below it name
-        # groups of processes to the system, and the first process is never the tool's.
-        if not re.fullmatch(r"[1-9][0-9]{0,8}", said) or int(said) < 2:
-            return False
-        # The file can outlive its process, and Windows soon gives the number of a process
-        # that has ended to a new one. So the system is asked which program runs under the
-        # number, and nothing is ended but the tool's own program.
-        running = program_of(int(said), environment(self.session, self._home, self._env,
-                                                    self._platform))
-        if running is None or running.casefold() != Path(self._command[-1]).name.casefold():
-            return False
-        try:
-            os.kill(int(said), signal.SIGTERM)      # Windows ends a process without asking it
-        except (OSError, OverflowError):
-            return False
-        time.sleep(0.5)
-        return True
 
 
 def _text(value: Any) -> str:
