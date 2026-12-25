@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
 from jobos import __version__, paths
@@ -46,7 +47,27 @@ def _paths(args: argparse.Namespace) -> int:
     return 0
 
 
+def _escape_what_the_output_lacks() -> None:
+    """Have the standard output and the standard error write a character that their
+    encoding lacks as an escape, such as `\\xe9`, where they would fail on it.
+
+    The commands print what other people wrote: a note, a transcript, the name of a
+    computer or of a file. Where the output is in an older encoding, as a file or a pipe is
+    on Windows with a Python before 3.15, one such character would end a command with an
+    error after a part of its output, or after none.
+
+    Nothing else about a stream changes: not its encoding, and not the ends of its lines.
+    A stream that cannot be told is left as it is. That is one that a test or another
+    program put in the place of Python's own, and also no stream at all, which is what a
+    process has that Windows starts without a console.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _escape_what_the_output_lacks()
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.home:
