@@ -150,7 +150,9 @@ def on(role: str) -> str:
                     f"and run `jobos {role} autostart on` again.")
     else:
         said.append(f"The {noun} was started now.")
-    return "\n".join(said + way.notes())
+    # A way's notes are about a role that its entry started. The way is told when the role
+    # that runs now is one that a person started, of which a note may not be true.
+    return "\n".join(said + way.notes(by_hand))
 
 
 def off(role: str) -> str:
@@ -403,8 +405,10 @@ class _Systemd:
         files.remove(self.path)
         _do("systemctl", "--user", "daemon-reload")
 
-    def notes(self) -> list[str]:
-        """For the server: that it stops at logout, where the account does not linger."""
+    def notes(self, by_hand: bool) -> list[str]:
+        """For the server: that it stops at logout, where the account does not linger. That
+        is so of the server that the unit starts, now or at the next login, so it is said
+        with `by_hand` too."""
         if self.role != "server":
             return []
         try:
@@ -522,8 +526,10 @@ class _Launchd:
         self.unload()
         files.remove(self.path)
 
-    def notes(self) -> list[str]:
-        """For the recorder: what macOS will ask, and about which program."""
+    def notes(self, by_hand: bool) -> list[str]:
+        """For the recorder: what macOS will ask, and about which program. That concerns the
+        recorder as the agent starts it, now or at the next login, so it is said with
+        `by_hand` too."""
         if self.role != "client":
             return []
         helper = Path(self.helper())
@@ -677,6 +683,11 @@ class _RunKey:
                 raise Failed(f"the recorder did not end within {cli.STOP_SECONDS} seconds")
             time.sleep(POLL_SECONDS)
 
-    def notes(self) -> list[str]:
+    def notes(self, by_hand: bool) -> list[str]:
+        """Where the role's output goes. That is so of a role that the value started. With
+        `by_hand` the role that runs is one that a person started in a terminal and that was
+        left alone: it has that terminal's window and prints there, and nothing is noted."""
+        if by_hand:
+            return []
         log = paths.dirs().state / f"{self.role}.log"
         return [f"It runs without a window, and writes what it would print to {log}."]

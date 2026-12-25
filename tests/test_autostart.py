@@ -516,6 +516,7 @@ class Systemd(Fixture):
         self.assertIn("takes over at the next login", said)
         self.assertIn("run `jobos server autostart on` again", said)
         self.assertNotIn("was started now", said)
+        self.assertIn("stops when you log out", said, "which is so of what the unit starts")
         found = autostart.status("server")
         self.assertEqual((found["installed"], found["running"], found["how"]),
                          (True, True, "the systemd user unit jobos-server.service"))
@@ -1039,7 +1040,8 @@ class RunKey(Fixture):
                       + " is installed", said)
         self.assertIn("the server starts when you log in", said)
         self.assertIn("was started now", said)
-        self.assertIn(f"writes what it would print to {paths.dirs().state / 'server.log'}", said)
+        self.assertEqual(said.splitlines()[-1], "It runs without a window, and writes what it "
+                         f"would print to {paths.dirs().state / 'server.log'}.")
 
     def test_the_recorders_value_runs_the_recorder(self):
         autostart.on("client")
@@ -1103,6 +1105,10 @@ class RunKey(Fixture):
         self.assertIn("The server runs already, started by hand, and was left alone", said)
         self.assertIn("takes over at the next login", said)
         self.assertIn("run `jobos server autostart on` again", said)
+        # That server runs in the terminal it was started in, and prints there.
+        self.assertNotIn("without a window", said)
+        self.assertNotIn("server.log", said)
+        self.assertEqual(len(said.splitlines()), 2, said)
         found = autostart.status("server")
         self.assertEqual((found["installed"], found["running"]), (True, True))
 
@@ -1134,6 +1140,8 @@ class RunKey(Fixture):
         self.assertEqual(self.started, [])
         self.assertIn("The recorder runs already, started by hand, and was left alone", said)
         self.assertIn("takes over at the next login", said)
+        self.assertNotIn("without a window", said)
+        self.assertNotIn("client.log", said)
         found = autostart.status("client")
         self.assertEqual((found["installed"], found["running"], found["how"]), (
             True, True, 'the value "JobOS client" of the registry key HKCU\\' + RUN))
@@ -1155,6 +1163,7 @@ class RunKey(Fixture):
         self.assertIn("is installed", said)
         self.assertNotIn("already installed", said)
         self.assertEqual(self.started, [], "the recorder a person started is left alone")
+        self.assertNotIn("without a window", said, "and it runs in that person's terminal")
 
     def test_a_role_that_the_old_value_started_is_ended_and_started_with_the_new_one(self):
         self.registry.keys[RUN] = {"JobOS client": "C:\\old\\pythonw.exe -m jobos client run"}
@@ -1168,6 +1177,9 @@ class RunKey(Fixture):
         self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
         self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "client", "run"]])
         self.assertIn("was started now", said)
+        self.assertEqual(said.splitlines()[-1], "It runs without a window, and writes what it "
+                         f"would print to {paths.dirs().state / 'client.log'}.")
+
     def test_off_removes_the_value_and_asks_the_recorder_to_end_until_it_has(self):
         autostart.on("client")
         self.recorder_runs()
@@ -1291,6 +1303,74 @@ class RunKey(Fixture):
         self.recorder_runs()
         found = autostart.status("client")
         self.assertEqual((found["installed"], found["running"]), (True, True))
+
+
+class Way:
+    """A stand-in for a system's way of starting a role at login. It notes how it was told
+    to install its entry, and what it was told when it was asked for its notes."""
+
+    how = "the stand-in's entry"
+
+    def __init__(self, current, active):
+        self.is_current, self.is_active = current, active
+        self.installs, self.told = [], []
+
+    def ready(self):
+        pass
+
+    def current(self):
+        return self.is_current
+
+    def active(self):
+        return self.is_active
+
+    def install(self, start, active):
+        self.installs.append((start, active))
+
+    def notes(self, by_hand):
+        self.told.append(by_hand)
+        return [f"A note on a role that {'a person' if by_hand else 'the entry'} started."]
+
+
+class WhatOnSaysOfTheRole(unittest.TestCase):
+    """`on` in each state it can find, with a stand-in for the system's way. What a way
+    notes of a role that its entry started need not be so of one that a person started in a
+    terminal, so the way is told which of the two runs now."""
+
+    def on(self, runs, current=False, active=False):
+        way = Way(current, active)
+        with mock.patch.object(autostart, "_way", lambda role: way), \
+                mock.patch.object(autostart, "runs", lambda role: runs):
+            said = autostart.on("client")
+        return way, said.splitlines()
+
+    def test_a_role_that_on_starts_gets_the_notes_on_a_role_of_the_entry(self):
+        way, said = self.on(runs=False)
+        self.assertEqual((way.installs, way.told), ([(True, False)], [False]))
+        self.assertEqual(said, [
+            "The stand-in's entry is installed: the recorder starts when you log in.",
+            "The recorder was started now.", "A note on a role that the entry started."])
+
+    def test_a_role_of_the_entry_that_on_starts_anew_gets_them_too(self):
+        """The entry was there, and not as it is installed now. Its role ran, and is started
+        again with the entry as it is."""
+        way, said = self.on(runs=True, active=True)
+        self.assertEqual((way.installs, way.told), ([(True, True)], [False]))
+        self.assertEqual(said[1:], ["The recorder was started now.",
+                                    "A note on a role that the entry started."])
+
+    def test_the_way_is_told_of_a_role_that_was_started_by_hand_and_left_alone(self):
+        way, said = self.on(runs=True, active=False)
+        self.assertEqual((way.installs, way.told), ([(False, False)], [True]))
+        self.assertEqual(len(said), 3, said)
+        self.assertIn("The recorder runs already, started by hand, and was left alone.", said[1])
+        self.assertEqual(said[2], "A note on a role that a person started.")
+
+    def test_where_on_changes_nothing_it_gives_no_note(self):
+        way, said = self.on(runs=True, current=True, active=True)
+        self.assertEqual((way.installs, way.told), ([], []))
+        self.assertEqual(said, ["The stand-in's entry is already installed, and the recorder "
+                                "runs. Nothing was changed."])
 
 
 class Elsewhere(Fixture):
