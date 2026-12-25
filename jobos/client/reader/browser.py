@@ -627,11 +627,12 @@ class ChromeUse:
       session's, and a tab of the session's outside it still is.
     - Where no row of the session's has a tab's identifier, no step is made. A tab that
       the session's own list still has then is one that the person closed. It is told as
-      `closed`, and the tool is asked to close it too, which takes it off that list:
-      left there, it holds up the end of the session for some seconds. Anything else is
-      told as `replaced`, and the caller lists its tabs anew and finds its page by the
-      address. A tab that the browser unloads is such a tab, because it gets another
-      identifier.
+      `closed`, and the tool is asked to close it too, which takes it off that list. The
+      tool waits about six seconds for the tab first, and that is waited for here, once;
+      left on the list, the tab would hold up the end of the session for as long.
+      Anything else is told as `replaced`, and the caller lists its tabs anew and finds its
+      page by the address. A tab that the browser unloads is such a tab, because it gets
+      another identifier.
     - A step in an unloaded tab loads its page again, but for a frame, which is refused as
       `unloaded`: a frame asked of such a tab leaves a stale entry in the session's own
       list. It is refused also once the page is loaded again. The tab has no size then
