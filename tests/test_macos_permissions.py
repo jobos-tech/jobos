@@ -61,6 +61,7 @@ STAND_IN_MAC names:
     microphone  the same for the microphone
     noted       whether the application has noted for itself that it has asked before
     known       whether macOS has opened the application, and so knows its identifier
+    tools       whether Apple's command line tools are installed
     allows      which of the two the person allows when asked
 """
 import hashlib
@@ -162,6 +163,14 @@ if tool == "open":
     print("Unable to block on application (GetProcessPID() returned 18446744073709551016)",
           file=sys.stderr)
     sys.exit(0)
+if tool == "xcode-select" and words == ["-p"]:
+    if not mac["tools"]:
+        end(2, complaint="xcode-select: error: Unable to get active developer directory.")
+    end(0, "/Library/Developer/CommandLineTools")
+if tool in ("swiftc", "codesign") and not mac["tools"]:
+    # Every Mac has programs of these names. Without the tools they open Apple's dialog.
+    mac["asked"].append(["Apple", "the command line tools"])
+    end(1, complaint="xcode-select: note: No developer tools were found, requesting install.")
 if tool == "swiftc":
     # What is compiled is the program of a stand-in application, with the text in
     # STAND_IN_BUILD in it, so that one build can be told from another.
@@ -215,7 +224,8 @@ class Mac:
         self.file, self.fake = root / "mac.json", root / "mac.py"
         self.fake.write_text(MAC, encoding="utf-8")
         self.put({"calls": [], "asked": [], "screen": {}, "microphone": {}, "noted": False,
-                  "known": False, "allows": ["microphone", "screen"], "fails": []})
+                  "known": False, "tools": True, "allows": ["microphone", "screen"],
+                  "fails": []})
         for name in PROGRAMS:
             self.script(self.bin / name, name)
         for name in LINKED:
@@ -582,6 +592,35 @@ class AnotherBuild(Building):
         self.assertEqual(code, 0, "the application is in place")
         self.assertIn(self.FORGOTTEN, out)
         self.assertIn("macOS does not let JobOS record the screen", err)
+
+
+@on_a_stand_in_mac
+class WithoutTheTools(Building):
+    """A Mac without Apple's command line tools has programs of their names all the same."""
+
+    SENTENCE = ("jobos: the helper application is built with Apple's command line tools, and this "
+                "Mac has none. Install them with `xcode-select --install`, then run this again. "
+                "Apple's dialog for that may open behind this window.\n")
+
+    def setUp(self):
+        super().setUp()
+        self.mac.change(tools=False)
+
+    def test_it_says_what_is_missing_and_starts_no_build(self):
+        code, out, err = self.build()
+        self.assertEqual((code, out, err), (1, "", self.SENTENCE))
+        self.assertEqual(self.mac.kept["asked"], [], "no dialog of Apple's was opened")
+        self.assertEqual(self.mac.kept["calls"], [["xcode-select", "-p"]])
+        self.assertEqual(self.program.read_bytes(), self.before)
+
+    def test_nobody_is_sent_to_end_a_recorder_for_a_build_that_cannot_be_made(self):
+        self.recorder()
+        self.assertEqual(self.build()[2], self.SENTENCE)
+
+    def test_with_the_tools_it_builds(self):
+        self.mac.change(tools=True)
+        self.assertEqual(self.build()[0], 0)
+        self.assertNotEqual(self.program.read_bytes(), self.before)
 
 
 class TheStatus(unittest.TestCase):

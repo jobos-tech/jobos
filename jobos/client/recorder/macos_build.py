@@ -43,7 +43,7 @@ SOURCES = ("JobOS.swift", "Info.plist", "JobOS.entitlements", "build.sh")
 """The files that the application is built from."""
 
 TOOLS = ("swiftc", "codesign")
-"""The programs of Xcode's command line tools that the build script starts."""
+"""The programs of Apple's command line tools that the build script starts."""
 
 
 def add_parser(actions: argparse._SubParsersAction) -> None:
@@ -75,6 +75,21 @@ def source(name: str):
     return resources.files(__package__) / "macos_app" / name
 
 
+def _has_tools() -> bool:
+    """Whether Apple's command line tools are installed on this Mac.
+
+    A Mac without them has programs with the names of the tools all the same. Those open a
+    dialog of Apple's that offers to install the tools, so starting one is no way to find out.
+    Where `xcode-select` itself is not found, `build` looks for each of the tools by its name.
+    """
+    try:
+        return subprocess.run(["xcode-select", "-p"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return True
+
+
 def _recorder_runs() -> bool:
     """Whether a recorder runs for this computer, as `jobos client status` decides it."""
     from jobos import paths
@@ -97,6 +112,11 @@ def build(to: str | None, system: str) -> int:
     if system != "darwin":
         print("Nothing to build: the helper application is needed on macOS only.")
         return 0
+    if not _has_tools():
+        print("jobos: the helper application is built with Apple's command line tools, and this "
+              "Mac has none. Install them with `xcode-select --install`, then run this again. "
+              "Apple's dialog for that may open behind this window.", file=sys.stderr)
+        return 1
     for tool in TOOLS:
         if shutil.which(tool) is None:
             print("jobos: the helper application is built with Xcode's command line tools, "
