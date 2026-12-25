@@ -80,9 +80,7 @@ class Server:
     answers at once."""
 
     def __init__(self, settings: dict):
-        self.job = str(settings.get("job") or "").strip()
-        if not self.job:
-            raise Failed("This agent has no job set. Set one with: hermes plugins config jobos")
+        self.job = self._job(settings.get("job"))
         state_file = str(settings.get("state_file") or "").strip()
         if state_file:
             # A running server says where it listens in this file, which it writes when it
@@ -145,6 +143,30 @@ class Server:
         if shown is None or not hmac.compare_digest(shown.encode("utf-8", "replace"),
                                                     expected.encode("utf-8")):
             raise Failed(self._unshown(self.address, token_file, os.name == "nt"))
+
+    @staticmethod
+    def _job(written: object) -> str:
+        """The job's short name, from what the setting `job` holds.
+
+        Hermes stores a value that reads as a number or a switch as one, so `jobos hermes
+        install` writes a short name such as `007` or `off` in double quotes, and Hermes
+        keeps that text with its quotes. One pair of double quotes around the name is
+        therefore taken off. A setting that holds a number or a switch was stored that way
+        after all, and which name it was cannot be told from it: it is refused, with the
+        command that writes the name so that it stays text.
+        """
+        if written is None:
+            written = ""
+        if not isinstance(written, str):
+            raise Failed("The setting `job` is not text: Hermes kept the job's short name as "
+                         "a number or as a switch. `jobos hermes install JOB` writes the name "
+                         "so that it stays text.")
+        job = written.strip()
+        if len(job) >= 2 and job[0] == job[-1] == '"':
+            job = job[1:-1]
+        if not job:
+            raise Failed("This agent has no job set. Set one with: hermes plugins config jobos")
+        return job
 
     @staticmethod
     def _held(token_file: str) -> str:

@@ -31,6 +31,13 @@ from jobos.server.store import Store, StoreError
 PLUGIN = "jobos"
 """The plugin's name in Hermes, as its manifest gives it."""
 
+NOT_KEPT = frozenset({"true", "false", "yes", "no", "on", "off", "null", "none", "nil", "nan",
+                      "inf", "infinity"})
+"""Short names that `hermes config set` might store as something other than text. Hermes
+Agent 1.1.0 was seen to store `off` and `no` as false, `on` as true and `none` as nothing.
+The other words are of the same kind and are here to be safe: a name that is written in
+quotes is read rightly whether or not Hermes would have changed it."""
+
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
     hermes = commands.add_parser("hermes", help="connect a Hermes agent to a job")
@@ -107,6 +114,20 @@ def settings(dirs: paths.Dirs, job: str) -> dict[str, str]:
     return {"job": job, "server": f"http://127.0.0.1:{run.parse_listen(listen)[1]}",
             "token_file": str(dirs.config / "owner-token"),
             "state_file": str(running.state_file(dirs))}
+
+
+def as_text(job: str) -> str:
+    """A job's short name as `hermes config set` is handed it, so that Hermes keeps it as
+    text.
+
+    That command stores a value that reads as a number or a switch as one: `007` as the
+    number 7, `1e5` as 100000.0, `off` as false. An agent of such a job would then work for
+    no job or for another. A value in double quotes is stored as that text with its quotes,
+    and the plugin takes one pair of quotes off. So a short name that begins with a digit or
+    is one of `NOT_KEPT` is written in quotes. Every other one is written as it is, so that
+    a person who reads the agent's settings sees the name plainly.
+    """
+    return f'"{job}"' if job[:1].isdigit() or job in NOT_KEPT else job
 
 
 def plugin_files(top: Path) -> dict[str, Path]:
@@ -186,7 +207,10 @@ def _install(args: argparse.Namespace) -> int:
         target = copy_plugin(home)
         hermes.ask("plugins", "enable", PLUGIN)
         for key, value in values.items():
-            hermes.ask("config", "set", f"plugins.entries.{PLUGIN}.settings.{key}", value)
+            # Only the job can be a text that Hermes would store as something else: the
+            # other values are paths, an address and a time of day.
+            hermes.ask("config", "set", f"plugins.entries.{PLUGIN}.settings.{key}",
+                       as_text(value) if key == "job" else value)
     except (HermesFailed, OSError) as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1

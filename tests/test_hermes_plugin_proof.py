@@ -40,6 +40,10 @@ NO_TOKEN = ("The file {file} does not hold an owner token. The setting `token_fi
             "file that holds the owner token of the JobOS server on this computer, and `jobos "
             "hermes install` sets it.")
 
+NO_JOB = "This agent has no job set. Set one with: hermes plugins config jobos"
+NO_TEXT = ("The setting `job` is not text: Hermes kept the job's short name as a number or as "
+           "a switch. `jobos hermes install JOB` writes the name so that it stays text.")
+
 RUN = 6
 """How many characters of a file in a row, found in an answer, are the file being quoted."""
 
@@ -357,6 +361,58 @@ class TokenFile(Case):
         self.assertEqual(self.call("jobos_computers", settings | {"token_file": " "}), {
             "error": "The setting `token_file` is empty. `jobos hermes install` sets it."})
         self.assertEqual(stand_in.credentials(), [])
+
+
+class Job(Case):
+    """What the setting `job` holds, as Hermes stores it, and the job that a tool then asks
+    the server about. `jobos hermes install` hands Hermes a short name such as `off` or
+    `007` in double quotes, and Hermes stores that text with its quotes."""
+
+    def asked(self, stored, tool="jobos_timeline", **args):
+        """What a tool of an agent whose setting `job` holds `stored` answers, the addresses
+        of jobs that the listener was asked at, and every request it was sent."""
+        stand_in = StandIn(self, holder(TOKEN), other=as_a_server)
+        settings = self.found(stand_in.port)["the state file"] | {"job": stored}
+        answer = self.call(tool, settings, **args)
+        return answer, [path for _, path in stand_in.requests()
+                        if path.startswith("/v1/owner/jobs/")], stand_in.requests()
+
+    def test_a_name_is_taken_without_the_space_and_one_pair_of_quotes_around_it(self):
+        for stored, job in (('"off"', "off"), ('"007"', "007"), ("acme", "acme"),
+                            (" acme ", "acme"), (' "off"\n', "off"), ('"a"', "a"),
+                            # One pair, and only a pair: what is left is asked as it is.
+                            ('"', "%22"), ('""off""', "%22off%22"), ('"off', "%22off"),
+                            ('off"', "off%22"), ("'off'", "%27off%27"), ('o"f"f', "o%22f%22f")):
+            with self.subTest(stored=stored):
+                _, jobs, _ = self.asked(stored)
+                self.assertEqual(jobs, [f"/v1/owner/jobs/{job}/timeline"])
+
+    def test_the_job_of_an_answer_is_the_name_without_its_quotes(self):
+        answer, _, _ = self.asked('"acme"', "jobos_computers")
+        self.assertEqual(answer, ANSWERED)
+        answer, _, _ = self.asked('"off"', "jobos_computers")
+        self.assertEqual(answer, {"error": "The JobOS server has no job 'off'. Set this agent's "
+                                           "job with: hermes plugins config jobos"})
+
+    def test_no_job_and_an_empty_one_are_no_job_set_and_nothing_is_asked(self):
+        for stored in (None, "", "   ", '""', ' "" '):
+            with self.subTest(stored=stored):
+                answer, _, requests = self.asked(stored)
+                self.assertEqual((answer, requests), ({"error": NO_JOB}, []))
+        stand_in = StandIn(self, holder(TOKEN), other=as_a_server)
+        settings = self.found(stand_in.port)["the state file"]
+        del settings["job"]         # a setting that is not there at all
+        self.assertEqual(self.call("jobos_timeline", settings), {"error": NO_JOB})
+        self.assertEqual(stand_in.asked, [])
+
+    def test_a_job_that_hermes_kept_as_a_number_or_a_switch_is_refused_with_what_to_do(self):
+        """`hermes config set` stores `off` as false, `on` as true, `007` as 7 and `1e5` as
+        100000.0. What the name was cannot be told from that."""
+        for stored in (False, True, 7, 100000.0, 0, 0.0, ["acme"], {"slug": "acme"}):
+            for name, args in EVERY_TOOL:
+                with self.subTest(stored=stored, tool=name):
+                    answer, _, requests = self.asked(stored, name, **args)
+                    self.assertEqual((answer, requests), ({"error": NO_TEXT}, []))
 
 
 if __name__ == "__main__":

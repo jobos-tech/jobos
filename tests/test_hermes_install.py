@@ -235,6 +235,74 @@ class Install(unittest.TestCase):
         self.assertEqual(self.run_command("hermes", "install", "acme", "--evening", "23:59")[0], 0)
         self.assertEqual(start(), [("59 23 * * *", "scheduled")])
 
+    WRITTEN = (("off", '"off"'), ("no", '"no"'), ("007", '"007"'), ("1e5", '"1e5"'),
+               ("2025", '"2025"'), ("0", '"0"'), ("3m", '"3m"'), ("inf", '"inf"'),
+               ("acme", "acme"), ("y", "y"), ("one-2", "one-2"))
+    """Short names of jobs, each with what `hermes config set` is handed for it."""
+
+    def test_a_short_name_that_hermes_might_not_keep_as_text_is_handed_over_in_quotes(self):
+        """`hermes config set` stores `off` as a switch and `007` as the number 7. A value
+        in double quotes it stores as that text, with its quotes."""
+        store = Store(run.store_path(self.dirs))
+        for slug, _ in self.WRITTEN:
+            if slug != "acme":
+                store.add_job(slug, None)
+        store.close()
+        key = "plugins.entries.jobos.settings.job"
+        for slug, written in self.WRITTEN:
+            with self.subTest(job=slug):
+                code, out, err = self.run_command("hermes", "install", slug)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.calls()[-4], ["config", "set", key, written])
+                self.assertEqual(self.set_to()["job"], written)
+                self.assertIn(f"has the JobOS tools for {slug if slug != 'acme' else 'Acme Ltd'}: ",
+                              out)
+        # Only the job is written so: the other values are paths and an address.
+        self.assertEqual({key: value for key, value in self.set_to().items() if key != "job"}, {
+            "server": "http://127.0.0.1:8760",
+            "token_file": str(self.dirs.config / "owner-token"),
+            "state_file": str(self.dirs.state / "server.json")})
+
+    def test_the_names_that_are_written_in_quotes_are_those_that_might_not_stay_text(self):
+        words = ("true", "false", "yes", "no", "on", "off", "null", "none", "nil", "nan",
+                 "inf", "infinity")
+        self.assertEqual(sorted(hermes.NOT_KEPT), sorted(words))
+        for word in words:
+            self.assertEqual(hermes.as_text(word), f'"{word}"')
+        for digit in "0123456789":
+            for name in (digit, digit + "-job", digit + "e5", digit * 4):
+                self.assertEqual(hermes.as_text(name), f'"{name}"')
+        # Every other short name is written as it is, also one that holds such a word or
+        # has a digit further on. `y` and `n` were seen to stay text.
+        for name in ("acme", "globex", "y", "n", "t", "f", "o", "of", "one", "nonesuch", "no-1",
+                     "on-call", "offer", "truely", "falsetto", "yes-or-no", "nulls", "nil-0",
+                     "nano", "info", "infinity-1", "a0", "x-007", "e5", "job-2025"):
+            self.assertEqual(hermes.as_text(name), name)
+
+    def test_an_agent_of_a_job_whose_name_was_written_in_quotes_has_the_tools_of_that_job(self):
+        """The stand-in keeps a value in double quotes as stock Hermes does: as that text
+        with its quotes. The plugin, called with what the command set, asks for the job."""
+        store = Store(run.store_path(self.dirs))
+        store.add_job("off", "Off Ltd")
+        store.close()
+        self.assertEqual(self.run_command("hermes", "install", "off")[0], 0)
+        stop, ready = threading.Event(), threading.Event()
+        thread = threading.Thread(target=run.serve, args=(self.dirs,), kwargs={
+            "listen": "127.0.0.1:0", "stop": stop, "ready": ready})
+        thread.start()
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(stop.set)
+        self.assertTrue(ready.wait(10))
+        settings, handlers = self.set_to(), {}
+        self.assertEqual(settings["job"], '"off"')
+        hermes_plugin.register(types.SimpleNamespace(
+            get_config=lambda key, default=None: settings.get(key, default),
+            register_tool=lambda name, toolset, schema, handler: handlers.update({name: handler}),
+            register_skill=lambda name, path: None,
+            cron=types.SimpleNamespace(list_jobs=lambda: [])))
+        self.assertEqual(json.loads(handlers["jobos_computers"]({})),
+                         {"job": "off", "computers": []})
+
     def test_the_agent_finds_the_server_on_whatever_port_it_listens(self):
         """The agent is set up while the server's settings name one port, and the server is
         then started on another. The plugin, called with what the command set, finds it."""
