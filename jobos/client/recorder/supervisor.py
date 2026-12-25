@@ -98,6 +98,11 @@ LOCK = "recorder.lock"
 """The file beside the segments on which the running recorder holds a lock. It is empty, and
 it stays when the recorder ends: the lock is the claim, not the file."""
 
+LOCK_TRIES = 3
+LOCK_PAUSE = 0.05
+"""On Windows, how often a lock that is refused is asked for in all, and the seconds between
+two tries, before the refusal is taken for the lock of a recorder (`_lock`)."""
+
 TRACKS_CACHE = "tracks.json"
 """The file beside the segments that keeps each closed audio segment's bytes per side, so that
 a segment is measured once. An entry is valid while the segment's size and time match it."""
@@ -328,26 +333,62 @@ def desktop_signal(cfg: dict) -> str:
     return cfg["display"] if display_alive(cfg["display"], cfg.get("xauthority")) else ""
 
 
+def _msvcrt():
+    """The C runtime of Windows, through which a file is locked there. None on the other
+    systems, which lock a file through `fcntl`."""
+    if os.name != "nt":
+        return None
+    import msvcrt
+
+    return msvcrt
+
+
+def _lock(runtime, held) -> None:
+    """Lock the first byte of the open file `held` for this process, on Windows. Raises
+    `BlockingIOError` where another process holds it, as `fcntl.flock` does.
+
+    No try waits for the lock. But whoever asks whether a recorder runs holds the lock for
+    the moment of the question (`claimed`). So a refusal is tried again, `LOCK_TRIES` times
+    in all and `LOCK_PAUSE` seconds apart, before it is taken for the lock of a recorder,
+    which holds it for as long as it runs.
+    """
+    for left in range(LOCK_TRIES - 1, -1, -1):
+        # The lock begins where the file is read or written next. That is the end of a
+        # file opened to be added to, and both sides have to mean the same byte.
+        os.lseek(held.fileno(), 0, os.SEEK_SET)
+        try:
+            runtime.locking(held.fileno(), runtime.LK_NBLCK, 1)
+            return
+        except PermissionError:
+            if left:
+                time.sleep(LOCK_PAUSE)
+    raise BlockingIOError
+
+
 def claim(root: str):
     """Become the one recorder of the ring in the directory `root`, or raise `AlreadyRunning`.
 
-    The claim is an advisory lock on a file in that directory. The system gives the lock up
-    when the process ends, however it ends, so a recorder that was killed keeps nobody out.
-    The lock belongs to this one open file, which no program the recorder starts is given,
-    so a writer that outlives its recorder for a moment does not hold the ring either.
+    The claim is a lock on a file in that directory: an advisory lock through `fcntl`, and
+    on Windows a lock on the file's first byte through the C runtime. The system gives the
+    lock up when the process ends, however it ends, so a recorder that was killed keeps
+    nobody out. The lock belongs to this one open file, which no program the recorder
+    starts is given, so a writer that outlives its recorder for a moment does not hold the
+    ring either.
 
     Returns the open file, which has to stay open for as long as the recorder runs. Only a
     lock that another process holds is taken for another recorder: a directory whose file
-    system cannot lock raises the system's own `OSError`. None on Windows, where the capture
-    module claims a name instead, which it makes from the same directory.
+    system cannot lock raises the system's own `OSError`. On Windows the capture module
+    claims a name of the login session as well, which it makes from the same directory.
     """
-    if os.name == "nt":
-        return None
-    import fcntl
-
+    runtime = _msvcrt()
     held = open(os.path.join(root, LOCK), "ab")
     try:
-        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if runtime is None:
+            import fcntl
+
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            _lock(runtime, held)
     except BlockingIOError:
         held.close()
         raise AlreadyRunning() from None
@@ -355,6 +396,35 @@ def claim(root: str):
         held.close()
         raise
     return held
+
+
+def claimed(root: str | os.PathLike) -> bool | None:
+    """Whether a recorder runs for the ring in the directory `root`, as the lock on the
+    ring tells.
+
+    A recorder holds the lock from its start until its process has ended, however it ends.
+    So the answer is right at once, where a status file is taken for that of a running
+    recorder until it is a minute old.
+
+    None where the lock does not tell. That is on every system but Windows: nothing is
+    asked here, and a recorder is known by its process there. And it is for a ring without
+    the lock's file: a recorder of an older JobOS, which takes no lock, may run for it.
+    Whoever asks then reads the status file.
+    """
+    runtime = _msvcrt()
+    if runtime is None:
+        return None
+    try:
+        held = open(os.path.join(root, LOCK), "rb")
+    except FileNotFoundError:
+        return None
+    with held:
+        try:
+            _lock(runtime, held)
+        except BlockingIOError:
+            return True
+        runtime.locking(held.fileno(), runtime.LK_UNLCK, 1)
+    return False
 
 
 def vaapi_usable(cfg: dict) -> bool:

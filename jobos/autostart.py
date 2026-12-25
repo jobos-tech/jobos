@@ -33,9 +33,11 @@ its own. Their names carry eight hexadecimal digits of the SHA-256 of that direc
 pass the directory on with `--home`, so neither copy's `off` touches the other's entry.
 
 Whether a role runs is read from what the role writes about itself and not from the entry,
-because a person may have started it by hand in a terminal. `on` starts no second copy of a
-role that runs that way: it installs the entry, which takes over at the next login. `off` ends
-what the entry started and leaves alone what a person started.
+because a person may have started it by hand in a terminal. On Windows the recorder is asked
+for of the lock that it holds on its ring, which is given up at once when the recorder is ended
+from outside. `on` starts no second copy of a role that runs by hand: it installs the entry,
+which takes over at the next login. `off` ends what the entry started and leaves alone what a
+person started.
 
 `on` does not say that a role was started which cannot start. Before it starts one, it reads
 the role's settings as the role's program reads them when it starts. Where the program would
@@ -281,9 +283,10 @@ def status(role: str) -> dict:
 
 
 def runs(role: str) -> bool:
-    """Whether the role runs now for this installation, however it was started. It is looked
-    for as the command that stops it looks: the server by its state file, the recorder by the
-    process that its status file names."""
+    """Whether the role runs now for this installation, however it was started. The server
+    is looked for by its state file, as the command that stops it looks. The recorder is
+    asked for of the lock on its ring where that lock tells, which is on Windows, and
+    elsewhere it is looked for by the process that its status file names."""
     dirs = paths.dirs()
     if role == "server":
         from jobos.server import running
@@ -291,10 +294,14 @@ def runs(role: str) -> bool:
         return running.find(dirs) is not None
     from jobos.client import cli, describe, pairing
 
+    held = cli._held(dirs)
+    if held is not None:
+        return held
     if _starts_are_told():
         return cli._recorder_pid(dirs) is not None
-    # No start of the process tells the recorder from another program that has its number by
-    # now. So its status has to be a new one, and must not say that the recorder stopped.
+    # No lock tells, and no start of the process tells the recorder from another program
+    # that has its number by now. So its status has to be a new one, and must not say that
+    # the recorder stopped.
     return describe.runs(_wrote(pairing.ring_dir(dirs) / "status.json"), time.time())
 
 
@@ -806,8 +813,8 @@ class _RunKey:
             if ended is False:
                 raise Failed(f"the server did not end within {running.STOP_SECONDS} seconds")
             return
-        # A recorder is asked only while this copy's own notes say that it runs, and through
-        # the event of this copy's ring, so the recorder of another copy is not ended.
+        # A recorder is asked only while one runs for this copy, and through the event of
+        # this copy's ring, so the recorder of another copy is not ended.
         if not runs("client"):
             return
         from jobos.client import cli, pairing

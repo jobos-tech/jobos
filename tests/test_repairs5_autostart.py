@@ -252,8 +252,9 @@ class WithLaunchd(Refusals, Account):
         self.assertEqual(self.changes(), [], "launchd was told to load the agent")
 
 
-class WithTheRunKey(Refusals, Account):
-    """Windows: a value of the account's `Run` key."""
+class RunKeyAccount(Account):
+    """An account on Windows: the registry is the stand-in, and what a value starts is
+    noted in `started`."""
 
     SYSTEM = "win32"
     TOOLS = ()
@@ -273,6 +274,10 @@ class WithTheRunKey(Refusals, Account):
                       mock.patch.object(autostart, "POLL_SECONDS", 0.01)):
             patch.start()
             self.addCleanup(patch.stop)
+
+
+class WithTheRunKey(Refusals, RunKeyAccount):
+    """Windows: a value of the account's `Run` key."""
 
     def how(self, role):
         return f'the value "JobOS {role}" of the registry key HKCU\\{stand_ins.RUN}'

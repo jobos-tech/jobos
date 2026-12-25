@@ -234,12 +234,13 @@ def pairing_line(text: str) -> tuple[str, str] | None:
     return words[0], words[1]
 
 
-def records(status: object, now: float) -> bool:
+def records(status: object, now: float, held: bool | None = None) -> bool:
     """Whether the recorder that wrote `status` is writing the picture and the sound at the
     moment `now`. These are the conditions under which `describe.lines` says that it is
     recording: a recorder whose writers run and which has written no picture yet does not
-    record so far."""
-    return (describe.runs(status, now) and _gate(status) == "recording"
+    record so far. `held` is what the lock on the ring told about a running recorder, as
+    `describe.runs` takes it."""
+    return (describe.runs(status, now, held) and _gate(status) == "recording"
             and all((status.get(track) or {}).get("state") == "running"
                     for track in ("video", "audio"))
             and not describe.no_picture_yet(status))
@@ -583,14 +584,14 @@ class Setup:
         `jobos client status` would. True when it records."""
         by_hand = self.started.get("client") == "hand"
         recording = False
-        if not records(self.status(), self.clock()):
+        if not records(self.status(), self.clock(), self.held()):
             self.terminal.say("Waiting for the recorder to record.")
         if self.wait_for(self.recorder_runs, BY_HAND_SECONDS if by_hand else WAIT_SECONDS):
             asked = False
             deadline = self.clock() + WAIT_SECONDS
             while True:
                 status = self.status()
-                recording = records(status, self.clock())
+                recording = records(status, self.clock(), self.held())
                 if recording:
                     break
                 if not asked and _gate(status) == "consent_needed":
@@ -606,7 +607,8 @@ class Setup:
         # entry is how a recorder that does not run is started. The setup knows what it did,
         # and the system is not asked.
         entry = self.started.get("client") == "login"
-        for line in describe.lines(self.status(), self.clock(), self.system, entry=entry):
+        for line in describe.lines(self.status(), self.clock(), self.system, entry=entry,
+                                   held=self.held()):
             self.terminal.say(line)
         if not recording:
             self.terminal.say("`jobos client status` says later how it stands, and `jobos "
@@ -834,5 +836,10 @@ class Setup:
             return {}
         return found if isinstance(found, dict) else {}
 
+    def held(self) -> bool | None:
+        """What the lock on the ring tells about a running recorder, as `jobos client
+        status` asks it; None where it does not tell."""
+        return client_cli._held(self.dirs)
+
     def recorder_runs(self) -> bool:
-        return describe.runs(self.status(), self.clock())
+        return describe.runs(self.status(), self.clock(), self.held())

@@ -2,7 +2,8 @@
 
 The recorder writes `status.json` into the ring on every pass, and once more when it is told to
 stop. Nothing here asks the recorder itself, so a status can be described while no recorder
-runs and on a computer the status was copied from.
+runs and on a computer the status was copied from. Where the caller has asked the lock on the
+ring whether a recorder runs, it says what it was told (`held`).
 """
 
 from __future__ import annotations
@@ -13,7 +14,8 @@ from calendar import timegm
 
 STALE_SECONDS = 60
 """A recorder writes its status every few seconds. One whose status is older than this has
-ended without saying so."""
+ended without saying so. Where the lock on the ring tells whether a recorder runs, the age of
+the status is not looked at."""
 
 START = "Start it with: jobos client run"
 START_AT_LOGIN = "Start it with: jobos client autostart on"
@@ -58,10 +60,21 @@ def _stopped(status: dict) -> bool:
                for track in ("video", "audio"))
 
 
-def runs(status: object, now: float) -> bool:
-    """Whether the recorder that wrote `status` is still running."""
-    if not isinstance(status, dict) or _stopped(status):
+def runs(status: object, now: float, held: bool | None = None) -> bool:
+    """Whether the recorder that wrote `status` is still running.
+
+    `held` is what the lock on the ring told the caller: whether a recorder holds it. It
+    stands in for the age of the status. A recorder that was ended from outside wrote its
+    last status a moment ago and holds nothing, and one that cannot write its status still
+    holds the lock. With None the lock did not tell, and a status that is not older than
+    `STALE_SECONDS` is taken for that of a running recorder. A status that is missing, or
+    that says that the recorder stopped, is believed whatever the lock told: a recorder
+    holds the lock before it has written its first status and until its process has ended.
+    """
+    if not isinstance(status, dict) or not status or _stopped(status):
         return False
+    if held is not None:
+        return held
     at = written(status)
     return at is not None and now - at <= STALE_SECONDS
 
@@ -79,13 +92,14 @@ def no_picture_yet(status: dict) -> bool:
 
 
 def lines(status: object, now: float, system: str = sys.platform,
-          entry: bool = False) -> list[str]:
+          entry: bool = False, held: bool | None = None) -> list[str]:
     """The state of the recorder in sentences: whether it runs, whether it records and why
     not, what it reports as wrong, and what it had to delete.
 
     `entry` is whether the entry that starts the recorder at login is installed, which
-    decides the command that a recorder that does not run is said to start with. The caller
-    says it, and nothing is asked here.
+    decides the command that a recorder that does not run is said to start with. `held` is
+    what the lock on the ring told about a running recorder, as `runs` takes it. The caller
+    says both, and nothing is asked here.
     """
     start = START_AT_LOGIN if entry else START
     if not isinstance(status, dict) or not status:
@@ -94,7 +108,7 @@ def lines(status: object, now: float, system: str = sys.platform,
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at is not None else None
     if _stopped(status):
         return [f"The recorder is stopped{f' since {when}' if when else ''}. {start}"]
-    if not runs(status, now):
+    if not runs(status, now, held):
         last = f"its last report is from {when}" if when else "its report bears no time"
         return [f"The recorder is not running: {last}, and it did not say that it stopped. "
                 f"{start}"]

@@ -203,11 +203,11 @@ def _status(args: argparse.Namespace) -> int:
         print("Not paired. Pair this computer with: jobos client join SERVER CODE")
     else:
         print(f"Paired with {known.server}, recording for {_job(known)}.")
-    now = time.time()
+    now, held = time.time(), _held(dirs)
     # Only a recorder that does not run is told how to start, and only then is the system
     # asked whether an entry starts it.
-    entry = not describe.runs(found["recorder"], now) and _starts_at_login()
-    for line in describe.lines(found["recorder"], now, entry=entry):
+    entry = not describe.runs(found["recorder"], now, held) and _starts_at_login()
+    for line in describe.lines(found["recorder"], now, entry=entry, held=held):
         print(line)
     if found["paused"]:
         print("Recording is paused. `jobos client resume` allows it again.")
@@ -526,6 +526,19 @@ def _read(path: Path) -> dict:
     except (OSError, ValueError):
         return {}
     return found if isinstance(found, dict) else {}
+
+
+def _held(dirs: paths.Dirs) -> bool | None:
+    """Whether a recorder holds the ring of this copy of JobOS, as the lock on the ring
+    tells: at once, also of a recorder that was ended from outside. None where the lock does
+    not tell (`supervisor.claimed`) or cannot be asked. The recorder's status file then
+    tells, as it is read where there is no such lock."""
+    from jobos.client.recorder import supervisor
+
+    try:
+        return supervisor.claimed(pairing.ring_dir(dirs))
+    except OSError:
+        return None
 
 
 def _recorder_pid(dirs: paths.Dirs) -> int | None:
