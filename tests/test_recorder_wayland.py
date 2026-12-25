@@ -1079,17 +1079,19 @@ class Openings(Passes):
                 self.holders.clear()
 
     def test_an_opening_that_fails_needs_a_person_and_is_tried_again(self):
-        for fail, error in ((lambda holder: holder.say(error="no portal"), "no portal"),
-                            (lambda holder: holder.says.close(),
-                             "the portal holder gave no answer")):
+        for before, fail, error in (
+                ("opening", lambda holder: holder.say(error="no portal"), "no portal"),
+                ("consent_needed", lambda holder: holder.says.close(),
+                 "the portal holder gave no answer")):
             with self.subTest(error):
-                self.assertEqual(self.tick()["gate"], "opening")
+                self.assertEqual(self.tick()["gate"], before)
                 fail(self.capture.holder)
                 status = self.tick()
                 self.assertEqual((status["gate"], status["error"]), ("consent_needed", error))
                 self.assertIsNone(self.capture.holder)
                 status = self.tick()
-                self.assertEqual((status["gate"], status["error"]), ("opening", error))
+                self.assertEqual((status["gate"], status["error"]), ("consent_needed", error))
+                self.assertIsNotNone(self.capture.holder)
         self.capture.holder.say(consent="granted")
         status = self.tick()
         self.assertEqual((status["gate"], status["error"]), ("recording", ""))

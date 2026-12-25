@@ -324,6 +324,9 @@ class Capture:
         self.last_picture = before.get("last_picture_at")
         self.portal = "closed"
         self.error = ""
+        # Whether the last opening of the share failed. Another one is tried soon after each
+        # failure, and with a fault that stays the gate keeps its word through all of them.
+        self.open_failed = False
         self.gate = "no_session"
 
     @property
@@ -357,6 +360,7 @@ class Capture:
             self.session = session
             self.env = {}
             self.error = ""
+            self.open_failed = False
         # During the first passes after a login the service manager may not know the display
         # yet, and on Wayland it can know an X display before the compositor's own.
         if sid and (not self.env or self.wayland and not self.env.get("WAYLAND_DISPLAY")):
@@ -499,6 +503,7 @@ class Capture:
         self.close()
         self.portal = "error"
         self.error = error
+        self.open_failed = True
         if request:
             self.answered = request
             self.consent = "denied"
@@ -550,6 +555,7 @@ class Capture:
         if self.consent == "granted":
             self.portal = "open"
             self.error = ""
+            self.open_failed = False
         else:
             self.close()
 
@@ -651,7 +657,7 @@ class Capture:
             elif self.gate == "recording" and self.portal != "open":
                 if self.waiting:
                     self.gate = "dark"
-                elif self.holder and not self.asking:
+                elif self.holder and not self.asking and not self.open_failed:
                     self.gate = "opening"
                 else:
                     self.gate = ("consent_needed" if self.env.get("WAYLAND_DISPLAY")
@@ -700,7 +706,9 @@ class Capture:
                               "no_session", "paused", "locked", "share_ended", "dark" (the
                               screen is off, and the share is opened again when it is back),
                               "opening" (the share is being opened from the saved token),
-                              "consent_needed" (a person has to allow the share)
+                              "consent_needed" (a person has to allow the share, or its last
+                              opening failed, as `error` says; the word then stays until an
+                              opening succeeds)
             error             the last fault, "" without one
             updated_at        when this report was made
         """
