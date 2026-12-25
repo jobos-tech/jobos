@@ -281,7 +281,7 @@ def note():
 table = read("table.json", {})
 if words == ["--version"]:
     note()
-    print(table.get("version", "chrome-use 1.5.318"))
+    print(table.get("version", "chrome-use 1.7.4"))
     print("Faults are reported at https://example.com/faults")
     sys.exit(table.get("version_exit", 0))
 if words[:1] != ["--json"]:
@@ -1071,10 +1071,13 @@ class Versions(unittest.TestCase):
                 self.assertIsNone(browser.version_of(said))
 
     def test_versions_are_compared_as_numbers(self):
-        self.assertEqual(browser.MINIMUM, (1, 5, 318))
-        self.assertLess(browser.version_of("chrome-use 1.5.99"), browser.MINIMUM)
-        self.assertGreater(browser.version_of("chrome-use 1.10.2"), browser.MINIMUM)
-        self.assertLess(browser.version_of("chrome-use 1.5"), browser.MINIMUM)
+        self.assertEqual(browser.MINIMUM, (1, 7, 4))
+        for older in ("1.7.3", "1.5.318", "1.7", "0.10.2"):
+            with self.subTest(older=older):
+                self.assertLess(browser.version_of(f"chrome-use {older}"), browser.MINIMUM)
+        for newer in ("1.7.10", "1.10.2", "2.0"):
+            with self.subTest(newer=newer):
+                self.assertGreater(browser.version_of(f"chrome-use {newer}"), browser.MINIMUM)
 
 
 class Faults(unittest.TestCase):
@@ -1381,20 +1384,25 @@ class Finding(Tool):
                     "about:blank")
         looked.assert_called_once_with("/opt/tool/chrome-use", self.env, "darwin", self.home)
 
-    def test_an_older_tool_is_not_used(self):
-        for version in ("1.5.317", "1.4.999", "0.9"):
+    def test_an_older_tool_is_not_used_and_the_person_is_told_where_a_newer_one_is(self):
+        for version in ("1.7.3", "1.5.318", "0.9"):
             with self.subTest(version=version):
                 self.table(version=f"chrome-use {version}")
                 made = self.made()
                 error = failure(made.open, "about:blank")
-                self.assertEqual(error.code, "too_old")
-                self.assertIn(version, error.message)
-                self.assertIn("1.5.318", error.message)
+                self.assertEqual((error.code, error.message), (
+                    "too_old", f"The chrome-use on this computer is version {version}, and the "
+                               "reader needs 1.7.4 or newer. A newer one is installed from "
+                               "https://github.com/leeguooooo/chrome-use."))
                 self.assertEqual([call["argv"] for call in self.calls()], [["--version"]])
                 self.forget()
 
+    def test_the_oldest_tool_that_is_accepted_is_used(self):
+        self.table(version="chrome-use 1.7.4")
+        self.assertEqual(self.name(self.made().open("about:blank")), "t2")
+
     def test_the_version_is_asked_once_in_a_closed_environment_without_a_session(self):
-        self.table(version="chrome-use 1.7.3")
+        self.table(version="chrome-use 1.8.0")
         made = self.made()
         tab = made.open("about:blank")
         made.key(tab, "Escape")
@@ -2833,10 +2841,10 @@ class InAPage(unittest.TestCase):
 
 class Describe(Tool):
     def test_it_says_what_a_check_prints(self):
-        self.table(version="chrome-use 1.7.3")
+        self.table(version="chrome-use 1.8.0")
         made = self.made()
         self.assertEqual(made.describe(), {
-            "program": " ".join(self.program()), "version": "1.7.3", "minimum": "1.5.318",
+            "program": " ".join(self.program()), "version": "1.8.0", "minimum": "1.7.4",
             "connected": True, "session": "jobos-acme", "redraw": "off:system", "error": "",
             "message": ""})
         self.assertEqual([call["argv"] for call in self.calls()], [["--version"]],
@@ -2851,10 +2859,11 @@ class Describe(Tool):
                          (None, None, "not_installed"))
         self.assertIn(browser.PAGE, found["message"])
         self.installed = True
-        self.table(version="chrome-use 1.5.200")
+        self.table(version="chrome-use 1.7.3")
         found = self.made().describe()
-        self.assertEqual((found["version"], found["error"]), ("1.5.200", "too_old"))
-        self.assertIn("1.5.318", found["message"])
+        self.assertEqual((found["version"], found["error"]), ("1.7.3", "too_old"))
+        self.assertIn("1.7.4 or newer", found["message"])
+        self.assertIn(browser.PAGE, found["message"])
         self.table(version="something else")
         found = self.made().describe()
         self.assertEqual((found["version"], found["error"]), (None, "failed"))
@@ -2862,7 +2871,7 @@ class Describe(Tool):
         self.listening.close()
         found = self.made().describe()
         self.assertEqual((found["version"], found["connected"], found["error"]),
-                         (None if sys.platform == "win32" else "1.5.318", False,
+                         (None if sys.platform == "win32" else "1.7.4", False,
                           "not_connected"))
         self.assertIn("Chrome is closed", found["message"])
 

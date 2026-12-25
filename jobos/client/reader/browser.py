@@ -203,10 +203,11 @@ def count_frame(frames: dict, seconds: float) -> None:
 PAGE = "https://github.com/leeguooooo/chrome-use"
 """Where the program `chrome-use` and its extension for Chrome come from."""
 
-MINIMUM = (1, 5, 318)
-"""The oldest release of the tool that is accepted. The switch that keeps a tab hidden exists
-from 1.5.299 on, and the releases up to this one changed how the tool treats a tab that the
-browser unloads, replaces or restores."""
+MINIMUM = (1, 7, 4)
+"""The oldest release of the tool that is accepted, on every system. An older one on Windows
+refuses every command of a session that had tabs when the browser was closed. Releases before
+it also changed what the tool does with a tab that the browser unloads, replaces or restores,
+and this module was never tried with a much older one."""
 
 GROUP = "JobOS"
 """The title of the tab group in which the reader's tabs stand."""
@@ -1082,4 +1083,5 @@ def _not_installed() -> BrowserError:
 def _too_old(version: tuple[int, ...]) -> BrowserError:
     return BrowserError("too_old", f"The chrome-use on this computer is version "
                                    f"{_dotted(version)}, and the reader needs "
-                                   f"{_dotted(MINIMUM)} or newer.")
+                                   f"{_dotted(MINIMUM)} or newer. A newer one is installed "
+                                   f"from {PAGE}.")
