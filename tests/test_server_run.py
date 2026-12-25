@@ -22,7 +22,7 @@ import jobos
 from jobos import cli, paths, ring
 from jobos.server import play, retention, run, running
 from jobos.server.store import Store
-from tests.test_about import GIT, installed, not_installed
+from tests.test_about import ARCHIVE, GIT, PACKED, installed, not_installed
 
 LIMIT = 60
 """Seconds a test waits at most for what is due at once. A server that works never takes
@@ -194,6 +194,11 @@ class FirstLine(Case):
         with installed(GIT):
             self.assertRegex(self.first(), rf"^JobOS server {re.escape(jobos.__version__)} "
                                            r"\(0123456\) listening on 127\.0\.0\.1:\d+, data in ")
+
+    def test_it_names_the_commit_that_a_packed_archive_carries(self):
+        with installed(ARCHIVE, file=PACKED + "\n"):
+            self.assertRegex(self.first(), rf"^JobOS server {re.escape(jobos.__version__)} "
+                                           r"\(89abcde\) listening on 127\.0\.0\.1:\d+, data in ")
 
     def test_otherwise_it_names_the_version_of_the_package(self):
         with not_installed():

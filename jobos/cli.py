@@ -14,8 +14,8 @@ from jobos import about, paths
 class _Version(argparse.Action):
     """`--version`: print `jobos` with its version, and end as the action of argparse does.
 
-    The version names the commit of an install from a Git repository, which is read from
-    the metadata of the installed package (`about.version`). It is read here, when the
+    The version names the commit of the install where there is one (`about.version`), and
+    looking for it reads the metadata of the installed package. That is done here, when the
     option is given, and not where the parser is built: a parser is built for every
     command, and no other command needs the metadata.
     """
