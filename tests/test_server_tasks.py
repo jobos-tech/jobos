@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from jobos.client.reader import plan as reader_plan
 from jobos.server import tasks as tasks_module
 from jobos.server.tasks import Tasks, TasksError
 
@@ -1322,14 +1323,23 @@ class Plan(TasksCase):
         self.deliver(read(chat=OTHER_CHAT), **{"list": moved})
         self.assertEqual(self.shown(OTHER_CHAT), (0, "pinned", True))
 
-    def test_a_read_that_failed_or_was_skipped_leaves_what_the_list_showed(self):
+    def test_a_read_that_was_skipped_leaves_what_the_list_showed(self):
         self.deliver(read(said(5)), **{"list": [listed(CHAT, 0)]})
         moved = [listed(CHAT, 3, section="pinned", unread=True)]
-        self.deliver({**read(said(6)), "ok": False, "error": "not_open"}, **{"list": moved})
         self.deliver({**read(said(7)), "skipped": True}, **{"list": moved})
         self.assertEqual(self.shown(), (0, "chats", False))
         self.assertEqual(self.deliver(read(said(8)), **{"list": moved})["filed"], 1)
         self.assertEqual(self.shown(), (3, "pinned", True))
+
+    def test_a_read_that_failed_takes_what_the_list_showed(self):
+        """The change has had its read. Left as it was, it would be a change again at
+        every pass for as long as the conversation cannot be read."""
+        self.deliver(read(said(5)), **{"list": [listed(CHAT, 0)]})
+        moved = [listed(CHAT, 3, section="pinned", unread=True)]
+        self.deliver({**read(said(6)), "ok": False, "error": "not_open"}, **{"list": moved})
+        self.assertEqual(self.shown(), (3, "pinned", True))
+        self.assertEqual(self.deliver(read(said(6)), **{"list": moved})["filed"], 1,
+                         "nothing of the read that failed was filed")
 
     def test_a_read_of_a_conversation_that_the_list_does_not_show_leaves_what_was_shown(self):
         self.deliver(read(said(5)), **{"list": [listed(CHAT, 2, section="pinned", unread=True)]})
@@ -1414,17 +1424,74 @@ class Plan(TasksCase):
         self.deliver(read(chat=OTHER_CHAT))
         self.assertEqual(self.known(OTHER_CHAT)["last"], "")
 
-    def test_a_read_that_failed_or_was_skipped_tells_nothing_of_its_conversation(self):
-        self.deliver(read(said(5)), read(said(6), chat=OTHER_CHAT), seconds=30)
-        before = self.plan()["known"]
+    def test_a_read_that_was_skipped_tells_nothing_of_its_conversation(self):
+        self.deliver(read(said(5)), seconds=30, **{"list": [listed(index=4)]})
+        before = self.known()
         self.clock.now += 60
-        self.deliver({**read(said(7)), "ok": False, "error": "not_open"},
-                     {**read(said(8), chat=OTHER_CHAT), "skipped": True},
-                     {"id": "19:ghi@thread.v2", "ok": False, "error": "not_open"}, seconds=0)
-        self.assertEqual(self.plan()["known"],
-                         {chat: {**row, "age": 90.0} for chat, row in before.items()},
-                         "neither was read anew, and both were read a minute longer ago")
-        self.assertEqual(sorted(before), [CHAT, OTHER_CHAT])
+        self.deliver({"id": CHAT, "skipped": True}, seconds=0,
+                     **{"list": [listed(index=1, section="pinned", unread=True)]})
+        self.assertEqual(self.known(), {**before, "index": 4, "age": 90.0},
+                         "it was not opened, and was read a minute longer ago")
+
+    def test_a_read_that_failed_was_the_turn_of_its_conversation_all_the_same(self):
+        """A conversation that cannot be read would otherwise stay the one that the list
+        shows as changed and the one read longest ago, and take a read of every pass."""
+        self.deliver(read(said(5)), read(said(6), chat=OTHER_CHAT), seconds=30,
+                     **{"list": [listed(index=4), listed(OTHER_CHAT, 5)]})
+        before, kept = self.plan()["known"], self.kept()
+        self.clock.now += 60
+        # A failed read as a reader delivers it: nothing of the conversation is in it.
+        self.deliver({"id": CHAT, "ok": False, "error": "not_open"}, seconds=20,
+                     **{"list": [listed(index=1, section="pinned", unread=True),
+                                 listed(OTHER_CHAT, 0, unread=True)]})
+        self.assertEqual(self.plan()["known"], {
+            # What the list showed of it and when its pass began, as after a good read.
+            CHAT: {"index": 1, "section": "pinned", "unread": True, "age": 20.0,
+                   "last": str(SINCE + 5)},
+            OTHER_CHAT: {**before[OTHER_CHAT], "age": 90.0}})
+        self.assertEqual(self.kept(), kept, "nothing of it was filed")
+        self.assertEqual(self.whole()["title"], "Ben Sample")
+
+    def test_a_read_that_failed_stores_no_conversation(self):
+        self.deliver({"id": CHAT, "ok": False, "error": "absent"})
+        self.assertEqual(self.plan()["known"], {},
+                         "the list did not show it and nothing was read of it")
+        # A conversation that the list shows is stored by the list, and has had its turn.
+        self.deliver({"id": CHAT, "ok": False, "error": "unsure"}, seconds=10,
+                     **{"list": [listed(index=2)]})
+        self.assertEqual(self.known(), {"index": 2, "section": "chats", "unread": False,
+                                        "age": 10.0, "last": ""})
+
+    def test_a_waiting_conversation_that_cannot_be_read_does_not_stay_the_first(self):
+        self.brought("working", 5)
+        self.clock.now += 60
+        self.brought("ready", 6, chat=OTHER_CHAT)
+        self.assertEqual(self.plan()["force"], [CHAT, OTHER_CHAT])
+        self.clock.now += 60
+        self.deliver({"id": CHAT, "ok": False, "error": "unsure"})
+        self.assertEqual(self.plan()["force"], [OTHER_CHAT, CHAT],
+                         "its turn has been, so the other one comes first")
+
+    def test_a_chat_that_cannot_be_read_takes_its_turn_and_no_more(self):
+        """Two passes as a reader makes them: its own plan from what the server tells it,
+        and a delivery of what came of each chat it opened."""
+        chats = [f"19:{letter}@thread.v2" for letter in "abcdef"]
+        rows = [listed(chat, index) for index, chat in enumerate(chats)]
+        unreadable = chats[3]
+
+        def opened():
+            told = self.plan()
+            picks = [pick["id"] for pick in
+                     reader_plan.plan(rows, told["known"], told["force"], told["limits"])]
+            self.deliver(*({"id": chat, "ok": False, "error": "unsure"} if chat == unreadable
+                           else read(chat=chat) for chat in picks), **{"list": rows})
+            self.clock.now += 60
+            return picks
+
+        self.assertIn(unreadable, opened())
+        second = opened()
+        self.assertNotIn(unreadable, second, "it had its turn in the pass before")
+        self.assertIn(chats[5], second, "a chat that no pass has opened yet comes before it")
 
     def test_a_pass_that_failed_changes_nothing_that_is_known(self):
         self.deliver(read(said(5)), **{"list": [listed()]})

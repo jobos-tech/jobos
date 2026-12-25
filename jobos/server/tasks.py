@@ -39,8 +39,10 @@ A reader keeps nothing itself but its switch. Before each pass it asks for a pla
 moment on a message is work, what the server knows of each conversation, and in which
 conversations an answer of the person is awaited. So a second computer of the same job, or a
 computer that was paired anew, goes on where the first one stopped and files by the same
-moment. What each delivery says of the reader itself is kept as the health of that reader,
-and the few things somebody should hear of are kept as events.
+moment. A read that failed counts for the plan as a read does: the conversation has had its
+turn, and waits for its next one like every other. What each delivery says of the reader
+itself is kept as the health of that reader, and the few things somebody should hear of are
+kept as events.
 """
 
 from __future__ import annotations
@@ -115,9 +117,9 @@ _COUNT = 2 ** 31          # a count below this fits every column and every reade
 # milliseconds: `messages.sent` is the application's time, and `reader_since.since` is the
 # moment a reader was switched on, by the clock of its computer, which is held against the
 # times of messages and nothing else. `conversations.read_at` is the moment at which the
-# pass that last read the conversation began: the moment its delivery was filed, less the
-# seconds the pass took. No clock of another computer is kept, so that two computers of one
-# job whose clocks differ are planned for alike.
+# pass began that last read the conversation or failed to read it: the moment its delivery
+# was filed, less the seconds the pass took. No clock of another computer is kept, so that
+# two computers of one job whose clocks differ are planned for alike.
 TABLES = """
 CREATE TABLE IF NOT EXISTS conversations (
     job      TEXT NOT NULL,
@@ -394,7 +396,7 @@ class Tasks:
     def _listed(self, db, job: str, delivery: dict) -> None:
         """Store each conversation that the list shows for the first time, with what the
         list shows of it. Of a conversation that is stored already a list changes the title
-        only: its place, its section and its unread mark are kept as of its last read, so
+        only: its place, its section and its unread mark are kept as of its last turn, so
         that a change for which a pass had no read left is still a change at the next pass.
         """
         for row in delivery["list"]:
@@ -408,23 +410,36 @@ class Tasks:
     def _read(self, db, reader: tuple, delivery: dict, read: dict, at: float,
               since: int) -> tuple:
         """File the messages of one conversation that was read. -> how many tasks that filed
-        and how many it closed. A message that is not newer than `since` is no work."""
+        and how many it closed. A message that is not newer than `since` is no work.
+
+        A read that failed files nothing and stores no conversation, and it was the turn of
+        its conversation all the same: what the list showed of the conversation and the
+        moment its pass began are kept as after a good read. A conversation that cannot be
+        read would otherwise stay the one that the list shows as changed and the one read
+        longest ago, and take a read of every pass from the others. A read that was skipped
+        opened nothing and was no turn.
+        """
         self._lost(db, reader, read, at)
-        if read["skipped"] or not read["ok"]:
+        if read["skipped"]:
             return 0, 0
         job, _, source = reader
         key = (job, source, read["id"])
-        db.execute("INSERT INTO conversations (job, source, id, title) VALUES (?, ?, ?, ?) "
-                   "ON CONFLICT (job, source, id) DO UPDATE SET " + _TITLE,
-                   (*key, read["title"]))
-        # The reader holds the next list against what the list showed when a conversation was
-        # last read. A conversation that the list of this delivery does not show keeps what
-        # was shown of it before.
+        if read["ok"]:
+            db.execute("INSERT INTO conversations (job, source, id, title) VALUES (?, ?, ?, ?) "
+                       "ON CONFLICT (job, source, id) DO UPDATE SET " + _TITLE,
+                       (*key, read["title"]))
+        # The reader holds the next list against what the list showed when a conversation
+        # last had its turn. A conversation that the list of this delivery does not show
+        # keeps what was shown of it before.
         shown = next((row for row in delivery["list"] if row["id"] == read["id"]), None)
         if shown is not None:
             db.execute("UPDATE conversations SET section = ?, position = ?, unread = ? "
                        "WHERE job = ? AND source = ? AND id = ?",
                        (shown["section"], shown["index"], shown["unread"], *key))
+        if not read["ok"]:
+            db.execute("UPDATE conversations SET read_at = ? WHERE job = ? AND source = ? "
+                       "AND id = ?", (at - delivery["seconds"], *key))
+            return 0, 0
         if not read["complete"]:
             # Messages between what was stored before and what this read gave may be missing.
             # The newest stored message moves on all the same, so that nothing but this event
@@ -446,10 +461,10 @@ class Tasks:
                 filed += self._version(db, key, message, 1, at)
             elif was == "edited":
                 filed += self._edited(db, key, message, at)
-        # The reader is told both with its next plan: how long ago a conversation was read
-        # decides whose turn it is, and its newest stored message is how far the server knows
-        # it. A conversation was read when the pass that read it began, which is the moment
-        # of this filing less the time the pass took.
+        # The reader is told both with its next plan: how long ago a conversation had its
+        # turn decides whose turn it is, and its newest stored message is how far the server
+        # knows it. A conversation had its turn when the pass that read it began, which is
+        # the moment of this filing less the time the pass took.
         db.execute("UPDATE conversations SET read_at = ?, last = COALESCE((SELECT MAX(id) "
                    "FROM messages WHERE job = ? AND source = ? AND conversation = ?), '') "
                    "WHERE job = ? AND source = ? AND id = ?",
@@ -675,15 +690,16 @@ class Tasks:
         and 0 while no delivery has come.
 
         `known` holds for each conversation `{"index", "section", "unread", "age", "last"}`:
-        its place, its section and its unread mark as the list showed them when it was last
-        read, or when it was first seen where it was never read (`index` is None where the
-        list gave none), the seconds since the pass that read it last began (None where none
-        did), and the id of its newest stored message ("" where it has none). The age is
-        counted by the server's clock at the moment of this answer and is never below zero.
+        its place, its section and its unread mark as the list showed them at its last turn,
+        or when it was first seen where it had none (`index` is None where the list gave
+        none), the seconds since the pass of its last turn began (None where it had none),
+        and the id of its newest stored message ("" where it has none). A conversation had
+        its turn in a pass that read it or failed to read it. The age is counted by the
+        server's clock at the moment of this answer and is never below zero.
 
         `force` names the conversations with a task that is `working` or `ready`, where an
-        answer of the person is awaited: the one read longest ago first, and one that was
-        never read before all. `limits` is `LIMITS`.
+        answer of the person is awaited: the one whose turn was longest ago first, and one
+        that never had a turn before all. `limits` is `LIMITS`.
         """
         if not isinstance(source, str) or source not in SOURCES:
             raise TasksError("bad_request", "source must be one of: " + ", ".join(SOURCES))

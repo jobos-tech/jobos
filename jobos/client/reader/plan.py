@@ -9,6 +9,10 @@ the pass that last read the chat to the moment of the server's answer, by the se
 clock. No clock of this computer takes part, so two computers of one job whose clocks differ
 plan alike. The times below are ten seconds short of whole minutes, because a reader that
 runs once a minute does not begin each pass on the second.
+
+A read that failed counts as a read in all of this. The server gives the age, and what the
+list showed of the chat, as of the last pass that read the chat or failed to read it, so a
+chat that cannot be read takes its turn and no read beyond it.
 """
 
 from __future__ import annotations
