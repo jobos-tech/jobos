@@ -50,7 +50,7 @@ to it.
   clients can belong to one server.
 - Server and client can be the same computer. Nothing changes except that the upload goes over
   loopback.
-- The person steers everything through Hermes's own clients (the Desktop app, the Webapp, the
+- The person steers everything through Hermes's own applications (the Desktop app, the Webapp, the
   mobile app, a messaging channel). JobOS adds tools there and has no app of its own. What was
   recorded is also shown by a page that the server itself serves to a browser on its own computer
   ([The page](#the-page)).
@@ -71,7 +71,7 @@ The recorder writes a **ring**: a directory of segments that is pruned from the 
 | Tracks | `v` video (H.264), `a` audio (two mono Opus streams: `far`, what the computer plays, and `near`, the microphone) |
 | Length | 300 seconds, cut on the wall clock, so the two tracks line up |
 | `status.json` | what the recorder is doing: state of each writer, the encoder in use, last growth, free disk, why it is not recording if it is not |
-| `recorder.lock` | the claim of the one recorder that writes the ring |
+| `recorder.lock` | the claim of the one recorder that writes the ring; on Windows also what tells whether a recorder runs |
 
 Video and sound are separate files so that sound, which is small and needed first, never waits for
 video. Keeping the two sides of a conversation as separate streams is what later lets a transcript
@@ -83,12 +83,23 @@ pause` and `jobos client resume` are the person's switch; the server has no way 
 recording that the client has paused.
 
 One recorder writes a ring. A recorder claims its ring before it writes anything, and one that is
-started for a ring that is claimed says that a recorder already runs, and ends. On Linux and macOS
-the claim is a lock on `recorder.lock`, which the system gives up when the process ends, however
-it ends. On Windows it is a mutex of the login session, `Local\JobOS-recorder-` and the first
-eight hexadecimal digits of the SHA-256 of the ring's directory. The event through which a Windows
-recorder is asked to stop, `Local\JobOS-recorder-stop-` and the same digits, is named after the
-ring too, so a stop reaches the recorder of its own ring only. A second copy of JobOS, with
+started for a ring that is claimed says that a recorder already runs, and ends. The claim is a lock
+on `recorder.lock`, which the system gives up when the process ends, however it ends: an advisory
+lock on Linux and macOS, and on Windows a lock on the file's first byte, taken through the C runtime
+without waiting.
+
+On Windows that lock also tells whether a recorder runs, and one that was ended from outside is
+known at once. `jobos client status`, `jobos client leave`, `jobos client autostart` and `jobos
+setup` take the lock for the moment of the question, so a refusal is tried again, three times in all
+and a twentieth of a second apart, before the lock is taken for a recorder's. A ring without the
+file tells nothing, because a recorder of an older JobOS, which takes no lock, may run for it. Then,
+and always on the other systems, the recorder's status file is what tells.
+
+A Windows recorder also holds a mutex of the login session, `Local\JobOS-recorder-` and the
+first eight hexadecimal digits of the SHA-256 of the ring's directory, which keeps it from
+starting beside a recorder of an older JobOS. The event through which a Windows recorder is
+asked to stop, `Local\JobOS-recorder-stop-` and the same digits, is named after the ring
+too, so a stop reaches the recorder of its own ring only. A second copy of JobOS, with
 directories of its own, has a ring of its own and records beside the first.
 
 ### Start at login
@@ -128,12 +139,28 @@ restarts it, and a restart, unlike a start, sets systemd's count of the failures
 the wait begins at ten seconds again. launchd's pause between two starts is always the same, and
 Windows starts nothing again.
 
-Whether a role runs is read from what the role writes about itself, the server's state file or
-the recorder's status, and not from the entry, because a person may have started it by hand in a
-terminal. `on` then installs the entry without a second start, and `off` ends what the entry
-started and leaves alone what a person started. An entry that differs from what `on` would write,
-as one does that an earlier JobOS installed, is written anew by `on`, and its role is started
-again where the entry had started it.
+Whether a role runs is not read from the entry, because a person may have started it by hand in a
+terminal. It is read from what the role writes about itself, the server's state file or the
+recorder's status, and on Windows from the recorder's lock on its ring ([The ring](#the-ring)).
+Where a person started the role, `on` installs the entry without a second start, and `off` ends what
+the entry started and leaves alone what the person started. An entry that differs from what `on`
+would write, as one does that an earlier JobOS installed, is written anew by `on`, and its role is
+started again where the entry had started it.
+
+`on` also says what became of the start. Before it starts a role, it reads the role's settings as
+the role's program reads them. Where the program would refuse them, `on` starts nothing and says the
+program's own sentence about the file; a role that still runs from an older entry goes on running.
+After a start it looks for the role for five seconds. Of a role that does not run by then, such as a
+recorder that finds no ffmpeg, it says that it ended right after its start and where what it printed
+can be read: in the journal for a systemd unit, in the role's log on the other systems. A role that
+takes longer than that to come up is reported in the same words. In all these cases the entry is
+installed, and the command ends with status 1.
+
+`jobos setup` starts the two roles in the same way. It reads `recorder.json` before it starts
+anything, and ends with status 1 where that file is refused. Where the server's settings kept `on`
+from starting the server, the setup ends with status 1 as well and waits for no server. A person who
+starts the server in another terminal instead reads the refusal there, and the setup waits for the
+server until its five minutes are over.
 
 A second copy of JobOS on the account, set apart by `JOBOS_HOME` or by `jobos --home DIR`, has
 entries of its own. Their names carry the first eight hexadecimal digits of the SHA-256 of that
@@ -150,10 +177,12 @@ standard error there, so the bound does not apply. The recorder keeps a log of i
 system, `recorder.log` in the state directory.
 
 What a command prints holds other people's text in places: a note, a transcript, the name of a
-computer or of a file. An output in an older encoding, as a file or a pipe is on Windows with a
-Python before 3.15, would end a command with an error at the first character that it lacks. So
-`jobos` tells its standard output and its standard error, before it reads the words of a
-command, to write such a character as an escape. Their encoding and the ends of their lines
+computer or of a file. So `jobos` does two things to its standard output and its standard error
+before it reads the words of a command. On Windows it has a file or a pipe written in UTF-8, as
+Python writes one there from version 3.15 on, and not in the code page of the system, which lacks
+most characters. A console stays as Python opened it, and so does every stream where
+`PYTHONIOENCODING` names an encoding. And on every system a character that the encoding of a stream
+lacks is written as an escape, and does not end the command with an error. The ends of the lines
 stay, and a stream that cannot be told is left as it is, as is a process that has none.
 
 ### Store and forward
@@ -167,9 +196,20 @@ has a segment only while the file lies in its archive with the size that its ind
 upload whose last piece arrived in a request that did not finish is completed when the client
 next asks where it stands.
 
-A recording is delivered only under the pairing it was made under. When a computer is paired
-anew, what is still in its ring goes to the new server only if the earlier pairing was with the
-same server for the same job. Otherwise the recordings that no server has are moved out of the
+The newest file of a track may still be open in its writer, so the uploader leaves it alone until it
+has been still for a minute. While recording is paused it need not wait: once a status that the
+recorder wrote after the pause began says that both writers are stopped, the next pass sends what
+they wrote last. When the server does not answer, the time of the first pass without an answer is
+noted in `unanswered.json` in the client's state directory, for `jobos client status` to say, and
+the note is removed once the server has taken a recording or a report.
+
+A recording is delivered only under the pairing it was made under. So `jobos client leave` has the
+ring delivered before it ends the pairing, unless it is told to delete the recordings. A recorder
+that runs is paused for that, which closes its files, and its uploader sends them; where none runs,
+the command makes the pass itself. Either way has thirty seconds. What did not reach the server
+stays in the ring, and the command says how much it is. When a computer is paired anew, what is
+still in its ring goes to the new server only if the earlier pairing was with the same server, at
+the same address, for the same job. Otherwise the recordings that no server has are moved out of the
 ring, to a directory where nothing sends them.
 
 ### Capture per system
@@ -196,10 +236,11 @@ feeders in a row, the recorder changes the way as well.
 
 What each of these needs to be installed is listed, found or missing, by `jobos client check`. A
 program is started by the path at which it was found. On Windows a name that is not on the `PATH`
-is also looked for where winget links what it installs, because the terminal that winget ran in
-does not have that directory yet. The helper application for macOS is compiled on the Mac it runs
-on: its sources are part of the package, and `jobos client helper build` builds them into the
-Applications directory of the account.
+is also looked for in the directory in which winget links what it installs, because a program that
+was started before the installation may lack that directory on its `PATH`. Where winget makes no
+link and puts the package's own directory on the `PATH`, only the `PATH` leads to it. The helper
+application for macOS is compiled on the Mac it runs on: its sources are part of the package, and
+`jobos client helper build` builds them into the Applications directory of the account.
 
 ## The server
 
@@ -209,9 +250,9 @@ The server listens on `127.0.0.1:8760` unless told otherwise. Three kinds of cal
 
 | Caller | Credential | May do |
 |---|---|---|
-| A client | its own token, issued when it is paired | report its status, upload segments, ask what the server already holds of its own uploads, end its own pairing |
+| A client | its own token, issued when it is paired | report its status, upload segments, ask what the server already holds of its own uploads, end its own pairing, ask for the plan of a reader of the person's chats and deliver what one read |
 | The owner | the owner token, a file in the server's configuration directory that only the owner's account can read | everything; accepted only on the server's own computer |
-| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings and meetings; nothing else, and nothing that changes anything |
+| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks and the state of its readers; nothing else, and nothing that changes anything |
 
 ```
 GET  /v1/health                           whether a JobOS server answers here (no token)
@@ -219,6 +260,9 @@ POST /v1/pair                             use a pairing code (no token yet)
 POST /v1/status                           report what the recorder is doing
 PUT  /v1/segments/<name>                  deliver a segment, whole or in pieces
 POST /v1/leave                            end the pairing
+GET  /v1/reader/plan?source=...           what the server knows of the person's chats, for a
+                                          reader that is about to read them
+POST /v1/reader/pass                      deliver what one pass of a reader read
 
 GET  /v1/owner/proof?nonce=...            show that this server holds the owner token (no token)
 GET  /v1/owner/jobs                       POST /v1/owner/jobs
@@ -233,6 +277,16 @@ GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its tran
 GET  /v1/owner/jobs/<job>/notes           POST /v1/owner/jobs/<job>/notes
 GET  /v1/owner/jobs/<job>/notes/<id>      POST /v1/owner/jobs/<job>/notes/<id>/remove
 GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind
+GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages a reader delivered
+GET  /v1/owner/jobs/<job>/tasks/<id>      one task: its message, what was said before and after
+                                          it, and its drafts
+POST /v1/owner/jobs/<job>/tasks/<id>/draft
+                                          store the reply that the person is to send
+POST /v1/owner/jobs/<job>/tasks/<id>/close
+                                          close a task that needs no reply
+POST /v1/owner/jobs/<job>/tasks/<id>/card
+                                          report the card on which an agent works on it
+GET  /v1/owner/jobs/<job>/reader          how the reading of chats goes on each computer
 GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its sound
 POST /v1/owner/page-ticket                a ticket that signs a browser in to the page
 POST /v1/owner/stop                       end the server
@@ -242,15 +296,21 @@ POST /v1/page/session                     exchange a ticket for a page key
 ```
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
-`error`, a stable word, and `message`, a sentence. [`docs/protocol.md`](docs/protocol.md)
-describes the five requests of a client one by one, for whoever writes a client of their own.
+`error`, a stable word, and `message`, a sentence. A client has seven requests.
+[`docs/protocol.md`](docs/protocol.md) describes five of them one by one, for whoever writes a
+client of their own. The other two are for a reader of the person's chats, and no client asks there
+yet.
 
-A client token cannot read a recording, a transcript or anything about another client. It is a
-credential for delivering, not for reading. What is under `/v1/owner/` is answered only for a
-request whose connection comes from a loopback address and that has neither a `Forwarded` nor an
-`X-Forwarded-For` header, and only for one that carries the owner token, with two exceptions: a
-page key reads what the page shows ([The page](#the-page)), and one address asks for no token.
-So the owner API is for programs on the server's own computer: a person on another computer
+A client token cannot read a recording, a transcript or a message. It is a credential for
+delivering, not for reading. Of what other computers delivered it is told one thing, the
+plan of a reader. That says of each conversation of the client's job how its reading
+stands, such as when it was read last and the identifier of its newest message, and which
+conversations have a task that is being worked on or has a draft. It holds no word of what
+was said. What is under `/v1/owner/` is answered only for a request whose connection comes
+from a loopback address and that has neither a `Forwarded` nor an `X-Forwarded-For`
+header, and only for one that carries the owner token, with two exceptions: a page key
+reads what the page shows ([The page](#the-page)), and one address asks for no token. So
+the owner API is for programs on the server's own computer: a person on another computer
 reaches JobOS through Hermes, whose own sign-in protects it.
 
 The address that asks for no token is `GET /v1/owner/proof?nonce=N`. The owner token opens every
@@ -283,15 +343,24 @@ that was started before the token file was replaced, for one, or one of an earli
 does not know the question. `jobos server stop` cannot end such a server, since that takes the
 token: it is ended where it runs and started again.
 
+Two limits are left. A program that could listen on the very address and port of the server could
+pass the question on to it there, and would get the answer that the asker expects; to refuse a
+second listener there is the system's part, which on Windows the server asks for by taking the
+address for itself alone. And a server that ends between the question and the request leaves a
+moment in which another program can take its place and be sent the token.
+
 Pairing: the owner asks the server for a one-time code for a job and types the resulting line on
-the work computer (`jobos client join <server URL> <code>`). The server answers with the client's
-token and the job it records for.
+the work computer (`jobos client join <server URL> <code>`). The line names the address in the
+setting `url`, or else the one in `listen`. Where it is the one in `listen` and only the server's
+own computer reaches it, as without settings, `jobos server invite` says so after the line. The
+server answers with the client's token and the job it records for.
 
 A pairing ends from either side. The owner revokes it (`jobos server revoke`), or the computer
-leaves (`jobos client leave`): it sends `POST /v1/leave` under its own token before it forgets the
-server. From then on the server refuses that token with HTTP 410, with the error `left` where the
-computer left and `revoked` where the owner ended the pairing. A recorder that still runs under
-the token takes either refusal as the end of that pairing and forgets it, which stops the
+leaves (`jobos client leave`): once its last recordings are delivered ([Store and
+forward](#store-and-forward)), it sends `POST /v1/leave` under its own token before it forgets
+the server. From then on the server refuses that token with HTTP 410, with the error `left` where
+the computer left and `revoked` where the owner ended the pairing. A recorder that still runs
+under the token takes either refusal as the end of that pairing and forgets it, which stops the
 recording, and so does a single pass of `jobos client upload --once`; a pairing that was made
 anew in the meantime is left alone. A computer that cannot reach its server leaves all the same,
 and the owner ends the pairing on the server. A token that the server does not know is refused
@@ -318,7 +387,10 @@ private network such as Tailscale or WireGuard, or a reverse proxy that terminat
 accepts an `https://` server address and verifies its certificate in the usual way. A proxy on
 the server's own computer reaches the server over loopback, as the owner's programs do. The two
 headers are what tells its requests from theirs, so a proxy has to set one of them on what it
-passes on, and it passes on the five addresses of a client and nothing under `/v1/owner/`.
+passes on, and it passes on the seven addresses of a client and nothing under `/v1/owner/`.
+
+A connection that falls silent for two minutes is given up, and the log has no line about it: a
+browser keeps a connection open after its last request, so that is ordinary.
 
 The address to listen on is `HOST:PORT`, and the host is an IPv4 address or a name: the
 listener's socket is an IPv4 one. An IPv6 address, which is written in brackets or has a colon in
@@ -369,20 +441,25 @@ still too old. Without the setting, or with `0`, everything is kept. A value tha
 number of days keeps the server from starting: a setting that deletes recordings is neither
 passed over nor rounded.
 
-A settings file that holds no settings keeps the server from starting in the same way. The
-server reads the file strictly when it starts: one that is there and is not JSON, is JSON and not
-an object, or is not text in UTF-8 ends the start with a line that names the file and says what
-is wrong with it, before the records are opened and before anything is listened on. No file means
-no settings. A server that started with such a file would run without the limit and the engine
-that its owner chose, and say nothing. A setting whose value is not of its kind ends the start in
-the same way. One table (`KINDS` in `jobos/server/run.py`) says what kind of value each setting
-takes, and the line names the first such setting in the table's order, what the file holds for
-it and how it is written. A setting that is not there is not asked for, and a key that the table
+A settings file that holds no settings keeps the server from starting in the same way. The server
+reads the file strictly when it starts: one that is there and is not JSON, is JSON and not an
+object, or is not text in UTF-8 ends the start with a line that names the file and says what is
+wrong with it, before the records are opened and before anything is listened on. No file means no
+settings. A server that started with such a file would run without the limit and the engine that
+its owner chose, and say nothing. A setting whose value is not of its kind ends the start in the
+same way. One table (`KINDS` in `jobos/server/run.py`) says what kind of value each setting
+takes, and the line names the first such setting in the table's order, what the file holds for it
+and how it is written. A setting that is not there is not asked for, and a key that the table
 does not have is left alone, because a newer JobOS may have written the file. `keep_video_days`
 has its own check, with the pass that deletes video. A byte order mark in front of the text is
-read past, here and in the recorder's settings file. The commands that take one value from the
-file read it loosely, by the same table: a file of these three kinds is no settings to them, and
-a setting of the wrong kind is left out.
+read past, here and in the recorder's settings file.
+
+The commands that take one value from the file read it loosely, by the same table: a file of these
+three kinds is no settings to them, and a setting of the wrong kind is left out. A command of `jobos
+server` that goes on that way says once on its standard error what it left out, in the sentence with
+which the server refuses to start. `jobos setup` and `jobos hermes install` read the file in the
+same way and do not say so. The recorder refuses a `recorder.json` that is not a JSON object in
+UTF-8, and does not check what kind of value each of its settings takes.
 
 The index has a schema number. Opening the file is one transaction, which begins by reading that
 number. A file of an older schema is brought up to date there, by the statements that lead from
@@ -457,8 +534,10 @@ delivered. It takes three steps:
 
 The numbers were measured on real working days, against sound that was decoded and listened to.
 Two limits follow from reading sizes. A call that is taken somewhere else than on the recorded
-computer plays nothing there and is not found. And any sound that the computer plays counts: a
-video that is watched for a few minutes looks like a conversation.
+computer plays nothing there and is not found. And any sound that the computer plays counts. One
+period with sound is a run already, and a period has sound once its bytes are over the factor,
+however little of the five minutes they come from: a video that is watched for about a minute
+looks like a conversation, and sound without pauses does after less than that.
 
 A meeting is known by its start. Its identifier is the minute it begins, in UTC, and the first
 digits of its client's identifier, as in `20260314T1015-4998`. The pass brings the meetings in the
@@ -484,14 +563,27 @@ Speech recognition is an interface. An engine has a name, says what it lacks on 
 and turns one sound file into pieces with a start, an end and a text. Two engines are built in.
 `faster-whisper` uses the Python package of that name, on the processor. The package is imported
 only inside its engine and only when a transcript is made, so JobOS runs without it, lists the
-meetings and says how to install it: with pip where the Python that runs JobOS has pip, else
-with uv, which installs JobOS anew with the package beside it and is therefore told what JobOS
-was installed from. `command` runs a program that the settings name, which gets a sound file and
-a language code and prints the pieces as JSON, so any recognizer can be plugged in. The program
-is looked for as the recorder's programs are ([Capture per system](#capture-per-system)) and
-started by the path at which it was found. An installed package can register a further engine
-([Extension points](#extension-points)). What an engine returns is checked before anything of it
-is kept.
+meetings and says how to install it. `command` runs a program that the settings name, which gets
+a sound file and a language code and prints the pieces as JSON, so any recognizer can be plugged
+in. The program is looked for as the recorder's programs are ([Capture per
+system](#capture-per-system)) and started by the path at which it was found. An installed package
+can register a further engine ([Extension points](#extension-points)). What an engine returns is
+checked before anything of it is kept.
+
+The line that installs the package goes through pip where the Python that runs JobOS has pip, else
+through uv. uv installs JobOS again with the package beside it, so the line tells it what JobOS was
+installed from and which Python to install on, and a package that was beside JobOS before and that
+the line does not name, such as one with an engine of its own, is removed. What JobOS was installed
+from is read from the metadata of its package: the address of a packed archive or of a Git
+repository, or the path of an archive or of a directory of the computer. Where the metadata names
+none of these, the line names what the install scripts install ([Install and
+upgrade](#install-and-upgrade)). The Python is 3.13. When it was chosen, it was the newest for which
+every package that the recognizer needs was published in built form for Linux, Windows and macOS.
+The install scripts install JobOS on the same one, so that uv keeps the environment that a script
+made. Where JobOS runs on another Python, uv makes the environment anew, and a sentence after the
+line says to end the recorder and the server first and to start them again afterward. On Windows a
+sentence of that kind follows uv's line on every Python: a program that runs cannot be replaced
+there, and uv can make the environment anew also for an install that asks for no other Python.
 
 The built-in engine reads a meeting's sound file itself and gives the model its samples, so the
 package's own decoder of files is not used for it. The package's voice detection takes every
@@ -504,9 +596,16 @@ for one meeting at a time, the oldest first, at the lowest priority. The child l
 group of its own, and the server ends it with everything it started when it runs longer than half
 an hour plus six times the meeting's length, when its meeting changes, and when the server ends. A
 child whose server is gone without a word ends itself: the server holds the other end of the
-child's standard input, and the child ends when reading there ends. A meeting whose child fails
-is marked as failed, with one sentence, and is tried again only when the owner asks for it
-(`jobos server transcribe`).
+child's standard input, and the child ends when reading there ends. On Windows the child does not
+read. A read that waits on a pipe there keeps other calls on the same pipe waiting, and a library
+can make such a call while it is loaded, so that the import of a recognizer would never come back.
+The child asks once a second instead whether the other end is still open.
+
+A meeting whose child fails is marked as failed, with one sentence, and is tried again only when the
+owner asks for it (`jobos server transcribe`). Where the recognizer's package is installed and
+cannot be loaded, the sentence says that, with the error's own words. Where Windows did not find a
+library, it also names Microsoft's Visual C++ runtime, which is usually what is missing, and the
+line that installs it. Nothing looks for the runtime before the first transcript is tried.
 
 A paired computer decides what bytes an archived file holds. `ffprobe` and `ffmpeg` are therefore
 told that a sound segment is Matroska and that they may read files only, each segment is the one
@@ -577,9 +676,14 @@ pass that deletes old video never touches a note. The records file is the only c
 
 ### The page
 
-The server shows what it recorded on a page of its own, at `/`: one job and one day, with the
-stretches of recording and the meetings of each computer, the screen at a chosen moment, the
-recording played from there, and a meeting's transcript. The page is three files that are shipped
+The server shows what it recorded on a page of its own, at `/`: one job and one day, with a
+bar for each computer that shows the stretches of its recording and its meetings, the screen
+at a chosen moment, the recording played from there, and a meeting's transcript. A computer
+that was paired again that day has a bar for each pairing, told apart by their identifiers.
+Under the day the page lists the job's open tasks, each ready draft with a button that copies
+it, and what the job's readers reported last. One task at a time opens in place and is named
+in the address, and a reader whose last delivery failed is named above the list. No reader
+delivers yet, and the page says there that none has. The page is three files that are shipped
 with the package, an HTML file, a style sheet and a script. It loads nothing else, and what it
 shows it asks the server for.
 
@@ -587,8 +691,8 @@ The owner token never reaches a browser. `jobos server page` asks the running se
 ticket, 32 random bytes that are good once and for two minutes, and prints the page's address
 with the ticket after the `#`, a part of an address that is not sent to a server. The page's
 script exchanges the ticket for a page key, keeps the key in the tab and sends it with every
-request. A key is good for twelve hours and reads the seven kinds of address that the page
-shows, with `GET`, and nothing else. It is kept in the tab and not in a cookie, because a cookie
+request. A key is good for twelve hours and reads the ten kinds of address that the page shows,
+with `GET`, and nothing else. It is kept in the tab and not in a cookie, because a cookie
 belongs to a host and not to a port: every other program that serves a page on the same computer
 would be sent it. The server holds tickets and keys in memory alone, as their SHA-256, so none
 outlives the server's process.
@@ -614,6 +718,73 @@ program has open, as a file is while it is being sent. A server that is killed o
 the file that it was making. Which file holds a moment is decided in one place, for the picture
 of the moment and for the recording that is played from it.
 
+## Install and upgrade
+
+The install scripts, `install.sh` for Linux and macOS and `install.ps1` for Windows, install JobOS
+as a uv tool, and uv itself first where it is missing. uv keeps a tool in an environment of its own,
+in a directory of the tool's name under its directory for tools, with a receipt of what the tool was
+installed from, on which Python and with which packages beside it. The scripts name the Python from
+the first install on, so that the speech recognizer can be added later without a change of Python
+([Meetings and transcripts](#meetings-and-transcripts)).
+
+The scripts install JobOS from the packed archive of the repository's main branch, which the code
+host gives at one address. uv fetches a Git repository with the `git` command and an archive by
+itself, and a new Windows computer, a Mac without Apple's developer tools and a Debian desktop as
+its installer leaves it have no Git. The address stands in both scripts and in the package, where
+the line that installs the recognizer falls back on it, and a test holds the three equal.
+`JOBOS_SOURCE` names another source, whatever uv takes: a directory, an archive, or a Git
+repository, for which the computer needs Git.
+
+Where a script finds uv's directory for JobOS and `JOBOS_SOURCE` names nothing, it brings the
+installed JobOS up to date with `uv tool upgrade jobos --reinstall-package jobos`. That goes by the
+receipt and so keeps the source, the Python and what was installed beside JobOS; a JobOS that came
+from a Git repository is fetched with `git` again. The last two words of the command are there
+because every commit carries the same version of the package until a release changes it: for an
+archive uv fetches the newer one, takes the installed JobOS for it by its version, and leaves the
+older code in place. With them uv installs the package of JobOS anew, and no other.
+
+`uv tool install` with a source writes a new receipt and removes what its command does not name. A
+script runs it for a first install, where `JOBOS_SOURCE` names a source, and where the upgrade
+failed, always with the same two words. After a failed upgrade it names the public archive and
+installs from there, whatever JobOS had been installed from. After an install over an installed
+JobOS it says that what was beside JobOS has to be installed again. uv does not install over a
+damaged environment, as one is that it could remove in part only. A script therefore asks the
+installed `jobos` for its version before it installs over it, and adds `--force` where there is no
+answer and nowhere else: with `--force` uv removes the environment before it builds the source, and
+a source that does not build then leaves nothing installed. Whether JobOS is installed is read from
+uv's directory for tools and not from a `jobos` on the `PATH`, which can be another program's.
+
+Nothing restarts by itself. A server and a recorder that run go on with the code they loaded,
+although the files under them are the newer version's by then, and a program that they start
+afterward, such as the one that makes a transcript, already runs from those files. A script's last
+sentence says that the older version goes on, and names the two ways onto the newer one: to log out
+and in, or to end both and start them again. On Linux the first leads there only once systemd has
+ended the account's units: never for an account that lingers, and for any other by default ten
+seconds after the last logout, so whoever logs in again sooner goes on with the older version. The
+helper application for macOS ([Capture per system](#capture-per-system)) is not built anew by an
+upgrade either, and nothing says that it is older than the JobOS that is installed. `jobos client
+helper build` builds it anew. The command does not look for a recorder that runs, and one that its
+entry started records nothing more once the application is replaced under it, so the recorder is to
+be ended first.
+
+`jobos --version` and the first line of a server's log name the first seven characters of the commit
+after the version, so the installed JobOS can be compared with the server that runs
+(`jobos/about.py`). Nothing names the commit that a running recorder loaded. After an install from a
+Git repository the metadata of the installed package holds the commit. After an install from an
+archive the metadata holds an address alone, and the archive carries its commit itself:
+`jobos/commit.txt` holds the placeholder `$Format:%H$`, `.gitattributes` gives it the attribute
+`export-subst`, and `git archive` and the code host put the commit in the placeholder's place when
+they pack the tree. An install from a clone has neither and shows the version alone, and an archive
+that a person unpacked and changed still names the commit that it was packed from. The version that
+a server gives to a client, and the one that a client reports, stay the version of the package.
+
+On Windows a program that runs cannot be replaced. Where uv has to make the environment anew under a
+running server or recorder, it removes it in part and stops, no `jobos` command is left, and a
+recorder that still runs records nothing. `install.ps1` therefore looks for programs that run from
+the tool's directory before it changes an installed JobOS, changes nothing where it finds one, and
+names the steps: end both, run the install line again, start both again. A program whose path
+Windows does not tell, as one of another account, is passed over.
+
 ## Hermes
 
 JobOS reaches the agent through a Hermes plugin (`jobos/hermes_plugin`, which `jobos hermes
@@ -623,7 +794,7 @@ plugins:
 | JobOS needs | Hermes provides |
 |---|---|
 | The agent can look things up in a job | plugin tools (`register_tool`) |
-| The person can ask for something by name | plugin slash commands, usable from every Hermes client and messaging channel |
+| The person can ask for something by name | plugin slash commands, usable from every Hermes application and messaging channel |
 | Pages for the timeline, meetings and tasks | plugin routes and panes in the Desktop app and the Webapp |
 | Model calls outside a chat (for example to summarize a meeting) | the plugin model interface, which uses the provider and sign-in of the profile |
 | A queue of tasks with priority that agents work through | the kanban board |
@@ -712,10 +883,12 @@ can each make one. After that the job is made where there is none, brought in li
 schedule, its prompt or its skills differ, and resumed if the plugin itself had paused it. Where
 nothing differs, nothing is written. A job paused with any other reason is the person's and
 stays paused. Inside a run the scheduler is not asked, and the skill alone is registered. None
-of this can keep the tools from being registered: a failure ends in one warning.
+of this can keep the tools from being registered: a failure ends in one warning. But a failure
+in reading the setting or in pausing the job comes before the skill and takes it along, so that
+the pass cannot be asked for in a chat then either.
 
-The page that exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane
-in Hermes's clients, which would reach a person at another computer without a forwarded port, is
+The page that exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane in
+Hermes's applications, which would reach a person at another computer without a forwarded port, is
 not built.
 
 ## Extension points
@@ -740,10 +913,11 @@ two. The engine interface and the client's protocol may change until a first rel
 **The client pushes; the server does not pull.** The alternative is a server that logs in to each
 client and fetches what it needs. That needs a reachable address and a remote login on every
 recorded computer, which means a tunnel and a privileged service there. Pushing needs neither, works
-from behind any router, and reduces what a stolen client credential can do to delivering
-recordings. Its cost is that everything is transferred: roughly a gigabyte of video per client for
-a working day at a mostly still screen, more when the screen moves a lot. The protocol leaves room
-for a server that asks for video only when it wants it.
+from behind any router, and reduces what a stolen client credential can do to delivering, and to
+asking for the plan of a reader ([Listener and tokens](#listener-and-tokens)), which says how the
+reading of the job's chats stands. Its cost is that everything is transferred: roughly a gigabyte of
+video per client for a working day at a mostly still screen, more when the screen moves a lot. The
+protocol leaves room for a server that asks for video only when it wants it.
 
 **A server of its own beside the Hermes gateway, not routes inside it.** Capture, storage and
 transcription are long-running and heavy, and Hermes does not supervise a plugin's processes. A
