@@ -4,8 +4,8 @@ The bar of a whole day shows about a minute in each pixel, and it draws a pixel 
 when any second of that minute was. A click used to choose the moment at the pixel's left
 edge and nothing else, so a click on a place that is drawn as recorded could be answered
 with "Nothing was recorded at this moment." These tests hold that such a click chooses a
-recorded moment of its pixel, and that every other click and the keys choose what they
-chose before.
+recorded moment of its pixel, and that every other click chooses what it chose before. The
+keys of a bar are in `tests/test_page2_keys.py`.
 
 The Chrome is the one of `tests/test_page_browser.py`, started the same way, and the page
 is driven as in `tests/test_page_tasks_browser.py`: the server of the test sends the
@@ -250,12 +250,12 @@ class Clicked(unittest.TestCase):
         self.assertEqual(self.seen["moved"], 0.125)
         self.assertEqual(self.seen["parts"], [moment("09:50:52"), moment("09:44:52")])
 
-    def test_the_keys_step_as_before(self):
-        """Home and End lead to where the recording of the day begins and ends, and the
-        other keys move the moment by a minute or by ten, also to where nothing was
-        recorded: a minute before the recording began, the moment stays there."""
+    def test_the_keys_lead_to_recorded_moments(self):
+        """Home and End lead to where the recording of the day begins and ends. A step back
+        from its first moment leads nowhere, and a page key is not the bar's: the moment
+        stays with both."""
         self.assertEqual(self.seen["keys"], [moment(clock) for clock in (
-            "08:00:00", "07:59:00", "08:09:00", "23:59:59")])
+            "08:00:00", "08:00:00", "08:00:00", "23:59:59")])
 
 
 if __name__ == "__main__":

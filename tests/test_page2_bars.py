@@ -109,9 +109,11 @@ DRIVER = """
     bar.dispatchEvent(new MouseEvent("click", { bubbles: true, clientY: box.top + 5,
       clientX: box.left + clock(text) * box.width / 86400 }));
   }
-  function press(number, key) {
-    all("#bars .bar")[number].dispatchEvent(
-      new KeyboardEvent("keydown", { key: key, bubbles: true, cancelable: true }));
+  function press(number, key, shift) {
+    const event = new KeyboardEvent("keydown",
+      { key: key, shiftKey: Boolean(shift), bubbles: true, cancelable: true });
+    all("#bars .bar")[number].dispatchEvent(event);
+    return event;
   }
   function color() {
     const canvas = document.createElement("canvas");

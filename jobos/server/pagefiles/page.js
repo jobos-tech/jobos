@@ -656,6 +656,7 @@
       bar.tabIndex = 0;
       bar.setAttribute("role", "slider");
       bar.setAttribute("aria-label", "The day of " + nameOf(client));
+      bar.setAttribute("aria-describedby", "keys");
       bar.setAttribute("aria-valuemin", String(state.start));
       bar.setAttribute("aria-valuemax", String(state.end - 1));
       bar.setAttribute("aria-valuenow", String(state.start));
@@ -738,16 +739,38 @@
     return chosen;
   }
 
-  /* The keys of a bar: the arrows move the moment by a minute, the page keys by ten, and
-     Home and End lead to where the computer's recording of the day begins and ends. */
+  /* Where a step to the moment `at` lands: there where it was recorded, and else at the
+     nearest recorded moment of the day in the direction of the step, `way`, which is 1 for
+     forward and -1 for back. That is where the next stretch begins, or the last second of
+     the stretch before. Null where nothing was recorded in that direction. */
+  function landed(at, way, own) {
+    let found = null;
+    let away = Infinity;
+    own.forEach(function (stretch) {
+      const last = Math.min(state.end, stretch.end) - 1;
+      const near = way > 0 ? Math.max(stretch.start, at) : Math.min(last, at);
+      if (stretch.start <= near && near <= last && Math.abs(near - at) < away) {
+        found = near;
+        away = Math.abs(near - at);
+      }
+    });
+    return found;
+  }
+
+  /* The keys of a bar. An arrow key moves the moment by a minute, and with Shift by ten:
+     right and up lead forward, left and down lead back. A step lands on a recorded moment
+     (`landed`), and where there is none in its direction the moment stays. Home and End
+     lead to where the computer's recording of the day begins and ends, and Enter and the
+     space bar show the screen of the moment anew. Every other key is the browser's, the
+     page keys among them, which scroll the page. */
   function stepped(event, client, own) {
-    const steps = { ArrowLeft: -60, ArrowDown: -60, ArrowRight: 60, ArrowUp: 60,
-                    PageDown: -600, PageUp: 600 };
+    const ways = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
+    const way = ways[event.key];
     const first = own.length ? Math.max(state.start, own[0].start) : state.start;
     const last = own.length ? Math.min(state.end, own[own.length - 1].end) - 1 : state.end - 1;
     let at = barOf(state.client) === client && state.at !== null ? state.at : first;
-    if (steps[event.key]) {
-      at += steps[event.key];
+    if (way) {
+      at = landed(at + way * (event.shiftKey ? 600 : 60), way, own);
     } else if (event.key === "Home") {
       at = first;
     } else if (event.key === "End") {
@@ -756,7 +779,9 @@
       return;
     }
     event.preventDefault();
-    choose(client, Math.min(state.end - 1, Math.max(state.start, at)), true);
+    if (at !== null) {
+      choose(client, at, true);
+    }
   }
 
   function list() {
