@@ -147,7 +147,11 @@ def _whole(settings: dict, identifier: str, args: dict) -> dict:
 def remember(settings: dict, args: dict) -> dict:
     kind = str(args.get("kind") or "").strip()
     if kind in PERSONS:
-        raise Failed(PERSONS[kind].format(job=str(settings.get("job") or "").strip() or "JOB"))
+        try:
+            job = tools.job_of(settings)
+        except Failed:
+            job = "JOB"     # the sentence holds whatever the settings are
+        raise Failed(PERSONS[kind].format(job=job))
     if kind not in WRITTEN:
         raise Failed("`kind` is `meeting`, `day` or `fact`.")
     if kind == "fact" and settings.get("scheduled"):

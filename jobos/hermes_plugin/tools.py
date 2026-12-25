@@ -369,6 +369,18 @@ class Server:
                 if client.get("job") == self.job and (ended or not _ended(client))]
 
 
+def job_of(settings: dict) -> str:
+    """The short name of the job that an agent with these settings works for, as `Server`
+    takes it: without the quotes in which the setting keeps a name that Hermes would not
+    store as text. Raises `Failed` where no job is set and where the setting is no text.
+
+    For what speaks of the job without a `Server`: the section of the system prompt, which
+    holds the server's answer against this name, and a sentence that names a command to
+    the person.
+    """
+    return Server._job(settings.get("job"))
+
+
 def _ended(client: dict) -> bool:
     """Whether the pairing of this client has ended."""
     return bool(client.get("revoked_at") or client.get("left_at"))

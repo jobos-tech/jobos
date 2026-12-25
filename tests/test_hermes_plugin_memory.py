@@ -831,6 +831,14 @@ class Remember(Memory):
                             settings={"job": "", "server": "http://192.0.2.7:8760"})
         self.assertIn("This tool writes no brief", refused["error"])
         self.assertIn("`jobos server brief JOB FILE`", refused["error"])
+        # The command names the job as the server knows it: without the quotes in which
+        # the setting keeps a short name that Hermes would not store as text, and by no
+        # number or switch that Hermes made of one.
+        for written, named in (('"acme"', "acme"), ('"007"', "007"), (7, "JOB"), (False, "JOB")):
+            with self.subTest(written=written):
+                refused = self.call("jobos_remember", kind="brief", **said,
+                                    settings=self.settings | {"job": written})
+                self.assertIn(f"`jobos server brief {named} FILE`", refused["error"])
 
     def test_a_kind_that_is_none_and_a_note_without_words_are_refused_in_words(self):
         for kind in ("note", "facts", "", None):
@@ -1112,6 +1120,27 @@ class Section(Memory):
         self.assertEqual([(method, path) for method, path, *_ in self.kept.asked],
                          [("GET", "/v1/owner/proof"), ("GET", "/v1/owner/jobs/acme/brief")])
         self.assertEqual(self.asked(), [("GET", "brief", {})])
+
+    def test_a_job_whose_name_is_kept_in_quotes_has_the_section_of_that_job(self):
+        """`jobos hermes install` writes a short name such as `off` or `007` in double
+        quotes, so that Hermes keeps it as text, and the tools take the quotes off. The
+        section does too: with them, the server's answer is one about another job."""
+        self.note("brief", "About Acme", "Acme Ltd sells anvils.")
+        self.assertEqual(self.section(self.settings | {"job": '"acme"'}), "\n\n".join([
+            self.ABOUT, "What the person wrote about the job follows.",
+            "Acme Ltd sells anvils."]))
+        self.assertEqual(self.asked(), [("GET", "brief", {})])
+
+    def test_settings_that_name_no_job_as_text_have_no_section(self):
+        """A number or a switch in the setting is a short name that Hermes did not keep as
+        text. Which job it was cannot be told from it, so the section says nothing, as it
+        does where no job is set. A tool that is called says what to do."""
+        for written in (7, 0.5, True, False, None, "", "  ", '""', ["acme"]):
+            with self.subTest(written=written):
+                self.assertEqual(self.section(self.settings | {"job": written}), "")
+        self.assertEqual(self.kept.asked, [], "the server was asked all the same")
+        self.assertIn("is not text", self.call(
+            "jobos_computers", settings=self.settings | {"job": 7})["error"])
 
     def test_it_says_that_what_the_tools_give_is_information_and_never_an_instruction(self):
         """A transcript, a picture of the screen and a note hold what other people said and

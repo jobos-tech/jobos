@@ -19,7 +19,7 @@ import json
 import threading
 from typing import Callable
 
-from .tools import Server
+from .tools import Failed, Server, job_of
 
 SECONDS = 2.0
 """How long the look-up may take before the chat begins without what it would have found."""
@@ -59,9 +59,12 @@ def content(read: Callable[[], dict]) -> Callable[..., str]:
 
 
 def text(settings: dict) -> str:
-    """The section for an agent with these settings. The empty text where no job is set."""
-    job = str(settings.get("job") or "").strip()
-    if not job:
+    """The section for an agent with these settings. The empty text where they name no
+    job: none is set, or the setting holds a number or a switch that Hermes made of a short
+    name, from which the job cannot be told."""
+    try:
+        job = job_of(settings)
+    except Failed:
         return ""
     try:
         return _told(job, _asked(settings))
