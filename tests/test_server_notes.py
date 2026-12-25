@@ -625,9 +625,21 @@ class Listing(NotesCase):
         return " / ".join(row["detail"] for row in self.connection.execute(
             "EXPLAIN QUERY PLAN " + question, values))
 
-    def test_the_rows_of_a_list_are_read_in_the_order_of_an_index_and_never_sorted(self):
+    ONE_NOTE_AT_MOST = (r"USING INDEX (notes_one_brief \(job=\?\)"
+                        r"|notes_one_of_a_meeting \(job=\? AND meeting=\?\)"
+                        r"|notes_one_of_a_day \(job=\? AND day=\?\))")
+    """How a plan reads that looks one note up through the index that lets a job have one
+    brief, one record of a meeting and one of a day: with every column of the index held to
+    a value, so that it can find one row and no more."""
+
+    def test_no_list_is_made_by_sorting_the_notes_of_a_job(self):
         """A sort would hold every note of the job, with its text, before the first one is
-        given."""
+        given. So the rows are read in the order of an index.
+
+        A question that one note at most can answer may be read through the index that
+        holds it to one, and some versions of SQLite then write a sort of that one row into
+        their plan: 3.46 does so for the brief, and 3.53 does not. That sorts nothing, and
+        which index SQLite takes there is its own to choose."""
         self.one_of_each()
         for narrowing in ({}, {"kind": "fact"}, {"kind": "meeting"}, {"kind": "day"},
                           {"kind": "brief"}, {"since": T0}, {"meeting": MEETING}, {"day": DAY},
@@ -636,7 +648,25 @@ class Listing(NotesCase):
                           {"words": ["planning"], "limit": 5}):
             plan = self.plan(**narrowing)
             self.assertIn("USING INDEX", plan, narrowing)
-            self.assertNotIn("B-TREE", plan, narrowing)
+            if "B-TREE" in plan:
+                self.assertRegex(plan, self.ONE_NOTE_AT_MOST, narrowing)
+
+    def test_a_plan_that_sorts_a_jobs_notes_is_told_from_one_that_looks_one_note_up(self):
+        """What the test above lets pass, held against plans as SQLite writes them."""
+        for plan in ("SEARCH notes USING INDEX notes_one_brief (job=?) / "
+                     "USE TEMP B-TREE FOR ORDER BY",
+                     "SEARCH notes USING INDEX notes_one_of_a_meeting (job=? AND meeting=?)",
+                     "SEARCH notes USING INDEX notes_one_of_a_day (job=? AND day=?) / "
+                     "USE TEMP B-TREE FOR ORDER BY"):
+            self.assertRegex(plan, self.ONE_NOTE_AT_MOST)
+        for plan in ("SEARCH notes USING INDEX notes_one_of_a_meeting (job=?) / "
+                     "USE TEMP B-TREE FOR ORDER BY",
+                     "SEARCH notes USING INDEX notes_one_of_a_day (job=?) / "
+                     "USE TEMP B-TREE FOR ORDER BY",
+                     "SEARCH notes USING INDEX sqlite_autoindex_notes_1 (job=?) / "
+                     "USE TEMP B-TREE FOR ORDER BY",
+                     "SCAN notes / USE TEMP B-TREE FOR ORDER BY"):
+            self.assertNotRegex(plan, self.ONE_NOTE_AT_MOST)
 
 
 class Asking(NotesCase):

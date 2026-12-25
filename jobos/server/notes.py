@@ -367,8 +367,10 @@ class Notes:
         found: list[dict] = []
         more = False
         with self._lock:
-            # The rows come in the order of the index `notes_by_job_changed`, so nothing
-            # is sorted, and each is weighed and dropped before the next is read.
+            # The rows come in the order of the index `notes_by_job_changed`, or, where
+            # one note at most can answer (the brief, the record of one meeting or of one
+            # day), through the index that holds the job to one. So the job's notes are
+            # never sorted, and each is weighed and dropped before the next is read.
             rows = self._connection.execute(query + " ORDER BY changed DESC, id DESC", values)
             try:
                 for row in rows:
