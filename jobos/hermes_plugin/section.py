@@ -28,6 +28,10 @@ BRIEF_CHARACTERS = 2000
 """How much of the brief the section holds. The section is part of every request to the
 model, and `jobos_recall` gives a longer brief whole."""
 
+NAME_CHARACTERS = 100
+"""How much of the job's name the section shows. A name is the person's text and has no
+bound in the server's records, and the section is part of every request to the model."""
+
 THREAD = "jobos-brief"
 """The name of the thread that asks the server."""
 
@@ -85,9 +89,13 @@ def _asked(settings: dict) -> dict | None:
 
 
 def _told(job: str, answer: dict | None) -> str:
-    """The section, from what the server answered. It raises for no answer and for one
-    that is not what a server gives."""
-    name = str(answer["job"].get("name") or job)
+    """The section, from what the server answered. It raises for no answer, for one that
+    is not what a server gives, and for one about another job than the one asked for."""
+    about = answer["job"]
+    if about["slug"] != job:
+        raise ValueError("the answer is about another job")
+    # The name is shown as one line, so that nothing in it reads as a line of the section.
+    name = " ".join(str(about.get("name") or "").split())[:NAME_CHARACTERS] or job
     said = [f"This agent works for the job {name}, whose short name on the JobOS server is "
             f"`{job}`. The `jobos_` tools look into the recordings, the meetings and the notes "
             f"of this job and of no other. {INFORMATION}"]

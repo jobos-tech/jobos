@@ -1170,6 +1170,51 @@ class Section(Memory):
             "This agent works for the job acme, whose short name on the JobOS server is "
             "`acme`. "), self.section())
 
+    def named(self, name):
+        """How the section begins for a job that the server gives this name."""
+        self.kept.jobs["acme"] = name
+        text = self.section()
+        self.assertTrue(text.endswith(", whose short name on the JobOS server is `acme`. The "
+                                      "`jobos_` tools look into the recordings, the meetings "
+                                      "and the notes of this job and of no other. "
+                                      + self.INFORMATION + "\n\nThe person has written "
+                                      "nothing about this job yet. The command for it is "
+                                      "`jobos server brief acme FILE`."), text)
+        self.assertTrue(text.startswith("This agent works for the job "), text)
+        return text.removeprefix("This agent works for the job ").partition(", whose short")[0]
+
+    def test_the_jobs_name_is_shown_as_one_line(self):
+        """A name is the person's text. Nothing in it reads as a line of the section's own."""
+        self.assertEqual(self.named("  Acme\n\nLtd\tof\r\n the \x0b anvil\u2028makers\x85 "),
+                         "Acme Ltd of the anvil makers")
+        self.assertEqual(self.named("Acme Ltd"), "Acme Ltd")
+        # A name of nothing but white space is none, and the job goes by its short name.
+        self.assertEqual(self.named(" \n\t "), "acme")
+
+    def test_a_long_name_is_cut_after_100_characters(self):
+        self.assertEqual(section.NAME_CHARACTERS, 100)
+        self.assertEqual(self.named("N" * 99 + "XY" + "n" * 10_000), "N" * 99 + "X")
+        self.assertEqual(self.named("N" * 99 + "X"), "N" * 99 + "X")
+        # The 100 characters are counted in the line that is shown.
+        self.assertEqual(self.named("a" * 50 + " \n" * 30 + "b" * 49 + "cd"),
+                         "a" * 50 + " " + "b" * 49)
+
+    def test_an_answer_about_another_job_is_taken_for_none(self):
+        """The section says of this job what the server said of this job."""
+        brief = {"text": "Globex sells hammers."}
+        for about in ({"slug": "globex", "name": "Globex"}, {"slug": "ACME", "name": "Acme"},
+                      {"slug": "acme ", "name": "Acme"}, {"slug": "", "name": "Acme"},
+                      {"slug": None, "name": "Acme"}, {"name": "Acme"}):
+            for said in (brief, None):
+                answer = json.dumps({"job": about, "brief": said}).encode()
+                with self.subTest(about=about, brief=said), \
+                        mock.patch.object(tools.Server, "about_job", return_value=answer):
+                    self.assertEqual(self.section(), self.UNANSWERED)
+        # The control: the same answer about the job that was asked for is taken.
+        answer = json.dumps({"job": {"slug": "acme", "name": "Acme"}, "brief": brief}).encode()
+        with mock.patch.object(tools.Server, "about_job", return_value=answer):
+            self.assertTrue(self.section().endswith("follows.\n\nGlobex sells hammers."))
+
     def test_a_long_brief_is_cut_to_its_first_2000_characters(self):
         brief = self.note("brief", "About Acme", "b" * 1999 + "XY")
         text = self.section()
