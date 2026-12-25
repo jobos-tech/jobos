@@ -9,6 +9,7 @@ behaves about permissions as macOS 27 does:
 - What a person allowed holds for one exact build of an ad hoc signed application. For another
   build the entry stays in the list, switched on, and allows nothing: the screen is refused
   without a question until the entry is gone. For the microphone macOS asks anew by itself.
+- An entry can be removed once macOS has opened the application, and not before.
 - `open -o` writes at the end of a file that is there.
 
 The stand-in's programs are the whole `PATH` while a test runs, beside links to the few programs
@@ -59,6 +60,7 @@ STAND_IN_MAC names:
     screen      for each name that macOS has an entry for: the code it holds for, its switch
     microphone  the same for the microphone
     noted       whether the application has noted for itself that it has asked before
+    known       whether macOS has opened the application, and so knows its identifier
     allows      which of the two the person allows when asked
 """
 import hashlib
@@ -124,10 +126,14 @@ if tool == "JobOS":
         ask("microphone")
     if not allowed("screen"):
         kept = mac["screen"].get(name)
+        if mac["noted"]:
+            # The application has asked before, so it opens System Settings by itself, and
+            # has macOS ask after that.
+            mac["asked"].append([name, "System Settings"])
         if kept is None:
             ask("screen")
         elif not kept["on"] and "screen" in mac["allows"]:
-            kept["on"] = True       # in System Settings, which the application opens
+            kept["on"] = True       # in System Settings
         mac["noted"] = True
     end(0 if allowed("screen") else 6)
 
@@ -147,6 +153,7 @@ if tool == "open":
         end(1, complaint=f"The file {bundle} does not exist.")
     if "-W" not in options or "-n" not in options:
         end(1, complaint="this stand-in only opens a new instance that is waited for")
+    mac["known"] = True
     FILE.write_text(json.dumps(mac))
     with open(answer or os.devnull, "a") as out:
         subprocess.run([str(program), *words], env=dict(os.environ, STAND_IN_OPENED="JobOS"),
@@ -164,7 +171,33 @@ if tool == "swiftc":
     Path(program).write_text(f'#!/bin/sh\n# {build}\nexec {fake} "$0" "$@"\n')
     Path(program).chmod(0o755)
     end()
-if tool == "codesign" and words[0] in ("--force", "--verify"):
+if tool == "codesign" and words[0] == "--force":
+    # A signature with a certificate is one file more in the bundle.
+    identity = words[words.index("-s") + 1]
+    if identity != "-":
+        Path(words[-1], "Contents", "certificate").write_text(identity)
+    end()
+if tool == "codesign" and words[0] == "--verify":
+    end()
+if tool == "codesign" and words[:2] == ["-d", "-r-"]:
+    # What a signature is held to: the certificate, or the one build that was signed ad hoc.
+    signed = Path(words[2], "Contents", "certificate")
+    program = Path(words[2], "Contents", "MacOS", "JobOS")
+    if not program.is_file():
+        end(1, complaint=f"{words[2]}: code object is not signed at all")
+    end(0, f'designated => identifier "{IDENTIFIER}" and certificate leaf = H"{signed.read_text()}"'
+        if signed.is_file() else f'# designated => cdhash H"{code(program)}"',
+        f"Executable={program}")
+if tool == "tccutil" and words[0] == "reset":
+    # macOS knows the identifier of an application once it has opened it.
+    if words[2] != IDENTIFIER or not mac["known"]:
+        end(64, complaint=f'tccutil: No such bundle identifier "{words[2]}"')
+    mac[{"ScreenCapture": "screen", "Microphone": "microphone"}[words[1]]].pop("JobOS", None)
+    end(0, f"Successfully reset {words[1]} approval status for {words[2]}")
+if tool == "defaults" and words == ["delete", IDENTIFIER, "asked"]:
+    if not mac["noted"]:
+        end(1, complaint=f"Could not find key 'asked' in domain '{IDENTIFIER}'.")
+    mac["noted"] = False
     end()
 if tool == "uname":
     end(0, {"-s": "Darwin", "-m": "arm64"}[words[0]])
@@ -182,7 +215,7 @@ class Mac:
         self.file, self.fake = root / "mac.json", root / "mac.py"
         self.fake.write_text(MAC, encoding="utf-8")
         self.put({"calls": [], "asked": [], "screen": {}, "microphone": {}, "noted": False,
-                  "allows": ["microphone", "screen"], "fails": []})
+                  "known": False, "allows": ["microphone", "screen"], "fails": []})
         for name in PROGRAMS:
             self.script(self.bin / name, name)
         for name in LINKED:
@@ -441,6 +474,114 @@ class BesideARecorder(Building):
                 self.assertEqual("The recorder is recording" in said, runs, said)
                 self.assertEqual(self.build(build=name)[0], 1 if runs else 0)
                 self.assertEqual(name in self.program.read_text(encoding="utf-8"), not runs)
+
+
+@on_a_stand_in_mac
+class AnotherBuild(Building):
+    """What macOS keeps about the application once another build is in its place."""
+
+    SAME = "It is the same as the one that was there, so what macOS allows it stays."
+    FORGOTTEN = ("It is a different build from the one that was there, so macOS was told to "
+                 "forget what it allowed that one.")
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.client("allow")[0], 0)
+        self.mac.change(asked=[], calls=[])
+
+    def test_a_changed_application_is_new_to_macos_which_asks_anew(self):
+        code, out, err = self.build()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
+                                                  [APPLICATION, "screen"]],
+                         "both questions, and no window of System Settings before them")
+        at = out.find(self.FORGOTTEN)
+        self.assertTrue(0 < at < out.find("macOS asks about the application JobOS now"), out)
+        self.assertEqual(out.splitlines()[-1],
+                         "macOS lets JobOS record the screen, the sound the Mac plays and the "
+                         "microphone.")
+        self.assertEqual(self.mac.calls("tccutil"),
+                         [["reset", "ScreenCapture", "tech.jobos.recorder"]],
+                         "for the microphone macOS asks anew by itself")
+
+    def test_a_build_that_changes_nothing_leaves_what_macos_keeps_alone(self):
+        self.build(build="the first build")
+        kept = self.mac.kept
+        self.mac.change(asked=[], calls=[])
+        code, out, err = self.build(build="the first build")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(self.SAME, out)
+        self.assertNotIn("asks", out)
+        after = self.mac.kept
+        self.assertEqual([after[name] for name in ("screen", "microphone", "noted")],
+                         [kept[name] for name in ("screen", "microphone", "noted")])
+        self.assertEqual((after["asked"], self.mac.calls("tccutil"), self.mac.calls("open")),
+                         ([], [], []))
+
+    def test_one_that_is_signed_with_a_certificate_is_left_alone(self):
+        for build in ("the second build", "the third build"):
+            with self.subTest(build):
+                code, out, err = self.build(build=build, JOBOS_SIGN_IDENTITY="JobOS signing")
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual((self.mac.calls("tccutil"), self.mac.calls("open")), ([], []))
+                for sentence in (self.SAME, self.FORGOTTEN):
+                    self.assertNotIn(sentence, out)
+
+    def test_an_identity_that_stands_for_none_is_the_ad_hoc_signature(self):
+        for number, identity in enumerate(("", "-")):
+            with self.subTest(identity):
+                _, out, _ = self.build(build=f"build {number}", JOBOS_SIGN_IDENTITY=identity)
+                self.assertIn(self.FORGOTTEN, out)
+
+    def test_where_none_was_there_nothing_is_forgotten_and_the_command_that_asks_is_named(self):
+        shutil.rmtree(self.app)
+        code, out, err = self.build()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual((self.mac.calls("tccutil"), self.mac.calls("open")), ([], []))
+        self.assertEqual(out.splitlines()[-1], "`jobos client allow` has macOS ask whether it "
+                                               "may use the screen and the microphone.")
+
+    def test_an_application_that_macos_never_opened_can_be_replaced_too(self):
+        self.mac.change(known=False, noted=False, screen={}, microphone={})
+        code, out, err = self.build()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(self.FORGOTTEN, out)
+        self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
+                                                  [APPLICATION, "screen"]])
+
+    def test_a_build_into_a_directory_that_is_named_asks_about_the_one_that_is_there(self):
+        elsewhere = self.home / "elsewhere"
+        self.mac.install(elsewhere / "JobOS.app")
+        self.build("--to", str(elsewhere))
+        opened = {next(word for word in words if word.endswith(".app"))
+                  for words in self.mac.calls("open")}
+        self.assertEqual(opened, {str(elsewhere / "JobOS.app")})
+
+    def test_where_macos_does_not_forget_it_the_steps_by_hand_are_named(self):
+        for number, (how, said) in enumerate((
+                (lambda: self.mac.change(fails=["tccutil"]), "the stand-in for tccutil fails"),
+                ((self.mac.bin / "tccutil").unlink, "'tccutil'"))):
+            with self.subTest(said):
+                how()
+                code, out, err = self.build(build=f"build {number}")
+                self.assertEqual((code, self.mac.kept["asked"]), (0, []),
+                                 "built, and nothing asked")
+                self.assertNotIn(self.FORGOTTEN, out)
+                self.assertEqual(err.count("\n"), 1)
+                self.assertTrue(err.startswith("jobos: "), err)
+                self.assertIn(said, err)
+                steps = [err.find(step) for step in (
+                    "Privacy & Security, Screen & System Audio Recording", "select JobOS",
+                    "minus sign under the list", "`jobos client allow`")]
+                self.assertNotIn(-1, steps, err)
+                self.assertEqual(steps, sorted(steps))
+
+    def test_a_person_who_refuses_has_the_application_all_the_same(self):
+        self.mac.change(allows=[])
+        code, out, err = self.build()
+        self.assertEqual(code, 0, "the application is in place")
+        self.assertIn(self.FORGOTTEN, out)
+        self.assertIn("macOS does not let JobOS record the screen", err)
 
 
 class TheStatus(unittest.TestCase):

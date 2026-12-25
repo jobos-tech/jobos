@@ -394,11 +394,8 @@ class WithoutBuilding(AMac):
 
 BUILT = """Building the JobOS helper application. This takes about a minute.
 The helper application is at {app}.
-{more}macOS asks for the screen and the microphone in its name when the recorder first starts:
-`jobos client allow` asks now.
+{more}`jobos client allow` has macOS ask whether it may use the screen and the microphone.
 """
-REPLACED = ("It replaces the one that was there, so macOS may ask for the screen and the "
-            "microphone again: an ad hoc signature stands for one exact build.\n")
 NOT_BUILT = "jobos: the helper application was not built: its build script ended with status 1."
 
 
@@ -461,15 +458,18 @@ class Build(AMacWithTools):
         self.assertEqual(calls, built(work, work / "out" / "JobOS.app"))
         self.assertEqual(self.outside(), outside, "nothing is written outside the home")
 
-    def test_a_second_build_replaces_the_first_and_says_that_macos_may_ask_again(self):
+    def test_a_second_build_replaces_the_first_and_has_macos_asked_about_it(self):
         self.build(STAND_IN_BUILD="the first build")
         for number, identity in enumerate((None, "", "-")):
-            with self.subTest(identity):
+            with self.subTest(identity), \
+                    mock.patch.object(macos_build, "_ask_anew") as asks_anew:
                 (self.app / "Contents" / "left by the build before").touch()
                 signing = {} if identity is None else {"JOBOS_SIGN_IDENTITY": identity}
                 code, out, err = self.build(STAND_IN_BUILD=f"build {number}", **signing)
                 self.assertEqual((code, err), (0, ""))
-                self.assertEqual(out, BUILT.format(app=self.app, more=REPLACED))
+                self.assertEqual(out, "".join(BUILT.format(app=self.app, more="")
+                                              .splitlines(keepends=True)[:2]))
+                asks_anew.assert_called_once_with(self.program)
                 self.assertEqual(tree(self.own), self.fresh(f"build {number}"))
                 self.assertEqual([path.name for path in self.own.iterdir()], ["JobOS.app"])
 
@@ -661,7 +661,8 @@ class TheSetupsOffer(AMacWithTools):
                     "1 of 2 missing.", OFFER[0],
                     "Building the JobOS helper application. This takes about a minute.\n",
                     f"The helper application is at {self.app}.\n",
-                    "`jobos client allow` asks now.\n",
+                    "`jobos client allow` has macOS ask whether it may use the screen and the "
+                    "microphone.\n",
                     "This computer has what the recorder needs.\n"])
                 self.assertEqual(tree(self.own), self.fresh())
                 self.assertEqual(self.looks, 2, "checked again after the build, and no more")
@@ -710,7 +711,8 @@ class TheSetupsOffer(AMacWithTools):
                 self.looks = 0
                 goes_on, out, _ = self.step(answers, yes=yes)
                 self.assertEqual(goes_on, True)
-                self.assertEqual(len(self.tools.calls()), 3, "one build")
+                compiled = [noted for noted in self.tools.calls() if noted.startswith("swiftc ")]
+                self.assertEqual(len(compiled), 1, "one build")
                 self.assertEqual(out.count("Building the JobOS helper application."), 1)
                 self.assertEqual(self.person.questions, [OFFER, WHAT_NOW, WHAT_NOW][:len(answers)])
 

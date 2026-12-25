@@ -15,6 +15,14 @@ No application is replaced while a recorder runs. The recorder works through the
 once another one is in its place, also one that is the same to the byte, macOS gives the running
 one no picture any more. Where no application is, a build takes nothing from a recorder: it starts
 without the application too, and records once it is there.
+
+What a person allowed holds for one exact build of an application that is signed ad hoc. To
+another build macOS refuses the screen, and it asks nothing, because it still has an entry for
+the application: the switch in System Settings stands at on, and switching it off and on again
+changes nothing. So where a build has replaced one that differs from it, macOS is told to
+forget that entry, and is then asked about the new one as `jobos client allow` has it asked. An
+application that is signed with a certificate of the person's own is left alone: what macOS
+goes by is then the certificate, which is the same for every build.
 """
 
 from __future__ import annotations
@@ -22,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -104,6 +113,8 @@ def build(to: str | None, system: str) -> int:
               "client stop`. After the build, `jobos client autostart on` starts it again if "
               "it is the one that starts at login.", file=sys.stderr)
         return 1
+    ad_hoc = os.environ.get("JOBOS_SIGN_IDENTITY", "") in ("", "-")
+    before = _requirement(target) if ad_hoc and os.path.lexists(target) else ""
     print("Building the JobOS helper application. This takes about a minute.", flush=True)
     try:
         directory.mkdir(parents=True, exist_ok=True)
@@ -128,16 +139,63 @@ def build(to: str | None, system: str) -> int:
               file=sys.stderr)
         return 1
     print(f"The helper application is at {target}.")
-    if replaced and os.environ.get("JOBOS_SIGN_IDENTITY", "") in ("", "-"):
-        print("It replaces the one that was there, so macOS may ask for the screen and the "
-              "microphone again: an ad hoc signature stands for one exact build.")
     if directory not in macos.app_dirs():
         print("The recorder does not look there by itself. Its settings have to name the "
               f"application as `app`, in {supervisor.settings_path()}:")
         print(f"    {json.dumps({'app': str(target / macos.PROGRAM)})}")
-    print("macOS asks for the screen and the microphone in its name when the recorder first "
-          "starts:\n`jobos client allow` asks now.")
+    if not replaced or not ad_hoc:
+        print("`jobos client allow` has macOS ask whether it may use the screen and the "
+              "microphone.")
+    elif before and _requirement(target) == before:
+        print("It is the same as the one that was there, so what macOS allows it stays.")
+    else:
+        _ask_anew(target / macos.PROGRAM)
     return 0
+
+
+def _requirement(app: Path) -> str:
+    """What macOS goes by when it looks up what it allows the application at `app`, in the words
+    of `codesign`: of an ad hoc signature the hash of the one build that was signed. Empty where
+    the application has no signature that can be read."""
+    return subprocess.run(["codesign", "-d", "-r-", str(app)], stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                          errors="replace").stdout.strip()
+
+
+def _ask_anew(program: Path) -> None:
+    """Have macOS forget what it kept for the build that `program` has taken the place of, and
+    ask about the new one. Where macOS does not forget it, the steps by hand are named.
+
+    Only the entry for the screen is in the way. The one for the microphone holds for the build
+    before alone, and macOS asks about the new one by itself. The application notes for itself
+    that it has asked before, and from then on opens System Settings before it has macOS ask.
+    That is of use only where macOS asks nothing any more, so the note goes too.
+    """
+    from jobos.client import cli
+    from jobos.client.recorder import macos
+
+    identifier = plistlib.loads(source("Info.plist").read_bytes())["CFBundleIdentifier"]
+    # macOS knows the identifier of an application only once it has opened the application.
+    macos.allowed(str(program))
+    try:
+        done = subprocess.run(["tccutil", "reset", "ScreenCapture", identifier],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              errors="replace")
+        failed = done.returncode != 0 and (done.stderr.strip() or f"status {done.returncode}")
+        subprocess.run(["defaults", "delete", identifier, "asked"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as error:
+        failed = str(error)
+    if failed:
+        print("jobos: this is a different build from the one that was there, and macOS did not "
+              f"forget what it allowed that one ({failed}). Until it has, it gives the new one "
+              "no picture. In System Settings, under Privacy & Security, Screen & System Audio "
+              "Recording, select JobOS and press the minus sign under the list. Then `jobos "
+              "client allow` has macOS ask again.", file=sys.stderr)
+        return
+    print("It is a different build from the one that was there, so macOS was told to forget what "
+          "it allowed that one.")
+    cli._allow_macos({"app": str(program)})
 
 
 def _put(built: Path, target: Path, aside: Path) -> bool:
