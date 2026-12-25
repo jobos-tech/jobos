@@ -985,6 +985,8 @@ class PortalSession(Desktop):
         # The `GLibUnix` of a newer binding, for the tests that give it to the holder.
         self.unix = mock.Mock(spec=["signal_add"])
         self.portal = linux.Portal(self.dbus, self.glib)
+        # This one listens for an interrupt by now. A test counts what it does itself.
+        self.glib.unix_signal_add.reset_mock()
         self.cast = self.portal.cast
         self.server = mock.Mock()
         self.address = self.root / "runtime" / "holder.sock"
@@ -1156,7 +1158,7 @@ class PortalSession(Desktop):
         glib = mock.Mock(spec=["MainLoop", "io_add_watch", "source_remove", "PRIORITY_DEFAULT",
                                "IO_IN"])
         glib.io_add_watch.return_value = 10
-        self.unix.signal_add.side_effect = [11, 12]
+        self.unix.signal_add.side_effect = [9, 11, 12]
         portal = linux.Portal(self.dbus, glib, self.unix)
         portal.session = "/session"
 
@@ -1168,8 +1170,10 @@ class PortalSession(Desktop):
         glib.MainLoop.return_value.run.side_effect = hang_up
         self.assertEqual(portal.serve(self.server, 46), "reopen")
         self.assertEqual([call.args[:2] for call in self.unix.signal_add.call_args_list],
-                         [(glib.PRIORITY_DEFAULT, signal.SIGHUP),
+                         [(glib.PRIORITY_DEFAULT, signal.SIGINT),
+                          (glib.PRIORITY_DEFAULT, signal.SIGHUP),
                           (glib.PRIORITY_DEFAULT, signal.SIGTERM)])
+        # The one for the interrupt stays for as long as the holder lives.
         self.assertEqual([call.args for call in glib.source_remove.call_args_list],
                          [(10,), (11,), (12,)])
 
@@ -1181,14 +1185,14 @@ class PortalSession(Desktop):
         portal.session = "/session"
         self.assertEqual(portal.serve(self.server, 46), "stop")
         self.assertEqual([call.args[1] for call in self.glib.unix_signal_add.call_args_list],
-                         [signal.SIGHUP, signal.SIGTERM])
+                         [signal.SIGINT, signal.SIGHUP, signal.SIGTERM])
         unix.signal_add_full.assert_not_called()
 
     def test_the_program_gives_the_portal_the_unix_namespace_of_its_binding(self):
         code, said = self.hold_program("restore", *self.opening("first"), signal.SIGTERM,
                                        unix=self.unix)
         self.assertEqual((code, said), (0, [{"consent": "granted"}]))
-        self.assertEqual(self.unix.signal_add.call_count, 2)
+        self.assertEqual(self.unix.signal_add.call_count, 3)
         self.glib.unix_signal_add.assert_not_called()
 
     def test_the_unix_namespace_is_asked_for_by_its_version_before_it_is_imported(self):

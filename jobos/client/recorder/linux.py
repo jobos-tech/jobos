@@ -776,6 +776,29 @@ class Portal:
         self.session = None
         self.deadline = None    # monotonic time by which `open` must have its answers
         self.why = ""           # what explains that the desktop ended the last session
+        self.running = None     # the main loop that runs, or ran last
+        self.interrupted = False
+        # For as long as this program lives. When such a source is removed, GLib puts the
+        # system's default in its place and not Python's handler, so an interrupt between two
+        # loops with a source of their own would kill the program.
+        self.on_signal(glib.PRIORITY_DEFAULT, signal.SIGINT, self._interrupt)
+
+    def _interrupt(self) -> bool:
+        self.interrupted = True
+        self.running.quit()
+        return True
+
+    def _run(self, loop) -> None:
+        """Run `loop` until something quits it. An interrupt does, and is raised from here.
+
+        The binding's own `run` takes over an interrupt that nothing else handles, and loses one
+        that comes after that and before the loop runs. It leaves interrupts alone where GLib
+        has a source for them, and GLib keeps one until the loop runs.
+        """
+        self.running = loop
+        loop.run()
+        if self.interrupted:
+            raise KeyboardInterrupt
 
     def _close(self, path, interface) -> None:
         target = self.bus.get_object(BUS, path, introspect=False)
@@ -818,7 +841,7 @@ class Portal:
                 timer = self.glib.timeout_add(left, loop.quit)
             method(*arguments, self.dbus.Dictionary(options, signature="sv"),
                    reply_handler=lambda handle: None, error_handler=failed)
-            loop.run()
+            self._run(loop)
         finally:
             match.remove()
             # A timer that has fired is gone already.
@@ -894,14 +917,14 @@ class Portal:
             loop.quit()
 
         self._ask_whether_dark(told)
-        loop.run()
+        self._run(loop)
         return said[0]
 
     def rest(self, seconds) -> None:
         """Let that many seconds pass."""
         loop = self.glib.MainLoop()
         self.glib.timeout_add(int(1000 * seconds), loop.quit)
-        loop.run()
+        self._run(loop)
 
     def serve(self, server, node) -> str:
         """Give every feeder that connects to `server` a connection of its own, until something
@@ -978,7 +1001,7 @@ class Portal:
                    self.on_signal(glib.PRIORITY_DEFAULT, signal.SIGHUP, reopen),
                    self.on_signal(glib.PRIORITY_DEFAULT, signal.SIGTERM, stop)]
         try:
-            loop.run()
+            self._run(loop)
         finally:
             # From here on a close is this program's own and not to be reported.
             for match in matches:

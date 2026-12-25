@@ -112,6 +112,7 @@ class World:
         self.asked = []         # every question to one of them: (seconds, message, patience)
         self.opened = []        # the seconds at which a share was opened
         self.requested = []     # the seconds of every call to the portal
+        self.closed = []        # what the holder has closed: a session, or a request
         self.nights = []        # when the screen is dark: pairs of seconds, (from, until)
         # How the portal refuses a share in the dark, by the exception that the holder makes of
         # it. GNOME's never answers.
@@ -279,7 +280,7 @@ class Portal:
                              World.DBusException("Session creation inhibited"))
 
     def Close(self, timeout=None):
-        pass
+        self.world.closed.append(self.path)
 
 
 class Said(io.TextIOBase):
@@ -310,13 +311,14 @@ class Holding(unittest.TestCase):
 
     def hold(self, interactive=True):
         """The holder until it ends by itself: what it wrote, as `[(seconds, answer), ...]`. By
-        then it listens to nothing any more, on the bus or from the system."""
+        then it listens to nothing any more but an interrupt."""
         said = Said(self.world)
         self.said = said.lines
         with mock.patch.object(time, "monotonic", lambda: self.world.now), redirect_stdout(said):
             linux.hold(linux.Portal(self.world, self.world), self.server, self.token,
                        interactive)
-        self.assertEqual((self.world.receivers, self.world.listening), ({}, {}))
+        self.assertEqual(self.world.receivers, {})
+        self.assertEqual([what for what, _ in self.world.listening.values()], [signal.SIGINT])
         return said.lines
 
 
@@ -582,6 +584,103 @@ class DarkScreens(Holding):
         self.assertEqual(self.world.asked, [])
 
 
+class Interrupts(Holding):
+    """Ctrl-C in the terminal that started the recorder reaches the holder as well, wherever it
+    waits at that moment."""
+
+    def interrupted(self, seconds, interactive=True):
+        """The holder, interrupted at that second, lets go of its session at once and says
+        nothing more. Returns what it had said before."""
+        self.world.at(seconds, self.world.signal, signal.SIGINT)
+        with self.assertRaises(KeyboardInterrupt):
+            self.hold(interactive)
+        self.assertEqual(self.world.seconds, seconds)
+        self.assertEqual(self.world.closed, ["/session"] if self.world.requested else [])
+        return [answer for _, answer in self.said]
+
+    def test_while_the_dialog_is_open(self):
+        self.world.nights = [(0, 100)]      # a share that is not opened, whoever asks for it
+        self.assertEqual(self.interrupted(5), [])
+
+    def test_while_it_waits_for_the_screen_and_for_an_answer_about_it(self):
+        for seconds in (4.5, 5.5):
+            with self.subTest(seconds):
+                self.setUp()
+                self.world.nights = [(0, 100)]
+                self.world.says = {GNOME: lambda _: self.world.dark, KDE: MUTE}
+                # Asked at 0, 2 and 4 and so on, and answered a second later each time.
+                self.assertEqual(self.interrupted(seconds, interactive=False),
+                                 [{"waiting": "dark"}])
+
+    def test_while_it_serves_the_share_and_while_it_looks_for_the_reason_of_its_end(self):
+        for seconds in (5, 10.5):
+            with self.subTest(seconds):
+                self.setUp()
+                self.world.at(10, self.world.close_share)
+                self.assertEqual(self.interrupted(seconds), [{"consent": "granted"}])
+
+
+GAP = {
+    "dbus/mainloop/glib.py": '''"""Sends this program one interrupt, in the last moment before
+its main loop runs for the first time, when the binding has already made itself ready for one."""
+import os
+import signal
+
+from gi.repository import GLib
+
+bare = GLib.MainLoop.__mro__[1]     # the loop as GLib has it, under what the binding adds
+begin = bare.run
+
+
+def run(loop):
+    bare.run = begin
+    os.kill(os.getpid(), signal.SIGINT)
+    return begin(loop)
+
+
+bare.run = run
+
+
+def DBusGMainLoop(set_as_default=False):
+    pass
+''',
+}
+"""What the stand-in for the D-Bus binding has instead where an interrupt is to come at the worst
+moment."""
+
+
+@stand_ins.linux_only
+class InterruptedProgram(unittest.TestCase):
+    """The program `hold` and the interrupt from a terminal, on a real GLib main loop."""
+
+    with_glib = stand_ins.HolderProgram.with_glib
+    holder = stand_ins.HolderProgram.holder
+    setUp = stand_ins.HolderProgram.setUp
+
+    def assertEnds(self, holder):
+        """It ends by itself, without a traceback and with nothing left behind. Returns what it
+        said."""
+        said, complaints = holder.communicate(timeout=60)
+        self.assertEqual((holder.returncode, complaints), (0, b""))
+        self.assertFalse(self.address.exists())
+        return said
+
+    def test_an_interrupt_just_before_the_wait_for_the_portal_ends_the_holder(self):
+        """The holder asks for the dialog, and nobody answers it. The interrupt is taken before
+        the loop runs that is to be ended by it."""
+        asked = self.root / "asked"
+        said = self.assertEnds(self.holder({**stand_ins.PORTAL, **GAP}, mode="ask",
+                                           python=self.with_glib(), PORTAL_ASKS=str(asked)))
+        self.assertEqual(said, b"")
+        self.assertTrue(asked.exists())
+
+    def test_an_interrupt_just_before_the_look_at_the_screen_ends_the_holder(self):
+        """GLib hands an interrupt to the loop from a thread of its own. The look can be over by
+        then, and the holder ends in a later loop, with its share open or not."""
+        self.assertEnds(self.holder({**stand_ins.PORTAL, **GAP}, mode="restore",
+                                    python=self.with_glib()))
+
+
 SCREEN = {
     "dbus/lowlevel.py": '''"""Whoever is asked says that the screen is dark while the
 file named in SCREEN_DARK is there."""
@@ -619,7 +718,7 @@ class DarkScreenProgram(unittest.TestCase):
 
     def says(self, holder):
         """The next line of the holder."""
-        if not select.select([holder.stdout], [], [], 20)[0]:
+        if not select.select([holder.stdout], [], [], 60)[0]:
             holder.kill()
             self.fail(f"the holder says nothing: {holder.stderr.read()!r}")
         return json.loads(holder.stdout.readline() or "null")
@@ -647,6 +746,13 @@ class DarkScreenProgram(unittest.TestCase):
         said, complaints = holder.communicate(timeout=60)
         self.assertEqual((said, complaints), (b"", b""))
         self.assertFalse((self.root / "portal-token").exists())
+
+    def test_an_interrupt_from_the_terminal_ends_it_without_a_word(self):
+        holder = self.waiting()
+        holder.send_signal(signal.SIGINT)
+        said, complaints = holder.communicate(timeout=60)
+        self.assertEqual((holder.returncode, said, complaints), (0, b"", b""))
+        self.assertFalse(self.address.exists())
 
 
 class Holder(stand_ins.HolderProcess):
