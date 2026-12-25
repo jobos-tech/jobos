@@ -60,6 +60,7 @@ import math
 import subprocess
 import sys
 import threading
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -89,6 +90,10 @@ BUILT_IN = "built in"
 MODEL = "small"
 """The model used where the settings name none: one that knows many languages and that a
 processor without a graphics card gets through in reasonable time."""
+
+RATE = 16000
+"""Samples a second in the sound that the built-in recognizer takes as samples. The sound of a
+meeting is written at this rate (`transcribe.RATE`)."""
 
 
 class EngineError(Exception):
@@ -216,13 +221,36 @@ def install_line() -> str:
     return f"uv tool install --with {PACKAGE} " + (f'"{source}"' if " " in source else source)
 
 
+def _samples(path: Path | str) -> Any:
+    """What the built-in recognizer is given to hear of the WAV file at `path`: its samples,
+    each a number from -1 to 1, as an array of numpy's 32-bit floats.
+
+    Given a file, `faster-whisper` decodes it with a package of its own choosing, PyAV, and
+    a release of the one can fail to fit a release of the other: every transcript then ends
+    in an error of that decoder. The sound of a meeting is a file that JobOS wrote, mono,
+    in 16 bits and at `RATE`, so it needs no decoder. A file of another form, and one that
+    is no WAV file, is given by its path, for the package to decode.
+    """
+    try:
+        with wave.open(str(path), "rb") as sound:
+            form = sound.getnchannels(), sound.getsampwidth(), sound.getframerate()
+            if form != (1, 2, RATE):
+                return str(path)
+            frames = sound.readframes(sound.getnframes())
+    except (wave.Error, EOFError):
+        return str(path)
+    # The package needs numpy itself, so it is there wherever the package is.
+    import numpy
+    return numpy.frombuffer(frames, dtype="<i2").astype(numpy.float32) / 32768.0
+
+
 class FasterWhisper:
     """Whisper through the package `faster-whisper`, on the processor.
 
     The model is loaded with 8-bit weights (`int8`), which is what makes it fit and run on
     a processor, and the package's voice detection is on, so that stretches without a voice
     are not given to the model at all: a recognizer that is handed silence writes words
-    over it.
+    over it. The model is given the samples of a file and not the file (`_samples`).
     """
 
     name = PACKAGE
@@ -243,7 +271,7 @@ class FasterWhisper:
             self._loaded = WhisperModel(self.model, device="cpu", compute_type="int8")
         # The words go in as text that is said to have come before, which is how this
         # recognizer is told that a name exists and how it is written.
-        heard, _ = self._loaded.transcribe(str(path), language=language or None,
+        heard, _ = self._loaded.transcribe(_samples(path), language=language or None,
                                            vad_filter=True,
                                            initial_prompt=", ".join(words) if words else None)
         return [{"start": float(piece.start), "end": float(piece.end), "text": str(piece.text)}

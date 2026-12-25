@@ -4,6 +4,7 @@ how each is called. No recognizer runs here: a stand-in module takes the place o
 
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -12,12 +13,13 @@ import time
 import tomllib
 import types
 import unittest
+import wave
 from importlib import metadata
 from pathlib import Path
 from unittest import mock
 
 from jobos import programs
-from jobos.server import engines
+from jobos.server import engines, transcribe
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -114,6 +116,46 @@ def stand_in_package(calls):
     module = types.ModuleType("faster_whisper")
     module.WhisperModel = WhisperModel
     return module
+
+
+class Samples:
+    """What the stand-in for numpy makes of the bytes of a file: the numbers, and of which
+    kind they are said to be."""
+
+    def __init__(self, values, kind):
+        self.values, self.kind = values, kind
+
+    def astype(self, kind):
+        return Samples([float(value) for value in self.values], kind)
+
+    def __truediv__(self, by):
+        return Samples([value / by for value in self.values], self.kind)
+
+
+def stand_in_numpy():
+    """A module that takes the place of `numpy`, as far as the recognizer's samples are made
+    with it. It reads 16-bit numbers that are written low byte first, and nothing else."""
+    def frombuffer(data, dtype):
+        if dtype != "<i2":
+            raise TypeError(f"the stand-in reads <i2 and not {dtype}")
+        return Samples(list(struct.unpack(f"<{len(data) // 2}h", data)), dtype)
+
+    module = types.ModuleType("numpy")
+    module.float32 = "float32"
+    module.frombuffer = frombuffer
+    return module
+
+
+def sound_file(path, numbers, channels=1, width=2, rate=16000):
+    """Write `numbers` as the samples of a WAV file, mono at 16 bits and 16 kHz unless told
+    otherwise, which is how JobOS writes the sound that it has transcribed."""
+    with wave.open(str(path), "wb") as sound:
+        sound.setnchannels(channels)
+        sound.setsampwidth(width)
+        sound.setframerate(rate)
+        sound.writeframes(struct.pack(f"<{len(numbers)}h", *numbers) if width == 2
+                          else bytes(number % 256 for number in numbers))
+    return path
 
 
 class Choosing(unittest.TestCase):
@@ -272,23 +314,66 @@ class InstalledFrom(unittest.TestCase):
 
 
 class FasterWhisper(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.work = Path(directory.name)
+        self.calls = []
+        modules = mock.patch.dict(sys.modules, {"faster_whisper": stand_in_package(self.calls),
+                                                "numpy": stand_in_numpy()})
+        modules.start()
+        self.addCleanup(modules.stop)
+
+    def heard_by_the_model(self):
+        """What each call of the model's `transcribe` was given to hear."""
+        return [args[0] for name, args, _ in self.calls if name == "transcribe"]
+
     def test_it_is_called_as_a_processor_needs_it(self):
-        calls = []
-        with mock.patch.dict(sys.modules, {"faster_whisper": stand_in_package(calls)}):
-            engine = engines.FasterWhisper({"model": "small"})
-            heard = engine.transcribe(Path("far.wav"), "en", ["Acme", "Globex"])
-            again = engine.transcribe("near.wav")
+        far = sound_file(self.work / "far.wav", [0, 16384, -32768, 32767])
+        near = sound_file(self.work / "near.wav", [-16384])
+        engine = engines.FasterWhisper({"model": "small"})
+        heard = engine.transcribe(far, "en", ["Acme", "Globex"])
+        again = engine.transcribe(str(near))
         self.assertEqual(heard, [{"start": 0.0, "end": 1.5, "text": " Good morning."},
                                  {"start": 2.0, "end": 3.0, "text": " Yes."}])
         self.assertEqual(again, heard)
-        self.assertEqual(calls, [
-            ("model", ("small",), {"device": "cpu", "compute_type": "int8"}),
-            ("transcribe", ("far.wav",), {"language": "en", "vad_filter": True,
-                                          "initial_prompt": "Acme, Globex"}),
+        self.assertEqual([(name, kwargs) for name, _, kwargs in self.calls], [
+            ("model", {"device": "cpu", "compute_type": "int8"}),
+            ("transcribe", {"language": "en", "vad_filter": True,
+                            "initial_prompt": "Acme, Globex"}),
             # The model is loaded once for both sides. Without a language the package
             # decides, and without words it is told nothing.
-            ("transcribe", ("near.wav",), {"language": None, "vad_filter": True,
-                                           "initial_prompt": None})])
+            ("transcribe", {"language": None, "vad_filter": True, "initial_prompt": None})])
+        self.assertEqual(self.calls[0][1], ("small",))
+
+    def test_the_model_is_given_the_samples_of_the_file_and_not_the_file(self):
+        """Given a file, the package decodes it with a decoder of its own, which is one more
+        package that has to fit. JobOS wrote the file and knows its form, so it hands over
+        what the file holds: each sample as a number from -1 to 1, in 32-bit floats."""
+        far = sound_file(self.work / "far.wav", [0, 16384, -32768, 32767])
+        engines.FasterWhisper({}).transcribe(far)
+        [samples] = self.heard_by_the_model()
+        self.assertIsInstance(samples, Samples)
+        self.assertEqual(samples.kind, "float32")
+        self.assertEqual(samples.values, [0.0, 0.5, -1.0, 32767 / 32768])
+
+    def test_a_file_of_another_form_is_given_as_a_file(self):
+        """The samples of a file with two channels, with 8 bits or at another rate are not
+        what the model takes: such a file is left to the package's decoder, as is a file
+        that is no WAV file at all."""
+        others = [sound_file(self.work / "two.wav", [1, 2, 3, 4], channels=2),
+                  sound_file(self.work / "narrow.wav", [1, 2], width=1),
+                  sound_file(self.work / "slow.wav", [1, 2], rate=8000),
+                  self.work / "other.wav", self.work / "empty.wav"]
+        others[3].write_bytes(b"this is no sound at all, whatever its name says")
+        others[4].write_bytes(b"")
+        engine = engines.FasterWhisper({})
+        for path in others:
+            engine.transcribe(path)
+        self.assertEqual(self.heard_by_the_model(), [str(path) for path in others])
+
+    def test_the_engine_reads_at_the_rate_the_sound_is_written_at(self):
+        self.assertEqual(engines.RATE, transcribe.RATE)
 
     def test_the_package_is_imported_by_nothing_but_a_transcript_being_made(self):
         """JobOS has to start, list meetings and say what is missing without the package,
