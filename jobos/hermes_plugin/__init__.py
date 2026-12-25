@@ -13,7 +13,12 @@ argument, so an agent that works for one job has no tool that reaches another.
 
 from __future__ import annotations
 
+import json
+import logging
+
 from . import evening, memory, schemas, section, tools
+
+log = logging.getLogger(__name__)
 
 SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "state_file": "",
             "evening": ""}
@@ -27,7 +32,12 @@ def register(ctx) -> None:
 
     def tool(schema: dict, handler) -> None:
         def handle(args: dict, **kwargs) -> str:
-            return handler(settings(), args or {})
+            try:
+                read = settings()
+            except Exception as error:      # a tool must not raise into the agent
+                return json.dumps({"error": "The JobOS plugin could not read its settings "
+                                            f"from Hermes ({type(error).__name__}: {error})."})
+            return handler(read, args or {})
 
         ctx.register_tool(name=schema["name"], toolset="jobos", schema=schema, handler=handle)
 
@@ -41,7 +51,12 @@ def register(ctx) -> None:
 
     add_section = getattr(ctx, "register_system_prompt_section", None)
     if add_section is not None:     # a Hermes that has no sections for plugins has the tools
-        add_section("jobos-job", section.content(settings), position="after_memory")
+        try:
+            add_section("jobos-job", section.content(settings), position="after_memory")
+        except Exception as error:  # the tools stay, and the daily pass is arranged below
+            log.warning("The JobOS plugin could not register its section of the system "
+                        "prompt (%s: %s). Its tools work all the same.",
+                        type(error).__name__, error)
 
     # Last, so that whatever comes of it the tools and the section are registered.
     evening.arrange(ctx)

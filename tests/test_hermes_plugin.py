@@ -1004,5 +1004,45 @@ class WhereTheServerListens(Wired):
             kill.assert_called_once_with(4242, 0)
 
 
+class BesideTheTools(Wired):
+    """What fails beside the tools leaves the tools: settings that Hermes cannot give at
+    the moment of a call, and a section of the system prompt that Hermes does not take."""
+
+    ANSWERED = {"job": "acme", "computers": []}
+
+    def test_settings_that_cannot_be_read_are_told_in_an_error_and_nothing_is_sent(self):
+        context = Context(self.settings)
+        hermes_plugin.register(context)
+        context.get_config = mock.Mock(side_effect=OSError("config.yaml cannot be read"))
+        for name, args in EVERY_TOOL:
+            with self.subTest(tool=name):
+                try:
+                    answer = context.tools[name][2](args, task_id="t1", session_id="s1")
+                except Exception as error:
+                    self.fail(f"the tool raised {error!r}")
+                self.assertEqual(json.loads(answer), {
+                    "error": "The JobOS plugin could not read its settings from Hermes "
+                             "(OSError: config.yaml cannot be read)."})
+        self.assertEqual(self.wire.opened, [], "a connection was made")
+        # The settings are read at every call: once Hermes gives them again, a tool answers.
+        del context.get_config
+        self.assertEqual(json.loads(context.tools["jobos_computers"][2]({})), self.ANSWERED)
+
+    def test_a_section_that_hermes_does_not_take_leaves_the_tools(self):
+        context = Context(self.settings)
+        context.register_system_prompt_section = mock.Mock(
+            side_effect=TypeError("unexpected keyword argument 'position'"))
+        with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+            try:
+                hermes_plugin.register(context)
+            except Exception as error:
+                self.fail(f"`register` raised {error!r}")
+        self.assertEqual([record.getMessage() for record in logged.records], [
+            "The JobOS plugin could not register its section of the system prompt (TypeError: "
+            "unexpected keyword argument 'position'). Its tools work all the same."])
+        self.assertEqual(len(context.tools), len(EVERY_TOOL))
+        self.assertEqual(json.loads(context.tools["jobos_computers"][2]({})), self.ANSWERED)
+
+
 if __name__ == "__main__":
     unittest.main()

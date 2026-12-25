@@ -411,6 +411,83 @@ class Job(unittest.TestCase):
             self.start("19:45", unable, quiet=False)
         self.assertEqual((self.cron.calls, self.job()["schedule"]), ([], "30 18 * * *"))
 
+    @staticmethod
+    def without_the_skill(error):
+        """The context of a Hermes that cannot register the plugin's skill."""
+        def made(settings, cron):
+            loaded = Context(settings, cron)
+            loaded.register_skill = unittest.mock.Mock(side_effect=error)
+            return loaded
+        return made
+
+    def test_a_pass_that_is_off_is_paused_where_the_skill_cannot_be_registered(self):
+        """A person who turned the pass off has it off, whatever comes of the skill."""
+        self.start("18:30")
+        job = self.job()
+        self.cron.written()
+        unable = self.without_the_skill(ValueError("no such name"))
+        with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+            self.start("", unable, quiet=False)
+        self.assertEqual(self.cron.written(),
+                         [("pause", {"job_id": job["id"], "reason": evening.PAUSED})])
+        self.assertEqual((job["state"], job["paused_reason"]), ("paused", evening.PAUSED))
+        self.assertEqual([record.getMessage() for record in logged.records], [
+            "The JobOS plugin could not register the skill jobos:evening (ValueError: no such "
+            "name). Its tools work all the same."])
+
+    def test_a_time_makes_no_job_where_the_skill_cannot_be_registered(self):
+        """A job without its skill would run a prompt that points at nothing."""
+        unable = self.without_the_skill(ValueError("no such name"))
+        with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+            self.start("18:30", unable, quiet=False)
+        self.assertEqual((self.cron.calls, self.cron.jobs), ([], {}))
+        self.assertEqual([record.getMessage() for record in logged.records], [
+            "The JobOS plugin could not register the skill jobos:evening (ValueError: no such "
+            "name). Its tools work all the same."])
+
+    def test_the_skill_is_registered_with_the_pass_off_as_with_a_time(self):
+        """The skill is listed in every chat, where the pass can be asked for by its name."""
+        for setting in ("", "18:30", ""):
+            with self.subTest(setting=setting):
+                self.assertEqual(self.start(setting).skills, {"jobos:evening": SKILL})
+
+    def test_a_hermes_that_says_that_no_run_is_executing_gets_the_job(self):
+        class Outside(Context):
+            def current_cron_execution(self):
+                return None
+
+        self.start("18:30", Outside)
+        self.assertEqual((self.job()["schedule"], self.job()["state"]),
+                         ("30 18 * * *", "scheduled"))
+        self.start("", Outside)
+        self.assertEqual((self.job()["state"], self.job()["paused_reason"]),
+                         ("paused", evening.PAUSED))
+
+    def test_a_section_that_hermes_does_not_take_leaves_the_tools_and_the_pass(self):
+        """A Hermes can have sections for plugins and take other arguments for one than
+        this plugin gives."""
+        refused = TypeError("register_system_prompt_section() got an unexpected keyword "
+                            "argument 'position'")
+
+        def other(settings, cron):
+            loaded = Context(settings, cron)
+            loaded.register_system_prompt_section = unittest.mock.Mock(side_effect=refused)
+            return loaded
+
+        with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+            try:
+                loaded = self.start("18:30", other, quiet=False)
+            except Exception as error:
+                self.fail(f"`register` raised {error!r}")
+        self.assertEqual([(record.name, record.getMessage()) for record in logged.records], [
+            (hermes_plugin.__name__,
+             "The JobOS plugin could not register its section of the system prompt "
+             f"(TypeError: {refused}). Its tools work all the same.")])
+        loaded.register_system_prompt_section.assert_called_once()
+        # The daily pass is arranged all the same.
+        self.assertEqual((self.job()["schedule"], self.job()["state"], loaded.skills),
+                         ("30 18 * * *", "scheduled", {"jobos:evening": SKILL}))
+
 
 class Skill(unittest.TestCase):
     """`skills/evening/SKILL.md`, which a run of the daily pass gets at the top of its

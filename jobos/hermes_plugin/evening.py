@@ -62,28 +62,36 @@ def schedule(setting: object) -> str | None:
 
 
 def arrange(ctx) -> None:
-    """Register the skill, and bring the cron job in line with the setting. Never raises."""
-    doing = "register the skill jobos:evening"
+    """Bring the cron job in line with the setting, and register the skill. Never raises.
+
+    A pass that is off is paused before the skill is registered, so that it is off whatever
+    comes of the skill. A job is made only after the skill is registered: a job without its
+    skill would run a prompt that points at nothing.
+    """
+    doing = "tell whether a scheduled run is executing"
     try:
-        ctx.register_skill(SKILL, Path(__file__).parent / "skills" / SKILL / "SKILL.md")
-        doing = "tell whether a scheduled run is executing"
         run = getattr(ctx, "current_cron_execution", None)
-        if run is not None and run() is not None:
-            # Hermes loads the plugins again for every run of a job. The job is left as it
-            # is there: making one is refused inside a run, and the run has the skill.
-            return
-        doing = "read the setting `evening`"
-        setting = ctx.get_config("evening", default="")
-        wanted = schedule(setting)
-        if wanted is None:
-            if setting != "":
-                log.warning("The setting `evening` of the JobOS plugin is %r, which is not a "
-                            "time of day such as 18:30, so the daily pass is off. Set it "
-                            "with: jobos hermes install JOB --evening HH:MM", setting)
-            doing = f"pause the cron job {NAME}"
-            for job in ctx.cron.list_jobs():
-                if job["name"] == NAME and job["state"] != "paused":
-                    ctx.cron.pause(job["id"], reason=PAUSED)
+        wanted = None
+        # Hermes loads the plugins again for every run of a job. Inside a run the job is
+        # left as it is, since making one is refused there, and the skill alone is
+        # registered: the run is given it by its name.
+        if run is None or run() is None:
+            doing = "read the setting `evening`"
+            setting = ctx.get_config("evening", default="")
+            wanted = schedule(setting)
+            if wanted is None:
+                if setting != "":
+                    log.warning("The setting `evening` of the JobOS plugin is %r, which is "
+                                "not a time of day such as 18:30, so the daily pass is off. "
+                                "Set it with: jobos hermes install JOB --evening HH:MM",
+                                setting)
+                doing = f"pause the cron job {NAME}"
+                for job in ctx.cron.list_jobs():
+                    if job["name"] == NAME and job["state"] != "paused":
+                        ctx.cron.pause(job["id"], reason=PAUSED)
+        doing = "register the skill jobos:evening"
+        ctx.register_skill(SKILL, Path(__file__).parent / "skills" / SKILL / "SKILL.md")
+        if wanted is None:          # a run of a job, or a pass that is off
             return
         doing = f"make the cron job {NAME}"
         # This gives the job there is unchanged, also where its schedule is another.
