@@ -717,13 +717,15 @@ class Setup:
                     ("jobos client pause", "stops the recording until `jobos client resume`")]
         if local:
             commands += [(f"jobos server invite {slug}", "adds another computer to this server"),
-                         (f"jobos server timeline {slug}", "shows when the job was recorded")]
+                         (f"jobos server timeline {slug}", "shows when the job was recorded"),
+                         ("jobos server page", "shows the recordings of a day in a browser")]
         width = max(len(command) for command, _ in commands)
         for command, use in commands:
             self.terminal.say(f"  {command:{width}}  {use}")
         if not local:
             self.terminal.say(f"On the server, `jobos server timeline {slug}` shows when the "
-                              "job was recorded.")
+                              "job was recorded, and `jobos server page` shows the recordings "
+                              "of a day in a browser.")
 
     # What the steps share
 

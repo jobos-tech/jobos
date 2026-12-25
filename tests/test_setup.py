@@ -361,6 +361,22 @@ class OnOneComputer(Computer):
         self.assertNotIn("Starting the", out, "what a question said is not said again")
         self.assertNotIn("Waiting for the recorder", out, "it recorded at the first look")
 
+    def test_the_commands_for_afterward_end_with_the_page_that_shows_a_day(self):
+        """The timeline says when the job was recorded and the page shows it. Both are
+        named, each with what it is for, and the page last."""
+        _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        rows = out[out.index("What you may need afterward:"):].splitlines()[1:]
+        self.assertEqual([" ".join(row.split()) for row in rows], [
+            "jobos client status says what the recorder is doing",
+            "jobos client pause stops the recording until `jobos client resume`",
+            "jobos server invite acme-ltd adds another computer to this server",
+            "jobos server timeline acme-ltd shows when the job was recorded",
+            "jobos server page shows the recordings of a day in a browser"])
+        # One column of commands and one of what each is for.
+        self.assertEqual({row.index("jobos") for row in rows}, {2})
+        self.assertEqual(len({row.index(use) for row, use in zip(rows, (
+            "says", "stops", "adds", "shows when", "shows the recordings"))}), 1)
+
     def test_it_begins_with_what_jobos_does_here_and_how_to_stop_it(self):
         _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
         first, second, third = out.splitlines()[:3]
@@ -1204,6 +1220,15 @@ class WithAServerOnAnotherComputer(Computer):
                          "this computer has no server for its own Hermes to ask")
         self.assertNotIn("jobos server invite acme", out)
         self.assertEqual(len(self.person.questions), 3, self.person.questions)
+
+    def test_the_sentence_about_the_server_names_its_timeline_and_its_page(self):
+        code, out, err = self.first_run([None],
+                                        join=f"jobos client join {self.url} {self.code}")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(
+            "On the server, `jobos server timeline acme` shows when the job was recorded, "
+            "and `jobos server page` shows the recordings of a day in a browser.",
+            " ".join(out.split()))
 
     def test_a_line_that_is_not_the_line_is_asked_for_again(self):
         code, out, err = self.first_run(["another computer", "which line?",
