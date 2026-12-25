@@ -13,9 +13,10 @@ that sets a computer up, commands that show when a job was recorded and cut a pi
 screen at any moment, a page of the server that shows a day of a job and plays it, meetings that
 the server finds in the recorded sound and writes transcripts of, notes that the server keeps
 about each job, and a plugin through which a Hermes agent asks for all of this and writes the
-records of meetings and days. A list of tasks is not built yet. Not everything
-that is built has been tried on a real computer: the table under
-[Status](ARCHITECTURE.md#status) keeps the list and says of each part what was tried.
+records of meetings and days. Of a list of tasks the server's side and its place on the server's
+page are built, and nothing delivers to it yet. Not everything that is built has been tried on a
+real computer: the table under [Status](ARCHITECTURE.md#status) keeps the list and says of each
+part what was tried.
 
 ## How it is built
 
@@ -635,7 +636,8 @@ other computers. The host in `listen` is an IPv4 address or a name. The server d
 an IPv6 address and says so when it is given one, in `listen` or with `--listen`; a proxy in
 front of it can serve IPv6. Then, for every computer, make a code on the server with `jobos
 server invite JOB` and run the line it prints on that computer, or paste it into `jobos setup`
-there.
+there. Without these two settings the line names an address that only the server's own computer
+reaches, and `jobos server invite` says so after the line.
 
 `jobos server clients` lists the paired computers and when each last reported, and after them the
 pairings that have ended, each with the day and with what ended it:
@@ -660,22 +662,36 @@ nothing more from that computer, and then forgets the server. It can then be pai
 job or with another server. A computer that cannot reach its server leaves all the same and says
 that the server could not be told; `jobos server revoke` then ends the pairing on the server
 (`revoked`). A server that answers that it does not know the computer has no pairing left to end,
-and the command says that instead. Recordings that were not sent yet stay on the computer, and
-`jobos client leave --delete-recordings` deletes them. Recordings that were made for the earlier
-pairing and never delivered are not sent to the new one: they are moved to `set-aside` in the
-computer's data directory, and `jobos client join` says so. A pairing that the computer cannot
-save, as on a full disk, is ended on the server at once: `jobos client join` says that the
-computer was not paired and that the code is used up. A paired computer holds a credential that
-can deliver recordings and cannot read any.
+and the command says that instead.
+
+Before it ends the pairing, `jobos client leave` has the recordings delivered that were not sent
+yet, and says so. A recorder that runs closes what it is recording, as after `jobos client pause`,
+and delivers it. Where no recorder runs, the command sends the recordings itself. That takes
+thirty seconds at most. Recordings that did not reach the server in that time, as when it does not
+answer, stay on the computer, and the command says how many. `jobos client leave
+--delete-recordings` deletes them, and has none delivered first. A recorder that ran goes on
+running and waits for the next pairing.
+
+What becomes of recordings that stayed on the computer when a pairing ended, by `jobos client
+leave` or by `jobos server revoke`, depends on the next pairing. One for the same job on the same
+server, at the same address, sends them. One for another job or with another server does not:
+`jobos client join` moves them to `set-aside` in the computer's data directory and says so, and
+nothing sends them from there.
+
+A pairing that the computer cannot save, as on a full disk, is ended on the server at once: `jobos
+client join` says that the computer was not paired and that the code is used up. A paired computer
+holds a credential that can deliver recordings and cannot read any.
 
 The server speaks plain HTTP. Use it between computers on a network you trust, or put it behind
 what you already use for Hermes: a private network between your machines, or a reverse proxy that
 adds TLS. A client accepts an `https://` address and checks the certificate, which has not been
 tried against a real proxy yet. A proxy in front of the server has two things to do:
 
-- Pass on the addresses that clients use, and no others: `/v1/health`, `/v1/pair`, `/v1/status`,
-  `/v1/leave` and what is under `/v1/segments/`. A recording arrives there in requests of up to
-  4 MiB, each with a `Content-Length`; the server refuses a body that is sent in chunks.
+- Pass on the addresses of a client, and no others: `/v1/health`, `/v1/pair`, `/v1/status`,
+  `/v1/leave`, what is under `/v1/segments/`, and the two for a reader of chats,
+  `/v1/reader/plan` and `/v1/reader/pass`, at which no client asks yet. A recording arrives under
+  `/v1/segments/` in requests of up to 4 MiB, each with a `Content-Length`; the server refuses a
+  body that is sent in chunks.
 - Mark what it passes on with an `X-Forwarded-For` or a `Forwarded` header. What is under
   `/v1/owner/` is for the owner alone, and the server answers there only for a request that
   arrives over loopback from the server's own computer and has neither of the two headers. Such a
@@ -888,10 +904,7 @@ starting, with a line that names the setting.
 A `server.json` that cannot be read as settings keeps the server from starting too: a file that
 is not JSON, for which the line names the file and the line and column at which reading stopped,
 a file that is JSON and not an object, and a file that is not text in UTF-8. The line says to
-correct the file or to remove it; without the file the server runs with no settings. A byte
-order mark in front of the text, as PowerShell 5.1 and some editors on Windows write one, is
-read past, in `server.json` and in the recorder's settings file, `recorder.json` in the same
-directory, alike.
+correct the file or to remove it; without the file the server runs with no settings.
 
 A setting whose value is not of its kind keeps the server from starting as well. `listen`, `url`
 and `ffmpeg`, which names the ffmpeg program where it is not on the `PATH`, are text in double
@@ -908,10 +921,18 @@ Where several settings are of the wrong kind, the line names one of them, and th
 names the next. A key that this JobOS does not know is left alone, so that a file that a newer
 JobOS wrote is still read.
 
-The other commands read the file more loosely. To them a file of the three kinds above is no
-settings, and a setting whose value is not of its kind is not there. So `jobos server invite`
-beside `{"listen": 8760}` prints its line with the address that a server without settings
-listens on.
+The other commands read `server.json` more loosely. To them a file of the three kinds above is no
+settings, and a setting whose value is not of its kind is not there. A command of `jobos server`
+that goes on that way says so in one line on its standard error: the sentence with which the
+server refuses to start, and `This command went on without it.` So `jobos server invite` beside
+`{"listen": 8760}` prints that line, and its pairing line with the address that a server without
+settings listens on.
+
+The recorder has a settings file of its own, `recorder.json` in the same directory. One that is
+not a JSON object, or not text in UTF-8, keeps the recorder from starting: `jobos client run` says
+that the file cannot be read, and why, and `jobos client check` says it beforehand. A byte order
+mark in front of the text, as PowerShell 5.1 and some editors on Windows write one, is read past
+in both files.
 
 `jobos --home DIR` before any command, like the variable `JOBOS_HOME`, puts the three directories
 under `DIR`. That is how a second, separate copy of JobOS runs on one account. It has a pairing,
