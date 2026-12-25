@@ -67,6 +67,13 @@ RATE = 48000
 """Samples a second in the sound of the file. Recorders write Opus, which is decoded at this
 rate, so shifts counted in samples are exact."""
 
+SILENCE_SECONDS = 2 * ring.PERIOD
+"""How long the silence is that the sound of a file is mixed onto: twice a period, which no
+picture segment reaches. `-shortest` ends the file with the picture, and the silence has an
+end all the same, because ffmpeg has been seen not to end without one: with silence that
+never ends, ffmpeg 7.1 went on encoding it after the picture and the file had ended, about
+once in 6,500 runs on a busy computer, until `PLAY_SECONDS` were over."""
+
 _slots = threading.BoundedSemaphore(AT_ONCE)
 
 # What was started and made here and has not been seen to end or to be removed, so that
@@ -216,14 +223,15 @@ def command(ffmpeg: str, picture: Path, sounds: list[tuple[Path, int, int]],
     of each the path, how many seconds after the picture file it began (before it, where
     the number is negative), and how many sound streams it has.
 
-    The sound is mixed onto silence that never ends, so there is sound for the whole
-    picture whatever the files hold, and `-shortest` ends the file with the picture. A
-    stream that began before the picture loses its beginning, and one that began after it
-    is preceded by silence, both counted in samples. The streams are added and not
-    averaged: a side that is silent would otherwise halve the other.
+    The sound is mixed onto silence that is longer than any picture segment
+    (`SILENCE_SECONDS`), so there is sound for the whole picture whatever the files hold,
+    and `-shortest` ends the file with the picture. A stream that began before the picture
+    loses its beginning, and one that began after it is preceded by silence, both counted
+    in samples. The streams are added and not averaged: a side that is silent would
+    otherwise halve the other.
     """
     words = [ffmpeg, "-v", "error", "-nostdin", "-y", *ffmpeg_input(picture)]
-    graph = [f"anullsrc=r={RATE}:cl=mono[silence]"]
+    graph = [f"anullsrc=r={RATE}:cl=mono:d={SILENCE_SECONDS}[silence]"]
     mixed = ["[silence]"]
     for number, (path, shift, streams) in enumerate(sounds, start=1):
         words += ffmpeg_input(path)

@@ -487,6 +487,18 @@ class Command(unittest.TestCase):
                                  ["-f", "matroska", "-protocol_whitelist", "file"])
             self.assertEqual(command[inputs[0] + 1], "v.mkv")
 
+    def test_the_silence_under_the_sound_has_an_end_past_the_longest_picture(self):
+        """Left to `-shortest` alone, an ffmpeg has gone on encoding silence without an end
+        after the picture had ended. So the silence has a length, and one that no picture
+        segment reaches: a segment ends at most `LATE_SECONDS` after its period."""
+        for sounds in ([], [(Path("a.mkv"), -1, 2)]):
+            graph = self.command(sounds)[self.command(sounds).index("-filter_complex") + 1]
+            self.assertEqual(graph.split(";")[0],
+                             f"anullsrc=r={play.RATE}:cl=mono:d={play.SILENCE_SECONDS}[silence]")
+            self.assertEqual(graph.count("anullsrc"), 1)
+        self.assertIsInstance(play.SILENCE_SECONDS, int)
+        self.assertGreater(play.SILENCE_SECONDS, ring.PERIOD + timeline.LATE_SECONDS)
+
     def test_no_list_of_files_is_given_to_ffmpeg(self):
         command = self.command([(Path("a.mkv"), -1, 2), (Path("b.mkv"), 2, 2)])
         self.assertNotIn("concat", " ".join(command))
