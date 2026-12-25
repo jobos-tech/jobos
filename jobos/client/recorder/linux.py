@@ -30,6 +30,9 @@ when the screen goes dark and when the arrangement of the screens changes. The p
 every end alike. The holder therefore asks the desktop about that moment and passes on what
 explains the end, and only an end that nothing explains pauses the recording.
 
+While the screen is dark GNOME refuses a share, and the saved token is lost with the request that
+it refuses. The holder therefore opens a session from the token only once the screen is back.
+
 The module asks `loginctl` and `systemctl --user` about the session, `pactl` about the default
 sound devices, and `hyprctl` where Hyprland runs. The feeder runs `gst-launch-1.0` and needs
 GStreamer's PipeWire source and its x264 encoder. The setting `python` names the interpreter
@@ -95,7 +98,12 @@ FIRST_PICTURE_SECONDS = 20
 
 RESTORE_SECONDS = 2
 """How long opening a session from a saved token may take. A token that still holds is honored
-at once; a portal that takes longer is showing its dialog, which nobody asked for."""
+at once; a portal that takes longer is showing its dialog, which nobody asked for. A screen that
+was dark has to be back for as long before a session is opened."""
+
+DARK_TRIES = 3
+"""How often one holder has its opening from the saved token refused by a desktop whose screen
+has just gone dark, before it answers as for any other refusal."""
 
 SYSTEM_PYTHON = "/usr/bin/python3"
 """The distribution's interpreter, which can import the distribution's `dbus` and `gi`."""
@@ -293,6 +301,7 @@ class Capture:
         # found to explain it.
         self.closed_at = 0.0
         self.why = ""
+        self.waiting = False    # whether the holder waits for a dark screen to come back
         self.env = {}           # the session's display variables
         self.devices = None     # the default output and input the sound writer started with
         self.check_at = 0       # monotonic time of the next look at the default devices
@@ -454,8 +463,10 @@ class Capture:
         command = self._program("hold", self.socket, self.token, self.pause,
                                 "ask" if request else "restore")
         try:
+            # Without a buffer, because `_answer` asks the pipe whether there is more to read.
+            # A line that was read ahead into a buffer would be missed.
             self.holder = subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, bufsize=0,
                 stderr=self.video.logfh, env=env, preexec_fn=self.die_with_parent)
         except OSError as exc:
             self._failed(str(exc), request)
@@ -476,6 +487,7 @@ class Capture:
             self.holder = None
             self.socket.unlink(missing_ok=True)
         self.asking = ""
+        self.waiting = False
         self.portal = "closed"
 
     def _failed(self, error: str, request: str) -> None:
@@ -510,6 +522,11 @@ class Capture:
             answer = json.loads(pipe.readline())
         except ValueError:
             self._failed("the portal holder gave no answer", self.asking)
+            return
+        self.waiting = "waiting" in answer
+        if self.waiting:
+            # How the opening went comes after the wait, and may have been said since.
+            self._answer()
             return
         if answer.get("closed"):
             # The desktop ended the session in the moment the holder was told to open a new
@@ -560,6 +577,9 @@ class Capture:
             # The request was withdrawn or replaced while its dialog was open.
             self.close()
         if self.holder and not wanted and not self.asking:
+            self.close()
+        if self.waiting and request:
+            # Somebody asks for the dialog and is at the screen, so it is not waited for.
             self.close()
         pending = self.holder
         self._answer()
@@ -622,7 +642,11 @@ class Capture:
             if self.gate == "recording" and self.closed_at:
                 self.gate = "share_ended"
             elif self.gate == "recording" and self.portal != "open":
-                self.gate = "consent_needed" if self.env.get("WAYLAND_DISPLAY") else "no_session"
+                if self.waiting:
+                    self.gate = "dark"
+                else:
+                    self.gate = ("consent_needed" if self.env.get("WAYLAND_DISPLAY")
+                                 else "no_session")
             display = self.env.get("WAYLAND_DISPLAY") or "wayland"
         else:
             if request:
@@ -664,7 +688,9 @@ class Capture:
             portal            "closed", "open" or "error"
             last_picture_at   when the newest video segment that holds anything was written to
             gate              "recording", or why not: "unbound" (this computer is not paired),
-                              "no_session", "paused", "locked", "share_ended", "consent_needed"
+                              "no_session", "paused", "locked", "share_ended", "dark" (the
+                              screen is off, and the share is opened again when it is back),
+                              "consent_needed"
             error             the last fault, "" without one
             updated_at        when this report was made
         """
@@ -853,6 +879,25 @@ class Portal:
             question.append(*arguments)
             self.bus.send_message_with_reply(question, answered, 1, require_main_loop=True)
 
+    def dark(self) -> bool:
+        """Whether a witness says now that the screen is dark."""
+        loop = self.glib.MainLoop()
+        said = []
+
+        def told(answer):
+            said.append(answer)
+            loop.quit()
+
+        self._ask_whether_dark(told)
+        loop.run()
+        return said[0]
+
+    def rest(self, seconds) -> None:
+        """Let that many seconds pass."""
+        loop = self.glib.MainLoop()
+        self.glib.timeout_add(int(1000 * seconds), loop.quit)
+        loop.run()
+
     def serve(self, server, node) -> str:
         """Give every feeder that connects to `server` a connection of its own, until something
         ends the session.
@@ -944,6 +989,22 @@ class Portal:
             self.session = None
 
 
+def wait_for_light(portal) -> None:
+    """Return when a session can be opened from the saved token: at once where nobody says that
+    the screen is dark, and otherwise when it has been back for `RESTORE_SECONDS`.
+
+    The supervisor is told once that the holder waits. It ends a holder that is to wait no
+    longer.
+    """
+    if not portal.dark():
+        return
+    print(json.dumps({"waiting": "dark"}), flush=True)
+    back = None     # since when nobody has said that the screen is dark
+    while back is None or time.monotonic() < back + RESTORE_SECONDS:
+        portal.rest(1)
+        back = None if portal.dark() else back or time.monotonic()
+
+
 def hold(portal, server, token_path: Path, interactive: bool) -> None:
     """Open a session and serve it, again after each SIGHUP, and tell the supervisor on
     standard output how each opening went and why the desktop ended the share: one JSON object
@@ -951,11 +1012,24 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
 
     Every token the portal gives is saved before the session is served, because a token is
     good for one use: the next opening needs the one this opening returned.
+
+    Only the dialog is asked for while the screen is dark: whoever wants it is at the screen.
     """
+    refusals = 0
     while True:
         try:
+            if not interactive:
+                wait_for_light(portal)
             token = token_path.read_text().strip() if token_path.exists() else ""
-            node, replacement = portal.open(token, interactive)
+            try:
+                node, replacement = portal.open(token, interactive)
+            except Exception:
+                # A desktop whose screen has gone dark since the last look refuses as well, and
+                # that is no person's refusal.
+                refusals += 1
+                if interactive or refusals == DARK_TRIES or not portal.dark():
+                    raise
+                continue
             if replacement:
                 files.write_atomic(token_path, replacement, private=True)
             print(json.dumps({"consent": "granted"}), flush=True)

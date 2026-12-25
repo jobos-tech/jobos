@@ -992,12 +992,20 @@ class PortalSession(Desktop):
     def happening(self, events, holder):
         """Call `holder`. Each time it enters the main loop, the next of `events` happens: a
         response of the portal as `(code, results)`, "timeout", "closed" for the desktop ending
-        the session, or the number of a signal sent to the holder. Returns what `holder`
-        returned and what it said on its standard output.
+        the session, or the number of a signal sent to the holder. When the holder waits to
+        hear whether the screen is dark, nobody knows, and no event is used up. Returns what
+        `holder` returned and what it said on its standard output.
         """
         coming = iter(events)
+        ask = self.bus.send_message_with_reply
 
         def happen():
+            if ask.called:
+                asked = [call.args[1] for call in ask.call_args_list]
+                ask.reset_mock()
+                for answered in asked:
+                    answered(mock.Mock(get_args_list=list))
+                return
             event = next(coming)
             if isinstance(event, tuple):
                 self.bus.add_signal_receiver.call_args.args[0](*event)
@@ -1433,7 +1441,22 @@ class FeederProgram(Desktop):
 
 
 PORTAL = {
-    "dbus/lowlevel.py": "",
+    "dbus/lowlevel.py": '''class MethodCallMessage:
+    """A question to a service. The stand-in for the bus gives it back as its own answer,
+    which says nothing."""
+
+    def __init__(self, *to):
+        pass
+
+    def set_auto_start(self, start):
+        pass
+
+    def append(self, *arguments):
+        pass
+
+    def get_args_list(self):
+        return []
+''',
     "dbus/mainloop/__init__.py": "",
     "dbus/mainloop/glib.py": "def DBusGMainLoop(set_as_default=False):\n    pass\n",
     "dbus/__init__.py": '''\"\"\"A stand-in for the D-Bus binding, on a real GLib main loop.
@@ -1473,6 +1496,9 @@ class SessionBus:
     def add_signal_receiver(self, receiver, **match):
         self.receivers.append(receiver)
         return self
+
+    def send_message_with_reply(self, message, answered, timeout_s=-1, require_main_loop=False):
+        GLib.idle_add(lambda: answered(message))
 
     def remove(self):
         pass

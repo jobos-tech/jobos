@@ -27,6 +27,7 @@ _NOT_RECORDING = {
     "unbound": "The recorder runs and waits for this computer to be paired.",
     "paused": "The recorder runs and waits: recording is paused.",
     "locked": "The recorder runs. The screen is locked, so nothing is recorded.",
+    "dark": "The recorder runs. The screen is off, so nothing is recorded.",
     "no_session": "The recorder runs. Nobody is logged in at this computer's screen, so nothing "
                   "is recorded.",
     "share_ended": "The recorder runs. The desktop has just ended the sharing of the screen.",

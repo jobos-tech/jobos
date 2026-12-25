@@ -3,7 +3,7 @@
 A desktop ends a share when its person says so at the sharing sign, and also by itself: when
 the screen goes dark, and when the arrangement of the screens changes. The holder of the share
 gathers what the desktop says about that moment, and the supervisor decides from it whether the
-person has stopped the recording.
+person has stopped the recording. While the screen is dark the holder asks for no new share.
 
 The holder runs here against a made-up desktop (`World`) with a clock of its own. For the
 supervisor's side logind is a script that answers from files, and the holder a process that is
@@ -16,6 +16,7 @@ import io
 import itertools
 import json
 import os
+import select
 import signal
 import subprocess
 import tempfile
@@ -27,7 +28,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files
-from jobos.client import recorder
+from jobos.client import describe, recorder
 from jobos.client.recorder import linux
 from tests import test_recorder_linux as stand_ins
 
@@ -110,6 +111,11 @@ class World:
         self.says = {}          # what a service answers: a value, or a function of the seconds
         self.asked = []         # every question to one of them: (seconds, message, patience)
         self.opened = []        # the seconds at which a share was opened
+        self.requested = []     # the seconds of every call to the portal
+        self.nights = []        # when the screen is dark: pairs of seconds, (from, until)
+        # How the portal refuses a share in the dark, by the exception that the holder makes of
+        # it. GNOME's never answers.
+        self.refusal = TimeoutError
 
     # -- GLib
 
@@ -135,6 +141,9 @@ class World:
             raise AssertionError("the holder waits, and nothing will ever happen")
         moment, _, what, arguments = heapq.heappop(self.coming)
         self.now = max(self.now, moment)
+        # No test lasts longer. A holder that goes on for ever would fill the memory first.
+        if self.seconds > 1000:
+            raise AssertionError("the holder does not come to an end")
         if what(*arguments) is True:
             raise AssertionError("no timer of the holder is meant to go off again")
 
@@ -209,6 +218,10 @@ class World:
 
     # -- what happens on the desktop
 
+    @property
+    def dark(self):
+        return any(begin <= self.seconds < end for begin, end in self.nights)
+
     def feeder_comes(self):
         """A feeder connects to the holder's socket. While nobody looks at it, the connection
         waits there."""
@@ -235,26 +248,35 @@ class Reply:
 
 
 class Portal:
-    """The portal, which opens every share that it is asked for within three hundredths of a
-    second."""
+    """The portal. It opens a share within three hundredths of a second, and refuses one while
+    the screen is dark. As GNOME's does, it refuses at the last of the three calls."""
 
     def __init__(self, world, path):
         self.world, self.path = world, path
 
-    def _respond(self, options, **results):
+    def _respond(self, options, code=0, **results):
         path = f"{linux.DESKTOP}/request/1_23/{options['handle_token']}"
         self.world.later(0.01, self.world.emit, linux.BUS, path, linux.REQUEST, "Response",
-                         0, results)
+                         code, results)
 
     def CreateSession(self, options, reply_handler, error_handler):
+        self.world.requested.append(self.world.seconds)
         self._respond(options, session_handle="/session")
 
     def SelectSources(self, _session, options, reply_handler, error_handler):
+        self.world.requested.append(self.world.seconds)
         self._respond(options)
 
     def Start(self, _session, _parent, options, reply_handler, error_handler):
-        self.world.opened.append(round(self.world.seconds + 0.01, 6))
-        self._respond(options, streams=[(46, {})], restore_token="next")
+        self.world.requested.append(self.world.seconds)
+        if not self.world.dark:
+            self.world.opened.append(round(self.world.seconds + 0.01, 6))
+            self._respond(options, streams=[(46, {})], restore_token="next")
+        elif self.world.refusal is PermissionError:
+            self._respond(options, code=2)
+        elif self.world.refusal is World.DBusException:
+            self.world.later(0.01, error_handler,
+                             World.DBusException("Session creation inhibited"))
 
     def Close(self, timeout=None):
         pass
@@ -290,6 +312,7 @@ class Holding(unittest.TestCase):
         """The holder until it ends by itself: what it wrote, as `[(seconds, answer), ...]`. By
         then it listens to nothing any more, on the bus or from the system."""
         said = Said(self.world)
+        self.said = said.lines
         with mock.patch.object(time, "monotonic", lambda: self.world.now), redirect_stdout(said):
             linux.hold(linux.Portal(self.world, self.world), self.server, self.token,
                        interactive)
@@ -432,6 +455,210 @@ class WhyAShareEnded(Holding):
         self.assertEqual(self.world.seconds, 10.2)
 
 
+class DarkScreens(Holding):
+    """A holder that is to open a share while the screen is dark."""
+
+    WAITING, GRANTED = {"waiting": "dark"}, {"consent": "granted"}
+
+    def dark(self, *nights):
+        """The screen is dark in each of `nights`. One witness says so."""
+        self.world.nights = nights
+        self.world.says = {GNOME: lambda _: self.world.dark}
+
+    def restore(self, until=30):
+        """A holder that opens the share from the saved permission and is told to stop at the
+        second `until`: what it wrote, to the hundredth of a second."""
+        self.world.at(until, self.world.signal, signal.SIGTERM)
+        self.hold(interactive=False)
+        return [(round(seconds, 2), answer) for seconds, answer in self.said]
+
+    def questions(self):
+        """The seconds at which the witnesses were asked."""
+        return sorted({round(seconds, 2) for seconds, _, _ in self.world.asked})
+
+    def test_a_share_is_asked_for_at_once_where_the_screen_is_on(self):
+        self.assertEqual(self.restore(), [(0.03, self.GRANTED)])
+        self.assertEqual(self.questions(), [0])
+
+    def test_a_dark_screen_is_waited_for_and_the_share_opened_two_seconds_after_it(self):
+        """The portal is asked for nothing before that. With a request that GNOME refuses the
+        saved permission is gone as well."""
+        self.dark((0, 5.5))
+        self.assertEqual(self.restore(), [(0, self.WAITING), (8.03, self.GRANTED)])
+        self.assertEqual(self.world.requested, [8, 8.01, 8.02])
+        # Every second, from the start until the moment before the request.
+        self.assertEqual(self.questions(), [0, 1, 2, 3, 4, 5, 6, 7, 8])
+
+    def test_a_screen_that_goes_dark_again_in_those_two_seconds_is_waited_for_anew(self):
+        self.dark((0, 3.5), (5.5, 7.5))
+        self.assertEqual(self.restore(), [(0, self.WAITING), (10.03, self.GRANTED)])
+        self.assertEqual(self.world.requested[0], 10)
+
+    def test_a_witness_that_does_not_answer_makes_the_wait_no_longer(self):
+        self.dark((0, 5.5))
+        self.world.says[KDE] = MUTE
+        said = self.restore()
+        # Each round of questions takes the second in which this one does not answer. The rounds
+        # begin at 0, 2, 4 and 6, and the one of 6 hears at 7 that nobody says dark any more.
+        self.assertEqual(self.questions(), [0, 2, 4, 6, 8])
+        self.assertEqual(said, [(1, self.WAITING), (9.03, self.GRANTED)])
+
+    def test_a_holder_that_is_told_to_stop_while_it_waits_has_asked_for_nothing(self):
+        self.dark((0, 100))
+        with self.assertRaises(Killed):
+            self.restore(until=4.5)
+        self.assertEqual(self.said, [(0, self.WAITING)])
+        self.assertEqual(self.world.requested, [])
+
+    def test_a_dialog_for_a_person_does_not_wait(self):
+        """Somebody who asked for the dialog is at the screen."""
+        self.dark((0, 100))
+        self.world.at(5, self.world.signal, signal.SIGTERM)
+        with self.assertRaises(Killed):
+            self.hold(interactive=True)
+        self.assertEqual(self.world.requested, [0, 0.01, 0.02])
+        self.assertEqual((self.world.asked, self.said), ([], []))
+
+    def test_a_share_that_is_opened_again_waits_as_well(self):
+        """Also in a holder that was started for the dialog: what follows it is opened from the
+        saved permission."""
+        for interactive in (False, True):
+            with self.subTest(interactive=interactive):
+                self.setUp()
+                self.dark((4, 8.5))
+                self.world.at(5, self.world.signal, signal.SIGHUP)
+                self.world.at(30, self.world.signal, signal.SIGTERM)
+                self.assertEqual(self.hold(interactive), [
+                    (0.03, self.GRANTED), (5, self.WAITING), (11.03, self.GRANTED)])
+
+    def test_a_share_refused_as_the_screen_went_dark_is_asked_for_again(self):
+        """The screen is on when the holder looks and dark before it has asked for all."""
+        for refusal, at in ((TimeoutError, 2.0), (PermissionError, 0.03),
+                            (World.DBusException, 0.03)):
+            with self.subTest(refusal):
+                self.setUp()
+                self.world.refusal = refusal
+                self.dark((0.015, at + 3.5))
+                self.assertEqual(self.restore(), [(at, self.WAITING),
+                                                  (round(at + 6.03, 2), self.GRANTED)])
+                self.assertEqual(len(self.world.requested), 6)
+
+    def test_the_third_refusal_is_answered_as_one_with_the_screen_on(self):
+        self.assertEqual(linux.DARK_TRIES, 3)
+        for refusal, answer in ((PermissionError, [{"consent": "denied"}]),
+                                (TimeoutError, [{"consent": "needed"}]),
+                                (World.DBusException, None)):
+            with self.subTest(refusal):
+                self.setUp()
+                self.world.refusal = refusal
+                # It is dark again in the middle of each of the three requests.
+                opens, nights = 0.0, []
+                for _ in range(3):
+                    refused = opens + (1.999 if refusal is TimeoutError else 0.03)
+                    nights.append((opens + 0.015, refused + 1.5))
+                    opens = refused + 4
+                self.dark(*nights)
+                if answer is None:
+                    # It ends the program, which says it to the supervisor.
+                    with self.assertRaisesRegex(World.DBusException, "inhibited"):
+                        self.restore(until=60)
+                else:
+                    self.restore(until=60)
+                said = [line for _, line in self.said]
+                self.assertEqual(said, [self.WAITING] * 2 + (answer or []))
+                self.assertEqual(len(self.world.requested), 9)
+                self.assertEqual(self.world.opened, [])
+
+    def test_a_refusal_with_the_screen_on_again_is_answered_at_once(self):
+        """The holder of a portal that wants its dialog, which nobody asked for."""
+        self.dark((0.015, 1))
+        self.assertEqual(self.restore(), [(2, {"consent": "needed"})])
+        self.assertEqual(self.questions(), [0, 2])
+
+    def test_a_person_who_cancels_the_dialog_is_not_asked_again_for_a_dark_screen(self):
+        self.world.refusal = PermissionError
+        self.dark((0.015, 100))
+        self.assertEqual(self.hold(interactive=True), [(0.03, {"consent": "denied"})])
+        self.assertEqual(self.world.asked, [])
+
+
+SCREEN = {
+    "dbus/lowlevel.py": '''"""Whoever is asked says that the screen is dark while the
+file named in SCREEN_DARK is there."""
+import os
+
+
+class MethodCallMessage:
+    def __init__(self, *to):
+        pass
+
+    def set_auto_start(self, start):
+        pass
+
+    def append(self, *arguments):
+        pass
+
+    def get_args_list(self):
+        return [os.path.exists(os.environ["SCREEN_DARK"])]
+''',
+}
+"""What the stand-in for the D-Bus binding has in addition where the screen can be dark."""
+
+
+@stand_ins.linux_only
+class DarkScreenProgram(unittest.TestCase):
+    """The program `hold` with a dark screen: a process of its own on a real GLib main loop."""
+
+    with_glib = stand_ins.HolderProgram.with_glib
+    holder = stand_ins.HolderProgram.holder
+
+    def setUp(self):
+        stand_ins.HolderProgram.setUp(self)
+        self.dark = self.root / "dark"
+        self.dark.touch()
+
+    def says(self, holder):
+        """The next line of the holder."""
+        if not select.select([holder.stdout], [], [], 20)[0]:
+            holder.kill()
+            self.fail(f"the holder says nothing: {holder.stderr.read()!r}")
+        return json.loads(holder.stdout.readline() or "null")
+
+    def waiting(self):
+        """A holder that has said that it waits for the screen."""
+        holder = self.holder({**stand_ins.PORTAL, **SCREEN}, python=self.with_glib(),
+                             SCREEN_DARK=str(self.dark))
+        self.assertEqual(self.says(holder), {"waiting": "dark"})
+        return holder
+
+    def test_the_holder_opens_its_share_once_the_screen_is_back(self):
+        holder = self.waiting()
+        self.dark.unlink()
+        back = time.monotonic()
+        self.assertEqual(self.says(holder), {"consent": "granted"})
+        self.assertGreaterEqual(time.monotonic() - back, linux.RESTORE_SECONDS)
+        holder.send_signal(signal.SIGTERM)
+        said, complaints = holder.communicate(timeout=60)
+        self.assertEqual((said, complaints), (b"", b""))
+
+    def test_the_supervisor_ends_a_holder_that_waits(self):
+        holder = self.waiting()
+        holder.send_signal(signal.SIGTERM)
+        said, complaints = holder.communicate(timeout=60)
+        self.assertEqual((said, complaints), (b"", b""))
+        self.assertFalse((self.root / "portal-token").exists())
+
+
+class Holder(stand_ins.HolderProcess):
+    """A holder whose words reach the capture module as a real one's do: through a pipe that is
+    read into a buffer, unless the capture module asked for one without."""
+
+    def __init__(self, command, **options):
+        super().__init__(command, **options)
+        with self.stdout as read:
+            self.stdout = os.fdopen(os.dup(read.fileno()), "rb", options.get("bufsize", -1))
+
+
 @stand_ins.linux_only
 class Passes(stand_ins.Desktop):
     """A Wayland login, and the capture module through the passes of a supervisor."""
@@ -457,7 +684,7 @@ class Passes(stand_ins.Desktop):
         def launch(command, **options):
             if list(command[:len(hold)]) != hold:
                 return popen(command, **options)
-            holder = stand_ins.HolderProcess(command, **options)
+            holder = Holder(command, **options)
             self.addCleanup(holder.says.close)
             self.holders.append(holder)
             return holder
@@ -595,6 +822,99 @@ class WhoseDoingItWas(Passes):
         self.capture.closed_at = time.monotonic() - 1
         self.tick()
         self.assertEqual(asked.read_text().splitlines(), usual * 2)
+
+
+class WhatTheHolderSays(Passes):
+    """The holder's words between two passes of the supervisor, which are five seconds apart."""
+
+    def waiting(self):
+        """A recorder whose holder waits for the screen to come back."""
+        self.tick()
+        self.capture.holder.say(waiting="dark")
+        self.assertEqual(self.tick()["gate"], "dark")
+
+    def test_the_gate_is_dark_for_as_long_as_the_holder_waits(self):
+        self.waiting()
+        for _ in range(2):
+            status = self.tick()
+            self.assertEqual((status["gate"], status["portal"], status["error"]),
+                             ("dark", "closed", ""))
+        self.assertEqual(len(self.holders), 1)
+        self.capture.holder.say(consent="granted")
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertTrue(all(writer.alive() for writer in self.writers))
+
+    def test_a_share_that_the_desktop_gives_no_more_needs_the_person_and_is_not_dark(self):
+        self.waiting()
+        self.capture.holder.say(consent="needed")
+        self.assertEqual(self.tick()["gate"], "consent_needed")
+
+    def test_a_wait_is_over_with_the_share_that_followed_it(self):
+        """The same holder opens its share again for a new feeder, and does not wait for that."""
+        self.waiting()
+        self.capture.holder.say(consent="granted")
+        self.tick()
+        self.writers[0].feeder.returncode = linux.NEW_FILE
+        self.tick()
+        self.assertEqual(self.capture.holder.signals, [signal.SIGHUP])
+        self.assertNotEqual(self.tick()["gate"], "dark")
+
+    def test_a_lock_ends_the_wait_and_the_next_holder_waits_only_if_it_says_so(self):
+        self.waiting()
+        waited = self.capture.holder
+        self.wayland(LockedHint="yes")
+        self.assertEqual(self.tick()["gate"], "locked")
+        self.assertEqual(waited.signals, [signal.SIGTERM])
+        self.wayland()
+        self.assertNotEqual(self.tick()["gate"], "dark")
+        self.assertEqual(len(self.holders), 2)
+        self.assertEqual(self.capture.holder.args[-1], "restore")
+
+    def test_a_request_for_the_dialog_does_not_wait_for_the_screen(self):
+        self.waiting()
+        waited = self.capture.holder
+        files.write_json(self.capture.request, {"id": "one"})
+        self.assertNotEqual(self.tick()["gate"], "dark")
+        self.assertEqual(waited.signals, [signal.SIGTERM])
+        self.assertEqual(self.capture.holder.args[-1], "ask")
+        # A holder that opens a share is left to do it, as before: it answers within seconds.
+        self.capture.holder.say(consent="granted")
+        self.assertEqual(self.tick()["consent_request"], "one")
+
+    def test_a_short_wait_and_the_share_after_it_are_taken_in_by_one_pass(self):
+        """A screen can be dark for less time than there is between two passes."""
+        self.tick()
+        self.capture.holder.say(waiting="dark")
+        self.capture.holder.say(consent="granted")
+        self.assertEqual(self.tick()["gate"], "recording")
+
+    def test_a_stop_before_the_next_pass_is_the_persons_all_the_same(self):
+        """The share opens, and the person ends it at the sharing sign, both before the
+        supervisor has looked again. The holder has gone by then."""
+        self.tick()
+        holder = self.capture.holder
+        holder.say(consent="granted")
+        holder.say(closed=True, why="")
+        holder.returncode = 0
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertEqual(self.tick()["gate"], "share_ended")
+        self.capture.closed_at = time.monotonic() - 1
+        self.assertEqual(self.tick()["gate"], "paused")
+        self.assertEqual(len(self.holders), 1)
+
+
+class Sentences(unittest.TestCase):
+    """What `jobos client status` says of a gate."""
+
+    def said(self, gate):
+        now = 1_000_000.0
+        status = {"written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+                  "capture": {"gate": gate}}
+        return describe.lines(status, now, system="linux")
+
+    def test_a_dark_screen_is_told_as_a_locked_one_is(self):
+        self.assertEqual(self.said("dark"),
+                         ["The recorder runs. The screen is off, so nothing is recorded."])
 
 
 class Logins(Passes):
