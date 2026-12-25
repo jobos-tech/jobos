@@ -18,7 +18,6 @@ from jobos import autostart, files, logfile, paths, ring
 from jobos.client import describe, pairing, run
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
 from jobos.client.recorder import macos_build
-from jobos.client.uploader import Uploader
 
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
@@ -313,7 +312,7 @@ def _upload(args: argparse.Namespace) -> int:
         return 1
     api = Api(known.server, known.token)
     try:
-        done = Uploader(api, pairing.ring_dir(dirs), run.uploaded_file(dirs)).run_once()
+        done = run.uploader_for(dirs, api).run_once()
         api.status(run.report(dirs, done))
         run.answered(dirs)
     except Refused as refused:

@@ -10,17 +10,27 @@ where this one stopped.
 from __future__ import annotations
 
 import hashlib
+import json
+import math
 import os
+import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from jobos import files, ring
+from jobos import files, programs, ring
 from jobos.client.api import Api, Refused
 
 PIECE = 4 * 1024 * 1024
 """Bytes sent per request. A broken connection costs at most one piece."""
+
+UNCLOSED_SECONDS = 1
+"""A file that was last written no more than this many seconds after the second in its name
+does not tell when the recording in it ended (`Uploader._ended`)."""
+
+PROBE_SECONDS = 20
+"""How long ffprobe may take to read how much recording a file holds."""
 
 _BLOCK = 1024 * 1024
 _CHECKSUM_TRIES = 2
@@ -40,7 +50,7 @@ class Pass:
 class Uploader:
     def __init__(self, api: Api, ring_dir: Path | str, state_file: Path | str,
                  clock: Callable[[], float] = time.time, piece: int = PIECE,
-                 keep_seconds: float = 0.0):
+                 keep_seconds: float = 0.0, ffprobe: Callable[[], str] | None = None):
         self.api = api
         self.ring_dir = Path(ring_dir)
         self.state_file = Path(state_file)
@@ -48,6 +58,9 @@ class Uploader:
         self.piece = piece
         self.keep_seconds = keep_seconds
         """How long a delivered segment stays in the ring before it is removed."""
+        self.ffprobe = ffprobe
+        """Names the `ffprobe` that reads how much a file holds, and is asked when a file has
+        to be read. Without it every recording ends where its file was last written."""
 
     def run_once(self, budget_seconds: float | None = None,
                  quiet: float = ring.QUIET) -> Pass:
@@ -107,9 +120,7 @@ class Uploader:
         total = before.st_size
         if not total:
             return False
-        # A writer closes a file when it ends or when the next file begins, so the last
-        # write is where the recording in this file ends.
-        ended = int(before.st_mtime)
+        ended = self._ended(segment, before.st_mtime)
 
         stands = None
         checksum_failures = 0
@@ -149,6 +160,24 @@ class Uploader:
         except FileNotFoundError:
             return True        # delivered, and pruned since
         return (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+
+    def _ended(self, segment: ring.Segment, written: float) -> int:
+        """When the recording in `segment` ended, in whole seconds since 1970. `written` is
+        when its file was last written.
+
+        A writer closes a file when it ends or when the next file begins, so the last write
+        is where the recording in the file ends. A file that was never closed need not have
+        been given that time. Windows writes it when the file is closed, so after a loss of
+        power the file has the time at which it was made. A last write that is no later than
+        a second after the second in the file's name is therefore not taken for the end: the
+        file is read, and the recording ends where its packets do. Where they cannot be
+        read, the last write is all there is to go by.
+        """
+        if self.ffprobe is not None and written <= segment.start + UNCLOSED_SECONDS:
+            seconds = recorded_seconds(self.ring_dir / segment.name, self.ffprobe())
+            if seconds is not None:
+                return segment.start + math.ceil(seconds)
+        return int(written)
 
     def _remove(self, segments: list[ring.Segment], delivered: dict) -> list[str]:
         """Delete delivered segments, and those that hold nothing to deliver: a file without
@@ -196,6 +225,27 @@ def delivered(ring_dir: Path | str, state_file: Path | str) -> set[str]:
         return set()
     return {segment.name for segment in ring.list_segments(ring_dir)
             if marks.get(segment.name) == _mark(segment)}
+
+
+def recorded_seconds(path: Path | str, ffprobe: str) -> float | None:
+    """How many seconds of recording the file at `path` holds: the latest moment that a
+    packet of any of its streams reaches. None where `ffprobe` is not there, fails, takes
+    longer than `PROBE_SECONDS` or finds no packet.
+
+    The packets are read because a file that was never closed does not say its length.
+    """
+    command = [ffprobe, "-v", "error", "-show_entries", "packet=pts_time,duration_time",
+               "-of", "json", str(path)]
+    try:
+        # A complaint about a file names its path, in an encoding that need not be the one
+        # of this computer. Nothing here reads it.
+        done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=PROBE_SECONDS, **programs.quiet())
+        packets = json.loads(done.stdout).get("packets", []) if done.returncode == 0 else []
+        return max((float(packet["pts_time"]) + float(packet.get("duration_time", 0))
+                    for packet in packets if "pts_time" in packet), default=None)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def _mark(segment: ring.Segment) -> list[int]:

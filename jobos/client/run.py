@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import jobos
-from jobos import files, paths, ring
+from jobos import files, paths, programs, ring
 from jobos.client import pairing
 from jobos.client.api import Api, Refused, Unreachable, system_name
 from jobos.client.uploader import Pass, Uploader, delivered
@@ -199,6 +199,27 @@ def closed_for_a_pause(dirs: paths.Dirs) -> bool:
         for track in ("video", "audio"))
 
 
+def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
+    """What delivers this computer's ring to the server behind `api`."""
+    return Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs), ffprobe=_ffprobe)
+
+
+def _ffprobe() -> str:
+    """The `ffprobe` that stands beside the ffmpeg of the recorder's settings.
+
+    The recorder does not start with a settings file that it refuses, or with a setting that
+    names no program. What it recorded before is delivered all the same: the ffmpeg that is
+    taken without a setting is meant then, or the `ffprobe` that is found by its own name.
+    """
+    from jobos.client.recorder import supervisor
+
+    try:
+        settings = supervisor.load_config(supervisor.settings_path())
+    except (OSError, ValueError):
+        settings = supervisor.defaults()
+    return programs.ffprobe_for(str(settings["ffmpeg"]))
+
+
 def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET) -> Pass | None:
     """One pass for a recorder that has ended, which also sends the files it wrote last.
 
@@ -213,7 +234,7 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
         return None
     api = Api(current.server, current.token)
     try:
-        uploader = Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs))
+        uploader = uploader_for(dirs, api)
         try:
             last = uploader.run_once(budget_seconds=budget_seconds, quiet=0.0)
         except Unreachable:
@@ -307,7 +328,7 @@ class _Loop:
         if self.api is None:
             return self.interval
         try:
-            uploader = Uploader(self.api, pairing.ring_dir(dirs), uploaded_file(dirs))
+            uploader = uploader_for(dirs, self.api)
             # What a paused recorder was recording is sent at once: `jobos client leave`
             # waits for it.
             quiet = 0.0 if closed_for_a_pause(dirs) else ring.QUIET
