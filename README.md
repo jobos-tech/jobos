@@ -399,6 +399,17 @@ bar for each computer with the stretches that were recorded and a mark for each 
 screen at any moment, the recording played from there with its sound, and the transcript of a
 meeting beside the player ([Meetings and transcripts](#meetings-and-transcripts)).
 
+A click on a bar chooses the moment under the pointer. On the bar of a whole day one pixel is
+about a minute, so where that moment was not recorded and the pixel shows a recorded one, the
+click chooses the nearest recorded moment of that pixel.
+
+On a recorded computer the sound that the page plays is recorded like any other sound, so about a
+minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
+
+Under the day the page has a place for the open tasks of the chosen job, the messages of its
+chats that await your reply. It says there `Nothing is read for this job yet: no reader has
+delivered its chats.`, because nothing delivers them yet.
+
 The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and
 ends when the server starts again; `jobos server page` then prints a new address. The page only
 reads, it loads nothing from another computer, and the server shows it to a browser on its own
@@ -427,8 +438,8 @@ recordings: a meeting begins and ends with a period, has one period added at eac
 listed some ten minutes after its sound ended.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
-computer and is not found. And any sound that the computer plays for a few minutes, a video for
-one, is listed as a meeting.
+computer and is not found. And any sound that the computer plays for about a minute, a video for
+one, is listed as a meeting; sound without pauses is listed after less than that.
 
 ```
 jobos server meetings acme
@@ -488,6 +499,21 @@ above, with the archive of this repository. The first transcript downloads the r
 model. Transcripts are made one at a time, the oldest meeting first, in a process of their own at
 the lowest priority. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings`
 says so where it is missing.
+
+On Windows `faster-whisper` also needs Microsoft's Visual C++ runtime, which a new Windows may
+lack. Install it once, in a terminal, and answer the question that Windows then asks with Yes:
+
+```
+winget install Microsoft.VCRedist.2015+.x64 --source winget
+```
+
+Nothing says that the runtime is missing before the first transcript is tried. That transcript
+then fails, and `jobos server meetings` says why in its place: that the speech recognition is
+installed and could not be loaded, the words of the error, that Microsoft's Visual C++ runtime is
+usually what is missing, and the line above. After the install, `jobos server transcribe JOB
+MEETING` has the transcript made, and the server does not have to be started again. Where the
+recognizer cannot be loaded for another reason, the runtime is not named, and the words of the
+error are what says why.
 
 `transcribe` in `server.json`, in the configuration directory that `jobos paths` prints, holds
 the settings. `server.json` is one JSON object, and the settings that this README shows one at a
@@ -551,12 +577,14 @@ jobos server note add acme --kind fact --title "Builds" builds.txt
 add a document and a fact and print the identifier of each new note. Without `--title` a
 document is titled by the name of its file and a fact by the first line of its text. Without a
 file the text is read from the standard input, and a document then needs its `--title`. A file
-and the standard input are read as UTF-8, and text in another encoding is refused.
+and the standard input are read as UTF-8, and text in another encoding is refused. On Windows
+give the text as a file: Windows PowerShell 5.1 sends a text that is piped to a command as ASCII,
+so a letter outside it arrives as a question mark, which the command cannot notice.
 
 What a command prints, a note or a transcript for one, is written in the encoding of its output.
-A character that this encoding lacks is written as an escape, such as `\xe9` or `\U0001f600`,
-and the command goes on. That happens above all with a file or a pipe on Windows under a Python
-before 3.15, which are written in the system's code page.
+On Windows that is UTF-8 for a file or a pipe, whichever Python JobOS runs on, unless
+`PYTHONIOENCODING` names another encoding. A character that the encoding lacks is written as an
+escape, such as `\xe9` or `\U0001f600`, and the command goes on.
 
 ```
 jobos server note list acme
