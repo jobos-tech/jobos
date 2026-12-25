@@ -136,10 +136,7 @@ class Server:
         token_file = str(settings.get("token_file") or "").strip()
         if not token_file:
             raise Failed("The setting `token_file` is empty. `jobos hermes install` sets it.")
-        try:
-            self.token = Path(token_file).expanduser().read_text(encoding="utf-8").strip()
-        except OSError as error:
-            raise Failed(f"The owner token cannot be read from {token_file}: {error}") from None
+        self.token = self._held(token_file)
         # What a holder of the token answers for this nonce and the port that was asked.
         expected = hmac.new(self.token.encode("utf-8"),
                             f"jobos proof\n{nonce}\n{self.port}".encode("utf-8"),
@@ -148,6 +145,27 @@ class Server:
         if shown is None or not hmac.compare_digest(shown.encode("utf-8", "replace"),
                                                     expected.encode("utf-8")):
             raise Failed(self._unshown(self.address, token_file, os.name == "nt"))
+
+    @staticmethod
+    def _held(token_file: str) -> str:
+        """The owner token that the file `token_file` holds.
+
+        The server makes its token with `secrets.token_urlsafe` and writes it as the one
+        line of its file. So one line of 20 to 200 letters, digits, hyphens and underscores
+        is taken for a token, without the white space around it, and nothing else is. The
+        setting can name any file. What another file holds is sent to nobody as a token,
+        and the sentence about it quotes none of it: what a tool answers goes to the model
+        and to whoever reads on.
+        """
+        try:
+            held = Path(token_file).expanduser().read_bytes().strip()
+        except OSError as error:
+            raise Failed(f"The owner token cannot be read from {token_file}: {error}") from None
+        if not re.fullmatch(rb"[A-Za-z0-9_-]{20,200}", held):
+            raise Failed(f"The file {token_file} does not hold an owner token. The setting "
+                         "`token_file` names the file that holds the owner token of the "
+                         "JobOS server on this computer, and `jobos hermes install` sets it.")
+        return held.decode("ascii")
 
     @staticmethod
     def _loopback(host: str) -> bool:

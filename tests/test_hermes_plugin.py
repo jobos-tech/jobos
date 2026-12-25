@@ -69,7 +69,7 @@ class Wire:
     another answer for that address.
     """
 
-    def __init__(self, answers, token="the-owner-token"):
+    def __init__(self, answers, token="the-owner-token-of-tests"):
         self.answers, self.token = answers, token
         self.opened = []        # (host, port) of every connection the plugin made
         self.waits = []         # and how long each was to wait for its answer, in seconds
@@ -754,7 +754,7 @@ class Wired(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.token_file = self.tmp / "owner-token"
-        self.token_file.write_text("the-owner-token\n", encoding="utf-8")
+        self.token_file.write_text("the-owner-token-of-tests\n", encoding="utf-8")
         self.wire = Wire({"/v1/health": (200, {"ok": True, "version": jobos.__version__}),
                           "/v1/owner/jobs": (200, {"jobs": [{"slug": "acme"}]}),
                           "/v1/owner/clients": (200, {"clients": []})})
@@ -813,7 +813,7 @@ class OnThisComputerOnly(Wired):
                                  {"job": "acme", "computers": []})
                 self.assertEqual({(asked[0], asked[1]) for asked in self.wire.asked},
                                  {(host, 8760)})
-                self.assertIn((host, 8760, "/v1/owner/clients", "Bearer the-owner-token"),
+                self.assertIn((host, 8760, "/v1/owner/clients", "Bearer the-owner-token-of-tests"),
                               self.wire.asked)
 
 
@@ -923,8 +923,8 @@ class WhereTheServerListens(Wired):
                 self.assertEqual(self.call("jobos_computers", change), self.ANSWERED)
                 self.assertEqual(self.wire.asked, [
                     ("127.0.0.1", port, "/v1/owner/proof", None),
-                    ("127.0.0.1", port, "/v1/owner/jobs", "Bearer the-owner-token"),
-                    ("127.0.0.1", port, "/v1/owner/clients", "Bearer the-owner-token")])
+                    ("127.0.0.1", port, "/v1/owner/jobs", "Bearer the-owner-token-of-tests"),
+                    ("127.0.0.1", port, "/v1/owner/clients", "Bearer the-owner-token-of-tests")])
                 # A program that took the server's port may never answer: it is not waited
                 # for as long as a server that cuts a picture out of a recording.
                 self.assertEqual(self.wire.waits, [tools.Server.ANSWER_SECONDS,

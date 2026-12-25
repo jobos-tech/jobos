@@ -45,7 +45,7 @@ class Kept:
     BY_KIND = {"brief": (), "meeting": ("meeting", "input"), "day": ("day",),
                "fact": ("id",), "document": ("id",)}
 
-    def __init__(self, token="the-owner-token"):
+    def __init__(self, token="the-owner-token-of-tests"):
         self.token = token
         self.jobs = {"acme": "Acme Ltd", "globex": "Globex"}
         self.notes = {job: [] for job in self.jobs}
@@ -370,7 +370,7 @@ class Memory(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.kept = Kept()
         token = self.tmp / "owner-token"
-        token.write_text("the-owner-token\n", encoding="utf-8")
+        token.write_text("the-owner-token-of-tests\n", encoding="utf-8")
         self.settings = {"job": "acme", "token_file": str(token),
                          "server": serving(self, self.kept)}
 
@@ -1028,7 +1028,7 @@ class Token(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         token_file = self.tmp / "owner-token"
-        token_file.write_text("the-owner-token\n", encoding="utf-8")
+        token_file.write_text("the-owner-token-of-tests\n", encoding="utf-8")
         notes = "/v1/owner/jobs/acme/notes"
         self.wire = Wire({
             "/v1/health": (200, {"ok": True}),
@@ -1061,7 +1061,7 @@ class Token(unittest.TestCase):
         self.assertTrue(self.section({}).endswith("\n\nAcme Ltd sells anvils."))
         self.assertEqual(self.wire.asked, [
             ("127.0.0.1", 8899, "/v1/owner/proof", None),
-            ("127.0.0.1", 8899, "/v1/owner/jobs/acme/brief", "Bearer the-owner-token")])
+            ("127.0.0.1", 8899, "/v1/owner/jobs/acme/brief", "Bearer the-owner-token-of-tests")])
         self.assertEqual([method for method, _, _ in self.wire.sent], ["GET", "GET"])
 
     def test_the_section_sends_nothing_to_an_address_that_is_not_loopback(self):
@@ -1093,7 +1093,7 @@ class Token(unittest.TestCase):
         self.assertEqual(answer.get("id"), "n_0123456789ab", answer)
         self.assertEqual(self.wire.asked, [
             ("127.0.0.1", 8899, "/v1/owner/proof", None),
-            ("127.0.0.1", 8899, "/v1/owner/jobs/acme/notes", "Bearer the-owner-token")])
+            ("127.0.0.1", 8899, "/v1/owner/jobs/acme/notes", "Bearer the-owner-token-of-tests")])
         self.assertEqual([(method, path) for method, path, _ in self.wire.sent],
                          [("GET", "/v1/owner/proof"), ("POST", "/v1/owner/jobs/acme/notes")])
         self.assertIsNone(self.wire.sent[0][2], "the question carried a body")
@@ -1113,8 +1113,8 @@ class Token(unittest.TestCase):
                          "It holds.")
         self.assertEqual({asked[:2] for asked in self.wire.asked}, {("127.0.0.1", 8899)})
         self.assertEqual([asked[2:] for asked in self.wire.asked if asked[3]], [
-            ("/v1/owner/jobs/acme/notes", "Bearer the-owner-token"),
-            ("/v1/owner/jobs/acme/notes/n_0123456789ab", "Bearer the-owner-token")])
+            ("/v1/owner/jobs/acme/notes", "Bearer the-owner-token-of-tests"),
+            ("/v1/owner/jobs/acme/notes/n_0123456789ab", "Bearer the-owner-token-of-tests")])
 
     def test_nothing_is_sent_to_an_address_that_is_not_loopback(self):
         for address in self.ELSEWHERE:

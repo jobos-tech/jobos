@@ -5,6 +5,7 @@ What listens at the server's address has to show that it holds the token itself 
 called the way Hermes calls them, beside a stand-in listener that notes what it is sent.
 """
 
+import base64
 import hmac
 import http.client
 import json
@@ -34,6 +35,20 @@ WAYS = {
     "a wrong proof": STRANGERS["a wrong proof"],
 }
 """The four ways in which an answer to the question is no proof."""
+
+NO_TOKEN = ("The file {file} does not hold an owner token. The setting `token_file` names the "
+            "file that holds the owner token of the JobOS server on this computer, and `jobos "
+            "hermes install` sets it.")
+
+RUN = 6
+"""How many characters of a file in a row, found in an answer, are the file being quoted."""
+
+
+def key_lines():
+    """Text as the file of a private key holds it. It is made here, and no key is in it."""
+    body = base64.b64encode(bytes(range(7, 151))).decode("ascii")
+    lines = [body[at:at + 64] for at in range(0, len(body), 64)]
+    return "\n".join(["-----BEGIN PRIVATE KEY-----", *lines, "-----END PRIVATE KEY-----", ""])
 
 
 def as_a_server(method, path):
@@ -69,13 +84,17 @@ class Case(unittest.TestCase):
                 "the setting `server`": common | {"server": f"http://{host}:{port}",
                                                   "state_file": ""}}
 
-    def call(self, name, settings, **args):
+    def said(self, name, settings, **args):
+        """The whole answer of a tool, as the text that Hermes is given."""
         context = Context(settings)
         hermes_plugin.register(context)
         # Hermes passes what it knows of the call as keywords.
         answer = context.tools[name][2](args, task_id="t1", session_id="s1")
         self.assertIsInstance(answer, str)
-        return json.loads(answer)
+        return answer
+
+    def call(self, name, settings, **args):
+        return json.loads(self.said(name, settings, **args))
 
     def not_shown(self, port, host="127.0.0.1"):
         """What a tool answers where what listens on `port` did not show that it holds the
@@ -271,6 +290,73 @@ class Asking(Case):
         self.assertTrue(windows.endswith("or, if it starts at login, by logging out and in "
                                          "again."), windows)
         self.assertNotIn("autostart", windows)
+
+
+class TokenFile(Case):
+    """The setting `token_file` can name any file. Only one that holds a line shaped as an
+    owner token is taken for the token file, and no answer quotes what another one holds."""
+
+    NOT_ONE = {
+        "the lines of a private key": key_lines().encode("ascii"),
+        "nothing": b"",
+        "white space alone": b" \n\t\r\n",
+        "a space inside the line": b"Zq9Zq9Zq9Zq9 Zq9Zq9Zq9Zq9\n",
+        "19 characters": b"Zq9" * 6 + b"Z\n",
+        "201 characters": b"Zq9" * 67 + b"\n",
+        "two lines that are each shaped as a token": b"Zq9" * 8 + b"\n" + b"Xw7" * 8 + b"\n",
+        "bytes that are not UTF-8": b"\xff\xfe" + b"Zq9" * 8 + b"\n",
+        "a letter that is no ASCII": ("Zq9" * 8 + "\u00e9\n").encode("utf-8"),
+        "characters that no token has": b"Zq9" * 8 + b"+/=\n",
+        "a byte that is no character": b"Zq9" * 4 + b"\x00" + b"Zq9" * 4 + b"\n",
+    }
+
+    def test_a_file_that_holds_no_token_is_said_to_hold_none_and_is_not_quoted(self):
+        for what, content in self.NOT_ONE.items():
+            self.token_file.write_bytes(content)
+            written = content.decode("latin-1")
+            # A listener that would be taken if what the file holds were taken for a token.
+            stand_in = StandIn(self, holder(written.strip()), other=as_a_server)
+            by_file, by_setting = self.found(stand_in.port).values()
+            for by, settings, tools_asked in (("the state file", by_file, EVERY_TOOL),
+                                              ("the setting `server`", by_setting,
+                                               EVERY_TOOL[:1])):
+                for name, args in tools_asked:
+                    with self.subTest(file=what, found_by=by, tool=name):
+                        said = self.said(name, settings, **args)
+                        self.assertEqual(json.loads(said),
+                                         {"error": NO_TOKEN.format(file=self.token_file)})
+                        for at in range(len(written) - RUN + 1):
+                            self.assertNotIn(written[at:at + RUN], said)
+            with self.subTest(file=what):
+                self.assertEqual(set(stand_in.requests()), {("GET", "/v1/owner/proof")})
+                self.assertEqual(stand_in.credentials(), [])
+
+    def test_one_line_of_20_to_200_such_characters_is_the_token(self):
+        for what, content in (
+                ("20 characters", b"Zq9" * 6 + b"Zq\n"),
+                ("200 characters", b"Zq9" * 66 + b"Zq\n"),
+                ("every kind of character a token has", b"AZaz09-_" * 5 + b"-_-\n"),
+                ("white space around the line", b" \t" + b"Zq9" * 8 + b" \r\n\n"),
+                ("no line end", b"Zq9" * 8)):
+            token = content.decode("ascii").strip()
+            self.token_file.write_bytes(content)
+            stand_in = StandIn(self, holder(token), other=as_a_server)
+            for by, settings in self.found(stand_in.port).items():
+                with self.subTest(file=what, found_by=by):
+                    del stand_in.asked[:]
+                    self.assertEqual(self.call("jobos_computers", settings), ANSWERED)
+                    self.assertEqual(stand_in.credentials(), [f"Bearer {token}"] * 2)
+
+    def test_a_file_that_cannot_be_read_is_named_with_what_the_system_says(self):
+        self.token_file.unlink()
+        stand_in = StandIn(self, holder(TOKEN), other=as_a_server)
+        settings = self.found(stand_in.port)["the state file"]
+        said = self.call("jobos_computers", settings)["error"]
+        self.assertTrue(said.startswith(f"The owner token cannot be read from {self.token_file}: "),
+                        said)
+        self.assertEqual(self.call("jobos_computers", settings | {"token_file": " "}), {
+            "error": "The setting `token_file` is empty. `jobos hermes install` sets it."})
+        self.assertEqual(stand_in.credentials(), [])
 
 
 if __name__ == "__main__":

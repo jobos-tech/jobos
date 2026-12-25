@@ -47,7 +47,7 @@ class Memory(unittest.TestCase):
         self.now = time.time()
         self.store = Store(self.tmp / "data" / "server.db", clock=lambda: self.now)
         self.addCleanup(self.store.close)
-        self.service = Service(self.store, Archive(self.tmp / "data"), "the-owner-token")
+        self.service = Service(self.store, Archive(self.tmp / "data"), "the-owner-token-of-tests")
         # A recognizer is set, so that a waiting meeting reads the same wherever the tests
         # run. Nothing here starts it.
         self.service.settings = {"transcribe": {"engine": "command", "command": ["python3"]}}
@@ -56,7 +56,7 @@ class Memory(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(self.server.shutdown)
         token = self.tmp / "owner-token"
-        token.write_text("the-owner-token\n", encoding="utf-8")
+        token.write_text("the-owner-token-of-tests\n", encoding="utf-8")
         self.settings = {"job": "acme", "token_file": str(token),
                          "server": "http://127.0.0.1:%d" % self.server.server_address[1]}
         self.store.add_job("acme", "Acme Ltd")
