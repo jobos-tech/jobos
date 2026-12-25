@@ -66,6 +66,34 @@ class Parts(unittest.TestCase):
         self.assertEqual(tools.parts([], 30), [[]])
 
 
+class Told(unittest.TestCase):
+    """A meeting as the tool tells of it, made from what the server gives of it."""
+
+    GIVEN = {"id": "20260314T1015-ab12", "client": "c_0123456789ab", "start": 1773483300,
+             "end": 1773485100, "long": False, "transcript": "ready", "reason": None,
+             "input": "a" * 64}
+    NAMES = {"c_0123456789ab": "laptop"}
+
+    def test_a_record_is_told_where_the_server_says_whether_there_is_one(self):
+        as_it_was = tools._meeting(self.GIVEN, self.NAMES)
+        self.assertEqual(sorted(as_it_was),
+                         ["computer", "from", "id", "minutes", "to", "transcript"])
+        for marks, told in (
+                ({"record": "none", "note": None}, {"record": "none"}),
+                ({"record": "current", "note": "n_0123456789ab"},
+                 {"record": "current", "record_id": "n_0123456789ab"}),
+                ({"record": "older", "note": "n_0123456789ab"},
+                 {"record": "older", "record_id": "n_0123456789ab"})):
+            with self.subTest(marks=marks):
+                self.assertEqual(tools._meeting(self.GIVEN | marks, self.NAMES),
+                                 as_it_was | told)
+        # `note` is the tool's sentence about a long meeting, with a record or without.
+        long = tools._meeting(self.GIVEN | {"long": True, "record": "current",
+                                            "note": "n_0123456789ab"}, self.NAMES)
+        self.assertIn("90 minutes", long["note"])
+        self.assertEqual(long.get("record_id"), "n_0123456789ab")
+
+
 class Tools(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -127,11 +155,15 @@ class Tools(unittest.TestCase):
                          ("acme", datetime.now().date().isoformat()))
         self.assertEqual(answer["from_day"],
                          (datetime.now().date() - timedelta(days=1)).isoformat())
+        # What the server says of a meeting's record is passed on. A server that keeps notes
+        # says that these meetings have none, and a server without notes says nothing.
+        said = json.loads(tools.Server(self.settings).about_job("meetings"))["meetings"][0]
+        record = {"record": said["record"]} if "record" in said else {}
         self.assertEqual(answer["meetings"], [
             {"id": first, "computer": "laptop", "from": local(self.t0),
-             "to": local(self.t0 + 3 * P), "minutes": 15, "transcript": "ready"},
+             "to": local(self.t0 + 3 * P), "minutes": 15, "transcript": "ready"} | record,
             {"id": second, "computer": "laptop", "from": local(self.t0 + 6 * P),
-             "to": local(self.t0 + 10 * P), "minutes": 20, "transcript": "waiting"}])
+             "to": local(self.t0 + 10 * P), "minutes": 20, "transcript": "waiting"} | record])
 
         day = local(self.t0 - 40 * 86400, "%Y-%m-%d")
         answer = self.call("jobos_meetings", day=day)

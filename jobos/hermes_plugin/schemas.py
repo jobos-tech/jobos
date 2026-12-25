@@ -79,7 +79,10 @@ MEETINGS = {
         "played other people's voices; it is listed some minutes after it ended. "
         "`transcript` is `ready`; `waiting` or `running` while it is being made; or `failed` "
         "or `unavailable`, with the `reason`. Read a meeting that is ready with "
-        "jobos_transcript and its `id`."
+        "jobos_transcript and its `id`. `record` says whether the job's notes hold a record "
+        "of the meeting: `none`; `current`, made from the transcript the meeting has now; "
+        "or `older`, made from a transcript that was made again since. `record_id` is that "
+        "note's `id` for jobos_recall."
     ),
     "parameters": {
         "type": "object",

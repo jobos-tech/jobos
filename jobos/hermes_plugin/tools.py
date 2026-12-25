@@ -530,6 +530,12 @@ def _meeting(meeting: dict, names: dict) -> dict:
         told["reason"] = meeting["reason"]
     if meeting.get("long"):
         told["note"] = "Longer than 90 minutes: it may be more than one meeting."
+    if "record" in meeting:
+        # A server that keeps notes says whether the meeting has a record among them. What
+        # it calls `note` is told as `record_id`: `note` is the sentence above.
+        told["record"] = meeting["record"]
+        if meeting.get("note"):
+            told["record_id"] = meeting["note"]
     return told
 
 

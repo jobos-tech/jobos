@@ -767,6 +767,66 @@ class Remember(Memory):
         self.assertEqual((answer.get("characters"), answer.get("replaced")), (30_000, False))
 
 
+class Marks(Memory):
+    """`jobos_meetings` says which meetings have a record, where the server says so."""
+
+    def test_each_meeting_is_listed_with_where_its_record_stands(self):
+        start = int(time.time()) - 3 * 3600
+        none = self.kept.meeting("20260314T1015-ab12", start=start)
+        current = self.kept.meeting("20260314T1045-cd34", start=start + 1800, input="5" * 64)
+        older = self.kept.meeting("20260314T1115-ef56", start=start + 3600, input="6" * 64,
+                                  minutes=100)
+        now = self.note("meeting", "The second", "It was held.", meeting=current,
+                        input="5" * 64)
+        then = self.note("meeting", "The third", "It was held.", meeting=older, input="4" * 64)
+        self.note("fact", "A fact", "It holds.")
+        listed = self.call("jobos_meetings", days=2).get("meetings", [])
+        self.assertEqual([(meeting["id"], meeting.get("record"), meeting.get("record_id"))
+                          for meeting in listed],
+                         [(none, "none", None), (current, "current", now["id"]),
+                          (older, "older", then["id"])])
+        self.assertEqual(listed[1], {
+            "id": current, "computer": "laptop", "from": local(start + 1800),
+            "to": local(start + 3600), "minutes": 30, "transcript": "ready",
+            "record": "current", "record_id": now["id"]})
+        # A meeting without a record has no `record_id`, and `note` is what it was: the
+        # sentence about a long meeting.
+        self.assertNotIn("record_id", listed[0])
+        self.assertEqual(["note" in meeting for meeting in listed], [False, False, True])
+        self.assertIn("90 minutes", listed[2]["note"])
+
+    def test_the_record_that_the_tool_writes_shows_in_the_list(self):
+        identifier = self.kept.meeting(input="5" * 64)
+        [listed] = self.call("jobos_meetings", days=2)["meetings"]
+        self.assertEqual((listed.get("record"), listed.get("record_id")), ("none", None))
+        written = self.call("jobos_remember", kind="meeting", meeting=identifier,
+                            title="Weekly planning", text="We planned the week.")
+        [listed] = self.call("jobos_meetings", days=2)["meetings"]
+        self.assertEqual((listed.get("record"), listed.get("record_id")),
+                         ("current", written["id"]))
+        # Sound arrived late and the transcript was made again: the record is of the old one.
+        self.kept.meetings["acme"][identifier]["input"] = "6" * 64
+        [listed] = self.call("jobos_meetings", days=2)["meetings"]
+        self.assertEqual((listed.get("record"), listed.get("record_id")),
+                         ("older", written["id"]))
+
+    def test_a_server_that_says_nothing_of_records_is_answered_as_it_was(self):
+        self.kept.marks = False
+        start = int(time.time()) - 3 * 3600
+        identifier = self.kept.meeting(start=start)
+        self.note("meeting", "Weekly planning", "It was held.", meeting=identifier,
+                  input="a" * 64)
+        self.assertEqual(self.call("jobos_meetings", days=2).get("meetings"), [{
+            "id": identifier, "computer": "laptop", "from": local(start),
+            "to": local(start + 1800), "minutes": 30, "transcript": "ready"}])
+
+    def test_the_model_is_told_what_the_marks_mean(self):
+        said = schemas.MEETINGS["description"]
+        for word in ("`record`", "`none`", "`current`", "`older`", "`record_id`",
+                     "jobos_recall"):
+            self.assertIn(word, said)
+
+
 class Token(unittest.TestCase):
     """The owner token opens the whole server. What the memory asks and writes goes where
     every request of the plugin goes: to a loopback address, and only after the listener
