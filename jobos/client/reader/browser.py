@@ -153,11 +153,12 @@ def replaced() -> BrowserError:
 
 
 def unloaded() -> BrowserError:
-    """The error for a frame of a tab that the browser has unloaded at some time. Its page can
-    be loaded again, but the tab then has no size before somebody looks at it, and draws
-    nothing. The caller closes it and opens the address in a new tab."""
+    """The error for a frame of a tab that the browser has unloaded at some time, and for a
+    click in it. Its page can be loaded again, but the tab then has no size before somebody
+    looks at it. The caller closes it and opens the address in a new tab."""
     return BrowserError("unloaded", "The browser has unloaded the tab to save memory, and such "
-                                    "a tab draws no frame again while it is hidden.")
+                                    "a tab has no size while it is hidden: it draws no frame, "
+                                    "and a click in it hits nothing.")
 
 
 def out_of_time(doing: str) -> BrowserError:
@@ -633,11 +634,11 @@ class ChromeUse:
       Anything else is told as `replaced`, and the caller lists its tabs anew and finds its
       page by the address. A tab that the browser unloads is such a tab, because it gets
       another identifier.
-    - A step in an unloaded tab loads its page again, but for a frame, which is refused as
-      `unloaded`: a frame asked of such a tab leaves a stale entry in the session's own
-      list. It is refused also once the page is loaded again. The tab has no size then
-      before somebody looks at it, so that it draws nothing, and the tool would give up
-      each frame after its 25 seconds. A new tab for the address draws at once.
+    - A step in an unloaded tab loads its page again, but for a frame and a click, which
+      are refused as `unloaded`, also once the page is loaded again. The tab has no size
+      then before somebody looks at it. It draws nothing, and the tool would give up each
+      frame after its 25 seconds. A click takes nearly as long, hits the page and not the
+      element, and is told as made. A new tab for the address is like any other.
     - Nothing is asked while the tool's connection to the browser does not accept. Without
       it the tool can open a page of its own through the system, which starts a browser, and
       JobOS never starts one.
@@ -761,9 +762,7 @@ class ChromeUse:
         the deadline of the pass ends the wait before that, and the next step then waits
         until the tool has given the frame up.
         """
-        self._own(tab, "draw a frame")
-        if tab.id in self._unloaded:
-            raise unloaded()
+        self._sized(tab, "draw a frame")
         # What comes of the script decides nothing. A page that draws by itself needs none,
         # and what keeps the tool from the page is told by the picture.
         with contextlib.suppress(BrowserError):
@@ -799,7 +798,7 @@ class ChromeUse:
         if not isinstance(selector, str) or not selector.strip() or selector.lstrip()[0] == "-":
             raise BrowserError("failed", "A click needs a selector, and one that begins with "
                                          "a hyphen would be read as an option of the tool.")
-        self._own(tab, "click")
+        self._sized(tab, "click")
         with self._waited():
             if not right:
                 self._ask(["click", selector], 60, "click", tab=tab)
@@ -912,6 +911,12 @@ class ChromeUse:
         self._mine()
         if held not in self._names:
             raise self._missing(held)
+
+    def _sized(self, tab: Tab, doing: str) -> None:
+        """The same before a step that needs a tab whose view has a size."""
+        self._own(tab, doing)
+        if tab.id in self._unloaded:
+            raise unloaded()
 
     def _missing(self, held: str) -> BrowserError:
         """The error for a tab with the identifier `held`, which none of the session's own

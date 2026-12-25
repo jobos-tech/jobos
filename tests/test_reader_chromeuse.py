@@ -61,9 +61,10 @@ odd:
 - A tab that the person closed is gone from the list of every tab and stays in the
   session's own list. Once the tool has closed a tab it goes on to another of the session's,
   and where that is one the person closed, it says that the command failed.
-- A tab that the browser unloaded is in both lists, under another identifier.
-  Any step but a frame loads its page again. The tab has no size then before somebody looks
-  at it, and it draws no frame, whatever changes in its page.
+- A tab that the browser unloaded is in both lists, under another identifier. Any step but
+  a frame loads its page again. The tab has no size then before somebody looks at it. It
+  draws no frame, whatever changes in its page, and a click hits the page and not the
+  element that it names, though it is told as made.
 - `close` answers in three ways: for a session with a process, for one of which the tool
   has only its record, and for one that has nothing. It tells the tabs that it closed from
   those that were gone before.
@@ -939,6 +940,9 @@ class TheTool(Tool):
         self.assertEqual((status, said["code"]), (1, "timeout"))
         self.assertEqual(self.tool("--tab", "t2", "screenshot", str(self.tmp / "frame.jpg"))[0],
                          0, "the session's other tab draws as before")
+        # Nothing in the answer to a click tells that it hit nothing.
+        self.assertEqual(self.tool("--tab", "t3", "click", "#send"),
+                         self.tool("--tab", "t2", "click", "#send"))
 
     def test_close_answers_in_three_ways(self):
         nothing = {"closed": True, "nothingToClose": True, "tabsClosed": [],
@@ -2227,22 +2231,33 @@ class Held(Tool):
         self.assertEqual(made.tabs(), [])
         self.assertEqual(self.calls(), [])
 
-    def test_no_frame_is_asked_of_a_tab_that_the_browser_has_unloaded(self):
+    SIZED = STEPS[2:5]
+    """A frame and the two clicks, which need a tab whose view has a size."""
+
+    def without_a_size(self, made, tab):
+        """`tab` is refused for each step that needs a size, and the tool is asked for none."""
+        for name, arguments in self.SIZED:
+            with self.subTest(refused=name, arguments=arguments):
+                self.forget()
+                error = failure(getattr(made, name), tab, *arguments)
+                self.assertEqual((error.code, error.message),
+                                 ("unloaded", browser.unloaded().message))
+                self.assertEqual(self.asked(), [EVERY])
+
+    def test_no_frame_and_no_click_is_asked_of_a_tab_that_the_browser_has_unloaded(self):
         made, chat = self.started(self.CHAT, self.MAIL)
         self.unloads(self.held[1].id)
         (asleep,) = [tab for tab in made.tabs() if not tab.loaded]
-        self.forget()
-        error = failure(made.frame, asleep)
-        self.assertEqual((error.code, error.message), ("unloaded", browser.unloaded().message))
-        self.assertEqual(self.asked(), [EVERY], "the tool is not asked for the frame")
+        self.without_a_size(made, asleep)
         self.assertEqual(made.frames["asked"], 0)
         self.assertEqual(os.listdir(made.directory), [])
         self.assertGreater(made.frame(chat), 0)
+        made.click(chat, "#send")
 
-    def test_a_tab_that_was_unloaded_is_woken_by_a_step_and_asked_for_no_frame_again(self):
+    def test_a_tab_that_was_unloaded_is_woken_by_a_step_and_has_no_size_all_the_same(self):
         made, chat = self.started(self.CHAT, self.MAIL)
         now = self.held[1].id
-        for name, arguments in STEPS[:2] + STEPS[3:6]:
+        for name, arguments in STEPS[:2] + STEPS[5:6]:
             with self.subTest(step=name):
                 # Nothing but this step shows the caller that the tab was unloaded.
                 now = self.unloads(now)
@@ -2251,13 +2266,14 @@ class Held(Tool):
                 getattr(made, name)(tab, *arguments)
                 self.assertEqual(self.where(), {now})
                 self.assertTrue(made.tabs()[1].loaded)
-                self.forget()
-                self.assertEqual(failure(made.frame, tab).code, "unloaded")
-                self.assertEqual(self.asked(), [EVERY], "the tool is not asked for the frame")
-        # The caller closes it and opens the address in a new tab, which draws.
+                self.without_a_size(made, tab)
+        # The caller closes it and opens the address in a new tab, which is like any other.
         made.close(tab)
-        self.assertGreater(made.frame(made.open(self.MAIL)), 0)
+        anew = made.open(self.MAIL)
+        self.assertGreater(made.frame(anew), 0)
         self.assertEqual(made.frames["asked"], 1)
+        made.click(anew, "#send")
+        made.click(anew, "#send", True)
 
     def test_a_script_travels_on_standard_input_and_its_value_comes_back(self):
         value = {"rows": [{"id": "1798119990123", "text": "caf\u00e9"}], "n": 2, "none": None}
