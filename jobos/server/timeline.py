@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Collection
+from typing import Collection, Iterable
 
 from jobos import programs, ring
 from jobos.server.archive import Archive, ffmpeg_input
-from jobos.server.store import Store
+from jobos.server.store import Client, Store
 
 FRAME_SECONDS = 30
 """How long cutting one picture may take before it is given up."""
@@ -58,6 +58,32 @@ def reported_end(start: int, said: str | None) -> int | None:
     if not start <= end <= ring.period_end(start) + LATE_SECONDS:
         return None
     return end
+
+
+def computers(paired: Iterable[Client]) -> dict[str, str]:
+    """For each of these pairings the one that stands for its computer, both by their
+    identifiers.
+
+    A computer that is paired anew leaves its earlier pairing behind as ended, and only the
+    name says that the two are one computer. So the pairings of a job under one name are
+    one computer's. The one in force stands for all of them, and the one that was paired
+    last where every one has ended. Two pairings in force under one name are two computers
+    that share it. Nothing says then which of the two an ended pairing was, so each pairing
+    of that name stands for itself.
+
+    `paired` may hold the pairings of several jobs. A computer that recorded for two jobs
+    is one computer in each.
+    """
+    named: dict[tuple[str, str], list[Client]] = {}
+    for client in paired:
+        named.setdefault((client.job, client.name), []).append(client)
+    stands = {}
+    for pairings in named.values():
+        in_force = [client for client in pairings if client.ended_at is None]
+        newest = max(in_force or pairings, key=lambda client: client.created_at)
+        for client in pairings:
+            stands[client.id] = client.id if len(in_force) > 1 else newest.id
+    return stands
 
 
 def stretches(store: Store, job: str, start: int | None = None,

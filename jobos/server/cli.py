@@ -296,14 +296,13 @@ def _computer(named: str, paired: list) -> list[str]:
     client the job has had.
 
     An identifier stands for its one pairing. A name stands for the computer across its
-    pairings: the one in force and those that ended, of which a computer leaves one behind
-    each time it is paired anew. Two pairings in force under one name are two computers
-    that share it, and only an identifier says which of them is meant.
+    pairings, the one in force and those that ended (`timeline.computers`). Where two
+    computers share the name, only an identifier says which of them is meant.
     """
     if any(client.id == named for client in paired):
         return [named]
     found = [client for client in paired if client.name == named]
-    if sum(client.ended_at is None for client in found) > 1:
+    if len(set(timeline.computers(found).values())) > 1:
         raise ValueError(f"more than one computer is named {named}; give the identifier of "
                          f"one: {', '.join(client.id for client in found)}")
     if found:

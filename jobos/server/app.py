@@ -287,7 +287,11 @@ class Service:
                 "expires_in": PAIRING_SECONDS}
 
     def clients(self) -> dict:
-        return {"clients": [_shown(client) for client in self.store.clients()]}
+        """Every pairing, with the identifier of the one that stands for its computer."""
+        paired = self.store.clients()
+        stands = timeline.computers(paired)
+        return {"clients": [{**_shown(client), "computer": stands[client.id]}
+                            for client in paired]}
 
     def revoke(self, identifier: str) -> dict:
         return {"client": _shown(self.store.revoke(identifier))}
