@@ -14,6 +14,7 @@
 //                                       JSON: {"microphone":"granted","screen":true}, where
 //                                       the microphone is "granted", "denied" or "unknown"
 //   JobOS                               ask the person for what is missing
+//   JobOS --for PID                     the same, for as long as the process PID runs
 //   JobOS run PROGRAM ARGUMENT...       run a program, and pass a request to stop on to it
 //
 // `run` is for starting the recorder itself. macOS holds the program that launchd started
@@ -62,13 +63,18 @@ func emit(_ start: UnsafeRawPointer, _ count: Int) {
     }
 }
 
-/// End when the program that started this one ends, also when that one was killed.
-func endWithParent() {
-    let parent = getppid()
-    let watch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
+/// End when the process with this number ends, also when it was killed.
+func endWith(_ process: pid_t) {
+    let watch = DispatchSource.makeProcessSource(identifier: process, eventMask: .exit, queue: .main)
     watch.setEventHandler { exit(0) }
     watch.resume()
     kept.append(watch)
+}
+
+/// End when the program that started this one ends, also when that one was killed.
+func endWithParent() {
+    let parent = getppid()
+    endWith(parent)
     // It may have ended before the watch began.
     if getppid() != parent { exit(0) }
 }
@@ -273,8 +279,9 @@ func freshState() -> [String: Any] {
 }
 
 /// Ask for the microphone, then for the screen, and wait until the person has allowed the screen
-/// or five minutes have passed. macOS shows its own question for the screen only once. After
-/// that only System Settings can allow it, so a second run opens them at the right page.
+/// or five minutes have passed. macOS shows its own question for the screen only once, and again
+/// after its entry was removed. Otherwise only System Settings can allow it, so a second run
+/// opens them at the right page.
 func ask() -> Never {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
@@ -285,7 +292,12 @@ func ask() -> Never {
             if CGPreflightScreenCaptureAccess() { exit(0) }
             let asked = UserDefaults.standard.bool(forKey: "asked")
             UserDefaults.standard.set(true, forKey: "asked")
-            if !CGRequestScreenCaptureAccess() && asked { NSWorkspace.shared.open(settings) }
+            // macOS asks again where its entry was removed since. Its question then lies over
+            // the window of System Settings, which is given the time to open, and not behind it.
+            if asked { NSWorkspace.shared.open(settings) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (asked ? 3 : 0)) {
+                CGRequestScreenCaptureAccess()
+            }
         }
     }
     let end = Date().addingTimeInterval(300)
@@ -349,10 +361,18 @@ case "sound":
     sound()
 case "state":
     print(String(data: try! JSONSerialization.data(withJSONObject: state(), options: .sortedKeys), encoding: .utf8)!)
+case "--for" where words.count == 2:
+    // macOS opened this application for a program that waits for it, and that program is no
+    // parent of it. Once it has ended nobody waits for the person's answers any more.
+    guard let waiting = pid_t(words[1]) else { fail("--for needs the number of a process") }
+    endWith(waiting)
+    // It may have ended before the watch began.
+    if kill(waiting, 0) != 0 { exit(0) }
+    ask()
 case nil:
     ask()
 default:
     // Finder and launchd can add arguments of their own when a person opens the application.
     if words[0].hasPrefix("-") { ask() }
-    fail("usage: JobOS [run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
+    fail("usage: JobOS [--for PID | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
 }

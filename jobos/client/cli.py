@@ -8,7 +8,6 @@ import logging
 import os
 import secrets
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -487,8 +486,8 @@ def _allow(args: argparse.Namespace) -> int:
 
     On Wayland that is the desktop's dialog for sharing a screen, which the recorder opens
     when it is asked to through a file in its state directory; it answers in `capture.json`.
-    On macOS the helper application asks in the name of whatever started it. X11 and Windows
-    let a program record without asking.
+    macOS asks about the helper application, which runs the recorder that starts at login. X11
+    and Windows let a program record without asking.
     """
     from jobos.client.recorder import supervisor
 
@@ -556,24 +555,35 @@ def _allow_macos(cfg: dict) -> int:
         print(f"jobos: the helper application is not at {app}. Build it with `jobos client "
               "helper build`.", file=sys.stderr)
         return 1
-    print("macOS asks for the microphone, then for the screen. For the screen choose Open "
-          "System Settings and turn the application on in the list there.", flush=True)
-    subprocess.run([app], stdin=subprocess.DEVNULL)
+    if macos.bundle(app) is None:
+        print(f"jobos: {app} is not in an application (a directory whose name ends in .app), "
+              "and macOS asks about an application only.", file=sys.stderr)
+        return 1
+    print("macOS asks about the application JobOS now, for what it may not do yet: for the "
+          "microphone (choose Allow) and for the screen (choose Open System Settings and turn "
+          "JobOS on in the list there). When the recording starts, it asks once more (choose "
+          "Allow).", flush=True)
     try:
-        allowed = json.loads(subprocess.run([app, "state"], stdin=subprocess.DEVNULL,
-                                            capture_output=True, timeout=20).stdout)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        allowed = {}
+        macos.ask(app)
+    except OSError as error:
+        print(f"jobos: macOS did not open the helper application at {macos.bundle(app)}: "
+              f"{error}", file=sys.stderr)
+        return 1
+    allowed = macos.allowed(app)
     if not allowed.get("screen"):
-        print("jobos: macOS does not allow the screen yet (System Settings, Privacy & "
-              "Security, Screen & System Audio Recording). `jobos client allow` asks again.",
+        # The switch of an entry that macOS made for another build stands at on, and does
+        # nothing for this one. Only without the entry does macOS ask again.
+        print("jobos: macOS does not let JobOS record the screen. Turn JobOS on in System "
+              "Settings, under Privacy & Security, Screen & System Audio Recording. Where it is "
+              "on already, that entry belongs to another build of the application: select it, "
+              "press the minus sign under the list, and run `jobos client allow` again.",
               file=sys.stderr)
         return 1
     if allowed.get("microphone") != "granted":
-        print("macOS allows the screen and the sound the Mac plays. The microphone is not "
-              "allowed, so your own voice is not recorded.")
+        print("macOS lets JobOS record the screen and the sound the Mac plays. The microphone "
+              "is not allowed, so your own voice is not recorded.")
     else:
-        print("macOS allows the screen, the sound the Mac plays and the microphone.")
+        print("macOS lets JobOS record the screen, the sound the Mac plays and the microphone.")
     return 0
 
 

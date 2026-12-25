@@ -32,6 +32,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from ctypes import c_bool, c_char_p, c_int, c_long, c_size_t, c_uint32, c_void_p
@@ -81,6 +82,60 @@ def app_program(cfg: dict) -> str:
     named = cfg.get("app")
     return next((place for place in ([str(named)] if named else []) + places
                  if os.path.exists(place)), places[0])
+
+
+def bundle(app: str) -> Path | None:
+    """The application whose program is `app`; None for a program that is in none."""
+    return next((place for place in Path(app).parents if place.suffix == ".app"), None)
+
+
+# macOS asks about, and allows, the application that it holds responsible for a program. A program
+# that a terminal started is the terminal's, and so is all that this program starts. An application
+# that macOS itself starts is responsible for itself, as the one is that the entry at login starts:
+# what such a one is told, the recorder is told. So the two functions below have macOS open the
+# application, with `open`, and never start its program themselves.
+
+def ask(app: str) -> None:
+    """Have the application whose program is `app` ask the person for what macOS does not allow it
+    yet. Returns once the screen is allowed, or after the five minutes that the application waits
+    for that.
+
+    The application is no child of this program, so a Ctrl-C does not reach it. It is told the
+    number of this process, and ends with it. One that was built before it knew that word asks all
+    the same, as it does for any word that begins with a hyphen, and waits its time.
+
+    Raises `OSError` with what `open` said where macOS does not open the application.
+    """
+    _open(app, [], ["--for", str(os.getpid())])
+
+
+def allowed(app: str) -> dict:
+    """What macOS allows the application whose program is `app`, as the application itself is told:
+    `screen` is true or false, and `microphone` is "granted", "denied" or "unknown". Nothing where
+    it gave no answer."""
+    try:
+        # A new directory for every answer: `open` writes at the end of a file that is there.
+        with tempfile.TemporaryDirectory(prefix="jobos-") as directory:
+            answer = Path(directory, "state")
+            _open(app, ["-g", "-o", str(answer)], ["state"], timeout=20)
+            found = json.loads(answer.read_bytes())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _open(app: str, options: list[str], words: list[str], timeout: float | None = None) -> None:
+    """Have macOS open a new instance of the application and wait until it has ended.
+
+    `open` ends well whatever became of the application, and complains of one that ended before
+    it was looked at, so what it prints is read only where it fails.
+    """
+    done = subprocess.run(["open", "-n", "-W", *options, str(bundle(app)), "--args", *words],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          errors="replace", timeout=timeout)
+    if done.returncode != 0:
+        said = done.stderr.strip().splitlines()
+        raise OSError(said[-1] if said else f"`open` ended with status {done.returncode}")
 
 
 # -- the session and the screen -------------------------------------------------------------------

@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import os
 import re
+import shlex
 import shutil
 import sys
 import time
@@ -641,7 +643,29 @@ class Setup:
     def allow(self) -> None:
         """Step 8: say what the system is about to show, and have it asked as `jobos client
         allow` asks it. X11 and Windows ask nothing, and their recorder never says that it
-        waits for this."""
+        waits for this.
+
+        macOS is asked about the helper application, which runs the recorder that starts at
+        login. A recorder that the person started in a terminal has the terminal's permissions,
+        and what the application may do is of no use to it. The program inside the application
+        asks in the name of the terminal that it is run in, so that program is named then. The
+        person has as long for it as for a program that they start by hand."""
+        if self.system == "darwin" and self.started.get("client") == "hand":
+            from jobos.client.recorder import macos, supervisor
+
+            app = macos.app_program(supervisor.load_config(supervisor.settings_path()))
+            if os.path.exists(app):
+                self.terminal.say("macOS has to be asked before a program may record the screen "
+                                  "and the microphone. A recorder that runs in a terminal has "
+                                  "that terminal's permissions. This line, typed into another "
+                                  "window of that terminal, has macOS ask for both in the "
+                                  "terminal's name. What you allow then holds for every "
+                                  "program that is started in that terminal:")
+                self.terminal.say()
+                self.terminal.say(f"    {shlex.quote(app)}")
+                self.terminal.say()
+                self.wait_for(lambda: _gate(self.status()) != "consent_needed", BY_HAND_SECONDS)
+                return
         if self.system == "darwin":
             self.terminal.say("macOS has to be asked before a program may record the screen "
                               "and the microphone. It now shows its questions for both, in "

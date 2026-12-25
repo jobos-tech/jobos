@@ -137,6 +137,11 @@ def lines(status: object, now: float, system: str = sys.platform,
         missing = ("macOS does not let it record the screen" if system == "darwin"
                    else "the desktop has not been allowed to share the screen")
         said = [f"The recorder runs, but {missing}. Allow it with: jobos client allow"]
+        if system == "darwin":
+            said.append("That asks about the application JobOS, which runs the recorder that "
+                        "starts at login. One that was started with `jobos client run` has the "
+                        "permissions of its terminal instead: end it there, and start it with "
+                        "`jobos client autostart on`.")
     else:
         said = [_NOT_RECORDING.get(gate, f"The recorder runs and records nothing ({gate}).")]
 

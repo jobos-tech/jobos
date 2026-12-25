@@ -270,6 +270,23 @@ fi
 """
 
 
+OPEN = """#!/bin/sh
+# A stand-in for `open` of macOS: it runs the program of the application that it is given, with
+# the words after --args, and writes what the program prints into the file after -o.
+answer=/dev/null
+while [ "$1" != --args ]; do
+    case "$1" in
+        -o) answer=$2; shift ;;
+        -*) ;;
+        *) app=$1 ;;
+    esac
+    shift
+done
+shift
+exec "$app/Contents/MacOS/JobOS" "$@" >> "$answer"
+"""
+
+
 class AMac(unittest.TestCase):
     """This computer as a Mac: a temporary home for the account and for JobOS, and the two
     directories in which the helper application is looked for, both the test's own."""
@@ -329,12 +346,19 @@ class CheckAndAllow(AMac):
         self.program.parent.mkdir(parents=True)
         self.program.write_text(ALLOWED, encoding="utf-8")
         self.program.chmod(0o755)
-        code, out, err = self.client("allow")
+        opens = self.tmp / "opens"
+        opens.mkdir()
+        (opens / "open").write_text(OPEN, encoding="utf-8")
+        (opens / "open").chmod(0o755)
+        with mock.patch.dict(os.environ, {
+                "PATH": os.pathsep.join((str(opens), os.environ["PATH"]))}):
+            code, out, err = self.client("allow")
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("macOS allows the screen, the sound the Mac plays and the microphone.",
-                      out)
+        self.assertIn("macOS lets JobOS record the screen, the sound the Mac plays and the "
+                      "microphone.", out)
         self.assertEqual(self.program.with_name("JobOS.calls").read_text(encoding="utf-8"),
-                         "JobOS \nJobOS state\n", "asked, and then asked what is allowed")
+                         f"JobOS --for {os.getpid()}\nJobOS state\n",
+                         "asked, and then asked what is allowed")
 
 
 class WithoutBuilding(AMac):

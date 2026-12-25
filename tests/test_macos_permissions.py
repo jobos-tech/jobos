@@ -1,0 +1,444 @@
+"""On a Mac the recorder is asked about, and allowed, in the name of its own application.
+
+No test here needs a Mac. The programs of macOS that the commands start are one stand-in, which
+behaves about permissions as macOS 27 does:
+
+- A question carries the name of the application that is responsible for the program that asks,
+  and the answer is that application's alone. An application that macOS opened is responsible
+  for itself. A program that a terminal started is the terminal's.
+- What a person allowed holds for one exact build of an ad hoc signed application. For another
+  build the entry stays in the list, switched on, and allows nothing: the screen is refused
+  without a question until the entry is gone. For the microphone macOS asks anew by itself.
+- `open -o` writes at the end of a file that is there.
+
+The stand-in's programs are the whole `PATH` while a test runs, beside links to the few programs
+of the system that the build script uses. The account's home is a temporary directory.
+"""
+
+import contextlib
+import io
+import json
+import os
+import shlex
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import cli
+from jobos.client import cli as client_cli
+from jobos.client import describe
+from jobos.client.recorder import macos, macos_build
+from tests import test_client_describe as described
+from tests import test_setup as first_runs
+
+APPLICATION, TERMINAL = "JobOS", "Terminal"
+"""The names in macOS's questions: that of the application, and that of the terminal in which
+the person types a command."""
+
+LINKED = ("sh", "dirname", "rm", "mkdir", "cp")
+"""The programs of the system that the build script uses besides the Mac's tools."""
+
+PROGRAMS = ("open", "tccutil", "defaults", "codesign", "xcode-select", "swiftc", "uname")
+"""The programs of macOS that the stand-in takes the place of."""
+
+on_a_stand_in_mac = unittest.skipUnless(
+    os.name == "posix" and all(shutil.which(name) for name in LINKED),
+    "shell scripts stand in for the programs of macOS")
+
+MAC = r'''"""Stand-ins for the programs of macOS, and for the program of the application.
+
+The first word says which program is meant. What macOS would keep is in the file that
+STAND_IN_MAC names:
+
+    calls       every call of a program, in order
+    asked       every question that was shown: the name in it, and what it was about
+    screen      for each name that macOS has an entry for: the code it holds for, its switch
+    microphone  the same for the microphone
+    noted       whether the application has noted for itself that it has asked before
+    allows      which of the two the person allows when asked
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+FILE = Path(os.environ["STAND_IN_MAC"])
+tool, words = sys.argv[1], sys.argv[2:]
+mac = json.loads(FILE.read_text())
+IDENTIFIER = "tech.jobos.recorder"
+
+
+def end(status=0, said="", complaint=""):
+    FILE.write_text(json.dumps(mac))
+    if said:
+        print(said)
+    if complaint:
+        print(complaint, file=sys.stderr)
+    sys.exit(status)
+
+
+def code(program):
+    """The code hash of a program."""
+    return hashlib.sha1(Path(program).read_bytes()).hexdigest()
+
+
+if tool != "JobOS":
+    mac["calls"].append([tool, *words])
+    if tool in mac["fails"]:
+        end(1, complaint=f"the stand-in for {tool} fails")
+
+if tool == "JobOS":
+    program, words = words[0], words[1:]
+    # Whom macOS holds responsible: the application itself where macOS opened it.
+    name = os.environ.get("STAND_IN_OPENED", "Terminal")
+    build = code(program) if name == "JobOS" else "the terminal"
+    mac["calls"].append(["JobOS", name, *words])
+
+    def entry(about):
+        """What macOS keeps for this name, where it holds for this build."""
+        kept = mac[about].get(name)
+        return kept if kept and kept["code"] == build else None
+
+    def allowed(about):
+        return bool(entry(about) and entry(about)["on"])
+
+    def ask(about):
+        mac["asked"].append([name, about])
+        mac[about][name] = {"code": build, "on": about in mac["allows"]}
+
+    if words == ["state"]:
+        microphone = entry("microphone")
+        end(0, json.dumps({
+            "microphone": "unknown" if not microphone else
+                          "granted" if microphone["on"] else "denied",
+            "screen": allowed("screen")}))
+    if words and not words[0].startswith("-"):
+        end(2, complaint="usage: JobOS")
+    if entry("microphone") is None:
+        ask("microphone")
+    if not allowed("screen"):
+        kept = mac["screen"].get(name)
+        if kept is None:
+            ask("screen")
+        elif not kept["on"] and "screen" in mac["allows"]:
+            kept["on"] = True       # in System Settings, which the application opens
+        mac["noted"] = True
+    end(0 if allowed("screen") else 6)
+
+if tool == "open":
+    options, answer = [], None
+    while words and words[0].startswith("-"):
+        options.append(words.pop(0))
+        if options[-1] == "-o":
+            answer = words.pop(0)
+    bundle, words = words[0], words[2:] if words[1:2] == ["--args"] else []
+    if not bundle.endswith(".app"):
+        # macOS opens a plain program in Terminal, and everything it does is Terminal's.
+        mac["asked"].append(["Terminal", "whatever the program does"])
+        end()
+    program = Path(bundle, "Contents", "MacOS", "JobOS")
+    if not program.is_file():
+        end(1, complaint=f"The file {bundle} does not exist.")
+    if "-W" not in options or "-n" not in options:
+        end(1, complaint="this stand-in only opens a new instance that is waited for")
+    FILE.write_text(json.dumps(mac))
+    with open(answer or os.devnull, "a") as out:
+        subprocess.run([str(program), *words], env=dict(os.environ, STAND_IN_OPENED="JobOS"),
+                       stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL)
+    # `open` says this of a program that ended at once, and ends well whatever became of it.
+    print("Unable to block on application (GetProcessPID() returned 18446744073709551016)",
+          file=sys.stderr)
+    sys.exit(0)
+if tool == "uname":
+    end(0, {"-s": "Darwin", "-m": "arm64"}[words[0]])
+end(2, complaint=f"no stand-in for {tool} {words}")
+'''
+
+
+class Mac:
+    """The stand-in Mac: its programs in a directory that is to be the whole `PATH`, and what
+    it keeps about permissions, which a test reads and changes as `kept`."""
+
+    def __init__(self, root):
+        self.root, self.bin = root, root / "bin"
+        self.bin.mkdir()
+        self.file, self.fake = root / "mac.json", root / "mac.py"
+        self.fake.write_text(MAC, encoding="utf-8")
+        self.put({"calls": [], "asked": [], "screen": {}, "microphone": {}, "noted": False,
+                  "allows": ["microphone", "screen"], "fails": []})
+        for name in PROGRAMS:
+            self.script(self.bin / name, name)
+        for name in LINKED:
+            os.symlink(shutil.which(name), self.bin / name)
+
+    def script(self, path, name, *words, more=""):
+        """Write a program that hands its words to the stand-in."""
+        fixed = " ".join(f"'{word}'" for word in (sys.executable, "-I", "-S", self.fake, name,
+                                                  *words))
+        path.write_text(f'#!/bin/sh\n{more}exec {fixed} "$@"\n', encoding="utf-8")
+        path.chmod(0o755)
+
+    def install(self, bundle, build="the first build"):
+        """The application at `bundle`, as a build of its own. Returns its program."""
+        program = bundle / "Contents" / "MacOS" / "JobOS"
+        program.parent.mkdir(parents=True, exist_ok=True)
+        self.script(program, "JobOS", program, more=f"# {build}\n")
+        return program
+
+    def environment(self):
+        return {"PATH": str(self.bin), "STAND_IN_MAC": str(self.file)}
+
+    @property
+    def kept(self):
+        return json.loads(self.file.read_text(encoding="utf-8"))
+
+    def put(self, kept):
+        self.file.write_text(json.dumps(kept), encoding="utf-8")
+
+    def change(self, **changes):
+        self.put({**self.kept, **changes})
+
+    def calls(self, name):
+        """The calls of the program `name` so far, without its name."""
+        return [words for tool, *words in self.kept["calls"] if tool == name]
+
+
+class OnAMac(unittest.TestCase):
+    """This computer as a Mac of the stand-in's, with an account of its own."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.home, self.temporary = self.tmp / "home", self.tmp / "temporary"
+        self.home.mkdir()
+        self.temporary.mkdir()
+        self.mac = Mac(self.tmp)
+        self.app = self.home / "Applications" / "JobOS.app"
+        for patch in (
+                mock.patch.dict(os.environ, {"HOME": str(self.home),
+                                             "JOBOS_HOME": str(self.tmp / "jobos"),
+                                             **self.mac.environment()}),
+                mock.patch.object(client_cli, "_system", lambda: "darwin"),
+                mock.patch.object(macos_build, "_system", lambda: "darwin"),
+                mock.patch.object(macos, "app_dirs", lambda: (
+                    self.home / "Applications", self.tmp / "Applications")),
+                # The system's place for temporary files is the test's, so that it can be seen
+                # that nothing is left in it.
+                mock.patch.object(tempfile, "tempdir", str(self.temporary))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop("JOBOS_SIGN_IDENTITY", None)
+
+    def client(self, *words):
+        """Run `jobos client ...` as the person would, in their home directory: its status,
+        what it printed and what went to the errors."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.chdir(self.home), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = cli.main(["client", *words])
+        return code, out.getvalue(), err.getvalue()
+
+
+@on_a_stand_in_mac
+class Allow(OnAMac):
+    """`jobos client allow`: macOS asks about the application, and the command ends with what
+    the application is told."""
+
+    def setUp(self):
+        super().setUp()
+        self.program = self.mac.install(self.app)
+
+    def test_macos_asks_about_the_application_and_not_about_the_terminal(self):
+        code, out, err = self.client("allow")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
+                                                  [APPLICATION, "screen"]])
+        self.assertEqual({name for name, *_ in self.mac.calls("JobOS")}, {APPLICATION},
+                         "the terminal never starts the program itself")
+        first, last = out.splitlines()
+        self.assertIn("macOS asks about the application JobOS", first)
+        for word in ("microphone", "Allow", "screen", "Open System Settings", "turn JobOS on"):
+            self.assertIn(word, first)
+        self.assertEqual(last, "macOS lets JobOS record the screen, the sound the Mac plays and "
+                               "the microphone.")
+
+    def test_the_command_ends_with_what_the_application_was_told(self):
+        everything = {TERMINAL: {"code": "the terminal", "on": True}}
+        self.mac.change(screen=everything, microphone=everything, allows=[])
+        code, out, err = self.client("allow")
+        self.assertEqual(code, 1, "a terminal that may record is not what the recorder runs as")
+        self.assertNotIn("lets JobOS record", out)
+        self.assertIn("macOS does not let JobOS record the screen", err)
+
+    def test_a_microphone_that_is_refused_is_told(self):
+        self.mac.change(allows=["screen"])
+        code, out, err = self.client("allow")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[-1],
+                         "macOS lets JobOS record the screen and the sound the Mac plays. The "
+                         "microphone is not allowed, so your own voice is not recorded.")
+
+    def test_where_the_screen_is_refused_the_switch_is_named_and_the_way_past_an_older_entry(
+            self):
+        self.mac.change(allows=["microphone"])
+        code, _, err = self.client("allow")
+        self.assertEqual((code, err.count("\n")), (1, 1))
+        self.assertTrue(err.startswith("jobos: macOS does not let JobOS record the screen"), err)
+        self.assertIn("System Settings, under Privacy & Security, Screen & System Audio Recording",
+                      err)
+        self.assertIn("minus sign under the list", err)
+        self.assertIn("run `jobos client allow` again", err)
+
+    def test_an_answer_is_not_read_from_an_earlier_one(self):
+        self.mac.change(allows=["microphone"])
+        self.assertEqual(self.client("allow")[0], 1)
+        self.mac.change(allows=["microphone", "screen"])
+        code, _, err = self.client("allow")
+        self.assertEqual((code, err), (0, ""))
+        answers = [words[words.index("-o") + 1] for words in self.mac.calls("open")
+                   if "-o" in words]
+        self.assertEqual(len(answers), 2)
+        self.assertEqual(len(set(answers)), 2, "macOS writes at the end of a file that is there")
+        self.assertEqual(list(self.temporary.iterdir()), [], "nothing is left of the answers")
+
+    def test_what_open_itself_prints_is_not_shown(self):
+        """`open` complains of an application that has ended already, which every reading of
+        the state has."""
+        with tempfile.TemporaryFile() as err:
+            kept = os.dup(2)
+            try:
+                os.dup2(err.fileno(), 2)
+                self.client("allow")
+            finally:
+                os.dup2(kept, 2)
+                os.close(kept)
+            err.seek(0)
+            self.assertEqual(err.read(), b"")
+
+    def test_the_application_is_told_which_program_waits_for_it(self):
+        self.client("allow")
+        asking = [words for words in self.mac.calls("open") if "state" not in words]
+        self.assertEqual([words[-3:] for words in asking],
+                         [["--args", "--for", str(os.getpid())]])
+
+    def test_an_application_that_macos_does_not_open_is_named_with_what_macos_said(self):
+        self.mac.change(fails=["open"])
+        code, _, err = self.client("allow")
+        self.assertEqual((code, err), (
+            1, f"jobos: macOS did not open the helper application at {self.app}: the stand-in "
+               "for open fails\n"))
+
+    def test_a_program_that_is_in_no_application_is_not_opened(self):
+        """macOS opens a plain program in Terminal, and would ask about Terminal."""
+        plain = self.home / "bin" / "JobOS"
+        self.mac.install(plain.parent)
+        shutil.copy(self.program, plain)
+        settings = self.tmp / "jobos" / "config" / "recorder.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"app": str(plain)}), encoding="utf-8")
+        code, _, err = self.client("allow")
+        self.assertEqual((code, err), (
+            1, f"jobos: {plain} is not in an application (a directory whose name ends in .app), "
+               "and macOS asks about an application only.\n"))
+        self.assertEqual((self.mac.kept["asked"], self.mac.calls("open")), ([], []))
+
+    def test_an_application_that_gives_no_answer_is_one_that_is_not_allowed(self):
+        for body in ("exit 0\n", "echo '[1]'\n", "echo 'no JSON'\n"):
+            with self.subTest(body):
+                self.program.write_text(f"#!/bin/sh\n{body}", encoding="utf-8")
+                self.program.chmod(0o755)
+                code, _, err = self.client("allow")
+                self.assertEqual(code, 1)
+                self.assertIn("macOS does not let JobOS record the screen", err)
+
+
+class TheStatus(unittest.TestCase):
+    """What `jobos client status` says where macOS does not let the recorder see the screen."""
+
+    def said(self, system):
+        found = described.status("consent_needed", video="idle", audio="idle")
+        return " ".join(describe.lines(found, described.NOW, system))
+
+    def test_it_names_a_way_out_for_either_way_of_starting_the_recorder(self):
+        said = self.said("darwin")
+        self.assertTrue(said.startswith("The recorder runs, but macOS does not let it record the "
+                                        "screen. Allow it with: jobos client allow"), said)
+        # The command asks about the application. A recorder that was started in a terminal
+        # does not run as that application, and the command alone cannot help it.
+        at_login, _, by_hand = said.partition("`jobos client run`")
+        self.assertIn("the application JobOS", at_login)
+        self.assertIn("`jobos client autostart on`", by_hand)
+
+    def test_a_desktop_that_is_no_mac_is_told_nothing_of_it(self):
+        self.assertEqual(self.said("linux"), "The recorder runs, but the desktop has not been "
+                                             "allowed to share the screen. Allow it with: jobos "
+                                             "client allow")
+
+
+class TheSetup(first_runs.Computer):
+    """What `jobos setup` says and does where macOS has to be asked."""
+
+    def setUp(self):
+        super().setUp()
+        self.gate = "consent_needed"
+        self.program = self.tmp / "my apps" / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+        self.program.parent.mkdir(parents=True)
+        self.program.touch()
+        (self.dirs.config / "recorder.json").write_text(json.dumps({"app": str(self.program)}),
+                                                        encoding="utf-8")
+
+    def test_a_recorder_that_starts_at_login_is_asked_about_as_the_application(self):
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False, system="darwin")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.allowed, ["consent_needed"], "asked once")
+        self.assertInOrder(out, ["macOS has to be asked",
+                                 "in the name of the JobOS helper application",
+                                 "The stand-in for the system allows the recording."])
+
+    def test_a_recorder_that_was_started_by_hand_is_not_asked_about_as_the_application(self):
+        """It runs with the permissions of its terminal, and what macOS allows the
+        application would not help it. What asks in the terminal's name is named, and the
+        person has time to type it into another window and to answer there."""
+        self.serve()
+        self.clock.after(20, self.recorder)
+        self.clock.after(300, lambda: self.recorder("recording"))
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, autostart=False, wait=False,
+                                        system="darwin")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.allowed, [], "the application is not what records")
+        self.assertInOrder(out, ["jobos client run", "macOS has to be asked",
+                                 "that terminal's permissions",
+                                 f"\n    {shlex.quote(str(self.program))}\n",
+                                 "The recorder is recording the screen and the sound."])
+        self.assertNotIn("jobos client allow", out)
+        self.assertNotIn("helper application", out)
+
+    def test_a_person_who_leaves_the_terminal_without_a_permission_is_told_how_it_stands(self):
+        self.serve()
+        self.clock.after(20, self.recorder)
+        code, out, _ = self.first_run(job="Acme Ltd", yes=True, autostart=False, wait=False,
+                                      system="darwin")
+        self.assertEqual(code, 0)
+        self.assertInOrder(out, [str(self.program),
+                                 "The recorder runs, but macOS does not let it record the screen."])
+
+    def test_without_the_application_the_command_that_misses_it_is_asked_all_the_same(self):
+        """`jobos client allow` then says that it is not there and how it is built."""
+        self.program.unlink()
+        self.serve()
+        self.clock.after(20, self.recorder)
+        code, out, _ = self.first_run(job="Acme Ltd", yes=True, autostart=False, wait=False,
+                                      system="darwin")
+        self.assertEqual((code, self.allowed), (0, ["consent_needed"]))
+        self.assertNotIn(str(self.program), out)
+
+
+if __name__ == "__main__":
+    unittest.main()
