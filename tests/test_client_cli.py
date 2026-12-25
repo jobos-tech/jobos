@@ -1222,40 +1222,51 @@ class TwoComputers(unittest.TestCase):
         self.assertEqual(self.asked, [])
 
     def answering(self, **answer):
-        """A stand-in for the recorder's side of `allow`: it answers the request it finds."""
+        """A stand-in for the recorder's side of `allow`: it answers the request it finds. It
+        looks for one as long as `answered` lets the command wait for the answer."""
         request = self.client_dirs.state / "allow-screen.request"
 
         def answer_it():
-            deadline = time.monotonic() + 10
-            while not request.exists() and time.monotonic() < deadline:
-                time.sleep(0.01)
-            asked = json.loads(request.read_text(encoding="utf-8"))["id"]
-            (self.client_dirs.state / "capture.json").write_text(
-                json.dumps(dict(answer, consent_request=asked)), encoding="utf-8")
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                try:
+                    asked = json.loads(request.read_text(encoding="utf-8"))["id"]
+                except (OSError, ValueError):
+                    time.sleep(0.01)
+                    continue
+                (self.client_dirs.state / "capture.json").write_text(
+                    json.dumps(dict(answer, consent_request=asked)), encoding="utf-8")
+                return
 
         thread = threading.Thread(target=answer_it)
         thread.start()
-        self.addCleanup(thread.join, 10)
+        self.addCleanup(thread.join, 40)
 
-    def allow(self, system="linux"):
+    def allow(self, system="linux", seconds=1.0):
+        """`jobos client allow`, with `seconds` to wait for the recorder's answer. A second is
+        for the tests in which no answer comes and the wait has to run out."""
         with mock.patch.object(client_cli, "_system", lambda: system), \
-                mock.patch.object(client_cli, "ALLOW_SECONDS", 1.0):
+                mock.patch.object(client_cli, "ALLOW_SECONDS", seconds):
             return self.client("allow")
 
-    def test_allow_asks_through_the_recorder_and_tells_the_answer(self):
+    def answered(self, **answer):
+        """`jobos client allow` while a recorder runs whose stand-in gives this answer. The
+        command has half a minute to see it. Only a command that hangs uses that up, where a
+        second ran out on a busy computer before the two threads had found each other."""
         self.recorder_status()
-        self.answering(consent="granted", error="")
-        code, out, err = self.allow()
+        self.answering(**answer)
+        return self.allow(seconds=30)
+
+    def test_allow_asks_through_the_recorder_and_tells_the_answer(self):
+        code, out, err = self.answered(consent="granted", error="")
         self.assertEqual((code, err), (0, ""))
         self.assertIn("shares the screen", out)
 
-        self.answering(consent="denied", error="the dialog was closed")
-        code, out, err = self.allow()
+        code, out, err = self.answered(consent="denied", error="the dialog was closed")
         self.assertEqual(code, 1)
         self.assertIn("the dialog was closed", err)
 
-        self.answering(consent="not_needed", error="")
-        code, out, err = self.allow()
+        code, out, err = self.answered(consent="not_needed", error="")
         self.assertEqual((code, err), (0, ""))
         self.assertIn("Nothing to allow", out)
 
