@@ -150,6 +150,22 @@ class Registry(Case):
         self.assertEqual(source, "jobos-pass-a 1.0, jobos-pass-b 1.0, jobos-pass-c 1.0")
         self.assertIn(" by jobos-pass-a 1.0, jobos-pass-b 1.0 and jobos-pass-c 1.0, ", unused)
 
+    def test_a_name_that_a_job_could_not_have_is_not_used(self):
+        """A pass keeps its files in a directory of its name, as a job's recordings are kept
+        in one of the job's short name, so the rule for the two is one."""
+        names = ("..", "Minutes", "a/b", "a\\b", "con", "screen_text", "-x", "a" * 64)
+        self.packages.add(entries=dict.fromkeys((*names, "a" * 63, "7-days"),
+                                                "stand_in_pass:Pass"))
+        entries, unread = passes.registered()
+        self.assertIsNone(unread)
+        used = {entry.name: entry.unused is None for entry in entries}
+        self.assertEqual(used, dict.fromkeys(names, False) | {"a" * 63: True, "7-days": True})
+        [entry] = [entry for entry in entries if entry.name == "Minutes"]
+        self.assertEqual((entry.point, entry.unused), (None, (
+            "The name Minutes is not used: a pass keeps its files in a directory of its name, "
+            "and such a name is lower-case letters, digits and hyphens, at most 63, does not "
+            "start with a hyphen and is none that Windows keeps for a device.")))
+
     def test_one_package_that_says_an_entry_twice_registers_it_once(self):
         self.packages.add(points=f"[{passes.GROUP}]\n" + "stand-in = stand_in_pass:Pass\n" * 2)
         self.assertEqual(self.registry(), [("stand-in", f"{PACKAGE} 1.0", None)])

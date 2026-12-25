@@ -13,6 +13,10 @@ alone:
 
     {"passes": {"minutes": {"every": 60}}}
 
+The entry's object is called with one argument, a `Context`, and returns the pass, which has a
+method `run`. The context is everything that JobOS promises a pass: the package needs to import
+nothing of JobOS, and the rest of JobOS can change under one that does.
+
 The code of an installed package runs with the server's rights, so it is the person's setting
 that makes it run and not its presence. The group is read as that of the engines is
 (`jobos.server.engines`): from the metadata of the installed packages, which imports none of
@@ -24,11 +28,99 @@ no package. This interface may change until JobOS has a first release.
 
 from __future__ import annotations
 
-from jobos import entrypoints
-from jobos.server import engines
+import copy
+import logging
+from pathlib import Path
+from typing import Collection
+
+from jobos import entrypoints, files, programs
+from jobos.server import engines, timeline
+from jobos.server.archive import Archive, ArchiveError
+from jobos.server.store import Client, Store, bad_slug
+
+log = logging.getLogger("jobos.server.passes")
 
 GROUP = "jobos.passes"
 """The entry-point group in which an installed package names its passes."""
+
+
+class Context:
+    """What a pass is given when it is made.
+
+    `name` is the name of its entry, and `options` the object that the setting `passes` holds
+    under that name: a copy, which the pass may change. `log` is a logger of the pass's own
+    below the server's. `directory` is a directory for the pass alone under the server's data
+    directory. It is made here, closed to other accounts where the system has such a mode,
+    and JobOS never reads, writes or deletes anything in it.
+
+    `server` is the address at which the running server answers on this computer, such as
+    `http://127.0.0.1:8760`, and `owner_token` the token that it takes for the requests of its
+    owner, which the docstring of `jobos.server.app` lists. With the two a pass reads what the
+    server derived itself, such as a job's meetings, and writes a note where the owner's
+    commands and the job's agent find it.
+    """
+
+    def __init__(self, name: str, options: dict, store: Store, archive: Archive, ffmpeg: str,
+                 server: str, owner_token: str):
+        self.name = name
+        self.options = copy.deepcopy(options)
+        self.log = logging.getLogger(f"{log.name}.{name}")
+        self.directory = files.private_dir(archive.root / "passes" / name)
+        self.server = server
+        self.owner_token = owner_token
+        self._store = store
+        self._archive = archive
+        self._ffmpeg = ffmpeg
+
+    @property
+    def ffmpeg(self) -> str | None:
+        """The path of the ffmpeg that the server cuts pictures with; None while there is
+        none. It is looked for each time, so one that is installed later is found."""
+        return programs.find(self._ffmpeg)
+
+    def jobs(self) -> list[dict]:
+        """The jobs, each with its short name (`slug`), its `name` and `created_at`."""
+        return self._store.jobs()
+
+    def clients(self) -> list[Client]:
+        """The paired computers of every job, also those whose pairing has ended. A computer
+        that was paired again is there once for each pairing."""
+        return self._store.clients()
+
+    def arrived(self, after: int, limit: int = 100, job: str | None = None) -> list[dict]:
+        """The recordings whose `arrival` is larger than `after`, the oldest arrival first and
+        `limit` of them at most: of every job, or of `job` alone.
+
+        Each is a row of the records with one key more, `path`: where the archive has the
+        file, and None where the server has deleted it since. A pass that keeps the arrival
+        of the last row it has worked through, and asks for what is above it the next time,
+        is given every recording once, and again when it is delivered again.
+        """
+        found = self._store.arrived(after, limit, job)
+        for segment in found:
+            segment["path"] = self._path(segment)
+        return found
+
+    def _path(self, segment: dict) -> Path | None:
+        if segment["pruned_at"] is not None:
+            return None
+        try:
+            return self._archive.path(segment["job"], segment["client"], segment["name"])
+        except ArchiveError:
+            # A row that names no file the archive could have. Raised here, the error would
+            # come back at every question, and the pass would never see what follows the row.
+            return None
+
+    def frame(self, job: str, at: int, clients: Collection[str] | None = None,
+              width: int | None = None) -> bytes:
+        """The screen of the job's computer at the moment `at`, in seconds since 1970, as a
+        JPEG. `clients` are the identifiers of the pairings to look in, for a moment at which
+        more than one computer recorded, and `width` scales the picture.
+
+        Where there is no picture to give, the error that is raised has a `code`, a stable
+        word: `no_picture`, `not_kept`, `several_clients`, `no_ffmpeg` or `timeout`.
+        """
+        return timeline.frame(self._store, self._archive, job, at, clients, width, self._ffmpeg)
 
 
 def options(settings: dict) -> dict[str, dict]:
@@ -39,6 +131,11 @@ def options(settings: dict) -> dict[str, dict]:
 
 def _unused(name: str, packages: list[str]) -> str | None:
     """Why the name that `packages` register is not used, None where it is."""
+    if bad_slug(name):
+        # The rule for a job's short name, for the same reason: it names a directory too.
+        return (f"The name {name} is not used: a pass keeps its files in a directory of its "
+                "name, and such a name is lower-case letters, digits and hyphens, at most 63, "
+                "does not start with a hyphen and is none that Windows keeps for a device.")
     if len(packages) > 1:
         return (f"The name {name} is registered more than once, by {engines._and(packages)}, so "
                 "it is used from none of them. Uninstall all but one.")
