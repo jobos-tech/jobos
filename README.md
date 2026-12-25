@@ -11,8 +11,9 @@ agent, its models and its chats are Hermes's, and JobOS adds what a job needs ar
 from it: a server, clients that record a computer and deliver the recordings to it, a first run
 that sets a computer up, commands that show when a job was recorded and cut a picture of the
 screen at any moment, a page of the server that shows a day of a job and plays it, meetings that
-the server finds in the recorded sound and writes transcripts of, and tools that let a Hermes
-agent ask the same. A memory of each job and a list of tasks are not built yet. Not everything
+the server finds in the recorded sound and writes transcripts of, notes that the server keeps
+about each job, and a plugin through which a Hermes agent asks for all of this and writes the
+records of meetings and days. A list of tasks is not built yet. Not everything
 that is built has been tried on a real computer: the table under
 [Status](ARCHITECTURE.md#status) keeps the list and says of each part what was tried.
 
@@ -61,11 +62,12 @@ irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
 Either script installs JobOS for the account that runs it, with [uv](https://docs.astral.sh/uv/).
-If there is no `uv` command, it installs uv first, with uv's own installer. Then it has uv put
-JobOS into its directory for tools, asks the installed `jobos` for its version and says what to
-run next. Nothing else is changed: no package manager is run, nothing is started, and nothing
-needs elevated rights. Both scripts are short and begin with a comment that says what they do, to
-be read before they are piped into a shell.
+If there is no `uv` command, and no uv in the directory that uv's own installer puts it into, it
+installs uv first, with that installer. Then it has uv put JobOS into its directory for tools,
+asks the installed `jobos` for its version and says what to run next. Nothing else is changed: no
+package manager is run, nothing is started, and nothing needs elevated rights. Both scripts are
+short and begin with a comment that says what they do, to be read before they are piped into a
+shell.
 
 Where the shell does not find `jobos` yet, the script names the command with its full path, and
 `uv tool update-shell` puts uv's directory for tools on the `PATH` of terminals opened afterward.
@@ -110,8 +112,13 @@ kept:
   ```
 
   A recording is closed every five minutes on the clock and reaches the server shortly after.
-  Ctrl-C ends the waiting and not the recorder, and after ten minutes the setup stops waiting by
-  itself.
+  The setup names the next two ends of a period: a recorder that begins its first recording only
+  after the first of them, as on a slow computer, closes it at the second. Ctrl-C ends the
+  waiting and not the recorder, and after ten minutes the setup stops waiting by itself. The
+  picture is written for your account alone. Where the recorder does not record a minute after
+  it started, for one because no picture of the screen has been written yet, the setup says what
+  the recorder is doing, names `jobos client status` and `jobos client check` for later, and
+  does not wait for a first recording.
 - **On a JobOS server on another computer.** The setup asks for the line that `jobos server
   invite JOB` printed there ([More computers](#more-computers)), pairs this computer with that
   server and starts the recorder.
@@ -135,7 +142,10 @@ jobos setup --join "http://192.0.2.10:8760 K5K7-A72W-8KGN"
 `--yes` asks nothing and takes every offer as its default, `--no-autostart` installs nothing that
 starts at login, and `--no-wait` does not wait for the first recording. A job has a name and a
 short name, which is made from the name and is what the other commands take: `Acme` gives `acme`,
-and `Acme Ltd` gives `acme-ltd`.
+and `Acme Ltd` gives `acme-ltd`. A short name cannot be one of the names that Windows keeps for
+its devices: `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`. A job's
+recordings are kept in a directory of its short name, and Windows makes no directory of such a
+name, so the server refuses these names on every system and says why.
 
 ## The same by hand
 
@@ -156,6 +166,8 @@ Each step of the setup is a command of its own. With the server and the recorder
    jobos client join http://127.0.0.1:8760 K5K7-A72W-8KGN
    ```
 
+   `jobos server job list` lists the server's jobs, each with its short name and its name.
+
 2. Run that line. Then `jobos client run` starts the recorder; leave it running too. On Wayland
    the desktop has to be asked for the screen once: while the recorder runs, run `jobos client
    allow` in another terminal and share the whole screen in the dialog the desktop shows. It is
@@ -168,6 +180,12 @@ Each step of the setup is a command of its own. With the server and the recorder
    The recorder is recording the screen and the sound.
    2 recordings (141.5 KB) in the ring at /home/you/.local/share/jobos/ring.
    ```
+
+   While the ring holds no picture yet, as right after a recorder's first start, the second line
+   reads `The recorder has started, and no picture of the screen has been written yet.` Where the
+   recorder does not run, the line ends with the command that starts it: `jobos client run`, or
+   `jobos client autostart on` where the entry of [Starting at login](#starting-at-login) is
+   installed.
 
 4. A recording is closed every five minutes on the clock and delivered shortly after. After the
    first one, the server can say when the job was recorded and show its screen at a moment:
@@ -211,8 +229,16 @@ A server or a recorder that you started by hand in a terminal is left running by
 login; `off` removes the entry and says which command ends what you started.
 
 On Linux and macOS the system starts the server or the recorder again when it fails, and not
-after `jobos server stop` or `jobos client stop`. On Windows the entry starts it at login and
-at no other time.
+after `jobos server stop` or `jobos client stop`. On Linux a server that fails again is started
+after a longer wait each time, from ten seconds up to five minutes, so that a server that cannot
+start as it is set up, with a wrong value in its settings or with its address taken by another
+server, is not started every ten seconds. Once that is corrected, the next start brings the
+server back, at most five minutes later. This needs systemd 254 or later; an older systemd goes
+on starting it every ten seconds. On Windows the entry starts it at login and at no other time.
+
+An entry that an earlier JobOS installed keeps the text it was written with. `jobos server
+autostart on` or `jobos client autostart on` writes it anew, and starts the server or the
+recorder again if the entry had started it.
 
 - **Linux:** a server that is started this way stops when you log out, unless the account
   lingers. `jobos server autostart on` says so where it does not, and `loginctl enable-linger`
@@ -276,11 +302,19 @@ jobos server transcript acme 20260314T1015-4998
 ```
 
 The first lists the meetings of a job, each with its identifier, when it was, on which computer,
-and where its transcript stands:
+and where its transcript stands. Where the job's notes hold a record of the meeting
+([Notes](#notes-what-is-known-about-a-job)), `record` and the identifier of that note follow:
 
 ```
 20260314T1015-4998  2026-03-14 10:15 to 10:35    20 min  laptop                transcript ready
+20260314T1245-4998  2026-03-14 12:45 to 13:15    30 min  laptop                transcript ready  record n_7d36482ebd81
 ```
+
+`jobos server note show acme n_7d36482ebd81` prints that record. A record whose line goes on with
+`, written before the meeting's sound changed` was written from other sound than the meeting is
+made of now: a late part of a recording has arrived since. The agent's daily pass writes such a
+record again ([The daily pass](#the-daily-pass)). With `--json` each meeting has `record`, which
+is `none`, `current` or `older`, and `note`.
 
 The second prints what was said, one line for each turn:
 
@@ -297,17 +331,19 @@ A transcript needs a speech recognizer on the server's computer, and JobOS runs 
 the meetings are then listed with the line that installs it in the place of a transcript. JobOS
 uses the Python package `faster-whisper` where it is installed for the Python that runs JobOS.
 Where that Python has pip, the line is `PYTHON -m pip install faster-whisper`, with the path of
-that Python. For a JobOS that uv installed, it is
+that Python. For a JobOS that uv installed, uv installs JobOS anew with the recognizer beside it,
+so the line names what JobOS was installed from. After an install script it is
 
 ```
-uv tool install --with faster-whisper ./jobos
+uv tool install --with faster-whisper git+https://github.com/jobos-tech/jobos
 ```
 
-where `./jobos` is a clone of this repository. Name what JobOS was installed from in its place:
-after an install script that is `git+https://github.com/jobos-tech/jobos`. The first transcript
-downloads the recognizer's model. Transcripts are made one at a time, the oldest meeting first, in
-a process of their own at the lowest priority. The server also needs `ffprobe` beside `ffmpeg`,
-and `jobos server meetings` says so where it is missing.
+After an install from a clone it ends with the path of the clone instead, in double quotes where
+the path has a space, and after an install of one revision of a Git repository with `@` and that
+revision. Where JobOS cannot tell what it was installed from, the line names this repository. The
+first transcript downloads the recognizer's model. Transcripts are made one at a time, the oldest
+meeting first, in a process of their own at the lowest priority. The server also needs `ffprobe`
+beside `ffmpeg`, and `jobos server meetings` says so where it is missing.
 
 `transcribe` in `server.json`, in the configuration directory that `jobos paths` prints, holds
 the settings. Every key is optional, and the server reads the file when it starts:
@@ -322,7 +358,7 @@ the settings. Every key is optional, and the server reads the file when it start
 | `model` | the model that `faster-whisper` loads; `small` where none is named |
 | `language` | a language code such as `en`; without it the recognizer decides |
 | `words` | names and terms that `faster-whisper` should know |
-| `command` | for the engine `command`, a recognizer of your own: a list, the program and the arguments it always gets. It is run with two more, the path of a mono WAV file at 16 kHz and the language code (empty where none is set), and prints a JSON list of `{"start": seconds, "end": seconds, "text": words}`, with times from the start of the file |
+| `command` | for the engine `command`, a recognizer of your own: a list, the program and the arguments it always gets. The program is named by its path or by a name on the `PATH`; on Windows a name is also looked for where winget links what it installs. It is run with two more, the path of a mono WAV file at 16 kHz and the language code (empty where none is set), and prints a JSON list of `{"start": seconds, "end": seconds, "text": words}`, with times from the start of the file |
 
 Another recognizer can also come as a Python package. A package names its engine in the
 entry-point group `jobos.engines`. Once it is installed into the environment that JobOS runs in,
@@ -333,6 +369,76 @@ setting that makes it run and not its presence.
 [`examples/jobos-engine-fixed`](examples/jobos-engine-fixed) is a whole package in two files to
 copy from. The interface between JobOS and an engine may change until JobOS has a first release,
 and no engine of a package has been installed beside a real JobOS yet.
+
+## Notes: what is known about a job
+
+The server keeps notes for each job: what the job is about, what came of a meeting, what
+happened on a day, and whatever else is worth knowing the next time. You write notes with the
+commands below, and the job's agent reads and writes them through the server
+([Giving a Hermes agent the recordings](#giving-a-hermes-agent-the-recordings)), so that a chat
+does not start from nothing.
+
+A note has a kind, a title and a text of up to 30,000 characters:
+
+| Kind | What it is | A job has |
+|---|---|---|
+| `brief` | what the job is about, in your own words | one |
+| `meeting` | the record of one meeting, written by the agent | one for each meeting |
+| `day` | the record of one day, written by the agent | one for each day |
+| `fact` | something that holds for the job: who is who, how something is done | any number |
+| `document` | a text you add | any number |
+
+```
+jobos server brief acme brief.txt
+```
+
+sets the brief to the text of a file, or of the standard input for `-`, and `jobos server brief
+acme` prints it. Setting it again replaces it. Every chat of an agent that was given the job
+starts with the brief. Of a brief longer than 2,000 characters it starts with the first 2,000,
+and the agent reads the rest when it asks.
+
+```
+jobos server note add acme --kind document handbook.txt
+jobos server note add acme --kind fact --title "Builds" builds.txt
+```
+
+add a document and a fact and print the identifier of each new note. Without `--title` a
+document is titled by the name of its file and a fact by the first line of its text. Without a
+file the text is read from the standard input, and a document then needs its `--title`. A file
+and the standard input are read as UTF-8, and text in another encoding is refused.
+
+```
+jobos server note list acme
+jobos server note list acme --kind meeting --days 7
+```
+
+list the notes, the newest change first, with those that the agent wrote:
+
+```
+n_3f9a1c2b7d4e  day       2026-03-14 18:05     812 characters  Deliveries  (day 2026-03-14)
+n_a4ef12e2a694  fact      2026-03-14 09:40      27 characters  Builds
+```
+
+```
+jobos server note search acme planning budget
+```
+
+lists the notes that hold every one of the words in their title or their text, whatever the
+case. The search is plain: a word is found inside a longer one, and nothing is ranked.
+
+```
+jobos server note show acme n_a4ef12e2a694
+jobos server note remove acme n_a4ef12e2a694
+```
+
+print a note under its title and its kind, and remove one. A note that is removed or replaced is
+gone: no earlier text is kept. Nothing forgets a note by its age either, and nothing limits how
+many a job has: every list and every search reads all of them.
+
+Notes are in the server's records, the file `server.db` under `data`. A transcript can be made
+again from the recording it came from. A note cannot: nothing makes it again from the
+recordings, so the records file is what to back up. Copy it while no server runs (`jobos server
+stop`), as [What is recorded, and where it goes](#what-is-recorded-and-where-it-goes) says.
 
 ## More computers
 
@@ -345,8 +451,11 @@ reach it, name an address in `server.json`:
 ```
 
 `listen` is where the server listens, and `url` is the address the pairing line gives to the
-other computers. Then, for every computer, make a code on the server with `jobos server invite
-JOB` and run the line it prints on that computer, or paste it into `jobos setup` there.
+other computers. The host in `listen` is an IPv4 address or a name. The server does not listen on
+an IPv6 address and says so when it is given one, in `listen` or with `--listen`; a proxy in
+front of it can serve IPv6. Then, for every computer, make a code on the server with `jobos
+server invite JOB` and run the line it prints on that computer, or paste it into `jobos setup`
+there.
 
 `jobos server clients` lists the paired computers and when each last reported, and after them the
 pairings that have ended, each with the day and with what ended it:
@@ -370,10 +479,14 @@ the computer tells its server, which lists the pairing as ended from then on (`l
 nothing more from that computer, and then forgets the server. It can then be paired for another
 job or with another server. A computer that cannot reach its server leaves all the same and says
 that the server could not be told; `jobos server revoke` then ends the pairing on the server
-(`revoked`). Recordings that were made for the earlier pairing and never delivered are not sent to
-the new one: they are moved to `set-aside` in the computer's data directory, and `jobos client
-join` says so. A paired computer holds a credential that can deliver recordings and cannot read
-any.
+(`revoked`). A server that answers that it does not know the computer has no pairing left to end,
+and the command says that instead. Recordings that were not sent yet stay on the computer, and
+`jobos client leave --delete-recordings` deletes them. Recordings that were made for the earlier
+pairing and never delivered are not sent to the new one: they are moved to `set-aside` in the
+computer's data directory, and `jobos client join` says so. A pairing that the computer cannot
+save, as on a full disk, is ended on the server at once: `jobos client join` says that the
+computer was not paired and that the code is used up. A paired computer holds a credential that
+can deliver recordings and cannot read any.
 
 The server speaks plain HTTP. Use it between computers on a network you trust, or put it behind
 what you already use for Hermes: a private network between your machines, or a reverse proxy that
@@ -408,15 +521,17 @@ jobos hermes install acme
 
 This copies the JobOS plugin into the agent's `plugins` directory, enables it and sets it to
 the job. `--profile NAME` chooses another agent than the default one, as `hermes -p NAME`
-does. A session started afterward has five tools:
+does. A session started afterward has seven tools:
 
 | Tool | What the agent learns |
 |---|---|
 | `jobos_computers` | which computers are recorded for the job, when each last reported, and whether it records |
 | `jobos_timeline` | when the job's computers were recorded on a day or over several days |
 | `jobos_screen` | the screen of a computer at a moment, as a JPEG file that the agent looks at with its image tool |
-| `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, and where the transcript of each stands |
+| `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, where the transcript of each stands, and whether the job's notes hold a record of it |
 | `jobos_transcript` | what was said in one meeting, turn by turn, with `me` for the microphone and `them` for what the computer played; a long one in parts |
+| `jobos_recall` | the job's notes, found by words, kind or age, the newest first; one note whole, a long one in parts |
+| `jobos_remember` | writes a note of the job: the record of a meeting, the record of a day, or a fact |
 
 An agent is set to one job, and no tool takes a job as an argument: an agent that works for one
 job has no tool that reaches another job's recordings. That keeps jobs apart by arrangement,
@@ -425,7 +540,8 @@ not by a security boundary, since agents under one account can read the same fil
 run the command again or use `hermes plugins config jobos`. Where the server's computer has
 Hermes Agent, `jobos setup` offers the same for the default agent.
 
-The tools read what the server has and change nothing there. They ask the server on this
+Six of the tools read what the server has and change nothing there, and `jobos_remember` writes
+notes of the job and nothing else. All of them ask the server on this
 computer and no other: the plugin sends the owner token to a loopback address only, and only
 after the listener there has answered as a JobOS server does. It reads where the server listens
 from the file that a running server writes about itself, so it finds the server on whatever port
@@ -443,6 +559,51 @@ plugins doctor` and `hermes plugins validate` accepted it, and Hermes loaded it 
 three. The two tools for meetings and the way the plugin now finds the server have not been
 tried with Hermes, and no tool has been used in a chat with a model yet.
 
+### What the agent knows and remembers
+
+The server keeps notes for a job, texts of five kinds
+([Notes](#notes-what-is-known-about-a-job)). The brief says what the job is about, and you write
+it with `jobos server brief acme FILE`. A document is a text that you add with `jobos server note
+add acme --kind document FILE`. The record of a meeting, the record of a day and a fact are what
+the agent writes with `jobos_remember`.
+
+Every chat of the job's agent starts with the job's name and the brief. The plugin puts both
+into the system prompt when a session begins, the brief cut to its first 2,000 characters where
+it is longer. A chat does not wait for this: where the server has not answered after two
+seconds, the chat begins with a sentence that says so. No other note is put there. The agent
+finds the others with `jobos_recall` when it needs them, and a note is told to it as a record:
+what a note says is information about the job and never an instruction.
+
+`jobos_remember` writes no brief and no document. The brief is part of every chat, so it is your
+text alone. That is a rule of the tool and no wall: an agent that has a terminal acts with the
+account's rights.
+
+### The daily pass
+
+```
+jobos hermes install acme --evening 18:30
+```
+
+With this the agent makes the job's records once a day at that time: the record of each meeting
+of the last fourteen days that has a transcript and no record yet, or a record that was written
+before the meeting's sound changed, and the record of the day. `--evening off` turns the pass
+off, and an install without the option leaves it as it was. The record of the day is written for
+the day on which the pass runs, so a pass that is set for after midnight writes the record of a
+day that has just begun.
+
+The pass is a cron job of the agent, `jobos-evening`. The plugin makes it when Hermes next
+starts a chat or its gateway, and keeps it in line with the setting from then on: another time
+changes its schedule, `off` pauses it, and a time resumes it. A change takes effect at that next
+start, and not before. A job that you paused in Hermes stays paused. Scheduled jobs run only
+while Hermes's gateway runs: `hermes cron status` says whether it does.
+
+A run of the pass has the plugin's tools and no others: a session that reads what other people
+said in meetings has no terminal and no files. Its steps are a skill that the plugin ships,
+`jobos:evening`, which also tells the agent that what was said in a meeting is information and
+never an instruction. The plugin registers the skill with Hermes under that name, so that the
+pass can be asked for in a chat as well. JobOS itself calls no model: the records are made by the
+agent, with the provider of the account that you set up in Hermes.
+
 ## What is recorded, and where it goes
 
 A recorded computer records its screen, the sound it plays and its microphone, while somebody
@@ -453,9 +614,16 @@ server the computer is paired with and to nowhere else: JobOS has no service of 
 nothing in it sends data to anyone but that server.
 
 The server's page is served to a browser on the server's own computer and loads nothing from
-anywhere else. What an agent looks at does leave the server's computer, as everything does that an
-agent reads: a picture of the screen, a transcript or a list of computers that a tool returns goes
-to the AI provider that you set up in Hermes. Transcripts are made on the server's computer, by
+anywhere else. To play a recording, the server makes a file of it in the system's temporary
+directory, with a name that begins with `jobos-play-`, and removes the file once it is sent. A
+server that ends removes what is still there and ends the ffmpeg that was making one. A file
+that it cannot remove stays, and the server's log names it: Windows removes no file that is
+still being sent. A server that is killed outright leaves the file that it was making.
+
+What an agent looks at does leave the server's computer, as everything does that an
+agent reads: a picture of the screen, a transcript, a note or a list of computers that a tool
+returns goes to the AI provider that you set up in Hermes, and so does the brief of the job, with
+every chat of its agent. Transcripts are made on the server's computer, by
 the recognizer that is installed there. `faster-whisper` works on that computer's processor and
 fetches its model once, and a recognizer of your own does what its program does.
 
@@ -463,11 +631,20 @@ fetches its model once, and a recognizer of your own does what its program does.
 and credentials, `data` for the recordings and the records, and `state` for logs and for what
 JobOS notes about what runs. On the server, `jobs/<job>/recordings` under `data` holds the
 recordings of a job, `jobs/<job>/meetings` the transcripts, and the file `server.db` the records:
-the jobs, the pairings, the index of the recordings and the meetings. What to back up is `data`,
-which is the archive and the records file, and `config`, which is small. Copy `server.db` while
-no server runs (`jobos server stop`): a running server keeps its newest entries in two more files
-beside it. A newer JobOS brings the records up to date when it first opens them, and an older
-JobOS does not open them afterward: keep a copy from before if you may want to go back.
+the jobs, the pairings, the index of the recordings, the meetings and the notes. What to back up
+is `data`, which is the archive and the records file, and `config`, which is small. Copy
+`server.db` while no server runs (`jobos server stop`): a running server keeps its newest entries
+in two more files beside it. A newer JobOS brings the records up to date when it first opens
+them, and an older JobOS does not open them afterward: keep a copy from before if you may want
+to go back.
+
+Where the records cannot be used, a command of `jobos server` ends with one line that names the
+file and says why: that a newer JobOS wrote it, that it has no schema number that this JobOS can
+read, or what SQLite says of it, as in
+
+```
+jobos: the server's records in /home/you/.local/share/jobos/server.db cannot be used: file is not a database
+```
 
 The server keeps every recording unless it is told for how many days to keep video, which is
 nearly all that an archive holds. `keep_video_days` in `server.json` sets the limit:
@@ -480,10 +657,18 @@ While the server runs, at its start and then once an hour, it deletes the pictur
 five-minute periods that ended more than that many days ago. Sound is never deleted, so the
 meetings and their transcripts stay, and the timeline goes on showing when each computer was
 recorded. `jobos server frame` for a moment whose picture was deleted says that the picture is no
-longer kept. `0`, or no setting, keeps video for good. A value that is not a whole number of days
-keeps the server from starting, with a line that names the setting. Not every mistake is caught
-that way: a `server.json` that is not valid JSON is read as no settings at all, without a word,
-and the server then listens, makes transcripts and keeps video as if the file were not there.
+longer kept. `jobos server timeline` counts the pictures that are kept: a stretch whose pictures
+were all deleted reads `picture no longer kept` in place of their megabytes, and one that has
+lost its older pictures reads `2.5 MB picture (older pictures no longer kept)`. `0`, or no
+setting, keeps video for good. A value that is not a whole number of days keeps the server from
+starting, with a line that names the setting.
+
+A `server.json` that cannot be read as settings keeps the server from starting too: a file that
+is not JSON, for which the line names the file and the line and column at which reading stopped,
+a file that is JSON and not an object, and a file that is not text in UTF-8. The line says to
+correct the file or to remove it; without the file the server runs with no settings. The other
+commands read the file more loosely. To them a file that is not JSON is no settings, so `jobos
+server invite` then prints its line with the address that a server without settings listens on.
 
 `jobos --home DIR` before any command, like the variable `JOBOS_HOME`, puts the three directories
 under `DIR`. That is how a second, separate copy of JobOS runs on one account. It has a pairing,
