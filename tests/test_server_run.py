@@ -176,6 +176,23 @@ class Settings(Case):
         self.assertEqual(run.settings(self.dirs), {})
         self.assertEqual(run.client_url(self.dirs), "http://127.0.0.1:8760")
 
+    def test_json_that_is_no_object_reads_as_no_settings_to_such_a_command(self):
+        """A command that takes one value from the file asks the settings for it by its
+        name, and only an object has names."""
+        for content in ("[1]", '"listen"', "30", "true", '[{"listen": "127.0.0.1:0"}]'):
+            with self.subTest(content=content):
+                self.settings.write_text(content, encoding="utf-8")
+                self.assertEqual(run.settings(self.dirs), {})
+                self.assertEqual(run.client_url(self.dirs), "http://127.0.0.1:8760")
+
+    def test_a_pairing_code_is_made_beside_a_file_that_holds_a_list(self):
+        self.settings.write_text("[1]", encoding="utf-8")
+        self.assertEqual(self.command("server", "job", "add", "acme")[0], 0)
+        code, out, err = self.command("server", "invite", "acme")
+        self.assertEqual((code, err), (0, ""))
+        self.assertRegex(out, "\n    jobos client join http://127\\.0\\.0\\.1:8760 "
+                              "[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\n$")
+
     def test_the_command_ends_with_the_sentence_as_its_one_line(self):
         for content in (MISSING_COMMA, "[]"):
             with self.subTest(content=content):

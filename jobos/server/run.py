@@ -53,8 +53,13 @@ def settings(dirs: paths.Dirs) -> dict:
                 16 kHz and the language code (empty where none is set), and prints what it
                 hears as JSON: a list of `{"start": seconds, "end": seconds, "text": words}`
                 with times from the start of the file.
+
+    This is the read of a command that takes one value from the file and goes on without
+    it: a file that is not JSON, or is JSON and not an object, reads as no settings. The
+    server itself starts with `checked_settings`, which refuses such a file.
     """
-    return files.read_json(dirs.config / "server.json", default={}) or {}
+    found = files.read_json(dirs.config / "server.json", default={})
+    return found if isinstance(found, dict) else {}
 
 
 def checked_settings(dirs: paths.Dirs) -> dict:
