@@ -49,9 +49,12 @@ def check(cfg: dict, system: str = sys.platform) -> list[Need]:
 
 
 def _install_ffmpeg(system: str) -> str:
+    # winget is told its own source. One that knows a second source stops where that one
+    # does not answer, installs nothing, and asks for this option.
     how = {"linux": "Debian and Ubuntu: apt install ffmpeg",
            "darwin": "with Homebrew: brew install ffmpeg",
-           "win32": "winget install Gyan.FFmpeg, then open a new terminal"}.get(system)
+           "win32": "winget install Gyan.FFmpeg --source winget, then open a new terminal"}.get(
+               system)
     # Only what was tried is named. For another system the sentence names no package.
     named = f" ({how})" if how else ""
     return f"install it{named} or name its place as \"ffmpeg\" in the recorder's settings"

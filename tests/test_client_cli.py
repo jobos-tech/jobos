@@ -1282,7 +1282,8 @@ class TwoComputers(unittest.TestCase):
 
     def test_check_says_in_the_line_of_a_missing_ffmpeg_how_to_install_it(self):
         from jobos import programs
-        for system, how in (("win32", "winget install Gyan.FFmpeg, then open a new terminal"),
+        for system, how in (("win32", "winget install Gyan.FFmpeg --source winget, then open a "
+                                      "new terminal"),
                             ("darwin", "with Homebrew: brew install ffmpeg")):
             with self.subTest(system), \
                     mock.patch.object(client_cli, "_system", lambda: system), \
