@@ -400,6 +400,10 @@ FORBIDDEN = ("--force", "--activate", "--front", "--open-profile-window", "bring
 UNRECORDED = ("The tabs of this session could not be recorded before reconnecting: access "
               "is denied.")
 
+EVERY = ["tab", "list", "--all", "--limit", "500"]
+OWN = ["tab", "list", "--full"]
+"""The tool's commands for its list of every tab of the browser, and for a session's own."""
+
 
 def own_tabs(state):
     """The tabs of the session in the stand-in's browser `state`."""
@@ -567,13 +571,13 @@ class Tool(unittest.TestCase):
 
     def name(self, tab):
         """The tool's name for `tab` at this moment."""
-        return tab.id
-
-    def target(self, tab):
-        """The browser's identifier of `tab`."""
-        (found,) = [entry["target"] for entry in own_tabs(self.state())
-                    if entry["name"] == tab.id]
+        (found,) = [entry["name"] for entry in own_tabs(self.state())
+                    if entry["target"] == tab.id]
         return found
+
+    def where(self):
+        """The identifiers of the tabs in which the steps since the last `forget` ran."""
+        return {call["ran"] for call in self.calls() if "ran" in call}
 
     def table(self, *answers, **more):
         (self.tmp / "table.json").write_text(json.dumps(dict({"answers": answers}, **more)),
@@ -729,20 +733,18 @@ class TheTool(Tool):
     """What the stand-in's browser answers, which is what release 1.7.3 of the tool answers
     in the same place. These tests so say what the caller has to cope with."""
 
-    EVERY = ("tab", "list", "--all", "--limit", "500")
-
     def new(self, url):
         status, said = self.tool("tab", "new", url)
         self.assertEqual((status, said["success"]), (0, True))
         return said["data"]
 
     def rows(self):
-        status, said = self.tool(*self.EVERY)
+        status, said = self.tool(*EVERY)
         self.assertEqual(status, 0, said)
         return said["data"]["browserTabs"]
 
     def listed(self):
-        return self.tool("tab", "list", "--full")[1]["data"]["tabs"]
+        return self.tool(*OWN)[1]["data"]["tabs"]
 
     def test_a_new_tab_is_answered_with_its_name_and_its_identifier(self):
         first, second = self.new(self.CHAT), self.new(self.MAIL)
@@ -784,7 +786,7 @@ class TheTool(Tool):
         for hard in (True, False):
             with self.subTest(hard=hard):
                 self.ends(hard=hard)
-                self.assertEqual(self.tool(*self.EVERY), (1, {
+                self.assertEqual(self.tool(*EVERY), (1, {
                     "success": False, "data": None,
                     "error": "this session has a browser record but no running daemon; "
                              "use --cdp to name its existing browser; refusing to list "
@@ -918,7 +920,7 @@ class TheTool(Tool):
         self.assertEqual((blank["tabId"], blank["url"]), ("t1", "about:blank"))
         # For a session that was ended it makes none, and begins no process.
         self.tool("close")
-        self.assertEqual(self.tool("tab", "list", "--full")[1]["data"],
+        self.assertEqual(self.tool(*OWN)[1]["data"],
                          {"ended": True, "note": mock.ANY, "tabs": []})
         self.assertEqual(len(self.state()["tabs"]), 1)
         self.assertFalse(self.state()["running"])
@@ -1123,6 +1125,18 @@ class Faults(unittest.TestCase):
                 self.assertIn(self.of(said), (("script", browser.script_error().message),
                                               ("script", browser.script_error("Error").message)))
         self.assertEqual(self.of("Evaluation error: the page says it timed out")[0], "script")
+
+    def test_a_session_without_a_process_is_told_without_the_tools_advice(self):
+        said = ("this session has a browser record but no running daemon; use --cdp to name "
+                "its existing browser; refusing to list another profile")
+        self.assertEqual(self.of(said), (
+            "failed", "The browser tool could not press a key: it has no background process "
+                      "for the reader's session."))
+        self.assertEqual(self.of("There is no running daemon.")[1], self.of(said)[1])
+        self.assertEqual(self.of(said, "command_failed"), self.of(said))
+        # A script's exception and a matter of time come first, as with every failure.
+        self.assertEqual(self.of("Evaluation error: Error: no running daemon")[0], "script")
+        self.assertEqual(self.of(said, "timeout")[0], "deadline")
 
     def test_a_refusal_that_repeats_the_page_is_told_without_its_words(self):
         for code in ("selector_ambiguous", "element_not_found", "element_occluded", "stale_ref",
@@ -1578,9 +1592,11 @@ class Tabs(Tool):
         made = self.made()
         tab = made.open(self.CHAT)
         self.assertEqual((tab.url, tab.title, tab.loaded), (self.CHAT, "Chat", True))
+        self.assertEqual(tab.id, own_tabs(self.state())[0]["target"],
+                         "a tab is held by the browser's identifier of it")
         self.assertEqual(self.name(tab), "t2")
-        self.assertEqual(self.asked()[:3], [["close"], ["tab", "new", self.CHAT],
-                                            ["session", "name", "JobOS"]])
+        self.assertEqual(self.asked(), [["close"], ["tab", "new", self.CHAT],
+                                        ["session", "name", "JobOS"]])
         self.assertEqual(browser.GROUP, "JobOS")
         self.assertEqual(self.addresses(), [self.CHAT])
         self.assertEqual(made.tabs(), [tab])
@@ -1632,13 +1648,12 @@ class Tabs(Tool):
     def test_a_further_tab_is_a_new_tab_too_and_nothing_is_closed_or_named_for_it(self):
         made, first = self.started(self.CHAT)
         second = made.open(self.CHAT)
-        self.assertEqual(self.asked()[0], ["tab", "new", self.CHAT])
-        for words in (["close"], ["session", "name"], ["open"]):
-            self.assertEqual(self.asked(*words), [])
+        self.assertEqual(self.asked(), [["tab", "new", self.CHAT]])
         self.assertEqual((second.url, second.title, second.loaded), (self.CHAT, "Chat", True))
         self.assertEqual(self.name(second), "t3")
-        self.assertEqual(self.addresses(), [self.CHAT, self.CHAT], "a tab that shows the address "
-                                                               "already is not answered with")
+        self.assertNotEqual(second.id, first.id)
+        self.assertEqual(self.addresses(), [self.CHAT, self.CHAT],
+                         "a tab that shows the address already is not answered with")
         self.assertEqual(made.tabs(), [first, second])
 
     def test_an_answer_that_does_not_say_which_tab_was_made_is_a_failure(self):
@@ -1674,20 +1689,44 @@ class Tabs(Tool):
         self.assertEqual(failure(self.made().open, "data:text/html,x").code, "failed")
         self.assertEqual(self.calls(), [], "nothing is closed for a tab that cannot be opened")
 
+    def test_the_tabs_are_the_sessions_own_as_the_browser_has_them_now(self):
+        made, chat = self.started(self.CHAT, self.MAIL)
+        self.change(lambda state: state["tabs"].append({
+            "chrome": 610, "url": self.CHAT, "title": "Chat", "owner": "another",
+            "target": "A" * 32, "group": 7}))
+        self.assertEqual(made.tabs(), self.held)
+        self.assertEqual(self.asked(), [EVERY], "one list, which touches no tab")
+        made.load(chat, "https://chat.example.com/now")
+        self.assertEqual(made.tabs()[0], Tab(chat.id, "https://chat.example.com/now",
+                                             "https://chat.example.com/now", True),
+                         "with the address and the title that it has now")
+        # A tab that the person closed is not among them.
+        self.closes(self.held[1].id)
+        self.assertEqual([tab.id for tab in made.tabs()], [chat.id])
+
     def test_a_tab_the_browser_has_unloaded_is_listed_as_not_loaded(self):
-        made, _ = self.started(self.CHAT, self.MAIL)
-        self.unloads(self.target(self.held[1]))
-        self.assertEqual([(tab.url, tab.title, tab.loaded) for tab in made.tabs()],
-                         [(self.CHAT, "Chat", True), (self.MAIL, "Mail", False)])
+        made, chat = self.started(self.CHAT, self.MAIL)
+        now = self.unloads(self.held[1].id)
+        self.assertEqual(made.tabs(), [chat, Tab(now, self.MAIL, "Mail", False)])
 
-    def test_a_list_that_is_not_one_gives_no_tabs(self):
-        made, _ = self.started()
-        self.table({"when": ["tab", "list", "--full"],
-                    "data": {"tabs": [7, {"tabId": "chrome-tab:5"}, {"tabId": None}, "t1"]}},
-                   {"when": ["tab", "list", "--all"], "data": {"browserTabs": "none"}})
-        self.assertEqual(made.tabs(), [])
+    def test_a_row_that_is_not_one_of_the_sessions_own_is_no_tab(self):
+        made, tab = self.started()
+        mine = {"owner": {"kind": "self"}, "tabId": "t5", "targetId": "B" * 32,
+                "url": self.MAIL, "title": 7}
+        rows = [7, "t2", None, mine, dict(mine, owner={"kind": "user"}), dict(mine, owner="self"),
+                dict(mine, owner={"kind": "session", "session": "jobos-acme"}),
+                dict(mine, owner=None), dict(mine, tabId="chrome-tab:5"), dict(mine, tabId=5),
+                dict(mine, targetId="B" * 8), dict(mine, targetId=None),
+                {"tabId": "t5", "targetId": "B" * 32}]
+        self.table({"when": ["tab", "list", "--all"], "data": {"browserTabs": rows}})
+        self.assertEqual(made.tabs(), [Tab("B" * 32, self.MAIL, "", True)])
+        for said in ("none", None, {"t5": mine}):
+            with self.subTest(said=said):
+                made, tab = self.started()
+                self.table({"when": ["tab", "list", "--all"], "data": {"browserTabs": said}})
+                self.assertEqual(made.tabs(), [])
 
-    def test_a_tab_is_loaded_and_closed_by_its_name(self):
+    def test_a_tab_is_loaded_and_closed_by_the_name_it_has(self):
         made, tab = self.started(self.CHAT, self.MAIL)
         made.load(tab, "https://mail.example.com/inbox")
         self.assertEqual(self.asked("open"),
@@ -1696,23 +1735,52 @@ class Tabs(Tool):
         made.close(tab)
         self.assertEqual(self.asked("tab", "close"), [["tab", "close", "t2"]])
         self.assertEqual(self.addresses(), [self.MAIL])
+        self.assertEqual(made.tabs(), self.held[1:])
 
     def test_after_its_last_tab_is_closed_the_session_begins_anew(self):
-        made, tab = self.started()
+        for said in ({}, {"when": ["tab", "close"], "data": {"closed": True}}):
+            with self.subTest(said=said):
+                # Whether or not the tool says that closing the tab ended the session.
+                made, tab = self.started(answers=[said])
+                made.close(tab)
+                self.forget()
+                self.assertEqual(made.tabs(), [])
+                self.assertEqual(self.calls(), [])
+                self.assertEqual(failure(made.key, tab, "Escape").code, "refused")
+                self.assertEqual(self.calls(), [])
+                made.open("about:blank")
+                self.assertEqual(self.asked()[:3], [["close"], ["tab", "new", "about:blank"],
+                                                    ["session", "name", "JobOS"]])
+
+    def test_the_tools_word_that_closing_a_tab_ended_the_session_is_taken(self):
+        made, tab = self.started(self.CHAT, self.MAIL, answers=[
+            {"when": ["tab", "close"], "data": {"closed": True, "sessionClosed": True}}])
         made.close(tab)
         self.forget()
         self.assertEqual(made.tabs(), [])
-        self.assertEqual(self.calls(), [], "the tool said that closing the tab ended the session")
-        self.assertEqual(failure(made.key, tab, "Escape").code, "refused")
-        made.open("about:blank")
-        self.assertEqual(self.asked()[:3], [["close"], ["tab", "new", "about:blank"],
-                                            ["session", "name", "JobOS"]])
+        self.assertEqual(self.calls(), [])
+
+    def test_the_last_tab_is_the_last_that_the_browser_has(self):
+        # A tab that the person closed stays on the tool's list of the session, so the
+        # tool does not say that the session ended with the tab that is closed here.
+        made, chat = self.started(self.CHAT, self.MAIL)
+        self.assertEqual(made.tabs(), self.held)
+        self.closes(self.held[1].id)
+        made.close(chat)
+        self.assertNotIn("sessionClosed", json.dumps(self.calls()[-1]))
+        self.forget()
+        self.assertEqual(made.tabs(), [])
+        self.assertEqual(self.calls(), [], "the session is begun anew by the next tab")
 
     def test_a_session_whose_tabs_are_gone_begins_anew(self):
         made, tab = self.started()
         self.tool("close")              # as another caller for the job ends the session
         self.forget()
         self.assertEqual(made.tabs(), [])
+        self.assertEqual(self.asked(), [EVERY])
+        self.forget()
+        self.assertEqual(made.tabs(), [])
+        self.assertEqual(self.calls(), [], "a session without a tab is asked for no list")
         made.open("about:blank")
         self.assertEqual(self.asked("session", "name"), [["session", "name", "JobOS"]])
 
@@ -1742,41 +1810,43 @@ class Tabs(Tool):
         self.assertEqual(made.tabs(), [])
 
 
-class Refusals(Tool):
-    STEPS = (("close", ()), ("load", ("https://example.com/",)), ("evaluate", ("() => 1",)),
-             ("frame", ()), ("click", ("#send",)), ("click", ("#send", True)),
-             ("key", ("Escape",)))
+STEPS = (("load", ("https://example.com/",)), ("evaluate", ("() => 1",)), ("frame", ()),
+         ("click", ("#send",)), ("click", ("#send", True)), ("key", ("Escape",)),
+         ("close", ()))
+"""Every step that is made in a tab, with arguments for it."""
 
+
+class Refusals(Tool):
     def refused(self, made, tab):
-        for name, arguments in self.STEPS:
+        for name, arguments in STEPS:
             with self.subTest(step=name, tab=tab.id):
                 error = failure(getattr(made, name), tab, *arguments)
                 self.assertEqual((error.code, error.message),
                                  ("refused", browser.refusal().message))
 
-    def test_a_tab_that_is_not_among_the_sessions_is_refused(self):
-        made, _ = self.started()
-        self.refused(made, Tab("t7", "https://example.com/", "", True))
-        for command in self.asked():
-            self.assertEqual(command[:2], ["tab", "list"], "it was looked for, and no more")
-        self.forget()
-        self.refused(self.made(), Tab("t2", "https://chat.example.com/", "Chat", True))
-        self.assertEqual(self.calls(), [], "a caller that has begun nothing asks nothing")
+    def test_what_is_no_identifier_of_the_browsers_is_refused_and_nothing_is_asked(self):
+        made, tab = self.started()
+        for held in ("t2", "--force", "chrome-tab:500", tab.id[:31], tab.id + "0",
+                     tab.id + "\n", " " + tab.id, "G" * 32, "", 1, None):
+            self.refused(made, Tab(held, "https://example.com/", "", True))
+        self.assertEqual(self.calls(), [])
+        made.key(Tab(tab.id, "", "", False), "Escape")
+        self.assertEqual(self.where(), {tab.id}, "the identifier is all of a tab that is read")
 
-    def test_a_name_the_tool_did_not_give_never_stands_on_a_command_line(self):
-        made, _ = self.started()
-        for name in ("--force", "chrome-tab:500", "t2 --force", "t", "T2", "", "t2\n", 1, None):
-            self.refused(made, Tab(name, "https://example.com/", "", True))
+    def test_a_caller_that_has_begun_nothing_refuses_every_tab_and_asks_nothing(self):
+        made, tab = self.started()
+        self.forget()
+        self.refused(self.made(), tab)
         self.assertEqual(self.calls(), [])
 
     def test_the_tab_group_decides_nothing(self):
         # The group shows the reader's tabs together in the person's window. Whose a tab
         # is, the tool decides by the session that made it.
-        made, tab = self.started("https://chat.example.com/", "https://mail.example.com/")
+        made, tab = self.started(self.CHAT, self.MAIL)
         for group in (9, None):
             self.change(lambda state: own_tabs(state)[0].update(group=group))
             made.key(tab, "Escape")
-            self.assertEqual([self.name(found) for found in made.tabs()], ["t2", "t3"])
+            self.assertEqual(made.tabs(), self.held)
             made.key(tab, "Enter")
         self.assertEqual(self.asked("press"), [["--tab", "t2", "press", key]
                                                for key in ("Escape", "Enter") * 2])
@@ -1788,6 +1858,215 @@ class Refusals(Tool):
                                          "it."}])
         error = failure(made.key, tab, "Escape")
         self.assertEqual((error.code, error.message), ("refused", browser.refusal().message))
+
+
+class Held(Tool):
+    """A caller holds a tab by the browser's identifier of it. The tool's name for the tab is
+    its background process's own, and is asked before each step."""
+
+    def test_the_name_of_a_tab_is_asked_before_each_step_in_it(self):
+        made, tab = self.started()
+        made.key(tab, "Escape")
+        made.evaluate(tab, "() => 1")
+        self.assertEqual(self.asked(), [EVERY, ["--tab", "t2", "press", "Escape"],
+                                        EVERY, ["--tab", "t2", "eval", "--stdin"]])
+        self.forget()
+        # The several starts of one step are made under one name.
+        made.click(tab, "#row", right=True)
+        self.assertEqual([words[3:5] for words in self.asked()[1:]], [
+            ["--stdin"], ["box", "#row"], ["move", "97"], ["down", "right"], ["up", "right"]])
+        self.assertEqual(self.asked()[0], EVERY)
+        self.assertEqual(self.where(), {tab.id})
+
+    def test_a_step_runs_in_the_callers_tab_whatever_the_tool_calls_it_now(self):
+        # A process that begins while the session has tabs names them anew, so the name
+        # that a tab had can be another tab's afterward.
+        for hard, order in ((True, "kept"), (False, "kept"), (True, "turned"),
+                            (False, "turned")):
+            with self.subTest(hard=hard, order=order):
+                made, chat = self.started(self.CHAT, self.MAIL, "about:blank")
+                before = {tab.id: self.name(tab) for tab in self.held}
+                self.ends(hard=hard, order=order)
+                self.assertEqual(made.tabs(), self.held, "the tabs are the caller's as before")
+                after = {tab.id: self.name(tab) for tab in self.held}
+                self.assertEqual(sorted(before.values()), ["t2", "t3", "t4"])
+                self.assertEqual(sorted(after.values()), ["t1", "t2", "t3"])
+                self.assertNotEqual(after[self.held[1].id], before[self.held[1].id])
+                for tab in reversed(self.held):
+                    for name, arguments in STEPS[:-1]:
+                        self.forget()
+                        getattr(made, name)(tab, *arguments)
+                        self.assertEqual(self.where(), {tab.id}, name)
+                        for words in self.asked()[1:]:
+                            self.assertEqual(words[:2], ["--tab", after[tab.id]])
+                made.close(self.held[1])
+                self.assertEqual([tab["target"] for tab in own_tabs(self.state())],
+                                 [chat.id, self.held[2].id])
+
+    def test_where_the_tool_has_no_process_for_the_session_its_own_list_begins_one(self):
+        # The list of every tab fails then, and begins none.
+        for hard in (False, True):
+            with self.subTest(hard=hard):
+                made, chat = self.started(self.CHAT, self.MAIL)
+                self.ends(hard=hard)
+                made.key(chat, "Escape")
+                self.assertEqual(self.asked(), [EVERY, OWN, EVERY,
+                                                ["--tab", "t1", "press", "Escape"]])
+                self.assertEqual(self.where(), {chat.id})
+                self.assertEqual(self.addresses(), [self.CHAT, self.MAIL],
+                                 "no tab is made where the session has tabs")
+                self.ends(hard=hard)
+                self.forget()
+                self.assertEqual(made.tabs(), self.held)
+                self.assertEqual(self.asked(), [EVERY, OWN, EVERY])
+
+    def test_a_list_that_fails_is_told_once_and_without_the_tools_advice(self):
+        made, tab = self.started()
+        self.ends()
+        words = self.tool(*EVERY)[1]["error"]
+        self.assertIn("--cdp", words)
+        self.forget()
+        self.table({"when": ["tab", "list", "--all"], "error": words})
+        error = failure(made.key, tab, "Escape")
+        self.assertEqual((error.code, error.message), (
+            "failed", "The browser tool could not list the tabs: it has no background "
+                      "process for the reader's session."))
+        self.assertEqual((error.code, error.message), browser.fault("list the tabs", words))
+        for word in ("--cdp", "daemon", "profile", "record"):
+            self.assertNotIn(word, self.shown(error))
+        self.assertEqual(self.asked(), [EVERY, OWN, EVERY], "the own list is asked once")
+        # A failure of the session's own list is the step's.
+        self.forget()
+        self.table({"when": ["tab", "list", "--all"], "error": words},
+                   {"when": ["tab", "list", "--full"], "error": "It broke."})
+        self.assertIn("It broke.", failure(made.key, tab, "Escape").message)
+        self.assertEqual(self.asked(), [EVERY, OWN])
+        # No other failure of the list is answered with the session's own list.
+        self.forget()
+        self.table({"when": ["tab", "list", "--all"], "error": "It broke."})
+        self.assertIn("It broke.", failure(made.tabs).message)
+        self.assertEqual(self.asked(), [EVERY])
+
+    def test_a_tab_the_person_closed_is_told_as_closed_and_let_go(self):
+        for name, arguments in STEPS:
+            with self.subTest(step=name):
+                made, chat = self.started(self.CHAT, self.MAIL)
+                mail = self.held[1]
+                self.closes(mail.id)
+                error = failure(getattr(made, name), mail, *arguments)
+                self.assertEqual((error.code, error.message),
+                                 ("closed", browser.closed().message))
+                self.assertEqual(self.asked(), [EVERY, OWN, ["tab", "close", "t3"]])
+                self.assertEqual(self.where(), set())
+                self.assertEqual(made.frames["asked"], 0)
+                # The tool has let go of it too, so the session's end does not wait for it.
+                self.assertEqual([row["targetId"] for row in self.tool(*OWN)[1]["data"]["tabs"]],
+                                 [chat.id])
+                self.assertEqual(made.tabs(), [chat])
+                self.forget()
+                made.key(chat, "Escape")
+                self.assertEqual(self.where(), {chat.id})
+
+    def test_a_tab_is_told_as_closed_whatever_the_tool_makes_of_letting_go_of_it(self):
+        for said in ({"error": "It broke."}, {"sleep": 30}, {"raw": ""}):
+            with self.subTest(said=said):
+                made, chat = self.started(self.CHAT, self.MAIL)
+                self.closes(self.held[1].id)
+                self.table(dict(said, when=["tab", "close"]))
+                made.deadline = time.monotonic() + (1.5 if "sleep" in said else 60)
+                error = failure(made.key, self.held[1], "Escape")
+                self.assertEqual((error.code, error.message),
+                                 ("closed", browser.closed().message))
+                self.assertEqual(self.asked("tab", "close"), [["tab", "close", "t3"]],
+                                 "it is asked once")
+
+    def test_what_the_sessions_own_list_says_of_a_missing_tab_is_read_with_care(self):
+        made, chat = self.started(self.CHAT, self.MAIL)
+        mail = self.held[1]
+        self.closes(mail.id)
+        for tabs, code in (("none", "replaced"), (None, "replaced"), ({"t3": mail.id}, "replaced"),
+                           ([{"tabId": "--force", "targetId": mail.id}], "replaced"),
+                           ([{"tabId": 3, "targetId": mail.id}], "replaced"),
+                           ([{"tabId": "t3", "targetId": chat.id}, {"tabId": "t3"}], "replaced"),
+                           ([7, "t3", None, {"tabId": "t3", "targetId": mail.id}], "closed")):
+            with self.subTest(tabs=tabs):
+                self.forget()
+                self.table({"when": ["tab", "list", "--full"], "data": {"tabs": tabs}})
+                self.assertEqual(failure(made.key, mail, "Escape").code, code)
+                self.assertEqual(self.asked("tab", "close"),
+                                 [["tab", "close", "t3"]] if code == "closed" else [])
+
+    def test_with_the_last_tab_that_the_person_closed_the_session_is_let_go(self):
+        made, tab = self.started()
+        self.closes(tab.id)
+        self.assertEqual(failure(made.key, tab, "Escape").code, "closed")
+        self.assertEqual(self.asked(), [EVERY, OWN, ["tab", "close", "t2"]])
+        self.forget()
+        self.assertEqual(made.tabs(), [])
+        self.assertEqual(failure(made.key, tab, "Escape").code, "refused")
+        self.assertEqual(self.calls(), [], "a session without a tab is asked nothing")
+        made.open(self.CHAT)
+        self.assertEqual(self.asked()[:2], [["close"], ["tab", "new", self.CHAT]])
+
+    def test_a_tab_that_no_list_has_by_its_identifier_is_no_longer_the_callers(self):
+        made, chat = self.started(self.CHAT, self.MAIL)
+        mail = self.held[1]
+        now = self.unloads(mail.id)         # the browser gives an unloaded tab another
+        for name, arguments in STEPS:
+            with self.subTest(step=name):
+                self.forget()
+                error = failure(getattr(made, name), mail, *arguments)
+                self.assertEqual((error.code, error.message),
+                                 ("replaced", browser.replaced().message))
+                self.assertEqual(self.asked(), [EVERY, OWN], "no step is made, and no tab closed")
+        self.assertEqual(made.frames["asked"], 0)
+        # The caller lists anew and finds its page by the address.
+        (found,) = [tab for tab in made.tabs() if tab.url == self.MAIL]
+        self.assertEqual((found.id, found.loaded), (now, False))
+        # So it is with a tab that was closed through the tool, and with one that is not
+        # the session's.
+        self.tool("tab", "close", self.name(found))
+        for tab in (found, Tab("A" * 32, self.CHAT, "Chat", True)):
+            self.forget()
+            self.assertEqual(failure(made.key, tab, "Escape").code, "replaced")
+            self.assertEqual(self.asked(), [EVERY, OWN])
+        made.key(chat, "Escape")
+
+    def test_a_session_that_was_ended_meanwhile_has_none_of_the_callers_tabs(self):
+        made, tab = self.started()
+        self.tool("close")              # as another caller for the job ends the session
+        self.forget()
+        self.assertEqual(failure(made.key, tab, "Escape").code, "replaced")
+        self.assertEqual(self.asked(), [EVERY, OWN])
+        self.assertFalse(self.state()["running"], "nothing is begun for it")
+        self.forget()
+        self.assertEqual(made.tabs(), [])
+        self.assertEqual(self.calls(), [])
+
+    def test_no_frame_is_asked_of_a_tab_that_the_browser_has_unloaded(self):
+        made, chat = self.started(self.CHAT, self.MAIL)
+        now = self.unloads(self.held[1].id)
+        (asleep,) = [tab for tab in made.tabs() if not tab.loaded]
+        self.forget()
+        error = failure(made.frame, asleep)
+        self.assertEqual((error.code, error.message), ("unloaded", browser.unloaded().message))
+        self.assertEqual(self.asked(), [EVERY], "the tool is not asked for the frame")
+        self.assertEqual(made.frames["asked"], 0)
+        self.assertEqual(os.listdir(made.directory), [])
+        # A load wakes the tab, and the tab that was listed then draws.
+        made.load(asleep, self.MAIL)
+        self.assertGreater(made.frame(asleep), 0)
+        self.assertEqual(made.tabs(), [chat, Tab(now, self.MAIL, "Mail", True)])
+        # Every other step is left to the tool, which wakes the tab for it.
+        for name, arguments in STEPS[1:2] + STEPS[3:6]:
+            with self.subTest(step=name):
+                now = self.unloads(now)
+                asleep = Tab(now, self.MAIL, "Mail", False)
+                self.assertEqual(failure(made.frame, asleep).code, "unloaded")
+                self.forget()
+                getattr(made, name)(asleep, *arguments)
+                self.assertEqual(self.where(), {now})
+                self.assertTrue(made.tabs()[1].loaded)
 
 
 class Scripts(Tool):
@@ -1917,14 +2196,14 @@ class Frames(Tool):
         made, tab = self.started(answers=[{"when": ["screenshot"], "error": "It broke."}])
         self.assertEqual(failure(made.frame, tab).code, "failed")
         self.assertEqual(failure(made.frame, Tab("t9", "", "", True)).code, "refused")
+        self.assertEqual(self.asked("screenshot"), [["--tab", "t2", "screenshot", mock.ANY]])
         made.deadline = time.monotonic() - 1
         self.assertEqual(failure(made.frame, tab).code, "deadline")
         self.assertEqual(made.frames["asked"], 0)
         self.assertEqual(list(made.directory.iterdir()), [])
 
     def test_a_frame_whose_directory_cannot_be_made_is_a_failure_that_says_why(self):
-        # Nothing is asked of the tool before a frame, so the frame is the first to need
-        # the directory.
+        # The directory is made before the tool is started for the tab's name.
         made, tab = self.started()
         shutil.rmtree(made.directory.parent)
         made.directory.parent.write_text("", encoding="utf-8")
@@ -2401,6 +2680,51 @@ class Repair(Lister, Tool):
         self.assertEqual(question.kwargs["env"],
                          browser.environment("jobos-acme", self.home, self.env, "win32"))
         self.assertEqual(question.kwargs["timeout"], 5)
+
+    def test_the_step_that_is_made_once_more_is_made_in_the_tab_by_its_identifier(self):
+        # The process that begins after the old one was ended names the tabs anew.
+        for name, arguments, opening in (("key", ("Escape",), ["press"]),
+                                         ("close", (), ["tab", "close"]),
+                                         ("load", (self.MAIL,), ["open"])):
+            with self.subTest(step=name):
+                made, chat = self.started(
+                    self.CHAT, self.MAIL, "about:blank", platform="win32",
+                    answers=[{"when": opening, "error": UNRECORDED, "first": 1}])
+                self.noted(made)
+                self.kill.side_effect = lambda *given: self.ends(hard=True)
+                mail = self.held[1]
+                getattr(made, name)(mail, *arguments)
+                first, second = self.asked(*opening)
+                self.assertIn("t3", first)
+                self.assertIn("t2", second, "the name that the tab has now")
+                self.assertNotIn("t3", second, "which is another tab's name now")
+                self.assertEqual(self.asked(), [EVERY, first, EVERY, OWN, EVERY, second])
+                self.kill.assert_called_once_with(NUMBER, signal.SIGTERM)
+                self.kill.reset_mock()
+                if name == "close":
+                    self.assertEqual([tab["target"] for tab in own_tabs(self.state())],
+                                     [chat.id, self.held[2].id])
+                else:
+                    self.assertEqual(self.calls()[-1]["ran"], mail.id)
+
+    def test_letting_go_of_a_closed_tab_is_asked_once_and_ends_no_process(self):
+        # The name in it is of the list that was just asked. It is not asked under that
+        # name again once a new process has named the tabs.
+        made, chat = self.started(self.CHAT, self.MAIL, platform="win32",
+                                  answers=[{"when": ["tab", "close"], "error": UNRECORDED}])
+        self.noted(made)
+        self.closes(self.held[1].id)
+        self.assertEqual(failure(made.key, self.held[1], "Escape").code, "closed")
+        self.assertEqual(self.asked("tab", "close"), [["tab", "close", "t3"]])
+        self.kill.assert_not_called()
+
+    def test_a_list_that_is_refused_so_is_asked_once_more_as_it_was(self):
+        made, tab = self.started(platform="win32", answers=[
+            {"when": ["tab", "list", "--all"], "error": UNRECORDED, "first": 1}])
+        self.noted(made)
+        made.key(tab, "Escape")
+        self.assertEqual(self.asked(), [EVERY, EVERY, ["--tab", "t2", "press", "Escape"]])
+        self.kill.assert_called_once_with(NUMBER, signal.SIGTERM)
 
     def test_the_step_is_made_once_more_and_not_again(self):
         made, tab = self.started(platform="win32", answers=[self.REFUSED])

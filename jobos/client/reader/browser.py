@@ -47,7 +47,7 @@ from jobos.client.reader.redraw import Redraw
 class BrowserError(Exception):
     """The way into the browser failed. `code` is a reason code of the pass."""
     code: str       # not_installed, too_old, not_connected, busy, deadline, refused,
-                    # script, failed
+                    # closed, replaced, unloaded, script, failed
     message: str    # one sentence for a person; never a word of a page
 
     def __init__(self, code: str, message: str):
@@ -61,7 +61,7 @@ class BrowserError(Exception):
 
 @dataclass(frozen=True)
 class Tab:
-    id: str         # the tool's own name for the tab; nobody else reads it
+    id: str         # the browser's own identifier of the tab; nobody else reads it
     url: str
     title: str
     loaded: bool    # False for a tab the browser has unloaded to save memory
@@ -73,7 +73,7 @@ class Browser(Protocol):
     frames: dict                # {"asked": int, "late": int, "worst": float,
                                 #  "redraws": int, "redraw": str}
 
-    def tabs(self) -> list[Tab]: ...             # the tabs of this session only
+    def tabs(self) -> list[Tab]: ...             # this session's tabs, as they are now
     def open(self, url: str) -> Tab: ...         # a new tab of the session, never shown
     def close(self, tab: Tab) -> None: ...
     def load(self, tab: Tab, url: str) -> None: ...   # http, https, about:blank only
@@ -132,6 +132,27 @@ def refusal() -> BrowserError:
     """The error for a tab that is not the reader's to work in."""
     return BrowserError("refused", "The tab is not one of the reader's own: the reader's "
                                    "session in the browser does not list it.")
+
+
+def closed() -> BrowserError:
+    """The error for a tab of the reader's that the person has closed."""
+    return BrowserError("closed", "The tab was closed in the browser, so the reader has let "
+                                  "go of it.")
+
+
+def replaced() -> BrowserError:
+    """The error for a tab that is no longer the one a caller holds. A browser gives a tab
+    that it unloads another identifier, and what else can stand in a tab's place has not all
+    been seen. The caller lists the tabs anew and finds its page by the address."""
+    return BrowserError("replaced", "The tab is no longer the one the reader held: the "
+                                    "browser has unloaded it since, or has another in its "
+                                    "place.")
+
+
+def unloaded() -> BrowserError:
+    """The error for a frame of a tab that the browser has unloaded."""
+    return BrowserError("unloaded", "The browser has unloaded the tab, and it draws no frame "
+                                    "before a page is loaded in it again.")
 
 
 def out_of_time(doing: str) -> BrowserError:
@@ -223,6 +244,10 @@ NO_WINDOW = "Chrome has no open window in which the reader could keep its tabs."
 UNRECORDED = "could not be recorded before reconnecting"
 """What the tool says on Windows when a session refuses every command after the browser was
 started anew: it could not note which tabs the session holds, and it then runs nothing."""
+
+NO_PROCESS = "no running daemon"
+"""What the tool says when it is asked for every tab of the browser under a session of which
+it has a record and no background process. It lists nothing then, and begins no process."""
 
 _NOT_CONNECTED = re.compile(r"is(?:n't| not) connected|not accepting connections|"
                             r"extension is(?:n't| not) (?:running|installed)|disconnected",
@@ -423,6 +448,9 @@ def fault(doing: str, said: str, code: str = "") -> tuple[str, str]:
     elif code == "timeout" or _OUT_OF_TIME.search(said):
         error = BrowserError("deadline",
                              f"The browser did not {doing} in the time its tool gives it.")
+    elif NO_PROCESS in said:
+        error = BrowserError("failed", f"The browser tool could not {doing}: it has no "
+                                       "background process for the reader's session.")
     elif doing == SCRIPT:
         error = BrowserError("failed", f"The browser tool could not {doing}, and what it said "
                                        "of the reason is not repeated here: it can be the "
@@ -497,6 +525,17 @@ def _left(directory: Path) -> list[Path]:
         return []
 
 
+def _is_own(row: Any) -> bool:
+    """Whether `row` of the tool's list of every tab is a tab of the asking session's own,
+    with a name and an identifier of the forms that the tool and the browser give them."""
+    if not isinstance(row, dict):
+        return False
+    owner, name, target = row.get("owner"), row.get("tabId"), row.get("targetId")
+    return (isinstance(owner, dict) and owner.get("kind") == "self"
+            and isinstance(name, str) and _REF.fullmatch(name) is not None
+            and isinstance(target, str) and _TARGET.fullmatch(target) is not None)
+
+
 def _center(box: dict) -> tuple[str, str] | None:
     """The middle of the element in `box`, in whole pixels of the page as the tool takes a
     place for the pointer. None where the box gives no place on the page: a number below
@@ -535,11 +574,31 @@ class ChromeUse:
     - A list of tabs asked of a session that has not begun would begin it, and the tool
       then opens a tab by itself, so before the first tab this caller has no tabs and asks
       for no list.
-    - A step is made only in a tab that the session lists as its own. The tool refuses a
-      tab of another session, and a tab of the person's own, unless it is forced, which is
-      never done here. The tab group decides nothing: it is how the tool shows the reader's
-      tabs together, a tab of the person's that stands in it is not the session's, and a
-      tab of the session's outside it still is.
+    - A tab is known by the browser's own identifier of it, which a `Tab` holds. The tool's
+      name for a tab (`t2`) is its background process's: a process that begins while the
+      session has tabs names them anew from `t1`, in an order of its own, so that a name
+      can come to mean another tab. A process is new whenever the one before it has ended,
+      by itself or not. So the tool's list of every tab is asked before each step, and the
+      step is made under the name that the session's own row with the tab's identifier
+      has then.
+    - Where the tool has a record of the session and no process for it, it refuses that
+      list and begins no process. The session's own list begins one, and makes no tab
+      where the session still has tabs, so it is asked once, and then the list of every
+      tab again.
+    - A step is made only in a tab that the list shows as the session's own. The tool
+      refuses a tab of another session, and a tab of the person's own, unless it is forced,
+      which is never done here. The tab group decides nothing: it is how the tool shows
+      the reader's tabs together, a tab of the person's that stands in it is not the
+      session's, and a tab of the session's outside it still is.
+    - Where no row of the session's has a tab's identifier, no step is made. A tab that
+      the session's own list still has then is one that the person closed. It is told as
+      `closed`, and the tool is asked to close it too, which takes it off that list:
+      left there, it holds up the end of the session for some seconds. Anything else is
+      told as `replaced`, and the caller lists its tabs anew and finds its page by the
+      address. A tab that the browser unloads is such a tab, because it gets another
+      identifier. A step in an unloaded tab wakes it, but for a frame, which is refused
+      as `unloaded`: a frame asked of such a tab leaves a stale entry in the session's
+      own list.
     - Nothing is asked while the tool's connection to the browser does not accept. Without
       it the tool can open a page of its own through the system, which starts a browser, and
       JobOS never starts one.
@@ -568,11 +627,20 @@ class ChromeUse:
         self._command: list[str] | None = None
         self._version: tuple[int, ...] | None = None
         self._begun = False
-        self._targets: dict[str, Any] = {}      # the browser's identifier of each tab
+        self._names: dict[str, str] = {}        # the tool's name of each tab at the last list
 
     def tabs(self) -> list[Tab]:
+        """The session's tabs as the browser has them now, each with the identifier, the
+        address and the title that it has there. A tab that the person has closed is not
+        among them, and one that the browser has unloaded is not `loaded`."""
         self._in_time("list the tabs")
-        return self._listed() if self._begun else []
+        if not self._begun:
+            return []
+        rows = self._mine()
+        if not rows:
+            self._forget()      # a session without a tab is begun anew by the next tab
+        return [Tab(row["targetId"], _text(row.get("url")), _text(row.get("title")),
+                    row.get("discarded") is not True) for row in rows]
 
     def open(self, url: str) -> Tab:
         self._in_time("open a tab")
@@ -589,22 +657,22 @@ class ChromeUse:
             raise BrowserError("failed", "The browser tool opened a tab and did not say "
                                          "which of the session's tabs it is.")
         self._begun = True
-        self._targets[ref] = target
+        self._names[target] = ref
         if first:
             self._name_group()
-        return Tab(ref, _text(said.get("url")), _text(said.get("title")), True)
+        return Tab(target, _text(said.get("url")), _text(said.get("title")), True)
 
     def close(self, tab: Tab) -> None:
-        ref = self._own(tab, "close a tab")
-        said = self._ask(["tab", "close", ref], 30, "close a tab")
-        self._targets.pop(ref, None)
-        if said.get("sessionClosed") is True or not self._targets:
+        self._own(tab, "close a tab")
+        said = self._ask(["tab", "close"], 30, "close a tab", tab=tab)
+        self._names.pop(tab.id, None)
+        if said.get("sessionClosed") is True or not self._names:
             self._forget()      # the tool ends a session with its last tab
 
     def load(self, tab: Tab, url: str) -> None:
-        ref = self._own(tab, "load a page")
+        self._own(tab, "load a page")
         check_address(url)
-        self._ask(["--tab", ref, "open", url], 45, "load a page")
+        self._ask(["open", url], 45, "load a page", tab=tab)
 
     def evaluate(self, tab: Tab, script: str, argument: Any = None,
                  seconds: float = 10.0) -> Any:
@@ -616,12 +684,13 @@ class ChromeUse:
         over, and the next step in any tab of the job waits for that.
         """
         text = source(script, argument)
-        return self._script(self._own(tab, SCRIPT), text, seconds)
+        self._own(tab, SCRIPT)
+        return self._script(tab, text, seconds)
 
-    def _script(self, ref: str, text: str, seconds: float) -> Any:
-        """What the script in `text` returns in the tab that the tool calls `ref`."""
-        answer = _parsed(self._ask(["--tab", ref, "eval", "--stdin"], seconds, SCRIPT,
-                                   text).get("result"))
+    def _script(self, tab: Tab, text: str, seconds: float) -> Any:
+        """What the script in `text` returns in `tab`, which `_own` has found."""
+        answer = _parsed(self._ask(["eval", "--stdin"], seconds, SCRIPT, text,
+                                   tab=tab).get("result"))
         if isinstance(answer, dict) and answer.get("ok") is True:
             return whole(answer.get("value"))
         if isinstance(answer, dict) and answer.get("ok") is False:
@@ -630,7 +699,8 @@ class ChromeUse:
                                      "something else than the script's answer.")
 
     def frame(self, tab: Tab, seconds: float = 3.0) -> float:
-        ref = self._own(tab, "draw a frame")
+        if self._own(tab, "draw a frame").get("discarded") is True:
+            raise unloaded()
         self._directory()
         # The tool draws a frame for a picture of the tab. The picture shows what the page
         # shows, so it is written under the reader's own directory and thrown away. One
@@ -643,8 +713,8 @@ class ChromeUse:
         began, error = time.monotonic(), None
         try:
             with self._waited():
-                self._ask(["--tab", ref, "screenshot", os.path.join(folder, "frame.jpg")],
-                          seconds, "draw a frame",
+                self._ask(["screenshot", os.path.join(folder, "frame.jpg")], seconds,
+                          "draw a frame", tab=tab,
                           cut=f"The tab drew no frame within {seconds:g} seconds.")
         except BrowserError as raised:
             error = raised
@@ -662,42 +732,42 @@ class ChromeUse:
         if not isinstance(selector, str) or not selector.strip() or selector.lstrip()[0] == "-":
             raise BrowserError("failed", "A click needs a selector, and one that begins with "
                                          "a hyphen would be read as an option of the tool.")
-        ref = self._own(tab, "click")
+        self._own(tab, "click")
         with self._waited():
             if not right:
-                self._ask(["--tab", ref, "click", selector], 60, "click")
+                self._ask(["click", selector], 60, "click", tab=tab)
                 return
             # The tool clicks with the left button only. A right click is the pointer moved
             # to the element's center, and the right button pressed and released there.
             # The tool's own click refuses a selector that several elements match. Its
             # answer for an element's box is the box of the first of them, so the elements
             # are counted before it is asked, and several are refused in the same words.
-            count = self._script(ref, source(MATCHES, selector), 30)
+            count = self._script(tab, source(MATCHES, selector), 30)
             if isinstance(count, int) and count > 1:
                 raise BrowserError(*fault("click", "", "selector_ambiguous"))
-            place = _center(self._ask(["--tab", ref, "get", "box", selector], 30, "click"))
+            place = _center(self._ask(["get", "box", selector], 30, "click", tab=tab))
             if place is None:
                 raise BrowserError("failed", "The element to click has no place on the page.")
-            self._ask(["--tab", ref, "mouse", "move", *place], 30, "click")
+            self._ask(["mouse", "move", *place], 30, "click", tab=tab)
             try:
-                self._ask(["--tab", ref, "mouse", "down", "right"], 30, "click")
+                self._ask(["mouse", "down", "right"], 30, "click", tab=tab)
             except BaseException:
                 # Whatever ended the press, the page may have the button down. The release
                 # is asked for all the same, and what ended the press stays the click's error.
                 with contextlib.suppress(BrowserError):
-                    self._release(ref)
+                    self._release(tab)
                 raise
-            self._release(ref)
+            self._release(tab)
 
-    def _release(self, ref: str) -> None:
-        """Ask for the right button to be released in the tab `ref`.
+    def _release(self, tab: Tab) -> None:
+        """Ask for the right button to be released in `tab`.
 
         This is the one step that the deadline of the pass does not end. It has five
         seconds of its own, also when the deadline has passed.
         """
         deadline, self.deadline = self.deadline, None
         try:
-            self._ask(["--tab", ref, "mouse", "up", "right"], 5, "click")
+            self._ask(["mouse", "up", "right"], 5, "click", tab=tab)
         finally:
             self.deadline = deadline
 
@@ -708,9 +778,9 @@ class ChromeUse:
         if not isinstance(key, str) or not _KEY.fullmatch(key):
             raise BrowserError("failed", "A key is named by letters and digits, and keys "
                                          "that are pressed together are joined by a plus sign.")
-        ref = self._own(tab, "press a key")
+        self._own(tab, "press a key")
         with self._waited():
-            self._ask(["--tab", ref, "press", key], 30, "press a key")
+            self._ask(["press", key], 30, "press a key", tab=tab)
 
     def end(self) -> None:
         self._in_time("end its session")
@@ -763,47 +833,58 @@ class ChromeUse:
             raise out_of_time(doing)
         return left
 
-    def _own(self, tab: Tab, doing: str) -> str:
-        """The tool's name for `tab`, where the session lists the tab as its own."""
+    def _own(self, tab: Tab, doing: str) -> dict:
+        """The row that the tool's list of every tab has for `tab` now, where the tab is
+        the session's own. The steps that follow are asked under the name in that row."""
         self._in_time(doing)
-        ref = getattr(tab, "id", None)
-        if not isinstance(ref, str) or not _REF.fullmatch(ref) or not self._begun:
+        held = getattr(tab, "id", None)
+        if not isinstance(held, str) or not _TARGET.fullmatch(held) or not self._begun:
             raise refusal()
-        if ref not in self._targets:
-            self._listed()
-            if ref not in self._targets:
-                raise refusal()
-        return ref
+        rows = self._mine()
+        for row in rows:
+            if row["targetId"] == held:
+                return row
+        raise self._missing(held, rows)
 
-    def _listed(self) -> list[Tab]:
-        """The session's tabs.
+    def _missing(self, held: str, rows: list[dict]) -> BrowserError:
+        """The error for a tab with the identifier `held`, which none of the session's
+        `rows` in the list of every tab has.
 
-        The session's own list keeps a tab that the browser has unloaded. The list of every
-        tab of the browser leaves such a tab out or marks it, and it is the browser's own
-        word for a tab's address and title.
+        The session's own list keeps a tab that the person has closed. Such a tab is closed
+        for the tool as well, once and under the name that the list has just given it, and
+        whatever comes of that, the tab is told as closed.
         """
-        own = self._ask(["tab", "list", "--full"], 30, "list the tabs").get("tabs")
-        every = {row.get("targetId"): row for row in self._every()}
-        found, targets = [], {}
-        for row in own if isinstance(own, list) else []:
-            ref = row.get("tabId") if isinstance(row, dict) else None
-            if not isinstance(ref, str) or not _REF.fullmatch(ref):
-                continue
-            seen = every.get(row.get("targetId")) if row.get("targetId") else None
-            shown = row if seen is None else seen
-            loaded = seen is not None and not seen.get("discarded") and not row.get("discarded")
-            found.append(Tab(ref, _text(shown.get("url")), _text(shown.get("title")), loaded))
-            targets[ref] = row.get("targetId")
-        # A tab that is no longer listed is forgotten, and so is the session with its last.
-        self._targets, self._begun = targets, bool(found)
-        return found
+        listed = self._ask(["tab", "list", "--full"], 30, "list the tabs").get("tabs")
+        names = [row.get("tabId") for row in listed if isinstance(row, dict)
+                 and row.get("targetId") == held] if isinstance(listed, list) else []
+        error = replaced()
+        if names and isinstance(names[0], str) and _REF.fullmatch(names[0]):
+            error = closed()
+            with contextlib.suppress(BrowserError):
+                self._once(["tab", "close", names[0]], 30, "close a tab", None, None)
+        if not rows:
+            self._forget()      # a session without a tab is begun anew by the next tab
+        return error
 
-    def _every(self) -> list[dict]:
-        """Every tab of the browser, the person's own among them, as the tool lists them
-        without touching any."""
-        said = self._ask(["tab", "list", "--all", "--limit", "500"], 30, "list the tabs")
-        rows = said.get("browserTabs")
-        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    def _mine(self) -> list[dict]:
+        """The session's own tabs in the tool's list of every tab of the browser, which
+        touches none of them. Each row has the tool's name for the tab at this moment and
+        the browser's identifier of it, and the names are noted for the steps that follow.
+
+        Where the tool refuses the list because the session has no background process, the
+        session's own list is asked once, which begins one, and then this list again.
+        """
+        words = ["tab", "list", "--all", "--limit", "500"]
+        answer, problem = self._try(words, 30, "list the tabs")
+        if problem is not None and NO_PROCESS in problem[2]:
+            self._ask(["tab", "list", "--full"], 30, "list the tabs")
+            answer, problem = self._try(words, 30, "list the tabs")
+        if problem is not None:
+            raise BrowserError(problem[0], problem[1])
+        rows = answer.get("browserTabs")
+        mine = [row for row in rows if _is_own(row)] if isinstance(rows, list) else []
+        self._names = {row["targetId"]: row["tabId"] for row in mine}
+        return mine
 
     def _name_group(self) -> None:
         try:
@@ -812,7 +893,7 @@ class ChromeUse:
             pass        # the group then keeps the title the tool gave it
 
     def _forget(self) -> None:
-        self._begun, self._targets = False, {}
+        self._begun, self._names = False, {}
 
     @contextlib.contextmanager
     def _waited(self) -> Iterator[None]:
@@ -824,24 +905,48 @@ class ChromeUse:
             self.frames["redraws"], self.frames["redraw"] = self._redraw.count, self._redraw.word
 
     def _ask(self, words: list[str], seconds: float, doing: str, script: str | None = None,
-             cut: str | None = None) -> dict:
+             cut: str | None = None, tab: Tab | None = None) -> dict:
         """Ask the tool for one step and return what it answered.
 
         `script` goes to its standard input. `cut` is the sentence for a step that took
-        longer than its `seconds`.
+        longer than its `seconds`. With `tab` the step is one in that tab, which `_own` has
+        found for it.
         """
-        answer, problem = self._once(words, seconds, doing, script, cut)
-        if problem is not None and problem[2] and self._platform == "win32" \
-                and self._end_daemon():
-            answer, problem = self._once(words, seconds, doing, script, cut)
+        answer, problem = self._try(words, seconds, doing, script, cut, tab)
         if problem is not None:
             raise BrowserError(problem[0], problem[1])
         return answer
 
+    def _try(self, words: list[str], seconds: float, doing: str, script: str | None = None,
+             cut: str | None = None, tab: Tab | None = None,
+             ) -> tuple[dict, tuple[str, str, str] | None]:
+        """What `_once` returns for the step, asked once more where the tool refused it for
+        a fault of the session's background process and that process could be ended.
+
+        The process that begins for the second start names the session's tabs anew. A step
+        in a tab is therefore not repeated under the name that the tab had: the tab is
+        looked for by its identifier again.
+        """
+        answer, problem = self._once(self._words(words, tab), seconds, doing, script, cut)
+        if problem is not None and UNRECORDED in problem[2] and self._platform == "win32" \
+                and self._end_daemon():
+            if tab is not None:
+                self._own(tab, doing)
+            answer, problem = self._once(self._words(words, tab), seconds, doing, script, cut)
+        return answer, problem
+
+    def _words(self, words: list[str], tab: Tab | None) -> list[str]:
+        """The command `words` with the tool's name for `tab` where the tool takes it:
+        behind `tab close`, and in front of every other command."""
+        if tab is None:
+            return words
+        name = self._names[tab.id]
+        return [*words, name] if words == ["tab", "close"] else ["--tab", name, *words]
+
     def _once(self, words: list[str], seconds: float, doing: str, script: str | None,
-              cut: str | None) -> tuple[dict, tuple[str, str, bool] | None]:
+              cut: str | None) -> tuple[dict, tuple[str, str, str] | None]:
         """One start of the tool for a step: its answer, or the reason code and the sentence
-        for a step it refused, with whether the session's background process is at fault."""
+        for a step it refused, with the tool's own words for the refusal where it gave any."""
         self._in_time(doing)
         command = self._ready(doing)
         left = self._in_time(doing)
@@ -858,18 +963,17 @@ class ChromeUse:
         if answer is None:
             said = mask(complained.strip() or printed.strip())[-300:]
             if _NOT_CONNECTED.search(said):
-                return {}, ("not_connected", CLOSED, False)
+                return {}, ("not_connected", CLOSED, "")
             # What stands where an answer should can be a page's text, whatever went wrong.
             # So it is counted and not repeated.
             return {}, ("failed", f"The browser tool gave no answer when it was asked to "
                                   f"{doing} (characters it printed instead: "
-                                  f"{len(printed) + len(complained)}).", False)
+                                  f"{len(printed) + len(complained)}).", "")
         if answer.get("success") is False or answer.get("ok") is False or status != 0:
             error = answer.get("error")
             said = error if isinstance(error, str) else json.dumps(error)
             code = answer.get("code") or (error.get("code") if isinstance(error, dict) else "")
-            return {}, (*fault(doing, said, code if isinstance(code, str) else ""),
-                        UNRECORDED in said)
+            return {}, (*fault(doing, said, code if isinstance(code, str) else ""), said)
         data = answer.get("data", answer)
         return data if isinstance(data, dict) else {}, None
 
@@ -930,9 +1034,14 @@ class ChromeUse:
 
     def _end_daemon(self) -> bool:
         """End the background process of the tool's session, whose number the tool keeps in
-        a file. That closes no tab: the next start of the tool makes a new background
-        process, which finds the session's tabs as they were. False where nothing was
-        ended. This runs on Windows only, after a start of the tool."""
+        a file. False where nothing was ended. This runs on Windows only, after a start of
+        the tool.
+
+        Windows ends a process without asking it, so the session's tabs stay open. The next
+        start of the tool makes a new background process, which finds those tabs and names
+        them anew from `t1`, in an order of its own. A name from before can mean another tab
+        afterward, so nothing is asked under one.
+        """
         try:
             said = (self._home / ".chrome-use" / f"{self.session}.pid").read_text("ascii").strip()
         except (OSError, ValueError):
