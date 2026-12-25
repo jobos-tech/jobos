@@ -28,7 +28,7 @@ from jobos.client import describe, pairing
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.server import run, timeline
 from jobos.server.archive import Archive
-from jobos.server.store import Store, StoreError
+from jobos.server.store import Store, StoreError, bad_slug
 
 USAGE = """jobos setup
        jobos setup --job NAME [--yes] [--no-autostart] [--no-wait]
@@ -318,8 +318,19 @@ class Setup:
                   "made of the letters a to z and of digits, and the name has none of them.",
                   file=sys.stderr)
             return 2
+        self.dirs = paths.dirs()
+        if self.job is not None and not self.asks:
+            # Nobody can be asked for another name, and the server, once it is started,
+            # would refuse to add a job of this name. The rule is for a new job: a computer
+            # can still be set up for one that the records hold under such a name already.
+            slug = short_name(self.job)
+            refused = bad_slug(slug)
+            if refused and not any(job["slug"] == slug for job in self.jobs()):
+                print(f"jobos: {refused}. Give the job another name with --job.",
+                      file=sys.stderr)
+                return 2
 
-        self.dirs = paths.prepare(paths.dirs())
+        paths.prepare(self.dirs)
         self.explain()
         if self.paired():
             return 0
@@ -424,7 +435,9 @@ class Setup:
 
     def which_job(self) -> None:
         """Step 5, the job: one that the server's records hold already, or a new one whose
-        short name is made from what the person calls it."""
+        short name is made from what the person calls it. A name that the records would
+        refuse for a new job (`bad_slug`) is asked for again here, where it is taken: the
+        server is started after this step and would refuse the job only then."""
         known = self.jobs()
         name = self.job
         if name is None and known:
@@ -440,16 +453,23 @@ class Setup:
                     "What is the job called? A job is a client, an employer or a project "
                     "that should not mix with the others. Its name:")
             self.slug = short_name(name)
-            if self.slug:
+            if not self.slug:
+                self.terminal.say("No short name can be made from that: it is made of the "
+                                  "letters a to z and of digits, and the name has none of "
+                                  "them.")
+                name = None
+                continue
+            for job in known:
+                if job["slug"] == self.slug:
+                    self.terminal.say(f"There is a job with the short name {self.slug} "
+                                      f"already ({job['name']}). This computer is recorded "
+                                      "for it.")
+                    return
+            refused = bad_slug(self.slug)
+            if refused is None:
                 break
-            self.terminal.say("No short name can be made from that: it is made of the "
-                              "letters a to z and of digits, and the name has none of them.")
+            self.terminal.say(f"{refused[0].upper()}{refused[1:]}.")
             name = None
-        for job in known:
-            if job["slug"] == self.slug:
-                self.terminal.say(f"There is a job with the short name {self.slug} already "
-                                  f"({job['name']}). This computer is recorded for it.")
-                return
         self.new_job = " ".join(name.split())
         self.terminal.say(f"The job's short name is {self.slug}.")
 

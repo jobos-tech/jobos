@@ -849,6 +849,73 @@ class OnOneComputer(Computer):
         self.assertIn("!!!", err)
         self.assertEqual(self.starts.roles, [])
 
+    def test_a_name_whose_short_name_the_records_refuse_is_asked_for_again(self):
+        """The records refuse the names that Windows keeps for its devices as a job's short
+        name. The setup says so where it takes the name, and not after it has started a
+        server that refuses the job."""
+        code, out, err = self.first_run(["On this computer", "Con", "Acme Ltd", None, None],
+                                        wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertInOrder(out, [
+            "A job cannot have the short name con: Windows keeps that name for a device, and "
+            "a job's recordings are kept in a directory of that name.",
+            "The job's short name is acme-ltd."])
+        self.assertNotIn("short name is con", out)
+        self.assertEqual(len([question for question in self.person.questions
+                              if question.startswith("What is the job called?")]), 2)
+        self.assertEqual(pairing.load(self.dirs).job, {"slug": "acme-ltd", "name": "Acme Ltd"})
+        self.assertEqual([job["slug"] for job in self.records().jobs()], ["acme-ltd"])
+
+    def test_a_job_option_that_the_records_refuse_is_asked_about_where_somebody_can_answer(self):
+        code, out, err = self.first_run(["Acme Ltd", None, None], job="Con", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertInOrder(out, ["A job cannot have the short name con: Windows keeps that "
+                                 "name for a device", "The job's short name is acme-ltd."])
+        self.assertTrue(self.person.questions[0].startswith("What is the job called?"),
+                        self.person.questions)
+        self.assertEqual(pairing.load(self.dirs).job["slug"], "acme-ltd")
+
+    def test_a_job_option_that_the_records_refuse_is_wrong_usage_where_nobody_can_answer(self):
+        """It ends as a job option that gives no short name does: before anything is said
+        or started, and here before any records are made."""
+        for options in ({"terminal": False}, {"yes": True}):
+            with self.subTest(options):
+                code, out, err = self.first_run(job="Con", **options)
+                self.assertEqual(err, "jobos: a job cannot have the short name con: Windows "
+                                      "keeps that name for a device, and a job's recordings "
+                                      "are kept in a directory of that name. Give the job "
+                                      "another name with --job.\n")
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(self.starts.roles, [])
+                self.assertEqual(self.person.questions, [])
+                self.assertFalse(server_run.store_path(self.dirs).exists())
+
+    def job_with_the_name_of_a_device(self):
+        """Records that hold a job of such a name, as a JobOS from before the rule made it."""
+        self.add_jobs(("acme", "Acme Ltd"))
+        raw = sqlite3.connect(server_run.store_path(self.dirs))
+        raw.execute("INSERT INTO jobs (slug, name, created_at) VALUES ('con', 'Con', 9.0)")
+        raw.commit()
+        raw.close()
+
+    def test_a_job_that_has_such_a_name_already_is_recorded_for_as_before(self):
+        """The records refuse a new job of such a name, and leave one that they hold as it
+        is: a computer can still be paired for it."""
+        self.job_with_the_name_of_a_device()
+        code, out, err = self.first_run(["On this computer", "A new job.", "Con", None, None],
+                                        wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("There is a job with the short name con already (Con).", out)
+        self.assertNotIn("A job cannot have", out)
+        self.assertEqual(pairing.load(self.dirs).job, {"slug": "con", "name": "Con"})
+
+    def test_nor_is_its_name_refused_as_an_option_where_nobody_can_answer(self):
+        self.job_with_the_name_of_a_device()
+        code, out, err = self.first_run(job="Con", yes=True, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("There is a job with the short name con already (Con).", out)
+        self.assertEqual(pairing.load(self.dirs).job, {"slug": "con", "name": "Con"})
+
     def test_with_yes_or_without_a_terminal_every_offer_is_taken_as_its_default(self):
         root = self.hermes_is_installed()
         self.needs.append(needs.Need("xdpyinfo", False, "it tells whether the display answers"))

@@ -172,6 +172,23 @@ def normal_code(code: str) -> str:
     return re.sub(r"[\s-]", "", code).upper()
 
 
+def bad_slug(slug: str) -> str | None:
+    """Why no job can be given the short name `slug`, in a sentence without its capital and
+    its period; None for a short name that a job can have.
+
+    `Store.add_job` refuses with this sentence. The rule stands outside the records so that
+    it can be asked where a person names a job, before there is a server to refuse it.
+    """
+    if not _SLUG.fullmatch(slug):
+        return ("a job's short name is lower-case letters, digits and hyphens, at most 63, "
+                "and does not start with a hyphen")
+    if slug in _DEVICES:
+        # On every system, so that a server's data can be moved from one to another.
+        return (f"a job cannot have the short name {slug}: Windows keeps that name for a "
+                "device, and a job's recordings are kept in a directory of that name")
+    return None
+
+
 class Store:
     """All access goes through one connection behind a lock.
 
@@ -289,14 +306,9 @@ class Store:
     # Jobs
 
     def add_job(self, slug: str, name: str | None = None) -> dict:
-        if not _SLUG.fullmatch(slug):
-            raise StoreError("bad_slug", "a job's short name is lower-case letters, digits and "
-                                         "hyphens, at most 63, and does not start with a hyphen")
-        if slug in _DEVICES:
-            # On every system, so that a server's data can be moved from one to another.
-            raise StoreError("bad_slug", f"a job cannot have the short name {slug}: Windows "
-                                         "keeps that name for a device, and a job's "
-                                         "recordings are kept in a directory of that name")
+        refused = bad_slug(slug)
+        if refused:
+            raise StoreError("bad_slug", refused)
         try:
             with self._write() as db:
                 db.execute("INSERT INTO jobs (slug, name, created_at) VALUES (?, ?, ?)",
