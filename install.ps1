@@ -1,12 +1,17 @@
-# Installs JobOS for the account that runs this, with uv (https://docs.astral.sh/uv/):
+# Installs JobOS for the account that runs this, with uv (https://docs.astral.sh/uv/), and
+# brings a JobOS that uv has installed before up to date:
 #
 #   1. If there is no `uv` command, and no uv in the directory that uv's own installer puts
 #      it into, uv is installed first, by that installer.
 #   2. `uv tool install` puts JobOS into uv's directory for tools, on the Python named below.
+#      Where JobOS is there already and no source is named, `uv tool upgrade` brings it up
+#      to date instead, with what was installed beside it. Only if that fails is JobOS
+#      installed anew. While a program of an installed JobOS runs, nothing of it is changed.
 #   3. The installed `jobos` is asked for its version, and this says what to run next.
 #
-# Nothing else is changed: no package manager is run, nothing is started, and nothing here
-# needs elevated rights. It stops at the first step that fails, with one line that says which.
+# Nothing else is changed: no package manager is run, nothing is started or ended, and
+# nothing here needs elevated rights. It stops at the first step that fails, with one line
+# that says which.
 #
 # Two environment variables change what is fetched:
 #
@@ -31,6 +36,19 @@
             if ($found) { return $found.Source }
         } finally {
             $env:PATH = $path
+        }
+    }
+
+    # The paths of the programs that run from the directory $root. Windows does not tell
+    # the path of every process, as of one of another account, and such a one is left out.
+    function Find-Running($root) {
+        $under = $root + [IO.Path]::DirectorySeparatorChar
+        foreach ($process in Get-Process) {
+            $path = $null
+            try { $path = $process.Path } catch { }
+            if ($path -and $path.StartsWith($under, [StringComparison]::OrdinalIgnoreCase)) {
+                $path
+            }
         }
     }
 
@@ -65,14 +83,65 @@
             }
         }
 
-        Write-Host "Installing JobOS from $from"
-        & $uv tool install --python $python --upgrade $from
-        if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
-
+        # uv keeps a tool in a directory of the tool's name. Whether JobOS is installed is
+        # read there, and not from a `jobos` on the PATH, which can be another program's.
+        $tools = & $uv tool dir | Select-Object -Last 1
+        if ($LASTEXITCODE -ne 0 -or -not $tools) {
+            throw "uv did not say where it keeps its tools"
+        }
         $bin = & $uv tool dir --bin | Select-Object -Last 1
         if ($LASTEXITCODE -ne 0 -or -not $bin) {
             throw "uv did not say where it puts the commands of its tools"
         }
+        $tool = Join-Path $tools "jobos"
+        $had = Test-Path -LiteralPath $tool -PathType Container
+
+        # Windows cannot replace a program that runs: uv would remove the installed JobOS in
+        # part and stop, and no `jobos` command would be left. The server and the recorder
+        # are started from the tool's directory, so nothing is changed while a program runs
+        # from there.
+        if ($had -and (Find-Running $tool)) {
+            Write-Host "JobOS runs on this computer, and Windows cannot replace a program that"
+            Write-Host "runs. Nothing was changed. The steps that work:"
+            Write-Host ""
+            Write-Host '  1. End the recorder and the server with `jobos client stop` and `jobos'
+            Write-Host '     server stop`. Where the `jobos` command no longer answers, end the'
+            Write-Host '     pythonw.exe tasks of JobOS in Task Manager.'
+            Write-Host "  2. Run the install line again."
+            Write-Host '  3. Start both again, which for a start at login is `jobos server'
+            Write-Host '     autostart on` and `jobos client autostart on`.'
+            throw "a program of JobOS runs from $tool, so nothing was changed"
+        }
+
+        $upgraded = $false
+        if ($had -and -not $env:JOBOS_SOURCE) {
+            Write-Host "Bringing the installed JobOS up to date, with what was installed beside it."
+            & $uv tool upgrade jobos
+            $upgraded = $LASTEXITCODE -eq 0
+            if (-not $upgraded) {
+                Write-Host "uv could not bring JobOS up to date. Installing it anew from $from"
+            }
+        } else {
+            Write-Host "Installing JobOS from $from"
+        }
+        if (-not $upgraded) {
+            # uv does not install over an environment that is damaged, as one is that it
+            # could remove in part only. So a JobOS that is installed and does not run is
+            # replaced whole. One that runs is not: were the source not to build, nothing
+            # would be left.
+            $force = @()
+            $jobos = Find-Program "jobos" @($bin)
+            if ($had) {
+                $runs = $false
+                try {
+                    if ($jobos) { & $jobos --version 2>&1 | Out-Null; $runs = $LASTEXITCODE -eq 0 }
+                } catch { }
+                if (-not $runs) { $force = @("--force") }
+            }
+            & $uv tool install --python $python --upgrade @force $from
+            if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
+        }
+
         $jobos = Find-Program "jobos" @($bin)
         if (-not $jobos) { throw "uv installed JobOS, but there is no jobos command in $bin" }
         $version = & $jobos --version | Select-Object -Last 1
@@ -82,6 +151,17 @@
 
         Write-Host ""
         Write-Host "Installed: $version"
+        if ($had -and -not $upgraded) {
+            Write-Host "What was installed beside JobOS, such as the speech recognizer, has to be"
+            Write-Host "installed again."
+        }
+        if ($had) {
+            Write-Host 'A server or a recorder that is running goes on with the older version until'
+            Write-Host 'it is started again: by logging out and in, or by `jobos client stop` and'
+            Write-Host '`jobos server stop` and then by whatever started them, which for a start at'
+            Write-Host 'login is `jobos server autostart on` and `jobos client autostart on`.'
+            return
+        }
         Write-Host "Set this computer up with:"
         Write-Host ""
         $named = (Find-Program "jobos") -eq $jobos

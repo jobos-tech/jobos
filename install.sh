@@ -1,13 +1,18 @@
 #!/bin/sh
-# Installs JobOS for the account that runs this, with uv (https://docs.astral.sh/uv/):
+# Installs JobOS for the account that runs this, with uv (https://docs.astral.sh/uv/), and
+# brings a JobOS that uv has installed before up to date:
 #
 #   1. If there is no `uv` command, and no uv in the directory that uv's own installer puts
 #      it into, uv is installed first, by that installer.
 #   2. `uv tool install` puts JobOS into uv's directory for tools, on the Python named below.
+#      Where JobOS is there already and no source is named, `uv tool upgrade` brings it up
+#      to date instead, with what was installed beside it. Only if that fails is JobOS
+#      installed anew.
 #   3. The installed `jobos` is asked for its version, and this says what to run next.
 #
-# Nothing else is changed: no package manager is run, nothing is started, and nothing here
-# needs elevated rights. It stops at the first step that fails, with one line that says which.
+# Nothing else is changed: no package manager is run, nothing is started or ended, and
+# nothing here needs elevated rights. It stops at the first step that fails, with one line
+# that says which.
 #
 # Two environment variables change what is fetched:
 #
@@ -66,18 +71,52 @@ main() {
             fail "uv was installed, but it is not found; try again in a new terminal"
     fi
 
-    echo "Installing JobOS from $from"
-    "$uv" tool install --python "$python" --upgrade "$from" ||
-        fail "uv could not install JobOS from $from"
-
+    # uv keeps a tool in a directory of the tool's name. Whether JobOS is installed is read
+    # there, and not from a `jobos` on the PATH, which can be another program's.
+    tools=$("$uv" tool dir) || fail "uv did not say where it keeps its tools"
     bin=$("$uv" tool dir --bin) || fail "uv did not say where it puts the commands of its tools"
     jobos=$bin/jobos
+    had=
+    [ -d "$tools/jobos" ] && had=yes
+
+    upgraded=
+    if [ -n "$had" ] && [ -z "${JOBOS_SOURCE:-}" ]; then
+        echo "Bringing the installed JobOS up to date, with what was installed beside it."
+        if "$uv" tool upgrade jobos; then
+            upgraded=yes
+        else
+            echo "uv could not bring JobOS up to date. Installing it anew from $from"
+        fi
+    else
+        echo "Installing JobOS from $from"
+    fi
+    if [ -z "$upgraded" ]; then
+        # uv does not install over an environment that is damaged, as one is that it could
+        # remove in part only. So a JobOS that is installed and does not run is replaced
+        # whole. One that runs is not: were the source not to build, nothing would be left.
+        broken=
+        [ -n "$had" ] && ! "$jobos" --version >/dev/null 2>&1 && broken=yes
+        "$uv" tool install --python "$python" --upgrade ${broken:+--force} "$from" ||
+            fail "uv could not install JobOS from $from"
+    fi
+
     [ -x "$jobos" ] || fail "uv installed JobOS, but there is no jobos command in $bin"
     version=$("$jobos" --version) ||
         fail "the installed JobOS does not run: $jobos --version failed"
 
     echo
     echo "Installed: $version"
+    if [ -n "$had" ] && [ -z "$upgraded" ]; then
+        echo "What was installed beside JobOS, such as the speech recognizer, has to be"
+        echo "installed again."
+    fi
+    if [ -n "$had" ]; then
+        echo "A server or a recorder that is running goes on with the older version until"
+        echo "it is started again: by logging out and in, or by \`jobos client stop\` and"
+        echo "\`jobos server stop\` and then by whatever started them, which for a start at"
+        echo "login is \`jobos server autostart on\` and \`jobos client autostart on\`."
+        return 0
+    fi
     echo "Set this computer up with:"
     echo
     if [ "$(command -v jobos)" = "$jobos" ]; then
