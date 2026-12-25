@@ -78,7 +78,10 @@ class Browser(Protocol):
     def load(self, tab: Tab, url: str) -> None: ...   # http, https, about:blank only
     def evaluate(self, tab: Tab, script: str, argument: Any = None,
                  seconds: float = 10.0) -> Any: ...
-    def frame(self, tab: Tab, seconds: float = 3.0) -> float: ...
+    def frame(self, tab: Tab, seconds: float = 25.0) -> float: ...
+                                # how long the tab took to draw a frame. The browser gives up
+                                # one that does not come after 25 seconds, and nothing else
+                                # is asked of the session's tabs until then
     def click(self, tab: Tab, selector: str, right: bool = False) -> None: ...
     def key(self, tab: Tab, key: str) -> None: ...
     def end(self) -> None: ...                   # close this session and its tabs
@@ -266,6 +269,55 @@ MATCHES = ("(selector) => {\n"
            "}")
 """A script that counts the elements a selector matches. It answers -1 for a selector that
 the page cannot read, and the tool then says what is wrong with it."""
+
+CHANGE = """() => {
+  const root = document.documentElement;
+  for (const left of root.getAnimations()) {
+    if (left.id === "jobos-frame") left.cancel();
+  }
+  const own = Number(getComputedStyle(root).opacity);
+  const other = own > 0.5 ? own - 0.001 : own + 0.001;
+  const change = root.animate(null, 1000);
+  change.id = "jobos-frame";
+  change.pause();
+  let drawn = 0, before = 0;
+  const draw = () => {
+    if (change.playState === "idle") return;
+    drawn += 1;
+    if (drawn === 6) change.effect.setKeyframes({opacity: [own, other]});
+    if (drawn >= 6) change.currentTime = drawn % 2 ? 999 : 0;
+    requestAnimationFrame(draw);
+  };
+  requestAnimationFrame(draw);
+  const end = () => {
+    change.cancel();
+    clearInterval(look);
+    clearTimeout(last);
+  };
+  const look = setInterval(() => {
+    if (drawn && drawn === before) end();
+    before = drawn;
+  }, 1000);
+  const last = setTimeout(end, 30000);
+}"""
+"""A script that gives a page something to draw. A picture of a hidden tab is made of the next
+frame in which something in its page has changed, and a page that stands still has none.
+
+The browser gives the page its turns to draw while a picture is waited for. From the sixth of
+them on, the script turns the opacity of the whole page by a thousandth and back, which nobody
+sees. A page that draws by itself has its picture before that, and is left alone. An animation
+that stands still and is set from turn to turn does it, so that nothing is written into the
+page. It is taken back once the turns have ended, as they do when the picture has been taken;
+by the script of the next frame, where that comes sooner; and after thirty seconds at the
+latest."""
+
+FRAME = 25.0
+"""Seconds after which the tool gives up a frame that does not come. Its help names no switch
+for them, and its general time limit for a step does not change them."""
+
+BEYOND = 5.0
+"""Seconds that a frame is waited for beyond those, so that the tool gives it up and not this
+caller."""
 
 _REF = re.compile(r"t[0-9]+")
 _TARGET = re.compile(r"[0-9A-Fa-f]{32}")
@@ -571,7 +623,10 @@ class ChromeUse:
       it the tool can open a page of its own through the system, which starts a browser, and
       JobOS never starts one.
     - A frame, a click and a key wait until the hidden tab has drawn. `redraw` makes a still
-      window draw meanwhile, where that is known to work.
+      window draw meanwhile, where that is known to work. Before a frame the page is also
+      given something to draw (`CHANGE`), and the tool is waited for until it gives the
+      frame up itself: its session answers nothing else until then, so a caller that went
+      on sooner would wait in its next step.
     - A right click is the right button pressed and released, in two starts of the tool.
       Once the press was asked for, the release is asked for whatever came of the press, so
       that no page is left with a button held down.
@@ -666,9 +721,20 @@ class ChromeUse:
         raise BrowserError("failed", "The browser tool was asked to run a script and gave "
                                      "something else than the script's answer.")
 
-    def frame(self, tab: Tab, seconds: float = 3.0) -> float:
+    def frame(self, tab: Tab, seconds: float = 25.0) -> float:
+        """Have `tab` draw a frame, and return how many seconds the frame took.
+
+        The tool gives up a frame that does not come after `FRAME` seconds, and it cannot be
+        told to do so sooner, so it is waited for: a smaller `seconds` changes nothing. Only
+        the deadline of the pass ends the wait before that, and the next step then waits
+        until the tool has given the frame up.
+        """
         if self._own(tab, "draw a frame").get("discarded") is True:
             raise unloaded()
+        # What comes of the script decides nothing. A page that draws by itself needs none,
+        # and what keeps the tool from the page is told by the picture.
+        with contextlib.suppress(BrowserError):
+            self._script(tab, source(CHANGE), 10)
         self._directory()
         # The tool draws a frame for a picture of the tab. The picture shows what the page
         # shows, so it is written under the reader's own directory and thrown away. One
@@ -678,12 +744,13 @@ class ChromeUse:
             shutil.rmtree(left, ignore_errors=True)
         folder = _made(lambda: tempfile.mkdtemp(prefix="frame-", dir=self.directory),
                        f"A directory for a frame's picture in {self.directory}")
+        limit = max(seconds, FRAME) + BEYOND
         began, error = time.monotonic(), None
         try:
             with self._waited():
-                self._ask(["screenshot", os.path.join(folder, "frame.jpg")], seconds,
+                self._ask(["screenshot", os.path.join(folder, "frame.jpg")], limit,
                           "draw a frame", tab=tab,
-                          cut=f"The tab drew no frame within {seconds:g} seconds.")
+                          cut=f"The tab drew no frame within {limit:g} seconds.")
         except BrowserError as raised:
             error = raised
         finally:

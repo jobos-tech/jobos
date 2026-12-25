@@ -210,12 +210,14 @@ class Time(unittest.TestCase):
                                                "redraws": 0, "redraw": "off:system"})
 
     def test_a_frame_that_takes_longer_than_it_may_is_cut_and_counted(self):
-        self.browser.frame_takes = 5.0
+        self.browser.frame_takes = 25.1
         self.assertEqual(code_of(self.browser.frame, self.tab), "deadline")
+        self.browser.frame_takes = 5.0
         self.assertEqual(code_of(self.browser.frame, self.tab, seconds=4.9), "deadline")
         self.assertEqual(self.browser.frame(self.tab, seconds=5.0), 5.0)
+        self.assertEqual(self.browser.frame(self.tab), 5.0)
         self.assertEqual((self.browser.frames["asked"], self.browser.frames["late"],
-                          self.browser.frames["worst"]), (3, 3, 5.0))
+                          self.browser.frames["worst"]), (4, 4, 25.1))
 
 
 if __name__ == "__main__":

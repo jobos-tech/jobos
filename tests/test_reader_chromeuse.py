@@ -58,6 +58,10 @@ odd:
   session's own list. A tab that the browser unloaded is in both, under another identifier.
 - `close` answers in three ways: for a session with a process, for one of which the tool
   has only its record, and for one that has nothing.
+- In a browser that is `still`, a hidden tab draws a frame only for a change in its page:
+  a script that animates something there. A picture of such a tab is otherwise given up
+  in the words that the tool has for it after its 25 seconds, which the stand-in does not
+  wait for.
 """
 import hashlib
 import json
@@ -241,7 +245,8 @@ def session(state, command, name):
 def step(state, tab, command):
     """What the tool answers to a step in `tab`."""
     if command[:1] == ["screenshot"]:
-        if tab.get("discarded"):
+        changed = tab.pop("changed", False)
+        if tab.get("discarded") or state["still"] and not changed:
             raise Refused("CDP error (Page.captureScreenshot): timeout after 25000ms: "
                           "chrome.debugger.sendCommand(Page.captureScreenshot).", "timeout")
         return {"origin": tab["url"], "path": command[1],
@@ -253,6 +258,8 @@ def step(state, tab, command):
         return {"navigation": "in-page", "profile": PROFILE, "title": tab["title"],
                 "url": tab["url"]}
     if command[:1] == ["eval"]:
+        if ".animate(" in call["stdin"]:
+            tab["changed"] = True       # the page has something to draw
         # A script that returns nothing, as the caller's wrapper in the page answers for it.
         return {"origin": tab["url"], "result": json.dumps({"ok": True})}
     if command[:1] == ["click"]:
@@ -521,7 +528,7 @@ class Tool(unittest.TestCase):
                                  "title": "The person's own tab", "owner": "user",
                                  "front": True}],
                        "running": False, "record": False, "used": False, "next": 2,
-                       "made": 0, "group": 7, "order": "kept", "on": None,
+                       "made": 0, "group": 7, "order": "kept", "on": None, "still": False,
                        "titles": {self.CHAT: "Chat", self.MAIL: "Mail"}}, **more))
 
     def state(self):
@@ -853,6 +860,36 @@ class TheTool(Tool):
                          {"ended": True, "note": mock.ANY, "tabs": []})
         self.assertEqual(len(self.state()["tabs"]), 1)
         self.assertFalse(self.state()["running"])
+
+    def test_a_still_tab_draws_a_frame_only_for_a_change_in_its_page(self):
+        self.browser(still=True)
+        tab = self.new(self.CHAT)
+        picture = str(self.tmp / "frame.jpg")
+        for _ in range(2):
+            status, said = self.tool("--tab", tab["tabId"], "screenshot", picture)
+            self.assertEqual((status, said["success"], said["code"]), (1, False, "timeout"))
+            self.assertIn("timeout after 25000ms", said["error"])
+            self.assertFalse(os.path.exists(picture))
+            self.script(tab["tabId"], "() => document.title")
+            self.assertEqual(self.tool("--tab", tab["tabId"], "screenshot", picture)[0], 1,
+                             "a script that changes nothing gives the page nothing to draw")
+            self.script(tab["tabId"], "() => { document.body.animate([], 300); }")
+            status, said = self.tool("--tab", tab["tabId"], "screenshot", picture)
+            self.assertEqual((status, said["data"]["path"]), (0, picture))
+            os.remove(picture)
+        # Where the browser draws by itself, every picture comes.
+        self.browser()
+        tab = self.new(self.CHAT)
+        self.assertEqual(self.tool("--tab", tab["tabId"], "screenshot", picture)[0], 0)
+
+    def script(self, name, text):
+        """One start of the stand-in for the script `text` in the tab `name`."""
+        done = subprocess.run([*self.program(), "--json", "--tab", name, "eval", "--stdin"],
+                              capture_output=True, input=text.encode("utf-8"), timeout=60,
+                              cwd=str(self.tmp),
+                              env=browser.environment("jobos-acme", self.home, self.env,
+                                                      sys.platform))
+        self.assertEqual(done.returncode, 0)
 
     def test_the_table_answers_before_the_browser_and_can_add_to_its_answer(self):
         self.table({"when": ["tab", "new"], "error": "It broke.", "first": 1},
@@ -2047,22 +2084,90 @@ class Frames(Tool):
         self.assertIsInstance(took, float)
         self.assertGreater(took, 0)
 
+    def test_a_page_is_given_something_to_draw_before_its_frame_is_asked_for(self):
+        self.browser(still=True)
+        made, tab = self.started(self.CHAT)
+        for _ in range(2):
+            made.frame(tab)
+        self.assertEqual(self.asked(), [
+            EVERY, ["--tab", "t2", "eval", "--stdin"], ["--tab", "t2", "screenshot", mock.ANY]] * 2)
+        given = {call["stdin"] for call in self.calls() if "eval" in call["argv"]}
+        self.assertEqual(given, {browser.source(browser.CHANGE)})
+        self.assertEqual(self.where(), {tab.id})
+        self.assertEqual(made.frames["asked"], 2)
+
+    def test_what_comes_of_that_script_decides_nothing(self):
+        # A page that draws by itself needs no help, and what keeps the tool from the page
+        # is told by the picture.
+        for answer in ({"when": ["eval"], "error": "It broke."}, page(kind="TypeError"),
+                       {"when": ["eval"], "data": {"result": "no answer of the script's"}},
+                       {"when": ["eval"], "raw": b"no JSON\n".hex(), "exit": 3}):
+            with self.subTest(answer=answer):
+                made, tab = self.started(answers=[answer])
+                self.assertLess(made.frame(tab), 20)
+                self.assertEqual(len(self.asked("eval")), 1)
+                self.assertEqual(len(self.asked("screenshot")), 1)
+                self.assertEqual(made.frames["asked"], 1)
+
+    def test_the_time_of_a_frame_is_the_time_of_the_picture_alone(self):
+        made, tab = self.started(answers=[{"when": ["tab", "list"], "sleep": 0.7},
+                                          {"when": ["eval"], "sleep": 0.7}])
+        began = time.monotonic()
+        took = made.frame(tab)
+        self.assertLess(took, time.monotonic() - began - 1.4)
+        self.assertEqual(made.frames["worst"], round(took, 3))
+
+    def test_a_frame_is_waited_for_until_the_tool_itself_gives_it_up(self):
+        # The tool gives a frame up after 25 seconds and some hundredths, whatever it is
+        # told, and its session answers nothing else until then.
+        self.assertEqual(browser.FRAME, 25.0)
+        for name in (Browser, ChromeUse):
+            self.assertEqual(inspect.signature(name.frame).parameters["seconds"].default, 25.0)
+        made, tab = self.started()
+        for given, limit in (({}, 30.0), ({"seconds": 1.0}, 30.0), ({"seconds": 40.0}, 45.0)):
+            with self.subTest(given=given), \
+                    mock.patch.object(browser.subprocess, "run", wraps=subprocess.run) as ran:
+                made.frame(tab, **given)
+                (start,) = [call for call in ran.call_args_list if "screenshot" in call.args[0]]
+                self.assertEqual(start.kwargs["timeout"], limit)
+
+    def test_the_deadline_of_the_pass_ends_the_wait_for_a_frame_all_the_same(self):
+        made, tab = self.started(answers=[{"when": ["screenshot"], "sleep": 30}])
+        made.deadline = time.monotonic() + 1.5
+        began = time.monotonic()
+        error = failure(made.frame, tab)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual((error.code, error.message),
+                         ("deadline", browser.out_of_time("draw a frame").message))
+        self.assertEqual(made.frames["asked"], 1)
+
+    def test_a_frame_that_the_tool_gives_up_is_a_matter_of_time_and_counted(self):
+        self.browser(still=True)
+        made, tab = self.started(self.CHAT, answers=[{"when": ["eval"], "error": "It broke."}])
+        error = failure(made.frame, tab)
+        self.assertEqual((error.code, error.message), (
+            "deadline", "The browser did not draw a frame in the time its tool gives it."))
+        self.assertEqual(made.frames["asked"], 1)
+        self.assertGreater(made.frames["worst"], 0)
+        self.assertEqual(list(made.directory.iterdir()), [], "its file is thrown away too")
+
     def test_every_frame_is_counted_with_the_time_it_took(self):
         made, tab = self.started(answers=[{"when": ["screenshot"], "first": 1},
                                           {"when": ["screenshot"], "sleep": 0.4}])
-        times = [made.frame(tab), made.frame(tab), made.frame(tab, seconds=30)]
+        times = [made.frame(tab), made.frame(tab), made.frame(tab)]
         self.assertGreaterEqual(times[1], 0.4)
         self.assertEqual(made.frames, {
             "asked": 3, "late": sum(took > browser.LATE for took in times),
             "worst": round(max(times), 3), "redraws": 0, "redraw": "off:system"})
         self.assertGreaterEqual(made.frames["late"], 2)
 
-
-    def test_a_frame_that_does_not_come_in_its_time_is_given_up_and_counted(self):
+    def test_a_frame_that_the_tool_never_gives_up_is_given_up_here_and_counted(self):
         made, tab = self.started(answers=[{"when": ["screenshot"], "sleep": 30}])
-        began = time.monotonic()
-        error = failure(made.frame, tab, seconds=1.0)
-        self.assertLess(time.monotonic() - began, 20)
+        with mock.patch.object(browser, "FRAME", 0.5), \
+                mock.patch.object(browser, "BEYOND", 0.5):
+            began = time.monotonic()
+            error = failure(made.frame, tab, seconds=0.0)
+            self.assertLess(time.monotonic() - began, 20)
         self.assertEqual((error.code, error.message),
                          ("deadline", "The tab drew no frame within 1 seconds."))
         self.assertEqual((made.frames["asked"], made.frames["late"]), (1, 1))
@@ -2546,6 +2651,120 @@ class InAPage(unittest.TestCase):
             with self.subTest(selector=selector):
                 self.assertEqual(self.chrome.evaluate(reader_chrome.TAB, browser.MATCHES,
                                                       selector), count)
+
+    STILL = ('<!doctype html><html style="opacity: %s"><head><title>still</title></head>'
+             '<body><p>A page that stands still.</p></body></html>')
+    LOOK = ("() => ({opacity: Number(getComputedStyle(document.documentElement).opacity), "
+            "changes: document.getAnimations().map((one) => "
+            "[one.effect.getKeyframes().length, one.currentTime]), "
+            "page: document.documentElement.outerHTML})")
+    """What the page shows and holds. Of each animation: how many keyframes it has, which are
+    what it changes, and where it stands."""
+    SOON = ("(share) => { const real = window.setTimeout; "
+            "window.setTimeout = (step, wait) => real(step, wait / share); }")
+    """A script after which the page's single waits are over so many times sooner."""
+
+    def look(self, script=None, argument=None):
+        """What the page shows now, after `script` where one is given."""
+        if script is not None:
+            self.chrome.evaluate(reader_chrome.TAB, script, argument)
+        return self.chrome.evaluate(reader_chrome.TAB, self.LOOK)
+
+    def unchanged(self, before, seconds=20.0):
+        """Wait until the page is again as it was `before`, and return how long it took."""
+        began = time.monotonic()
+        while self.look() != before:
+            self.assertLess(time.monotonic() - began, seconds, "the change was not taken back")
+            time.sleep(0.05)
+        return time.monotonic() - began
+
+    def drawn(self, count):
+        """Let the page draw so many frames, and return the opacity it had in each."""
+        shown = []
+        for _ in range(count):
+            self.chrome.frame(reader_chrome.TAB)
+            shown.append(round(self.look()["opacity"], 3))
+        return shown
+
+    def test_a_page_that_goes_on_standing_still_has_something_to_draw_in_every_frame(self):
+        for own, other in ((1, 0.999), (0.3, 0.301), (0, 0.001)):
+            with self.subTest(opacity=own):
+                self.chrome.show(self.STILL % own)
+                before = self.look()
+                self.assertEqual((before["opacity"], before["changes"]), (own, []))
+                changed = self.look(browser.CHANGE)
+                self.assertEqual(changed["page"], before["page"], "nothing is written in it")
+                for _ in range(5):      # a page that draws by itself has its picture by then
+                    self.assertEqual(changed["changes"], [[0, 0]], "nothing is changed yet")
+                    self.assertEqual(self.drawn(1), [own])
+                    changed = self.look()
+                self.assertEqual(changed["changes"], [[0, 0]])
+                shown = self.drawn(7)
+                for frame, following in zip(shown, shown[1:]):
+                    self.assertNotEqual(frame, following, "every frame differs from the last")
+                self.assertEqual(set(shown), {own, other})
+                self.assertEqual(self.look()["page"], before["page"])
+                self.unchanged(before)
+
+    def test_the_change_is_taken_back_once_the_tab_has_stopped_drawing(self):
+        self.chrome.show(self.STILL % 1)
+        before = self.look()
+        self.look(browser.CHANGE)
+        time.sleep(2.5)
+        self.assertEqual(self.look()["changes"], [[0, 0]], "it waits for the first frame")
+        for _ in range(12):
+            self.chrome.frame(reader_chrome.TAB)
+            time.sleep(0.25)
+        self.assertEqual(self.look()["changes"], [[2, 0]], "and stays while frames are drawn")
+        self.assertLess(self.unchanged(before), 5)
+
+    def test_what_an_earlier_frame_left_is_taken_back_by_the_next(self):
+        self.chrome.show(self.STILL % 1)
+        before = self.look()
+        for _ in range(4):
+            self.assertEqual(self.look(browser.CHANGE)["changes"], [[0, 0]])
+            self.assertEqual(set(self.drawn(8)), {1, 0.999})
+        self.unchanged(before)
+
+    WAITS = """() => {
+      const waits = window.waits = new Set();
+      for (const [start, stop, once] of [["setTimeout", "clearTimeout", true],
+                                         ["setInterval", "clearInterval", false],
+                                         ["requestAnimationFrame", "", true]]) {
+        const begin = window[start], end = window[stop];
+        window[start] = (step, ...rest) => {
+          const which = begin((...given) => {
+            if (once) waits.delete(start + which);
+            step(...given);
+          }, ...rest);
+          waits.add(start + which);
+          return which;
+        };
+        if (end) window[stop] = (which) => { waits.delete(start + which); end(which); };
+      }
+    }"""
+    """A script after which `window.waits` holds what the page still waits for: its timers and
+    its requests to be told of the next frame."""
+
+    def test_nothing_of_the_change_goes_on_in_the_page(self):
+        self.chrome.show(self.STILL % 1)
+        before = self.look(self.WAITS)
+        self.look(browser.CHANGE)
+        self.drawn(8)
+        self.assertEqual(self.chrome.evaluate(reader_chrome.TAB, "() => window.waits.size"), 3)
+        self.unchanged(before)
+        self.drawn(1)       # the last turn that was asked for ends without another
+        self.assertEqual(self.chrome.evaluate(reader_chrome.TAB, "() => [...window.waits]"), [])
+
+    def test_the_change_ends_also_where_no_frame_is_drawn_or_drawing_goes_on(self):
+        for hidden in (True, False):
+            with self.subTest(hidden=hidden):
+                self.chrome.show(self.STILL % 1, hidden=hidden)
+                before = self.look(self.SOON, 20)
+                began = time.monotonic()
+                self.assertEqual(self.look(browser.CHANGE)["changes"], [[0, 0]])
+                self.unchanged(before)
+                self.assertGreater(time.monotonic() - began, 1.4, "thirty seconds, shortened")
 
 
 class Describe(Tool):

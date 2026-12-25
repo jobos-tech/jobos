@@ -90,7 +90,7 @@ class StandIn:
             raise browser.script_error(type(answer).__name__)
         return browser.whole(json.loads(json.dumps(answer)))
 
-    def frame(self, tab: Tab, seconds: float = 3.0) -> float:
+    def frame(self, tab: Tab, seconds: float = 25.0) -> float:
         self._step("draw a frame", "frame", tab.id)
         self._own(tab)
         took = self.frame_takes() if callable(self.frame_takes) else self.frame_takes
