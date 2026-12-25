@@ -1026,7 +1026,8 @@ class PortalSession(Desktop):
         bindings: a binding without a `GLibUnix`, unless `unix` is one. Returns its exit code
         and what it said."""
         namespaces = {"GLib": self.glib} | ({} if unix is None else {"GLibUnix": unix})
-        bindings = {"dbus": self.dbus, "dbus.mainloop": self.dbus.mainloop,
+        bindings = {"dbus": self.dbus, "dbus.lowlevel": self.dbus.lowlevel,
+                    "dbus.mainloop": self.dbus.mainloop,
                     "dbus.mainloop.glib": self.dbus.mainloop.glib, "gi": mock.Mock(),
                     "gi.repository": mock.Mock(spec=list(namespaces), **namespaces)}
         with mock.patch.dict(sys.modules, bindings):
@@ -1079,8 +1080,9 @@ class PortalSession(Desktop):
         # The holder only reports the close. A lock ends a share as well, and only the
         # supervisor can tell the two apart.
         said = self.hold(*self.opening("new"), "closed", interactive=True)
-        self.assertEqual(said, [{"consent": "granted"}, {"closed": True}])
-        self.glib.timeout_add.assert_not_called()
+        self.assertEqual(said, [{"consent": "granted"}, {"closed": True, "why": ""}])
+        # The one time measured is the second until the holder looks again at why it ended.
+        self.assertEqual([call.args[0] for call in self.glib.timeout_add.call_args_list], [1000])
         self.assertEqual([path.name for path in self.token.parent.iterdir()], ["portal-token"])
 
     def test_a_share_opened_again_does_not_wait_for_a_person(self):
@@ -1122,7 +1124,8 @@ class PortalSession(Desktop):
     def test_the_program_says_which_binding_its_interpreter_lacks(self):
         """The holder runs with the interpreter that was found for it. One without the
         desktop's bindings holds no share, and its answer is what the status then reports."""
-        there = {"dbus": self.dbus, "dbus.mainloop": self.dbus.mainloop,
+        there = {"dbus": self.dbus, "dbus.lowlevel": self.dbus.lowlevel,
+                 "dbus.mainloop": self.dbus.mainloop,
                  "dbus.mainloop.glib": self.dbus.mainloop.glib}
         for lacking, modules in (("dbus", {"dbus": None}),
                                  ("gi.repository", dict(there, **{"gi.repository": None}))):
@@ -1430,6 +1433,7 @@ class FeederProgram(Desktop):
 
 
 PORTAL = {
+    "dbus/lowlevel.py": "",
     "dbus/mainloop/__init__.py": "",
     "dbus/mainloop/glib.py": "def DBusGMainLoop(set_as_default=False):\n    pass\n",
     "dbus/__init__.py": '''\"\"\"A stand-in for the D-Bus binding, on a real GLib main loop.
@@ -1616,6 +1620,9 @@ reading, writing = os.pipe()
 os.write(writing, b"stream")
 os.close(writing)
 portal.cast.OpenPipeWireRemote.return_value.take.return_value = reading
+# Whoever is asked whether the screen is dark answers without a word about it.
+portal.bus.send_message_with_reply.side_effect = lambda message, whom, *_, **__: GLib.idle_add(
+    lambda: whom(mock.Mock(get_args_list=list)))
 # Said from inside the loop, when the signals are already being listened for.
 GLib.idle_add(lambda: print("serving", flush=True))
 if sys.argv[2:] == ["closed"]:

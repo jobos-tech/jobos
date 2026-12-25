@@ -25,6 +25,11 @@ given a new session and not the old one.
 The portal hands out a restore token with every session it starts. The token is kept, so the
 person is asked once and later sessions open without the dialog.
 
+A desktop ends a share when the person says so at its sharing sign, and it ends one by itself,
+when the screen goes dark and when the arrangement of the screens changes. The portal reports
+every end alike. The holder therefore asks the desktop about that moment and passes on what
+explains the end, and only an end that nothing explains pauses the recording.
+
 The module asks `loginctl` and `systemctl --user` about the session, `pactl` about the default
 sound devices, and `hyprctl` where Hyprland runs. The feeder runs `gst-launch-1.0` and needs
 GStreamer's PipeWire source and its x264 encoder. The setting `python` names the interpreter
@@ -133,8 +138,9 @@ def _output(*command: str) -> str:
         return ""
 
 
-def local_session() -> tuple[str, str, bool]:
-    """The session to record, as `(id, type, locked)`: this user's graphical login on a seat.
+def session_and_idleness() -> tuple[str, str, bool, bool]:
+    """The session to record, as `(id, type, locked, idle)`: this user's graphical login on a
+    seat.
 
     The login that is in front of its seat is taken. Failing that it is the first local one,
     which then counts as locked whatever logind's `LockedHint` says: a display manager can lock
@@ -149,9 +155,12 @@ def local_session() -> tuple[str, str, bool]:
     is never locked: the virtual display behind a remote desktop has no seat that another
     session could be in front of.
 
+    `idle` is logind's `IdleHint`, by which a desktop says that nobody has used the computer
+    for a while.
+
     With neither, the id is "" and the type "none".
     """
-    found = ("", "none", False)
+    found = ("", "none", False, False)
     for line in _output("loginctl", "list-sessions", "--no-legend", "--no-pager").splitlines():
         fields = line.split()
         if len(fields) < 2 or fields[1] != str(os.getuid()):
@@ -159,7 +168,7 @@ def local_session() -> tuple[str, str, bool]:
         sid = fields[0]
         shown = _output("loginctl", "show-session", sid, "-p", "Seat", "-p", "Remote",
                         "-p", "Class", "-p", "Type", "-p", "Active", "-p", "State",
-                        "-p", "LockedHint")
+                        "-p", "LockedHint", "-p", "IdleHint")
         props = dict(entry.split("=", 1) for entry in shown.splitlines() if "=" in entry)
         if (props.get("Remote") != "no" or not props.get("Seat") or props.get("Class") != "user"
                 or props.get("Type") not in ("wayland", "x11")
@@ -167,15 +176,21 @@ def local_session() -> tuple[str, str, bool]:
             continue
         active = props.get("Active") == "yes" or props.get("State") == "active"
         locked = props.get("LockedHint") == "yes" or not active
+        idle = props.get("IdleHint") == "yes"
         if active:
-            return sid, props["Type"], locked
+            return sid, props["Type"], locked, idle
         if not found[0]:
-            found = (sid, props["Type"], locked)
+            found = (sid, props["Type"], locked, idle)
     if not found[0]:
         display = own_display(display_environment())
         if display:
-            return f"{OWN_DISPLAY}{display}", "x11", False
+            return f"{OWN_DISPLAY}{display}", "x11", False, False
     return found
+
+
+def local_session() -> tuple[str, str, bool]:
+    """The session to record, as `(id, type, locked)`: `session_and_idleness` tells of each."""
+    return session_and_idleness()[:3]
 
 
 def own_display(env: dict) -> str:
@@ -274,8 +289,10 @@ class Capture:
         self.session = None     # (id, type) of the session being recorded
         self.locked = False
         # Set when the desktop itself ended the share: the monotonic time from which logind is
-        # asked whether a lock or a logout explains it (`_closed_by_whom`).
+        # asked whether a lock or a logout explains it (`_closed_by_whom`), and what the holder
+        # found to explain it.
         self.closed_at = 0.0
+        self.why = ""
         self.env = {}           # the session's display variables
         self.devices = None     # the default output and input the sound writer started with
         self.check_at = 0       # monotonic time of the next look at the default devices
@@ -482,7 +499,7 @@ class Capture:
                 except ValueError:
                     answer = {}
                 if answer.get("closed"):
-                    self._outside_close()
+                    self._outside_close(answer.get("why", ""))
                     return
             if self.holder.poll() is not None:
                 self._failed("the portal holder exited", "")
@@ -497,7 +514,7 @@ class Capture:
         if answer.get("closed"):
             # The desktop ended the session in the moment the holder was told to open a new
             # one. Nothing was answered; the share has ended as one that was open does.
-            self._outside_close()
+            self._outside_close(answer.get("why", ""))
             return
         if "error" in answer:
             self._failed(answer["error"], self.asking)
@@ -512,21 +529,26 @@ class Capture:
         else:
             self.close()
 
-    def _outside_close(self) -> None:
-        """The desktop ended the share. Some desktops do that when the screen locks, GNOME among
-        them, and every desktop does at a logout; only the person's own stop, at the system's
-        sharing indicator, is a pause. Which of these it was is decided a few seconds later,
-        once logind shows a lock or the end of the session."""
+    def _outside_close(self, why: str) -> None:
+        """The desktop ended the share, and `why` is what the holder found to explain it:
+        "dark", "displays" or "". GNOME ends a share when the screen goes dark or locks and when
+        its size changes, and every desktop does at a logout; only the person's own stop, at the
+        system's sharing indicator, is a pause. Which of these it was is decided a few seconds
+        later, once logind shows a lock or the end of the session."""
         self.close()
+        self.why = why
         self.closed_at = time.monotonic() + 3
 
     def _closed_by_whom(self) -> None:
+        """Pause the recording where the person ended the share: where nothing else explains
+        that it ended."""
         if not self.closed_at or time.monotonic() < self.closed_at:
             return
         self.closed_at = 0.0
-        sid, kind, locked = local_session()
-        if (sid, kind) == self.session and not locked:
-            # Still logged in and not locked: the person stopped the share.
+        sid, kind, locked, idle = session_and_idleness()
+        # Somebody who stops a share has just used the pointer, so a session that logind calls
+        # idle was not stopped by its person.
+        if (sid, kind) == self.session and not (locked or idle or self.why):
             self.pause.touch()
 
     def _wayland(self, wanted: bool, request: str) -> None:
@@ -678,6 +700,28 @@ DESKTOP = "/org/freedesktop/portal/desktop"
 REQUEST = "org.freedesktop.portal.Request"
 SESSION = "org.freedesktop.portal.Session"
 
+DISPLAY_CONFIG = "org.gnome.Mutter.DisplayConfig"
+DISPLAY_CONFIG_PATH = "/org/gnome/Mutter/DisplayConfig"
+
+WITNESSES = (
+    (DISPLAY_CONFIG, DISPLAY_CONFIG_PATH, "org.freedesktop.DBus.Properties", "Get",
+     (DISPLAY_CONFIG, "PowerSaveMode")),
+    *((service, path, service, "GetActive", ()) for service, path in (
+        ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver"),
+        ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver"),
+        ("org.freedesktop.ScreenSaver", "/ScreenSaver"))),
+)
+"""Who on the session bus knows whether the screen is dark: the service, the object, the
+interface, the method and its arguments. GNOME's power saving is 0 while its screens are on, 1 to 3
+while they are off and -1 where they cannot be switched off. A screen saver answers whether it
+is up."""
+
+DISPLAYS_SECONDS = 2
+"""How long before the end of a share a change of the screens still explains it. GNOME tells of
+the two within hundredths of a second, in either order. The time is short on purpose: most changes
+end no share, as when a second monitor is plugged in, and none of those may excuse a stop that
+the person makes soon after."""
+
 
 class Portal:
     """One ScreenCast session at a time, through the desktop portal.
@@ -700,6 +744,7 @@ class Portal:
         self.counter = 0
         self.session = None
         self.deadline = None    # monotonic time by which `open` must have its answers
+        self.why = ""           # what explains that the desktop ended the last session
 
     def _close(self, path, interface) -> None:
         target = self.bus.get_object(BUS, path, introspect=False)
@@ -785,6 +830,29 @@ class Portal:
         return self.cast.OpenPipeWireRemote(
             self.session, self.dbus.Dictionary({}, signature="sv"), timeout=5).take()
 
+    def _ask_whether_dark(self, told) -> None:
+        """Ask every witness whether the screen is dark now, and call `told` once with what
+        they say: True where at least one of them says so.
+
+        A witness that is not on the bus, answers with an error or takes longer than a second
+        has not said so. The bus is told to start none of them for the question: a screen saver
+        that the person does not use is not to run because of it.
+        """
+        answers = []
+
+        def answered(reply):
+            said = reply.get_args_list()
+            # A number or a truth value. What an error says is a text.
+            answers.append(bool(said) and isinstance(said[0], int) and said[0] > 0)
+            if len(answers) == len(WITNESSES):
+                told(any(answers))
+
+        for service, path, interface, method, arguments in WITNESSES:
+            question = self.dbus.lowlevel.MethodCallMessage(service, path, interface, method)
+            question.set_auto_start(False)
+            question.append(*arguments)
+            self.bus.send_message_with_reply(question, answered, 1, require_main_loop=True)
+
     def serve(self, server, node) -> str:
         """Give every feeder that connects to `server` a connection of its own, until something
         ends the session.
@@ -792,22 +860,52 @@ class Portal:
         Returns "reopen" after SIGHUP, "closed" when the desktop ended the session and "stop"
         after SIGTERM. The loop runs also while no feeder connects, so that the desktop's close
         is noticed.
+
+        After "closed", `why` is "dark" if the screen was dark, "displays" if the arrangement of
+        the screens changed, and "" if the desktop says nothing that explains the end. It says
+        some of this only after the end, so it is asked at once and again a second later.
         """
         loop = self.glib.MainLoop()
         outcome = "stop"
+        ended = changed = None  # when the session ended, and when the screens last changed
+        rearranged = False
+        dark = []
+
+        def displays(*_):
+            nonlocal changed
+            changed = time.monotonic()
 
         def closed(*_):
-            nonlocal outcome
-            outcome = "closed"
-            loop.quit()
+            nonlocal outcome, ended
+            outcome, ended = "closed", time.monotonic()
+            # A feeder that comes now waits for its connection until this program ends. There is
+            # no stream left to connect it to.
+            glib.source_remove(sources.pop(0))
+            glib.timeout_add(1000, look_again)
+            self._ask_whether_dark(told)
+
+        def look_again():
+            nonlocal rearranged
+            rearranged = changed is not None and changed >= ended - DISPLAYS_SECONDS
+            self._ask_whether_dark(told)
+
+        def told(answer):
+            dark.append(answer)
+            if len(dark) == 2:
+                loop.quit()
 
         def reopen():
             nonlocal outcome
-            outcome = "reopen"
-            loop.quit()
+            # A feeder whose session has just ended can ask for a new one. The supervisor is
+            # first to hear why this one ended.
+            if outcome != "closed":
+                outcome = "reopen"
+                loop.quit()
             return True
 
         def stop():
+            nonlocal outcome
+            outcome = "stop"
             loop.quit()
             return True
 
@@ -819,8 +917,12 @@ class Portal:
                 print(f"PipeWire connection: {exc}", file=sys.stderr)
             return True
 
-        match = self.bus.add_signal_receiver(closed, signal_name="Closed", dbus_interface=SESSION,
-                                             bus_name=BUS, path=self.session)
+        matches = [
+            self.bus.add_signal_receiver(displays, signal_name="MonitorsChanged",
+                                         dbus_interface=DISPLAY_CONFIG, bus_name=DISPLAY_CONFIG,
+                                         path=DISPLAY_CONFIG_PATH),
+            self.bus.add_signal_receiver(closed, signal_name="Closed", dbus_interface=SESSION,
+                                         bus_name=BUS, path=self.session)]
         glib = self.glib
         sources = [glib.io_add_watch(server.fileno(), glib.PRIORITY_DEFAULT, glib.IO_IN, connect),
                    self.on_signal(glib.PRIORITY_DEFAULT, signal.SIGHUP, reopen),
@@ -829,9 +931,11 @@ class Portal:
             loop.run()
         finally:
             # From here on a close is this program's own and not to be reported.
-            match.remove()
+            for match in matches:
+                match.remove()
             for source in sources:
                 glib.source_remove(source)
+        self.why = "dark" if any(dark) else "displays" if rearranged else ""
         return outcome
 
     def close(self) -> None:
@@ -842,7 +946,8 @@ class Portal:
 
 def hold(portal, server, token_path: Path, interactive: bool) -> None:
     """Open a session and serve it, again after each SIGHUP, and tell the supervisor on
-    standard output how each opening went: one JSON object per line.
+    standard output how each opening went and why the desktop ended the share: one JSON object
+    per line.
 
     Every token the portal gives is saved before the session is served, because a token is
     good for one use: the next opening needs the one this opening returned.
@@ -856,7 +961,7 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
             print(json.dumps({"consent": "granted"}), flush=True)
             outcome = portal.serve(server, node)
             if outcome == "closed":
-                print(json.dumps({"closed": True}), flush=True)
+                print(json.dumps({"closed": True, "why": portal.why}), flush=True)
             if outcome != "reopen":
                 return
             # The person granted this share once; its replacement must not ask again.
@@ -895,6 +1000,7 @@ def run_holder(address, token, pause, mode) -> int:
     """
     try:
         import dbus
+        import dbus.lowlevel
         import dbus.mainloop.glib
         from gi.repository import GLib
     except ImportError as lacking:
