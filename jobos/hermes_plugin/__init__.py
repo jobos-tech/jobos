@@ -1,4 +1,5 @@
-"""The JobOS plugin for Hermes Agent: tools that look into one job's recordings.
+"""The JobOS plugin for Hermes Agent: tools that look into one job's recordings and keep
+its notes.
 
 Hermes loads this directory as a plugin once it has been copied into an agent's `plugins`
 directory, which `jobos hermes install` does. It is written to stand alone there: it imports
@@ -11,7 +12,7 @@ argument, so an agent that works for one job has no tool that reaches another.
 
 from __future__ import annotations
 
-from . import schemas, tools
+from . import memory, schemas, tools
 
 SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "state_file": ""}
 """The settings and their defaults, as `plugin.yaml` declares them."""
@@ -33,3 +34,5 @@ def register(ctx) -> None:
     tool(schemas.SCREEN, tools.screen)
     tool(schemas.MEETINGS, tools.meetings)
     tool(schemas.TRANSCRIPT, tools.transcript)
+    tool(schemas.RECALL, memory.recall)
+    tool(schemas.REMEMBER, memory.remember)

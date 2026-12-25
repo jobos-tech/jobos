@@ -43,12 +43,20 @@ def local(seconds):
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%dT%H:%M:%S")
 
 
+EVERY_TOOL = (("jobos_computers", {}), ("jobos_timeline", {}), ("jobos_screen", {}),
+              ("jobos_meetings", {}), ("jobos_transcript", {"meeting": "m"}),
+              ("jobos_recall", {}),
+              ("jobos_remember", {"kind": "fact", "title": "A fact", "text": "It holds."}))
+"""Every tool of the plugin, each with arguments that it takes."""
+
+
 class Wire:
     """A stand-in for `http.client.HTTPConnection` as the plugin uses it, which opens no
     connection. It notes where every connection was meant to go and what every request
-    carried, and answers a request from `answers` by its path: a status and what to say,
-    as bytes or as something to write as JSON, or an exception that the connection raises
-    instead. It is the connection and the answer in one.
+    carried, and answers a request from `answers` by its path, or by its method and its
+    path where a test tells the two apart: a status and what to say, as bytes or as
+    something to write as JSON, or an exception that the connection raises instead. It is
+    the connection and the answer in one.
     """
 
     def __init__(self, answers):
@@ -56,6 +64,8 @@ class Wire:
         self.opened = []        # (host, port) of every connection the plugin made
         self.waits = []         # and how long each was to wait for its answer, in seconds
         self.asked = []         # (host, port, path, credential) of every request it sent
+        self.sent = []          # and (method, path, body) of each, the body as it was given
+        self.kinds = []         # and what each said its body is, None for a request without
 
     def __call__(self, host, port=None, timeout=None):
         self.opened.append((host, port))
@@ -63,13 +73,16 @@ class Wire:
         self.host, self.port = host, port
         return self
 
-    def request(self, method, target, headers=None):
-        self.path = target.partition("?")[0]
+    def request(self, method, target, body=None, headers=None):
+        self.method, self.path = method, target.partition("?")[0]
         self.asked.append((self.host, self.port, self.path,
                            (headers or {}).get("Authorization")))
+        self.sent.append((method, self.path, body))
+        self.kinds.append((headers or {}).get("Content-Type"))
 
     def getresponse(self):
-        answer = self.answers.get(self.path, (404, {"error": "not_found"}))
+        answer = self.answers.get((self.method, self.path),
+                                  self.answers.get(self.path, (404, {"error": "not_found"})))
         if isinstance(answer, Exception):
             raise answer
         self.status, said = answer
@@ -127,8 +140,11 @@ class Manifest(unittest.TestCase):
 
     def test_no_tool_takes_a_job(self):
         """One agent serves one job. A tool that took a job as an argument would reach others."""
-        for schema in (schemas.COMPUTERS, schemas.TIMELINE, schemas.SCREEN):
-            self.assertNotIn("job", schema["parameters"]["properties"])
+        context = Context({})
+        hermes_plugin.register(context)
+        self.assertIn("jobos_screen", context.tools)
+        for _, schema, _ in context.tools.values():
+            self.assertNotIn("job", schema["parameters"]["properties"], schema["name"])
 
     def test_the_plugin_stands_alone(self):
         """In Hermes's plugins directory there is no `jobos` package to import from."""
@@ -197,8 +213,7 @@ class Tools(unittest.TestCase):
         self.stop.set()
         self.thread.join(10)
         self.assertFalse(self.state_file.exists(), "the server did not end")
-        for name, args in (("jobos_computers", {}), ("jobos_timeline", {}), ("jobos_screen", {}),
-                           ("jobos_meetings", {}), ("jobos_transcript", {"meeting": "m"})):
+        for name, args in EVERY_TOOL:
             refused = self.call(name, **args)
             self.assertIn("No JobOS server is running on this computer",
                           refused.get("error", ""), name)
@@ -557,7 +572,10 @@ class Tools(unittest.TestCase):
                  ("jobos_screen", {"computer": "nobody"}),
                  ("jobos_screen", {"computer": self.elsewhere.id}),
                  ("jobos_meetings", {}), ("jobos_meetings", {"days": 2}),
-                 ("jobos_transcript", {}), ("jobos_transcript", {"meeting": theirs}))
+                 ("jobos_transcript", {}), ("jobos_transcript", {"meeting": theirs}),
+                 ("jobos_recall", {}),
+                 ("jobos_remember", {"kind": "meeting", "meeting": theirs,
+                                     "title": "A meeting", "text": "It was held."}))
         for job in ("acme", "nowhere", ""):
             for name, args in asked:
                 with self.subTest(job=job, tool=name, args=args):
@@ -758,9 +776,7 @@ class OnThisComputerOnly(Wired):
 
     def test_an_address_that_is_not_loopback_is_refused_and_nothing_is_sent(self):
         for address in self.ELSEWHERE:
-            for name, args in (("jobos_computers", {}), ("jobos_timeline", {}),
-                               ("jobos_screen", {}), ("jobos_meetings", {}),
-                               ("jobos_transcript", {"meeting": "m"})):
+            for name, args in EVERY_TOOL:
                 with self.subTest(address=address, tool=name), \
                         mock.patch.object(Path, "read_text", autospec=True) as read:
                     del self.wire.opened[:]
@@ -827,9 +843,7 @@ class WhereTheServerListens(Wired):
         self.assertEqual(self.asked_at(), {("127.0.0.1", 8901)})
 
     def test_without_the_file_no_server_runs_and_nothing_is_sent(self):
-        for name, args in (("jobos_computers", {}), ("jobos_timeline", {}),
-                           ("jobos_screen", {}), ("jobos_meetings", {}),
-                           ("jobos_transcript", {"meeting": "m"})):
+        for name, args in EVERY_TOOL:
             with self.subTest(tool=name):
                 del self.wire.opened[:]
                 refused = self.call(name, self.no_token, **args)

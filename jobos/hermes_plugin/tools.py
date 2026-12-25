@@ -205,21 +205,34 @@ class Server:
     def get(self, path: str, **query) -> bytes:
         """The body of a successful answer. `path` is below the job's own address."""
         given = {key: value for key, value in query.items() if value is not None}
-        target = path + ("?" + urlencode(given, doseq=True) if given else "")
+        return self._ask("GET", path + ("?" + urlencode(given, doseq=True) if given else ""))
+
+    def post(self, path: str, said: dict) -> bytes:
+        """The body of the server's answer to `said`, which is sent as JSON. A server
+        answers 201 for what it made and 200 for what it changed."""
+        return self._ask("POST", path, json.dumps(said).encode("utf-8"))
+
+    def _ask(self, method: str, target: str, body: bytes | None = None) -> bytes:
+        """One request with the owner token, and the body of its answer. Reading and
+        writing go through here, so both go to the address that was found to be a JobOS
+        server on this computer when this was made, and to no other."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
         connection = http.client.HTTPConnection(self.host, self.port, timeout=TIMEOUT)
         try:
-            connection.request("GET", target, headers={"Authorization": f"Bearer {self.token}"})
+            connection.request(method, target, body=body, headers=headers)
             response = connection.getresponse()
-            body = response.read()
+            answer = response.read()
         except OSError as error:
             raise Failed(f"The JobOS server does not answer at {self.address} ({error}). "
                          "Start it with: jobos server run") from None
         finally:
             connection.close()
-        if response.status == 200:
-            return body
+        if response.status in (200, 201):
+            return answer
         try:
-            said = json.loads(body)
+            said = json.loads(answer)
         except ValueError:
             said = {}
         if not isinstance(said, dict):
@@ -230,6 +243,9 @@ class Server:
 
     def about_job(self, what: str, **query) -> bytes:
         return self.get(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", **query)
+
+    def to_job(self, what: str, said: dict) -> bytes:
+        return self.post(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", said)
 
     def check_job(self) -> None:
         """Refuse a job the server does not have. The list of computers is asked of the server
@@ -541,18 +557,18 @@ def parts(lines: list[str], limit: int) -> list[list[str]]:
     return found
 
 
-@answering
-def transcript(settings: dict, args: dict) -> dict:
-    server = Server(settings)
+def named_meeting(args: dict) -> str:
+    """The identifier of the meeting that the argument `meeting` names."""
     identifier = str(args.get("meeting") or "").strip()
     if not identifier:
         raise Failed("`meeting` is the identifier of a meeting, as jobos_meetings lists it.")
-    try:
-        part = int(args.get("part") or 1)
-    except (TypeError, ValueError):
-        part = 0
-    if part < 1:
-        raise Failed("`part` is a whole number, 1 or more.")
+    return identifier
+
+
+def transcribed(server: Server, identifier: str) -> dict:
+    """What the server has of a meeting whose transcript is ready: the meeting and the
+    turns of its transcript. A meeting the job does not have and one whose transcript is
+    not ready are told in a `Failed`, the second with where its transcript stands."""
     try:
         found = json.loads(server.about_job("meetings/" + quote(identifier, safe="")))
     except Failed as failed:
@@ -572,6 +588,21 @@ def transcript(settings: dict, args: dict) -> dict:
                       "person can have it made again with: jobos server transcribe "
                       f"{server.job} {meeting['id']}",
         }.get(stands, f"This meeting has no transcript: {reason}"), transcript=stands)
+    return found
+
+
+@answering
+def transcript(settings: dict, args: dict) -> dict:
+    server = Server(settings)
+    identifier = named_meeting(args)
+    try:
+        part = int(args.get("part") or 1)
+    except (TypeError, ValueError):
+        part = 0
+    if part < 1:
+        raise Failed("`part` is a whole number, 1 or more.")
+    found = transcribed(server, identifier)
+    meeting = found["meeting"]
     names = {client.get("id"): client.get("name") for client in server.clients()}
     lines = [f"{datetime.fromtimestamp(turn['start']):%H:%M:%S} {turn['side']}: {turn['text']}"
              for turn in found["turns"]]
