@@ -10,11 +10,13 @@ Times in arguments and answers are this computer's local time, written as
 
 from __future__ import annotations
 
+import hmac
 import http.client
 import ipaddress
 import json
 import os
 import re
+import secrets
 import stat
 import tempfile
 import time
@@ -64,12 +66,18 @@ class Server:
 
     The owner token lets its holder ask the server for anything, and the settings are text
     that can be wrong, out of date or changed. So the token goes to a loopback address only,
-    and only to a listener that has said that it is a JobOS server. Whatever stands in the
-    way is told before the token is so much as read.
+    and only to a listener that has shown that it holds the token itself. Another program
+    may listen by now where the server did, and one of another account, which cannot read
+    the token file, would otherwise be sent the token. Where nothing answers at the address,
+    that is told before the token is so much as read.
+
+    What is not shown is that the listener is the server. A program of the owner's own
+    account can read the token file as this does, and needs no pretending.
     """
 
     ANSWER_SECONDS = 3
-    """How long a listener has to say what it is. A server on this computer answers at once."""
+    """How long a listener has to show that it holds the token. A server on this computer
+    answers at once."""
 
     def __init__(self, settings: dict):
         self.job = str(settings.get("job") or "").strip()
@@ -113,12 +121,18 @@ class Server:
                              "loopback address. The JobOS tools ask the server on this "
                              "computer only, at an address like http://127.0.0.1:8760, and "
                              "sent nothing. `jobos hermes install` sets it.")
-        stranger = self._stranger()
-        if stranger is not None:
+        if self.host == "localhost":
+            # What the name stands for is the system's to say, and the server listens on
+            # IPv4. `self.address` keeps the name, for the sentences that show it.
+            self.host = "127.0.0.1"
+        nonce = secrets.token_hex(16)
+        try:
+            shown = self._shown(nonce)
+        except OSError as error:
             if state_file:
-                raise absent
-            raise Failed(f"The JobOS server does not answer at {self.address} ({stranger}). "
-                         "Start it with: jobos server run")
+                raise absent from None
+            raise Failed(f"The JobOS server does not answer at {self.address} ({error}). "
+                         "Start it with: jobos server run") from None
         token_file = str(settings.get("token_file") or "").strip()
         if not token_file:
             raise Failed("The setting `token_file` is empty. `jobos hermes install` sets it.")
@@ -126,12 +140,21 @@ class Server:
             self.token = Path(token_file).expanduser().read_text(encoding="utf-8").strip()
         except OSError as error:
             raise Failed(f"The owner token cannot be read from {token_file}: {error}") from None
+        # What a holder of the token answers for this nonce and the port that was asked.
+        expected = hmac.new(self.token.encode("utf-8"),
+                            f"jobos proof\n{nonce}\n{self.port}".encode("utf-8"),
+                            "sha256").hexdigest()
+        # Bytes, because the comparison takes no text beyond ASCII, and the answer is anybody's.
+        if shown is None or not hmac.compare_digest(shown.encode("utf-8", "replace"),
+                                                    expected.encode("utf-8")):
+            raise Failed(self._unshown(self.address, token_file, os.name == "nt"))
 
     @staticmethod
     def _loopback(host: str) -> bool:
         """Whether `host` names this computer and no other: the name `localhost`, `::1`, or
         an address in 127.0.0.0/8. Another way of writing one of these is not taken. What
-        `localhost` stands for is the system's to say, and is not looked into here."""
+        `localhost` stands for is the system's to say, so the name is never looked up: the
+        connection for it is made to 127.0.0.1."""
         if host == "localhost":
             return True
         try:
@@ -176,31 +199,55 @@ class Server:
             return True         # it exists, and belongs to another account
         return True
 
-    def _stranger(self) -> str | None:
-        """Why what listens at the address is not taken for a JobOS server, in a few words.
-        None when it answers `GET /v1/health` as a JobOS server does. It is asked without
-        the token, and the token is sent only after this.
+    def _shown(self, nonce: str) -> str | None:
+        """What the listener at the address gives as its proof that it holds the owner
+        token: it is asked `GET /v1/owner/proof` with `nonce`, without the token, and the
+        token is sent only after this. None when it answers anything but a proof. Raises
+        `OSError` where nothing answers.
 
-        Another program may listen by now where a server did. This does not prove that the
-        listener is the server the token belongs to: a program of the same account that
-        answers like a JobOS server would still get the token, and such a program could
-        read the token file itself.
+        The proof is the HMAC-SHA256, with the owner token as its key, of the nonce and of
+        the port that was asked, and `__init__` holds it against the token of the token
+        file. A right one says that the listener holds the token, so that sending it the
+        token tells it nothing new. It does not say that the listener is the server the
+        token belongs to: a program of the owner's own account can read the token file,
+        answers as the server would, and needs no pretending.
         """
         connection = http.client.HTTPConnection(self.host, self.port,
                                                 timeout=self.ANSWER_SECONDS)
         try:
-            connection.request("GET", "/v1/health")
+            connection.request("GET", f"/v1/owner/proof?nonce={nonce}")
             response = connection.getresponse()
             answer = json.loads(response.read())
-            if response.status == 200 and isinstance(answer, dict) and answer.get("ok") is True:
-                return None
-        except OSError as error:
-            return str(error)
+        except OSError:
+            raise       # nothing answered, also where the connection was closed on the question
         except (http.client.HTTPException, ValueError):
-            pass        # it answered, and not as a JobOS server does
+            return None         # it answered, and not as a JobOS server does
         finally:
             connection.close()
-        return "what answers there is not a JobOS server"
+        given = answer.get("proof") if isinstance(answer, dict) else None
+        return given if response.status == 200 and isinstance(given, str) else None
+
+    @staticmethod
+    def _unshown(address: str, token_file: str, windows: bool) -> str:
+        """What a tool says when what answers at `address` did not show that it holds the
+        token in `token_file`. A model reads it and passes it on, so it says whole what was
+        found, that nothing was sent, and what the person does.
+
+        A server that was started before it could answer the question cannot be asked to
+        end, since asking takes the token. One that starts at login is stopped by `jobos
+        server autostart off` where the system's own tool stops what the entry started. On
+        Windows, which `windows` says, that command asks the server as `jobos server stop`
+        does, so there such a server ends when the person logs out.
+        """
+        at_login = ("by logging out and in again" if windows
+                    else "with `jobos server autostart off` and `jobos server autostart on`")
+        return (f"What answers at {address} did not show that it holds the owner token in "
+                f"{token_file}, so the JobOS tools sent it nothing. Another program may be "
+                "using the server's port. Or it is a JobOS server that was started before "
+                "JobOS was upgraded or before that file was replaced, which `jobos server "
+                "stop` cannot end: the person ends it with Ctrl-C in the terminal it runs in "
+                "and starts it again with `jobos server run`, or, if it starts at login, "
+                f"{at_login}.")
 
     def get(self, path: str, **query) -> bytes:
         """The body of a successful answer. `path` is below the job's own address."""
@@ -214,8 +261,8 @@ class Server:
 
     def _ask(self, method: str, target: str, body: bytes | None = None) -> bytes:
         """One request with the owner token, and the body of its answer. Reading and
-        writing go through here, so both go to the address that was found to be a JobOS
-        server on this computer when this was made, and to no other."""
+        writing go through here, so both go to the address whose listener showed that it
+        holds the token when this was made, and to no other."""
         headers = {"Authorization": f"Bearer {self.token}"}
         if body is not None:
             headers["Content-Type"] = "application/json"

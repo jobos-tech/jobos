@@ -21,6 +21,7 @@ from jobos.hermes_plugin import schemas, tools
 from jobos.server import retention, run
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests.proof_stand_in import proof
 
 FFMPEG = shutil.which("ffmpeg")
 MANIFEST = Path(hermes_plugin.__file__).with_name("plugin.yaml")
@@ -62,10 +63,14 @@ class Wire:
     path where a test tells the two apart: a status and what to say, as bytes or as
     something to write as JSON, or an exception that the connection raises instead. It is
     the connection and the answer in one.
+
+    Asked to show that it holds the owner token, it answers as a listener does that holds
+    `token`, which is what the tests write into their token file, unless `answers` has
+    another answer for that address.
     """
 
-    def __init__(self, answers):
-        self.answers = answers
+    def __init__(self, answers, token="the-owner-token"):
+        self.answers, self.token = answers, token
         self.opened = []        # (host, port) of every connection the plugin made
         self.waits = []         # and how long each was to wait for its answer, in seconds
         self.asked = []         # (host, port, path, credential) of every request it sent
@@ -80,14 +85,17 @@ class Wire:
 
     def request(self, method, target, body=None, headers=None):
         self.method, self.path = method, target.partition("?")[0]
+        self.nonce = target.partition("?nonce=")[2]
         self.asked.append((self.host, self.port, self.path,
                            (headers or {}).get("Authorization")))
         self.sent.append((method, self.path, body))
         self.kinds.append((headers or {}).get("Content-Type"))
 
     def getresponse(self):
-        answer = self.answers.get((self.method, self.path),
-                                  self.answers.get(self.path, (404, {"error": "not_found"})))
+        unknown = 404, {"error": "not_found"}
+        if self.path == "/v1/owner/proof":
+            unknown = 200, {"proof": proof(self.token, self.nonce, self.port)}
+        answer = self.answers.get((self.method, self.path), self.answers.get(self.path, unknown))
         if isinstance(answer, Exception):
             raise answer
         self.status, said = answer
@@ -795,8 +803,9 @@ class OnThisComputerOnly(Wired):
     def test_the_addresses_of_this_computer_are_asked_with_the_token(self):
         for address, host in (("http://127.0.0.1:8760", "127.0.0.1"),
                               ("http://127.8.9.10:8760", "127.8.9.10"),
-                              ("http://localhost:8760", "localhost"),
-                              ("http://LOCALHOST:8760/", "localhost"),
+                              # The name is connected to as the address it stands for.
+                              ("http://localhost:8760", "127.0.0.1"),
+                              ("http://LOCALHOST:8760/", "127.0.0.1"),
                               ("http://[::1]:8760", "::1")):
             with self.subTest(address=address):
                 del self.wire.asked[:]
@@ -897,12 +906,14 @@ class WhereTheServerListens(Wired):
                               refused.get("error", ""))
                 self.assertIn(str(self.state_file), refused["error"])
                 self.assertEqual(self.wire.opened, [])
-        for host in ("127.0.0.1", "127.8.9.10", "localhost", "::1"):
+        # The name `localhost` is connected to as 127.0.0.1, where the server listens.
+        for host, reached in (("127.0.0.1", "127.0.0.1"), ("127.8.9.10", "127.8.9.10"),
+                              ("localhost", "127.0.0.1"), ("::1", "::1")):
             with self.subTest(host=host):
                 del self.wire.asked[:]
                 self.wrote(host=host)
                 self.assertEqual(self.call("jobos_computers", {}), self.ANSWERED)
-                self.assertEqual(self.asked_at(), {(host, 8899)})
+                self.assertEqual(self.asked_at(), {(reached, 8899)})
 
     def test_the_listener_is_asked_what_it_is_once_and_without_the_token(self):
         self.wrote()
@@ -911,7 +922,7 @@ class WhereTheServerListens(Wired):
                 del self.wire.asked[:], self.wire.waits[:]
                 self.assertEqual(self.call("jobos_computers", change), self.ANSWERED)
                 self.assertEqual(self.wire.asked, [
-                    ("127.0.0.1", port, "/v1/health", None),
+                    ("127.0.0.1", port, "/v1/owner/proof", None),
                     ("127.0.0.1", port, "/v1/owner/jobs", "Bearer the-owner-token"),
                     ("127.0.0.1", port, "/v1/owner/clients", "Bearer the-owner-token")])
                 # A program that took the server's port may never answer: it is not waited
@@ -924,17 +935,26 @@ class WhereTheServerListens(Wired):
         """A server that was killed leaves its file behind, and another program may listen
         by now where it did."""
         self.wrote()
-        stranger = "what answers there is not a JobOS server"
-        for answer, why in (
-                ((404, {"error": "not_found"}), stranger), ((500, {"ok": True}), stranger),
-                ((200, {"ok": False}), stranger), ((200, {"ok": 1}), stranger),
-                ((200, {}), stranger), ((200, [True]), stranger),
-                ((200, b"<html></html>"), stranger), ((200, b""), stranger),
-                (http.client.BadStatusLine("not HTTP"), stranger),
-                (ConnectionRefusedError(111, "Connection refused"),
-                 "[Errno 111] Connection refused"),
-                (TimeoutError("timed out"), "timed out")):
-            self.wire.answers["/v1/health"] = answer
+        # Something answers, and not with the proof that it holds the token of the file.
+        for answer in ((404, {"error": "not_found"}), (500, {"proof": "0" * 64}),
+                       (200, {"ok": True}), (200, {"proof": 1}), (200, {"proof": "0" * 64}),
+                       (200, {}), (200, [True]), (200, b"<html></html>"), (200, b""),
+                       http.client.BadStatusLine("not HTTP")):
+            self.wire.answers["/v1/owner/proof"] = answer
+            for change, address in (({}, "http://127.0.0.1:8899"),
+                                    ({"state_file": ""}, "http://127.0.0.1:8760")):
+                with self.subTest(answer=answer, change=change):
+                    del self.wire.asked[:]
+                    self.assertEqual(self.call("jobos_computers", change), {
+                        "error": tools.Server._unshown(address, str(self.token_file),
+                                                       os.name == "nt")})
+                    self.assertEqual([asked[2:] for asked in self.wire.asked],
+                                     [("/v1/owner/proof", None)])
+        # Nothing answers: no server runs, and the token file is not so much as read.
+        for answer, why in ((ConnectionRefusedError(111, "Connection refused"),
+                             "[Errno 111] Connection refused"),
+                            (TimeoutError("timed out"), "timed out")):
+            self.wire.answers["/v1/owner/proof"] = answer
             # An agent without a state file is told what it was told before there was one.
             earlier = (f"The JobOS server does not answer at http://127.0.0.1:8760 ({why}). "
                        "Start it with: jobos server run")
@@ -945,7 +965,7 @@ class WhereTheServerListens(Wired):
                     self.assertIn(said, refused.get("error", ""))
                     self.assertIn("jobos server run", refused["error"])
                     self.assertEqual([asked[2:] for asked in self.wire.asked],
-                                     [("/v1/health", None)])
+                                     [("/v1/owner/proof", None)])
         self.assertEqual(self.call("jobos_computers", {"state_file": ""} | self.no_token),
                          {"error": earlier})
 

@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import memory, schemas, section, tools
+from tests.proof_stand_in import shown
 from tests.test_hermes_plugin import Wire
 
 KINDS = ("brief", "meeting", "day", "fact", "document")
@@ -255,7 +256,11 @@ class Asked(BaseHTTPRequestHandler):
         for ending, event in list(self.kept.hold.items()):
             if url.path.endswith(ending):
                 event.wait(20)
-        status, body = self.kept.answer(method, url.path, query, sent, credential)
+        if (method, url.path) == ("GET", "/v1/owner/proof"):
+            # It passes for the server, so it shows that it holds the token it asks for.
+            status, body = 200, shown(self.kept.token, self)
+        else:
+            status, body = self.kept.answer(method, url.path, query, sent, credential)
         data = json.dumps(body).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -815,9 +820,10 @@ class Section(Memory):
         self.assertEqual(self.section(), "\n\n".join([
             self.ABOUT, "What the person wrote about the job follows.",
             "Acme Ltd sells anvils.\n\nThe office manager signs."]))
-        # The server is asked what it is, and then for the brief, and for nothing else.
+        # The server is asked to show that it holds the owner token, and then for the
+        # brief, and for nothing else.
         self.assertEqual([(method, path) for method, path, *_ in self.kept.asked],
-                         [("GET", "/v1/health"), ("GET", "/v1/owner/jobs/acme/brief")])
+                         [("GET", "/v1/owner/proof"), ("GET", "/v1/owner/jobs/acme/brief")])
         self.assertEqual(self.asked(), [("GET", "brief", {})])
 
     def test_the_brief_is_what_stands_there_and_no_other_note(self):
@@ -1004,7 +1010,7 @@ class Marks(Memory):
 class Token(unittest.TestCase):
     """The owner token opens the whole server. What the memory asks and writes goes where
     every request of the plugin goes: to a loopback address, and only after the listener
-    there has said that it is a JobOS server. No request leaves in these tests."""
+    there has shown that it holds the owner token. No request leaves in these tests."""
 
     NOTE = {"id": "n_0123456789ab", "kind": "fact", "title": "A fact", "text": "It holds.",
             "characters": 9, "meeting": None, "input": None, "day": None,
@@ -1054,7 +1060,7 @@ class Token(unittest.TestCase):
             "brief": self.NOTE | {"kind": "brief", "text": "Acme Ltd sells anvils."}})
         self.assertTrue(self.section({}).endswith("\n\nAcme Ltd sells anvils."))
         self.assertEqual(self.wire.asked, [
-            ("127.0.0.1", 8899, "/v1/health", None),
+            ("127.0.0.1", 8899, "/v1/owner/proof", None),
             ("127.0.0.1", 8899, "/v1/owner/jobs/acme/brief", "Bearer the-owner-token")])
         self.assertEqual([method for method, _, _ in self.wire.sent], ["GET", "GET"])
 
@@ -1074,22 +1080,22 @@ class Token(unittest.TestCase):
     def test_the_section_gives_no_token_to_a_listener_that_is_no_jobos_server(self):
         for answer in ((404, {"error": "not_found"}), (200, {"ok": False}),
                        (200, b"<html></html>"), ConnectionRefusedError(111, "refused")):
-            self.wire.answers["/v1/health"] = answer
+            self.wire.answers["/v1/owner/proof"] = answer
             for change in ({}, {"state_file": ""}):
                 with self.subTest(answer=answer, change=change):
                     del self.wire.asked[:]
                     self.assertEqual(self.section(change), Section.UNANSWERED)
                     self.assertEqual([asked[2:] for asked in self.wire.asked],
-                                     [("/v1/health", None)])
+                                     [("/v1/owner/proof", None)])
 
     def test_a_note_goes_with_the_token_to_the_listener_that_said_what_it_is(self):
         answer = self.call("jobos_remember", {}, kind="fact", title="A fact", text="It holds.")
         self.assertEqual(answer.get("id"), "n_0123456789ab", answer)
         self.assertEqual(self.wire.asked, [
-            ("127.0.0.1", 8899, "/v1/health", None),
+            ("127.0.0.1", 8899, "/v1/owner/proof", None),
             ("127.0.0.1", 8899, "/v1/owner/jobs/acme/notes", "Bearer the-owner-token")])
         self.assertEqual([(method, path) for method, path, _ in self.wire.sent],
-                         [("GET", "/v1/health"), ("POST", "/v1/owner/jobs/acme/notes")])
+                         [("GET", "/v1/owner/proof"), ("POST", "/v1/owner/jobs/acme/notes")])
         self.assertIsNone(self.wire.sent[0][2], "the question carried a body")
         self.assertEqual(self.wire.kinds, [None, "application/json"])
         self.assertEqual(json.loads(self.wire.sent[1][2]),
@@ -1130,7 +1136,7 @@ class Token(unittest.TestCase):
     def test_a_listener_that_is_no_jobos_server_gets_neither_the_token_nor_a_note(self):
         for answer in ((404, {"error": "not_found"}), (200, {"ok": False}),
                        (200, b"<html></html>"), ConnectionRefusedError(111, "refused")):
-            self.wire.answers["/v1/health"] = answer
+            self.wire.answers["/v1/owner/proof"] = answer
             for change in ({}, {"state_file": ""}):
                 for name, args in self.CALLS:
                     with self.subTest(answer=answer, change=change, tool=name, args=args):
@@ -1138,8 +1144,8 @@ class Token(unittest.TestCase):
                         refused = self.call(name, change, **args)
                         self.assertIn("jobos server run", refused.get("error", ""))
                         self.assertEqual([asked[2:] for asked in self.wire.asked],
-                                         [("/v1/health", None)])
-                        self.assertEqual(self.wire.sent, [("GET", "/v1/health", None)])
+                                         [("/v1/owner/proof", None)])
+                        self.assertEqual(self.wire.sent, [("GET", "/v1/owner/proof", None)])
 
 
 if __name__ == "__main__":
