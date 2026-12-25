@@ -173,8 +173,12 @@ class Terminal:
         return sys.stdin is not None and sys.stdin.isatty()
 
     def say(self, text: str = "") -> None:
+        """Print `text` as a line. A progress line told of a wait that is over by now, so
+        the line takes its row: blanks cover the row first, as far as a line may reach
+        (`progress`), and with it what the terminal echoed of a Ctrl-C behind the line."""
         if self._progress:
-            print()
+            room = shutil.get_terminal_size().columns - 1
+            sys.stdout.write("\r" + " " * room + "\r")
             self._progress = 0
         print(text, flush=True)
 

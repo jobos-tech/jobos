@@ -1495,8 +1495,8 @@ class TheTerminal(unittest.TestCase):
             terminal.progress("a minute")
             terminal.say("It is here.")
             terminal.say("Done.")
-        self.assertEqual(out.getvalue(),
-                         "\rthree minutes\ra minute     \nIt is here.\nDone.\n")
+        self.assertEqual(out.getvalue(), "\rthree minutes\ra minute     \r" + " " * 79
+                         + "\rIt is here.\nDone.\n")
 
     def test_progress_cuts_a_line_that_is_wider_than_the_terminal(self):
         """A carriage return takes the cursor to the start of the row it is in. A line that
@@ -1512,7 +1512,7 @@ class TheTerminal(unittest.TestCase):
             terminal.progress("a minute")
             terminal.say("It is here.")
         self.assertEqual(out.getvalue(), "\r" + wide[:39] + "\r" + "a minute".ljust(39)
-                         + "\nIt is here.\n")
+                         + "\r" + " " * 39 + "\rIt is here.\n")
         self.assertEqual(len(wide[:39]), 39, "the text was longer than the window is wide")
 
     def test_progress_cuts_the_blanks_that_cover_the_line_before_as_well(self):

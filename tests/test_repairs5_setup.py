@@ -4,6 +4,10 @@ The computer is that of `tests/test_setup.py`: a temporary JOBOS_HOME, a real se
 thread, a recorder that is its status file, and a stand-in for starting a role at login.
 """
 
+import contextlib
+import io
+import os
+import shutil
 import sys
 import types
 import unittest
@@ -199,6 +203,71 @@ class AComputerThatIsPairedAlready(stand_ins.Computer):
                 code, out, err = self.first_run(**options)
                 self.assertEqual((code, err), (0, ""))
                 self.assertEqual(out.splitlines()[-1], self.AS_BEFORE)
+
+
+class TheRowOfTheWait(unittest.TestCase):
+    """The terminal, with a window whose width the test says."""
+
+    WAITS = "If this computer closed a recording at 10:20, it is on its way to the server."
+    PICTURE = "This is your screen as it was recorded at 10:15:02: /tmp/acme-20260314T101502.jpg"
+
+    def setUp(self):
+        self.columns = 80
+        size = mock.patch.object(shutil, "get_terminal_size",
+                                 lambda *fallback: os.terminal_size((self.columns, 24)))
+        size.start()
+        self.addCleanup(size.stop)
+
+    def shown(self, out, *steps):
+        """What a terminal has written after `steps`, each a method of the terminal and
+        what it is given."""
+        with contextlib.redirect_stdout(out):
+            terminal = setup.Terminal()
+            for step, text in steps:
+                getattr(terminal, step)(text)
+        return out.getvalue()
+
+    def rows(self, written):
+        """What a window shows of `written`, row by row: a carriage return takes the
+        cursor to the start of its row, and what is written there replaces what was."""
+        rows = []
+        for line in written.split("\n"):
+            row = ""
+            for part in line.split("\r"):
+                row = part + row[len(part):]
+            rows.append(row.rstrip())
+        return rows
+
+    def test_what_is_said_after_the_wait_takes_the_row_of_the_waits_line(self):
+        written = self.shown(stand_ins.Tty(), ("say", stand_ins.LEAVE), ("progress", self.WAITS),
+                             ("say", self.PICTURE), ("say", "Done."))
+        self.assertEqual(self.rows(written), [stand_ins.LEAVE, self.PICTURE, "Done.", ""])
+        self.assertEqual(written, f"{stand_ins.LEAVE}\n\r{self.WAITS}\r{' ' * 79}\r"
+                                  f"{self.PICTURE}\nDone.\n")
+
+    def test_the_whole_row_is_cleared_as_far_as_a_line_may_reach(self):
+        """A line that is said may be shorter than the one that waited. And a Ctrl-C that
+        ends the wait is echoed by the terminal behind the line."""
+        self.columns = 40
+        written = self.shown(stand_ins.Tty(), ("progress", "a minute"), ("say", "Here."))
+        self.assertEqual(written, "\ra minute\r" + " " * 39 + "\rHere.\n")
+        echoed = written.replace("a minute", "a minute^C")
+        self.assertEqual(self.rows(echoed), ["Here.", ""])
+
+    def test_a_row_is_cleared_once(self):
+        written = self.shown(stand_ins.Tty(), ("progress", "a minute"), ("say", "Here."),
+                             ("say", "And more."))
+        self.assertEqual(written.count("\r"), 3)
+        self.assertTrue(written.endswith("\rHere.\nAnd more.\n"))
+
+    def test_where_the_output_is_no_terminal_nothing_changes(self):
+        written = self.shown(io.StringIO(), ("say", stand_ins.LEAVE), ("progress", self.WAITS),
+                             ("say", self.PICTURE))
+        self.assertEqual(written, f"{stand_ins.LEAVE}\n{self.PICTURE}\n")
+
+    def test_a_line_that_follows_no_wait_is_said_as_it_is(self):
+        self.assertEqual(self.shown(stand_ins.Tty(), ("say", "One."), ("say", "Two.")),
+                         "One.\nTwo.\n")
 
 
 class TheStarter(unittest.TestCase):
