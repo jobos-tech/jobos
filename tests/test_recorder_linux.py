@@ -1238,12 +1238,21 @@ class Feeder(Desktop):
 
     def encode(self, patience, out=None):
         """Feed from a file that stands for the PipeWire connection. Returns the exit code and
-        what was written for ffmpeg."""
+        what was written for ffmpeg. The process that stood for GStreamer is kept as
+        `self.gstreamer`, as the feeder left it."""
         (self.facts / "connection").write_bytes(b"encoded")
         self.fd = os.open(self.facts / "connection", os.O_RDONLY)
         out = io.BytesIO() if out is None else out
-        code = linux.encode(self.fd, 46, "15", "3", "27", "veryfast",
-                            time.monotonic() + patience, out)
+        started, popen = [], subprocess.Popen
+
+        def launch(*arguments, **options):
+            started.append(popen(*arguments, **options))
+            return started[-1]
+
+        with mock.patch.object(subprocess, "Popen", launch):
+            code = linux.encode(self.fd, 46, "15", "3", "27", "veryfast",
+                                time.monotonic() + patience, out)
+        [self.gstreamer] = started
         return code, out.getvalue()
 
     @staticmethod
@@ -1265,14 +1274,19 @@ class Feeder(Desktop):
 
     def test_a_stream_without_a_first_byte_has_a_deadline_and_an_exit_code_of_its_own(self):
         self.assertEqual(linux.FIRST_PICTURE_SECONDS, 20)
-        self.program("gst-launch-1.0", "echo $$ > gstreamer; exec sleep 10")
-        began = time.monotonic()
+        # A stream that stays open for half a minute and brings nothing.
+        self.program("gst-launch-1.0", "exec sleep 30")
         self.assertEqual(self.encode(0.1), (linux.NO_PICTURE, b""))
-        self.assertLess(time.monotonic() - began, 3)
-        # GStreamer does not stay behind, waiting for a source that never comes.
-        self.assertFalse(runs(int((self.facts / "gstreamer").read_text())))
+        # GStreamer does not stay behind, waiting for a source that never comes: the feeder
+        # killed it and saw it end. It was killed while its stream was open, so the feeder
+        # gave up at its deadline and not at the end of the stream, whatever time this
+        # computer took to start the script and to end it.
+        self.assertEqual(self.gstreamer.returncode, -signal.SIGKILL)
+        # A stream that ends without a byte is no picture either. This one ends by itself,
+        # long before the deadline.
         self.program("gst-launch-1.0", "exit 0")
-        self.assertEqual(self.encode(5), (linux.NO_PICTURE, b""))
+        self.assertEqual(self.encode(30), (linux.NO_PICTURE, b""))
+        self.assertEqual(self.gstreamer.returncode, 0)
 
     def test_a_holder_that_hangs_up_without_a_connection_is_a_fault_the_feeder_can_report(self):
         ours, theirs = socket.socketpair()
