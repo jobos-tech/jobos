@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -15,7 +16,7 @@ from unittest import mock
 
 from jobos import cli, hermes, hermes_plugin, paths
 from jobos.server import run, running
-from jobos.server.store import Store
+from jobos.server.store import SCHEMA, Store, StoreError
 from tests.test_hermes_plugin_evening import Context as Loaded
 from tests.test_hermes_plugin_evening import Cron
 
@@ -370,6 +371,69 @@ class Install(unittest.TestCase):
             code, _, err = self.run_command("hermes", "install", "acme")
         self.assertEqual(code, 1)
         self.assertIn("Install Hermes Agent first", err)
+
+    def one_line(self, *words):
+        """The one line that the command prints to standard error where it cannot go on. It
+        ends with status 1 there and prints nothing else, a traceback least of all."""
+        try:
+            code, out, err = self.run_command(*words)
+        except Exception as error:
+            self.fail(f"the command ended in a traceback: {error!r}")
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err.startswith("jobos: "), err)
+        self.assertEqual(len(err.splitlines()), 1, err)
+        self.assertNotIn("Traceback", err)
+        return err
+
+    def asked_to_change(self):
+        """What Hermes was asked to enable or to set."""
+        log = self.root / "calls.json"
+        return [call for call in (self.calls() if log.exists() else [])
+                if "enable" in call or "set" in call]
+
+    def test_records_that_cannot_be_opened_are_said_in_one_line(self):
+        raw = sqlite3.connect(run.store_path(self.dirs))
+        raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA + 1),))
+        raw.commit()
+        raw.close()
+        err = self.one_line("hermes", "install", "acme")
+        self.assertIn(f"{run.store_path(self.dirs)} has schema {SCHEMA + 1}", err)
+        self.assertIn("a newer JobOS wrote it", err)
+        self.assertFalse((self.root / "calls.json").exists(), "Hermes was asked")
+        # Whatever the records refuse when they are opened is said so, and not this alone.
+        with mock.patch.object(hermes, "Store", side_effect=StoreError(
+                "records", "the records are in a file that cannot be read")):
+            err = self.one_line("hermes", "install", "acme", "--evening", "18:30")
+        self.assertEqual(err, "jobos: the records are in a file that cannot be read\n")
+        self.assertFalse((self.root / "plugins").exists(), "the plugin was copied")
+
+    def test_a_listen_setting_that_cannot_be_used_is_said_before_the_agent_is_touched(self):
+        """The plugin is told the port from the server's settings. Where they name no
+        address that can be listened on, nothing of the agent is changed."""
+        for listen in ("tower", "127.0.0.1:port", ":8760", "127.0.0.1:70000"):
+            for profile in ((), ("--profile", "acme-agent")):
+                with self.subTest(listen=listen, profile=profile):
+                    (self.dirs.config / "server.json").write_text(
+                        json.dumps({"listen": listen}), encoding="utf-8")
+                    err = self.one_line("hermes", "install", "acme", *profile)
+                    self.assertEqual(
+                        err, f"jobos: an address to listen on is HOST:PORT, not {listen!r}\n")
+                    self.assertEqual(self.asked_to_change(), [])
+                    self.assertEqual([path for path in self.root.rglob("*")
+                                      if path.name in ("plugins", "enabled.json", "set.json")],
+                                     [], "the agent's home was changed")
+        # The control: with an address that can be listened on, the same command goes through.
+        (self.dirs.config / "server.json").write_text(
+            json.dumps({"listen": "127.0.0.1:8899"}), encoding="utf-8")
+        self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
+        self.assertEqual(len(self.asked_to_change()), 5)
+
+    def test_an_owner_token_that_cannot_be_read_is_said_before_the_agent_is_touched(self):
+        (self.dirs.config / "owner-token").mkdir()      # where the file with the token belongs
+        err = self.one_line("hermes", "install", "acme")
+        self.assertIn(str(self.dirs.config / "owner-token"), err)
+        self.assertEqual(self.asked_to_change(), [])
+        self.assertFalse((self.root / "plugins").exists(), "the plugin was copied")
 
     def test_what_hermes_prints_is_taken_for_the_home_only_if_it_names_the_config_file(self):
         for says in ("Welcome to Hermes", "config.yaml", str(self.root / "notes.txt")):

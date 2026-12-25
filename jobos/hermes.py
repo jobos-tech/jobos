@@ -148,14 +148,25 @@ def _install(args: argparse.Namespace) -> int:
               f"word off. It was given {evening!r}.", file=sys.stderr)
         return 2
     dirs = paths.prepare(paths.dirs())
-    store = Store(run.store_path(dirs))
     try:
-        job = store.job(args.job)
+        store = Store(run.store_path(dirs))     # records that cannot be opened are refused
+        try:
+            job = store.job(args.job)
+        finally:
+            store.close()
     except StoreError as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
-    finally:
-        store.close()
+    try:
+        # Worked out before the agent is touched: where the server's settings name no
+        # address that can be listened on, nothing has been copied or enabled.
+        values = settings(dirs, job["slug"])
+    except (ValueError, OSError) as error:
+        print(f"jobos: {error}", file=sys.stderr)
+        return 1
+    if evening is not None:
+        # "Off" is the empty text: Hermes's command would keep the word as no text.
+        values["evening"] = "" if evening == "off" else evening
 
     command = program()
     if command is None:
@@ -174,10 +185,6 @@ def _install(args: argparse.Namespace) -> int:
             return 1
         target = copy_plugin(home)
         hermes.ask("plugins", "enable", PLUGIN)
-        values = settings(dirs, job["slug"])
-        if evening is not None:
-            # "Off" is the empty text: Hermes's command would keep the word as no text.
-            values["evening"] = "" if evening == "off" else evening
         for key, value in values.items():
             hermes.ask("config", "set", f"plugins.entries.{PLUGIN}.settings.{key}", value)
     except (HermesFailed, OSError) as error:
