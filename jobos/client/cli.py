@@ -211,6 +211,11 @@ def _status(args: argparse.Namespace) -> int:
         print(line)
     if found["paused"]:
         print("Recording is paused. `jobos client resume` allows it again.")
+    since = None if known is None else run.unanswered_since(dirs, known)
+    if since is not None:
+        print(f"The server at {known.server} has not answered since "
+              f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(since))}. What is recorded "
+              "waits in the ring until it does.")
     held = found["ring"]
     print(f"{_counted(held['segments'], held['bytes'])} in the ring at "
           f"{pairing.ring_dir(dirs)}.")
@@ -257,6 +262,7 @@ def _upload(args: argparse.Namespace) -> int:
     try:
         done = Uploader(api, pairing.ring_dir(dirs), run.uploaded_file(dirs)).run_once()
         api.status(run.report(dirs, done))
+        run.answered(dirs)
     except Refused as refused:
         # A pairing that the server has ended is forgotten here as the loop of `jobos
         # client run` forgets it, or this computer would go on recording for a server that
@@ -269,6 +275,7 @@ def _upload(args: argparse.Namespace) -> int:
             print(f"jobos: {refused}", file=sys.stderr)
         return 1
     except Unreachable as error:
+        run.unanswered(dirs, known)
         print(f"jobos: {error}", file=sys.stderr)
         return 1
     finally:

@@ -43,6 +43,53 @@ def uploaded_file(dirs: paths.Dirs):
     return dirs.state / "uploaded.json"
 
 
+def unanswered_file(dirs: paths.Dirs) -> Path:
+    return dirs.state / "unanswered.json"
+
+
+def unanswered(dirs: paths.Dirs, current: pairing.Pairing) -> None:
+    """Note that the server of the pairing `current` did not answer a pass over the ring
+    just now, for `jobos client status` to say. A note of that pairing is left as it is: it
+    tells when the first of the passes in a row was not answered.
+
+    A note that cannot be written is done without. The pass has failed for the server's
+    silence, and that is what its caller is to hear.
+    """
+    if unanswered_since(dirs, current) is not None:
+        return
+    try:
+        files.write_json(unanswered_file(dirs), {"server": current.server,
+                                                 "client": current.client,
+                                                 "since": int(time.time())})
+    except OSError:
+        pass
+
+
+def answered(dirs: paths.Dirs) -> None:
+    """Remove the note of a server that did not answer: it has taken a recording or this
+    computer's report. A note that cannot be removed now goes with the next one."""
+    try:
+        files.remove(unanswered_file(dirs))
+    except OSError:
+        pass
+
+
+def unanswered_since(dirs: paths.Dirs, current: pairing.Pairing) -> int | None:
+    """Since when the server of the pairing `current` has not answered, in seconds since
+    1970 on this computer's clock. None when it took the last recording or report, when the
+    note is that of another pairing, and when the note cannot be read."""
+    try:
+        note = files.read_json(unanswered_file(dirs))
+    except OSError:
+        return None
+    if not isinstance(note, dict):
+        return None
+    if (note.get("server"), note.get("client")) != (current.server, current.client):
+        return None
+    since = note.get("since")
+    return since if type(since) is int else None
+
+
 def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
     """What this computer tells its server about itself."""
     segments = ring.list_segments(pairing.ring_dir(dirs))
@@ -142,12 +189,20 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
     api = Api(current.server, current.token)
     try:
         uploader = Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs))
-        last = uploader.run_once(budget_seconds=budget_seconds, quiet=0.0)
+        try:
+            last = uploader.run_once(budget_seconds=budget_seconds, quiet=0.0)
+        except Unreachable:
+            unanswered(dirs, current)
+            raise
+        heard = bool(last.sent)
         try:
             api.status(report(dirs, last))
+            heard = True
         except (Unreachable, Refused) as error:
             # The recordings are delivered. Only the server's view of this computer is old.
             log.warning("the server was not told that the recorder has ended: %s", error)
+        if heard:
+            answered(dirs)
         return last
     finally:
         api.close()
@@ -179,7 +234,9 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
     When the server says the pairing was ended, by its owner or by this computer's own
     leaving, the computer forgets the server, which also stops the recorder. A pass that
     fails, because the server is away or a file of this computer cannot be read or written,
-    is tried again later; nothing ends the loop but `stop`.
+    is tried again later; nothing ends the loop but `stop`. Since when the server has not
+    answered is noted for `jobos client status` (`unanswered`), until it takes a recording
+    or a report again.
     """
     loop = _Loop(dirs, interval, report_every)
     try:
@@ -229,9 +286,17 @@ class _Loop:
             self.last = uploader.run_once(budget_seconds=PASS_BUDGET)
             if self.last.sent:
                 log.info("%s", sent(self.last))
+            # A pass with nothing to send and no report to make has asked the server nothing.
+            heard = bool(self.last.sent)
             if time.monotonic() - self.reported >= self.report_every:
                 self.api.status(report(dirs, self.last))
                 self.reported = time.monotonic()
+                heard = True
+            if heard:
+                answered(dirs)
+        except Unreachable:
+            unanswered(dirs, current)
+            raise
         except Refused as refused:
             if refused.error not in ENDED:
                 raise
