@@ -105,7 +105,8 @@ class Install(unittest.TestCase):
         target = self.root / "plugins" / "jobos"
         source = Path(hermes_plugin.__file__).parent
         self.assertEqual(sorted(path.name for path in target.iterdir()),
-                         ["__init__.py", "memory.py", "plugin.yaml", "schemas.py", "tools.py"])
+                         ["__init__.py", "memory.py", "plugin.yaml", "schemas.py", "section.py",
+                          "tools.py"])
         for path in target.iterdir():
             self.assertEqual(path.read_bytes(), (source / path.name).read_bytes())
         self.assertEqual(json.loads((self.root / "enabled.json").read_text()), ["jobos"])
