@@ -1337,6 +1337,23 @@ class Tenths:
             raise AssertionError("the wait for a process goes on without an end")
 
 
+class Held:
+    """The supervisor's clock in a test with real writers. It stands still at the moment it
+    was given, so that no period ends and no deadline of the supervisor comes while this
+    computer takes its time over a real program. A moment that was held for a minute is let
+    go and runs on from there: a program that never ends then meets the supervisor's
+    deadline, and the test fails instead of waiting for ever."""
+
+    def __init__(self, moment):
+        self.hold(moment)
+
+    def hold(self, moment):
+        self.moment, self.let_go = moment, time.monotonic() + 60
+
+    def now(self):
+        return self.moment + max(0.0, time.monotonic() - self.let_go)
+
+
 class Stopping(unittest.TestCase):
     """How a pair of processes is ended so that the encoder can close its file."""
 
@@ -1771,40 +1788,91 @@ class RealWriters(unittest.TestCase):
         self.addCleanup(made.lock.close)
         self.addCleanup(lambda: [writer.stop() for writer in made.writers])
         video, audio = made.writers
+        period = cfg["segment_seconds"]
+        states = []
 
-        began = time.time()
+        def tick():
+            listing = made.listing()
+            states[:] = [writer.tick(True, listing) for writer in made.writers]
+
+        def files(track):
+            return [segment for segment in ring.list_segments(root) if segment.track == track]
+
+        def until(there, what):
+            """Make passes until `there()` holds. The thirty seconds are for a writer that
+            hangs: one that is slow on a busy computer gets there."""
+            patience = time.monotonic() + 30
+            while not there():
+                self.assertLess(time.monotonic(), patience, f"waited 30 s for {what}")
+                time.sleep(0.1)
+                tick()
+
+        def sound_files(count):
+            """Whether the sound's writer has begun this many files and the newest of them
+            has sound in it."""
+            found = files(ring.AUDIO)
+            return (len(found) == count
+                    and not ring.holds_nothing(os.path.join(root, found[-1].name)))
+
+        def three_periods_on_end():
+            """Whether ffmpeg has begun a picture file in each of three periods that follow
+            one another: it has cut at two boundaries on end."""
+            periods = [segment.start // period for segment in files(ring.VIDEO)]
+            return any((second - first, third - second) == (1, 1) for first, second, third
+                       in zip(periods, periods[1:], periods[2:]))
+
         # A zone far from UTC: a writer that named its files by this computer's clock would
         # be hours out.
         with mock.patch.dict(os.environ, {"TZ": FAR_ZONE}):
-            while time.time() - began < 5:
-                listing = made.listing()
-                states = [writer.tick(True, listing) for writer in made.writers]
-                time.sleep(0.2)
-        self.assertEqual([state["state"] for state in states], ["running", "running"])
-        for writer in made.writers:
-            writer.stop()
+            before = time.time()
+            tick()
+            after = time.time()
+            # ffmpeg cuts the picture's files on the clock of this computer, which nothing
+            # here holds back. The supervisor cuts the sound's files on its own clock, and
+            # that is the test's from here on: it stands still while a file gets its sound,
+            # however long this computer takes to start an ffmpeg, and is then moved to the
+            # boundary at which the file has to end.
+            clock = Held(audio.segment_started_at)
+            with mock.patch.object(S, "now", clock.now):
+                until(lambda: files(ring.VIDEO), "the first picture file")
+                seen = time.time()
+                boundaries = []
+                for count in (1, 2):
+                    writing = audio.proc
+                    until(lambda: sound_files(count), f"sound in sound file {count}")
+                    # No pass between two boundaries gives the sound another ffmpeg.
+                    self.assertIs(audio.proc, writing)
+                    boundaries.append(int(clock.moment // period + 1) * period)
+                    clock.hold(boundaries[-1])
+                    tick()
+                until(lambda: sound_files(3), "sound in sound file 3")
+                until(three_periods_on_end, "picture files of three periods on end")
+                self.assertEqual([state["state"] for state in states], ["running", "running"])
+                # The supervisor's clock still stands, so each ffmpeg has the time that this
+                # computer takes to let it write its trailer.
+                for writer in made.writers:
+                    writer.stop()
 
         # A new file is not a restart, and no writer stood still or ended.
         self.assertEqual((video.restarts, audio.restarts), (1, 1))
-        found = ring.list_segments(root)
-        # Five seconds hold two boundaries. ffmpeg cuts at the first keyframe after one, up to
-        # a second later, so the second cut of the video may fall outside.
-        for track, at_least in ((ring.VIDEO, 2), (ring.AUDIO, 3)):
-            starts = [segment.start for segment in found if segment.track == track]
-            self.assertGreaterEqual(len(starts), at_least, track)
-            self.assertLess(abs(starts[0] - began), 3, track)
-            self.assertLessEqual(starts[1] - starts[0], 3, track)
-            for before, after in zip(starts[1:], starts[2:]):
-                self.assertAlmostEqual(after - before, 2, delta=1, msg=track)
-        for segment in found:
+        pictures, sounds = files(ring.VIDEO), files(ring.AUDIO)
+        # The first file of each track is named by the second in which it was begun, in UTC:
+        # the sound's within the pass that started its writer, the picture's before the
+        # pass that found it.
+        for first, found_by in ((sounds[0], after), (pictures[0], seen)):
+            self.assertLessEqual(int(before), first.start, first.name)
+            self.assertLessEqual(first.start, found_by, first.name)
+        # Every later file of the sound is named by the boundary that ended the one before.
+        # The picture's later files are named by ffmpeg, in the periods waited for above.
+        self.assertEqual([segment.start for segment in sounds[1:]], boundaries)
+        for segment in pictures + sounds:
             # Every file was ended so that it has its trailer: it knows how long it is.
             duration = subprocess.check_output(
                 ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                  os.path.join(root, segment.name)], text=True).strip()
             self.assertRegex(duration, r"^\d+\.\d+$", segment.name)
             self.assertGreater(float(duration), 0, segment.name)
-        closed = [segment for segment in found if segment.track == ring.AUDIO][0]
-        sizes = S.track_bytes(os.path.join(root, closed.name))
+        sizes = S.track_bytes(os.path.join(root, sounds[0].name))
         self.assertGreater(sizes["far"], sizes["near"])
         self.assertGreater(sizes["near"], 0)
 
