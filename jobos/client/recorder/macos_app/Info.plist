@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.jobos-tech.jobos.recorder</string>
+	<string>tech.jobos.recorder</string>
 	<key>CFBundleName</key>
 	<string>JobOS</string>
 	<key>CFBundleExecutable</key>

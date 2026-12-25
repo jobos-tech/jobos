@@ -101,7 +101,7 @@ login through its own way of starting a program for one account. The server has 
 | System | The entry | Where it is |
 |---|---|---|
 | Linux | a systemd user unit, `jobos-client.service` | `systemd/user` in the account's configuration directory |
-| macOS | a launchd agent, `io.github.jobos-tech.jobos.client` | `Library/LaunchAgents` of the account |
+| macOS | a launchd agent, `tech.jobos.client` | `Library/LaunchAgents` of the account |
 | Windows | a value `JobOS client` | the `Run` key of the account's registry |
 
 The entry runs the role as `PYTHON -m jobos ROLE run`, with the Python that runs this

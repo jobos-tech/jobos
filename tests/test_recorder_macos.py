@@ -434,7 +434,7 @@ class HelperApplication(unittest.TestCase):
 
     def test_the_bundle_names_its_program_and_says_why_it_wants_the_microphone(self):
         info = plistlib.loads((HELPER / "Info.plist").read_bytes())
-        self.assertEqual(info["CFBundleIdentifier"], "io.github.jobos-tech.jobos.recorder")
+        self.assertEqual(info["CFBundleIdentifier"], "tech.jobos.recorder")
         self.assertEqual(f"Contents/MacOS/{info['CFBundleExecutable']}", macos.PROGRAM)
         self.assertTrue(info["NSMicrophoneUsageDescription"])
         entitlements = plistlib.loads((HELPER / "JobOS.entitlements").read_bytes())

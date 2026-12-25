@@ -754,7 +754,7 @@ class Systemd(Fixture):
         self.assertIn("jobos-client.service is removed", out)
 
 
-AGENT = "io.github.jobos-tech.jobos"
+AGENT = "tech.jobos"
 
 
 class Launchd(Fixture):

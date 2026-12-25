@@ -4,7 +4,7 @@
 remove and describe an entry of the system's own way of starting a program for one account:
 
     Linux    a systemd user unit, `jobos-server.service` or `jobos-client.service`
-    macOS    a launchd agent, `io.github.jobos-tech.jobos.server` or `...jobos.client`
+    macOS    a launchd agent, `tech.jobos.server` or `tech.jobos.client`
     Windows  a value of the account's `Run` key, `JobOS server` or `JobOS client`
 
 The entry runs a role as `PYTHON -m jobos ROLE run`, with the Python that runs this
@@ -87,7 +87,7 @@ STARTED_SECONDS = 5
 """For how long `on` looks for a role that it has started, before it says that the role has
 ended."""
 
-AGENT = "io.github.jobos-tech.jobos"
+AGENT = "tech.jobos"
 """What the labels of the launchd agents begin with."""
 
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"

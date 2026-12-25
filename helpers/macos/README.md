@@ -177,6 +177,6 @@ Delete the application, `~/Applications/JobOS.app`. Two commands remove what mac
 the permissions and the note that the application has asked before:
 
 ```
-tccutil reset All io.github.jobos-tech.jobos.recorder
-defaults delete io.github.jobos-tech.jobos.recorder
+tccutil reset All tech.jobos.recorder
+defaults delete tech.jobos.recorder
 ```

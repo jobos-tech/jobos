@@ -76,7 +76,7 @@ func endWithParent() {
 // MARK: - the screen and the sound
 
 final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
-    let queue = DispatchQueue(label: "io.github.jobos-tech.jobos.capture", qos: .userInitiated)
+    let queue = DispatchQueue(label: "tech.jobos.capture", qos: .userInitiated)
     let sides = [Side(0), Side(1)]
     var stream: SCStream?
 

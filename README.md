@@ -271,7 +271,7 @@ nothing here asks for elevated rights:
 | System | The entry |
 |---|---|
 | Linux | a systemd user unit, `jobos-server.service` or `jobos-client.service` |
-| macOS | a launchd agent, `io.github.jobos-tech.jobos.server` or `io.github.jobos-tech.jobos.client` |
+| macOS | a launchd agent, `tech.jobos.server` or `tech.jobos.client` |
 | Windows | a value of the `Run` key in the account's registry, `JobOS server` or `JobOS client` |
 
 A server or a recorder that you started by hand in a terminal is left running by `on` and by
