@@ -407,8 +407,9 @@ it, so the line names what JobOS was installed from. It also names the Python to
 scripts install JobOS. Where JobOS runs on another Python, as after an install by hand, uv then
 installs JobOS anew on Python 3.13, and a sentence after the line says so: end the recorder and
 the server before you run the line, with `jobos client stop` and `jobos server stop`, and start
-them again afterward. On Windows that sentence follows the line whatever Python JobOS runs on,
-because Windows cannot replace a program that runs. After an install script the line is
+them again afterward. On Windows a sentence follows the line whatever Python JobOS runs on: end
+both before you run the line, because Windows cannot replace a program that runs, and start them
+again afterward. After an install script the line is
 
 ```
 uv tool install --python 3.13 --with faster-whisper git+https://github.com/jobos-tech/jobos
