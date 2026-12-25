@@ -1009,6 +1009,113 @@ class WhatTheHolderSays(Passes):
         self.assertEqual(len(self.holders), 1)
 
 
+class Openings(Passes):
+    """The gate while recording is allowed and no share is open: whether a person is needed."""
+
+    def opens(self):
+        """The share is being opened from the saved permission. Returns the holder that does it,
+        which then opens it."""
+        status = self.tick()
+        self.assertEqual((status["gate"], status["portal"]), ("opening", "closed"))
+        holder = self.capture.holder
+        self.assertEqual(holder.args[-1], "restore")
+        holder.say(consent="granted")
+        self.assertEqual(self.tick()["gate"], "recording")
+        return holder
+
+    def test_a_start_from_the_saved_permission_needs_nobody(self):
+        self.opens()
+        self.assertEqual(len(self.holders), 1)
+
+    def test_an_unlock_and_the_end_of_a_pause_need_nobody_either(self):
+        self.recording()
+        self.wayland(LockedHint="yes")
+        self.assertEqual(self.tick()["gate"], "locked")
+        self.wayland()
+        self.opens()
+        self.capture.pause.touch()
+        self.assertEqual(self.tick()["gate"], "paused")
+        self.capture.pause.unlink()
+        self.opens()
+
+    def test_an_end_that_the_desktop_explains_needs_nobody(self):
+        self.assertEqual(self.ended(closed=True, why="displays")["gate"], "opening")
+        self.opens()
+
+    def test_a_share_that_is_opened_again_for_a_new_feeder_needs_nobody(self):
+        self.recording()
+        self.writers[0].feeder.returncode = linux.NEW_FILE
+        self.tick()
+        self.assertEqual(self.capture.holder.signals, [signal.SIGHUP])
+        self.assertEqual(self.tick()["gate"], "opening")
+        self.assertEqual(len(self.holders), 1)
+
+    def test_a_first_share_needs_a_person(self):
+        self.capture.token.unlink()
+        for _ in range(2):
+            self.assertEqual(self.tick()["gate"], "consent_needed")
+        self.assertEqual(self.holders, [])
+
+    def test_the_dialog_needs_the_person_it_is_open_for(self):
+        """Also where a permission is saved: somebody has asked for the dialog all the same."""
+        files.write_json(self.capture.request, {"id": "one"})
+        for _ in range(2):
+            self.assertEqual(self.tick()["gate"], "consent_needed")
+        [holder] = self.holders
+        self.assertEqual(holder.args[-1], "ask")
+
+    def test_an_opening_that_does_not_end_is_one_until_its_time_has_run_out(self):
+        for _ in range(4):
+            self.assertEqual(self.tick()["gate"], "opening")
+        for answer in ("needed", "denied"):
+            with self.subTest(answer):
+                self.assertEqual(self.tick()["gate"], "opening")
+                self.capture.holder.say(consent=answer)
+                for _ in range(2):
+                    self.assertEqual(self.tick()["gate"], "consent_needed")
+                self.assertEqual(len(self.holders), 1)
+                # As a recorder that starts without that answer.
+                self.capture.consent = "unknown"
+                self.holders.clear()
+
+    def test_an_opening_that_fails_needs_a_person_and_is_tried_again(self):
+        for fail, error in ((lambda holder: holder.say(error="no portal"), "no portal"),
+                            (lambda holder: holder.says.close(),
+                             "the portal holder gave no answer")):
+            with self.subTest(error):
+                self.assertEqual(self.tick()["gate"], "opening")
+                fail(self.capture.holder)
+                status = self.tick()
+                self.assertEqual((status["gate"], status["error"]), ("consent_needed", error))
+                self.assertIsNone(self.capture.holder)
+                status = self.tick()
+                self.assertEqual((status["gate"], status["error"]), ("opening", error))
+        self.capture.holder.say(consent="granted")
+        status = self.tick()
+        self.assertEqual((status["gate"], status["error"]), ("recording", ""))
+
+    def test_a_holder_that_cannot_be_started_needs_a_person(self):
+        with mock.patch.dict(os.environ):
+            del os.environ["XDG_RUNTIME_DIR"]
+            for _ in range(2):
+                status = self.tick()
+                self.assertEqual((status["gate"], status["error"]),
+                                 ("consent_needed", "no XDG_RUNTIME_DIR"))
+        self.assertEqual(self.holders, [])
+
+    def test_a_holder_that_dies_is_replaced_and_needs_nobody(self):
+        """The permission still holds."""
+        self.recording()
+        self.capture.holder.returncode = 1
+        status = self.tick()
+        self.assertEqual((status["gate"], status["error"]), ("opening", "the portal holder exited"))
+        self.assertEqual(len(self.holders), 2)
+        self.assertFalse(any(writer.alive() for writer in self.writers))
+        self.assertFalse(self.capture.pause.exists())
+        self.opens()
+        self.assertEqual(self.tick()["error"], "")
+
+
 class Sentences(unittest.TestCase):
     """What `jobos client status` says of a gate."""
 
@@ -1021,6 +1128,11 @@ class Sentences(unittest.TestCase):
     def test_a_dark_screen_is_told_as_a_locked_one_is(self):
         self.assertEqual(self.said("dark"),
                          ["The recorder runs. The screen is off, so nothing is recorded."])
+
+    def test_an_opening_from_the_saved_permission_names_no_command(self):
+        self.assertEqual(self.said("opening"),
+                         ["The recorder runs and is opening the share of the screen that the "
+                          "desktop remembers."])
 
 
 class Logins(Passes):

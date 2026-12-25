@@ -722,7 +722,7 @@ class Recording(Desktop):
             self.assertEqual(self.tick()["gate"], "no_session")
         self.assertEqual(self.holders, [])
         self.wayland()
-        self.assertEqual(self.tick()["gate"], "consent_needed")
+        self.assertEqual(self.tick()["gate"], "opening")
         [holder] = self.holders
         self.assertEqual(holder.args[-1], "restore")
         self.assertEqual(holder.options["env"]["WAYLAND_DISPLAY"], "wayland-3")
@@ -838,7 +838,7 @@ class Recording(Desktop):
         holder.returncode = 1
         status = self.tick()
         self.assertEqual((status["gate"], status["portal"], status["error"]),
-                         ("consent_needed", "error", "the portal holder exited"))
+                         ("opening", "closed", "the portal holder exited"))
         self.assertTrue(self.stopped())
         self.tick()
         self.assertEqual(len(self.holders), 2)

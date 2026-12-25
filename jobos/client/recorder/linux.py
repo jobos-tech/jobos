@@ -519,7 +519,9 @@ class Capture:
                     self._outside_close(answer.get("why", ""))
                     return
             if self.holder.poll() is not None:
-                self._failed("the portal holder exited", "")
+                # The permission still holds, and the next holder opens the share from it.
+                self.close()
+                self.error = "the portal holder exited"
             return
         if not select.select([pipe], [], [], 0)[0]:
             return
@@ -649,6 +651,8 @@ class Capture:
             elif self.gate == "recording" and self.portal != "open":
                 if self.waiting:
                     self.gate = "dark"
+                elif self.holder and not self.asking:
+                    self.gate = "opening"
                 else:
                     self.gate = ("consent_needed" if self.env.get("WAYLAND_DISPLAY")
                                  else "no_session")
@@ -695,7 +699,8 @@ class Capture:
             gate              "recording", or why not: "unbound" (this computer is not paired),
                               "no_session", "paused", "locked", "share_ended", "dark" (the
                               screen is off, and the share is opened again when it is back),
-                              "consent_needed"
+                              "opening" (the share is being opened from the saved token),
+                              "consent_needed" (a person has to allow the share)
             error             the last fault, "" without one
             updated_at        when this report was made
         """
