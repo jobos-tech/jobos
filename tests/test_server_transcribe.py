@@ -454,6 +454,14 @@ class Making(unittest.TestCase):
         self.assertIn("Traceback", said.getvalue())
 
 
+#: The seconds a test waits for the child that makes a transcript. The child runs at the
+#: lowest priority: where every processor is busy with work of a usual priority it gets a few
+#: thousandths of one, and what takes it a third of a second by itself then takes minutes.
+#: Only a child that hangs is still at work after a quarter of an hour. One that has ended
+#: without what a test waits for fails the test at once.
+PATIENCE = 900
+
+
 class MakerCase(unittest.TestCase):
     """A server's records, archive and state in a temporary place; meetings whose sound is
     real files; and a stand-in program as the recognizer."""
@@ -513,25 +521,48 @@ class MakerCase(unittest.TestCase):
     def state_of(self, identifier):
         return self.store.meeting("acme", identifier)["state"]
 
-    def until(self, condition, seconds=60):
-        """Tend the maker until the condition holds."""
-        deadline = time.monotonic() + seconds
+    def until(self, condition, seconds=PATIENCE):
+        """Tend the maker until the condition holds. A maker that a pass left without a child
+        has nothing more to do: the condition holds by then, or it never will."""
+        deadline, at_work = time.monotonic() + seconds, True
         while not condition():
-            self.assertLess(time.monotonic(), deadline, "it took too long")
+            if not at_work or time.monotonic() > deadline:
+                why = (f"waited {seconds} s for the maker and its child" if at_work
+                       else "the maker has nothing left to do")
+                stand = [(meeting["state"], meeting["reason"])
+                         for meeting in self.store.meetings("acme")]
+                self.fail(f"{why}, and the meetings are {stand}")
             time.sleep(0.05)
             self.maker.tend()
+            at_work = self.maker.child is not None
+
+    def wait_on_child(self, path, what):
+        """Wait for a file that the maker's child, or what it starts, writes when it comes to
+        do `what`. Nobody writes it where the maker starts no child, or once the child has
+        ended."""
+        begun, child, ended = time.monotonic(), None, False
+        while not path.exists():
+            self.assertFalse(ended, f"the child ended and did not {what}")
+            waited = time.monotonic() - begun
+            self.assertTrue(child or waited < 30, "waited 30 s for the maker to start a child")
+            self.assertLess(waited, PATIENCE, f"waited {PATIENCE} s for the child to {what}")
+            time.sleep(0.05)
+            # Asked before the next look at the file, which is written before the child ends.
+            child = self.maker.child or child
+            ended = child is not None and child.poll() is not None
 
     def called(self, side="far"):
         """How the stand-in was called for a side, once it has been."""
         note = self.control / f"called-{side}.json"
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            try:
-                self.started.append(json.loads(note.read_text()))
-                return self.started[-1]
-            except (FileNotFoundError, ValueError):
-                time.sleep(0.05)
-        self.fail("the recognizer was not started")
+        self.wait_on_child(note, "start the recognizer")
+        self.started.append(json.loads(note.read_text()))
+        return self.started[-1]
+
+    def outcome(self, identifier):
+        """What the child of a meeting says of its work, once it has written that down."""
+        path = self.state / "transcribe" / f"acme-{identifier}" / "outcome.json"
+        self.wait_on_child(path, "write its outcome")
+        return files.read_json(path)
 
     def sweep(self):
         """End what a stand-in left running, whatever the code under test did with it. Only
@@ -708,11 +739,7 @@ class Makes(MakerCase):
     def test_what_a_child_made_is_dropped_when_its_meeting_changed_before_it_was_seen(self):
         identifier = self.meeting()
         self.maker.tend()
-        outcome = self.state / "transcribe" / f"acme-{identifier}" / "outcome.json"
-        deadline = time.monotonic() + 60
-        while not outcome.exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        self.assertEqual(files.read_json(outcome), {"ok": True}, "the child made a transcript")
+        self.assertEqual(self.outcome(identifier), {"ok": True}, "the child made a transcript")
         self.assertEqual(self.meeting(sound="1" * 16), identifier)
         self.maker.tend()
         self.assertIsNone(self.document(identifier), "of other sound than the meeting has now")
@@ -726,14 +753,10 @@ class Makes(MakerCase):
         was started for it."""
         identifier = self.meeting()
         self.maker.tend()
-        outcome = self.state / "transcribe" / f"acme-{identifier}" / "outcome.json"
-        deadline = time.monotonic() + 60
-        while not outcome.exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        self.assertEqual(files.read_json(outcome), {"ok": True})
+        self.assertEqual(self.outcome(identifier), {"ok": True})
         # The child writes its outcome and then ends, which takes it a moment longer. Until
         # it has ended it is rightly left to run, and nothing would be noted of it.
-        self.maker.child.wait(60)
+        self.maker.child.wait(PATIENCE)
         seen = self.store.meeting("acme", identifier)
         self.assertEqual(self.meeting(sound="1" * 16), identifier)
         look = mock.patch.object(self.store, "meeting", return_value=seen)
@@ -1336,9 +1359,10 @@ class Serving(MakerCase):
             thread.start()
             try:
                 self.assertTrue(ready.wait(10))
-                deadline = time.monotonic() + 60
+                deadline = time.monotonic() + PATIENCE
                 while time.monotonic() < deadline and not any(
-                        meeting["state"] == "ready" for meeting in store.meetings("acme")):
+                        meeting["state"] in ("ready", "failed")
+                        for meeting in store.meetings("acme")):
                     time.sleep(0.05)
                 [meeting] = store.meetings("acme")
                 self.assertEqual((meeting["state"], meeting["reason"]), ("ready", None))
