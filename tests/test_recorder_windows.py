@@ -137,8 +137,8 @@ class Recording(WithCapture):
     def test_each_writer_has_a_feeder_and_the_sound_two_sides(self):
         report = self.tick()
         program = ["python.exe", "-B", "-m", "jobos.client.recorder.windows"]
-        self.assertEqual(self.video.command,
-                         [*program, "screen", "ffmpeg.exe", "1920", "1080", "0", "15", "ddagrab"])
+        self.assertEqual(self.video.command, [*program, "screen", "ffmpeg.exe", "1920", "1080",
+                                              "0", "15", "ddagrab", "first"])
         self.assertEqual(self.audio.command, [*program, "sound"])
         arguments = " ".join(self.video.arguments)
         self.assertIn("-f rawvideo -pix_fmt nv12 -video_size 1920x1080 -framerate 15", arguments)
@@ -265,14 +265,31 @@ class Recording(WithCapture):
         # Nothing is reported as wrong: the next feeder is already reading the other way.
         self.assertEqual((self.video.command[-1], report["grabber"], report["error"]),
                          ("gdigrab", "gdigrab", ""))
-        # And back, where GDI cannot begin either.
+        # The capture goes by the status alone, whichever way the feeder read.
         self.video.feeder.code = W.CANNOT_GRAB
         self.assertEqual((self.tick()["grabber"], self.video.command[-1]),
                          ("ddagrab", "ddagrab"))
 
-    def test_a_change_of_the_way_begins_the_count_of_feeders_without_a_picture_anew(self):
+    def test_only_the_first_screen_feeder_of_a_run_is_told_to_give_up_at_once(self):
+        """A later feeder starts a grabbing program that ended before its first picture
+        again, as every feeder did before. Where Desktop Duplication works, such an end
+        means that another desktop is in front for a moment, and reading through GDI for
+        the rest of the run would be the wrong answer to it."""
         self.tick()
-        self.video.feeder.code = W.NO_PICTURE
+        self.assertEqual((self.video.command[-2:], self.audio.command[-1]),
+                         (["ddagrab", "first"], "sound"))
+        for code, way in ((W.CANNOT_GRAB, "gdigrab"), (0, "gdigrab"),
+                          (W.NO_PICTURE, "gdigrab"), (W.NO_PICTURE, "ddagrab")):
+            self.video.feeder.code = code
+            self.tick()
+            self.assertEqual(self.video.command[-2:], ["15", way])
+
+    def test_a_feeder_of_the_sound_is_not_the_first_of_the_screen(self):
+        self.assertEqual(self.capture.feeder_command("audio")[-1], "sound")
+        self.assertEqual(self.capture.feeder_command("video")[-1], "first")
+        self.assertEqual(self.capture.feeder_command("video")[-1], "ddagrab")
+
+    def test_a_change_of_the_way_begins_the_count_of_feeders_without_a_picture_anew(self):
         self.tick()
         self.video.feeder.code = W.CANNOT_GRAB
         self.tick()
@@ -511,7 +528,10 @@ class Feeders(unittest.TestCase):
 
     def test_other_arguments_are_refused_before_anything_is_done(self):
         for argv in ((), ("paint",), ("sound", "loud"), ("screen", "ffmpeg.exe"),
-                     ("screen", "ffmpeg.exe", "wide", "1080", "0", "15", "ddagrab")):
+                     ("screen", "ffmpeg.exe", "wide", "1080", "0", "15", "ddagrab"),
+                     ("screen", "ffmpeg.exe", "1920", "1080", "0", "15", "ddagrab", "second"),
+                     ("screen", "ffmpeg.exe", "1920", "1080", "0", "15", "ddagrab", "first",
+                      "first")):
             code, own_job, screen, sound, _ = self.run_main(*argv)
             self.assertEqual(code, 2, argv)
             for done in (own_job, screen, sound):
@@ -523,7 +543,7 @@ class Feeders(unittest.TestCase):
             done = subprocess.run(recorder.helper("windows", "paint"), cwd=elsewhere, env=env,
                                   capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn("screen FFMPEG WIDTH HEIGHT TURN FPS GRABBER", done.stderr)
+        self.assertIn("screen FFMPEG WIDTH HEIGHT TURN FPS GRABBER [first]", done.stderr)
 
     def test_the_structures_have_the_layout_windows_reads(self):
         form = W.WaveFormat(1, 1, W.RATE, W.RATE * 2, 2, 16, 0)
@@ -555,10 +575,13 @@ DELIVERS = grabbing("""
 SILENT = grabbing("time.sleep(600)")
 AS_IT_IS = grabbing("out.write(bytes([5]) * SIZE)")
 FAILS = grabbing("raise SystemExit(1)")
-NO_DEVICE = grabbing("""
+NO_DEVICE_BODY = """
+    with open(sys.argv[1], "a") as starts:      # one letter for each start of this program
+        starts.write("x")
     print("no device for this screen", file=sys.stderr)
     raise SystemExit(1)
-""")
+"""
+NO_DEVICE = grabbing(NO_DEVICE_BODY, os.devnull)
 LOSES_THE_SCREEN = """
     with open(sys.argv[1], "a") as starts:      # one letter for each start of this program
         starts.write("x")
@@ -599,10 +622,10 @@ class ScreenFeeder(unittest.TestCase):
         # A test that this computer held up for a while is not a computer that slept.
         self.enterContext(mock.patch.object(shared, "SLEPT_SECONDS", 3600.0))
 
-    def feed(self, grabbing, pipe, still=None, way="ddagrab"):
+    def feed(self, grabbing, pipe, still=None, way="ddagrab", first=False):
         """Run the screen feeder for one way of reading the screen until it ends, with the
         program `grabbing` as its grabber and `still` as the one that takes one picture.
-        Returns its exit code."""
+        `first` makes it the first screen feeder of a run. Returns its exit code."""
         programs = {False: grabbing, True: still}
         with mock.patch.object(W, "own_job"), \
                 mock.patch.object(W, "display_mode", return_value=(64, 48, 0)), \
@@ -610,7 +633,8 @@ class ScreenFeeder(unittest.TestCase):
                                   lambda *shape, once=False: programs[once]), \
                 mock.patch.object(W.sys, "stdout", mock.Mock(buffer=pipe)), \
                 contextlib.redirect_stderr(self.said):
-            return W.main(["screen", "ffmpeg.exe", "64", "48", "0", "15", way])
+            return W.main(["screen", "ffmpeg.exe", "64", "48", "0", "15", way,
+                           *(["first"] if first else [])])
 
     def test_the_pictures_of_desktop_duplication_are_written_and_repeated(self):
         pipe = Pipe(picture(7), count=3)
@@ -633,8 +657,9 @@ class ScreenFeeder(unittest.TestCase):
         self.assertEqual(self.said.getvalue(), "the screen is out of reach: lost the screen\n")
 
     def test_a_grabbing_program_that_cannot_begin_ends_the_feeder_with_a_status_of_its_own(self):
-        """As ffmpeg does where the computer has no Desktop Duplication. The feeder does not
-        start it again, and does not wait for a picture as it does before a still screen."""
+        """As ffmpeg does where the computer has no Desktop Duplication. The first feeder
+        of a run does not start it again, and does not wait for a picture as it does before
+        a still screen."""
         real, started = shared.Grabber, []
 
         def once(command, size):
@@ -647,9 +672,22 @@ class ScreenFeeder(unittest.TestCase):
             with self.subTest(way), mock.patch.object(shared, "Grabber", side_effect=once), \
                     mock.patch.object(shared, "LOST_SECONDS", 3600.0), \
                     mock.patch.object(shared, "UNABLE_SECONDS", 3600.0):
-                self.assertEqual(self.feed(NO_DEVICE, Pipe(), still, way), W.CANNOT_GRAB)
+                self.assertEqual(self.feed(NO_DEVICE, Pipe(), still, way, first=True),
+                                 W.CANNOT_GRAB)
                 self.assertEqual(self.said.getvalue(),
                                  "the screen is out of reach: no device for this screen\n")
+
+    def test_a_feeder_that_is_not_the_first_starts_such_a_program_again(self):
+        """Until the time is over that a screen may stay out of reach."""
+        starts = self.root / "starts"
+        with mock.patch.object(shared, "REPEAT_SECONDS", 0.05), \
+                mock.patch.object(shared, "FIRST_SECONDS", 0.1), \
+                mock.patch.object(shared, "LOST_SECONDS", 0.5):
+            code = self.feed(grabbing(NO_DEVICE_BODY, starts), Pipe(), FAILS)
+        self.assertEqual(code, W.NO_PICTURE)
+        self.assertGreater(starts.stat().st_size, 1, "the grabbing program was started once")
+        self.assertEqual(self.said.getvalue(),
+                         "the screen is out of reach: no device for this screen\n")
 
     def test_a_screen_that_is_still_from_the_start_begins_with_the_picture_from_gdi(self):
         pipe = Pipe(picture(5), count=3)

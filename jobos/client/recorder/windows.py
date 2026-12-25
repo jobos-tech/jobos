@@ -15,9 +15,12 @@ when the screen has changed. The screen feeder writes the last picture again mea
 file keeps growing and gets its keyframes although the screen is not grabbed at a fixed rate. A
 screen that is still from the start gives `ddagrab` no first picture at all; that one comes from
 GDI. A computer without a graphics chip, as many virtual machines are, has no Desktop
-Duplication: there `ddagrab` ends as soon as it is started. The screen feeder then ends with
-`CANNOT_GRAB`, and the next one reads the screen through GDI. Every start of the recorder
-tries Desktop Duplication first. ffmpeg has no input for what the computer plays, so the sound
+Duplication: there `ddagrab` ends as soon as it is started. The first screen feeder of a run
+then ends at once with `CANNOT_GRAB`, and the next one reads the screen through GDI. Only the
+first feeder gives up at once. Where Desktop Duplication works, `ddagrab` ends in the same
+way while another desktop is in front, such as a prompt for an administrator's approval, and
+a later feeder starts it again until the screen is back. Every start of the recorder tries
+Desktop Duplication first. ffmpeg has no input for what the computer plays, so the sound
 feeder reads both sides from WASAPI itself.
 
 One recorder runs per ring. It holds a mutex for as long as it lives and stops when a process
@@ -250,6 +253,7 @@ class Capture(shared.Capture):
         self.mode = (0, 0, 0)       # the main screen: width, height, quarter turns
         self.encoder = ""
         self.grabber = "ddagrab"
+        self.fed = False            # whether this run has started a screen feeder yet
         self.misses = self.failures = 0
         self.closed = threading.Event()
         self.claim()
@@ -357,16 +361,20 @@ class Capture(shared.Capture):
         if writer == "audio":
             return recorder.helper("windows", "sound", python=python)
         width, height, turn = self.mode
+        # The first screen feeder of a run is told that it is the first, and gives up at once
+        # where its grabbing program cannot begin (`feeder_exit`). Every later one is patient.
+        first, self.fed = () if self.fed else ("first",), True
         return recorder.helper("windows", "screen", self.cfg["ffmpeg"], width, height, turn,
-                               self.cfg["fps"], self.grabber, python=python)
+                               self.cfg["fps"], self.grabber, *first, python=python)
 
     def feeder_exit(self, code, writer="video"):
         """The video writer ended by itself, and its feeder with `code`.
 
         A feeder whose grabbing program could not begin makes the next one read the screen
-        the other way, and so does a feeder that got no picture twice in a row. An encoder of
-        the graphics chip that failed within 20 seconds of its start three times in a row
-        gives way to x264 for the rest of the run.
+        the other way, and so does a feeder that got no picture twice in a row. Only the
+        first screen feeder of a run ends in the first of these ways. An encoder of the
+        graphics chip that failed within 20 seconds of its start three times in a row gives
+        way to x264 for the rest of the run.
         """
         if writer != "video":
             return
@@ -572,14 +580,16 @@ def feed_sound(out) -> int:
 
 
 USAGE = """\
-usage: python -m jobos.client.recorder.windows screen FFMPEG WIDTH HEIGHT TURN FPS GRABBER
+usage: python -m jobos.client.recorder.windows screen FFMPEG WIDTH HEIGHT TURN FPS GRABBER [first]
        python -m jobos.client.recorder.windows sound"""
 
 
 def main(argv=None) -> int:
     """Run one feeder, as `Capture.feeder_command` asks for it."""
     argv = sys.argv[1:] if argv is None else list(argv)
-    screen = (len(argv) == 7 and argv[0] == "screen"
+    # The word `first` makes this the first screen feeder of a run.
+    first = argv[7:] == ["first"]
+    screen = (len(argv) == 7 + first and argv[0] == "screen"
               and all(number.isdecimal() for number in argv[2:6]))
     if not screen and argv != ["sound"]:
         print(USAGE, file=sys.stderr)
@@ -598,7 +608,7 @@ def main(argv=None) -> int:
             still = grab_command(ffmpeg, *shape, fps, "gdigrab", once=True)
         size = (width & ~1) * (height & ~1) * 3 // 2        # one NV12 picture
         return feed_screen(grab_command(ffmpeg, *shape, fps, grabber), size, out, still,
-                           lambda: display_mode() == shape, strict=True)
+                           lambda: display_mode() == shape, strict=first)
     except KeyboardInterrupt:
         # Ctrl-C in the terminal that started the recorder, where it reaches a feeder: the
         # supervisor ends the feeder in that same moment anyway. Ending here closes the
