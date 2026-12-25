@@ -10,15 +10,17 @@ import hashlib
 import hmac
 import http.client
 import json
+import socket
 import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 
-def proof(token, nonce, port):
-    """The proof that a holder of `token` that listens on `port` gives for `nonce`."""
-    message = "jobos proof\n" + nonce + "\n" + str(port)
+def proof(token, nonce, address, port):
+    """The proof that a holder of `token` gives for `nonce` over a connection whose end on
+    its own side has the address `address` and the port `port`."""
+    message = "jobos proof\n" + nonce + "\n" + address + "\n" + str(port)
     return hmac.new(token.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -26,23 +28,24 @@ def shown(token, handler):
     """What a holder of `token` answers to the question that `handler` was sent, for a
     stand-in that is written out where it is used."""
     nonce = parse_qs(urlsplit(handler.path).query).get("nonce", [""])[0]
-    return {"proof": proof(token, nonce, handler.server.server_address[1])}
+    return {"proof": proof(token, nonce, *handler.connection.getsockname()[:2])}
 
 
-# Ways to answer the question. Each takes the nonce that was asked with and the port of
-# the stand-in, and gives the status and the body: bytes, or what is written as JSON. No
-# status, None, has the body sent as it is, as a program does that speaks no HTTP. Nothing
-# at all, None, closes the connection without an answer.
+# Ways to answer the question. Each takes the nonce that was asked with, and the address
+# and the port of the stand-in's own end of the connection that the question came over. It
+# gives the status and the body: bytes, or what is written as JSON. No status, None, has
+# the body sent as it is, as a program does that speaks no HTTP. Nothing at all, None,
+# closes the connection without an answer.
 
 def holder(token):
-    """As a listener does that holds `token`."""
-    return lambda nonce, port: (200, {"proof": proof(token, nonce, port)})
+    """As a listener does that holds `token`: for its own end of the connection."""
+    return lambda nonce, address, port: (200, {"proof": proof(token, nonce, address, port)})
 
 
 def passing_on(to_port):
-    """With what the listener on `to_port` answers: a program that holds no token and asks
-    the server that does."""
-    def answers(nonce, port):
+    """With what the listener on port `to_port` of 127.0.0.1 answers: a program that holds
+    no token and asks the server that does."""
+    def answers(nonce, address, port):
         connection = http.client.HTTPConnection("127.0.0.1", to_port, timeout=10)
         try:
             connection.request("GET", f"/v1/owner/proof?nonce={nonce}")
@@ -55,9 +58,9 @@ def passing_on(to_port):
 
 STRANGERS = {
     "a wrong proof": holder("the-token-of-another-installation"),
-    "no proof": lambda nonce, port: (404, {"error": "not_found",
-                                           "message": "there is nothing at this address"}),
-    "no JSON": lambda nonce, port: (200, b"<html><body>It works!</body></html>"),
+    "no proof": lambda nonce, address, port: (404, {
+        "error": "not_found", "message": "there is nothing at this address"}),
+    "no JSON": lambda nonce, address, port: (200, b"<html><body>It works!</body></html>"),
 }
 """How a program that does not hold the token can answer the question, by what it gives."""
 
@@ -71,8 +74,14 @@ class _Listener(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
+class _Listener6(_Listener):
+    address_family = socket.AF_INET6
+
+
 class StandIn:
-    """A listener on a free port of 127.0.0.1 that ends with the test `test`.
+    """A listener that ends with the test `test`, on a free port of 127.0.0.1 unless `bound`
+    names another address and port of this computer. Where that address cannot be listened
+    on, the test is skipped with a sentence that says so.
 
     `answers` is how it answers the question, one of the ways above. `other`, given the
     method and the path, answers in the same way every request that is neither the question
@@ -82,7 +91,7 @@ class StandIn:
     lower case. `nonces` holds the nonce of every question.
     """
 
-    def __init__(self, test, answers, other=None):
+    def __init__(self, test, answers, other=None, bound=("127.0.0.1", 0)):
         self.answers = answers
         self.other = other or (lambda method, path: (200, {"ok": True}))
         self.asked, self.nonces = [], []
@@ -98,7 +107,11 @@ class StandIn:
             def log_message(self, format, *args):
                 pass
 
-        self.listener = _Listener(("127.0.0.1", 0), Handler)
+        try:
+            self.listener = (_Listener6 if ":" in bound[0] else _Listener)(bound, Handler)
+        except OSError as error:
+            test.skipTest(f"nothing can listen on {bound[0]}, port {bound[1]}, of this "
+                          f"computer: {error}")
         self.port = self.listener.server_address[1]
         thread = threading.Thread(target=self.listener.serve_forever, args=(0.02,))
         thread.start()
@@ -115,7 +128,7 @@ class StandIn:
             answer = 200, {"ok": True, "version": "0.0.1"}
         elif (method, url.path) == ("GET", "/v1/owner/proof"):
             self.nonces.append(parse_qs(url.query).get("nonce", [""])[0])
-            answer = self.answers(self.nonces[-1], self.port)
+            answer = self.answers(self.nonces[-1], *handler.connection.getsockname()[:2])
         else:
             answer = self.other(method, url.path)
         if answer is None:

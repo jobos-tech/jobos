@@ -141,9 +141,16 @@ def holds_token(host: str, port: int, token: str) -> bool:
     token of this installation.
 
     It is asked `GET /v1/owner/proof` with a nonce that is made here, and has
-    `ANSWER_SECONDS` to answer with the HMAC-SHA256 of the nonce and of `port` under the
-    token, as `Service.proof` in `jobos.server.app` makes it. No answer, an answer that is
-    no proof and a wrong proof are all a no. The question carries no token.
+    `ANSWER_SECONDS` to answer with the HMAC-SHA256, under the token, of the nonce and of
+    the address and the port of its end of the connection, as `Service.proof` in
+    `jobos.server.app` makes it. No answer, an answer that is no proof and a wrong proof are
+    all a no. The question carries no token.
+
+    Address and port are read from the connection once it is made, and are not `host` and
+    `port` as they were given: each side signs what it sees of the one connection. A program
+    that listens at another address of this computer and passes the question on to the
+    server hands back a proof that names the address the server was reached at, which is
+    not the one that was reached from here.
 
     A yes says that the listener holds the token, and so that sending it the token tells it
     nothing new. It does not say that the listener is the server: a program of the owner's
@@ -152,6 +159,12 @@ def holds_token(host: str, port: int, token: str) -> bool:
     nonce = secrets.token_hex(16)
     connection = http.client.HTTPConnection(host, port, timeout=ANSWER_SECONDS)
     try:
+        connection.connect()
+        # The listener's end of this connection, as this end sees it. The server's socket is
+        # an IPv4 one, so the server names its end as a dotted address: over a connection of
+        # IPv6, where the end reads otherwise, no answer of the server's is the proof. That
+        # is intended.
+        end = connection.sock.getpeername()[:2]
         connection.request("GET", f"/v1/owner/proof?nonce={nonce}")
         response = connection.getresponse()
         answer = json.loads(response.read())
@@ -162,7 +175,8 @@ def holds_token(host: str, port: int, token: str) -> bool:
     given = answer.get("proof") if isinstance(answer, dict) else None
     if response.status != 200 or not isinstance(given, str):
         return False
-    expected = hmac.new(token.encode("utf-8"), f"jobos proof\n{nonce}\n{port}".encode("utf-8"),
+    expected = hmac.new(token.encode("utf-8"),
+                        f"jobos proof\n{nonce}\n{end[0]}\n{end[1]}".encode("utf-8"),
                         "sha256").hexdigest()
     # Bytes, because the comparison takes no text beyond ASCII, and the answer is anybody's.
     return hmac.compare_digest(given.encode("utf-8", "replace"), expected.encode("utf-8"))

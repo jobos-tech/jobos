@@ -125,7 +125,7 @@ class Server:
             self.host = "127.0.0.1"
         nonce = secrets.token_hex(16)
         try:
-            shown = self._shown(nonce)
+            shown, end = self._shown(nonce)
         except OSError as error:
             if state_file:
                 raise absent from None
@@ -135,9 +135,10 @@ class Server:
         if not token_file:
             raise Failed("The setting `token_file` is empty. `jobos hermes install` sets it.")
         self.token = self._held(token_file)
-        # What a holder of the token answers for this nonce and the port that was asked.
+        # What a holder of the token answers for this nonce over the connection that was
+        # asked: `end` is the address and the port of the listener's end of it.
         expected = hmac.new(self.token.encode("utf-8"),
-                            f"jobos proof\n{nonce}\n{self.port}".encode("utf-8"),
+                            f"jobos proof\n{nonce}\n{end[0]}\n{end[1]}".encode("utf-8"),
                             "sha256").hexdigest()
         # Bytes, because the comparison takes no text beyond ASCII, and the answer is anybody's.
         if shown is None or not hmac.compare_digest(shown.encode("utf-8", "replace"),
@@ -239,33 +240,46 @@ class Server:
             return True         # it exists, and belongs to another account
         return True
 
-    def _shown(self, nonce: str) -> str | None:
+    def _shown(self, nonce: str) -> tuple[str | None, tuple[str, int]]:
         """What the listener at the address gives as its proof that it holds the owner
-        token: it is asked `GET /v1/owner/proof` with `nonce`, without the token, and the
-        token is sent only after this. None when it answers anything but a proof. Raises
-        `OSError` where nothing answers.
+        token, and the address and the port of its end of the connection that it was asked
+        over. It is asked `GET /v1/owner/proof` with `nonce`, without the token, and the
+        token is sent only after this. The proof is None when it answers anything but one.
+        Raises `OSError` where nothing answers.
 
         The proof is the HMAC-SHA256, with the owner token as its key, of the nonce and of
-        the port that was asked, and `__init__` holds it against the token of the token
-        file. A right one says that the listener holds the token, so that sending it the
-        token tells it nothing new. It does not say that the listener is the server the
-        token belongs to: a program of the owner's own account can read the token file,
-        answers as the server would, and needs no pretending.
+        that address and port, and `__init__` holds it against the token of the token file.
+        The two are read from the connection once it is made, and are not the host and the
+        port of the settings: each side signs what it sees of the one connection. A program
+        that listens at another address of this computer and passes the question on to the
+        server hands back a proof that names the address the server was reached at, which
+        is not the one that was reached from here.
+
+        A right proof says that the listener holds the token, so that sending it the token
+        tells it nothing new. It does not say that the listener is the server the token
+        belongs to: a program of the owner's own account can read the token file, answers
+        as the server would, and needs no pretending.
         """
         connection = http.client.HTTPConnection(self.host, self.port,
                                                 timeout=self.ANSWER_SECONDS)
         try:
+            connection.connect()
+            # The listener's end of this connection, as this end sees it. The server's
+            # socket is an IPv4 one, so the server names its end as a dotted address: over
+            # a connection of IPv6, where the end reads otherwise, no answer of the
+            # server's is the proof. That is intended.
+            end = connection.sock.getpeername()[:2]
             connection.request("GET", f"/v1/owner/proof?nonce={nonce}")
             response = connection.getresponse()
             answer = json.loads(response.read())
         except OSError:
             raise       # nothing answered, also where the connection was closed on the question
         except (http.client.HTTPException, ValueError):
-            return None         # it answered, and not as a JobOS server does
+            return None, end        # it answered, and not as a JobOS server does
         finally:
             connection.close()
         given = answer.get("proof") if isinstance(answer, dict) else None
-        return given if response.status == 200 and isinstance(given, str) else None
+        return (given if response.status == 200 and isinstance(given, str) else None), end
 
     @staticmethod
     def _unshown(address: str, token_file: str, windows: bool) -> str:

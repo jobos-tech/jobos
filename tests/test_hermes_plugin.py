@@ -62,11 +62,12 @@ class Wire:
     carried, and answers a request from `answers` by its path, or by its method and its
     path where a test tells the two apart: a status and what to say, as bytes or as
     something to write as JSON, or an exception that the connection raises instead. It is
-    the connection and the answer in one.
+    the connection, its socket and the answer in one.
 
     Asked to show that it holds the owner token, it answers as a listener does that holds
     `token`, which is what the tests write into their token file, unless `answers` has
-    another answer for that address.
+    another answer for that address. The other end of a connection is where the connection
+    was meant to go, and the proof is made for that end.
     """
 
     def __init__(self, answers, token="the-owner-token-of-tests"):
@@ -81,7 +82,14 @@ class Wire:
         self.opened.append((host, port))
         self.waits.append(timeout)
         self.host, self.port = host, port
+        self.sock = None        # as `http.client` has it until the connection is made
         return self
+
+    def connect(self):
+        self.sock = self
+
+    def getpeername(self):
+        return self.host, self.port
 
     def request(self, method, target, body=None, headers=None):
         self.method, self.path = method, target.partition("?")[0]
@@ -94,7 +102,7 @@ class Wire:
     def getresponse(self):
         unknown = 404, {"error": "not_found"}
         if self.path == "/v1/owner/proof":
-            unknown = 200, {"proof": proof(self.token, self.nonce, self.port)}
+            unknown = 200, {"proof": proof(self.token, self.nonce, *self.getpeername())}
         answer = self.answers.get((self.method, self.path), self.answers.get(self.path, unknown))
         if isinstance(answer, Exception):
             raise answer

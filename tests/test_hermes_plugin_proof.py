@@ -29,9 +29,9 @@ TOKEN = "the-owner-token-of-these-tests"
 ANSWERED = {"job": "acme", "computers": []}
 
 WAYS = {
-    "another status": lambda nonce, port: (500, {"proof": proof(TOKEN, nonce, port)}),
+    "another status": lambda *asked: (500, {"proof": proof(TOKEN, *asked)}),
     "no JSON": STRANGERS["no JSON"],
-    "no proof": lambda nonce, port: (200, {"ok": True, "version": "0.0.1"}),
+    "no proof": lambda *asked: (200, {"ok": True, "version": "0.0.1"}),
     "a wrong proof": STRANGERS["a wrong proof"],
 }
 """The four ways in which an answer to the question is no proof."""
@@ -85,8 +85,14 @@ class Case(unittest.TestCase):
         common = {"job": "acme", "token_file": str(self.token_file)}
         return {"the state file": common | {"server": "http://127.0.0.1:9",
                                             "state_file": str(self.state_file)},
-                "the setting `server`": common | {"server": f"http://{host}:{port}",
+                "the setting `server`": common | {"server": self.address(port, host),
                                                   "state_file": ""}}
+
+    @staticmethod
+    def address(port, host="127.0.0.1"):
+        """The address of a listener as a setting and a sentence show it: an address of
+        IPv6 stands in brackets."""
+        return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
 
     def said(self, name, settings, **args):
         """The whole answer of a tool, as the text that Hermes is given."""
@@ -103,7 +109,7 @@ class Case(unittest.TestCase):
     def not_shown(self, port, host="127.0.0.1"):
         """What a tool answers where what listens on `port` did not show that it holds the
         token of the test's token file."""
-        return {"error": tools.Server._unshown(f"http://{host}:{port}", str(self.token_file),
+        return {"error": tools.Server._unshown(self.address(port, host), str(self.token_file),
                                                os.name == "nt")}
 
     def closed_port(self):
@@ -130,34 +136,38 @@ class Asking(Case):
         self.assertEqual(len(EVERY_TOOL), 7)
 
     def test_an_answer_that_is_no_proof_or_a_wrong_one_is_none_whatever_it_is(self):
-        def right(nonce, port):
-            return proof(TOKEN, nonce, port)
+        def right(nonce, address, port):
+            return proof(TOKEN, nonce, address, port)
 
+        # `asked` is the nonce of the question, and the address and the port of the
+        # stand-in's end of the connection: what the right proof is made of.
         answers = dict(STRANGERS) | {
-            "a proof that is no text": lambda nonce, port: (200, {"proof": 7}),
-            "a proof that is a list": lambda nonce, port: (200, {"proof": [right(nonce, port)]}),
-            "an empty proof": lambda nonce, port: (200, {"proof": ""}),
-            "the proof in a list": lambda nonce, port: (200, [right(nonce, port)]),
-            "the proof and no object": lambda nonce, port: (200, right(nonce, port)),
+            "a proof that is no text": lambda *asked: (200, {"proof": 7}),
+            "a proof that is a list": lambda *asked: (200, {"proof": [right(*asked)]}),
+            "an empty proof": lambda *asked: (200, {"proof": ""}),
+            "the proof in a list": lambda *asked: (200, [right(*asked)]),
+            "the proof and no object": lambda *asked: (200, right(*asked)),
             "the right proof in capital letters":
-                lambda nonce, port: (200, {"proof": right(nonce, port).upper()}),
+                lambda *asked: (200, {"proof": right(*asked).upper()}),
             "the right proof and one digit more":
-                lambda nonce, port: (200, {"proof": right(nonce, port) + "0"}),
+                lambda *asked: (200, {"proof": right(*asked) + "0"}),
             "the right proof but for its last digit":
-                lambda nonce, port: (200, {"proof": right(nonce, port)[:-1]}),
+                lambda *asked: (200, {"proof": right(*asked)[:-1]}),
             "the proof of another nonce":
-                lambda nonce, port: (200, {"proof": right("0" * 32, port)}),
+                lambda nonce, address, port: (200, {"proof": right("0" * 32, address, port)}),
+            "the proof of another address":
+                lambda nonce, address, port: (200, {"proof": right(nonce, "127.0.0.2", port)}),
             "the proof of another port":
-                lambda nonce, port: (200, {"proof": right(nonce, port + 1)}),
+                lambda nonce, address, port: (200, {"proof": right(nonce, address, port + 1)}),
             "the proof of another token":
-                lambda nonce, port: (200, {"proof": proof(TOKEN + "x", nonce, port)}),
-            "a proof that is no ASCII": lambda nonce, port: (200, {"proof": "\u00e9" * 64}),
+                lambda *asked: (200, {"proof": proof(TOKEN + "x", *asked)}),
+            "a proof that is no ASCII": lambda *asked: (200, {"proof": "\u00e9" * 64}),
             "a proof that is half a character":
-                lambda nonce, port: (200, b'{"proof": "\\ud83d"}'),
-            "an answer that is not UTF-8": lambda nonce, port: (200, b'{"proof": "\xff"}'),
-            "an empty answer": lambda nonce, port: (200, b""),
+                lambda *asked: (200, b'{"proof": "\\ud83d"}'),
+            "an answer that is not UTF-8": lambda *asked: (200, b'{"proof": "\xff"}'),
+            "an empty answer": lambda *asked: (200, b""),
             "an answer that is no HTTP":
-                lambda nonce, port: (None, b"220 mail.example.com ready\r\n"),
+                lambda *asked: (None, b"220 mail.example.com ready\r\n"),
         }
         stand_in = StandIn(self, None, other=as_a_server)
         for way, how in answers.items():
@@ -202,12 +212,12 @@ class Asking(Case):
                                wraps=hmac.compare_digest) as compared:
             self.assertEqual(self.call("jobos_computers", settings), ANSWERED)
         [call] = compared.call_args_list
-        expected = proof(TOKEN, stand_in.nonces[0], stand_in.port).encode()
+        expected = proof(TOKEN, stand_in.nonces[0], "127.0.0.1", stand_in.port).encode()
         self.assertEqual(call.args, (expected, expected))
 
-    def test_a_listener_that_passes_the_question_on_to_the_server_gets_no_token(self):
-        """The server answers for the port it listens on itself, so its answer is of no use
-        to a program that listens on another port and hands the question on."""
+    def server(self):
+        """A JobOS server with the job `acme` whose owner token is the one of the token
+        file, on a free port of 127.0.0.1. The port."""
         store = Store(self.tmp / "server.db")
         self.addCleanup(store.close)
         server = make_server(Service(store, Archive(self.tmp), TOKEN))
@@ -215,7 +225,13 @@ class Asking(Case):
         threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(server.shutdown)
         store.add_job("acme", "Acme Ltd")
-        stand_in = StandIn(self, passing_on(server.server_address[1]), other=as_a_server)
+        return server.server_address[1]
+
+    def test_a_listener_that_passes_the_question_on_to_the_server_gets_no_token(self):
+        """The server answers for the port that the question reached it at, so its answer is
+        of no use to a program that listens on another port and hands the question on."""
+        real = self.server()
+        stand_in = StandIn(self, passing_on(real), other=as_a_server)
         for by, settings in self.found(stand_in.port).items():
             with self.subTest(found_by=by):
                 self.assertEqual(self.call("jobos_computers", settings),
@@ -223,8 +239,44 @@ class Asking(Case):
         self.assertEqual(len(stand_in.nonces), 2, "the stand-in was asked")
         self.assertEqual(stand_in.credentials(), [])
         # The control: the server itself, where the settings name its own port.
-        for settings in self.found(server.server_address[1]).values():
+        for settings in self.found(real).values():
             self.assertEqual(self.call("jobos_computers", settings), ANSWERED)
+
+    def test_a_listener_on_the_servers_port_at_another_address_gets_no_token(self):
+        """A program of another account can listen on the server's port at another address
+        of this computer, here `::1`, and hand the question on to the server. The port of
+        the server's answer is then the one that was asked. The address is not: the server
+        answers for its own end of the connection from that program, at 127.0.0.1."""
+        real = self.server()
+        stand_in = StandIn(self, passing_on(real), other=as_a_server, bound=("::1", real))
+        for by, settings in self.found(real, "::1").items():
+            with self.subTest(found_by=by):
+                self.assertEqual(self.call("jobos_computers", settings),
+                                 self.not_shown(real, "::1"))
+        self.assertEqual(stand_in.requests(), [("GET", "/v1/owner/proof")] * 2)
+        self.assertEqual(stand_in.credentials(), [])
+        # The controls: what it handed back is the server's own proof, made for the
+        # server's address, and the server is taken by it where it is asked itself.
+        status, handed = passing_on(real)("0" * 32, "::1", real)
+        self.assertEqual((status, json.loads(handed)),
+                         (200, {"proof": proof(TOKEN, "0" * 32, "127.0.0.1", real)}))
+        for settings in self.found(real).values():
+            self.assertEqual(self.call("jobos_computers", settings), ANSWERED)
+
+    def test_what_the_proof_names_is_the_address_that_the_connection_reached(self):
+        """The address is read from the connection and not from the text that named it, so
+        a listener that holds the token is taken however its address was written. An
+        address of IPv6 can be written in more than one way, so the stand-in listens on
+        `::1`, where the server itself never does."""
+        stand_in = StandIn(self, holder(TOKEN), other=as_a_server, bound=("::1", 0))
+        for written in ("::1", "0:0:0:0:0:0:0:1"):
+            for by, settings in self.found(stand_in.port, written).items():
+                with self.subTest(written=written, found_by=by):
+                    self.assertEqual(self.call("jobos_computers", settings), ANSWERED)
+        stand_in.answers = STRANGERS["a wrong proof"]
+        for settings in self.found(stand_in.port, "0:0:0:0:0:0:0:1").values():
+            self.assertEqual(self.call("jobos_computers", settings),
+                             self.not_shown(stand_in.port, "0:0:0:0:0:0:0:1"))
 
     def test_where_nothing_answers_the_token_file_is_not_opened(self):
         """A file that cannot be read stands where the token file belongs. The sentence is
@@ -232,7 +284,7 @@ class Asking(Case):
         answered."""
         self.token_file.unlink()
         self.token_file.mkdir()
-        stand_in = StandIn(self, lambda nonce, port: None, other=as_a_server)
+        stand_in = StandIn(self, lambda *asked: None, other=as_a_server)
         for what, port in (("nothing listens", self.closed_port()),
                            ("a listener that closes without an answer", stand_in.port)):
             by_file, by_setting = self.found(port).values()
