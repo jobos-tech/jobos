@@ -1266,4 +1266,11 @@ if __name__ == "__main__":
         # program has let go of what it held: the holder its session and its socket, the
         # feeder its pipeline. A traceback in the recorder's log would say nothing.
         code = 0
+    try:
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # ffmpeg ended before its feeder, and what it did not take is still in the buffer.
+        # Python would try to write that once more as the program ends, complain about the
+        # closed pipe in the recorder's log and put a status of its own in the place of `code`.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     sys.exit(code)

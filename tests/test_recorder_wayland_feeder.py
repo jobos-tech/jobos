@@ -1,12 +1,16 @@
-"""What the feeder of a Wayland share passes on to ffmpeg, whatever comes in one read.
+"""What the feeder of a Wayland share passes on to ffmpeg, whatever comes in one read, and how
+it ends when ffmpeg has ended before it.
 
-A shell script stands for GStreamer. It writes the stream in the pieces that a test gives it,
-each when the feeder asks for more, so that a piece is one read of the feeder's however fast or
-slow this computer is.
+A shell script stands for GStreamer. In the tests of the reads it writes the stream in the pieces
+that a test gives it, each when the feeder asks for more, so that a piece is one read of the
+feeder's however fast or slow this computer is.
 """
 
 import io
 import itertools
+import os
+import signal
+import time
 import unittest
 from unittest import mock
 
@@ -116,6 +120,54 @@ class Silence(Reads):
         self.assertGreater(4 * (len(pictures) - 1), linux.SLEPT_SECONDS)
         with mock.patch.object(linux.time, "time", lambda: 100.0 + 4 * self.asked):
             self.assertEqual(self.feed(*pictures), (0, b"".join(pictures)))
+
+
+@stand_ins.linux_only
+class ReaderGone(stand_ins.Desktop):
+    """The program `feed` when ffmpeg ends before it, as it does on a full disk. What ffmpeg did
+    not take must not come up again as the program ends: Python would write two lines about it
+    into the recorder's log, and end the program with a status of its own."""
+
+    feeder = stand_ins.FeederProgram.feeder
+    fed = stand_ins.FeederProgram.fed
+
+    def setUp(self):
+        super().setUp()
+        self.address = self.root / "runtime" / "holder.sock"
+        # Where this is set, Python has no buffer, and nothing could come up again from it.
+        os.environ.pop("PYTHONUNBUFFERED", None)
+        # A stream without an end, in pieces that Python keeps in its buffer until it writes them.
+        self.program("gst-launch-1.0", "while :; do head -c 4000 /dev/zero; sleep 0.01; done")
+
+    def ended(self, feeder):
+        """The status and the complaints of `feeder`."""
+        with feeder.stderr:
+            return feeder.wait(timeout=60), feeder.stderr.read()
+
+    def test_a_feeder_whose_reader_went_before_the_first_picture(self):
+        self.assertEqual(self.ended(self.fed(b"", read=False)), (1, b""))
+
+    def test_a_feeder_whose_reader_went_in_the_middle_of_the_stream(self):
+        feeder = self.fed(b"")
+        with feeder.stdout:
+            self.assertEqual(feeder.stdout.read(1), b"\0")
+        self.assertEqual(self.ended(feeder), (1, b""))
+
+    def test_an_interrupt_from_the_terminal_that_ends_both(self):
+        """It comes while the feeder waits for ffmpeg to take more, and ffmpeg ends first."""
+        import fcntl
+        import termios
+        feeder = self.fed(b"")
+        with feeder.stdout:
+            # The pipe is full once it does not grow any more although the stream goes on.
+            lying = None
+            for _ in range(100):
+                time.sleep(0.2)
+                before, lying = lying, fcntl.ioctl(feeder.stdout, termios.FIONREAD, bytes(4))
+                if lying == before and any(lying):
+                    break
+            feeder.send_signal(signal.SIGINT)
+        self.assertEqual(self.ended(feeder), (0, b""))
 
 
 if __name__ == "__main__":
