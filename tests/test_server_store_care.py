@@ -46,5 +46,81 @@ class ShortNames(unittest.TestCase):
         self.assertEqual(store.add_job("console")["slug"], "console")
 
 
+class Standing:
+    """Stands around the connection of a `Store` and runs its statements, but for one that
+    begins with words a test names in `instead`: such a statement is answered once by what
+    is given for those words, which raises."""
+
+    def __init__(self, connection):
+        self.connection = connection
+        self.instead = {}       # the first words of a statement: what answers it, once
+        self.failed = []        # the statements that SQLite itself refused
+
+    def execute(self, statement, *values):
+        for words in list(self.instead):
+            if statement.startswith(words):
+                self.instead.pop(words)()
+        try:
+            return self.connection.execute(statement, *values)
+        except sqlite3.Error:
+            self.failed.append(statement)
+            raise
+
+    def close(self):
+        self.connection.close()
+
+
+class Statements(unittest.TestCase):
+    """A change whose statement fails inside its transaction. What failed is the caller's to
+    see, and every later call uses the same connection, so the transaction of the failed
+    change must not stay open on it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(Path(tmp.name) / "server.db")
+        self.addCleanup(self.store.close)
+        self.standing = self.store._connection = Standing(self.store._connection)
+
+    def add(self, slug):
+        """Add a job. Returns the error that reached the caller, if one did."""
+        try:
+            self.store.add_job(slug)
+        except Exception as error:
+            return error
+        return None
+
+    def test_a_statement_that_fails_is_rolled_back_and_the_next_change_goes_through(self):
+        busy = sqlite3.OperationalError("database is locked")
+
+        def insert():
+            raise busy
+
+        self.standing.instead["INSERT INTO jobs"] = insert
+        self.assertIs(self.add("acme"), busy, "the error reaches the caller as it was")
+        error = self.add("globex")
+        self.assertIsNone(error, f"the next change failed: {error}")
+        self.assertEqual([job["slug"] for job in self.store.jobs()], ["globex"])
+        self.assertEqual(self.standing.failed, [])
+
+    def test_a_rollback_that_fails_as_well_does_not_hide_the_error_of_the_statement(self):
+        """SQLite ends a transaction itself where it cannot go on, as on a full disk. The
+        rollback that follows the failed statement is then refused, with words that say
+        nothing of the cause."""
+        full = sqlite3.OperationalError("database or disk is full")
+
+        def insert():
+            self.standing.connection.execute("ROLLBACK")
+            raise full
+
+        self.standing.instead["INSERT INTO jobs"] = insert
+        self.assertIs(self.add("acme"), full, "the statement's error reaches the caller")
+        self.assertEqual(self.standing.failed, ["ROLLBACK"],
+                         "the failed statement was followed by a rollback, which SQLite refused")
+        error = self.add("globex")
+        self.assertIsNone(error, f"the next change failed: {error}")
+        self.assertEqual([job["slug"] for job in self.store.jobs()], ["globex"])
+
+
 if __name__ == "__main__":
     unittest.main()

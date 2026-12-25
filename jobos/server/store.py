@@ -271,16 +271,19 @@ class Store:
         """One transaction that takes the write lock at its start, so that what it read still
         holds when it writes, also against another process.
 
-        A commit that fails is followed by a rollback, because every later call uses this
-        one connection and could not begin a transaction inside one that was left open.
-        The error of the commit is raised, whatever becomes of the rollback.
+        A statement or a commit that fails is followed by a rollback, because every later
+        call uses this one connection and could not begin a transaction inside one that was
+        left open. What failed is raised, whatever becomes of the rollback.
         """
         with self._lock:
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 yield self._connection
             except BaseException:
-                self._connection.execute("ROLLBACK")
+                # As after a commit that fails, below: a rollback that SQLite refuses must
+                # not take the place of the error that the statement raised.
+                with contextlib.suppress(sqlite3.Error):
+                    self._connection.execute("ROLLBACK")
                 raise
             try:
                 self._connection.execute("COMMIT")
