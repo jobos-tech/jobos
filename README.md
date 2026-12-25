@@ -113,12 +113,13 @@ kept:
 
   A recording is closed every five minutes on the clock and reaches the server shortly after.
   The setup names the next two ends of a period: a recorder that begins its first recording only
-  after the first of them, as on a slow computer, closes it at the second. Ctrl-C ends the
-  waiting and not the recorder, and after ten minutes the setup stops waiting by itself. The
-  picture is written for your account alone. Where the recorder does not record a minute after
-  it started, for one because no picture of the screen has been written yet, the setup says what
-  the recorder is doing, names `jobos client status` and `jobos client check` for later, and
-  does not wait for a first recording.
+  after the first of them, as on a slow computer, closes it at the second. While it waits, one
+  line of the terminal counts down to the next end. Ctrl-C ends the waiting and not the
+  recorder, and two minutes after the second end the setup stops waiting by itself, which is
+  seven to twelve minutes after it began to wait. The picture is written for your account alone.
+  Where the recorder does not record a minute after it started, for one because no picture of
+  the screen has been written yet, the setup says what the recorder is doing, names `jobos
+  client status` and `jobos client check` for later, and does not wait for a first recording.
 - **On a JobOS server on another computer.** The setup asks for the line that `jobos server
   invite JOB` printed there ([More computers](#more-computers)), pairs this computer with that
   server and starts the recorder.
@@ -145,7 +146,8 @@ short name, which is made from the name and is what the other commands take: `Ac
 and `Acme Ltd` gives `acme-ltd`. A short name cannot be one of the names that Windows keeps for
 its devices: `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`. A job's
 recordings are kept in a directory of its short name, and Windows makes no directory of such a
-name, so the server refuses these names on every system and says why.
+name, so the server refuses these names on every system and says why. The setup refuses a name
+that gives such a short name and asks for another; with `--yes` it ends there and names `--job`.
 
 ## The same by hand
 
@@ -233,8 +235,10 @@ after `jobos server stop` or `jobos client stop`. On Linux a server that fails a
 after a longer wait each time, from ten seconds up to five minutes, so that a server that cannot
 start as it is set up, with a wrong value in its settings or with its address taken by another
 server, is not started every ten seconds. Once that is corrected, the next start brings the
-server back, at most five minutes later. This needs systemd 254 or later; an older systemd goes
-on starting it every ten seconds. On Windows the entry starts it at login and at no other time.
+server back, at most five minutes later. `jobos server autostart on` starts it without that
+wait, which was seen with systemd 257 and not with an older one. The longer wait needs systemd
+254 or later; an older systemd goes on starting the server every ten seconds. On Windows the
+entry starts it at login and at no other time.
 
 An entry that an earlier JobOS installed keeps the text it was written with. `jobos server
 autostart on` or `jobos client autostart on` writes it anew, and starts the server or the
@@ -556,8 +560,11 @@ hermes install` again for each agent, and restart a Hermes gateway that is runni
 
 Tried with Hermes Agent 1.1.0 on Debian 13, when the plugin had the first three tools: `hermes
 plugins doctor` and `hermes plugins validate` accepted it, and Hermes loaded it and called the
-three. The two tools for meetings and the way the plugin now finds the server have not been
-tried with Hermes, and no tool has been used in a chat with a model yet.
+three. What the plugin asks of Hermes for the rest, a section of the system prompt, a skill and
+a cron job that is made, changed, paused and resumed, was tried on that Hermes with a plugin
+written for the trial. The plugin itself has not been tried with Hermes since: not the tools for
+meetings and notes, the way it finds the server, what a chat starts with, or the daily pass. No
+tool has been used in a chat with a model yet.
 
 ### What the agent knows and remembers
 
@@ -666,9 +673,11 @@ starting, with a line that names the setting.
 A `server.json` that cannot be read as settings keeps the server from starting too: a file that
 is not JSON, for which the line names the file and the line and column at which reading stopped,
 a file that is JSON and not an object, and a file that is not text in UTF-8. The line says to
-correct the file or to remove it; without the file the server runs with no settings. The other
-commands read the file more loosely. To them a file that is not JSON is no settings, so `jobos
-server invite` then prints its line with the address that a server without settings listens on.
+correct the file or to remove it; without the file the server runs with no settings. A byte
+order mark in front of the text, as some editors on Windows write one, is read past. The other
+commands read the file more loosely. To them a file of these three kinds is no settings, so
+`jobos server invite` then prints its line with the address that a server without settings
+listens on.
 
 `jobos --home DIR` before any command, like the variable `JOBOS_HOME`, puts the three directories
 under `DIR`. That is how a second, separate copy of JobOS runs on one account. It has a pairing,
