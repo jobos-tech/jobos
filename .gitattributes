@@ -1,0 +1,5 @@
+# `git archive` writes the commit that it packs into this file, in the place of the
+# placeholder that the file holds, and the code host packs the archive of a branch the same
+# way. `jobos --version` names that commit after an install from such an archive
+# (`jobos/about.py`).
+jobos/commit.txt export-subst
