@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,12 +12,18 @@ from unittest import mock
 
 import jobos
 from jobos import cli
+from tests.test_about import not_installed
+
+VERSION = rf"jobos {re.escape(jobos.__version__)}( \([0-9a-f]{{7}}\))?"
+"""What `jobos --version` prints: the version of the package and, where the JobOS that runs
+these tests was installed from a Git repository, the commit that was installed."""
 
 
 class CommandLine(unittest.TestCase):
     def test_version_is_printed(self):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as stop:
+        with not_installed(), contextlib.redirect_stdout(out), \
+                self.assertRaises(SystemExit) as stop:
             cli.main(["--version"])
         self.assertEqual(stop.exception.code, 0)
         self.assertEqual(out.getvalue().strip(), f"jobos {jobos.__version__}")
@@ -43,7 +50,7 @@ class CommandLine(unittest.TestCase):
             [sys.executable, "-m", "jobos", "--version"], capture_output=True, text=True
         )
         self.assertEqual(done.returncode, 0)
-        self.assertEqual(done.stdout.strip(), f"jobos {jobos.__version__}")
+        self.assertRegex(done.stdout, rf"^{VERSION}\n$")
 
 
 ACCENT, FACE = "\u00e9", "\U0001f600"

@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -17,9 +18,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import jobos
 from jobos import cli, paths, ring
 from jobos.server import play, retention, run, running
 from jobos.server.store import Store
+from tests.test_about import GIT, installed, not_installed
 
 LIMIT = 60
 """Seconds a test waits at most for what is due at once. A server that works never takes
@@ -172,6 +175,30 @@ class Case(unittest.TestCase):
         """The names of what lies in the server's data and state directories."""
         return sorted(path.name for directory in (self.dirs.data, self.dirs.state)
                       for path in directory.iterdir())
+
+
+class FirstLine(Case):
+    """The first line of a server's log names what runs. A server goes on with the code that
+    it loaded when uv replaces the files under it, so this line and `jobos --version` tell
+    whether the server that runs is the JobOS that is installed."""
+
+    def first(self):
+        """The line that a server logs once it listens."""
+        with self.assertLogs(run.log, level="INFO") as logged:
+            self.assertEqual(self.started(), 0)
+        (line,) = [record.getMessage() for record in logged.records
+                   if "listening on" in record.getMessage()]
+        return line
+
+    def test_it_names_the_commit_of_an_install_from_a_git_repository(self):
+        with installed(GIT):
+            self.assertRegex(self.first(), rf"^JobOS server {re.escape(jobos.__version__)} "
+                                           r"\(0123456\) listening on 127\.0\.0\.1:\d+, data in ")
+
+    def test_otherwise_it_names_the_version_of_the_package(self):
+        with not_installed():
+            self.assertRegex(self.first(), rf"^JobOS server {re.escape(jobos.__version__)} "
+                                           r"listening on 127\.0\.0\.1:\d+, data in ")
 
 
 class Settings(Case):

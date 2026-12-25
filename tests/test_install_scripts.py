@@ -118,7 +118,7 @@ elif words[:2] == ["tool", "install"]:
 elif name == "jobos":
     if damaged:
         sys.exit("error: this stand-in is the command of a damaged environment")
-    print("jobos 0.0.1")
+    print(os.environ.get("STAND_IN_VERSION", "jobos 0.0.1"))
 '''
 
 
@@ -220,6 +220,18 @@ class SecondRun:
         self.assertIn("\nInstalled: jobos 0.0.1\nSet this computer up with:\n", out)
         for words in (UP_TO_DATE, "anew", BESIDE, OLDER):
             self.assertNotIn(words, out)
+
+    def test_the_version_is_shown_as_the_installed_jobos_gives_it(self):
+        """With the commit of an install from a Git repository, by which a person tells
+        the JobOS that was installed from the one that still runs."""
+        self.stand_in("uv", self.bin)
+        code, out, err = self.run_script(STAND_IN_VERSION="jobos 0.0.1 (0123abc)")
+        self.assertEqual(code, 0, err)
+        self.assertIn("\nInstalled: jobos 0.0.1 (0123abc)\nSet this computer up with:\n", out)
+        code, out, err = self.run_script(JOBOS_SOURCE=None,
+                                         STAND_IN_VERSION="jobos 0.0.1 (4567def)")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1 (4567def)\n{OLDER}"), out)
 
     def test_a_second_run_asks_for_the_upgrade_and_installs_nothing(self):
         self.stand_in("uv", self.bin)

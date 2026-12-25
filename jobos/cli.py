@@ -8,7 +8,21 @@ import os
 import sys
 from pathlib import Path
 
-from jobos import __version__, paths
+from jobos import about, paths
+
+
+class _Version(argparse.Action):
+    """`--version`: print `jobos` with its version, and end as the action of argparse does.
+
+    The version names the commit of an install from a Git repository, which is read from
+    the metadata of the installed package (`about.version`). It is read here, when the
+    option is given, and not where the parser is built: a parser is built for every
+    command, and no other command needs the metadata.
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(f"jobos {about.version()}")
+        parser.exit()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -16,7 +30,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="jobos",
         description="Records the work on a job and keeps it, per job, for an agent to use.",
     )
-    parser.add_argument("--version", action="version", version=f"jobos {__version__}")
+    parser.add_argument("--version", action=_Version, nargs=0, default=argparse.SUPPRESS,
+                        help="show program's version number and exit")
     parser.add_argument("--home", metavar="DIR",
                         help="keep the files of this run under DIR, as the variable JOBOS_HOME "
                              "does: a second, separate copy of JobOS on one account")

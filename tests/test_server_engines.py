@@ -15,12 +15,12 @@ import tomllib
 import types
 import unittest
 import wave
-from importlib import metadata
 from pathlib import Path
 from unittest import mock
 
 from jobos import programs
 from jobos.server import engines, transcribe
+from tests.test_about import installed, not_installed
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -97,36 +97,6 @@ class Word:
 def timed(*words):
     """Words from `(start, end, word)`, with the space before each."""
     return [Word(start, end, " " + word) for start, end, word in words]
-
-
-def installed(said):
-    """Stand in for the JobOS that is installed for this Python, for the length of a `with`.
-
-    `said` is what its metadata says of where it was installed from: the object that the
-    file `direct_url.json` holds, the text of that file as it is, or None for a JobOS
-    without the file. Nothing is read of the packages that this computer has.
-    """
-    class Distribution:
-        def read_text(self, filename):
-            if filename != "direct_url.json":
-                return None
-            return json.dumps(said) if isinstance(said, dict) else said
-
-    def distribution(name):
-        if name != "jobos":
-            raise metadata.PackageNotFoundError(name)
-        return Distribution()
-
-    return mock.patch.object(metadata, "distribution", distribution)
-
-
-def not_installed():
-    """As where JobOS runs from a directory of its source and no package of it is
-    installed, for the length of a `with`."""
-    def distribution(name):
-        raise metadata.PackageNotFoundError(name)
-
-    return mock.patch.object(metadata, "distribution", distribution)
 
 
 def on_python(version):

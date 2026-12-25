@@ -65,7 +65,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from jobos import programs
+from jobos import about, programs
 
 log = logging.getLogger("jobos.server.engines")
 # The running server writes a warning from here into its log. A command prints what
@@ -210,16 +210,13 @@ def _importable(name: str) -> bool:
 def _source() -> str:
     """What the JobOS that runs was installed from, as `uv tool install` is given it.
 
-    The metadata of an installed package says so in its file `direct_url.json`, whose form
-    the packaging specifications fix: a Git repository by its address, with the revision
-    where one was asked for at the install, and a directory of this computer by its
-    `file:` address. Where there is no such file, where it cannot be read and where it
+    The metadata of the installed package says so (`about.origin`): a Git repository by
+    its address, with the revision where one was asked for at the install, and a directory
+    of this computer by its `file:` address. Where the metadata says nothing and where it
     names anything else, the answer is the public repository.
     """
     try:
-        # Imported here and not above, as in `_points`.
-        from importlib import metadata
-        said = json.loads(metadata.distribution("jobos").read_text("direct_url.json"))
+        said = about.origin()
         if "vcs_info" in said and said["vcs_info"]["vcs"] == "git":
             asked = said["vcs_info"].get("requested_revision")
             return "git+" + said["url"] + ("@" + asked if asked else "")
@@ -232,7 +229,7 @@ def _source() -> str:
             if address.scheme == "file" and not address.netloc:
                 return url2pathname(address.path)
     except Exception:
-        # No package, no file, text that is not JSON, or JSON of another form.
+        # A part that is missing, or one of another form than the specifications give it.
         pass
     return REPOSITORY
 

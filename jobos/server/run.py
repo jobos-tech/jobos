@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 import jobos
-from jobos import files, paths
+from jobos import about, files, paths
 from jobos.server import engines, meetings, play, retention, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
@@ -265,7 +265,9 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     running = dirs.state / "server.json"
     files.write_json(running, {"pid": os.getpid(), "host": bound_host, "port": bound_port,
                                "started_at": time.time(), "version": jobos.__version__})
-    log.info("JobOS server %s listening on %s:%s, data in %s", jobos.__version__, bound_host,
+    # With the commit of the install, as `jobos --version` gives it: the server goes on with
+    # the code that it loaded when a newer JobOS is installed under it.
+    log.info("JobOS server %s listening on %s:%s, data in %s", about.version(), bound_host,
              bound_port, dirs.data)
 
     if threading.current_thread() is threading.main_thread():
