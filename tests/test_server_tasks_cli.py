@@ -57,10 +57,13 @@ class CommandCase(unittest.TestCase):
 
     def run_command(self, *words, encoding="utf-8"):
         """Run `jobos server ...`. Returns the status, what it printed, and what it said
-        on stderr. `encoding` is the one of the terminal it prints to."""
+        on stderr. `encoding` is the one of the terminal it prints to, and the one that
+        the person is taken to have named: on Windows a command writes UTF-8 to an output
+        that is no console otherwise."""
         out, err = io.BytesIO(), io.StringIO()
         terminal = io.TextIOWrapper(out, encoding=encoding, newline="\n")
-        with contextlib.redirect_stdout(terminal), contextlib.redirect_stderr(err):
+        with mock.patch.dict(os.environ, {"PYTHONIOENCODING": encoding}), \
+                contextlib.redirect_stdout(terminal), contextlib.redirect_stderr(err):
             try:
                 code = cli.main(["server", *words])
             except SystemExit as stop:     # argparse ends so, for wrong usage and for help

@@ -63,14 +63,19 @@ ESCAPED = "\\xe9", "\\U0001f600"
 
 class Output(unittest.TestCase):
     """What a command prints where the encoding of its output lacks a character. A note, a
-    transcript and the name of a computer hold what other people wrote, and a file or a
-    pipe on Windows is written in an older encoding by a Python before 3.15."""
+    transcript and the name of a computer hold what other people wrote, and an output is in
+    an older encoding where the person's locale or `PYTHONIOENCODING` names one."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.home = self.tmp / "home"
+        # The encoding of these tests' streams is named, as by a person who wants it: on
+        # Windows a command writes UTF-8 to an output that is no console otherwise.
+        named = mock.patch.dict(os.environ, {"PYTHONIOENCODING": "ascii"})
+        named.start()
+        self.addCleanup(named.stop)
 
     def jobos(self, encoding, *words):
         """`jobos` with these words in a process of its own, whose output is in `encoding`

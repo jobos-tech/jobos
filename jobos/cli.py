@@ -62,14 +62,39 @@ def _paths(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_utf8_where_windows_would_not(platform: str | None = None) -> None:
+    """On Windows, have a standard output and a standard error that are no console write
+    UTF-8.
+
+    Python before 3.15 writes a file or a pipe there in the code page of Windows, which
+    lacks most characters. A brief or a transcript with one of them came out with an
+    escape in the place of the character, where a program that reads the output and a
+    person who opens the file expect the text. Python writes UTF-8 there from 3.15 on, and
+    this has every Python do so.
+
+    A console is left as Python opened it. So is every stream where the person has named
+    an encoding in `PYTHONIOENCODING`: Python opened the streams in that one, and it is
+    what the person asked for. Nothing else about a stream changes, and a stream that
+    cannot be told is left as it is, as `_escape_what_the_output_lacks` leaves it. On
+    another system nothing is done, whatever `platform` names in the place of this one:
+    there the encoding of an output is that of the person's locale.
+    """
+    platform = sys.platform if platform is None else platform
+    if platform != "win32" or os.environ.get("PYTHONIOENCODING", "").partition(":")[0]:
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
+
+
 def _escape_what_the_output_lacks() -> None:
     """Have the standard output and the standard error write a character that their
     encoding lacks as an escape, such as `\\xe9`, where they would fail on it.
 
     The commands print what other people wrote: a note, a transcript, the name of a
-    computer or of a file. Where the output is in an older encoding, as a file or a pipe is
-    on Windows with a Python before 3.15, one such character would end a command with an
-    error after a part of its output, or after none.
+    computer or of a file. Where the output is in an older encoding, as it is where the
+    person's locale or `PYTHONIOENCODING` names one, one such character would end a
+    command with an error after a part of its output, or after none.
 
     Nothing else about a stream changes: not its encoding, and not the ends of its lines.
     A stream that cannot be told is left as it is. That is one that a test or another
@@ -82,6 +107,7 @@ def _escape_what_the_output_lacks() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _write_utf8_where_windows_would_not()
     _escape_what_the_output_lacks()
     parser = build_parser()
     args = parser.parse_args(argv)
