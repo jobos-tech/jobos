@@ -654,7 +654,9 @@ class Recording(Desktop):
         self.assertIn(":4", self.video.proc.args)
 
     def test_sound_follows_the_default_devices_and_a_missing_one_is_paced_silence(self):
+        before = time.monotonic()
         self.tick()
+        after = time.monotonic()
         command = self.audio.proc.args
         self.assertIn("@DEFAULT_MONITOR@", command)
         self.assertIn("@DEFAULT_SOURCE@", command)
@@ -662,9 +664,11 @@ class Recording(Desktop):
         self.assertEqual(command[-5:-1], ["-map", "0:a", "-map", "1:a"])
         self.sound("speakers", "microphone")
         self.tick()
-        # The devices are compared every 30 seconds, not on every pass.
+        # The devices are compared every 30 seconds, not on every pass: the next look is
+        # still the one that the first pass set, 30 seconds after the writer's start.
         self.assertEqual(self.audio.restarts, 1)
-        self.assertAlmostEqual(self.capture.check_at - time.monotonic(), 30, delta=2)
+        self.assertGreaterEqual(self.capture.check_at, before + 30)
+        self.assertLessEqual(self.capture.check_at, after + 30)
         self.capture.check_at = 0
         self.tick()
         self.assertEqual(self.audio.restarts, 2)
@@ -897,11 +901,15 @@ class Recording(Desktop):
     def test_the_persons_stop_at_the_sharing_indicator_becomes_a_pause_after_a_moment(self):
         holder = self.share()
         holder.say(closed=True)
+        before = time.monotonic()
         status = self.tick()
+        after = time.monotonic()
         self.assertEqual((status["gate"], status["portal"]), ("share_ended", "closed"))
         self.assertFalse(self.capture.pause.exists())
         self.assertIsNone(self.capture.holder)
-        self.assertAlmostEqual(self.capture.closed_at - time.monotonic(), 3, delta=1)
+        # Three seconds after a moment within this pass, however long the pass took.
+        self.assertGreaterEqual(self.capture.closed_at, before + 3)
+        self.assertLessEqual(self.capture.closed_at, after + 3)
         # Three seconds on, logind shows neither a lock nor the end of the login.
         self.capture.closed_at = time.monotonic() - 1
         self.assertEqual(self.tick()["gate"], "paused")
@@ -945,12 +953,17 @@ class Recording(Desktop):
     def test_a_feeder_that_needs_a_new_file_has_the_share_opened_again(self):
         holder = self.share()
         self.video.feeder.returncode = linux.NEW_FILE
+        before = time.time()
         status = self.tick()
+        after = time.time()
         self.assertEqual(status["error"], "")
         self.assertEqual(holder.signals, [signal.SIGHUP])
         self.assertFalse(self.video.alive())
         # The writer is held back for a second, in which the holder opens its new session.
-        self.assertAlmostEqual(self.video.next_start_at - time.time(), 1, delta=0.5)
+        # The second begins when the feeder's end is noted, which is within this pass, and
+        # the pass lasts as long as the encoder takes to end.
+        self.assertGreaterEqual(self.video.next_start_at, before + 1)
+        self.assertLessEqual(self.video.next_start_at, after + 1)
         self.video.next_start_at = 0
         self.answer(consent="granted")
         self.assertTrue(self.video.alive())
