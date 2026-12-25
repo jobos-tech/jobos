@@ -78,6 +78,28 @@ PACKAGE = "faster-whisper"
 REPOSITORY = "git+https://github.com/jobos-tech/jobos"
 """The public repository as uv is given it, which is what the install scripts install."""
 
+PYTHON = "3.13"
+"""The Python that uv is told to install JobOS on, by the install scripts and by the line
+that installs the recognizer.
+
+It is the newest one for which every package that the recognizer needs is published in built
+form for Linux, Windows and macOS, for both processors of each. When it was set here, they
+were built for no system on 3.15 and not for macOS on 3.14. uv's resolver says so without
+installing anything, for one Python and one system at a time:
+
+    echo faster-whisper |
+        uv pip compile - --only-binary :all: --python-version VERSION --python-platform SYSTEM
+
+It answers with the versions that it would take, or with `No solution found`. The systems to
+ask for are `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`,
+`aarch64-pc-windows-msvc`, `x86_64-apple-darwin` and `aarch64-apple-darwin`: ask for all six
+before another Python is named here.
+
+`install.sh` and `install.ps1` hold the same Python, and a test holds the three equal: where
+the line named another Python than the installation was made on, uv would make the
+environment anew to add the recognizer.
+"""
+
 GROUP = "jobos.engines"
 """The entry-point group in which an installed package names its engines."""
 
@@ -219,12 +241,14 @@ def install_line() -> str:
     """The one line that installs the recognizer for the Python that runs JobOS: with pip
     where that Python has pip, else with uv, whose environments for tools have none. uv
     installs the tool anew with the recognizer beside it, so it is told what JobOS was
-    installed from."""
+    installed from, and to install on `PYTHON`, for which the recognizer's packages are
+    built."""
     if _importable("pip"):
         python = f'"{sys.executable}"' if " " in sys.executable else sys.executable
         return f"{python} -m pip install {PACKAGE}"
     source = _source()
-    return f"uv tool install --with {PACKAGE} " + (f'"{source}"' if " " in source else source)
+    return (f"uv tool install --python {PYTHON} --with {PACKAGE} "
+            + (f'"{source}"' if " " in source else source))
 
 
 def _samples(path: Path | str) -> Any:

@@ -1155,7 +1155,8 @@ class Commands(Home):
             self.configure()
             _, out, _ = self.run_command("server", "meetings", "acme")
         self.assertIn("no transcript: No speech recognition is installed", out)
-        self.assertIn("uv tool install --with faster-whisper git+https://example.com/jobos", out)
+        self.assertIn("uv tool install --python 3.13 --with faster-whisper "
+                      "git+https://example.com/jobos", out)
         # A transcript that was made before recognition went away is still there.
         self.ready()
         _, out, _ = self.run_command("server", "meetings", "acme")

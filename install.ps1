@@ -2,7 +2,7 @@
 #
 #   1. If there is no `uv` command, and no uv in the directory that uv's own installer puts
 #      it into, uv is installed first, by that installer.
-#   2. `uv tool install` puts JobOS into uv's directory for tools.
+#   2. `uv tool install` puts JobOS into uv's directory for tools, on the Python named below.
 #   3. The installed `jobos` is asked for its version, and this says what to run next.
 #
 # Nothing else is changed: no package manager is run, nothing is started, and nothing here
@@ -35,6 +35,9 @@
     }
 
     try {
+        # The Python that uv installs JobOS on, and fetches where the computer has none of
+        # it. The packages of the speech recognizer are built for it on every system.
+        $python = "3.13"
         $from = $env:JOBOS_SOURCE
         if (-not $from) { $from = "git+https://github.com/jobos-tech/jobos" }
         $installer = $env:JOBOS_UV_INSTALLER
@@ -63,7 +66,7 @@
         }
 
         Write-Host "Installing JobOS from $from"
-        & $uv tool install --upgrade $from
+        & $uv tool install --python $python --upgrade $from
         if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
 
         $bin = & $uv tool dir --bin | Select-Object -Last 1

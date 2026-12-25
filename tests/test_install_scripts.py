@@ -16,6 +16,9 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from jobos.server import engines
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
@@ -29,6 +32,9 @@ SHELLS = [("sh", [SH])] + [(name, [found, *more]) for name, more in (("dash", []
                            if (found := shutil.which(name))]
 
 REPOSITORY = "git+https://github.com/jobos-tech/jobos"
+
+PYTHON = "3.13"
+"""The Python that uv is told to install JobOS on."""
 
 STAND_IN = '''"""A stand-in for the programs an install script runs: `uv`, the `jobos` that uv has
 installed, what fetches uv's installer, and that installer. Each is a small script of the
@@ -96,7 +102,7 @@ class Stage(unittest.TestCase):
             "STAND_IN_PROGRAM": str(self.program), "STAND_IN_STAGED": str(self.staged),
             "STAND_IN_TOOL_BIN": str(self.tools)}
         self.stand_in("jobos", self.tools)
-        self.install = f"uv tool install --upgrade {self.source}"
+        self.install = f"uv tool install --python {PYTHON} --upgrade {self.source}"
         self.installed = [self.install, "uv tool dir --bin", "jobos --version"]
 
     def stand_in(self, name, directory, noted=None):
@@ -269,7 +275,8 @@ class InstallSh(Stage):
         self.stand_in("uv", self.bin)
         code, out, _ = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0)
-        self.assertEqual(self.calls()[0], f"uv tool install --upgrade {REPOSITORY}")
+        self.assertEqual(self.calls()[0],
+                         f"uv tool install --python {PYTHON} --upgrade {REPOSITORY}")
         self.assertIn(f"Installing JobOS from {REPOSITORY}\n", out)
 
     def test_it_runs_the_same_when_it_is_piped_into_a_shell(self):
@@ -465,7 +472,8 @@ class InstallPs1(Stage):
         self.stand_in("uv", self.bin)
         code, _, err = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.calls()[0], f"uv tool install --upgrade {REPOSITORY}")
+        self.assertEqual(self.calls()[0],
+                         f"uv tool install --python {PYTHON} --upgrade {REPOSITORY}")
 
     def test_it_runs_the_same_when_its_text_is_evaluated(self):
         self.stand_in("uv", self.bin)
@@ -566,10 +574,28 @@ class WhatTheScriptsAre(unittest.TestCase):
     def test_both_take_the_same_steps(self):
         for name, text in self.texts.items():
             with self.subTest(name):
-                for part in ("tool install --upgrade", "tool dir --bin", "--version",
+                for part in ("tool install --python", "--upgrade", "tool dir --bin", "--version",
                              "jobos setup", "uv tool update-shell", REPOSITORY,
                              f"https://astral.sh/uv/{name}", "XDG_BIN_HOME", ".local"):
                     self.assertIn(part, text)
+
+    def test_the_scripts_and_the_line_for_the_recognizer_name_one_python(self):
+        """uv is told in three places which Python JobOS is installed on. The recognizer is
+        added to an installation without a new environment only while the line that adds
+        it names the Python that the scripts installed on."""
+        held = {"install.sh": r"^python=(\S+)$", "install.ps1": r'^ *\$python = "([^"]+)"$'}
+        for name, shape in held.items():
+            with self.subTest(name):
+                text = self.texts[name]
+                self.assertEqual(re.findall(shape, text, re.MULTILINE), [PYTHON])
+                # In no other place, so that no two places of a script can come to differ.
+                self.assertEqual(text.count(PYTHON), 1)
+                self.assertRegex(text, r'tool install --python "?\$python"? --upgrade ')
+        self.assertEqual(engines.PYTHON, PYTHON)
+        # The line takes its Python from that constant and holds no number of its own.
+        with mock.patch.object(engines, "_importable", lambda name: False), \
+                mock.patch.object(engines, "PYTHON", "3.99"):
+            self.assertIn("uv tool install --python 3.99 --with ", engines.install_line())
 
     def test_each_looks_into_uvs_own_directory_before_it_fetches_uvs_installer(self):
         """What a run of a script shows where its shell is installed, held for both on

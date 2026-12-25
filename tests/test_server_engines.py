@@ -23,9 +23,9 @@ from jobos.server import engines, transcribe
 
 ROOT = Path(__file__).resolve().parent.parent
 
-UV = "uv tool install --with faster-whisper "
-"""How the line begins that installs the recognizer with uv. What JobOS was installed from
-follows."""
+UV = "uv tool install --python 3.13 --with faster-whisper "
+"""How the line begins that installs the recognizer with uv: on the Python for which the
+recognizer's packages are built on every system. What JobOS was installed from follows."""
 
 REPOSITORY = "git+https://github.com/jobos-tech/jobos"
 

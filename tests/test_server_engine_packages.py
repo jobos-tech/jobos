@@ -124,8 +124,8 @@ WORD = "not something to call"
 
 PACKAGE = "jobos-engine-stand-in"
 WHO = f"The engine stand-in of the package {PACKAGE} 1.0"
-LACKS = ("No speech recognition is installed. Install it with: uv tool install --with "
-         "faster-whisper git+https://github.com/jobos-tech/jobos")
+LACKS = ("No speech recognition is installed. Install it with: uv tool install --python "
+         "3.13 --with faster-whisper git+https://github.com/jobos-tech/jobos")
 OFF = "Speech recognition is turned off: `transcribe.engine` is `off` in the server's settings."
 UNREAD = ("The engines that installed packages register could not be read, so only the "
           "built-in ones are known: TypeError: Pair.__new__() missing 1 required positional "

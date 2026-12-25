@@ -3,7 +3,7 @@
 #
 #   1. If there is no `uv` command, and no uv in the directory that uv's own installer puts
 #      it into, uv is installed first, by that installer.
-#   2. `uv tool install` puts JobOS into uv's directory for tools.
+#   2. `uv tool install` puts JobOS into uv's directory for tools, on the Python named below.
 #   3. The installed `jobos` is asked for its version, and this says what to run next.
 #
 # Nothing else is changed: no package manager is run, nothing is started, and nothing here
@@ -17,6 +17,11 @@
 #                       (default: https://astral.sh/uv/install.sh)
 
 set -u
+
+# The Python that uv installs JobOS on, and fetches where the computer has none of it. The
+# packages of the speech recognizer, which can be installed beside JobOS later, are built
+# for it on every system.
+python=3.13
 
 fail() {
     echo "jobos: $1" >&2
@@ -62,7 +67,8 @@ main() {
     fi
 
     echo "Installing JobOS from $from"
-    "$uv" tool install --upgrade "$from" || fail "uv could not install JobOS from $from"
+    "$uv" tool install --python "$python" --upgrade "$from" ||
+        fail "uv could not install JobOS from $from"
 
     bin=$("$uv" tool dir --bin) || fail "uv did not say where it puts the commands of its tools"
     jobos=$bin/jobos
