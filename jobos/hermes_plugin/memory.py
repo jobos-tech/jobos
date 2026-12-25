@@ -52,13 +52,13 @@ def _told(note: dict) -> dict:
     return told
 
 
-def _note(server: Server, identifier: str) -> dict:
-    """One note of the job, whole."""
+def _note(server: Server, identifier: str) -> dict | None:
+    """One note of the job, whole. None where the job has no such note."""
     try:
         return json.loads(server.about_job("notes/" + quote(identifier, safe="")))["note"]
     except Failed as failed:
         if failed.more.get("code") == "no_note":
-            raise _no_note(identifier) from None
+            return None
         raise
 
 
@@ -93,11 +93,18 @@ def recall(settings: dict, args: dict) -> dict:
     # lines, also one that would fit: what is whole is then the newest of what matched.
     listed, held, whole = [], 0, True
     for note in found["notes"]:
-        told = _told(note)
-        whole = whole and held + note["characters"] <= tools.PART_CHARACTERS
+        told, text = _told(note), None
+        if whole and held + note["characters"] <= tools.PART_CHARACTERS:
+            # The note is asked for by itself, a moment after the list. One that was removed
+            # since, or replaced by a text that no longer fits, is listed as one that did
+            # not fit.
+            now = _note(server, note["id"])
+            if now is not None and held + len(now["text"]) <= tools.PART_CHARACTERS:
+                text = now["text"]
+        whole = text is not None
         if whole:
-            told["text"] = _note(server, note["id"])["text"]
-            held += len(told["text"])
+            told["text"] = text
+            held += len(text)
         else:
             told["excerpt"] = note["excerpt"]
         listed.append(told)
@@ -123,6 +130,8 @@ def _whole(settings: dict, identifier: str, args: dict) -> dict:
     if part < 1:
         raise Failed("`part` is a whole number, 1 or more.")
     note = _note(Server(settings), identifier)
+    if note is None:
+        raise _no_note(identifier)
     cut = tools.parts(note["text"].split("\n"), tools.PART_CHARACTERS)
     if part > len(cut):
         raise Failed(f"This note has {len(cut)} part{'' if len(cut) == 1 else 's'}; "

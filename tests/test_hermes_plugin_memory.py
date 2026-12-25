@@ -478,6 +478,71 @@ class Recall(Memory):
         [told] = self.call("jobos_recall")["notes"]
         self.assertEqual(told["text"], "x" * limit)
 
+    BY_EXCERPT = ("3 notes, the newest change first. Those with `excerpt` are given by their "
+                  "first lines and not whole: ask with `id` for one of them whole.")
+
+    def between(self, note, change):
+        """Have `change` happen to the server's notes between the list and the request for
+        `note` itself, which then finds what the change left."""
+        about_job = tools.Server.about_job
+
+        def asked(server, what, **query):
+            if what == f"notes/{note['id']}":
+                change()
+            return about_job(server, what, **query)
+
+        return mock.patch.object(tools.Server, "about_job", autospec=True, side_effect=asked)
+
+    def test_a_note_that_was_removed_since_the_list_was_made_is_listed_by_its_excerpt(self):
+        third = self.note(title="Third", text="The third note.")
+        second = self.note(title="Second", text="The second\nnote.")
+        first = self.note(title="First", text="The first note.")
+        with self.between(second, lambda: self.kept.notes["acme"].remove(second)):
+            answer = self.call("jobos_recall")
+        self.assertEqual([note["title"] for note in answer.get("notes", [])],
+                         ["First", "Second", "Third"], answer)
+        one, two, three = answer["notes"]
+        self.assertEqual(one["text"], "The first note.")
+        self.assertEqual((two.get("text"), two.get("excerpt"), two["characters"]),
+                         (None, "The second note.", 16))
+        # The notes after it are given by their first lines too, as after one that did not
+        # fit, and are not asked for.
+        self.assertEqual((three.get("text"), three.get("excerpt")), (None, "The third note."))
+        self.assertEqual(answer["note"], self.BY_EXCERPT)
+        self.assertEqual([what for _, what, _ in self.asked()],
+                         ["notes", f"notes/{first['id']}", f"notes/{second['id']}"])
+        self.assertNotIn(third["id"], [second["id"], first["id"]])
+
+    def test_a_note_that_grew_since_the_list_was_made_is_listed_by_its_excerpt(self):
+        limit = tools.PART_CHARACTERS
+        self.note(title="Third", text="c" * 100)
+        second = self.note(title="Second", text="b" * 100)
+        self.note(title="First", text="a" * 100)
+
+        def replaced(characters):
+            return lambda: second.update(text="B" * characters, characters=characters)
+
+        # By one character more than the room that the answer has left.
+        with self.between(second, replaced(limit - 100 + 1)):
+            answer = self.call("jobos_recall")
+        self.assertEqual([note["title"] for note in answer.get("notes", [])],
+                         ["First", "Second", "Third"], answer)
+        one, two, three = answer["notes"]
+        self.assertEqual(one["text"], "a" * 100)
+        self.assertEqual((two.get("text"), two.get("excerpt"), two["characters"]),
+                         (None, "b" * 100, 100))
+        self.assertEqual((three.get("text"), three.get("excerpt")), (None, "c" * 100))
+        self.assertEqual(answer["note"], self.BY_EXCERPT)
+
+        # A text that grew to exactly the room that is left is given, and fills the answer.
+        second.update(text="b" * 100, characters=100)
+        with self.between(second, replaced(limit - 100)):
+            answer = self.call("jobos_recall")
+        one, two, three = answer["notes"]
+        self.assertEqual((two.get("text"), two.get("excerpt")), ("B" * (limit - 100), None))
+        self.assertEqual((three.get("text"), three.get("excerpt")), (None, "c" * 100))
+        self.assertEqual(sum(len(note.get("text", "")) for note in answer["notes"]), limit)
+
     def test_more_notes_than_one_answer_lists_are_said_to_be_there(self):
         for number in range(21):
             self.note(title=f"Fact {number}", text=f"The fact with the number {number}.")
