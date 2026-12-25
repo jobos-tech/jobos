@@ -54,9 +54,10 @@ odd:
   Every other command begins one first, but for `close` and the group's name. A process
   that begins for the session's own list and finds no tab of the session makes a blank
   one. For a session that was ended, that list is empty and begins nothing.
-- A process outlives a browser that is closed. When the browser has been started again, the
-  list of every tab fails until the process is asked for something else, which connects it
-  anew. It then finds none of the session's tabs, and its names for tabs go on.
+- A process outlives its connection to the browser, which ends when the browser is closed
+  or the extension is renewed. The list of every tab then fails until the process is asked
+  for something else, which connects it anew. It finds the session's tabs that the browser
+  still has under the names they had, and its names for further tabs go on.
 - A tab that the person closed is gone from the list of every tab and stays in the
   session's own list. Once the tool has closed a tab it goes on to another of the session's,
   and where that is one the person closed, it says that the command failed.
@@ -142,7 +143,7 @@ def begin(state):
 
 
 def connect(state):
-    """The process of the session connects to a browser that was started again."""
+    """The process of the session connects to the browser anew."""
     state["tabs"] = [tab for tab in state["tabs"] if not tab.get("gone")]
     state["lost"] = False
 
@@ -615,13 +616,14 @@ class Tool(unittest.TestCase):
                     tab["group"] = None
         self.change(alter)
 
-    def restarts(self):
-        """The person closes the browser and starts it again. The session's tabs are gone,
-        and its background process goes on without a connection."""
+    def loses(self, tabs=False):
+        """The connection of the session's background process to the browser ends, and the
+        process goes on: the extension was renewed, or, with `tabs`, the person closed the
+        browser and started it again, and the session's tabs are gone with it."""
         def alter(state):
             state["lost"] = state["running"]
             for tab in own_tabs(state):
-                tab["gone"] = True
+                tab["gone"] = tabs
         self.change(alter)
 
     def closes(self, target):
@@ -842,7 +844,12 @@ class TheTool(Tool):
     def test_a_process_that_outlived_the_browser_lists_nothing_before_it_connects_anew(self):
         chat = self.new(self.CHAT)
         self.new(self.MAIL)
-        self.restarts()
+        self.loses()
+        self.assertEqual(self.tool(*EVERY)[0], 1)
+        self.assertEqual([row["tabId"] for row in self.listed()], ["t2", "t3"],
+                         "tabs that the browser still has keep their names")
+        self.assertEqual(len(self.rows()), 3)
+        self.loses(tabs=True)
         for _ in range(2):
             status, said = self.tool(*EVERY)
             self.assertEqual((status, said["success"], said["code"]),
@@ -856,16 +863,16 @@ class TheTool(Tool):
         self.assertEqual(self.new(self.CHAT)["tabId"], "t5")
         self.assertEqual([row["url"] for row in self.listed()], [self.CHAT])
         # So does every other command.
-        self.restarts()
+        self.loses(tabs=True)
         self.assertEqual(self.new(self.CHAT)["tabId"], "t6")
         self.assertEqual(len(self.rows()), 2)
-        self.restarts()
+        self.loses(tabs=True)
         status, said = self.tool("--tab", "t6", "press", "Escape")
         self.assertEqual((status, said["code"]), (1, "command_failed"))
         self.assertEqual(len(self.rows()), 1)
         # A session that is ended in that state had its tabs before.
         chat = self.new(self.CHAT)
-        self.restarts()
+        self.loses(tabs=True)
         said = self.tool("close")[1]["data"]
         self.assertEqual((said["tabsClosed"], [row["targetId"] for row in said["tabsAlreadyGone"]]),
                          ([], [chat["targetId"]]))
@@ -1992,7 +1999,7 @@ class Held(Tool):
     def test_a_session_goes_on_after_the_browser_was_started_again(self):
         made, chat = self.started(self.CHAT, self.MAIL)
         for step in (lambda: failure(made.key, chat, "Escape"), made.tabs):
-            self.restarts()
+            self.loses(tabs=True)
             self.forget()
             said = step()
             self.assertEqual(self.asked()[:3], [EVERY, OWN, EVERY], "the own list is asked once")
@@ -2008,11 +2015,22 @@ class Held(Tool):
             self.assertEqual(made.tabs(), [chat])
             self.assertEqual(self.addresses(), [self.CHAT])
         # A tab that is opened first needs no list.
-        self.restarts()
+        self.loses(tabs=True)
         self.forget()
         chat = made.open(self.CHAT)
         self.assertEqual(self.asked(), [["tab", "new", self.CHAT]])
         self.assertEqual(made.tabs(), [chat])
+
+    def test_a_step_runs_in_the_callers_tab_after_the_tools_connection_was_replaced(self):
+        made, chat = self.started(self.CHAT, self.MAIL)
+        for tab in reversed(self.held):
+            self.loses()
+            self.forget()
+            made.key(tab, "Escape")
+            self.assertEqual(self.asked()[:3], [EVERY, OWN, EVERY])
+            self.assertEqual(self.where(), {tab.id})
+        self.loses()
+        self.assertEqual(made.tabs(), self.held)
 
     def test_a_list_that_fails_is_told_once_and_without_the_tools_advice(self):
         made, tab = self.started()
