@@ -133,11 +133,12 @@ UNREAD = ("The engines that installed packages register could not be read, so on
 
 
 @contextlib.contextmanager
-def no_recognizer():
+def no_recognizer(before=None):
     """As on a computer that has neither the recognizer's package nor pip, with a JobOS
-    whose metadata does not say what it was installed from."""
+    whose metadata does not say what it was installed from. Nothing has to be done there
+    before the line that installs the recognizer is run, unless `before` says what."""
     with mock.patch.object(engines, "_importable", lambda name: False), \
-            built_in.installed(None):
+            built_in.installed(None), built_in.nothing_before(before):
         yield
 
 
@@ -597,6 +598,13 @@ class Listing(Home):
                 {"name": "stand-in", "source": f"{PACKAGE} 1.0", "chosen": False, "used": True,
                  "says": None}])
         self.assertEqual(self.packages.notes("imported"), [], "the listing loads no engine")
+
+    def test_what_has_to_be_done_before_the_line_is_run_follows_it_on_its_line(self):
+        with no_recognizer(built_in.ANEW):
+            self.assertEqual(self.lines()[0], f"faster-whisper   built in   chosen   {LACKS} "
+                                              f"{built_in.ANEW}")
+            self.assertEqual(json.loads(self.listing("--json"))[0]["says"],
+                             f"{LACKS} {built_in.ANEW}")
 
     def test_a_chosen_engine_that_lacks_nothing_says_nothing(self):
         self.packages.add()

@@ -4,6 +4,7 @@ how each is called. No recognizer runs here: a stand-in module takes the place o
 
 import json
 import os
+import platform
 import struct
 import subprocess
 import sys
@@ -28,6 +29,16 @@ UV = "uv tool install --python 3.13 --with faster-whisper "
 recognizer's packages are built on every system. What JobOS was installed from follows."""
 
 REPOSITORY = "git+https://github.com/jobos-tech/jobos"
+
+ANEW = ("That line installs JobOS anew on Python 3.13: before you run it, end the recorder and "
+        "the server with `jobos client stop` and `jobos server stop`, and start them again "
+        "afterward.")
+"""What follows the line for uv where JobOS runs on another Python than the line names."""
+
+HELD = ("Before you run that line, end the recorder and the server with `jobos client stop` "
+        "and `jobos server stop`, because Windows cannot replace a program that runs, and "
+        "start them again afterward.")
+"""What follows the line for uv on Windows, whatever Python JobOS runs on."""
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
@@ -118,6 +129,19 @@ def not_installed():
     return mock.patch.object(metadata, "distribution", distribution)
 
 
+def on_python(version):
+    """Stand in for the Python that runs JobOS, for the length of a `with`. `version` is how
+    uv names one, such as `3.13`."""
+    return mock.patch.object(engines, "_python", lambda: version)
+
+
+def nothing_before(sentence=None):
+    """As where nothing has to be done before the line that installs the recognizer is run,
+    which is so on the Python that the line names and on a system other than Windows; or
+    as where `sentence` says what has to be done. For the length of a `with`."""
+    return mock.patch.object(engines, "before_install", lambda system=None: sentence)
+
+
 def stand_in_package(calls, hears=()):
     """A module that takes the place of `faster_whisper` and notes how it is used. Its model
     hears the pieces of `hears`, as they are when it is asked, and two pieces of its own
@@ -202,7 +226,7 @@ class Choosing(unittest.TestCase):
                                  ("faster-whisper", "small", None), settings)
 
     def test_without_the_package_no_engine_is_chosen_and_the_line_that_installs_it_is_said(self):
-        with self.without_the_package(), installed(None):
+        with self.without_the_package(), installed(None), nothing_before():
             for given in ({}, {"engine": "faster-whisper"}):
                 engine, missing = self.choose(**given)
                 self.assertIsNone(engine)
@@ -330,6 +354,73 @@ class InstalledFrom(unittest.TestCase):
         self.assertEqual(engines.REPOSITORY, REPOSITORY)
         for script in ("install.sh", "install.ps1"):
             self.assertIn(REPOSITORY, (ROOT / script).read_text(encoding="utf-8"))
+
+
+class BeforeTheLine(unittest.TestCase):
+    """The sentence that follows the line for uv where the recorder and the server have to be
+    ended before the line is run: uv then makes the environment anew that both run from."""
+
+    def said(self, system, python, pip=False):
+        """What follows the line on that system, for a JobOS on that Python."""
+        with mock.patch.object(engines, "_importable", lambda name: pip and name == "pip"), \
+                on_python(python):
+            return engines.before_install(system)
+
+    def test_on_the_python_that_the_line_names_nothing_follows_it(self):
+        for system in ("linux", "darwin"):
+            self.assertIsNone(self.said(system, "3.13"), system)
+
+    def test_on_another_python_the_line_is_said_to_install_jobos_anew(self):
+        for system in ("linux", "darwin"):
+            for python in ("3.11", "3.12", "3.14", "3.15", "3.1", "3.130", "4.13"):
+                self.assertEqual(self.said(system, python), ANEW, (system, python))
+
+    def test_on_windows_the_sentence_is_there_on_every_python(self):
+        for python in ("3.13", "3.11", "3.15"):
+            self.assertEqual(self.said("win32", python), HELD, python)
+
+    def test_the_line_for_pip_has_no_such_sentence(self):
+        # pip adds the recognizer to the environment that is there, on every system.
+        for system in ("linux", "darwin", "win32"):
+            for python in ("3.13", "3.15"):
+                self.assertIsNone(self.said(system, python, pip=True), (system, python))
+
+    def test_the_python_that_runs_jobos_is_named_as_uv_names_one(self):
+        self.assertEqual(engines._python(), ".".join(platform.python_version_tuple()[:2]))
+        self.assertRegex(engines._python(), r"^3\.\d+$")
+
+    def test_without_a_system_named_it_is_the_one_that_jobos_runs_on(self):
+        with mock.patch.object(engines, "_importable", lambda name: False), on_python("3.13"):
+            with mock.patch.object(sys, "platform", "win32"):
+                self.assertEqual(engines.before_install(), HELD)
+            with mock.patch.object(sys, "platform", "linux"):
+                self.assertIsNone(engines.before_install())
+                # A system that is named counts, whatever JobOS runs on.
+                self.assertEqual(engines.before_install("win32"), HELD)
+
+    def test_the_sentence_names_the_python_that_the_line_names(self):
+        with mock.patch.object(engines, "PYTHON", "3.99"):
+            self.assertEqual(self.said("linux", "3.13"), ANEW.replace("3.13", "3.99"))
+            self.assertIsNone(self.said("linux", "3.99"))
+
+    def test_the_sentence_follows_the_line_in_what_the_engine_says_it_lacks(self):
+        line = f"No speech recognition is installed. Install it with: {UV}{REPOSITORY}"
+
+        def lacks(system, python):
+            """What the engine says on that system, for a JobOS on that Python."""
+            with mock.patch.object(engines, "_importable", lambda name: False), \
+                    installed(None), on_python(python), \
+                    mock.patch.object(sys, "platform", system):
+                return engines.FasterWhisper({}).missing()
+
+        self.assertEqual(lacks("linux", "3.13"), line)
+        self.assertEqual(lacks("linux", "3.15"), f"{line} {ANEW}")
+        self.assertEqual(lacks("win32", "3.13"), f"{line} {HELD}")
+
+    def test_with_the_package_installed_nothing_is_said_at_all(self):
+        with mock.patch.dict(sys.modules, {"faster_whisper": stand_in_package([])}), \
+                on_python("3.15"):
+            self.assertIsNone(engines.FasterWhisper({}).missing())
 
 
 class FasterWhisper(unittest.TestCase):

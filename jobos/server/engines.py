@@ -251,6 +251,39 @@ def install_line() -> str:
             + (f'"{source}"' if " " in source else source))
 
 
+def _python() -> str:
+    """The Python that runs JobOS, as uv names one: its first two numbers."""
+    return "%d.%d" % sys.version_info[:2]
+
+
+def before_install(system: str | None = None) -> str | None:
+    """What has to be done before the line of `install_line` is run, as one sentence that
+    follows the line wherever it is printed; None where nothing has to be done.
+
+    The line for pip adds the recognizer to the environment that JobOS runs in. The line
+    for uv does so only where uv keeps that environment, and uv makes it anew where JobOS
+    runs on another Python than `PYTHON`. The recorder and the server run from that
+    environment, so they are to be ended before and started again afterward.
+
+    On Windows that holds for every Python. A program that runs cannot be replaced there,
+    so an environment that uv makes anew under a running recorder or server is removed in
+    part only, and no `jobos` command is left. uv was seen there to make an environment
+    anew for an install that asked for no other Python.
+
+    `system` names the system as `sys.platform` does.
+    """
+    if _importable("pip"):
+        return None
+    end = "end the recorder and the server with `jobos client stop` and `jobos server stop`"
+    if (sys.platform if system is None else system) == "win32":
+        return (f"Before you run that line, {end}, because Windows cannot replace a program "
+                "that runs, and start them again afterward.")
+    if _python() != PYTHON:
+        return (f"That line installs JobOS anew on Python {PYTHON}: before you run it, {end}, "
+                "and start them again afterward.")
+    return None
+
+
 def _samples(path: Path | str) -> Any:
     """What the built-in recognizer is given to hear of the WAV file at `path`: its samples,
     each a number from -1 to 1, as an array of numpy's 32-bit floats.
@@ -333,7 +366,9 @@ class FasterWhisper:
     def missing(self) -> str | None:
         if _importable("faster_whisper"):
             return None
-        return f"No speech recognition is installed. Install it with: {install_line()}"
+        lacks = f"No speech recognition is installed. Install it with: {install_line()}"
+        before = before_install()
+        return f"{lacks} {before}" if before else lacks
 
     def transcribe(self, path: Path | str, language: str | None = None,
                    words: list[str] | None = None) -> list[dict]:
