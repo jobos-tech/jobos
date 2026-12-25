@@ -12,8 +12,8 @@ an AI agent:
 
 - it records the screen and both sides of the sound of the work computer into short segments;
 - it keeps the recordings of each job apart from every other job, on a machine the person owns;
-- it turns the recordings into things an agent can use: a timeline that can be replayed, meeting
-  transcripts, and later a memory of the job and a list of tasks;
+- it turns the recordings into things an agent can use: a timeline that can be replayed and
+  meeting transcripts, with notes about the job kept beside them, and later a list of tasks;
 - it gives that material to an agent that works for the person. The agent is
   [Hermes Agent](https://github.com/NousResearch/hermes-agent); JobOS is an extension of it and
   does not replace any part of it.
@@ -114,10 +114,23 @@ as its child, because macOS gives the permission to record to the program that l
 Windows runs the value at each login, through `pythonw.exe` so that no window opens, and keeps no
 account of what became of it.
 
+systemd starts a recorder that failed again after ten seconds, every time. The server's unit has
+it wait longer after each failure, in five steps from ten seconds to five minutes
+(`RestartSteps=5` and `RestartMaxDelaySec=300`, which systemd has since version 254; an older one
+passes over the two keys and keeps the ten seconds). A server that cannot start as it is set up,
+with a wrong value in its settings or with its address taken by another server, fails at every
+start, and would otherwise be started every ten seconds for as long as the person is logged in.
+Once the cause is corrected, the next start brings the server back. systemd counts the failures
+until the unit is stopped, so a wait that has grown stays long: that is why the recorder's unit
+has no such wait, since a recorder that failed has to come back at once. launchd's pause between
+two starts is always the same, and Windows starts nothing again.
+
 Whether a role runs is read from what the role writes about itself, the server's state file or
 the recorder's status, and not from the entry, because a person may have started it by hand in a
 terminal. `on` then installs the entry without a second start, and `off` ends what the entry
-started and leaves alone what a person started.
+started and leaves alone what a person started. An entry that differs from what `on` would write,
+as one does that an earlier JobOS installed, is written anew by `on`, and its role is started
+again where the entry had started it.
 
 A second copy of JobOS on the account, set apart by `JOBOS_HOME` or by `jobos --home DIR`, has
 entries of its own. Their names carry the first eight hexadecimal digits of the SHA-256 of that
@@ -162,6 +175,15 @@ On X11 and on Windows a hardware H.264 encoder is used where it passes a test en
 Quick Sync, NVENC or AMF), and x264 otherwise. On Wayland the encoder is GStreamer's x264. On
 macOS it is VideoToolbox, which encodes in software on a Mac without a hardware encoder.
 
+On Windows every start of the recorder tries Desktop Duplication first. A computer without a
+graphics chip, as many virtual machines are, has none: `ddagrab` ends there as soon as it is
+started. Where it ends by itself before its first picture, within ten seconds of the start of
+the first screen feeder of a run, that feeder gives up at once and the next one reads the screen
+through GDI. Only the first feeder of a run does so. A later one starts a `ddagrab` that ended
+again until the screen is back, so that another desktop in front, such as a prompt for an
+administrator's approval, does not move a run to GDI. Where no picture comes in time from two
+feeders in a row, the recorder changes the way as well.
+
 What each of these needs to be installed is listed, found or missing, by `jobos client check`. A
 program is started by the path at which it was found. On Windows a name that is not on the `PATH`
 is also looked for where winget links what it installs, because the terminal that winget ran in
@@ -194,8 +216,12 @@ GET  /v1/owner/clients                    POST /v1/owner/clients/<id>/revoke
 GET  /v1/owner/jobs/<job>/segments
 GET  /v1/owner/jobs/<job>/timeline        stretches of recording
 GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG
-GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings
+GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each with
+                                          whether the job's notes hold a record of it
 GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript
+GET  /v1/owner/jobs/<job>/notes           POST /v1/owner/jobs/<job>/notes
+GET  /v1/owner/jobs/<job>/notes/<id>      POST /v1/owner/jobs/<job>/notes/<id>/remove
+GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind
 GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its sound
 POST /v1/owner/page-ticket                a ticket that signs a browser in to the page
 POST /v1/owner/stop                       end the server
@@ -224,8 +250,11 @@ leaves (`jobos client leave`): it sends `POST /v1/leave` under its own token bef
 server. From then on the server refuses that token with HTTP 410, with the error `left` where the
 computer left and `revoked` where the owner ended the pairing. A recorder that still runs under
 the token takes either refusal as the end of that pairing and forgets it, which stops the
-recording; a pairing that was made anew in the meantime is left alone. A computer that cannot
-reach its server leaves all the same, and the owner ends the pairing on the server.
+recording, and so does a single pass of `jobos client upload --once`; a pairing that was made
+anew in the meantime is left alone. A computer that cannot reach its server leaves all the same,
+and the owner ends the pairing on the server. A token that the server does not know is refused
+with HTTP 401, and a computer that leaves takes that answer to mean that no pairing is left to
+end there.
 
 The client's row stays in the records with the time its pairing ended, because what the computer
 recorded stays in the job's archive and its timeline. A computer that is paired again is a new
@@ -249,6 +278,14 @@ the server's own computer reaches the server over loopback, as the owner's progr
 headers are what tells its requests from theirs, so a proxy has to set one of them on what it
 passes on, and it passes on the five addresses of a client and nothing under `/v1/owner/`.
 
+The address to listen on is `HOST:PORT`, and the host is an IPv4 address or a name: the
+listener's socket is an IPv4 one. An IPv6 address, which is written in brackets or has a colon in
+it, is refused where the address is read, from `--listen` and from `listen` in the settings, with
+a sentence that says so. The system would refuse to bind the socket to such an address in words
+about an address family, which do not tell a person what to change. A proxy in front of the
+server can serve IPv6. The listener does not speak it itself, because that would change which
+peers count as the server's own computer.
+
 ### Delivery
 
 A segment is delivered whole or in pieces. Every request carries the SHA-256 of the whole file
@@ -260,10 +297,10 @@ is half there or was damaged on the way.
 A request may also carry `X-JobOS-Ended`: when the file was last written, in whole seconds since
 1970. A writer closes a file when it ends or when the next one begins, so the last write is where
 the recording in the file ends. The server keeps the value as the end of the recording only if it
-can be true of a segment of that name: a whole number, not before the segment's start, and not
-more than ten seconds past the end of its five-minute period, since the file of one period goes on
-for a few seconds until the next is opened. A segment without such an end reads as one of a client
-that sends no such header.
+can be true of a segment of that name: a whole number of at most twelve digits, not before the
+segment's start, and not more than ten seconds past the end of its five-minute period, since the
+file of one period goes on for a few seconds until the next is opened. A segment without such an
+end reads as one of a client that sends no such header.
 
 ### Archive
 
@@ -278,14 +315,25 @@ How long video is kept is a setting of the server, `keep_video_days` (video is l
 text are not). Where it is set, a pass in the running server, at its start and then once an hour,
 deletes the picture segments whose period ended more than that many days ago. Sound is never
 deleted. Only files that the index names are deleted, each at the path worked out from its row: no
-directory is listed to find files, and a day's directory goes once it is empty. The row of a
-deleted segment stays, with the time of the deletion, so the timeline still shows the stretch,
-and a question for the screen of such a moment is answered with the error `not_kept`. A segment
-that a client delivers again after its file was deleted is taken, and the next pass deletes it
-again if it is still too old. Without the setting, or with `0`, everything is kept. A value that
-is not a whole number of days keeps the server from starting: a setting that deletes recordings
-is neither passed over nor rounded. That holds for a value that can be read. A settings file that
-is not JSON is taken for no settings, and the server then keeps everything.
+directory is listed to find files, and a day's directory goes once it is empty. A row whose job,
+client or name the archive does not accept names no file that could be deleted: the pass logs it
+in one line, leaves the row as it is and goes on with the next. The row of a deleted segment
+stays, with the time of the deletion, so the timeline still shows the stretch, and a question for
+the screen of such a moment is answered with the error `not_kept`. A stretch counts the bytes of
+its pictures that are kept (`video_bytes`) apart from those that were deleted (`video_deleted`),
+and `jobos server timeline` says which stretches have lost pictures. A segment that a client
+delivers again after its file was deleted is taken, and the next pass deletes it again if it is
+still too old. Without the setting, or with `0`, everything is kept. A value that is not a whole
+number of days keeps the server from starting: a setting that deletes recordings is neither
+passed over nor rounded.
+
+A settings file that holds no settings keeps the server from starting in the same way. The
+server reads the file strictly when it starts: one that is there and is not JSON, is JSON and not
+an object, or is not text in UTF-8 ends the start with a line that names the file and says what
+is wrong with it, before the records are opened and before anything is listened on. No file means
+no settings. A server that started with such a file would run without the limit and the engine
+that its owner chose, and say nothing. The commands that take one value from the file read it
+loosely: a file that is not JSON is no settings to them.
 
 The index has a schema number. Opening the file is one transaction, which begins by reading that
 number. A file of an older schema is brought up to date there, by the statements that lead from
@@ -293,6 +341,14 @@ each schema to the next, kept in order; a new table needs none, because opening 
 tables it lacks. A file of a newer schema is refused before anything in it is created or altered,
 with a sentence that says that a newer JobOS wrote it and that that is the one to run. So the
 step is one way: once a file is at a newer schema, an older JobOS does not open it.
+
+A file whose schema number is missing or is no whole number from 1 on is refused in the same way,
+with a sentence that says that this JobOS cannot read it: nothing says how the tables of such a
+file are laid out. A file that SQLite cannot open, read or bring up to date is refused with the
+error `records`, in a sentence that names the file and gives SQLite's own words, and no
+connection to it stays open. The commands of `jobos server` and `jobos hermes install` print each
+refusal as one line and end with status 1. So do the commands of `jobos server` where SQLite
+fails on the records in the middle of a command.
 
 ### Pipelines
 
@@ -303,13 +359,16 @@ the order they are being built:
    a clip of any stretch.
 2. **Meetings**: stretches in which a computer played sound are meetings, whatever its microphone
    heard; each gets a transcript with the two sides kept apart.
-3. **Memory**: what the job is about, drawn from meetings and from documents the person adds.
+3. **Memory**: what is known about the job. It is built as notes that the server keeps and that
+   the person and the job's agent write ([Notes](#notes)). The server derives none of them, so
+   this one is no function of the archive.
 4. **Tasks**: what the person owes whom, from messages and meetings, as a queue an agent can work
    on.
 
 Speech recognition runs on the server's computer, with the engine that the person installed or
-named there. Model calls, of which there are none yet, are to use the model account already
-configured in Hermes. JobOS has no account system and no service of its own that recordings are
+named there. JobOS itself calls no model. Where a model is needed, as for the record of a
+meeting, the work is the agent's, with the model account already configured in Hermes
+([Hermes](#hermes)). JobOS has no account system and no service of its own that recordings are
 sent to.
 
 Where the ends of its segments are known, a stretch of the timeline ends where its files were
@@ -376,10 +435,20 @@ Speech recognition is an interface. An engine has a name, says what it lacks on 
 and turns one sound file into pieces with a start, an end and a text. Two engines are built in.
 `faster-whisper` uses the Python package of that name, on the processor. The package is imported
 only inside its engine and only when a transcript is made, so JobOS runs without it, lists the
-meetings and says how to install it. `command` runs a program that the settings name, which gets
-a sound file and a language code and prints the pieces as JSON, so any recognizer can be plugged
-in. An installed package can register a further engine ([Extension points](#extension-points)).
-What an engine returns is checked before anything of it is kept.
+meetings and says how to install it: with pip where the Python that runs JobOS has pip, else
+with uv, which installs JobOS anew with the package beside it and is therefore told what JobOS
+was installed from. `command` runs a program that the settings name, which gets a sound file and
+a language code and prints the pieces as JSON, so any recognizer can be plugged in. The program
+is looked for as the recorder's programs are ([Capture per system](#capture-per-system)) and
+started by the path at which it was found. An installed package can register a further engine
+([Extension points](#extension-points)). What an engine returns is checked before anything of it
+is kept.
+
+The built-in engine reads a meeting's sound file itself and gives the model its samples, so the
+package's own decoder of files is not used for it. The package's voice detection takes every
+silence of two seconds or more out of what the model hears, and the model is asked for the time
+of every word. Where two words of one piece lie that far apart, the piece is cut there, so that a
+turn stands where it was said and not where the speech before it ended.
 
 Recognition is heavy, so it does not run in the server itself. The server starts a child process
 for one meeting at a time, the oldest first, at the lowest priority. The child leads a process
@@ -393,6 +462,67 @@ is marked as failed, with one sentence, and is tried again only when the owner a
 A paired computer decides what bytes an archived file holds. `ffprobe` and `ffmpeg` are therefore
 told that a sound segment is Matroska and that they may read files only, each segment is the one
 input of a run of its own, and no list of files is written for ffmpeg to follow.
+
+### Notes
+
+A job's memory is one table of notes in the server's records. A note belongs to one job and has a
+kind, a title of up to 200 characters on one line and a text of up to 30,000 characters. The
+server keeps notes and finds them. It calls no model and writes no note by itself: a person
+writes them with `jobos server brief` and `jobos server note`, and the job's agent through the
+owner's addresses ([Hermes](#hermes)).
+
+| Kind | Holds | A job has |
+|---|---|---|
+| `brief` | what the job is about, in the person's own words | one; writing it again replaces it |
+| `meeting` | the record of one meeting, and the `input` of the meeting it was written from | one for each meeting; writing it again replaces it |
+| `day` | the record of one day | one for each day; writing it again replaces it |
+| `fact` | something that holds for the job | any number; replaced only by its identifier |
+| `document` | a text the person added | any number; replaced only by its identifier |
+
+A note that is replaced keeps its identifier and the moment it was created. No earlier text is
+kept, nothing forgets a note by its age, and nothing limits how many a job has.
+
+```
+GET  /v1/owner/jobs/<job>/notes              the notes, the newest change first; `words`,
+                                             `kind`, `since`, `meeting`, `day` and `limit`
+                                             narrow them
+POST /v1/owner/jobs/<job>/notes              write a note: 201 for one that was added, 200
+                                             for one that was replaced
+GET  /v1/owner/jobs/<job>/notes/<id>         one note, whole
+POST /v1/owner/jobs/<job>/notes/<id>/remove  remove it
+GET  /v1/owner/jobs/<job>/brief              the job, and its brief or none
+```
+
+These are the owner's, and a page key reads none of them. A list gives each note with the first
+300 characters of its text in place of the text, twenty notes unless `limit` asks for another
+number up to a hundred, and says in `more` whether more matched. A request that writes a note may
+hold 384 KiB, where every other request in JSON holds 64 KiB: that is what the longest note takes
+as JSON whose every character is written as an escape.
+
+Search is plain. Every word asked for must occur in the title or in the text, compared with
+`str.casefold`; nothing is indexed and nothing is ranked. SQLite narrows by the job and by what
+else the question names, and gives the rows in the order of an index, the newest change first.
+The words are compared while the rows are read one by one, so the memory used does not grow with
+the number of notes. That is meant for a few thousand short texts per job, and the records are
+held while a list is read.
+
+Every row carries the job's short name and every question is asked for one job. Two jobs never
+see, replace or remove each other's notes, also where both have a meeting of the same
+identifier.
+
+The list of a job's meetings and the answer for one meeting say of each meeting whether the job
+has a record of it, and `jobos server meetings` prints the same. `record` is `none`, `current` or
+`older`, and `note` is the identifier of that note. A record names the `input` of the meeting it
+was written from, the digest over the meeting's sound, and is `current` for as long as the
+meeting has that input: a transcript that is made again from the same sound leaves it current. A
+segment that arrives late changes the meeting's sound, and its record is `older` from then on.
+The server stores the `input` that comes with a note and compares it nowhere else, so a record
+that names another input than the meeting's is `older` from the start. A note of a meeting that
+is no longer found stays, with the identifier it had; it can be read and removed, and not written
+again.
+
+Nothing here is derived from recordings, so nothing here can be made again from them, and the
+pass that deletes old video never touches a note. The records file is the only copy.
 
 ### The page
 
@@ -424,8 +554,14 @@ server makes one MP4 file of the picture segment that holds it: the picture is c
 recorded, and every sound segment of the same computer that overlaps it is laid under it, with
 both of its sides mixed into one stream. The file is made when it is asked for, two at a time at
 most, in the system's temporary directory, and is removed once it is sent; the making is ended
-when the browser that asked has gone. Which file holds a moment is decided in one place, for the
-picture of the moment and for the recording that is played from it.
+when the browser that asked has gone. A server that ends does both for what is still under way:
+it ends every ffmpeg that is making such a file, waits until the program is gone, and removes
+every file that was made and is still there, so that no copy of a recording stays behind in the
+temporary directory. A request that was being served then ends without an answer. A file that
+cannot be removed stays, with a warning in the server's log: Windows removes no file that a
+program has open, as a file is while it is being sent. A server that is killed outright leaves
+the file that it was making. Which file holds a moment is decided in one place, for the picture
+of the moment and for the recording that is played from it.
 
 ## Hermes
 
@@ -455,12 +591,44 @@ it is before it sends the owner token, and says that no server runs where the fi
 names a process that has ended. The server does not import Hermes and can run without it; what is
 left then is recording, the archive, the command line and the server's own page.
 
-Of the table's rows, the tools are what exists: `jobos_computers`, `jobos_timeline`,
-`jobos_screen`, `jobos_meetings` and `jobos_transcript`. They read what the server has and change
-nothing there. What a tool returns becomes part of the agent's conversation, and so it goes to the
-model provider that the profile uses, as everything does that an agent reads. The page that
-exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane in Hermes's
-clients, which would reach a person at another computer without a forwarded port, is not built.
+Of the table's rows, two exist: the tools, and one piece of recurring work. The tools are
+`jobos_computers`, `jobos_timeline`, `jobos_screen`, `jobos_meetings`, `jobos_transcript`,
+`jobos_recall` and `jobos_remember`. The first six read what the server has and change nothing
+there; `jobos_remember` writes notes of the job through the owner API and nothing else. What a
+tool returns becomes part of the agent's conversation, and so it goes to the model provider that
+the profile uses, as everything does that an agent reads.
+
+What an agent knows of its job when a chat begins is one section of the system prompt
+(`register_system_prompt_section`), whose text Hermes asks for when a session begins and keeps
+for that session: the job's name and the brief, cut to its first 2,000 characters. The look-up
+runs on a thread and has two seconds, so a chat never waits for the server; after that the
+section is one sentence that says that the server did not answer. No other note is put there:
+what stands in the system prompt is the footing of every chat, and the brief is the one note that
+only the person writes. The agent reads the others through `jobos_recall`, whose description
+calls a note a record and no instruction. `jobos_remember` writes the records of meetings and of
+days, and facts. It refuses the brief and documents, which are the person's to write: a rule of
+the tool and no wall, since an agent with a terminal acts with the account's rights. A meeting's
+record carries the `input` of the meeting it was written from, by which the server tells a record
+of the sound the meeting has now from one that was written before that sound changed
+([Notes](#notes)).
+
+The recurring work is the daily pass. JobOS calls no model, so the records are made by the
+agent, in a cron job of Hermes: once a day it writes the record of each meeting of the last
+fourteen days that has a transcript and no record of the sound it has now, and the record of the
+day. The plugin makes that job, and not `jobos hermes install`, because a job gets its toolsets
+where it is made and Hermes's command line cannot give a job the plugin's tools alone:
+`jobos-evening` runs with the toolset `jobos` and no other, so a session that reads what other
+people said has no terminal and no files. Each time Hermes loads the plugin, the plugin brings
+the job in line with its setting `evening`: it makes the job, changes its schedule, pauses it
+with a reason of its own, or resumes a job that it paused itself, and writes nothing where
+nothing differs. A job paused with any other reason is the person's and stays paused. Inside a
+run of a scheduled job the scheduler is not asked. The steps of the pass are a skill that the
+plugin ships and registers, `jobos:evening`, and a run gets its text before the job's prompt.
+None of this can keep the tools from being registered: a failure ends in one warning.
+
+The page that exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane
+in Hermes's clients, which would reach a person at another computer without a forwarded port, is
+not built.
 
 ## Extension points
 
@@ -523,14 +691,14 @@ Recognition, which is heavy, then runs only on the stretches that were found.
 | Server: how long video is kept | built: `keep_video_days` deletes old picture segments while the server runs; not yet tried on a real system |
 | Client: uploader | built |
 | Client: recorder on Linux | records on X11 (tried with Xfce, most recently as the unit that starts at login) and on Wayland (tried with GNOME, before a recorder claimed its ring); that a second recorder for the same ring is turned away has not been tried on a real desktop |
-| Client: recorder on Windows | records through GDI (tried on Windows 11 in a virtual machine, where the picture begins about a minute after the recorder starts, because Desktop Duplication is tried first and fails there); Desktop Duplication has not run on a real graphics chip yet; that a second recorder for the same ring is turned away and that ffmpeg is found among winget's links are built and not yet tried on Windows |
+| Client: recorder on Windows | records through GDI (tried on Windows 11 in a virtual machine, where the picture begins about a minute after the recorder starts, because Desktop Duplication is tried first and fails there); Desktop Duplication has not run on a real graphics chip yet; that a second recorder for the same ring is turned away and that ffmpeg is found among winget's links are built and not yet tried on Windows; the first screen feeder of a run gives way to GDI at once where Desktop Duplication cannot begin |
 | Client: recorder on macOS | records, started from a terminal (tried on macOS 27.2 in a virtual machine); one recorder per ring, the start through launchd, and `jobos client helper build`, which builds the helper application, are built and not yet tried on a Mac |
-| Start at login on the three systems | built: `jobos server autostart` and `jobos client autostart` install a systemd user unit, a launchd agent or a value of the `Run` key, and `jobos server stop` ends a server; tried on Debian 13 with Xfce and on Windows 11, where the server and the recorder came back recording after the machine was started again, and where `on` and `off` left alone what was started by hand; not yet tried on macOS, and on Linux not with a logout and a login |
-| First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; tried on Debian 13 with Xfce and on Windows 11, each script installing from a directory on the computer and the setup run to its first picture, on Debian also at a terminal with its questions answered, declined and interrupted; neither script has installed from its network address yet, and the setup has not been tried on macOS, on Wayland or for a server on another computer |
+| Start at login on the three systems | built: `jobos server autostart` and `jobos client autostart` install a systemd user unit, a launchd agent or a value of the `Run` key, and `jobos server stop` ends a server; tried on Debian 13 with Xfce and on Windows 11, where the server and the recorder came back recording after the machine was started again, and where `on` and `off` left alone what was started by hand; not yet tried on macOS, and on Linux not with a logout and a login; the server's systemd unit has systemd wait longer after each failure, from ten seconds up to five minutes |
+| First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; tried on Debian 13 with Xfce and on Windows 11, each script installing from a directory on the computer and the setup run to its first picture, on Debian also at a terminal with its questions answered, declined and interrupted; neither script has installed from its network address yet, and the setup has not been tried on macOS, on Wayland or for a server on another computer; an install script uses a uv that is in the directory of uv's own installer and not on the `PATH` before it fetches one |
 | Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, the ends tried with the files of real recorders on Debian 13 and on Windows 11; a page of the server that shows one job and one day and plays a recording with its sound (`jobos server page`), which has run in Chrome without a window against recordings made for the test and not yet in another browser, with real recordings or through a forwarded port; no clips, no search |
-| Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tested on made-up sound and with stand-ins for the recognizer, not yet tried on real recordings or with a real recognizer |
+| Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tested on made-up sound and with stand-ins for the recognizer, not yet tried on real recordings or with a real recognizer; the line that installs the recognizer names what JobOS was installed from, a recognizer of the person's own is looked for among winget's links, and the built-in recognizer is given the samples of a meeting's sound and has what it heard placed by the times of its words |
 | Extension points | a speech-recognition engine as a Python package (entry-point group `jobos.engines`, listed by `jobos server engines`), with an example package that has not been installed beside a real JobOS yet; the client's protocol is written down in `docs/protocol.md`; no interface for pipelines |
-| Hermes plugin | tools for a job's computers, its timeline, the screen at a moment, its meetings and their transcripts; Hermes 1.1.0 accepted the plugin and called the first three when it had no others; the two for meetings, and that the plugin finds the server through the server's state file, have not been tried with Hermes; none used in a chat with a model yet; no commands, pages or model calls |
+| Hermes plugin | tools for a job's computers, its timeline, the screen at a moment, its meetings and their transcripts, and its notes (find, read, write); the job's name and brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting and that runs a skill the plugin ships; Hermes 1.1.0 accepted the plugin and called the first three when it had no others; the two for meetings, and that the plugin finds the server through the server's state file, have not been tried with Hermes; none used in a chat with a model yet; no commands, pages or model calls of its own |
 | Landing page | built: a static page under `site/` that loads nothing from another host; nothing publishes it yet |
 | Tasks | first parts are built and tested, and joined to nothing yet: nothing of it runs in a server or a client |
-| Memory | not started |
+| Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has |
