@@ -55,7 +55,8 @@ def _meetings(args: argparse.Namespace) -> int:
     dirs = paths.prepare(paths.dirs())
     store = Store(run.store_path(dirs))
     try:
-        found = meetings.listed(store, args.job, since, settings=run.settings(dirs))
+        found = meetings.listed(store, args.job, since,
+                                settings=run.command_settings(dirs))
         # Each with what the job's notes hold of it, as the owner's address gives it.
         found = store.notes.marked(args.job, found)
         names = {client.id: client.name for client in store.clients()}
@@ -120,7 +121,7 @@ def _transcript(args: argparse.Namespace) -> int:
         recorded = store.meeting(args.job, args.meeting)
     finally:
         store.close()
-    meeting = meetings.shown(recorded, engines.choose(run.settings(dirs))[1])
+    meeting = meetings.shown(recorded, engines.choose(run.command_settings(dirs))[1])
     document = transcribe.published(dirs.data, recorded)
     if document is None:
         lacks = {
@@ -146,7 +147,7 @@ def _transcribe(args: argparse.Namespace) -> int:
     try:
         store.job(args.job)
         store.meeting(args.job, args.meeting)
-        missing = engines.choose(run.settings(dirs))[1]
+        missing = engines.choose(run.command_settings(dirs))[1]
         if missing:
             raise ValueError(missing)
         store.mark_meeting(args.job, args.meeting, "waiting")
@@ -166,7 +167,7 @@ def _engines(args: argparse.Namespace) -> int:
     `chosen` on the one that the settings name, and what that one is missing or why a name
     is not used. Only the settings file is read, and nothing is written. Where the engines
     of packages could not be read, the built-in ones are listed and the command fails."""
-    settings = run.settings(paths.dirs())
+    settings = run.command_settings(paths.dirs())
     found = engines.listed(settings)
     if args.json:
         print(json.dumps(found, indent=2))

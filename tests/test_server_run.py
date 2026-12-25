@@ -278,7 +278,7 @@ class Settings(Case):
         self.settings.write_text("[1]", encoding="utf-8")
         self.assertEqual(self.command("server", "job", "add", "acme")[0], 0)
         code, out, err = self.command("server", "invite", "acme")
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual((code, len(err.splitlines())), (0, 1), err)
         self.assertRegex(out, "\n    jobos client join http://127\\.0\\.0\\.1:8760 "
                               "[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\n$")
 
@@ -477,7 +477,7 @@ class KindsToACommand(Case):
             with self.subTest(wrote=wrote):
                 self.write(wrote)
                 code, out, err = self.command("server", "invite", "acme")
-                self.assertEqual((code, err), (0, ""))
+                self.assertEqual((code, len(err.splitlines())), (0, 1), err)
                 self.assertRegex(out, f"\n    jobos client join {address} "
                                       "[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\n$")
 

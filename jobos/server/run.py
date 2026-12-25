@@ -8,6 +8,7 @@ import os
 import secrets
 import signal
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -119,7 +120,8 @@ def settings(dirs: paths.Dirs) -> dict:
     setting whose value is not of its kind is left out, so that the command goes on with
     what the server does without that setting. A key that `KINDS` does not have is kept as
     it is. The server itself starts with `checked_settings`, which refuses such a file and
-    such a value.
+    such a value. Nothing is said here of what was left out: a command of the server reads
+    through `command_settings`, which says it.
     """
     found = files.read_json(dirs.config / "server.json", default={})
     if not isinstance(found, dict):
@@ -173,6 +175,28 @@ def checked_settings(dirs: paths.Dirs) -> dict:
     raise ValueError(f"the settings file {path} {wrong}; correct the file or remove it")
 
 
+def command_settings(dirs: paths.Dirs) -> dict:
+    """The settings as a command reads them that takes a value from the file and goes on
+    without what the server refuses: those of `settings`, and one line on the standard
+    error where `settings` left something out.
+
+    The line is the sentence with which the server refuses to start beside this file,
+    which `checked_settings` raises, and says that this command went on without the file
+    or the setting. Without the line a command answers as if nothing were wrong with the
+    file: `jobos server engines` names the built-in recognizer as chosen beside an engine
+    that is written as a number, with which the server does not start. What the command
+    prints on its standard output and its exit status are the same with the line and
+    without it. Of several settings that were left out, the line names the one that the
+    server names, the first in the order of `KINDS`.
+    """
+    found = settings(dirs)
+    try:
+        checked_settings(dirs)
+    except ValueError as refused:
+        print(f"jobos: {refused}. This command went on without it.", file=sys.stderr)
+    return found
+
+
 def owner_token(dirs: paths.Dirs) -> str:
     """The owner token, made on first use. It is a file only the owner's account can read; a
     program that can read it, such as the Hermes plugin, may ask the server for anything."""
@@ -214,13 +238,18 @@ def parse_listen(listen: str) -> tuple[str, int]:
     return host, int(port)
 
 
-def client_url(dirs: paths.Dirs, listen: str | None = None) -> str:
+def client_url(dirs: paths.Dirs, listen: str | None = None,
+               configured: dict | None = None) -> str:
     """The address to give a client: the configured one, or the listening one.
 
     A server that listens on every interface has no single address, so the computer's name
     stands in; the owner can set `url` when that name does not resolve for the clients.
+
+    `configured` is the settings, from a caller that has read them already. Without it
+    they are read here with `settings`.
     """
-    configured = settings(dirs)
+    if configured is None:
+        configured = settings(dirs)
     if configured.get("url"):
         return str(configured["url"]).rstrip("/")
     host, port = parse_listen(listen or configured.get("listen") or DEFAULT_LISTEN)

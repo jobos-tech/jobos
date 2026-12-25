@@ -152,7 +152,9 @@ def _invite(args: argparse.Namespace) -> int:
         code = store.invite(args.job)
     finally:
         store.close()
-    url = (args.url or run.client_url(dirs)).rstrip("/")
+    # An address that the person gives is taken as it is, and the settings are not read.
+    configured = {} if args.url else run.command_settings(dirs)
+    url = (args.url or run.client_url(dirs, configured=configured)).rstrip("/")
     command = f"jobos client join {url} {code}"
     if args.json:
         print(json.dumps({"code": code, "url": url, "command": command, "job": args.job}))
@@ -264,7 +266,8 @@ def _frame(args: argparse.Namespace) -> int:
             at = _moment(args.at)
         try:
             picture = timeline.frame(store, Archive(dirs.data), args.job, at, clients, args.width,
-                                     str(run.settings(dirs).get("ffmpeg") or "ffmpeg"))
+                                     str(run.command_settings(dirs).get("ffmpeg")
+                                         or "ffmpeg"))
         except timeline.TimelineError as error:
             if error.code != "several_clients":
                 raise
