@@ -35,7 +35,9 @@ SHELLS = [("sh", [SH])] + [(name, [found, *more]) for name, more in (("dash", []
                                                                       ("bash", ["--posix"]))
                            if (found := shutil.which(name))]
 
-REPOSITORY = "git+https://github.com/jobos-tech/jobos"
+REPOSITORY = "https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz"
+"""What a script installs where no source is named: the packed archive of the public
+repository's main branch, which uv fetches without Git."""
 
 PYTHON = "3.13"
 """The Python that uv is told to install JobOS on."""

@@ -15,8 +15,10 @@
 #
 # Two environment variables change what is fetched:
 #
-#   JOBOS_SOURCE        what uv installs: a directory, or any other source that uv takes
-#                       (default: git+https://github.com/jobos-tech/jobos)
+#   JOBOS_SOURCE        what uv installs: a directory, a Git repository as `git+ADDRESS`, or
+#                       any other source that uv takes. The default is the packed archive of
+#                       the repository's main branch, which uv fetches without Git:
+#                       https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz
 #   JOBOS_UV_INSTALLER  the address of uv's installer
 #                       (default: https://astral.sh/uv/install.ps1)
 
@@ -57,7 +59,9 @@
         # it. The packages of the speech recognizer are built for it on every system.
         $python = "3.13"
         $from = $env:JOBOS_SOURCE
-        if (-not $from) { $from = "git+https://github.com/jobos-tech/jobos" }
+        if (-not $from) {
+            $from = "https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz"
+        }
         $installer = $env:JOBOS_UV_INSTALLER
         if (-not $installer) { $installer = "https://astral.sh/uv/install.ps1" }
 

@@ -75,8 +75,12 @@ log.addHandler(logging.NullHandler())
 
 PACKAGE = "faster-whisper"
 
-REPOSITORY = "git+https://github.com/jobos-tech/jobos"
-"""The public repository as uv is given it, which is what the install scripts install."""
+REPOSITORY = "https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz"
+"""The public repository as uv is given it, which is what the install scripts install: the
+packed archive of its main branch, which the code host packs from the newest commit of that
+branch. uv fetches an archive itself, where it fetches a Git repository with the `git`
+command, so a computer needs no Git to install JobOS. `install.sh` and `install.ps1` hold
+the same address, and a test holds the three equal."""
 
 PYTHON = "3.13"
 """The Python that uv is told to install JobOS on, by the install scripts and by the line

@@ -28,7 +28,7 @@ UV = "uv tool install --python 3.13 --with faster-whisper "
 """How the line begins that installs the recognizer with uv: on the Python for which the
 recognizer's packages are built on every system. What JobOS was installed from follows."""
 
-REPOSITORY = "git+https://github.com/jobos-tech/jobos"
+REPOSITORY = "https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz"
 
 ANEW = ("That line installs JobOS anew on Python 3.13: before you run it, end the recorder and "
         "the server with `jobos client stop` and `jobos server stop`, and start them again "

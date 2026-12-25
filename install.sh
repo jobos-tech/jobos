@@ -16,8 +16,10 @@
 #
 # Two environment variables change what is fetched:
 #
-#   JOBOS_SOURCE        what uv installs: a directory, or any other source that uv takes
-#                       (default: git+https://github.com/jobos-tech/jobos)
+#   JOBOS_SOURCE        what uv installs: a directory, a Git repository as `git+ADDRESS`, or
+#                       any other source that uv takes. The default is the packed archive of
+#                       the repository's main branch, which uv fetches without Git:
+#                       https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz
 #   JOBOS_UV_INSTALLER  the address of uv's installer
 #                       (default: https://astral.sh/uv/install.sh)
 
@@ -50,7 +52,7 @@ installed_uv() {
 # through a pipe then runs nothing of a download that broke off, and no program started here
 # can take the rest of the text for its own input.
 main() {
-    from=${JOBOS_SOURCE:-git+https://github.com/jobos-tech/jobos}
+    from=${JOBOS_SOURCE:-https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz}
     installer=${JOBOS_UV_INSTALLER:-https://astral.sh/uv/install.sh}
 
     uv=$(command -v uv) || uv=$(installed_uv) || uv=

@@ -64,10 +64,12 @@ irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 Either script installs JobOS for the account that runs it, with [uv](https://docs.astral.sh/uv/).
 If there is no `uv` command, and no uv in the directory that uv's own installer puts it into, it
 installs uv first, with that installer. Then it has uv put JobOS into its directory for tools,
-asks the installed `jobos` for its version and says what to run next. Nothing else is changed: no
-package manager is run, nothing is started, and nothing needs elevated rights. Both scripts are
-short and begin with a comment that says what they do, to be read before they are piped into a
-shell.
+asks the installed `jobos` for its version and says what to run next. uv installs JobOS from the
+packed archive of this repository's main branch,
+`https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz`, which it fetches itself:
+the computer needs no Git for it. Nothing else is changed: no package manager is run, nothing is
+started, and nothing needs elevated rights. Both scripts are short and begin with a comment that
+says what they do, to be read before they are piped into a shell.
 
 The scripts install JobOS on Python 3.13, which uv fetches where the computer lacks it: the
 packages of the speech recognizer that makes transcripts
@@ -309,10 +311,11 @@ The last two are for a start at login ([Starting at login](#starting-at-login)),
 what does not run. A server or a recorder that you started in a terminal is started there again
 instead.
 
-`jobos --version` says which JobOS is installed. After an install from a Git repository, which
-is what the install scripts make, it names the commit after the version, as in
-`jobos 0.0.1 (7f424b4)`. The first line that a server logs names the commit of the server that
-runs, so the two tell whether the server has been started again since.
+`jobos --version` says which JobOS is installed. After an install from the archive, which is what
+the install scripts make, and after one from a Git repository, it names the commit after the
+version, as in `jobos 0.0.1 (7f424b4)`. After an install from a clone it gives the version
+alone. The first line that a server logs names the commit of the server that runs, so the two
+tell whether the server has been started again since.
 
 On Windows the install line changes nothing while the server or the recorder runs, because
 Windows cannot replace a program that runs. It says so and names the steps: end both with
@@ -414,15 +417,18 @@ both before you run the line, because Windows cannot replace a program that runs
 again afterward. After an install script the line is
 
 ```
-uv tool install --python 3.13 --with faster-whisper git+https://github.com/jobos-tech/jobos
+uv tool install --python 3.13 --with faster-whisper https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz
 ```
 
-After an install from a clone it ends with the path of the clone instead, in double quotes where
-the path has a space, and after an install of one revision of a Git repository with `@` and that
-revision. Where JobOS cannot tell what it was installed from, the line names this repository. The
-first transcript downloads the recognizer's model. Transcripts are made one at a time, the oldest
-meeting first, in a process of their own at the lowest priority. The server also needs `ffprobe`
-beside `ffmpeg`, and `jobos server meetings` says so where it is missing.
+The line ends with what JobOS was installed from. After an install from another archive that is
+the address of the archive, or its path where the archive is a file on the computer; after an
+install from a clone, the path of the clone; and after an install from a Git repository, `git+`
+and its address, with `@` and the revision where one was asked for. A path that has a space
+stands in double quotes. Where JobOS cannot tell what it was installed from, the line ends as
+above, with the archive of this repository. The first transcript downloads the recognizer's
+model. Transcripts are made one at a time, the oldest meeting first, in a process of their own at
+the lowest priority. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings`
+says so where it is missing.
 
 `transcribe` in `server.json`, in the configuration directory that `jobos paths` prints, holds
 the settings. `server.json` is one JSON object, and the settings that this README shows one at a
