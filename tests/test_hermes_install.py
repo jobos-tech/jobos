@@ -93,6 +93,11 @@ class Install(unittest.TestCase):
     def calls(self):
         return json.loads((self.root / "calls.json").read_text())
 
+    def tree(self, top):
+        """The files under `top`, each by its place below it."""
+        return sorted(path.relative_to(top).as_posix()
+                      for path in top.rglob("*") if path.is_file())
+
     def set_to(self, home=None):
         """The plugin's settings as the command left them with the agent, by their keys."""
         stored = json.loads(((home or self.root) / "set.json").read_text())
@@ -104,11 +109,11 @@ class Install(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         target = self.root / "plugins" / "jobos"
         source = Path(hermes_plugin.__file__).parent
-        self.assertEqual(sorted(path.name for path in target.iterdir()),
-                         ["__init__.py", "memory.py", "plugin.yaml", "schemas.py", "section.py",
-                          "tools.py"])
-        for path in target.iterdir():
-            self.assertEqual(path.read_bytes(), (source / path.name).read_bytes())
+        self.assertEqual(self.tree(target), [
+            "__init__.py", "memory.py", "plugin.yaml", "schemas.py", "section.py",
+            "skills/evening/SKILL.md", "tools.py"])
+        for name in self.tree(target):
+            self.assertEqual((target / name).read_bytes(), (source / name).read_bytes(), name)
         self.assertEqual(json.loads((self.root / "enabled.json").read_text()), ["jobos"])
         token_file = self.dirs.config / "owner-token"
         self.assertEqual(json.loads((self.root / "set.json").read_text()), {
@@ -187,13 +192,53 @@ class Install(unittest.TestCase):
     def test_a_second_install_replaces_the_first(self):
         self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
         target = self.root / "plugins" / "jobos"
-        (target / "old_module.py").write_text("gone in this version\n")
-        (target / "tools.py").write_text("edited\n")
-        (target / "notes.txt").write_text("the person's own\n")
-        self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
-        self.assertFalse((target / "old_module.py").exists())
-        self.assertNotEqual((target / "tools.py").read_text(), "edited\n")
-        self.assertTrue((target / "notes.txt").exists(), "only the plugin's kinds of file go")
+        # What an older version of the plugin had, and this one has not.
+        gone = ("old_module.py", "old.yaml", "skills/morning/SKILL.md")
+        # What the person put there, and what Python and other programs keep there.
+        stays = ("notes.txt", "skills/morning/notes.txt", "skills/evening/mine.md",
+                 "skills/README.md", "skills/deep/down/SKILL.md",
+                 "__pycache__/tools.cpython-311.pyc", "sub/module.py")
+        for name in gone + stays:
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            (target / name).write_text("not of this version\n")
+        edited = ("tools.py", "skills/evening/SKILL.md")
+        for name in edited:
+            (target / name).write_text("edited\n")
+        # A directory where a skill's file would be is nobody's file to remove.
+        (target / "skills" / "odd" / "SKILL.md").mkdir(parents=True)
+        code, _, err = self.run_command("hermes", "install", "acme")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([name for name in gone if (target / name).exists()], [])
+        self.assertEqual([name for name in stays if not (target / name).exists()], [],
+                         "only the plugin's own files go")
+        self.assertTrue((target / "skills" / "odd" / "SKILL.md").is_dir())
+        source = Path(hermes_plugin.__file__).parent
+        for name in edited:
+            self.assertEqual((target / name).read_bytes(), (source / name).read_bytes(), name)
+
+    def test_only_the_plugins_own_kinds_of_file_are_copied(self):
+        """The `.py` and `.yaml` files of the plugin's directory, and the `SKILL.md` of each
+        directory under `skills`."""
+        source = self.tmp / "source"
+        for name in ("__init__.py", "plugin.yaml", "notes.txt", "SKILL.md",
+                     "skills/a/SKILL.md", "skills/a/other.md", "skills/a/skill.py",
+                     "skills/README.md", "skills/b/deeper/SKILL.md",
+                     "__pycache__/tools.cpython-311.pyc", "sub/module.py", "sub/plugin.yaml"):
+            (source / name).parent.mkdir(parents=True, exist_ok=True)
+            (source / name).write_text(name)
+        (source / "directory.py").mkdir()
+        (source / "skills" / "c" / "SKILL.md").mkdir(parents=True)
+        home = self.tmp / "home"
+        with mock.patch.object(hermes_plugin, "__file__", str(source / "__init__.py")):
+            try:
+                target = hermes.copy_plugin(home)
+            except OSError as error:
+                self.fail(f"something that is no file of the plugin was copied: {error}")
+        self.assertEqual(target, home / "plugins" / "jobos")
+        self.assertEqual(self.tree(target), ["__init__.py", "plugin.yaml", "skills/a/SKILL.md"])
+        self.assertEqual((target / "skills" / "a" / "SKILL.md").read_text(), "skills/a/SKILL.md")
+        self.assertEqual(sorted(path.name for path in target.iterdir()),
+                         ["__init__.py", "plugin.yaml", "skills"], "an empty directory was made")
 
     def test_what_keeps_it_from_working_is_said(self):
         code, _, err = self.run_command("hermes", "install", "nowhere")

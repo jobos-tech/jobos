@@ -2,9 +2,9 @@
 
 Hermes loads a plugin from the `plugins` directory of an agent's home. The JobOS plugin is a
 directory of this package, `jobos/hermes_plugin`, written to stand alone there. Installing it
-is copying that directory, enabling the plugin, and giving it the settings it reads: the job,
-the file the running server writes about itself, the server's address on this computer, and
-the file that holds the owner token.
+is copying that directory, its code and manifest and the skill it ships, enabling the plugin,
+and giving it the settings it reads: the job, the file the running server writes about
+itself, the server's address on this computer, and the file that holds the owner token.
 
 Hermes's own command is asked where the agent's home is, and it writes the settings, so both
 are right for every way Hermes can be installed. This command therefore needs `hermes` on the
@@ -100,14 +100,30 @@ def settings(dirs: paths.Dirs, job: str) -> dict[str, str]:
             "state_file": str(running.state_file(dirs))}
 
 
+def plugin_files(top: Path) -> dict[str, Path]:
+    """The plugin's files in the directory `top`, each by its place below it: the `.py` and
+    `.yaml` files of the directory itself, and the `SKILL.md` of each directory under
+    `skills`. Whatever else is there is not the plugin's."""
+    found = {path.name: path for path in top.iterdir()
+             if path.suffix in (".py", ".yaml") and path.is_file()}
+    for path in top.glob("skills/*/SKILL.md"):
+        if path.is_file():
+            found[f"skills/{path.parent.name}/SKILL.md"] = path
+    return found
+
+
 def copy_plugin(home: Path) -> Path:
-    """Put the plugin's files into the agent's `plugins` directory, replacing an older copy."""
+    """Put the plugin's files into the agent's `plugins` directory, replacing an older copy.
+
+    What an older copy had and this one has not is removed, among the files that this would
+    itself have written. Everything else in the directory is left as it is: what Python
+    keeps there, and what the person put there."""
     source = Path(hermes_plugin.__file__).parent
     target = home / "plugins" / PLUGIN
     target.mkdir(parents=True, exist_ok=True)
-    wanted = {path.name: path for path in source.iterdir() if path.suffix in (".py", ".yaml")}
-    for old in target.iterdir():
-        if old.is_file() and old.suffix in (".py", ".yaml") and old.name not in wanted:
+    wanted = plugin_files(source)
+    for name, old in plugin_files(target).items():
+        if name not in wanted:
             files.remove(old)       # a file an older version of the plugin had
     for name, path in sorted(wanted.items()):
         files.write_atomic(target / name, path.read_bytes())
