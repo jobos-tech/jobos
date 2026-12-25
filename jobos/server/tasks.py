@@ -40,9 +40,11 @@ moment on a message is work, what the server knows of each conversation, and in 
 conversations an answer of the person is awaited. So a second computer of the same job, or a
 computer that was paired anew, goes on where the first one stopped and files by the same
 moment. A read that failed counts for the plan as a read does: the conversation has had its
-turn, and waits for its next one like every other. What each delivery says of the reader
-itself is kept as the health of that reader, and the few things somebody should hear of are
-kept as events.
+turn, and waits for its next one like every other. So a conversation whose every read
+fails is never a task, and nothing else would say so: the records count the reads of each
+conversation that failed in a row, and keep it as an event when there are `STUCK` of them.
+What each delivery says of the reader itself is kept as the health of that reader, and the
+few things somebody should hear of are kept as events.
 """
 
 from __future__ import annotations
@@ -91,6 +93,10 @@ EVENTS_LIMIT = 500
 FAILING = 3
 """How many deliveries in a row must have failed before that is kept as an event."""
 
+STUCK = 3
+"""How many reads of one conversation in a row must have failed before that is kept as an
+event."""
+
 NO_FAULT = ("busy", "shown")
 """The errors of a pass that opened nothing through nobody's fault: another caller was using
 the browser (`busy`), or the person was looking at the reader's tab (`shown`). Nothing is
@@ -122,6 +128,8 @@ _COUNT = 2 ** 31          # a count below this fits every column and every reade
 # pass began that last read the conversation or failed to read it: the moment its delivery
 # was filed, less the seconds the pass took. No clock of another computer is kept, so that
 # two computers of one job whose clocks differ are planned for alike.
+# `conversations.failed` counts the reads of the conversation that failed since its last
+# good one, whichever computers made them.
 TABLES = """
 CREATE TABLE IF NOT EXISTS conversations (
     job      TEXT NOT NULL,
@@ -133,6 +141,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     unread   INTEGER NOT NULL DEFAULT 0,
     read_at  REAL,
     last     TEXT NOT NULL DEFAULT '',
+    failed   INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (job, source, id)
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -374,7 +383,7 @@ class Tasks:
     def _event(self, db, reader: tuple, at: float, kind: str, conversation: str = "",
                error: str = "", detail: str = "") -> None:
         """Keep something somebody should hear of. `kind` is `failing`, `working`,
-        `mark_lost` or `incomplete`."""
+        `mark_lost`, `incomplete` or `stuck`."""
         db.execute("INSERT INTO reader_events (job, client, source, at, kind, conversation, "
                    "error, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                    (*reader, at, kind, conversation, error, detail))
@@ -427,6 +436,11 @@ class Tasks:
         read would otherwise stay the one that the list shows as changed and the one read
         longest ago, and take a read of every pass from the others. A read that was skipped
         opened nothing and was no turn.
+
+        The reads of a stored conversation that failed in a row are counted, and a good read
+        ends the row. The read by which the row reaches `STUCK` is kept as an event with its
+        error, and no later read of the row is: a conversation that cannot be read is said
+        once.
         """
         self._lost(db, reader, read, at)
         if read["skipped"]:
@@ -446,8 +460,13 @@ class Tasks:
                        "WHERE job = ? AND source = ? AND id = ?",
                        (shown["section"], shown["index"], shown["unread"], *key))
         if not read["ok"]:
-            db.execute("UPDATE conversations SET read_at = ? WHERE job = ? AND source = ? "
-                       "AND id = ?", (at - delivery["seconds"], *key))
+            db.execute("UPDATE conversations SET read_at = ?, failed = failed + 1 "
+                       "WHERE job = ? AND source = ? AND id = ?",
+                       (at - delivery["seconds"], *key))
+            row = db.execute("SELECT failed FROM conversations WHERE job = ? AND source = ? "
+                             "AND id = ?", key).fetchone()
+            if row is not None and row["failed"] == STUCK:
+                self._event(db, reader, at, "stuck", read["id"], error=read["error"])
             return 0, 0
         if not read["complete"]:
             # Messages between what was stored before and what this read gave may be missing.
@@ -474,9 +493,10 @@ class Tasks:
         # turn decides whose turn it is, and its newest stored message is how far the server
         # knows it. A conversation had its turn when the pass that read it began, which is
         # the moment of this filing less the time the pass took.
-        db.execute("UPDATE conversations SET read_at = ?, last = COALESCE((SELECT MAX(id) "
-                   "FROM messages WHERE job = ? AND source = ? AND conversation = ?), '') "
-                   "WHERE job = ? AND source = ? AND id = ?",
+        # A good read also ends a row of reads that failed.
+        db.execute("UPDATE conversations SET read_at = ?, failed = 0, last = COALESCE(("
+                   "SELECT MAX(id) FROM messages WHERE job = ? AND source = ? "
+                   "AND conversation = ?), '') WHERE job = ? AND source = ? AND id = ?",
                    (at - delivery["seconds"], *key, *key))
         return filed, closed
 
@@ -756,10 +776,12 @@ class Tasks:
         "detail"}`. `kind` is `failing` (the delivery with which a row of failures reached
         `FAILING`, with its error and its sentence), `working` (the good delivery that ended
         such a row), `mark_lost` (a read took the person's unread mark of the conversation
-        and could not give it back) or `incomplete` (a read could not reach the messages
-        stored before it, so messages of the conversation may be missing). `conversation`
-        and `title` are the id and the title of the conversation, "" where the event has
-        none or the title is not known.
+        and could not give it back), `incomplete` (a read could not reach the messages
+        stored before it, so messages of the conversation may be missing) or `stuck` (the
+        read with which the reads of the conversation that failed in a row reached `STUCK`,
+        with the error of that read: the conversation cannot be read, and no message of it
+        becomes a task). `conversation` and `title` are the id and the title of the
+        conversation, "" where the event has none or the title is not known.
         """
         limit = _whole_number(limit, "limit", 1, EVENTS_LIMIT + 1)
         rows = self._all(
@@ -1030,6 +1052,7 @@ def _reading(row: dict, name: str, own: set[str], source: str) -> dict:
     told = (_message(message, f"{name}.messages[{number}]", own, source)
             for number, message in enumerate(messages))
     return {**read, "ok": _flag(row.get("ok"), f"{name}.ok"),
+            "error": _text(row.get("error", ""), f"{name}.error"),
             "title": _text(row.get("title", ""), f"{name}.title"),
             "complete": _flag(row.get("complete", True), f"{name}.complete"),
             "mark": _mark(row.get("mark", ""), f"{name}.mark"),

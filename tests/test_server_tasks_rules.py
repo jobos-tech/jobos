@@ -5,8 +5,9 @@ of a card have a length."""
 import math
 import unittest
 
+from jobos.server import tasks as tasks_module
 from tests import test_server_tasks as records
-from tests.test_server_tasks import CHAT, OTHER_CHAT, SINCE, read, said
+from tests.test_server_tasks import CHAT, OTHER_CHAT, SINCE, listed, read, said
 
 HOUR = 3_600_000   # milliseconds
 
@@ -91,6 +92,148 @@ class FutureMoments(records.TasksCase):
         self.deliver(job="globex", since=SINCE + 100)
         self.deliver(job="acme", since=self.now() + HOUR)
         self.assertEqual((self.since("acme"), self.since("globex")), (self.now(), SINCE + 100))
+
+
+class Stuck(records.TasksCase):
+    """A read that failed is the turn of its conversation, so a chat whose every read fails
+    is never read and never a task. The records count the reads of a conversation that
+    failed in a row and keep one event when the row reaches `STUCK`."""
+
+    def fails(self, *chats, error="not_open", **more):
+        """A pass that was good and could not read these conversations of its list."""
+        reads = [{"id": chat, "ok": False, "error": error} for chat in chats]
+        rows = [listed(chat, index) for index, chat in enumerate(chats)]
+        return self.deliver(*reads, **{"list": rows, **more})
+
+    def stuck(self, job="acme"):
+        """The conversations of the job's events of this kind, oldest first."""
+        return [event["conversation"] for event in reversed(self.tasks.events(job))
+                if event["kind"] == "stuck"]
+
+    def test_three_failed_reads_in_a_row_give_one_event_and_the_fourth_none(self):
+        self.assertEqual(tasks_module.STUCK, 3)
+        self.fails(CHAT)
+        self.fails(CHAT)
+        self.assertEqual(self.tasks.events("acme"), [])
+        self.clock.now += 60
+        self.assertEqual(self.fails(CHAT, error="no_pane"), {"ok": True, "filed": 0, "closed": 0})
+        said_once = [{"id": 1, "at": self.clock.now, "client": "c_1", "source": "teams",
+                      "kind": "stuck", "conversation": CHAT, "title": "Ben Sample",
+                      "error": "no_pane", "detail": ""}]
+        self.assertEqual(self.tasks.events("acme"), said_once)
+        for _ in range(4):
+            self.clock.now += 60
+            self.fails(CHAT)
+        self.assertEqual(self.tasks.events("acme"), said_once, "no further event while it goes on")
+
+    def test_a_good_read_in_between_starts_the_count_anew(self):
+        self.fails(CHAT)
+        self.fails(CHAT)
+        self.deliver(read(said(5)))
+        self.fails(CHAT)
+        self.fails(CHAT)
+        self.assertEqual(self.stuck(), [])
+        self.fails(CHAT)
+        self.assertEqual(self.stuck(), [CHAT])
+        self.deliver(read(said(6), complete=False))
+        for _ in range(2):
+            self.fails(CHAT)
+        self.assertEqual(self.stuck(), [CHAT])
+        self.fails(CHAT)
+        self.assertEqual(self.stuck(), [CHAT, CHAT], "a row that begins anew is said anew")
+
+    def test_two_conversations_count_apart(self):
+        self.fails(CHAT, OTHER_CHAT)
+        self.fails(CHAT)
+        self.fails(OTHER_CHAT)
+        self.assertEqual(self.stuck(), [])
+        self.deliver(read(said(5), chat=OTHER_CHAT), {"id": CHAT, "ok": False, "error": "absent"})
+        self.assertEqual(self.stuck(), [CHAT], "a good read of the one ends no row of the other")
+        self.fails(OTHER_CHAT)
+        self.fails(OTHER_CHAT)
+        self.assertEqual(self.stuck(), [CHAT])
+        self.fails(OTHER_CHAT)
+        self.assertEqual(self.stuck(), [CHAT, OTHER_CHAT])
+
+    def test_two_jobs_count_apart(self):
+        self.fails(CHAT, job="acme")
+        self.fails(CHAT, job="acme")
+        self.fails(CHAT, job="globex")
+        self.fails(CHAT, job="globex")
+        self.assertEqual((self.stuck("acme"), self.stuck("globex")), ([], []))
+        self.fails(CHAT, job="acme")
+        self.assertEqual((self.stuck("acme"), self.stuck("globex")), ([CHAT], []))
+        self.deliver(read(said(5)), job="acme")
+        self.fails(CHAT, job="globex")
+        self.assertEqual((self.stuck("acme"), self.stuck("globex")), ([CHAT], [CHAT]))
+
+    def test_a_read_that_was_skipped_counts_for_nothing_and_ends_no_row(self):
+        for _ in range(4):
+            self.deliver({"id": CHAT, "skipped": True, "ok": False, "error": "deadline"},
+                         **{"list": [listed()]})
+        self.assertEqual(self.stuck(), [])
+        self.fails(CHAT)
+        self.fails(CHAT)
+        self.deliver({"id": CHAT, "skipped": True})
+        self.assertEqual(self.stuck(), [])
+        self.fails(CHAT)
+        self.assertEqual(self.stuck(), [CHAT], "the third failure of the row, with a skip between")
+
+    def test_the_reads_of_a_pass_that_failed_count_for_nothing_and_end_no_row(self):
+        """Such a pass read nothing at all, which is the failure of the reader and is said
+        as that."""
+        failed = {"ok": False, "error": "failed", "detail": "3 reads failed."}
+        for _ in range(4):
+            self.fails(CHAT, **failed)
+        self.assertEqual([event["kind"] for event in self.tasks.events("acme")], ["failing"])
+        self.fails(CHAT)
+        self.fails(CHAT)
+        self.deliver(read(said(5)), **failed)
+        self.assertEqual(self.stuck(), [])
+        self.fails(CHAT)
+        self.assertEqual(self.stuck(), [CHAT], "the read of a failed pass ended no row")
+
+    def test_the_row_is_the_conversations_whichever_computer_read(self):
+        self.fails(CHAT, client="c_1")
+        self.fails(CHAT, client="c_1")
+        self.fails(CHAT, client="c_2")
+        [event] = self.tasks.events("acme")
+        self.assertEqual((event["kind"], event["client"]), ("stuck", "c_2"),
+                         "the event names the computer whose read was the third")
+
+    def test_a_failed_read_of_a_conversation_that_is_not_stored_counts_for_nothing(self):
+        unlisted = {"id": CHAT, "ok": False, "error": "absent"}
+        for _ in range(4):
+            self.deliver(unlisted)
+        self.assertEqual((self.tasks.events("acme"), self.count("conversations")), ([], 0))
+        self.fails(CHAT)
+        self.fails(CHAT)
+        self.assertEqual(self.stuck(), [], "nothing was counted before it was stored")
+        self.fails(CHAT)
+        self.assertEqual(self.stuck(), [CHAT])
+
+    def test_the_event_goes_by_the_title_as_far_as_it_is_known(self):
+        untitled = {"list": [listed(OTHER_CHAT, title="")]}
+        for _ in range(3):
+            self.deliver({"id": OTHER_CHAT, "ok": False}, **untitled)
+        [event] = self.tasks.events("acme")
+        self.assertEqual((event["conversation"], event["title"], event["error"]),
+                         (OTHER_CHAT, "", ""), "a read that names no error has none")
+        self.deliver(**{"list": [listed(OTHER_CHAT, title="Ada Example")]})
+        self.assertEqual(self.tasks.events("acme")[0]["title"], "Ada Example")
+
+    def test_the_error_of_a_read_is_text(self):
+        for error in (5, None, ["not_open"], True):
+            body = records.delivery({"id": CHAT, "ok": False, "error": error})
+            why = self.refused("bad_request", self.tasks.file, "acme", "c_1", body)
+            self.assertEqual(why, "reads[0].error must be text")
+        self.assertEqual(set(self.kept().values()), {0})
+
+    def test_the_plan_says_of_a_conversation_what_it_said_before(self):
+        for _ in range(3):
+            self.fails(CHAT)
+        self.assertEqual(set(self.tasks.plan("acme", "teams")["known"][CHAT]),
+                         {"index", "section", "unread", "age", "last"})
 
 
 if __name__ == "__main__":
