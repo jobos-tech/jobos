@@ -31,6 +31,7 @@ program it started, when it takes far too long or when the server ends.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import signal
@@ -49,6 +50,8 @@ from jobos import files, programs
 from jobos.server import engines, meetings
 from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store, StoreError
+
+log = logging.getLogger("jobos.server")
 
 RATE = 16000
 """Samples a second in the sound that is handed to a recognizer."""
@@ -76,6 +79,9 @@ END_SECONDS = 5
 WATCH_SECONDS = 1.0
 """How long the child waits on Windows before it asks again whether the server still holds
 the other end of its standard input."""
+
+GIVEN_UP = "given up, because the meeting changed or is gone"
+"""What the log says of a transcript that is no longer that of its meeting."""
 
 SIDES = {"far": "them", "near": "me"}
 
@@ -437,6 +443,10 @@ class Maker:
     One that fails, or runs longer than `allowed`, leaves its meeting as failed with one
     sentence, and that meeting is not tried again until somebody asks for it.
 
+    The server's log has a line when a transcript is begun, and one when it is made, has
+    failed, or is given up with its child. The lines name the meeting and hold nothing of
+    its transcript.
+
     The child is started so that everything it starts can be ended with it, the programs
     that read the sound and the recognizer with whatever that starts in turn: as a session
     of its own where there are sessions, and as a process group of its own on Windows.
@@ -482,7 +492,7 @@ class Maker:
         """End the child that runs. Its meeting waits again."""
         if self.child is not None:
             self._stop()
-            self._note("waiting")
+            self._note("waiting", "ended with the server; it waits again")
             self._clear()
 
     def forget(self, job: str, identifier: str) -> None:
@@ -515,8 +525,10 @@ class Maker:
             self.child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=self._output,
                                           stderr=subprocess.STDOUT, env=environment, **more)
         except OSError as error:
-            self._note("failed", f"The transcription could not be started: {error}.")
+            self._failed(f"The transcription could not be started: {error}.")
             self._clear()
+        else:
+            self._say("begun")
 
     def _look_after(self) -> bool:
         """See to the child that runs. Returns whether it is gone."""
@@ -529,13 +541,14 @@ class Maker:
             # The meeting changed, is gone or is to be made again: what the child makes is
             # the transcript of something else.
             self._stop()
+            self._say(GIVEN_UP)
         elif child.poll() is None:
             limit = allowed(meeting["end"] - meeting["start"])
             if time.monotonic() - self.started <= limit:
                 return False
             self._stop()
-            self._note("failed", f"The transcription took longer than {int(limit // 60)} "
-                                 "minutes and was ended.")
+            self._failed(f"The transcription took longer than {int(limit // 60)} minutes and "
+                         "was ended.")
         else:
             self._finish(child.returncode)
         self._clear()
@@ -550,21 +563,37 @@ class Maker:
             for source, target in zip(made, kept(self.archive.root, meeting["job"],
                                                  meeting["id"])):
                 files.write_atomic(target, source.read_bytes())
-            if not self._note("ready"):
+            if not self._note("ready", f"made in {int(time.monotonic() - self.started)} s"):
                 # The meeting is gone or has other sound since a moment ago: this is not
                 # its transcript, and it stays due.
                 self.forget(meeting["job"], meeting["id"])
         else:
-            self._note("failed", str(outcome.get("error") or (
+            self._failed(str(outcome.get("error") or (
                 f"The transcription ended with status {status}; what it said is in "
                 f"{self.output}.")))
 
-    def _note(self, state: str, reason: str | None = None) -> bool:
-        """Note where the meeting stands, unless it is no longer the meeting the child was
-        started for."""
+    def _failed(self, reason: str) -> None:
+        """Note that the transcript failed. The reason can hold the message of an error, and
+        that several lines: in the log it takes one."""
+        self._note("failed", f"failed: {' '.join(reason.split())}", reason)
+
+    def _note(self, state: str, became: str, reason: str | None = None) -> bool:
+        """Note where the meeting stands, and say in the log what `became` of its transcript.
+        Where it is no longer the meeting the child was started for, nothing is noted, and
+        the log says that the transcript was given up. Returns whether it was noted."""
         meeting = self.meeting
-        return self.store.mark_meeting(meeting["job"], meeting["id"], state, reason,
-                                       was={"state": "running", "sound": meeting["sound"]})
+        noted = self.store.mark_meeting(meeting["job"], meeting["id"], state, reason,
+                                        was={"state": "running", "sound": meeting["sound"]})
+        if noted:
+            self._say(became, logging.WARNING if state == "failed" else logging.INFO)
+        else:
+            self._say(GIVEN_UP)
+        return noted
+
+    def _say(self, what: str, level: int = logging.INFO) -> None:
+        """A line of the server's log about the transcript that is being made."""
+        log.log(level, "transcript of meeting %s of %s: %s", self.meeting["id"],
+                self.meeting["job"], what)
 
     def _stop(self) -> None:
         """End the child with all it started."""

@@ -6,6 +6,7 @@ import contextlib
 import http.client
 import io
 import json
+import logging
 import os
 import shutil
 import signal
@@ -497,6 +498,11 @@ class MakerCase(unittest.TestCase):
             "command": [sys.executable, str(self.control / "recognizer.py")]}}
         self.maker = transcribe.Maker(self.store, self.archive, self.state, self.settings)
         self.addCleanup(self.maker.end)
+        # A transcript that fails is a warning in the server's log, and Python prints one that
+        # no handler takes. `tests/test_repairs7_transcript_log.py` holds what the log says.
+        handler = logging.NullHandler()
+        transcribe.log.addHandler(handler)
+        self.addCleanup(transcribe.log.removeHandler, handler)
 
     def mode(self, word):
         (self.control / "mode").write_text(word, encoding="utf-8")
