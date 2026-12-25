@@ -12,6 +12,7 @@ steps a script takes. What uv itself does at each step is not shown here.
 import http.server
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -656,26 +657,77 @@ class InstallPs1(SecondRun, Stage):
     def program_of_the_tool(self):
         """Start a program whose file lies in the directory of uv's tool, as the server and
         the recorder are started from there, and end it with the test. It is a copy of a
-        program of the system that waits, and nothing of it is used but that it runs."""
+        shell of the system, which waits for as long as its input is open, and nothing of
+        it is used but that it runs.
+
+        A copy has another name than its program, and not every program runs under another
+        name: where the tools of a system are the many names of one file, that file takes
+        its name for what it has to be, and a copy of it ends at once. A script that then
+        changed everything would be right, and the test wrong. So away from Windows the
+        copy has to answer, and the system has to name the copy as the file that the
+        process runs, before a script is tried on it. Where no shell does both, the test is
+        skipped and says so."""
         scripts = self.kept / "jobos" / ("Scripts" if WINDOWS else "bin")
         scripts.mkdir(parents=True)
-        if WINDOWS:
-            # The system's shell, which waits for as long as its input is open.
-            file, words = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe", []
-        else:
-            file, words = Path(shutil.which("sleep")), ["600"]
         program = scripts / ("pythonw.exe" if WINDOWS else "pythonw")
-        shutil.copy2(file, program)
-        running = subprocess.Popen([str(program), *words], stdin=subprocess.PIPE,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(self.end, running)
-        return running
+        if WINDOWS:
+            shutil.copy2(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe", program)
+            running = subprocess.Popen([str(program)], stdin=subprocess.PIPE,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(self.end, running)
+            return running
+        # Not `sh`: on some systems that is a program which starts another shell in its own
+        # place, and the process then runs a file outside the directory.
+        for shell in filter(None, map(shutil.which, ("dash", "bash"))):
+            shutil.copy2(shell, program)
+            running = subprocess.Popen([str(program)], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.addCleanup(self.end, running)
+            if self.answers(running) and self.runs_from(running, program):
+                return running
+            self.end(running)
+            program.unlink()
+        self.skipTest("no shell of this system runs as a copy from the directory of the tool")
+
+    def answers(self, running):
+        """Whether the shell that was started takes a command and waits for the next: it is
+        told to say a word, and the word is waited for. A program that has ended gives the
+        end of its output in the word's place."""
+        try:
+            running.stdin.write(b"echo ready\n")
+            running.stdin.flush()
+        except OSError:
+            return False
+        said, output = b"", running.stdout.fileno()
+        while not said.endswith(b"\n"):
+            if not select.select([output], [], [], 30)[0]:
+                return False
+            more = os.read(output, 64)
+            if not more:
+                return False
+            said += more
+        return said == b"ready\n"
+
+    def runs_from(self, running, program):
+        """Whether the system names `program` as the file that the process runs, which is
+        what the script goes by. A system that does not say counts as one that names
+        another file."""
+        try:
+            return os.path.samefile(f"/proc/{running.pid}/exe", program)
+        except OSError:
+            return False
 
     def end(self, running):
         if running.poll() is None:
             running.kill()
         running.wait(30)
-        running.stdin.close()
+        for pipe in (running.stdin, running.stdout):
+            try:
+                if pipe is not None:
+                    pipe.close()
+            except OSError:
+                # What was written to a program that had ended already cannot be sent.
+                pass
 
     def test_nothing_is_changed_while_a_program_runs_from_the_directory_of_the_tool(self):
         """Windows cannot replace a program that runs. Where the server or the recorder
