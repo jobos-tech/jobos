@@ -733,8 +733,10 @@ def transcript(settings: dict, args: dict) -> dict:
     read = (server.job, meeting["id"])
     if part > 1 and READ.get(read, meeting["input"]) != meeting["input"]:
         # The parts before this one were given from another transcript. A reading begins
-        # with part 1, which is given whatever was read before.
-        READ[read] = meeting["input"]
+        # with part 1, which is given whatever was read before. What is held stays the
+        # sound that was given out: nothing of the new transcript has been, so a later part
+        # is refused again, and a record that is written before the reading begins anew
+        # names the sound that was read.
         raise Failed("The transcript of this meeting was made again while it was read, "
                      "because more of the meeting's sound arrived. Read it again from part "
                      "1.")

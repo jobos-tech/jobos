@@ -981,12 +981,27 @@ class Read(Memory):
         self.again(identifier, turns=600)
         self.assertEqual(self.read(identifier, part=3).get("part"), 3)
 
-    def test_after_the_refusal_the_sound_of_the_new_transcript_is_the_one_that_is_held(self):
+    def test_after_the_refusal_the_sound_that_was_read_is_still_the_one_that_is_held(self):
         identifier = self.meeting(turns=600)
         self.read(identifier)
         self.again(identifier, turns=600)
         self.assertEqual(self.read(identifier, part=2), self.AGAIN)
+        # Nothing of the new transcript was given out. A later part stays refused until the
+        # reading begins again, and a record that is written meanwhile names the sound that
+        # was read: it is one of the meeting as it was, and the next pass writes it anew.
+        self.assertEqual(self.read(identifier, part=2), self.AGAIN)
+        self.assertEqual(self.read(identifier, part=3), self.AGAIN)
+        self.assertEqual(self.sent(identifier), [self.record(identifier, "5")])
+        [listed] = self.call("jobos_meetings", days=2)["meetings"]
+        self.assertEqual(listed["record"], "older")
+        # Read again from part 1, it is given to its end, and the record names what it is
+        # made of now.
+        for part in (1, 2, 3):
+            with self.subTest(part=part):
+                self.assertEqual(self.read(identifier, part=part).get("part"), part)
         self.assertEqual(self.sent(identifier), [self.record(identifier, "6")])
+        [listed] = self.call("jobos_meetings", days=2)["meetings"]
+        self.assertEqual(listed["record"], "current")
 
 
 class Telling(Context):
