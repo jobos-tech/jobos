@@ -7,6 +7,7 @@ directory in which the tool's files are looked for is a temporary one.
 
 import base64
 import contextlib
+import hashlib
 import inspect
 import json
 import os
@@ -29,19 +30,44 @@ from jobos.client.reader import browser, redraw
 from jobos.client.reader.browser import Browser, BrowserError, ChromeUse, Tab
 from tests import reader_chrome
 
-FAKE = '''"""A stand-in for the browser tool, which answers from a table.
+FAKE = r'''"""A stand-in for the browser tool.
 
 Every start is appended to `calls.jsonl` beside this file: the arguments, the environment,
-the working directory and what stood on standard input. `table.json` holds the answers. The
-first entry whose `when` opens the command answers, if the tab it names, where it names one,
-is the tab of the command. An entry with `first` answers only that many times.
+the working directory, what stood on standard input, and for a step in a tab the identifier
+of the tab that the step was made in.
+
+`table.json` holds answers that a test puts into the tool's mouth. The first entry whose
+`when` opens the command answers, if the tab it names, where it names one, is the tab of the
+command. An entry with `first` answers only that many times. An entry that says nothing of
+the answer (no `data`, `say`, `error` or `raw`) leaves the answer to the browser below and
+adds what it names: a wait, or words on standard error.
+
+`browser.json`, where a test wrote one, is a browser with one session of the tool in it.
+What the table does not answer is answered from it, as the tool answers in its release
+1.7.3, also where that is odd:
+
+- The session's background process names the session's tabs `t2`, `t3` and so on. A process
+  that begins while the session has tabs names them anew from `t1`, in the order that
+  `order` says, so a name can come to mean another tab.
+- The list of every tab fails while the session has tabs and no process, and begins none.
+  Every other command begins one first, but for `close` and the group's name.
+- A tab that the person closed is gone from the list of every tab and stays in the
+  session's own list. A tab that the browser unloaded is in both, under another identifier.
+- `close` answers in three ways: for a session with a process, for one of which the tool
+  has only its record, and for one that has nothing.
 """
+import hashlib
 import json
 import os
 import sys
 import time
 
 here = os.path.dirname(os.path.abspath(__file__))
+
+NO_PROCESS = ("this session has a browser record but no running daemon; use --cdp to name "
+              "its existing browser; refusing to list another profile")
+PROFILE = {"dir": "Default", "email": None, "id": "7c2f9a54-0b1d-4e63-8a7f-3d5e6b1c2a90",
+           "name": "Your Chrome", "reason": "the only connected profile"}
 
 
 def read(name, default):
@@ -52,16 +78,200 @@ def read(name, default):
         return default
 
 
+def write(name, value):
+    with open(os.path.join(here, name), "w", encoding="utf-8") as file:
+        json.dump(value, file)
+
+
+class Refused(Exception):
+    """The tool's own refusal of a command: its words, and its code where it gives one."""
+
+
+def own(state):
+    return [tab for tab in state["tabs"] if tab["owner"] == "self"]
+
+
+def fresh(state, url, name, **more):
+    """A new tab of the session's, at the end of the window's strip."""
+    state["made"] += 1
+    state["tabs"].append(dict({
+        "chrome": 800 + state["made"], "url": url, "title": state["titles"].get(url, url),
+        "target": hashlib.md5(b"tab %d" % state["made"]).hexdigest().upper(),
+        "owner": "self", "name": name, "group": state["group"]}, **more))
+    return state["tabs"][-1]
+
+
+def begin(state):
+    """A background process begins. It finds the tabs of the session that the browser still
+    has, names them anew from `t1`, and puts those that stand in no group into one."""
+    state["tabs"] = [tab for tab in state["tabs"] if not tab.get("gone")]
+    found = own(state)
+    if state["order"] == "turned":
+        found.reverse()
+    for number, tab in enumerate(found, start=1):
+        tab["name"] = "t%d" % number
+        if tab.get("group") is None:
+            tab["group"] = state["group"]
+    # Where the session has no tab, the first name goes to a blank tab of the tool's own.
+    state["next"] = len(found) + 1 if found else 2
+    state["on"] = found[0]["name"] if found else None
+    state["running"] = state["record"] = True
+
+
+def entry_of(state, name):
+    for tab in own(state):
+        if tab["name"] == name:
+            return tab
+    raise Refused("Could not resolve target tab `%s`: Tab %s not found; run `chrome-use tab` "
+                  "to list open tabs" % (name, name), "command_failed")
+
+
+def every(state):
+    """The list of every tab of the browser, as the session is shown it."""
+    if state["record"] and not state["running"]:
+        raise Refused(NO_PROCESS, None)
+    shown = [tab for tab in state["tabs"] if not tab.get("gone")]
+    rows = []
+    for tab in sorted(shown, key=lambda tab: tab["owner"] != "self"):
+        row = {"active": bool(tab.get("front")), "audible": False, "chromeTabId": tab["chrome"],
+               "discarded": bool(tab.get("discarded")),
+               "handle": "chrome-tab:%d" % tab["chrome"], "incognito": False,
+               "index": shown.index(tab), "pinned": False, "title": tab["title"],
+               "url": tab["url"], "windowId": 700}
+        if tab.get("group") is not None:
+            row["groupId"] = tab["group"]
+        if tab["owner"] == "self":
+            row.update(owner={"kind": "self"}, ownerLabel="this session", ownership="created",
+                       tabId=tab["name"], targetId=tab["target"])
+        else:
+            row.update(actOn="--tab chrome-tab:%d --force" % tab["chrome"], needsForce=True,
+                       ownership="foreign")
+            if tab["owner"] == "user":
+                row.update(owner={"kind": "user"}, ownerLabel="the user")
+            else:
+                # Another session's tab is shown with its identifier cut short.
+                row.update(owner={"kind": "session", "live": True, "session": tab["owner"]},
+                           ownerLabel="session %s (live)" % tab["owner"],
+                           targetId=tab["target"][:8])
+        rows.append(row)
+    return {"all": True, "browserTabs": rows, "omitted": 0, "readOnly": True,
+            "shown": len(rows), "total": len(rows), "windows": 1}
+
+
+def listed(state):
+    """The session's own list, which keeps a tab that the person has closed."""
+    rows = []
+    for tab in own(state):
+        row = {"active": tab["name"] == state["on"], "label": None, "ownership": "created",
+               "tabId": tab["name"], "targetId": tab["target"], "title": tab["title"],
+               "type": "page", "url": tab["url"]}
+        if tab.get("discarded"):
+            row["discarded"] = True
+        rows.append(row)
+    return {"full": True, "tabs": rows}
+
+
+def closed(tab):
+    return {"label": None, "tabId": tab["name"], "targetId": tab["target"], "url": tab["url"]}
+
+
+def session(state, command, name):
+    """What the tool answers to a command that names no tab."""
+    if command[:3] == ["tab", "list", "--all"]:
+        return every(state)
+    if command[:2] == ["session", "name"]:
+        return {"plain": {"name": command[2], "ok": True, "renamedExistingGroup": True,
+                          "session": name}}
+    if command == ["close"]:
+        if state["running"]:
+            data = {"closed": True, "tabsClosed": [closed(tab) for tab in own(state)],
+                    "verifiedAbsent": True, "verifiedBy": "extension-tabs"}
+        elif state["record"]:
+            data = {"closed": True, "verifiedAbsent": True, "verifiedBy": "saved-record",
+                    "tabsClosed": [{"targetId": tab["target"]} for tab in own(state)
+                                   if not tab.get("gone")]}
+        else:
+            data = {"closed": True, "nothingToClose": True, "tabsClosed": [],
+                    "verifiedAbsent": True}
+        state["tabs"] = [tab for tab in state["tabs"] if tab["owner"] != "self"]
+        state["running"] = state["record"] = False
+        return data
+    known, began = state["record"], not state["running"]
+    if began:
+        begin(state)
+    if command[:2] == ["tab", "list"]:
+        if began and known and not own(state):
+            fresh(state, "about:blank", "t1", blank=True)
+            state["on"] = "t1"
+        return listed(state)
+    if command[:2] == ["tab", "new"]:
+        # The tool closes its blank tab once the session has a tab of its own.
+        state["tabs"] = [tab for tab in state["tabs"] if not tab.get("blank")]
+        tab = fresh(state, command[2], "t%d" % state["next"])
+        state["next"] += 1
+        state["on"] = tab["name"]
+        data = {"label": None, "tabId": tab["name"], "targetId": tab["target"],
+                "title": tab["title"], "total": len(own(state)), "url": tab["url"]}
+        return dict(data, profile=PROFILE) if began else data
+    if command[:2] == ["tab", "close"]:
+        tab = entry_of(state, command[2])
+        state["tabs"].remove(tab)
+        data = {"closed": True, "label": None, "tabId": tab["name"], "verifiedAbsent": True,
+                "verifiedBy": "extension-tabs"}
+        if not own(state):
+            # The tool ends a session with its last tab.
+            data.update(sessionClosed=True, tabsClosed=[closed(tab)])
+            state["running"] = state["record"] = False
+        return data
+    return {}
+
+
+def step(state, tab, command):
+    """What the tool answers to a step in `tab`."""
+    if command[:1] == ["screenshot"]:
+        if tab.get("discarded"):
+            raise Refused("CDP error (Page.captureScreenshot): timeout after 25000ms: "
+                          "chrome.debugger.sendCommand(Page.captureScreenshot).", "timeout")
+        return {"origin": tab["url"], "path": command[1],
+                "windowPreparation": {"applicable": False, "platform": "linux",
+                                      "restored": False}}
+    tab["discarded"] = False        # every other step loads an unloaded tab again
+    if command[:1] == ["open"]:
+        tab["url"], tab["title"] = command[1], state["titles"].get(command[1], command[1])
+        return {"navigation": "in-page", "profile": PROFILE, "title": tab["title"],
+                "url": tab["url"]}
+    if command[:1] == ["eval"]:
+        return {"origin": tab["url"], "result": json.dumps({"ok": True})}
+    if command[:1] == ["click"]:
+        return {"clicked": command[1], "dispatch": "pointer"}
+    if command[:2] == ["get", "box"]:
+        return {"centerX": 97, "centerY": 43, "height": 46, "inViewport": True,
+                "width": 154.3125, "x": 20, "y": 20}
+    if command[:1] == ["mouse"]:
+        return {{"move": "moved", "down": "pressed", "up": "released"}[command[1]]: True}
+    if command[:1] == ["press"]:
+        return {"pressed": command[1], "target": "body"}
+    return {}
+
+
 words = sys.argv[1:]
-with open(os.path.join(here, "calls.jsonl"), "a", encoding="utf-8") as log:
-    log.write(json.dumps({"argv": words, "env": dict(os.environ), "cwd": os.getcwd(),
-                          "stdin": sys.stdin.read(), "pid": os.getpid()}) + "\\n")
+call = {"argv": words, "env": dict(os.environ), "cwd": os.getcwd(), "stdin": sys.stdin.read(),
+        "pid": os.getpid()}
+
+
+def note():
+    with open(os.path.join(here, "calls.jsonl"), "a", encoding="utf-8") as log:
+        log.write(json.dumps(call) + "\n")
+
+
 table = read("table.json", {})
 if words == ["--version"]:
+    note()
     print(table.get("version", "chrome-use 1.5.318"))
     print("Faults are reported at https://example.com/faults")
     sys.exit(table.get("version_exit", 0))
 if words[:1] != ["--json"]:
+    note()
     print("the stand-in is asked with --json first", file=sys.stderr)
     sys.exit(64)
 command, tab = words[1:], None
@@ -76,16 +286,42 @@ for place, entry in enumerate(table.get("answers", [])):
     if used.get(str(place), 0) >= entry.get("first", 1 << 30):
         continue
     used[str(place)] = used.get(str(place), 0) + 1
-    with open(os.path.join(here, "used.json"), "w", encoding="utf-8") as file:
-        json.dump(used, file)
+    write("used.json", used)
     answer = entry
     break
-if not answer and command[:1] == ["eval"]:
+told = any(key in answer for key in ("data", "say", "error", "raw"))
+state, said, refused = read("browser.json", None), None, None
+if state is not None:
+    try:
+        if tab is None:
+            if not told:
+                said = session(state, command, call["env"].get("AGENT_BROWSER_SESSION"))
+        else:
+            if not state["running"]:
+                begin(state)
+            found = entry_of(state, tab)
+            if found.get("gone"):
+                raise Refused("Failed to switch to target tab `%s`: CDP error (Target."
+                              "attachToTarget): No such target %s" % (tab, found["target"]),
+                              "command_failed")
+            call["ran"], state["on"] = found["target"], tab
+            if not told:
+                said = step(state, found, command)
+    except Refused as error:
+        refused = error
+    write("browser.json", state)
+elif not told and command[:1] == ["eval"]:
     # A script that returns nothing, as the caller's wrapper in the page answers for it.
-    answer = {"data": {"result": json.dumps({"ok": True})}}
+    said = {"result": json.dumps({"ok": True})}
+note()
 sys.stderr.write(answer.get("early", ""))
 sys.stderr.flush()
 time.sleep(answer.get("sleep", 0))
+if refused is not None:
+    words, code = refused.args
+    print(json.dumps(dict({"success": False, "data": None, "error": words},
+                          **({"code": code, "retryable": code == "timeout"} if code else {}))))
+    sys.exit(1)
 if command[:1] == ["screenshot"] and answer.get("shot", True):
     with open(command[1], "wb") as image:
         image.write(b"not a picture")
@@ -96,8 +332,12 @@ elif "error" in answer:
     if "code" in answer:
         said["code"] = answer["code"]
     print(json.dumps(said))
-else:
+elif told or said is None:
     print(json.dumps(answer.get("say", {"success": True, "data": answer.get("data", {})})))
+elif "plain" in said:
+    print(json.dumps(said["plain"]))
+else:
+    print(json.dumps({"success": True, "data": said, "error": None}))
 sys.stderr.write(answer.get("stderr", ""))
 sys.exit(answer.get("exit", 1 if "error" in answer else 0))
 '''
@@ -177,6 +417,11 @@ def listing(*rows):
         every.append(shown)
     return [{"when": ["tab", "list", "--full"], "data": {"tabs": own}},
             {"when": ["tab", "list", "--all"], "data": {"browserTabs": every}}]
+
+
+def own_tabs(state):
+    """The tabs of the session in the stand-in's browser `state`."""
+    return [tab for tab in state["tabs"] if tab["owner"] == "self"]
 
 
 def page(value=None, kind=None, **more):
@@ -338,6 +583,69 @@ class Tool(unittest.TestCase):
                                              encoding="utf-8")
         (self.tmp / "used.json").unlink(missing_ok=True)
 
+    def browser(self, **more):
+        """A browser with the person's own tab in it and nothing of the reader's. From now
+        on the stand-in answers from it where the table says nothing."""
+        self.put(dict({"tabs": [{"chrome": 500, "url": "https://example.com/own",
+                                 "title": "The person's own tab", "owner": "user",
+                                 "front": True}],
+                       "running": False, "record": False, "next": 2, "made": 0, "group": 7,
+                       "order": "kept", "on": None, "titles": {}}, **more))
+
+    def state(self):
+        return json.loads((self.tmp / "browser.json").read_text(encoding="utf-8"))
+
+    def put(self, state):
+        (self.tmp / "browser.json").write_text(json.dumps(state), encoding="utf-8")
+
+    def change(self, alter):
+        """Let `alter` change the browser between two starts of the tool, and return what
+        it returns."""
+        state = self.state()
+        found = alter(state)
+        self.put(state)
+        return found
+
+    def tool(self, *words):
+        """One start of the stand-in by the test itself, as another caller of the session
+        would make it: how it ended, and its answer."""
+        done = subprocess.run([*self.program(), "--json", *words], capture_output=True,
+                              stdin=subprocess.DEVNULL, timeout=60, cwd=str(self.tmp),
+                              env=browser.environment("jobos-acme", self.home, self.env,
+                                                      sys.platform))
+        return done.returncode, json.loads(done.stdout.decode("utf-8"))
+
+    def ends(self, hard=False, order="kept"):
+        """The session's background process ends: by itself after its idle time, which
+        takes the session's tabs out of their group, or `hard`, which leaves them in it. The
+        next process names the tabs in the order `order`, as they stood or turned around."""
+        def alter(state):
+            state["running"], state["order"] = False, order
+            if not hard:
+                state["group"] += 1
+                for tab in own_tabs(state):
+                    tab["group"] = None
+        self.change(alter)
+
+    def closes(self, target):
+        """The person closes the reader's tab with the identifier `target`."""
+        def alter(state):
+            (tab,) = [tab for tab in own_tabs(state) if tab["target"] == target]
+            tab["gone"] = True
+        self.change(alter)
+
+    def unloads(self, target):
+        """The browser unloads the reader's tab with the identifier `target` to save memory.
+        The tab then has another identifier and another number, and this returns the
+        identifier."""
+        def alter(state):
+            (tab,) = [tab for tab in own_tabs(state) if tab["target"] == target]
+            state["made"] += 1
+            tab.update(discarded=True, chrome=800 + state["made"],
+                       target=hashlib.md5(b"tab %d" % state["made"]).hexdigest().upper())
+            return tab["target"]
+        return self.change(alter)
+
     def calls(self):
         try:
             lines = (self.tmp / "calls.jsonl").read_text(encoding="utf-8").splitlines()
@@ -412,6 +720,211 @@ class Interface(Tool):
         self.assertEqual(made.session, "jobos-acme")
         self.assertEqual(self.calls(), [])
         self.assertFalse(made.directory.exists(), "nothing is written before the first step")
+
+
+class TheTool(Tool):
+    """What the stand-in's browser answers, which is what release 1.7.3 of the tool answers
+    in the same place. These tests so say what the caller has to cope with."""
+
+    CHAT, MAIL = "https://chat.example.com/", "https://mail.example.com/"
+    EVERY = ("tab", "list", "--all", "--limit", "500")
+
+    def setUp(self):
+        super().setUp()
+        self.browser(titles={self.CHAT: "Chat", self.MAIL: "Mail"})
+
+    def new(self, url):
+        status, said = self.tool("tab", "new", url)
+        self.assertEqual((status, said["success"]), (0, True))
+        return said["data"]
+
+    def rows(self):
+        status, said = self.tool(*self.EVERY)
+        self.assertEqual(status, 0, said)
+        return said["data"]["browserTabs"]
+
+    def listed(self):
+        return self.tool("tab", "list", "--full")[1]["data"]["tabs"]
+
+    def test_a_new_tab_is_answered_with_its_name_and_its_identifier(self):
+        first, second = self.new(self.CHAT), self.new(self.MAIL)
+        self.assertEqual((first["tabId"], first["title"], first["url"], first["total"]),
+                         ("t2", "Chat", self.CHAT, 1))
+        self.assertRegex(first["targetId"], r"\A[0-9A-F]{32}\Z")
+        self.assertEqual((second["tabId"], second["total"]), ("t3", 2))
+        self.assertNotEqual(first["targetId"], second["targetId"])
+        # Only the answer of a start that began the background process names the profile.
+        self.assertIn("profile", first)
+        self.assertNotIn("profile", second)
+        # The answer about the group's name has another form than every other answer.
+        self.assertEqual(self.tool("session", "name", "JobOS"), (0, {
+            "name": "JobOS", "ok": True, "renamedExistingGroup": True, "session": "jobos-acme"}))
+
+    def test_the_list_of_every_tab_says_whose_each_tab_is(self):
+        chat = self.new(self.CHAT)
+        self.change(lambda state: state["tabs"].append({
+            "chrome": 610, "url": "https://example.com/other", "title": "Another program's",
+            "owner": "another", "target": "A" * 32, "group": 3}))
+        mine, person, other = self.rows()
+        self.assertEqual((mine["owner"], mine["tabId"], mine["targetId"], mine["ownership"],
+                          mine["groupId"], mine["discarded"]),
+                         ({"kind": "self"}, "t2", chat["targetId"], "created", 7, False))
+        self.assertEqual((person["owner"], person["ownership"], person["needsForce"]),
+                         ({"kind": "user"}, "foreign", True))
+        for missing in ("targetId", "tabId", "groupId"):
+            self.assertNotIn(missing, person)
+        self.assertEqual((other["owner"], other["targetId"], other["groupId"]),
+                         ({"kind": "session", "live": True, "session": "another"}, "A" * 8, 3))
+        self.assertNotIn("tabId", other)
+        # The session's own list shows the session's tabs and no other.
+        self.assertEqual(self.listed(), [{
+            "active": True, "label": None, "ownership": "created", "tabId": "t2",
+            "targetId": chat["targetId"], "title": "Chat", "type": "page", "url": self.CHAT}])
+
+    def test_the_list_of_every_tab_fails_while_no_process_runs_and_begins_none(self):
+        self.new(self.CHAT)
+        for hard in (True, False):
+            with self.subTest(hard=hard):
+                self.ends(hard=hard)
+                self.assertEqual(self.tool(*self.EVERY), (1, {
+                    "success": False, "data": None,
+                    "error": "this session has a browser record but no running daemon; "
+                             "use --cdp to name its existing browser; refusing to list "
+                             "another profile"}))
+                self.assertFalse(self.state()["running"])
+                # The session's own list begins a process, and makes no tab.
+                self.assertEqual(len(self.listed()), 1)
+                self.assertTrue(self.state()["running"])
+                self.assertEqual(len(self.rows()), 2)
+        # A session that has nothing is shown every tab without a process.
+        self.tool("close")
+        self.assertEqual(len(self.rows()), 1)
+        self.assertFalse(self.state()["running"])
+
+    def test_a_new_process_names_the_tabs_anew_so_that_a_name_can_mean_another_tab(self):
+        chat, mail = self.new(self.CHAT), self.new(self.MAIL)
+        self.assertEqual((chat["tabId"], mail["tabId"]), ("t2", "t3"))
+        self.ends(hard=True)
+        self.assertEqual([(row["tabId"], row["targetId"]) for row in self.listed()],
+                         [("t1", chat["targetId"]), ("t2", mail["targetId"])])
+        # A step under the name that the first tab had is now made in the second.
+        self.assertEqual(self.tool("--tab", "t2", "press", "Escape")[0], 0)
+        self.assertEqual(self.calls()[-1]["ran"], mail["targetId"])
+        self.assertEqual(self.new("about:blank")["tabId"], "t3", "a name the second tab had")
+        self.assertEqual({row.get("groupId") for row in self.rows()[:3]}, {7})
+        # A process can name the tabs in another order than they stand in.
+        self.ends(order="turned")
+        self.assertEqual(self.new(self.CHAT)["tabId"], "t4")
+        names = {row["targetId"]: row["tabId"] for row in self.rows()[:4]}
+        self.assertEqual((names[chat["targetId"]], names[mail["targetId"]]), ("t3", "t2"))
+        # The process that ended by itself left the tabs in no group, and the new one put
+        # them into a group of another number.
+        self.assertEqual({row.get("groupId") for row in self.rows()[:4]}, {8})
+
+    def test_a_tab_the_person_closed_stays_in_the_sessions_own_list(self):
+        chat, mail = self.new(self.CHAT), self.new(self.MAIL)
+        self.closes(mail["targetId"])
+        self.assertEqual([row.get("targetId") for row in self.rows()], [chat["targetId"], None])
+        self.assertEqual([(row["tabId"], row["targetId"]) for row in self.listed()],
+                         [("t2", chat["targetId"]), ("t3", mail["targetId"])])
+        status, said = self.tool("--tab", "t3", "press", "Escape")
+        self.assertEqual((status, said["code"]), (1, "command_failed"))
+        self.assertIn("No such target " + mail["targetId"], said["error"])
+        self.assertNotIn("ran", self.calls()[-1])
+        # Asked to close it, the tool takes it off the list.
+        self.assertEqual(self.tool("tab", "close", "t3"), (0, {
+            "success": True, "error": None,
+            "data": {"closed": True, "label": None, "tabId": "t3", "verifiedAbsent": True,
+                     "verifiedBy": "extension-tabs"}}))
+        self.assertEqual([row["tabId"] for row in self.listed()], ["t2"])
+        status, said = self.tool("--tab", "t3", "press", "Escape")
+        self.assertEqual((status, said["code"]), (1, "command_failed"))
+        self.assertIn("Tab t3 not found", said["error"])
+        # A process that begins later does not find a tab that was closed.
+        self.closes(chat["targetId"])
+        self.ends(hard=True)
+        self.assertEqual([row["url"] for row in self.listed()], ["about:blank"])
+
+    def test_a_tab_the_browser_unloaded_has_another_identifier_under_the_same_name(self):
+        chat, mail = self.new(self.CHAT), self.new(self.MAIL)
+        number = self.rows()[1]["chromeTabId"]
+        now = self.unloads(mail["targetId"])
+        self.assertNotEqual(now, mail["targetId"])
+        row = self.rows()[1]
+        self.assertEqual((row["tabId"], row["targetId"], row["discarded"]), ("t3", now, True))
+        self.assertNotEqual(row["chromeTabId"], number)
+        first, second = self.listed()
+        self.assertEqual((second["tabId"], second["targetId"], second["discarded"]),
+                         ("t3", now, True))
+        self.assertNotIn("discarded", first, "the key stands in a row only where it is true")
+        # A frame that is asked of it does not come, and the tool gives it up after its
+        # own time. The stand-in does not wait that long.
+        status, said = self.tool("--tab", "t3", "screenshot", str(self.tmp / "frame.jpg"))
+        self.assertEqual((status, said["code"], said["retryable"]), (1, "timeout", True))
+        self.assertIn("timeout after 25000ms", said["error"])
+        self.assertFalse((self.tmp / "frame.jpg").exists())
+        # A load wakes the tab, and it keeps the identifier that the unloading gave it.
+        self.assertEqual(self.tool("--tab", "t3", "open", self.MAIL)[0], 0)
+        row = self.rows()[1]
+        self.assertEqual((row["targetId"], row["discarded"]), (now, False))
+        self.assertNotIn("discarded", self.listed()[1])
+
+    def test_close_answers_in_three_ways(self):
+        nothing = {"closed": True, "nothingToClose": True, "tabsClosed": [],
+                   "verifiedAbsent": True}
+        self.assertEqual(self.tool("close"), (0, {"success": True, "error": None,
+                                                  "data": nothing}))
+        self.assertFalse(self.state()["running"], "it begins nothing")
+        chat = self.new(self.CHAT)
+        self.assertEqual(self.tool("close")[1]["data"], {
+            "closed": True, "verifiedAbsent": True, "verifiedBy": "extension-tabs",
+            "tabsClosed": [{"label": None, "tabId": "t2", "targetId": chat["targetId"],
+                            "url": self.CHAT}]})
+        self.assertEqual(len(self.rows()), 1)
+        # Of a session without a process the tool has only its record of the tabs.
+        chat = self.new(self.CHAT)
+        self.ends(hard=True)
+        self.assertEqual(self.tool("close")[1]["data"], {
+            "closed": True, "verifiedAbsent": True, "verifiedBy": "saved-record",
+            "tabsClosed": [{"targetId": chat["targetId"]}]})
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual(self.tool("close")[1]["data"], nothing)
+
+    def test_closing_its_last_tab_ends_the_session(self):
+        self.new(self.CHAT)
+        mail = self.new(self.MAIL)
+        self.assertNotIn("sessionClosed", self.tool("tab", "close", "t2")[1]["data"])
+        self.assertEqual(self.tool("tab", "close", "t3")[1]["data"], {
+            "closed": True, "label": None, "sessionClosed": True, "tabId": "t3",
+            "verifiedAbsent": True, "verifiedBy": "extension-tabs",
+            "tabsClosed": [{"label": None, "tabId": "t3", "targetId": mail["targetId"],
+                            "url": self.MAIL}]})
+        state = self.state()
+        self.assertFalse(state["running"] or state["record"])
+        # The own list of a session that was ended makes no tab, and its next tab is named
+        # as a session's first tab is.
+        self.assertEqual(self.listed(), [])
+        self.assertEqual(self.new(self.CHAT)["tabId"], "t2")
+
+    def test_a_process_that_begins_for_a_session_without_tabs_makes_a_blank_one(self):
+        self.new(self.CHAT)
+        self.ends(hard=True)
+        self.change(lambda state: state["tabs"].pop())      # the tab went meanwhile
+        (blank,) = self.listed()
+        self.assertEqual((blank["tabId"], blank["url"]), ("t1", "about:blank"))
+        self.assertEqual(self.new(self.CHAT)["tabId"], "t2")
+        self.assertEqual([row["url"] for row in self.listed()], [self.CHAT],
+                         "the tool closes its blank tab once the session has a tab")
+
+    def test_the_table_answers_before_the_browser_and_can_add_to_its_answer(self):
+        self.table({"when": ["tab", "new"], "error": "It broke.", "first": 1},
+                   {"when": ["tab", "list", "--full"], "stderr": "a notice\n"})
+        self.assertEqual(self.tool("tab", "new", self.CHAT),
+                         (1, {"success": False, "error": "It broke."}))
+        self.assertEqual(len(self.state()["tabs"]), 1, "the browser was not asked")
+        self.assertEqual(self.new(self.CHAT)["tabId"], "t2")
+        # An entry that says nothing of the answer leaves the answer to the browser.
+        self.assertEqual(len(self.listed()), 1)
 
 
 class Program(unittest.TestCase):
