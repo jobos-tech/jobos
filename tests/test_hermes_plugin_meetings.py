@@ -5,6 +5,7 @@ import json
 import tempfile
 import threading
 import time
+import types
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -31,6 +32,11 @@ class Context:
 
     def register_tool(self, name, toolset, schema, handler):
         self.tools[name] = (toolset, schema, handler)
+
+    def register_skill(self, name, path):
+        self.skills = getattr(self, "skills", {}) | {name: path}
+
+    cron = types.SimpleNamespace(list_jobs=lambda: [])      # the plugin has no cron job
 
 
 def local(seconds, form="%Y-%m-%dT%H:%M:%S"):

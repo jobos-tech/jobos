@@ -1,30 +1,415 @@
-"""The daily pass of the Hermes plugin: the skill that the plugin ships for it, and that the
-skill's file reaches an agent."""
+"""The daily pass of the Hermes plugin: the cron job that the plugin keeps in line with its
+setting, against a stand-in for Hermes's scheduler, the skill that the plugin ships for the
+pass, and that the skill's file reaches an agent."""
 
+import itertools
 import re
 import tempfile
 import tomllib
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from jobos import hermes, hermes_plugin
+from jobos.hermes_plugin import evening
 
 SOURCE = Path(hermes_plugin.__file__).parent
 SKILL = SOURCE / "skills" / "evening" / "SKILL.md"
 PROJECT = Path(__file__).parent.parent / "pyproject.toml"
 
 
-class Context:
-    """What the plugin uses of the context Hermes gives `register`."""
+class Cron:
+    """A stand-in for `ctx.cron` of Hermes Agent 1.1.0: the cron jobs that one plugin made.
 
-    def __init__(self, settings):
-        self.settings, self.tools = settings, {}
+    It does what a trial with that Hermes showed. `ensure_named` makes a job where the
+    plugin has none of the name and gives the one there is unchanged otherwise, also where
+    its schedule differs. `update`, `pause` and `resume` give the job as it is afterward. A
+    schedule that is none raises `ValueError` and changes nothing. Every call is noted in
+    `calls`, with what it was given.
+    """
+
+    def __init__(self):
+        self.jobs = {}          # the jobs as Hermes gives them, by their identifiers
+        self.toolsets = {}      # and the toolsets each was made with
+        self.calls = []         # (method, what it was given)
+        self.raises = {}        # a method: what it raises instead of doing anything
+        self._ids = itertools.count(0x0123456789ab)
+
+    def called(self, method, **given):
+        self.calls.append((method, given))
+        if method in self.raises:
+            raise self.raises[method]
+
+    def written(self):
+        """The calls since this was last asked that change a job, and none that only read."""
+        found = [call for call in self.calls if call[0] in ("update", "pause", "resume")]
+        del self.calls[:]
+        return found
+
+    @staticmethod
+    def checked(schedule):
+        fields = schedule.split(" ")
+        if not (len(fields) == 5 and fields[2:] == ["*", "*", "*"]
+                and all(field.isdecimal() for field in fields[:2])
+                and int(fields[0]) < 60 and int(fields[1]) < 24):
+            raise ValueError(f"Invalid cron expression {schedule!r}: [{schedule}] is not "
+                             "acceptable, out of range")
+
+    def owned(self, job_id):
+        if job_id not in self.jobs:
+            raise LookupError(f"This plugin has no cron job {job_id!r}")
+        return self.jobs[job_id]
+
+    def list_jobs(self):
+        self.called("list_jobs")
+        return [dict(job) for job in self.jobs.values()]
+
+    def ensure_named(self, name, schedule, prompt, deliver=None, skills=(), repeat=None,
+                     enabled_toolsets=None):
+        self.called("ensure_named", name=name, schedule=schedule, prompt=prompt,
+                    deliver=deliver, skills=skills, repeat=repeat,
+                    enabled_toolsets=enabled_toolsets)
+        for job in self.jobs.values():
+            if job["name"] == name:
+                return dict(job)
+        self.checked(schedule)
+        job_id = f"{next(self._ids):012x}"
+        self.jobs[job_id] = {
+            "id": job_id, "name": name, "prompt": prompt, "schedule": schedule,
+            "skills": list(skills), "deliver": deliver or "local", "state": "scheduled",
+            "next_run_at": "2026-03-14T18:30:00+00:00", "last_run_at": None,
+            "last_status": None, "timezone": None, "output_dir": f"cron/output/{job_id}",
+            "paused_reason": None}
+        self.toolsets[job_id] = enabled_toolsets
+        return dict(self.jobs[job_id])
+
+    def update(self, job_id, name=None, schedule=None, prompt=None, deliver=None, skills=None,
+               repeat=None):
+        given = {"name": name, "schedule": schedule, "prompt": prompt, "deliver": deliver,
+                 "skills": skills, "repeat": repeat}
+        given = {key: value for key, value in given.items() if value is not None}
+        self.called("update", job_id=job_id, **given)
+        job = self.owned(job_id)
+        if schedule is not None:
+            self.checked(schedule)
+        job |= {key: list(value) if key == "skills" else value for key, value in given.items()}
+        return dict(job)
+
+    def pause(self, job_id, reason=None):
+        self.called("pause", job_id=job_id, reason=reason)
+        job = self.owned(job_id)
+        job |= {"state": "paused", "paused_reason": reason}
+        return dict(job)
+
+    def resume(self, job_id):
+        self.called("resume", job_id=job_id)
+        job = self.owned(job_id)
+        job |= {"state": "scheduled", "paused_reason": None}
+        return dict(job)
+
+
+class Context:
+    """What the plugin uses of the context Hermes gives `register`, outside a scheduled
+    run."""
+
+    def __init__(self, settings, cron=None):
+        self.settings, self.tools, self.skills = settings, {}, {}
+        self.cron = Cron() if cron is None else cron
 
     def get_config(self, key, default=None):
         return self.settings.get(key, default)
 
     def register_tool(self, name, toolset, schema, handler):
         self.tools[name] = (toolset, schema, handler)
+
+    def register_skill(self, name, path, description="", frontmatter=None):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+            raise ValueError(f"Invalid skill name '{name}'. Must match [a-zA-Z0-9_-]+.")
+        if not Path(path).exists():
+            raise FileNotFoundError(f"SKILL.md not found at {path}")
+        self.skills[f"jobos:{name}"] = Path(path)
+
+
+class InARun(Context):
+    """The context that the plugin is given when Hermes loads it for a run of a cron job."""
+
+    def current_cron_execution(self):
+        return {"job_id": "0123456789ab"}       # Hermes gives an object that describes the run
+
+
+class Job(unittest.TestCase):
+    """The cron job `jobos-evening`, across the starts of Hermes that a test makes."""
+
+    MADE = {"name": "jobos-evening", "schedule": "30 18 * * *", "prompt": evening.PROMPT,
+            "deliver": None, "skills": ("jobos:evening",), "repeat": None,
+            "enabled_toolsets": ("jobos",)}
+
+    def setUp(self):
+        self.cron = Cron()
+
+    def start(self, setting, context=Context, quiet=True):
+        """Have Hermes load the plugin with the setting `evening` as it is given, which every
+        session, the gateway and every run of a job do. Unless `quiet` is false, a warning
+        fails the test."""
+        loaded = context({"evening": setting}, self.cron)
+        if quiet:
+            with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
+                hermes_plugin.register(loaded)
+        else:
+            hermes_plugin.register(loaded)
+        self.assertEqual(len(loaded.tools), 7, "the tools are not registered")
+        return loaded
+
+    def job(self):
+        [job] = self.cron.jobs.values()
+        return job
+
+    def test_a_time_makes_one_job_that_has_the_skill_and_the_plugins_tools_alone(self):
+        loaded = self.start("18:30")
+        self.assertEqual(self.cron.calls, [("ensure_named", self.MADE)])
+        job = self.job()
+        self.assertEqual({key: job[key] for key in ("name", "schedule", "prompt", "skills",
+                                                    "state")},
+                         {"name": "jobos-evening", "schedule": "30 18 * * *",
+                          "prompt": evening.PROMPT, "skills": ["jobos:evening"],
+                          "state": "scheduled"})
+        # A session that reads what other people said has no terminal and no files.
+        self.assertEqual(self.cron.toolsets[job["id"]], ("jobos",))
+        self.assertEqual({toolset for toolset, _, _ in loaded.tools.values()}, {"jobos"})
+        # The skill that the job names is the plugin's own file.
+        self.assertEqual(loaded.skills, {"jobos:evening": SKILL})
+
+    def test_the_prompt_of_a_run_leaves_the_steps_to_the_skill(self):
+        """A run gets the skill's whole text before the job's prompt, so the prompt does not
+        say how the skill is loaded."""
+        self.assertIn("as the skill above says", evening.PROMPT)
+        self.assertLessEqual(evening.PROMPT.count(". ") + 1, 2, "more than two sentences")
+        for word in ("load", "skill_view", "jobos:evening"):
+            self.assertNotIn(word, evening.PROMPT)
+
+    def test_a_time_of_day_is_the_minute_and_the_hour_of_a_schedule(self):
+        for setting, schedule in (("18:30", "30 18 * * *"), ("00:00", "0 0 * * *"),
+                                  ("23:59", "59 23 * * *"), ("07:05", "5 7 * * *"),
+                                  ("19:45", "45 19 * * *")):
+            self.assertEqual(evening.schedule(setting), schedule)
+            Cron.checked(schedule)      # one that the scheduler takes
+
+    def test_a_later_start_with_nothing_to_change_writes_nothing(self):
+        self.start("18:30")
+        del self.cron.calls[:]
+        for _ in range(3):
+            self.start("18:30")
+        self.assertEqual(self.cron.calls, [("ensure_named", self.MADE)] * 3)
+        self.assertEqual(len(self.cron.jobs), 1)
+
+    def test_another_time_changes_the_schedule_and_nothing_else(self):
+        self.start("18:30")
+        job_id = self.job()["id"]
+        self.cron.written()
+        self.start("07:05")
+        self.assertEqual(self.cron.written(),
+                         [("update", {"job_id": job_id, "schedule": "5 7 * * *"})])
+        self.assertEqual((self.job()["schedule"], self.job()["id"]), ("5 7 * * *", job_id))
+        self.start("07:05")
+        self.assertEqual(self.cron.written(), [])
+
+    def test_a_prompt_and_skills_that_are_not_the_plugins_are_brought_in_line(self):
+        self.start("18:30")
+        job = self.job()
+        job |= {"prompt": "What an earlier version asked.", "skills": []}
+        self.cron.written()
+        self.start("18:30")
+        [(method, given)] = self.cron.written()
+        self.assertEqual((method, sorted(given)), ("update", ["job_id", "prompt", "skills"]))
+        self.assertEqual((given["prompt"], list(given["skills"])),
+                         (evening.PROMPT, ["jobos:evening"]))
+        self.assertEqual((job["prompt"], job["skills"]), (evening.PROMPT, ["jobos:evening"]))
+        job["skills"] = ["jobos:evening", "another"]
+        self.start("18:30")
+        [(method, given)] = self.cron.written()
+        self.assertEqual(sorted(given), ["job_id", "skills"])
+
+    def test_the_empty_setting_pauses_the_job_with_the_plugins_reason(self):
+        self.start("")
+        self.assertEqual((self.cron.calls, self.cron.jobs), ([("list_jobs", {})], {}),
+                         "a pass that was never turned on has no job")
+        self.start("18:30")
+        job = self.job()
+        other = self.cron.ensure_named("jobos-other", "0 6 * * *", "Something else.")
+        self.cron.written()
+        self.start("")
+        self.assertEqual(self.cron.written(),
+                         [("pause", {"job_id": job["id"], "reason": evening.PAUSED})])
+        self.assertEqual((job["state"], job["paused_reason"]), ("paused", evening.PAUSED))
+        self.assertEqual(self.cron.jobs[other["id"]]["state"], "scheduled")
+        # The reason says who paused it and how the pass is turned on again.
+        for words in ("JobOS turned the daily pass off", "jobos hermes install", "--evening"):
+            self.assertIn(words, evening.PAUSED)
+        # Paused is paused: a later start pauses nothing again and makes no second job.
+        self.start("")
+        self.assertEqual(self.cron.calls, [("list_jobs", {})])
+        self.assertEqual(len(self.cron.jobs), 2)
+
+    def test_a_time_again_resumes_the_job_that_the_plugin_paused(self):
+        self.start("18:30")
+        self.start("")
+        job = self.job()
+        self.cron.written()
+        self.start("18:30")
+        self.assertEqual(self.cron.written(), [("resume", {"job_id": job["id"]})])
+        self.assertEqual((job["state"], job["paused_reason"]), ("scheduled", None))
+        # At another time than before: the schedule first, then it runs again.
+        self.start("")
+        self.cron.written()
+        self.start("19:45")
+        self.assertEqual(self.cron.written(), [
+            ("update", {"job_id": job["id"], "schedule": "45 19 * * *"}),
+            ("resume", {"job_id": job["id"]})])
+        self.assertEqual((job["state"], job["schedule"]), ("scheduled", "45 19 * * *"))
+
+    def test_a_job_that_the_person_paused_stays_paused_whatever_the_setting_says(self):
+        for reason in ("Away until the first.", None, ""):
+            with self.subTest(reason=reason):
+                self.cron = Cron()
+                self.start("18:30")
+                job = self.job()
+                self.cron.pause(job["id"], reason=reason)
+                self.cron.written()
+                self.start("18:30")
+                self.assertEqual(self.cron.written(), [])
+                # Its schedule is still brought in line with the setting.
+                self.start("19:45")
+                self.assertEqual(self.cron.written(), [
+                    ("update", {"job_id": job["id"], "schedule": "45 19 * * *"})])
+                # With the pass off it keeps the person's reason, so that a time does not
+                # resume it afterward.
+                self.start("")
+                self.start("19:45")
+                self.assertEqual(self.cron.written(), [])
+                self.assertEqual((job["state"], job["paused_reason"]), ("paused", reason))
+
+    def test_inside_a_scheduled_run_nothing_is_asked_of_the_scheduler(self):
+        """Hermes loads the plugins again for every run of a job, and making a job is
+        refused there."""
+        self.cron.raises = dict.fromkeys(("list_jobs", "ensure_named"),
+                                         PermissionError("no scheduling in a run"))
+        for setting in ("18:30", "", "25:00", None):
+            with self.subTest(setting=setting):
+                loaded = self.start(setting, InARun)
+                self.assertEqual(self.cron.calls, [])
+                # The run gets the skill's text by its name, so the skill is registered.
+                self.assertEqual(loaded.skills, {"jobos:evening": SKILL})
+        # A Hermes that cannot say whether a run is executing: there is none.
+        self.cron.raises = {}
+        self.start("18:30", Context)
+        self.assertEqual([method for method, _ in self.cron.calls], ["ensure_named"])
+
+    def test_a_setting_that_is_no_time_of_day_is_off_and_is_named_in_a_warning(self):
+        self.start("18:30")
+        job = self.job()
+        class Printed:
+            """A value that is no text, though it prints as a time does."""
+
+            def __repr__(self):
+                return "18:30"
+
+        for setting in (False, None, 1830, "25:00", "7:5", "7:05", "07:5", "18:30 ", " 18:30",
+                        "24:00", "18:60", "18.30", "1830", "18:30:00", "6 pm",
+                        "1\u0668:30", "18:3\u0660", "18:30\n", ["18:30"], True, 0, Printed()):
+            with self.subTest(setting=setting):
+                try:
+                    self.assertIsNone(evening.schedule(setting))
+                except TypeError as error:
+                    self.fail(f"a setting that is no text was not told as no time: {error!r}")
+                self.cron.resume(job["id"])
+                self.cron.written()
+                with self.assertLogs(evening.__name__, "WARNING") as logged:
+                    self.start(setting, quiet=False)
+                [warning] = [record.getMessage() for record in logged.records]
+                self.assertIn(f"The setting `evening` of the JobOS plugin is {setting!r}",
+                              warning)
+                self.assertIn("so the daily pass is off", warning)
+                self.assertIn("--evening HH:MM", warning)
+                self.assertEqual(self.cron.written(), [
+                    ("pause", {"job_id": job["id"], "reason": evening.PAUSED})])
+        self.assertEqual(len(self.cron.jobs), 1)
+
+    def test_each_failure_leaves_the_tools_registered_and_one_warning(self):
+        def without(member):
+            def made(settings, cron):
+                loaded = Context(settings, cron)
+                if member == "cron":
+                    del loaded.cron
+                else:
+                    setattr(loaded, member, None)
+                return loaded
+            return made
+
+        def failing(member, error):
+            def made(settings, cron):
+                loaded = Context(settings, cron)
+                setattr(loaded, member, unittest.mock.Mock(side_effect=error))
+                return loaded
+            return made
+
+        refused = PermissionError("Scheduled runs in this profile may not create cron jobs")
+        no_schedule = ValueError("Invalid cron expression '61 25 * * *': out of range")
+        for state, setting, context, raises, said in (
+                ("none", "18:30", without("cron"), {}, "make the cron job jobos-evening"),
+                ("none", "", without("cron"), {}, "pause the cron job jobos-evening"),
+                ("none", "18:30", without("register_skill"), {}, "register the skill"),
+                ("none", "18:30", failing("register_skill", FileNotFoundError("SKILL.md")),
+                 {}, "register the skill jobos:evening"),
+                ("none", "18:30", failing("current_cron_execution", RuntimeError("a fault")),
+                 {}, "tell whether a scheduled run is executing"),
+                ("none", "18:30", failing("get_config", RuntimeError("a fault")), {},
+                 "read the setting `evening`"),
+                ("none", "18:30", Context, {"ensure_named": refused}, "make the cron job"),
+                ("none", "18:30", Context, {"ensure_named": no_schedule}, "make the cron job"),
+                ("none", "18:30", Context, {"ensure_named": RuntimeError("no scheduler")},
+                 "make the cron job jobos-evening"),
+                ("made", "19:45", Context, {"update": no_schedule},
+                 "give the cron job jobos-evening its schedule"),
+                ("made", "19:45", Context, {"update": LookupError("no such job")},
+                 "give the cron job jobos-evening its schedule"),
+                ("off", "18:30", Context, {"resume": RuntimeError("no scheduler")},
+                 "resume the cron job jobos-evening"),
+                ("made", "", Context, {"pause": RuntimeError("no scheduler")},
+                 "pause the cron job jobos-evening"),
+                ("made", "", Context, {"list_jobs": OSError("the jobs cannot be read")},
+                 "pause the cron job jobos-evening")):
+            with self.subTest(setting=setting, raises=raises, said=said):
+                self.cron = Cron()
+                if state != "none":
+                    self.start("18:30")
+                if state == "off":
+                    self.start("")
+                self.cron.raises = raises
+                with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+                    try:
+                        self.start(setting, context, quiet=False)
+                    except Exception as error:
+                        self.fail(f"`register` raised {error!r}")
+                [warning] = [record.getMessage() for record in logged.records]
+                self.assertIn(f"The JobOS plugin could not {said}", warning)
+                [error] = list(raises.values()) or [None]
+                if error is not None:
+                    self.assertIn(f"{type(error).__name__}: {error}", warning)
+                self.assertEqual(logged.records[0].name, evening.__name__)
+
+    def test_a_skill_that_cannot_be_registered_leaves_the_scheduler_alone(self):
+        """A run of the job would be asked to do as a skill says that it was not given."""
+        self.start("18:30")
+        del self.cron.calls[:]
+
+        def unable(settings, cron):
+            loaded = Context(settings, cron)
+            loaded.register_skill = unittest.mock.Mock(side_effect=ValueError("no such name"))
+            return loaded
+
+        with self.assertLogs(evening.__name__, "WARNING"):
+            self.start("19:45", unable, quiet=False)
+        self.assertEqual((self.cron.calls, self.job()["schedule"]), ([], "30 18 * * *"))
 
 
 class Skill(unittest.TestCase):

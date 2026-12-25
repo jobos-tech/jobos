@@ -38,6 +38,11 @@ class Context:
     def register_tool(self, name, toolset, schema, handler):
         self.tools[name] = (toolset, schema, handler)
 
+    def register_skill(self, name, path):
+        self.skills = getattr(self, "skills", {}) | {name: path}
+
+    cron = types.SimpleNamespace(list_jobs=lambda: [])      # the plugin has no cron job
+
 
 def local(seconds):
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%dT%H:%M:%S")

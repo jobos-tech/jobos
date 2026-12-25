@@ -36,3 +36,8 @@ config_schema:
     default: ""
     label: Server state file
     description: The file the running JobOS server writes about itself. The tools read from it at every call where the server listens, so they find it on whatever port it was started. `jobos hermes install` sets it.
+  evening:
+    type: str
+    default: ""
+    label: Daily pass
+    description: The time of day, written HH:MM, at which the agent makes the records of the job's meetings and of the day, in a cron job named jobos-evening that the plugin keeps in line with this setting. Empty for no daily pass. `jobos hermes install JOB --evening HH:MM` sets it and `--evening off` empties it.

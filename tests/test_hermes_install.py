@@ -110,7 +110,7 @@ class Install(unittest.TestCase):
         target = self.root / "plugins" / "jobos"
         source = Path(hermes_plugin.__file__).parent
         self.assertEqual(self.tree(target), [
-            "__init__.py", "memory.py", "plugin.yaml", "schemas.py", "section.py",
+            "__init__.py", "evening.py", "memory.py", "plugin.yaml", "schemas.py", "section.py",
             "skills/evening/SKILL.md", "tools.py"])
         for name in self.tree(target):
             self.assertEqual((target / name).read_bytes(), (source / name).read_bytes(), name)
@@ -129,9 +129,12 @@ class Install(unittest.TestCase):
         self.assertEqual([call[:2] for call in self.calls()],
                          [["config", "path"], ["plugins", "enable"]] + [["config", "set"]] * 4)
 
-    def test_every_setting_that_the_plugin_reads_is_set(self):
+    def test_every_setting_that_the_plugin_reads_is_set_but_for_the_daily_pass(self):
+        """`evening` turns the daily pass on. It is the person's to set, and an install that
+        does not name it leaves it as it is."""
         self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
-        self.assertEqual(sorted(self.set_to()), sorted(hermes_plugin.SETTINGS))
+        self.assertEqual(sorted(self.set_to()), sorted(set(hermes_plugin.SETTINGS) - {"evening"}))
+        self.assertEqual(hermes_plugin.SETTINGS["evening"], "")
         self.assertEqual(self.set_to()["state_file"], str(running.state_file(self.dirs)))
 
     def test_the_agent_finds_the_server_on_whatever_port_it_listens(self):
@@ -150,7 +153,9 @@ class Install(unittest.TestCase):
                             f"http://127.0.0.1:{running.find(self.dirs)['port']}")
         hermes_plugin.register(types.SimpleNamespace(
             get_config=lambda key, default=None: settings.get(key, default),
-            register_tool=lambda name, toolset, schema, handler: handlers.update({name: handler})))
+            register_tool=lambda name, toolset, schema, handler: handlers.update({name: handler}),
+            register_skill=lambda name, path: None,
+            cron=types.SimpleNamespace(list_jobs=lambda: [])))
         self.assertEqual(json.loads(handlers["jobos_computers"]({})),
                          {"job": "acme", "computers": []})
 
@@ -160,7 +165,9 @@ class Install(unittest.TestCase):
         registered = []
         hermes_plugin.register(types.SimpleNamespace(
             get_config=lambda key, default=None: default,
-            register_tool=lambda name, **more: registered.append(name)))
+            register_tool=lambda name, **more: registered.append(name),
+            register_skill=lambda name, path: None,
+            cron=types.SimpleNamespace(list_jobs=lambda: [])))
         code, out, _ = self.run_command("hermes", "install", "acme")
         self.assertEqual(code, 0)
         self.assertIn("has the JobOS tools for Acme Ltd: "

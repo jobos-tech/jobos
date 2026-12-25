@@ -1,0 +1,107 @@
+"""The daily pass: one cron job of the agent, kept in line with the setting `evening`.
+
+Once a day, at the time the person set, the agent makes the record of each meeting that has
+a transcript and no record of it, and the record of the day. How it does that is written in
+the skill that the plugin ships, `skills/evening/SKILL.md`. This module registers that skill
+and, each time Hermes loads the plugin, brings one cron job of Hermes in line with the
+setting: the job is made, given another time, paused or resumed, and where nothing differs
+nothing is written.
+
+The plugin makes the job, and not `jobos hermes install`, because a plugin can say which
+toolsets a job has. This job has the plugin's own and no other: a session that reads what
+other people said in meetings has no terminal and no files.
+
+Nothing here keeps the plugin's tools from being registered. Whatever fails ends in one
+warning that says what could not be done.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+NAME = "jobos-evening"
+"""The name of the cron job. Hermes keeps the jobs of a plugin apart by their names."""
+
+SKILL = "evening"
+"""The skill's name as the plugin registers it. Hermes puts the plugin's name before it."""
+
+SKILLS = ("jobos:evening",)
+"""The skills of the job. A run gets their whole text at the top of its prompt."""
+
+TOOLSETS = ("jobos",)
+"""The toolsets of the job: the plugin's own."""
+
+PROMPT = ("Make the records of this job as the skill above says: the record of each meeting "
+          "that has a transcript and no record, and then the record of the day.")
+"""What a run of the job is asked. The steps are the skill's, which a run is given before
+these words, so nothing here says how a skill is read."""
+
+PAUSED = ("JobOS turned the daily pass off, because the setting `evening` of its plugin is "
+          "empty. Turn it on with: jobos hermes install JOB --evening HH:MM")
+"""The reason this plugin pauses the job with. A job that is paused with any other reason,
+or with none, was paused by the person and stays paused."""
+
+
+def schedule(setting: object) -> str | None:
+    """The cron schedule for a time of day that is written `HH:MM`, and None for anything
+    else. The command that writes a setting turns `off`, `no`, `none` and `1830` into values
+    that are no text, so only a text of exactly this form is a time, and the empty text is
+    how "off" is written.
+
+    The minute and the hour are written as plain numbers, `5 7 * * *` for `07:05`: that is
+    what a schedule looks like after a scheduler has read it, and the job's schedule is
+    compared with this text at every start."""
+    if not isinstance(setting, str):
+        return None
+    time = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", setting)
+    return f"{int(time[2])} {int(time[1])} * * *" if time else None
+
+
+def arrange(ctx) -> None:
+    """Register the skill, and bring the cron job in line with the setting. Never raises."""
+    doing = "register the skill jobos:evening"
+    try:
+        ctx.register_skill(SKILL, Path(__file__).parent / "skills" / SKILL / "SKILL.md")
+        doing = "tell whether a scheduled run is executing"
+        run = getattr(ctx, "current_cron_execution", None)
+        if run is not None and run() is not None:
+            # Hermes loads the plugins again for every run of a job. The job is left as it
+            # is there: making one is refused inside a run, and the run has the skill.
+            return
+        doing = "read the setting `evening`"
+        setting = ctx.get_config("evening", default="")
+        wanted = schedule(setting)
+        if wanted is None:
+            if setting != "":
+                log.warning("The setting `evening` of the JobOS plugin is %r, which is not a "
+                            "time of day such as 18:30, so the daily pass is off. Set it "
+                            "with: jobos hermes install JOB --evening HH:MM", setting)
+            doing = f"pause the cron job {NAME}"
+            for job in ctx.cron.list_jobs():
+                if job["name"] == NAME and job["state"] != "paused":
+                    ctx.cron.pause(job["id"], reason=PAUSED)
+            return
+        doing = f"make the cron job {NAME}"
+        # This gives the job there is unchanged, also where its schedule is another.
+        job = ctx.cron.ensure_named(NAME, wanted, PROMPT, skills=SKILLS,
+                                    enabled_toolsets=TOOLSETS)
+        differs: dict = {}
+        if job["schedule"] != wanted:
+            differs["schedule"] = wanted
+        if job["prompt"] != PROMPT:
+            differs["prompt"] = PROMPT
+        if list(job["skills"]) != list(SKILLS):
+            differs["skills"] = SKILLS
+        if differs:
+            doing = f"give the cron job {NAME} its {' and its '.join(differs)}"
+            ctx.cron.update(job["id"], **differs)
+        if job["state"] == "paused" and job["paused_reason"] == PAUSED:
+            doing = f"resume the cron job {NAME}"
+            ctx.cron.resume(job["id"])
+    except Exception as error:      # the tools are registered whatever happens here
+        log.warning("The JobOS plugin could not %s (%s: %s). Its tools work all the same.",
+                    doing, type(error).__name__, error)

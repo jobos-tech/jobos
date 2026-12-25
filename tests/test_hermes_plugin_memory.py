@@ -300,6 +300,11 @@ class Context:
     def register_tool(self, name, toolset, schema, handler):
         self.tools[name] = (toolset, schema, handler)
 
+    def register_skill(self, name, path):
+        self.skills = getattr(self, "skills", {}) | {name: path}
+
+    cron = types.SimpleNamespace(list_jobs=lambda: [])      # the plugin has no cron job
+
     def register_system_prompt_section(self, id, content, *, position="after_memory",
                                        max_chars=None):
         self.sections[id] = (content, position)
@@ -921,11 +926,15 @@ class Section(Memory):
 
     def test_a_hermes_without_sections_gets_the_tools_as_before(self):
         tools_of = {}
+        older = types.SimpleNamespace(
+            get_config=lambda key, default=None: self.settings.get(key, default),
+            register_tool=lambda name, toolset, schema, handler: tools_of.update(
+                {name: handler}),
+            register_skill=lambda name, path: None,
+            cron=types.SimpleNamespace(list_jobs=lambda: []))
         try:
-            hermes_plugin.register(types.SimpleNamespace(
-                get_config=lambda key, default=None: self.settings.get(key, default),
-                register_tool=lambda name, toolset, schema, handler: tools_of.update(
-                    {name: handler})))
+            with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
+                hermes_plugin.register(older)
         except Exception as error:
             self.fail(f"`register` raised {error!r}")
         self.assertEqual(len(tools_of), 7)

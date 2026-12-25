@@ -1,5 +1,6 @@
 """The JobOS plugin for Hermes Agent: tools that look into one job's recordings and keep
-its notes, and the section of the system prompt that tells the agent which job it works for.
+its notes, the section of the system prompt that tells the agent which job it works for,
+and the daily pass in which the agent makes the records of the job's meetings and days.
 
 Hermes loads this directory as a plugin once it has been copied into an agent's `plugins`
 directory, which `jobos hermes install` does. It is written to stand alone there: it imports
@@ -12,9 +13,10 @@ argument, so an agent that works for one job has no tool that reaches another.
 
 from __future__ import annotations
 
-from . import memory, schemas, section, tools
+from . import evening, memory, schemas, section, tools
 
-SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "state_file": ""}
+SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "state_file": "",
+            "evening": ""}
 """The settings and their defaults, as `plugin.yaml` declares them."""
 
 
@@ -40,3 +42,6 @@ def register(ctx) -> None:
     add_section = getattr(ctx, "register_system_prompt_section", None)
     if add_section is not None:     # a Hermes that has no sections for plugins has the tools
         add_section("jobos-job", section.content(settings), position="after_memory")
+
+    # Last, so that whatever comes of it the tools and the section are registered.
+    evening.arrange(ctx)
