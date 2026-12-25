@@ -111,6 +111,96 @@ class ARoleThatEndedRightAfterItsStart(stand_ins.Computer):
         self.assertNotIn("    jobos client run", out)
 
 
+ALREADY = "The recorder runs, and it starts at every login already."
+ASKS = "Start the recorder now and at every login?"
+
+
+class ARecorderThatStartsAtLoginAlready(stand_ins.Computer):
+    """The server of these tests runs, so that the setup asks nothing about it."""
+
+    def setUp(self):
+        super().setUp()
+        self.serve()
+
+    def test_the_setup_does_not_ask_and_says_so_in_one_sentence(self):
+        self.recorder()
+        self.starts.entries.add("client")
+        code, out, err = self.first_run(job="Acme Ltd", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.person.questions, [])
+        self.assertEqual((self.starts.roles, self.starts.asked), ([], ["client"]))
+        self.assertInOrder(out, ["This computer now records for Acme Ltd.", ALREADY,
+                                 "The recorder is recording the screen and the sound.",
+                                 "The recorder starts at every login."])
+        for other in ("is already installed", "The recorder runs already.",
+                      "The recorder ran already", "Starting the recorder"):
+            self.assertNotIn(other, out)
+        self.assertEqual(self.clock.now, NOW, "a recorder that records is not waited for")
+
+    def test_nobody_has_to_be_there_to_answer(self):
+        self.recorder()
+        self.starts.entries.add("client")
+        for options in ({"yes": True}, {"terminal": False}):
+            with self.subTest(options):
+                pairing.clear(self.dirs)
+                code, out, err = self.first_run(job="Acme Ltd", wait=False, **options)
+                self.assertEqual((code, err), (0, ""))
+                self.assertIn(ALREADY, out)
+                self.assertEqual(self.starts.roles, [])
+
+    def test_a_recorder_that_does_not_run_is_asked_about_and_started_as_before(self):
+        self.starts.entries.add("client")
+        code, out, err = self.first_run([None], job="Acme Ltd", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.person.questions, [ASKS])
+        self.assertEqual((self.starts.roles, self.starts.asked), (["client"], []),
+                         "the system is asked about the entry only beside a recorder that runs")
+        self.assertNotIn(ALREADY, out)
+
+    def test_a_recorder_that_runs_without_the_entry_is_asked_about_as_before(self):
+        self.recorder()
+        code, out, err = self.first_run(["No"], job="Acme Ltd", wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.person.questions, [ASKS])
+        self.assertInOrder(out, ["The recorder runs already.", "The recorder ran already"])
+        self.assertNotIn(ALREADY, out)
+
+    def test_a_setup_that_is_to_install_no_entry_does_not_ask_the_system_about_one(self):
+        self.recorder()
+        self.starts.entries.add("client")
+        code, out, err = self.first_run(job="Acme Ltd", autostart=False, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.starts.asked, [])
+        self.assertInOrder(out, ["The recorder runs already.", "The recorder ran already"])
+        self.assertNotIn(ALREADY, out)
+
+
+class AComputerThatIsPairedAlready(stand_ins.Computer):
+    LEAVE = ("There is nothing to set up. `jobos client status` says what the recorder is "
+             "doing, and `jobos client leave` ends this pairing first where this computer is "
+             "to record for another server.")
+    AS_BEFORE = ("There is nothing to set up. `jobos client status` says what the recorder "
+                 "is doing.")
+
+    def setUp(self):
+        super().setUp()
+        self.serve()
+        self.recorder()
+        self.assertEqual(self.first_run(job="Acme Ltd", yes=True, wait=False)[0], 0)
+
+    def test_a_join_is_told_what_ends_the_pairing_first(self):
+        code, out, err = self.first_run(join="http://192.0.2.10:8760 AAAA-AAAA-AAAA")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[-1], self.LEAVE)
+
+    def test_a_setup_that_names_no_other_server_says_what_it_said(self):
+        for options in ({}, {"job": "Globex", "yes": True}):
+            with self.subTest(options):
+                code, out, err = self.first_run(**options)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(out.splitlines()[-1], self.AS_BEFORE)
+
+
 class TheStarter(unittest.TestCase):
     """The setup's own way to start a role, against a stand-in for `jobos.autostart`."""
 
@@ -131,8 +221,14 @@ class TheStarter(unittest.TestCase):
         def on(role):
             raise self.answer
 
+        def status(role):
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return {"installed": self.answer, "running": True, "how": f"the entry of {role}",
+                    "detail": "The stand-in says nothing."}
+
         module.Unsupported, module.Failed, module.NotRunning = Unsupported, Failed, NotRunning
-        module.on = on
+        module.on, module.status = on, status
         self.module = module
         for patch in (mock.patch.dict(sys.modules, {"jobos.autostart": module}),
                       mock.patch.object(jobos, "autostart", module, create=True)):
@@ -149,6 +245,16 @@ class TheStarter(unittest.TestCase):
                 self.assertEqual((found.installed, str(found)), (INSTALLED, said))
                 self.assertIs(found.started, started)
                 self.assertNotIsInstance(found, (setup.Failed, setup.Unsupported))
+
+    def test_whether_the_entry_is_installed_is_what_the_status_says(self):
+        for self.answer in (True, False):
+            self.assertIs(setup.Starter().installed("client"), self.answer)
+
+    def test_a_system_that_cannot_be_asked_about_the_entry_reads_as_one_without_it(self):
+        for self.answer in (self.module.Unsupported("No way."), self.module.Failed("No."),
+                            PermissionError(13, "Permission denied")):
+            with self.subTest(self.answer):
+                self.assertIs(setup.Starter().installed("client"), False)
 
     def test_what_the_module_refuses_is_still_raised_as_a_refusal(self):
         for theirs, ours in ((self.module.Unsupported, setup.Unsupported),

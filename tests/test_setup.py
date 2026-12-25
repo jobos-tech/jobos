@@ -156,6 +156,12 @@ class Starts:
         self.roles = []
         self.refuses = {}       # role: the exception that `start` raises for it
         self.forgets = set()    # roles that are said to be started and are not
+        self.entries = set()    # roles whose entry was installed before this setup
+        self.asked = []         # the roles whose entry the setup asked about
+
+    def installed(self, role):
+        self.asked.append(role)
+        return role in self.entries
 
     def start(self, role):
         self.roles.append(role)

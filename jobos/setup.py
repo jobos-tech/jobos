@@ -152,6 +152,15 @@ class Starter:
         except autostart.NotRunning as kept:
             raise NotRunning(kept.installed, str(kept), kept.started) from None
 
+    def installed(self, role: str) -> bool:
+        """Whether the entry that starts `role` at login is installed. A system that cannot
+        be asked reads as one without the entry."""
+        autostart = importlib.import_module("jobos.autostart")
+        try:
+            return bool(autostart.status(role)["installed"])
+        except (autostart.Unsupported, autostart.Failed, OSError):
+            return False
+
 
 class Terminal:
     """The person at the keyboard: what is said to them and what they answer."""
@@ -392,8 +401,12 @@ class Setup:
             return False
         self.terminal.say("This computer is already paired: it records for "
                           f"{client_cli._job(known)}, and the recordings go to {known.server}.")
+        # Whoever named a server with --join wants this computer paired with it.
+        other = ("" if self.join is None else
+                 ", and `jobos client leave` ends this pairing first where this computer is "
+                 "to record for another server")
         self.terminal.say("There is nothing to set up. `jobos client status` says what the "
-                          "recorder is doing.")
+                          f"recorder is doing{other}.")
         return True
 
     def where(self) -> tuple[str, str] | None:
@@ -569,7 +582,13 @@ class Setup:
         return True
 
     def record(self) -> None:
-        """Step 7: start the recorder, or say how the person starts it."""
+        """Step 7: start the recorder, or say how the person starts it. Where it runs and
+        the entry that starts it at login is installed, there is nothing to ask and nothing
+        to start, and that is said."""
+        if self.autostart and self.recorder_runs() and self.starter.installed("client"):
+            self.started["client"] = "login"
+            self.terminal.say("The recorder runs, and it starts at every login already.")
+            return
         if self.start("client"):
             return
         if self.recorder_runs():
