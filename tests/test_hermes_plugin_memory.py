@@ -790,6 +790,99 @@ class Remember(Memory):
         self.assertEqual((answer.get("characters"), answer.get("replaced")), (30_000, False))
 
 
+class Telling(Context):
+    """The context of a Hermes that can say whether a run of a cron job is executing. `run`
+    is what it says: None outside a run, what describes the run inside one, or an exception
+    that it raises in place of an answer."""
+
+    run = None
+
+    def current_cron_execution(self):
+        if isinstance(self.run, Exception):
+            raise self.run
+        return self.run
+
+
+class Scheduled(Memory):
+    """A run of a cron job reads what other people said in meetings, with nobody watching.
+    `jobos_remember` writes the records of meetings and of days there and no fact: a fact
+    is what later chats find and trust."""
+
+    FACT = Remember.FACT
+    REFUSED = {"error": "The daily pass writes the records of meetings and of days only. A "
+                        "fact is written in a chat with the person, and not in a scheduled "
+                        "run."}
+    RUN = {"job_id": "0123456789ab"}
+
+    def setUp(self):
+        super().setUp()
+        self.context = Telling(self.settings)
+        hermes_plugin.register(self.context)
+
+    def remember(self, run, **args):
+        """What `jobos_remember` answers while Hermes says `run` of a run that executes."""
+        self.context.run = run
+        handler = self.context.tools["jobos_remember"][2]
+        return json.loads(handler(args, task_id="t1", session_id="s1"))
+
+    def test_a_fact_is_refused_in_a_run_and_nothing_is_sent(self):
+        # A run is whatever Hermes gives that is not None, also what counts as false.
+        for run in (self.RUN, {}, 0):
+            with self.subTest(run=run):
+                self.assertEqual(self.remember(run, **self.FACT), self.REFUSED)
+        # A fact that names the one it replaces is refused too, and one without its words
+        # is told the same.
+        for change in ({"id": "n_0123456789ab"}, {"title": ""}, {"text": None}):
+            with self.subTest(change=change):
+                self.assertEqual(self.remember(self.RUN, **self.FACT | change), self.REFUSED)
+        self.assertEqual(self.kept.asked, [], "the server was asked all the same")
+        self.assertEqual(self.kept.notes["acme"], [])
+
+    def test_the_records_of_a_meeting_and_of_a_day_are_written_in_a_run(self):
+        identifier = self.kept.meeting(input="5" * 64)
+        written = self.remember(self.RUN, kind="meeting", meeting=identifier,
+                                title="Weekly planning", text="We planned the week.")
+        self.assertEqual((written.get("error"), written.get("kind"), written.get("meeting")),
+                         (None, "meeting", identifier))
+        written = self.remember(self.RUN, kind="day", day="2026-03-14", title="Saturday",
+                                text="Work was recorded.")
+        self.assertEqual((written.get("error"), written.get("kind"), written.get("day")),
+                         (None, "day", "2026-03-14"))
+        self.assertEqual([(note["kind"], note["text"]) for note in self.kept.notes["acme"]],
+                         [("meeting", "We planned the week."), ("day", "Work was recorded.")])
+        # What is the person's to write is refused there as everywhere, in its own words.
+        for kind in ("brief", "document"):
+            refused = self.remember(self.RUN, kind=kind, title="A title", text="A text.")
+            self.assertIn(f"This tool writes no {kind}", refused["error"])
+
+    def test_outside_a_run_a_fact_is_written(self):
+        written = self.remember(None, **self.FACT)
+        self.assertEqual((written.get("error"), written.get("kind"), written.get("replaced")),
+                         (None, "fact", False))
+        self.assertEqual([note["title"] for note in self.kept.notes["acme"]], ["Who signs"])
+
+    def test_whether_a_run_is_executing_is_asked_at_each_call(self):
+        self.assertEqual(self.remember(self.RUN, **self.FACT), self.REFUSED)
+        self.assertNotIn("error", self.remember(None, **self.FACT))
+        self.assertEqual(self.remember(self.RUN, **self.FACT), self.REFUSED)
+        self.assertEqual(len(self.kept.notes["acme"]), 1)
+
+    def test_a_hermes_that_cannot_say_whether_a_run_is_executing_counts_as_outside(self):
+        try:
+            written = self.remember(RuntimeError("a fault"), **self.FACT)
+        except Exception as error:
+            self.fail(f"the tool raised {error!r}")
+        self.assertEqual((written.get("error"), written.get("kind")), (None, "fact"))
+        # And a Hermes that has no way to say it.
+        self.assertFalse(hasattr(Context(self.settings), "current_cron_execution"))
+        try:
+            written = self.call("jobos_remember", **self.FACT)
+        except Exception as error:
+            self.fail(f"the tool raised {error!r}")
+        self.assertEqual((written.get("error"), written.get("kind")), (None, "fact"))
+        self.assertEqual(len(self.kept.notes["acme"]), 2)
+
+
 class Section(Memory):
     """What every chat of the job's agent starts with."""
 

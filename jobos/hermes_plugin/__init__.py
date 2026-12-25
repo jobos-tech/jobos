@@ -30,6 +30,14 @@ def register(ctx) -> None:
         # Read at every call, so that a change of the settings needs no restart.
         return {key: ctx.get_config(key, default=default) for key, default in SETTINGS.items()}
 
+    def scheduled() -> bool:
+        # Whether a run of a cron job is executing, asked at every call. A Hermes that has
+        # no way to say so, and one whose answer fails, count as outside a run.
+        try:
+            return ctx.current_cron_execution() is not None
+        except Exception:
+            return False
+
     def tool(schema: dict, handler) -> None:
         def handle(args: dict, **kwargs) -> str:
             try:
@@ -37,7 +45,9 @@ def register(ctx) -> None:
             except Exception as error:      # a tool must not raise into the agent
                 return json.dumps({"error": "The JobOS plugin could not read its settings "
                                             f"from Hermes ({type(error).__name__}: {error})."})
-            return handler(read, args or {})
+            # A handler is given `scheduled` beside the settings: nobody watches a run of a
+            # cron job, and a tool can refuse there what it does in a chat.
+            return handler(read | {"scheduled": scheduled()}, args or {})
 
         ctx.register_tool(name=schema["name"], toolset="jobos", schema=schema, handler=handle)
 

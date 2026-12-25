@@ -2,7 +2,8 @@
 
 A note is a text of one kind. The person writes the brief and adds documents with the
 server's commands. The agent writes the records of meetings and of days, and facts, with
-`jobos_remember`, and finds and reads notes of every kind with `jobos_recall`.
+`jobos_remember`, and finds and reads notes of every kind with `jobos_recall`. In a run of
+a cron job it writes the records and no fact.
 """
 
 from __future__ import annotations
@@ -30,6 +31,12 @@ PERSONS = {
                 "with `jobos server note add {job} --kind document FILE`.",
 }
 """What the tool answers when it is asked for a kind that is the person's to write."""
+
+SCHEDULED = ("The daily pass writes the records of meetings and of days only. A fact is "
+             "written in a chat with the person, and not in a scheduled run.")
+"""What the tool answers when it is asked for a fact in a run of a cron job. Such a run
+reads what other people said in meetings with nobody watching, and a fact is what later
+chats find and trust."""
 
 LISTED = 20
 """How many notes one answer of `jobos_recall` lists."""
@@ -134,6 +141,8 @@ def remember(settings: dict, args: dict) -> dict:
         raise Failed(PERSONS[kind].format(job=str(settings.get("job") or "").strip() or "JOB"))
     if kind not in WRITTEN:
         raise Failed("`kind` is `meeting`, `day` or `fact`.")
+    if kind == "fact" and settings.get("scheduled"):
+        raise Failed(SCHEDULED)
     title, text = (args.get(key) if isinstance(args.get(key), str) else ""
                    for key in ("title", "text"))
     if not title.strip() or not text.strip():
