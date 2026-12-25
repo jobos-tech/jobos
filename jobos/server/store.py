@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from jobos.server import notes
+from jobos.server import matching, notes, tasks
 
 SCHEMA = 2
 
@@ -225,6 +225,7 @@ class Store:
                 raise unusable(self.path, error) from error
             raise
         self.notes = notes.Notes(self._connection, self._lock, clock)
+        self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered)
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
@@ -259,6 +260,7 @@ class Store:
             for statement in filter(None, map(str.strip, _TABLES.split(";"))):
                 db.execute(statement)
             notes.install(db)
+            tasks.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             for step in range(found + 1, SCHEMA + 1):
