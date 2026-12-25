@@ -561,6 +561,24 @@ class Handler(BaseHTTPRequestHandler):
             raise Refusal(400, "bad_json", "the request is not a JSON object")
         return body
 
+    def log_error(self, format: str, *args: Any) -> None:
+        """Pass on what the standard library reports of a request, except that a
+        connection timed out: of that nothing is written.
+
+        The standard library's handler reports here, in words of its own, that nothing
+        arrived on a connection for `timeout` seconds. A browser keeps a connection open
+        after its last request, so that is ordinary, and the line read like a failure of
+        the server. The report is known by the `TimeoutError` that comes with it, not by
+        its words.
+
+        The same report is made of a peer that falls silent in the head of a request, or
+        that does not take its answer. Nothing is written of these either, as `_handle`
+        writes nothing of a peer that falls silent in the body of a request.
+        """
+        if any(isinstance(arg, TimeoutError) for arg in args):
+            return
+        super().log_error(format, *args)
+
     def log_message(self, format: str, *args: Any) -> None:
         log.info("%s %s", self.address_string(), format % args)
 
