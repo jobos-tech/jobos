@@ -767,7 +767,6 @@ class ChromeUse:
         # and what keeps the tool from the page is told by the picture.
         with contextlib.suppress(BrowserError):
             self._script(tab, source(CHANGE), 10)
-        self._directory()
         # The tool draws a frame for a picture of the tab. The picture shows what the page
         # shows, so it is written under the reader's own directory and thrown away. One
         # that an earlier frame could not throw away goes first, and what cannot be removed
