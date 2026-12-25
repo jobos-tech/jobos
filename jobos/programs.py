@@ -3,12 +3,14 @@
 JobOS works through programs of the system, `ffmpeg` above all. A setting names such a
 program by its path, or by a name that is looked up on the `PATH`.
 
-On Windows one more place is looked into. `winget` puts the commands of what it installs
-into one directory of links, and adds that directory to the `PATH` of programs started
-afterward. The terminal it ran in does not have it, nor does anything that terminal starts.
-Right after `winget install Gyan.FFmpeg`, ffmpeg is therefore not on the `PATH` of a JobOS
-started there, and Windows does not find it by its bare name either. So whoever starts a
-program starts the path that `find` returns.
+On Windows a name that is not on the `PATH` is also looked for in the directory in which
+`winget` links what it installs, because a program that was started before the installation
+may lack that directory on its `PATH`. Where `winget` makes no link and puts the package's
+own directory on the `PATH`, only the `PATH` leads to it. Whoever starts a program starts
+the path that `find` returns.
+
+A program of Windows itself, such as `taskkill`, is started by the path that `of_windows`
+returns.
 
 Windows also gives a console program a window of its own when the process that starts it
 has no console, as a server or a recorder that was started at login has none. The window
@@ -41,6 +43,20 @@ def find(name: str, platform: str | None = None) -> str | None:
     link = Path(local, "Microsoft", "WinGet", "Links",
                 name if Path(name).suffix else name + ".exe")
     return str(link) if link.is_file() else None
+
+
+def of_windows(name: str) -> str:
+    """How to start the program of Windows itself that `name` names without its suffix: by
+    its path in the system's own directory.
+
+    Windows looks for a program that is named without a path in the directory of the program
+    that starts it and in the current directory before it looks in its own. A file of that
+    name which lay there would be started in its place. Where `SystemRoot` is not set, or
+    the system's directory has no such program, the answer is the bare name.
+    """
+    root = os.environ.get("SystemRoot")
+    program = Path(root, "System32", f"{name}.exe") if root else None
+    return str(program) if program and program.is_file() else name
 
 
 NO_WINDOW = 0x08000000

@@ -602,8 +602,8 @@ class Maker:
             if WINDOWS:
                 # Windows has nothing that ends a process group, so the tree under the
                 # child is ended: the child and what descends from it.
-                subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"],
-                               stdin=subprocess.DEVNULL, capture_output=True,
+                subprocess.run([programs.of_windows("taskkill"), "/PID", str(child.pid), "/T",
+                                "/F"], stdin=subprocess.DEVNULL, capture_output=True,
                                timeout=END_SECONDS, **programs.quiet())
             else:
                 # The child leads a session of its own, and what it started is in its group.

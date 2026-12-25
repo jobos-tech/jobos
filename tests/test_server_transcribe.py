@@ -1077,7 +1077,8 @@ class OnWindows(MakerCase):
             self.assertTrue(given["creationflags"] & 0x08000000, "the child opens no window")
             self.assertNotIn("start_new_session", given)
             self.maker.end()
-            self.assertEqual(ran.call_args.args[0], ["taskkill", "/PID", "4242", "/T", "/F"])
+            self.assertEqual(ran.call_args.args[0], [
+                transcribe.programs.of_windows("taskkill"), "/PID", "4242", "/T", "/F"])
             child.kill.assert_called_once_with()
         self.assertEqual(self.state_of(identifier), "waiting")
         self.assertIsNone(self.maker.child)
