@@ -212,15 +212,18 @@ def _source() -> str:
 
     The metadata of the installed package says so (`about.origin`): a Git repository by
     its address, with the revision where one was asked for at the install, and a directory
-    of this computer by its `file:` address. Where the metadata says nothing and where it
-    names anything else, the answer is the public repository.
+    of this computer by its `file:` address. A packed archive is named by its address as
+    well: one that is a file of this computer is given back as its path, and one at an
+    `http:` or `https:` address as that address, from which uv fetches it again. Where the
+    metadata says nothing and where it names anything else, the answer is the public
+    repository.
     """
     try:
         said = about.origin()
         if "vcs_info" in said and said["vcs_info"]["vcs"] == "git":
             asked = said["vcs_info"].get("requested_revision")
             return "git+" + said["url"] + ("@" + asked if asked else "")
-        if "dir_info" in said:
+        if "dir_info" in said or "archive_info" in said:
             # Nothing else here needs these two, and the second takes long to import. It
             # knows how each system writes the path that such an address stands for.
             from urllib.parse import urlsplit
@@ -228,6 +231,8 @@ def _source() -> str:
             address = urlsplit(said["url"])
             if address.scheme == "file" and not address.netloc:
                 return url2pathname(address.path)
+            if "archive_info" in said and address.scheme in ("http", "https"):
+                return said["url"]
     except Exception:
         # A part that is missing, or one of another form than the specifications give it.
         pass

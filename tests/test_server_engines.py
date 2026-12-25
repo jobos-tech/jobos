@@ -306,9 +306,6 @@ class InstalledFrom(unittest.TestCase):
                 # uv installs from no other version control than Git.
                 {"url": "https://example.com/user/jobos", "vcs_info": {"vcs": "hg",
                                                                         "commit_id": COMMIT}},
-                # A packed file, on this computer and elsewhere.
-                {"url": DIRECTORY_ADDRESS + "-0.0.1.tar.gz", "archive_info": {}},
-                {"url": "https://example.com/user/jobos-0.0.1.tar.gz", "archive_info": {}},
                 # A directory that is not one of this computer, and one that is written
                 # as a path where its address belongs.
                 {"url": "https://example.com/user/jobos", "dir_info": {}},
