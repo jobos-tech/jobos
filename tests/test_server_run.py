@@ -280,7 +280,7 @@ class Settings(Case):
         code, out, err = self.command("server", "invite", "acme")
         self.assertEqual((code, len(err.splitlines())), (0, 1), err)
         self.assertRegex(out, "\n    jobos client join http://127\\.0\\.0\\.1:8760 "
-                              "[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\n$")
+                              "[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\n")
 
     def test_the_command_ends_with_the_sentence_as_its_one_line(self):
         for content in (MISSING_COMMA, "[]"):
@@ -479,7 +479,7 @@ class KindsToACommand(Case):
                 code, out, err = self.command("server", "invite", "acme")
                 self.assertEqual((code, len(err.splitlines())), (0, 1), err)
                 self.assertRegex(out, f"\n    jobos client join {address} "
-                                      "[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\n$")
+                                      "[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\n")
 
 
 class Listening(Case):

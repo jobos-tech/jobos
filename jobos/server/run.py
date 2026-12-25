@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -12,6 +13,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, paths
@@ -256,6 +258,27 @@ def client_url(dirs: paths.Dirs, listen: str | None = None,
     if host in ("0.0.0.0", ""):
         host = socket.gethostname()
     return f"http://{host}:{port}"
+
+
+def reaches_only_this_computer(url: str) -> bool:
+    """Whether the address `url` leads to the computer on which it is used and to no
+    other: its host is the name `localhost`, the address `::1` or one of 127.0.0.0/8.
+
+    A client on another computer that is given such an address asks itself, and not the
+    server. Another way of writing one of these is not taken, and no name is looked up.
+    """
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        return False
+    if host == "localhost":     # `hostname` is in lower case
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return (address == ipaddress.ip_address("::1")
+            or address in ipaddress.ip_network("127.0.0.0/8"))
 
 
 def listener(service: Service, host: str, port: int):

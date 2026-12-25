@@ -155,6 +155,8 @@ def _invite(args: argparse.Namespace) -> int:
     # An address that the person gives is taken as it is, and the settings are not read.
     configured = {} if args.url else run.command_settings(dirs)
     url = (args.url or run.client_url(dirs, configured=configured)).rstrip("/")
+    # An address that the person wrote, here or as `url` in the settings, is theirs to know.
+    own = args.url or configured.get("url")
     command = f"jobos client join {url} {code}"
     if args.json:
         print(json.dumps({"code": code, "url": url, "command": command, "job": args.job}))
@@ -162,6 +164,13 @@ def _invite(args: argparse.Namespace) -> int:
         print(f"On the computer that records for {args.job}, within 15 minutes, run:")
         print()
         print(f"    {command}")
+        if not own and run.reaches_only_this_computer(url):
+            # The line of a server that listens on its own computer pairs that computer
+            # and no other, and nothing else tells the person who runs it elsewhere.
+            print()
+            print("This address reaches the server from this computer only: another computer "
+                  "needs the server to listen on an address that it can reach, which `listen` "
+                  f"and `url` in the settings file {dirs.config / 'server.json'} set.")
     return 0
 
 
