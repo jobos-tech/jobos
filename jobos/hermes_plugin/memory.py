@@ -148,8 +148,9 @@ def remember(settings: dict, args: dict) -> dict:
         note["id"] = str(args["id"]).strip()
     server = Server(settings)
     if kind == "meeting":
-        # The record says which transcript it was made from: the server can then tell a
-        # record of the transcript a meeting has now from a record of an earlier one.
+        # The record names the sound that its transcript was made from: the server can then
+        # tell a record of the meeting as it is now from one that was written before its
+        # sound changed.
         meeting = tools.transcribed(server, identifier)["meeting"]
         note |= {"meeting": meeting["id"], "input": meeting["input"]}
     try:
