@@ -4,7 +4,8 @@ An example of a pass for JobOS that is a Python package of its own. A pass is wo
 JobOS server does with the recordings as they arrive. This one keeps how many minutes of
 picture were recorded for each job on each day, in UTC, summed over the computers of the job.
 It is there to be copied by whoever wants something else derived from the recordings, and its
-two files say what each of their parts is for.
+two files say what each of their parts is for. [`docs/passes.md`](../../docs/passes.md)
+describes everything that a pass is given and what is expected of it.
 
 A pass is installed into the environment that JobOS is installed in. With uv, from the
 directory that holds a clone of JobOS:

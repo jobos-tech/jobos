@@ -268,7 +268,8 @@ GET  /v1/owner/proof?nonce=...            show that this server holds the owner 
 GET  /v1/owner/jobs                       POST /v1/owner/jobs
 POST /v1/owner/invites
 GET  /v1/owner/clients                    POST /v1/owner/clients/<id>/revoke
-GET  /v1/owner/jobs/<job>/segments
+GET  /v1/owner/jobs/<job>/segments        the recordings in the order of time; with after=N,
+                                          those above arrival N in the order of arrival
 GET  /v1/owner/jobs/<job>/timeline        stretches of recording
 GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG
 GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each with
@@ -317,8 +318,10 @@ The address that asks for no token is `GET /v1/owner/proof?nonce=N`. The owner t
 job's recordings and is sent over plain HTTP on the server's computer. A program of another
 account on that computer cannot read the token file, but it can listen where the server is
 expected: on the server's port while no server runs, or on the same port at another address of
-the computer. So whatever is about to send the owner token asks this address first: `jobos
-server stop`, `jobos server page`, `jobos setup` and the Hermes plugin. The asker sends a nonce
+the computer. So whatever of JobOS is about to send the owner token asks this address first:
+`jobos server stop`, `jobos server page`, `jobos setup` and the Hermes plugin. A pass that a
+package adds is given the token and has to ask for itself
+([Extension points](#extension-points)). The asker sends a nonce
 of its own, 32 hexadecimal digits that it makes anew for each question. The server answers
 `{"proof": P}`, where `P` is the HMAC-SHA256, with the owner token as its key, of four lines:
 the words `jobos proof`, the nonce, and the address and the port of the server's own end of the
@@ -421,9 +424,17 @@ end reads as one of a client that sends no such header.
 Uploaded segments go to `jobs/<job>/recordings/<client>/<day>/` in the server's data directory, and
 a row per segment goes into a SQLite index. Raw recordings are the source of truth for what was
 recorded: every transcript and derived view can be rebuilt from them. The index also holds what
-no recording says: the jobs, the pairings, and which pictures were deleted. It does not stand in
-for a file: a segment whose file is gone from the archive is taken again when its client offers
-it.
+no recording says: the jobs, the pairings, the order in which the segments arrived, and which
+pictures were deleted. It does not stand in for a file: a segment whose file is gone from the
+archive is taken again when its client offers it.
+
+The order of arrival is a number in the segment's row, its arrival, which is larger than every
+number that was given before. A segment that is delivered again replaces its row and gets a new
+one. So a program that keeps the last number it has seen can ask for what is new since. The time
+of the delivery does not tell that: two segments can have the same one, and a clock can be set
+back.
+What a pass that a package adds derives from the recordings lies in `passes/<pass>/` beside
+`jobs`. JobOS makes that directory and leaves what is in it to the pass.
 
 How long video is kept is a setting of the server, `keep_video_days` (video is large; sound and
 text are not). Where it is set, a pass in the running server, at its start and then once an hour,
@@ -893,7 +904,7 @@ not built.
 
 ## Extension points
 
-Two things are added without changing JobOS:
+Three things are added without changing JobOS:
 
 - **Sources.** A source is anything that delivers segments in the ring format for a job. The
   built-in source is the desktop recorder. Another capture path pairs as a client does and speaks
@@ -904,9 +915,17 @@ Two things are added without changing JobOS:
   `transcribe.engine` chooses one by the entry's name. The two built-in engines stand in the same
   registry. The group is read once when the server starts, only the engine that the settings name
   is loaded, and `jobos server engines` lists what is registered.
+- **Passes.** A pass is further work with the recordings, beside the pipelines of JobOS. A Python
+  package names it in the entry-point group `jobos.passes`, and the setting `passes` names those
+  that run, each with options of its own. The server runs each in a thread and gives it the
+  recordings in the order of their arrival, the screen at a moment, a directory for what it
+  derives, and its own address with the owner token. The group is read once when the server
+  starts, only the passes that the settings name are loaded, and `jobos server passes` lists what
+  is registered. A pass that fails is run again after a pause and stops nothing else.
+  [`docs/passes.md`](docs/passes.md) describes the interface.
 
-There is no interface for pipelines yet: one is cut when a second pipeline is built, from the
-two. The engine interface and the client's protocol may change until a first release.
+The interfaces of the engines and the passes and the client's protocol may change until a first
+release.
 
 ## Decisions
 
@@ -928,9 +947,10 @@ terminal on the server.
 computers that have nothing else of ours; the fewer parts, the fewer ways for an install to fail.
 `ffmpeg` is the one program JobOS expects to find everywhere. Capture adds what the system
 makes necessary: GStreamer and the desktop's bindings on Wayland, a helper application on macOS.
-Speech recognition is the one thing that takes a package, and it stays outside this rule: the
-package is optional, it is imported only when a transcript is made, and a program can take its
-place.
+Speech recognition is the one thing JobOS does that takes a package, and it stays outside this
+rule: the package is optional, it is imported only when a transcript is made, and a program can
+take its place. A pass comes in a package that the person adds for work of its own
+([Extension points](#extension-points)), and nothing in JobOS needs one.
 
 **Sound is kept, video for as long as the server is set to, and everything else is derived.**
 Recognition and models improve; a transcript made today can be made again better next year only
@@ -959,7 +979,7 @@ Recognition, which is heavy, then runs only on the stretches that were found.
 | First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; tried on Debian 13 with Xfce and on Windows 11, each script installing from a directory on the computer and the setup run to its first picture, on Debian also at a terminal with its questions answered, declined and interrupted; neither script has installed from its network address yet, and the setup has not been tried on macOS, on Wayland or for a server on another computer; the wait for the first recording as it is written now, in one row of the terminal and until two minutes after the second end that it names, has not been watched on a terminal; an install script uses a uv that is in the directory of uv's own installer and not on the `PATH` before it fetches one; the scripts install JobOS on Python 3.13 from the packed archive of the main branch, for which a computer needs no Git; a script that is run again brings an installed JobOS up to date and keeps what was installed beside it, and it installs JobOS anew where that fails, also over an installation that uv left damaged; `install.ps1` changes nothing while a program of the installed JobOS runs; `jobos --version` and the first line of a server's log name the commit of an install from an archive or from a Git repository ([Install and upgrade](#install-and-upgrade)); the setup asks nothing about a recorder that runs and starts at login already, and ends with status 1 where the settings of the recorder or of the server are refused |
 | Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, the ends tried with the files of real recorders on Debian 13 and on Windows 11; a page of the server that shows one job and one day and plays a recording with its sound (`jobos server page`), which has run in Chrome without a window against recordings made for the test and not yet in another browser, with real recordings or through a forwarded port; no clips, no search |
 | Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried on Debian 13 with Xfce, with the built-in recognizer installed by the line that JobOS prints for a JobOS that uv installed: twelve sentences played to the computer and twelve spoken into its microphone, in synthetic voices, were found as one meeting ten minutes after its last period with sound, and its transcript held each sentence as one turn of the right side, in the order said; not yet tried with a call in a meeting program, with people's voices, with a recognizer of the person's own or on another system; that such a recognizer is looked for among winget's links is built and not yet tried on Windows; the line that installs the recognizer names Python 3.13 and what JobOS was installed from; a recognizer that is installed and cannot be loaded is reported as that, on Windows with the runtime that is usually missing and the line that installs it |
-| Extension points | a speech-recognition engine as a Python package (entry-point group `jobos.engines`, listed by `jobos server engines`), with an example package that has not been installed beside a real JobOS yet; the client's protocol is written down in `docs/protocol.md`; no interface for pipelines |
+| Extension points | a speech-recognition engine and a pass over the recordings as Python packages (entry-point groups `jobos.engines` and `jobos.passes`, listed by `jobos server engines` and `jobos server passes`), each with an example package that has not been installed beside a real JobOS yet; the client's protocol is written down in `docs/protocol.md` |
 | Hermes plugin | tools for a job's computers, its timeline, the screen at a moment, its meetings and their transcripts, and its notes (find, read, write); the job's name and brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting and that runs a skill the plugin ships; Hermes 1.1.0 accepted the plugin and called the first three when it had no others, and what the plugin asks of Hermes for the section, the skill and the cron job was tried on that Hermes with a plugin written for the trial; everything else since is tested against stand-ins that behave as that Hermes was seen to and has not been tried with Hermes; none used in a chat with a model yet; no commands, pages or model calls of its own |
 | Landing page | built: two static pages under `site/` that load nothing from another host, the landing page and `start.html`, which leads from the install line through the first day in eight steps and shows no command, setting or output that the README does not show; nothing publishes them yet |
 | Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it and opens a task in place; of a reader on a client, first parts are built and tested, and joined to nothing yet, so no reader delivers; nothing drafts a reply |

@@ -6,14 +6,17 @@ The recordings are delivered through a real listener, so the rows and the files 
 a paired computer leaves."""
 
 import http.client
+import inspect
 import json
 import logging
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from jobos import programs, ring
@@ -256,6 +259,45 @@ class Pictures(Case):
         with self.assertRaises(timeline.TimelineError) as caught:
             self.given(ffmpeg="no-such-ffmpeg").frame("acme", T0 + 1)
         self.assertEqual(caught.exception.code, "no_ffmpeg")
+
+
+class Document(Case):
+    """`docs/passes.md` is what a person writes a pass by, so its tables name everything that
+    a pass is given and nothing else."""
+
+    TEXT = (Path(__file__).resolve().parent.parent / "docs" / "passes.md").read_text(
+        encoding="utf-8")
+
+    def named(self, heading):
+        """What stands as code in the first column of the table under this heading."""
+        section = self.TEXT.split(f"\n{heading}\n", 1)[1].split("\n#", 1)[0]
+        return [name for row in re.findall(r"^\| (`[^|]*) \|", section, re.M)
+                for name in re.findall(r"`([^`]*)`", row)]
+
+    @staticmethod
+    def public(thing):
+        return [name for name in dir(thing) if not name.startswith("_")]
+
+    def test_the_context(self):
+        def written(name):
+            found = getattr(self.context, name)
+            if not callable(found):
+                return f"context.{name}"
+            takes = [str(one.replace(annotation=one.empty))
+                     for one in inspect.signature(found).parameters.values()]
+            return f"context.{name}({', '.join(takes)})"
+
+        self.assertEqual(sorted(self.named("## What a pass is given")),
+                         sorted(written(name) for name in self.public(self.context)))
+
+    def test_a_recording(self):
+        self.deliver(T0)
+        [recording] = self.context.arrived(0)
+        self.assertEqual(sorted(self.named("### The recordings")), sorted(recording))
+
+    def test_a_computer(self):
+        self.assertEqual(sorted(self.named("### The computers")),
+                         sorted(self.public(self.context.clients()[0])))
 
 
 if __name__ == "__main__":
