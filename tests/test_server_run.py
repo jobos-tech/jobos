@@ -1,6 +1,7 @@
 """How the server starts, where it listens and how it ends (`jobos.server.run`)."""
 
 import contextlib
+import copy
 import http.client
 import io
 import json
@@ -49,6 +50,67 @@ line, where the second setting begins."""
 
 MARK = b"\xef\xbb\xbf"
 """The byte order mark, as it stands in front of text in UTF-8."""
+
+RIGHT = {
+    "listen": "127.0.0.1:0", "url": "http://192.0.2.10:8760", "ffmpeg": "/opt/ffmpeg/bin/ffmpeg",
+    "keep_video_days": 30,
+    "transcribe": {"engine": "command", "model": "small", "language": "en",
+                   "words": ["Acme", "Globex"], "command": ["recognizer", "--fast"]},
+}
+"""A settings file in which every setting has a value of its kind."""
+
+TEXT = "text in double quotes"
+TEXTS = "a list of texts in double quotes"
+
+WRITTEN = {
+    "listen": f'{TEXT}, such as "127.0.0.1:8760"',
+    "url": f'{TEXT}, such as "http://192.0.2.10:8760"',
+    "ffmpeg": f'{TEXT}, such as "/usr/local/bin/ffmpeg"',
+    "transcribe": 'an object between { and }, such as {"language": "en"}',
+    "transcribe.engine": f'{TEXT}, such as "off"',
+    "transcribe.model": f'{TEXT}, such as "small"',
+    "transcribe.language": f'{TEXT}, such as "en"',
+    "transcribe.words": f'{TEXTS}, such as ["Acme", "Globex"]',
+    "transcribe.command": f"{TEXTS}, the recognizer's program first and then the arguments it "
+                          'always gets, such as ["recognizer", "--fast"]',
+}
+"""How each setting is written, as the sentence says it that refuses a value of another
+kind."""
+
+OTHER_KINDS = (
+    ("listen", 8760, "8760"),
+    ("listen", True, "true"),
+    ("listen", None, "null"),
+    ("listen", ["127.0.0.1:8760"], '["127.0.0.1:8760"]'),
+    ("url", 5, "5"),
+    ("url", {"host": "example.com"}, '{"host": "example.com"}'),
+    ("ffmpeg", 5, "5"),
+    ("ffmpeg", False, "false"),
+    ("transcribe", [], "[]"),
+    ("transcribe", 5, "5"),
+    ("transcribe", "off", '"off"'),
+    ("transcribe", True, "true"),
+    ("transcribe.engine", 1, "1"),
+    ("transcribe.model", 3, "3"),
+    ("transcribe.language", ["en"], '["en"]'),
+    ("transcribe.words", "x", '"x"'),
+    ("transcribe.words", True, "true"),
+    ("transcribe.words", ["Acme", 7], '["Acme", 7]'),
+    ("transcribe.words", ["Acme", True], '["Acme", true]'),
+    ("transcribe.command", "prog", '"prog"'),
+    ("transcribe.command", [], "[]"),
+    ("transcribe.command", ["recognizer", 2], '["recognizer", 2]'),
+)
+"""A setting, a value for it that is not of its kind, and that value as the file holds it."""
+
+
+def with_one(name, value):
+    """`RIGHT` with this value for one setting, and `RIGHT` without that setting."""
+    wrote, without = copy.deepcopy(RIGHT), copy.deepcopy(RIGHT)
+    inside, _, key = name.rpartition(".")
+    (wrote[inside] if inside else wrote)[key] = value
+    del (without[inside] if inside else without)[key]
+    return wrote, without
 
 
 class Case(unittest.TestCase):
@@ -218,6 +280,179 @@ class Settings(Case):
         self.settings.write_text(MISSING_COMMA, encoding="utf-8")
         self.assertEqual(run.settings(self.dirs), {})
         self.assertEqual(run.client_url(self.dirs), "http://127.0.0.1:8760")
+
+
+class Kinds(Case):
+    """A setting whose value is not of its kind, as the server reads the file when it
+    starts."""
+
+    def setUp(self):
+        super().setUp()
+        # None of these servers may come to listen. One that was not refused would take the
+        # address that a server without settings listens on.
+        patch = mock.patch.object(run, "listener", side_effect=AssertionError(
+            "the server went on to listen"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def write(self, wrote):
+        self.settings.write_text(json.dumps(wrote), encoding="utf-8")
+
+    def sentence(self, name, held):
+        return (f"the settings file {self.settings} holds {held} as the setting {name}, which "
+                f"is written as {WRITTEN[name]}; correct the file or remove the setting")
+
+    def test_a_value_of_another_kind_is_refused_in_a_sentence_that_names_the_setting(self):
+        for name, value, held in OTHER_KINDS:
+            with self.subTest(name=name, value=value):
+                self.write(with_one(name, value)[0])
+                with self.assertRaises(ValueError) as refused:
+                    run.checked_settings(self.dirs)
+                self.assertEqual(str(refused.exception), self.sentence(name, held))
+
+    def test_a_port_that_is_written_as_a_number_gets_the_address_as_it_is_written(self):
+        self.write({"listen": 8760})
+        with self.assertRaises(ValueError) as refused:
+            run.checked_settings(self.dirs)
+        self.assertEqual(str(refused.exception), (
+            f"the settings file {self.settings} holds 8760 as the setting listen, which is "
+            'written as text in double quotes, such as "127.0.0.1:8760"; correct the file or '
+            "remove the setting"))
+
+    def test_true_and_false_are_no_text_and_are_named_as_the_file_holds_them(self):
+        for name, value, held in (("listen", True, "true"), ("ffmpeg", False, "false"),
+                                  ("transcribe.words", True, "true"),
+                                  ("transcribe.words", [True], "[true]")):
+            with self.subTest(name=name, value=value):
+                self.write(with_one(name, value)[0])
+                with self.assertRaises(ValueError) as refused:
+                    run.checked_settings(self.dirs)
+                self.assertIn(f" holds {held} as the setting {name}, ", str(refused.exception))
+
+    def test_of_several_such_values_the_first_setting_of_the_table_is_named(self):
+        self.write({"transcribe": {"model": 3, "engine": 1}, "url": 5, "listen": 8760})
+        with self.assertRaises(ValueError) as refused:
+            run.checked_settings(self.dirs)
+        self.assertEqual(str(refused.exception), self.sentence("listen", "8760"))
+        self.write({"transcribe": {"model": 3, "engine": 1}})
+        with self.assertRaises(ValueError) as refused:
+            run.checked_settings(self.dirs)
+        self.assertEqual(str(refused.exception), self.sentence("transcribe.engine", "1"))
+
+    def test_a_server_does_not_start_with_such_a_value(self):
+        for wrote in ({"listen": 8760}, {"url": 5}, {"ffmpeg": 5}, {"transcribe": []},
+                      {"transcribe": {"words": "x"}}, {"transcribe": {"model": 3}},
+                      {"transcribe": {"command": "prog"}}):
+            with self.subTest(wrote=wrote):
+                self.write(wrote)
+                error = self.started(listen=None)
+                self.assertIsInstance(error, ValueError, "the server started, or failed otherwise")
+                said = str(error)
+                self.assertTrue(said.startswith(f"the settings file {self.settings} holds "), said)
+                self.assertTrue(said.endswith("; correct the file or remove the setting"), said)
+                self.assertEqual(len(said.splitlines()), 1, said)
+                self.assertEqual(self.left(), [], "the records were opened")
+
+    def test_the_command_ends_with_the_sentence_as_its_one_line(self):
+        self.write({"listen": 8760})
+        code, out, err = self.command("server", "run")
+        self.assertEqual((code, out, err),
+                         (1, "", f"jobos: {self.sentence('listen', '8760')}\n"))
+        self.assertEqual(self.left(), [])
+
+    def test_every_setting_with_a_value_of_its_kind_is_read(self):
+        for wrote in (RIGHT, {"transcribe": {}}, {"listen": "", "url": "", "ffmpeg": ""},
+                      {"transcribe": {"words": [], "command": ["recognizer"]}}):
+            with self.subTest(wrote=wrote):
+                self.write(wrote)
+                self.assertEqual(run.checked_settings(self.dirs), wrote)
+                self.assertEqual(run.settings(self.dirs), wrote)
+
+    def test_the_example_of_every_sentence_is_a_value_of_the_kind(self):
+        """A person who writes what the sentence shows has a file that is read."""
+        self.assertEqual(sorted(WRITTEN), sorted(run.KINDS), "a setting without a sentence")
+        for name, written in WRITTEN.items():
+            with self.subTest(name=name):
+                wrote = with_one(name, json.loads(written.rpartition(", such as ")[2]))[0]
+                self.write(wrote)
+                self.assertEqual(run.checked_settings(self.dirs), wrote)
+
+    def test_a_setting_that_is_not_there_is_not_asked_for(self):
+        for name in WRITTEN:
+            with self.subTest(name=name):
+                without = with_one(name, None)[1]
+                self.write(without)
+                self.assertEqual(run.checked_settings(self.dirs), without)
+                self.assertEqual(run.settings(self.dirs), without)
+
+    def test_a_key_that_is_not_known_is_left_alone(self):
+        """A newer JobOS may have written the file, with settings that this one lacks."""
+        wrote = {"later": 5, "listen ": 8760, "words": "x", "listen": "127.0.0.1:0",
+                 "transcribe": {"later": [1, True], "listen": 8760, "model": "small"}}
+        self.write(wrote)
+        self.assertEqual(run.checked_settings(self.dirs), wrote)
+        self.assertEqual(run.settings(self.dirs), wrote)
+
+    def test_the_days_of_video_keep_their_own_check_and_their_own_sentence(self):
+        wrote = dict(RIGHT, keep_video_days="thirty")
+        self.write(wrote)
+        self.assertEqual(run.checked_settings(self.dirs), wrote)
+        self.assertEqual(run.settings(self.dirs), wrote)
+        error = self.started()
+        self.assertIsInstance(error, ValueError)
+        self.assertEqual(str(error), "the setting keep_video_days is a whole number of days, 0 "
+                                     'to keep video for good, and not "thirty"')
+
+
+class KindsToACommand(Case):
+    """The same values, as a command reads them that takes one setting from the file and
+    goes on without it."""
+
+    def write(self, wrote):
+        self.settings.write_text(json.dumps(wrote), encoding="utf-8")
+
+    def test_a_value_of_another_kind_is_left_out_and_the_other_settings_are_kept(self):
+        for name, value, _ in OTHER_KINDS:
+            with self.subTest(name=name, value=value):
+                wrote, without = with_one(name, value)
+                self.write(wrote)
+                self.assertEqual(run.settings(self.dirs), without)
+
+    def test_several_such_values_are_all_left_out(self):
+        self.write({"listen": 8760, "url": 5, "ffmpeg": "/opt/ffmpeg/bin/ffmpeg",
+                    "keep_video_days": 30, "later": 5,
+                    "transcribe": {"words": "x", "model": 3, "command": [], "language": "en"}})
+        self.assertEqual(run.settings(self.dirs), {
+            "ffmpeg": "/opt/ffmpeg/bin/ffmpeg", "keep_video_days": 30, "later": 5,
+            "transcribe": {"language": "en"}})
+
+    def test_the_files_that_kept_a_command_from_ending_well_read_as_no_settings(self):
+        for wrote in ({"listen": 8760}, {"url": 5}, {"ffmpeg": 5}, {"transcribe": []},
+                      {"transcribe": 5}, {"transcribe": "off"}):
+            with self.subTest(wrote=wrote):
+                self.write(wrote)
+                self.assertEqual(run.settings(self.dirs), {})
+                self.assertEqual(run.client_url(self.dirs), "http://127.0.0.1:8760")
+        for wrote in ({"transcribe": {"words": "x"}}, {"transcribe": {"model": 3}},
+                      {"transcribe": {"command": "prog"}}):
+            with self.subTest(wrote=wrote):
+                self.write(wrote)
+                self.assertEqual(run.settings(self.dirs), {"transcribe": {}})
+
+    def test_a_pairing_code_is_made_with_the_address_of_a_server_without_that_setting(self):
+        self.assertEqual(self.command("server", "job", "add", "acme")[0], 0)
+        for wrote, address in (({"listen": 8760}, "http://127\\.0\\.0\\.1:8760"),
+                               ({"url": 5}, "http://127\\.0\\.0\\.1:8760"),
+                               ({"url": 5, "listen": "192.0.2.10:9000"},
+                                "http://192\\.0\\.2\\.10:9000"),
+                               ({"listen": 8760, "url": "http://server.example.com/"},
+                                "http://server\\.example\\.com")):
+            with self.subTest(wrote=wrote):
+                self.write(wrote)
+                code, out, err = self.command("server", "invite", "acme")
+                self.assertEqual((code, err), (0, ""))
+                self.assertRegex(out, f"\n    jobos client join {address} "
+                                      "[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}\n$")
 
 
 class Listening(Case):

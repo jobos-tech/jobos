@@ -28,6 +28,63 @@ def store_path(dirs: paths.Dirs) -> Path:
     return dirs.data / "server.db"
 
 
+def _is_text(value: object) -> bool:
+    return isinstance(value, str)
+
+
+def _are_texts(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _is_command(value: object) -> bool:
+    return _are_texts(value) and bool(value)
+
+
+def _is_object(value: object) -> bool:
+    return isinstance(value, dict)
+
+
+# The kinds of value that a setting takes: for each, what tells whether a value is of it and
+# how a person writes one. `True` and `False` are of none of them, and neither is a number.
+_TEXT = (_is_text, "text in double quotes")
+_TEXTS = (_are_texts, "a list of texts in double quotes")
+_COMMAND = (_is_command, "a list of texts in double quotes, the recognizer's program first and "
+                         "then the arguments it always gets")
+_OBJECT = (_is_object, "an object between { and }")
+
+KINDS = {
+    "listen": (_TEXT, '"127.0.0.1:8760"'),
+    "url": (_TEXT, '"http://192.0.2.10:8760"'),
+    "ffmpeg": (_TEXT, '"/usr/local/bin/ffmpeg"'),
+    "transcribe": (_OBJECT, '{"language": "en"}'),
+    "transcribe.engine": (_TEXT, '"off"'),
+    "transcribe.model": (_TEXT, '"small"'),
+    "transcribe.language": (_TEXT, '"en"'),
+    "transcribe.words": (_TEXTS, '["Acme", "Globex"]'),
+    "transcribe.command": (_COMMAND, '["recognizer", "--fast"]'),
+}
+"""What kind of value each setting of `server.json` takes, with one such value as the
+sentence shows it that refuses another. A name with a dot is a key of the object
+`transcribe`. `settings` and `checked_settings` both read this table, so that a command
+leaves out what the server refuses. `keep_video_days` is not here: `retention.keep_days`
+checks it, and has its own sentence."""
+
+
+def _of_another_kind(found: dict):
+    """The settings in `found` whose value is not of the kind that `KINDS` gives them, in
+    the table's order: for each the object that holds it, its key there, its name, how its
+    kind is written and the example.
+
+    A setting that is not there is none of them, and neither is a key that the table does
+    not have. What `transcribe` holds is looked at only where `transcribe` is an object.
+    """
+    for name, ((fits, written), example) in KINDS.items():
+        inside, _, key = name.rpartition(".")
+        holder = found.get(inside) if inside else found
+        if isinstance(holder, dict) and key in holder and not fits(holder[key]):
+            yield holder, key, name, written, example
+
+
 def settings(dirs: paths.Dirs) -> dict:
     """The server's settings file, `<config>/server.json`. Every key is optional:
 
@@ -54,12 +111,22 @@ def settings(dirs: paths.Dirs) -> dict:
                 hears as JSON: a list of `{"start": seconds, "end": seconds, "text": words}`
                 with times from the start of the file.
 
+    What kind of value each of them takes stands in `KINDS`, but for `keep_video_days`,
+    which `retention.keep_days` checks.
+
     This is the read of a command that takes one value from the file and goes on without
-    it: a file that is not JSON, or is JSON and not an object, reads as no settings. The
-    server itself starts with `checked_settings`, which refuses such a file.
+    it: a file that is not JSON, or is JSON and not an object, reads as no settings, and a
+    setting whose value is not of its kind is left out, so that the command goes on with
+    what the server does without that setting. A key that `KINDS` does not have is kept as
+    it is. The server itself starts with `checked_settings`, which refuses such a file and
+    such a value.
     """
     found = files.read_json(dirs.config / "server.json", default={})
-    return found if isinstance(found, dict) else {}
+    if not isinstance(found, dict):
+        return {}
+    for holder, key, *_ in list(_of_another_kind(found)):
+        del holder[key]
+    return found
 
 
 def checked_settings(dirs: paths.Dirs) -> dict:
@@ -71,6 +138,13 @@ def checked_settings(dirs: paths.Dirs) -> dict:
     as no settings, which is enough for a command that takes one value from it. A server
     that started that way would run without the limit and the engine that its owner chose,
     and say nothing.
+
+    Raises `ValueError` as well for a setting whose value is not of its kind, such as a
+    port that is written as a number for `listen`: for the first such setting in the order
+    of `KINDS`, in a sentence that names the file and the setting, and says what the file
+    holds for it and how it is written. `settings` leaves such a setting out. A setting
+    that is not there is not asked for, and a key that `KINDS` does not have is left alone:
+    a newer JobOS may have written the file.
 
     A byte order mark in front of the text is read past here as it is there. Editors and
     shells on Windows put one in front of UTF-8, and such a file holds what the person
@@ -87,7 +161,14 @@ def checked_settings(dirs: paths.Dirs) -> dict:
         wrong = "is not text in UTF-8"
     else:
         if isinstance(found, dict):
-            return found
+            first = next(_of_another_kind(found), None)
+            if first is None:
+                return found
+            holder, key, name, written, example = first
+            raise ValueError(
+                f"the settings file {path} holds {json.dumps(holder[key])} as the setting "
+                f"{name}, which is written as {written}, such as {example}; correct the file "
+                "or remove the setting")
         wrong = "is JSON and not an object: the settings are written between { and }"
     raise ValueError(f"the settings file {path} {wrong}; correct the file or remove it")
 
