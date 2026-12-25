@@ -804,7 +804,8 @@ class OwnerAddresses(Home):
         self.assertEqual([m["id"] for m in answer["meetings"]], [first, second])
         self.assertEqual(answer["meetings"][0], {
             "id": first, "client": self.laptop.id, "start": T0, "end": T0 + 3 * P,
-            "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16})
+            "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16,
+            "record": "none", "note": None})
         # As for the timeline: those that begin at or after `start` and before `end`.
         for query, expected in ((f"start={T0 + 1}", [second]), (f"end={T0 + 20 * P}", [first]),
                                 (f"start={T0}&end={T0 + 20 * P + 1}", [first, second]),

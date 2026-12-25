@@ -409,3 +409,29 @@ class Notes:
         words = " ".join(query.get("words", ())).split()
         notes, more = self.listed(job, words, kind, since, one("meeting"), day, limit)
         return {"notes": notes, "more": more}
+
+    def marked(self, job: str, meetings: list[dict]) -> list[dict]:
+        """The job's `meetings`, as `jobos.server.meetings.shown` gives them, each with what
+        the notes say of it in two more keys.
+
+        `record` is `none` where the job has no note of the meeting, `current` where its
+        note names the `input` that the meeting has now, and `older` where it names
+        another: the record was then made from sound that the meeting no longer is.
+        `note` is the identifier of that note, or None. The notes are asked once, however
+        many meetings there are.
+        """
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT meeting, id, input FROM notes WHERE job = ? AND meeting IS NOT NULL",
+                (job,)).fetchall()
+        held = {row["meeting"]: row for row in rows}
+        marked = []
+        for meeting in meetings:
+            row = held.get(meeting["id"])
+            if row is None:
+                record, note = "none", None
+            else:
+                record = "current" if row["input"] == meeting["input"] else "older"
+                note = row["id"]
+            marked.append({**meeting, "record": record, "note": note})
+        return marked

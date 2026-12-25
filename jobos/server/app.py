@@ -16,7 +16,9 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/timeline        stretches of recording
     GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; `client`,
                                               once or more, names the pairings to look in
-    GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings
+    GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each
+                                              with whether the job's notes hold a record
+                                              of it
     GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript
     GET  /v1/owner/jobs/<job>/notes           the notes of a job, newest change first, and
                                               those that hold the `words` asked for
@@ -263,11 +265,15 @@ class Service:
 
     def meetings(self, job: str, query: dict[str, list[str]],
                  identifier: str | None = None) -> dict:
+        # Each meeting comes with what the job's notes say of it: `record` and `note`.
         if identifier is not None:
-            return transcribe.shown(self.store, self.archive.root, job, identifier,
-                                    self.settings)
-        return {"meetings": meetings.listed(self.store, job, _number(query, "start"),
-                                            _number(query, "end"), self.settings)}
+            answer = transcribe.shown(self.store, self.archive.root, job, identifier,
+                                      self.settings)
+            [answer["meeting"]] = self.store.notes.marked(job, [answer["meeting"]])
+            return answer
+        found = meetings.listed(self.store, job, _number(query, "start"),
+                                _number(query, "end"), self.settings)
+        return {"meetings": self.store.notes.marked(job, found)}
 
     # A job's notes: `jobos.server.notes` has every rule, and these hand over to it.
 

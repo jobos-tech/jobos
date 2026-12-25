@@ -446,6 +446,99 @@ class WhoMayAsk(AddressCase):
                          "the key is one that reads what the page shows")
 
 
+class Marks(AddressCase):
+    """What the list of a job's meetings, and one meeting, say of the meeting's record."""
+
+    def marks(self, job="acme"):
+        """The marks of the job's meetings, as the list and as each meeting alone gives
+        them: the two always agree."""
+        status, answer = self.ask("GET", f"/v1/owner/jobs/{job}/meetings")
+        self.assertEqual(status, 200, answer)
+        found = []
+        for meeting in answer["meetings"]:
+            status, alone = self.ask("GET", f"/v1/owner/jobs/{job}/meetings/{meeting['id']}")
+            self.assertEqual((status, alone["meeting"]), (200, meeting))
+            found.append((meeting["record"], meeting["note"]))
+        return found
+
+    def test_a_meeting_says_whether_a_record_of_it_exists_and_of_which_input(self):
+        identifier = self.meeting()
+        status, answer = self.ask("GET", "/v1/owner/jobs/acme/meetings")
+        self.assertEqual(answer, {"meetings": [{
+            "id": identifier, "client": self.laptop.id, "start": T0, "end": T0 + 900,
+            "long": False, "transcript": "waiting", "reason": None, "input": INPUT,
+            "record": "none", "note": None}]})
+        self.assertEqual(self.marks(), [("none", None)])
+        note = self.written(self.of_meeting(identifier))
+        self.assertEqual(self.marks(), [("current", note["id"])])
+        # The meeting gets other sound: a segment arrived late, and its transcript is due
+        # again. The record was made from what the meeting had before.
+        self.assertEqual(self.meeting(sound=LATER_INPUT), identifier)
+        self.assertEqual(self.marks(), [("older", note["id"])])
+        self.written(self.of_meeting(identifier, "Planned anew.", input=LATER_INPUT))
+        self.assertEqual(self.marks(), [("current", note["id"])])
+        self.assertEqual(self.ask("POST", f"{NOTES}/{note['id']}/remove")[0], 200)
+        self.assertEqual(self.marks(), [("none", None)])
+
+    def test_a_record_of_an_input_that_the_meeting_never_had_is_an_older_one(self):
+        identifier = self.meeting()
+        note = self.written(self.of_meeting(identifier, input=LATER_INPUT))
+        self.assertEqual(self.marks(), [("older", note["id"])])
+
+    def test_each_meeting_of_the_list_has_its_own_mark(self):
+        first, second, third = (self.meeting(start=T0 + number * 3600) for number in range(3))
+        note = self.written(self.of_meeting(second))
+        old = self.written(self.of_meeting(third, input=LATER_INPUT))
+        self.written(day())
+        self.written(fact())
+        self.assertEqual(self.marks(), [("none", None), ("current", note["id"]),
+                                        ("older", old["id"])])
+        status, answer = self.ask("GET", f"/v1/owner/jobs/acme/meetings?start={T0 + 3600}"
+                                         f"&end={T0 + 7200}")
+        self.assertEqual([(meeting["id"], meeting["record"]) for meeting in answer["meetings"]],
+                         [(second, "current")])
+
+    def test_the_notes_are_asked_once_for_the_whole_list(self):
+        for number in range(3):
+            self.written(self.of_meeting(self.meeting(start=T0 + number * 3600)))
+        notes = self.store.notes
+        with mock.patch.object(notes, "marked", wraps=notes.marked) as marked, \
+                mock.patch.object(notes, "note", wraps=notes.note) as read, \
+                mock.patch.object(notes, "listed", wraps=notes.listed) as listed:
+            status, answer = self.ask("GET", "/v1/owner/jobs/acme/meetings")
+        self.assertEqual([meeting["record"] for meeting in answer["meetings"]], ["current"] * 3)
+        self.assertEqual((marked.call_count, read.call_count, listed.call_count), (1, 0, 0))
+
+    def test_a_note_of_another_jobs_meeting_of_the_same_identifier_marks_nothing(self):
+        identifier = self.meeting()
+        self.assertEqual(self.meeting(self.other), identifier, "one identifier in both jobs")
+        theirs = self.written(self.of_meeting(identifier), job="globex")
+        self.assertEqual(self.marks(), [("none", None)])
+        self.assertEqual(self.marks("globex"), [("current", theirs["id"])])
+        ours = self.written(self.of_meeting(identifier, input=LATER_INPUT))
+        self.assertEqual(self.marks(), [("older", ours["id"])])
+        self.assertEqual(self.marks("globex"), [("current", theirs["id"])])
+        self.assertEqual(self.ask("POST", f"{NOTES}/{ours['id']}/remove")[0], 200)
+        self.assertEqual(self.marks("globex"), [("current", theirs["id"])])
+
+    def test_a_page_key_reads_the_marks_with_the_meetings_and_nothing_of_the_note(self):
+        """The page shows a job's meetings, so its key reads them as before. What it gets
+        of a record is the mark and the note's identifier, which opens nothing to it."""
+        identifier = self.meeting()
+        note = self.written(self.of_meeting(identifier))
+        key = self.page_key()
+        status, answer = self.ask("GET", "/v1/owner/jobs/acme/meetings", token=key)
+        self.assertEqual(status, 200)
+        [meeting] = answer["meetings"]
+        self.assertEqual((meeting["record"], meeting["note"]), ("current", note["id"]))
+        status, answer = self.ask("GET", f"/v1/owner/jobs/acme/meetings/{identifier}",
+                                  token=key)
+        self.assertEqual((status, answer["meeting"]), (200, meeting))
+        self.assertNotIn(note["text"], json.dumps(answer))
+        self.refused((403, "page_reads"), "GET", f"{NOTES}/{note['id']}", token=key)
+        self.refused((403, "page_reads"), "GET", f"{NOTES}?meeting={identifier}", token=key)
+
+
 class TwoJobs(AddressCase):
     def test_two_jobs_never_see_replace_or_remove_each_others_notes(self):
         """Also where both have notes of the same kinds, titles, days and meetings."""

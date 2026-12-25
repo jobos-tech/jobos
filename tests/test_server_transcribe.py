@@ -1229,7 +1229,7 @@ class OwnerAddresses(Home):
         self.assertEqual(answer, {
             "meeting": {"id": self.meeting, "client": self.laptop.id, "start": T0,
                         "end": T0 + 3 * P, "long": False, "transcript": "ready",
-                        "reason": None, "input": "0" * 16},
+                        "reason": None, "input": "0" * 16, "record": "none", "note": None},
             "engine": "command", "model": None, "language": "en",
             "made_at": document["made_at"], "turns": TURNS})
 

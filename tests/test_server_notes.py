@@ -707,6 +707,67 @@ class Asking(NotesCase):
                 self.assertIn(key, said)
 
 
+class Marking(NotesCase):
+    """What the notes say of the meetings that a list of meetings gives."""
+
+    def shown(self, identifier=MEETING, input=INPUT, **more):
+        """As much of a meeting, as the list of meetings gives it, as the notes look at,
+        and something they do not."""
+        return {"id": identifier, "input": input, "transcript": "ready", **more}
+
+    def marks(self, *meetings, job="acme"):
+        return [(meeting["record"], meeting["note"])
+                for meeting in self.notes.marked(job, list(meetings))]
+
+    def test_a_meeting_without_a_note_has_no_record(self):
+        self.write(fact())
+        self.write(day())
+        self.assertEqual(self.marks(self.shown()), [("none", None)])
+        self.assertEqual(self.notes.marked("acme", []), [])
+
+    def test_a_record_is_current_while_its_note_names_the_input_the_meeting_has(self):
+        note, _ = self.write(meeting())
+        self.assertEqual(self.marks(self.shown()), [("current", note["id"])])
+        self.assertEqual(self.marks(self.shown(input=LATER_INPUT)), [("older", note["id"])])
+        self.later()
+        self.write(meeting(input=LATER_INPUT))
+        self.assertEqual(self.marks(self.shown(input=LATER_INPUT)), [("current", note["id"])])
+        self.assertEqual(self.marks(self.shown()), [("older", note["id"])])
+        self.notes.remove("acme", note["id"])
+        self.assertEqual(self.marks(self.shown()), [("none", None)])
+
+    def test_each_meeting_of_a_list_gets_its_own_mark_and_keeps_what_it_held(self):
+        note, _ = self.write(meeting(meeting=NEXT_MEETING))
+        given = [self.shown(), self.shown(NEXT_MEETING, long=True),
+                 self.shown("20260316T0900-ab12")]
+        marked = self.notes.marked("acme", given)
+        self.assertEqual(marked, [
+            {"id": MEETING, "input": INPUT, "transcript": "ready", "record": "none",
+             "note": None},
+            {"id": NEXT_MEETING, "input": INPUT, "transcript": "ready", "long": True,
+             "record": "current", "note": note["id"]},
+            {"id": "20260316T0900-ab12", "input": INPUT, "transcript": "ready",
+             "record": "none", "note": None}])
+
+    def test_a_note_of_another_jobs_meeting_of_the_same_identifier_marks_nothing(self):
+        theirs, _ = self.write(meeting(), job="globex")
+        self.assertEqual(self.marks(self.shown()), [("none", None)])
+        self.assertEqual(self.marks(self.shown(), job="globex"), [("current", theirs["id"])])
+        ours, _ = self.write(meeting(input=LATER_INPUT))
+        self.assertEqual(self.marks(self.shown()), [("older", ours["id"])])
+        self.assertEqual(self.marks(self.shown(), job="globex"), [("current", theirs["id"])])
+
+    def test_the_notes_are_asked_once_however_many_meetings_a_list_has(self):
+        self.write(meeting())
+        self.write(meeting(meeting=NEXT_MEETING))
+        recording = Recording(self.connection)
+        marked = Notes(recording, threading.RLock()).marked("acme", [
+            self.shown(), self.shown(NEXT_MEETING), self.shown("20260316T0900-ab12")])
+        self.assertEqual([meeting["record"] for meeting in marked],
+                         ["current", "current", "none"])
+        self.assertEqual(len(recording.sent), 1, recording.sent)
+
+
 class TwoJobs(NotesCase):
     def test_two_jobs_never_see_replace_or_remove_each_others_notes(self):
         """Also where both have notes of the same kinds, titles, days, meetings and
