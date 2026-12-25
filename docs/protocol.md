@@ -207,11 +207,11 @@ The pieces of a delivery are sent in order. Each has to begin at the byte where 
 stands, which is the `received` of the answer before it.
 
 `X-JobOS-Ended` says when the file was last written, which is where the recording in it ends,
-in whole seconds since 1970 and in digits alone. The server takes it from the request that
-completes the delivery, so a client that knows it sends it with every request. It is kept
-as the end of the recording when it lies between the start that the name gives and 10 seconds
-after the end of that period. Any other value is left out of the records, and the delivery is
-taken all the same.
+in whole seconds since 1970, in digits alone and in at most twelve of them. The server takes
+it from the request that completes the delivery, so a client that knows it sends it with every
+request. It is kept as the end of the recording when it lies between the start that the name
+gives and 10 seconds after the end of that period. Any other value is left out of the records,
+and the delivery is taken all the same.
 
 | Status | Body | When |
 |---|---|---|
@@ -240,7 +240,7 @@ video for a limited number of days.
 | 400 | `bad_checksum` | `X-JobOS-SHA256` is missing or is not 64 hexadecimal digits |
 | 400 | `bad_size` | a piece of a file whose `<total>` is 0 or more than 4 GiB |
 | 409 | `out_of_step` | the piece does not begin where the delivery stands. The answer holds `received`, the byte at which the next piece has to begin. |
-| 422 | `checksum` | the last byte arrived, and the digest of what arrived is not the one announced. The server has dropped all of it: the answer holds `received` with 0, and the delivery begins again at the first byte. |
+| 422 | `checksum` | the last byte arrived, and the digest of what arrived is not the one announced. Said to the piece that brings the last byte, and to a question about a delivery whose last byte arrived earlier. The server has dropped all of it: the answer holds `received` with 0, and the delivery begins again at the first byte. |
 | 409 | `incomplete` | two requests for the same delivery crossed, and this one found it changed under it. A question says where it stands now. |
 | 507 | `storage` | the server could not write: its disk is full, or its archive cannot be written. The client keeps the file and tries again later. |
 
@@ -383,10 +383,11 @@ transcript.
   arrived before a connection broke. The client that JobOS ships waits 15, 30, 60 and 120
   seconds after failures that follow each other, and 300 seconds from then on.
 - **It follows the refusals of a delivery.** After `out_of_step` it goes on from the
-  `received` of that answer. After `checksum` it begins again at the first byte; the client
-  that JobOS ships does so once, and leaves a file that fails twice for a later try. After
-  `incomplete` it asks. A refusal with status 400 or 413 says that the request itself is
-  wrong, and the same request will be refused again.
+  `received` of that answer. After `checksum`, to a piece or to a question, it begins again at
+  the first byte; the client that JobOS ships does so once, asking first where the delivery
+  stands when it was the question that was refused, and leaves a file that fails twice for a
+  later try. After `incomplete` it asks. A refusal with status 400 or 413 says that the request
+  itself is wrong, and the same request will be refused again.
 - **It deletes its copy only after `complete`**, and only if the file is still the one whose
   digest it sent. A file that changed in the meantime is delivered again.
 - **It stops on `revoked` and `left`.** Either says that the pairing has ended, and status
