@@ -254,6 +254,7 @@ MATCHES = ("(selector) => {\n"
 the page cannot read, and the tool then says what is wrong with it."""
 
 _REF = re.compile(r"t[0-9]+")
+_TARGET = re.compile(r"[0-9A-Fa-f]{32}")
 _KEY = re.compile(r"[A-Za-z0-9]+(?:\+[A-Za-z0-9]+)*")
 _ADDRESS = re.compile(r"wss?://(127\.0\.0\.1|localhost|\[::1\]):(\d+)/")
 
@@ -521,12 +522,19 @@ class ChromeUse:
     step here is one start of the program, which prints its answer as JSON; a background
     process of the tool keeps the connection to the browser between two starts.
 
-    - One job has one session of the tool. The tool gives a session a tab group of its own
-      where the session runs from a directory of its own outside any Git repository, so the
-      starts run from a directory under the client's state directory.
-    - A session is begun by opening its first tab. A list of tabs asked of a session that
-      has not begun would begin it, and the tool then opens a tab by itself, so before the
-      first tab this caller has no tabs and asks nothing.
+    - One job has one session of the tool, and one caller at a time: whatever makes a
+      caller for a job holds the job's lease. The tool gives a session a tab group of its
+      own where the session runs from a directory of its own outside any Git repository,
+      so the starts run from a directory under the client's state directory.
+    - Every tab is asked for as a new tab, a caller's first too. Asked to open an address,
+      the tool answers with a tab of the session that shows the address already, or loads
+      it into the tab the session is on. Before its first tab a caller ends the session,
+      which closes the tabs that an earlier caller for the job left and begins nothing
+      where there is nothing. So no tab is taken over, and none is left behind with every
+      start of the client.
+    - A list of tabs asked of a session that has not begun would begin it, and the tool
+      then opens a tab by itself, so before the first tab this caller has no tabs and asks
+      for no list.
     - A step is made only in a tab that the session lists as its own. The tool refuses a
       tab of another session, and a tab of the person's own, unless it is forced, which is
       never done here. The tab group decides nothing: it is how the tool shows the reader's
@@ -560,36 +568,37 @@ class ChromeUse:
         self._command: list[str] | None = None
         self._version: tuple[int, ...] | None = None
         self._begun = False
-        self._chrome: dict[str, Any] = {}       # the browser's number of each tab
+        self._targets: dict[str, Any] = {}      # the browser's identifier of each tab
 
     def tabs(self) -> list[Tab]:
         self._in_time("list the tabs")
-        return [tab for tab, _ in self._listed()] if self._begun else []
+        return self._listed() if self._begun else []
 
     def open(self, url: str) -> Tab:
         self._in_time("open a tab")
         check_address(url)
-        if self._begun:
-            named = self._ask(["tab", "new", url], 45, "open a tab").get("tabId")
-            wanted = [tab for tab, _ in self._listed() if tab.id == named]
-        else:
-            # The tool makes a session's first tab itself, at the address it is to open.
-            named = self._ask(["open", url], 60, "open a tab").get("tabId")
-            self._begun = True
+        first = not self._begun
+        if first:
+            # This costs the first tab some seconds: release 1.7.3 of the tool took about
+            # five to open a tab at once after `close`, and half a second otherwise.
+            self._ask(["close"], 40, "close the tabs that an earlier run left")
+        said = self._ask(["tab", "new", url], 60, "open a tab")
+        ref, target = said.get("tabId"), said.get("targetId")
+        if not (isinstance(ref, str) and _REF.fullmatch(ref)
+                and isinstance(target, str) and _TARGET.fullmatch(target)):
+            raise BrowserError("failed", "The browser tool opened a tab and did not say "
+                                         "which of the session's tabs it is.")
+        self._begun = True
+        self._targets[ref] = target
+        if first:
             self._name_group()
-            listed = self._listed()
-            wanted = ([tab for tab, _ in listed if tab.id == named]
-                      or [tab for tab, on_it in listed if on_it] or [tab for tab, _ in listed[:1]])
-        if not wanted:
-            raise BrowserError("failed", "The browser tool opened a tab that its list of tabs "
-                                         "does not show.")
-        return wanted[0]
+        return Tab(ref, _text(said.get("url")), _text(said.get("title")), True)
 
     def close(self, tab: Tab) -> None:
         ref = self._own(tab, "close a tab")
         said = self._ask(["tab", "close", ref], 30, "close a tab")
-        self._chrome.pop(ref, None)
-        if said.get("sessionClosed") is True or not self._chrome:
+        self._targets.pop(ref, None)
+        if said.get("sessionClosed") is True or not self._targets:
             self._forget()      # the tool ends a session with its last tab
 
     def load(self, tab: Tab, url: str) -> None:
@@ -760,14 +769,14 @@ class ChromeUse:
         ref = getattr(tab, "id", None)
         if not isinstance(ref, str) or not _REF.fullmatch(ref) or not self._begun:
             raise refusal()
-        if ref not in self._chrome:
+        if ref not in self._targets:
             self._listed()
-            if ref not in self._chrome:
+            if ref not in self._targets:
                 raise refusal()
         return ref
 
-    def _listed(self) -> list[tuple[Tab, bool]]:
-        """The session's tabs, each with whether it is the tab the session is on.
+    def _listed(self) -> list[Tab]:
+        """The session's tabs.
 
         The session's own list keeps a tab that the browser has unloaded. The list of every
         tab of the browser leaves such a tab out or marks it, and it is the browser's own
@@ -775,7 +784,7 @@ class ChromeUse:
         """
         own = self._ask(["tab", "list", "--full"], 30, "list the tabs").get("tabs")
         every = {row.get("targetId"): row for row in self._every()}
-        found, chrome = [], {}
+        found, targets = [], {}
         for row in own if isinstance(own, list) else []:
             ref = row.get("tabId") if isinstance(row, dict) else None
             if not isinstance(ref, str) or not _REF.fullmatch(ref):
@@ -783,11 +792,10 @@ class ChromeUse:
             seen = every.get(row.get("targetId")) if row.get("targetId") else None
             shown = row if seen is None else seen
             loaded = seen is not None and not seen.get("discarded") and not row.get("discarded")
-            found.append((Tab(ref, _text(shown.get("url")), _text(shown.get("title")), loaded),
-                          row.get("active") is True))
-            chrome[ref] = None if seen is None else seen.get("chromeTabId")
+            found.append(Tab(ref, _text(shown.get("url")), _text(shown.get("title")), loaded))
+            targets[ref] = row.get("targetId")
         # A tab that is no longer listed is forgotten, and so is the session with its last.
-        self._chrome, self._begun = chrome, bool(found)
+        self._targets, self._begun = targets, bool(found)
         return found
 
     def _every(self) -> list[dict]:
@@ -804,7 +812,7 @@ class ChromeUse:
             pass        # the group then keeps the title the tool gave it
 
     def _forget(self) -> None:
-        self._begun, self._chrome = False, {}
+        self._begun, self._targets = False, {}
 
     @contextlib.contextmanager
     def _waited(self) -> Iterator[None]:
