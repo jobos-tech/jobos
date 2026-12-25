@@ -259,6 +259,38 @@ class Listening(Case):
                 self.assertEqual(str(caught.exception),
                                  f"an address to listen on is HOST:PORT, not {listen!r}")
 
+    def test_an_address_with_http_in_front_gets_a_sentence_of_its_own(self):
+        """An address as a browser takes it has a colon in its host, and is no IPv6 address
+        for that."""
+        for listen, front in (("http://tower:8760", "http://"),
+                              ("https://server.example.com:443", "https://"),
+                              ("http://127.0.0.1:8760/", "http://"), ("http://tower", "http://"),
+                              ("http://[::1]:8760", "http://")):
+            with self.subTest(listen=listen):
+                with self.assertRaises(ValueError) as caught:
+                    run.parse_listen(listen)
+                self.assertEqual(str(caught.exception),
+                                 f"an address to listen on is HOST:PORT, without {front} in "
+                                 f"front, not {listen!r}")
+        code, out, err = self.command("server", "run", "--listen", "http://tower:8760")
+        self.assertEqual((code, out, err), (
+            1, "", "jobos: an address to listen on is HOST:PORT, without http:// in front, not "
+                   "'http://tower:8760'\n"))
+        self.assertEqual(self.left(), [])
+
+    def test_a_port_is_written_in_the_digits_0_to_9(self):
+        """A superscript two is a digit where the port is looked at and none where it is
+        read as a number, and the digits of another script are digits in both places."""
+        for listen in ("127.0.0.1:²", "tower:8760²", "127.0.0.1:８７６０"):
+            with self.subTest(listen=listen):
+                sentence = f"an address to listen on is HOST:PORT, not {listen!r}"
+                with self.assertRaises(ValueError) as caught:
+                    run.parse_listen(listen)
+                self.assertEqual(str(caught.exception), sentence)
+                code, out, err = self.command("server", "run", "--listen", listen)
+                self.assertEqual((code, out, err), (1, "", f"jobos: {sentence}\n"))
+                self.assertEqual(self.left(), [])
+
     def test_a_server_does_not_start_on_an_ipv6_address(self):
         for listen in self.IPV6:
             with self.subTest(listen=listen):

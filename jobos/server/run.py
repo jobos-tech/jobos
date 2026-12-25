@@ -113,9 +113,18 @@ def parse_listen(listen: str) -> tuple[str, int]:
     or has a colon in it, is refused here with a sentence: the listener's socket is an
     IPv4 one, and the system refuses to bind it to such an address in words about an
     address family, which do not tell a person what to change.
+
+    An address as a browser takes it, with `http://` in front, has a colon in its host as
+    well. It is told apart before that and gets a sentence of its own. The port is written
+    in the digits 0 to 9: `str.isdigit` alone also takes a superscript digit, which `int`
+    refuses in its own words, and the digits of other scripts, which `int` reads.
     """
+    if "://" in listen:
+        raise ValueError("an address to listen on is HOST:PORT, without "
+                         f"{listen.partition('://')[0]}:// in front, not {listen!r}")
     host, separator, port = listen.rpartition(":")
-    if not separator or not host or not port.isdigit() or not 0 <= int(port) <= 65535:
+    if (not separator or not host or not (port.isascii() and port.isdigit())
+            or not 0 <= int(port) <= 65535):
         raise ValueError(f"an address to listen on is HOST:PORT, not {listen!r}")
     if host.startswith("[") or ":" in host:
         raise ValueError("the server listens on an IPv4 address or on a name, not on an "
