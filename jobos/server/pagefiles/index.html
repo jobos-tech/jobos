@@ -76,9 +76,10 @@
       <h2 id="tasks-head" tabindex="-1">Tasks</h2>
       <button type="button" id="again" class="quiet">Look again</button>
     </div>
-    <p class="hint">Each message in this job's chats that awaits your reply is a task here, and the job's agent drafts the reply. A draft that is ready stands under its task: copy it, paste it into the chat and send it there yourself. JobOS sends nothing.</p>
+    <p class="hint">Each message in this job's chats that awaits your reply is a task here, and the job's agent drafts the reply. A draft that is ready stands under its task: copy it, paste it into the chat and send it there yourself. JobOS sends nothing. Open a task to read its message whole, with what was said before it and after it.</p>
     <div id="failing" class="failing"></div>
     <p id="awaited" class="said" role="status" aria-live="polite"></p>
+    <p id="unopened" class="trouble" role="alert"></p>
     <ul id="open" class="tasks"></ul>
     <div id="reported" class="reported" hidden>
       <h3>What the readers reported</h3>

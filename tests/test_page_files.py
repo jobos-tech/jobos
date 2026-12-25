@@ -28,11 +28,7 @@ NAMES = ["index.html", "page.css", "page.js"]
 LIMIT = 120_000
 
 # What stands for the parts of an address that the script fills in.
-PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12"}
-
-# What a page key reads and the script does not ask for yet: the page lists the tasks and
-# opens none so far.
-UNASKED = ("/v1/owner/jobs/acme/tasks/12",)
+PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12", "{task}": "12"}
 
 
 def read(name):
@@ -161,10 +157,8 @@ class Files(unittest.TestCase):
         (block,) = re.findall(r"const ADDRESSES = \{(.*?)\};", self.script, re.DOTALL)
         named = dict(re.findall(r'(\w+): "([^"]*)"', block))
         self.assertEqual(named.pop("session"), "/v1/page/session")
-        for address in UNASKED:
-            self.assertTrue(page.reads("GET", address), address)
-        self.assertEqual(len(named) + len(UNASKED), len(page.READS),
-                         "one address for each kind on the list, or a place in UNASKED")
+        self.assertEqual(len(named), len(page.READS),
+                         "one address for each kind on the list")
         for name, address in named.items():
             for part, value in PARTS.items():
                 address = address.replace(part, value)
@@ -223,8 +217,13 @@ class Files(unittest.TestCase):
         self.assertEqual(re.findall(r"\bcopy\((.*?)\)", self.script),
                          ["text", "source.textContent"])
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
-                         ["button, words, denied", "button, source, denied"])
+                         ["button, words, denied", "button, source, denied",
+                          "button, command, denied"])
+        # The two texts: the words of a draft as the server gave them, and the command that
+        # dismisses a task, made of the job and the task's number.
         self.assertIn("put(row.draft.words, task.draft);", self.script)
+        self.assertIn('const command = make("code", "", "jobos server dismiss " + state.job + '
+                      '" " + number);', self.script)
         for other in ("readText", "clipboard.read", "clipboardData", "ClipboardItem",
                       "execCommand", '"paste"', '"copy"', '"cut"', "onpaste", "oncopy"):
             with self.subTest(other=other):

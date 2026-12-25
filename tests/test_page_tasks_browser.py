@@ -99,6 +99,22 @@ DRIVER = """
       return task.querySelector(".number").textContent === String(number);
     })[0];
   }
+  function view(number) {
+    const task = item(number);
+    const whole = task.querySelector(".whole");
+    return {
+      stands: task.querySelector(".stands").textContent,
+      open: task.querySelector(".line").getAttribute("aria-expanded"),
+      draft: Boolean(task.querySelector(".draft")),
+      said: whole && Array.from(whole.querySelectorAll(".said h3, .said p")).map(
+        function (part) {
+          return part.tagName.toLowerCase() + (part.className ? "." + part.className : "") +
+            ": " + part.textContent;
+        }),
+      dismiss: whole && !whole.querySelector(".dismiss").hidden
+        ? whole.querySelector(".dismiss code").textContent : null
+    };
+  }
   function select(node, from, to) {
     const range = document.createRange();
     range.setStart(node, from);
@@ -199,10 +215,11 @@ class Tasked(unittest.TestCase):
         cls.page = cls.opened("acme")
 
     @classmethod
-    def opened(cls, job):
-        """The page of a job as the Chrome leaves it, signed in with a ticket of its own."""
+    def opened(cls, job, more=""):
+        """The page of a job as the Chrome leaves it, signed in with a ticket of its own.
+        `more` is what else the address says after the job."""
         address = (f"http://127.0.0.1:{cls.port}/#ticket={cls.service.page.ticket()}"
-                   f"&job={job}")
+                   f"&job={job}{more}")
         return loaded(chrome(), cls.home, address, cls.BUDGET)
 
     def found(self, elements, **wanted):
@@ -317,7 +334,8 @@ class Shown(Tasked):
             self.assertEqual(words.attrs.get("dir"), "auto")
             self.assertEqual([button.text() for button in self.found(draft, tag="button")],
                              ["Copy the draft"])
-        self.assertEqual(len(self.found(self.one(self.page, id="open"), tag="button")), 2)
+        self.assertEqual(len(self.found(self.one(self.page, id="open"), tag="button")), 6 + 2,
+                         "the line of each task, and a button for each draft")
         self.assertEqual([task.attrs["class"] for task in tasks],
                          ["task ready"] * 2 + ["task"] * 4)
 

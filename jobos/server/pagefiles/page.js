@@ -7,8 +7,9 @@
    exchanged for a key, which is kept in this tab alone and sent with every request.
 
    Whatever came from a recording, a computer, a transcript or a chat is put into the page
-   as text, through textContent, and never as markup. The job, the day, the computer and
-   the moment stand after the # of the address, so that a link to a moment can be kept. */
+   as text, through textContent, and never as markup. The job, the day, the task that is
+   open, the computer and the moment stand after the # of the address, so that a link to a
+   moment or to a task can be kept. */
 
 (function () {
   "use strict";
@@ -25,6 +26,7 @@
     meetings: "/v1/owner/jobs/{job}/meetings",
     transcript: "/v1/owner/jobs/{job}/meetings/{meeting}",
     tasks: "/v1/owner/jobs/{job}/tasks",
+    task: "/v1/owner/jobs/{job}/tasks/{task}",
     reader: "/v1/owner/jobs/{job}/reader"
   };
 
@@ -85,7 +87,9 @@
     nothing_open: "Nothing awaits you: no task of this job is open.",
     copied: "The text is on the clipboard.",
     not_copied: "The browser did not let this page copy. The text is selected: copy it " +
-      "yourself."
+      "yourself.",
+    only_reads: "This page only reads. To dismiss this task, run the command below on " +
+      "the server's computer."
   };
 
   /* Where the transcript of a meeting stands, in words. */
@@ -115,6 +119,19 @@
     working: "the reader works again"
   };
 
+  /* Why a task is closed, and how a draft was sent, in the words of `jobos server task`. */
+  const CLOSED = {
+    sent: "its draft was sent",
+    answered: "it was answered without its draft",
+    no_reply: "there was nothing to send",
+    dismissed: "it was dismissed"
+  };
+  const SENT = {
+    same: "sent as it was written",
+    respaced: "sent with other spaces, line breaks or capitals",
+    quoted: "not sent: the message was answered in other words"
+  };
+
   /* The errors of a delivery that read nothing through nobody's fault: another program had
      the browser, or the person was looking at the reader's tab. */
   const NO_FAULT = ["busy", "shown"];
@@ -123,6 +140,7 @@
     key: null,
     jobs: [],
     job: null,
+    task: null,           /* the task that is open, by its number as the address writes it */
     day: null,            /* the day shown, as YYYY-MM-DD on this computer's calendar */
     start: 0,             /* its first second and the first of the next day, since 1970 */
     end: 0,
@@ -237,9 +255,12 @@
   function wanted() {
     const hash = new URLSearchParams(location.hash.slice(1));
     const at = hash.get("at") || "";
+    const task = hash.get("task") || "";
     return {
       ticket: hash.get("ticket"),
       job: hash.get("job"),
+      /* A task by its number, however the address writes it: 012 is 12. */
+      task: /^\d{1,15}$/.test(task) ? String(Number(task)) : null,
       day: hash.get("day"),
       client: hash.get("client"),
       at: /^\d{1,12}$/.test(at) ? Number(at) : null
@@ -253,6 +274,9 @@
     }
     if (state.day) {
       hash.set("day", state.day);
+    }
+    if (state.task !== null) {
+      hash.set("task", state.task);
     }
     if (state.client && state.at !== null) {
       hash.set("client", state.client);
@@ -445,20 +469,33 @@
     const asked = wanted();
     const job = named(asked.job) ? asked.job : (named(state.job) ? state.job : state.jobs[0].slug);
     const day = dateOf(asked.day) ? asked.day : (state.day || dayOf(new Date()));
-    if (job !== state.job || day !== state.day) {
-      show(job, day, asked.client, asked.at);
+    const other = job !== state.job;
+    if (other || day !== state.day) {
+      show(job, day, asked.client, asked.at, asked.task);
     } else if (asked.client && asked.at !== null &&
                (asked.client !== state.client || asked.at !== state.at)) {
       choose(asked.client, asked.at);
     }
+    /* Within a job, the address opens the task that it names and closes the one that it
+       no longer names. */
+    if (!other && asked.task !== state.task) {
+      sought = asked.task;
+      open(asked.task);
+    }
   }
 
-  async function show(job, day, client, at) {
+  async function show(job, day, client, at, task) {
     const turn = ++turnOf.day;
     const date = dateOf(day);
     const other = job !== state.job;
     state.job = job;
     state.day = day;
+    if (other) {
+      /* A task belongs to its job: the one that is open is closed with the job, and the
+         one that the address names is opened. */
+      state.task = task || null;
+      sought = state.task;
+    }
     state.start = seconds(date);
     state.end = seconds(new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
     state.client = null;
@@ -966,6 +1003,15 @@
      where they have changed. */
   let written = {};
 
+  /* The open tasks as the server listed them last, in the order of the page, and what it
+     said last of the task that is open: nothing while no task is open, and until the
+     server has answered. */
+  let shown = [];
+  let whole = null;
+
+  /* The task that the address named, until the keyboard's place has been brought to it. */
+  let sought = null;
+
   /* Write words into an element that does not hold them yet. What stands there already is
      left alone, and with it what is selected of it. */
   function put(element, words) {
@@ -1012,18 +1058,25 @@
     return holder;
   }
 
-  /* A new item of the list. `filled` writes into it what the server says of its task. */
-  function itemOf() {
+  /* A new item of the list, for the task of that number. Its line is a button that opens
+     the task in place and closes it again. `filled` writes into the item what the server
+     says of its task. */
+  function itemOf(number) {
     const row = {
       item: make("li", "task"),
-      line: make("div", "line"),
+      line: make("button", "line"),
       number: make("span", "number"),
       who: quoted("who"),
       where: quoted("where"),
       stands: make("span", "stands"),
       words: quoted("words"),
-      draft: null
+      draft: null,
+      whole: null
     };
+    row.line.type = "button";
+    row.line.addEventListener("click", function () {
+      open(state.task === number ? null : number);
+    });
     joined(row.line, [row.number, joined(make("span", "about"), [
       joined(make("span", "from"), [row.who, row.where]), row.stands, row.words])]);
     row.item.appendChild(row.line);
@@ -1039,11 +1092,11 @@
     put(row.who, line(task.author));
     /* A conversation with one person goes by that person's name, which the line has. */
     put(row.where, line(task.title) === line(task.author) ? "" : line(task.title));
-    put(row.stands, AWAITS[task.state]);
+    put(row.stands, standing(task));
     put(row.words, firstWords(task.text));
     if (task.draft === null) {
       if (row.draft) {
-        row.item.removeChild(row.draft.block);
+        taken(row, row.draft.block);
         row.draft = null;
       }
       return;
@@ -1117,17 +1170,192 @@
     });
   }
 
-  /* Bring the list to what the server answered, task by task. A task that is listed keeps
-     its item, and only what has changed of it is written anew. */
-  function lay(tasks) {
+  /* Where a task stands, in words. Only a task that is open on the page can be closed:
+     the list holds none that is. */
+  function standing(task) {
+    return task.state === "closed"
+      ? "closed: " + (CLOSED[task.why] || task.why) : AWAITS[task.state];
+  }
+
+  /* Take a part of a task out of its item. Where the keyboard's place is in that part, it
+     goes to the task's line and not to nowhere. */
+  function taken(row, part) {
+    if (part.contains(document.activeElement)) {
+      row.line.focus();
+    }
+    row.item.removeChild(part);
+  }
+
+  /* What became of a draft, in the words of `jobos server task`. `newest` says whether it
+     is the task's last. */
+  function became(draft, newest) {
+    if (draft.state === "ready") {
+      return "waits for you to send it";
+    }
+    if (draft.sent !== null) {
+      if (draft.sent.how === "words") {
+        return "sent with changes (" + Math.round(draft.sent.share * 100) +
+          "% of its words are in the message)";
+      }
+      return SENT[draft.sent.how] || "sent (" + draft.sent.how + ")";
+    }
+    /* A draft stops waiting when a newer one takes its place or when its task is closed. */
+    return (newest ? "set aside when the task was closed" : "replaced by a newer draft") +
+      ", " + when(draft.replaced);
+  }
+
+  /* A text that somebody else wrote, whole and with its line breaks, in a direction of
+     its own. */
+  function passage(className, text) {
+    const element = make("p", className, text);
+    element.dir = "auto";
+    return element;
+  }
+
+  /* One message of a conversation: when it was sent and by whom, and under that its words,
+     what it quotes, the names of its files and how many pictures it has. A message of the
+     person's own says so in words. */
+  function messageOf(said) {
+    const block = make("div", said.own ? "message own" : "message");
+    block.appendChild(worded("p", "by", [
+      when(said.sent / 1000) + (said.own ? ", your own, as " : ", from "),
+      { quoted: line(said.author) }
+    ]));
+    if (said.text) {
+      block.appendChild(passage("words", said.text));
+    }
+    if (said.quote) {
+      block.appendChild(make("p", "label", "it quotes:"));
+      block.appendChild(passage("quote", said.quote));
+    }
+    if (said.files.length) {
+      const files = ["files: "];
+      said.files.forEach(function (name, index) {
+        if (index) {
+          files.push(", ");
+        }
+        files.push({ quoted: line(name) });
+      });
+      block.appendChild(worded("p", "files", files));
+    }
+    if (said.images) {
+      block.appendChild(make("p", "pictures", "pictures: " + said.images));
+    }
+    return block;
+  }
+
+  /* The view of an open task: what the server says of it, which `told` writes, and under
+     that the command that dismisses it, with the button that copies the command. The page
+     itself only reads. */
+  function viewOf(number) {
+    const view = { block: make("div", "whole"), said: make("div", "said"),
+                   dismiss: make("div", "dismiss"), stands: "" };
+    const command = make("code", "", "jobos server dismiss " + state.job + " " + number);
+    const button = make("button", "button", "Copy the command");
+    const denied = make("p", "trouble");
+    button.type = "button";
+    denied.setAttribute("role", "alert");
+    copier(button, command, denied);
+    view.dismiss.appendChild(make("p", "", SAYS.only_reads));
+    joined(view.dismiss.appendChild(make("p", "command")), [command, button]);
+    view.dismiss.appendChild(denied);
+    view.block.appendChild(view.said);
+    view.block.appendChild(view.dismiss);
+    return view;
+  }
+
+  /* Write what the server said of the open task into its view, unless it stands there: a
+     view that says the same is left alone, and with it what is selected in it. A task that
+     is closed has nothing to dismiss. */
+  function told(row, task) {
+    const view = row.whole;
+    const now = JSON.stringify(task);
+    const closed = task.state === "closed";
+    if (closed && view.dismiss.contains(document.activeElement)) {
+      row.line.focus();
+    }
+    view.dismiss.hidden = closed;
+    if (view.stands === now) {
+      return;
+    }
+    view.stands = now;
+    empty(view.said);
+    view.said.appendChild(make("h3", "", "The message"));
+    view.said.appendChild(task.asked
+      ? messageOf(task.asked) : make("p", "none", "It is no longer in the records."));
+    [
+      [task.earlier, "Before it", "Nothing is stored of what was said before it."],
+      [task.later, "After it", "Nothing was said after it."]
+    ].forEach(function (part) {
+      view.said.appendChild(part[0].length
+        ? make("h3", "", part[1]) : make("p", "none", part[2]));
+      part[0].forEach(function (said) {
+        view.said.appendChild(messageOf(said));
+      });
+    });
+    view.said.appendChild(task.drafts.length
+      ? make("h3", "", "Drafts") : make("p", "none", "It has no draft yet."));
+    task.drafts.forEach(function (draft, index) {
+      const block = make("div", "message");
+      block.appendChild(make("p", "by", when(draft.created) + ", " +
+        became(draft, index === task.drafts.length - 1)));
+      block.appendChild(passage("words", draft.text));
+      view.said.appendChild(block);
+    });
+  }
+
+  /* Show a task as open or as closed. Its line says which, and while it is open its view
+     stands under it, with what the server said of the task once that is known. */
+  function unfolded(row, number) {
+    const opened = number === state.task;
+    row.line.setAttribute("aria-expanded", String(opened));
+    if (opened && !row.whole) {
+      row.whole = viewOf(number);
+      row.item.appendChild(row.whole.block);
+    }
+    if (!opened && row.whole) {
+      taken(row, row.whole.block);
+      row.whole = null;
+    }
+    if (opened && whole) {
+      told(row, whole);
+    }
+  }
+
+  /* Bring the list to what the server said last, task by task. A task that is listed
+     keeps its item, and only what has changed of it is written anew. The task that is open
+     stays in the list when it is no longer among the open ones, as the last: the person
+     has it open. */
+  function lay() {
     const kept = {};
+    const tasks = shown.slice();
+    if (whole && !tasks.some(function (task) {
+      return task.id === whole.id;
+    })) {
+      tasks.push(whole);
+    }
     ordered(byId("open"), tasks.map(function (task) {
-      const row = listed[task.id] || itemOf();
+      const number = String(task.id);
+      const row = listed[number] || itemOf(number);
       filled(row, task);
-      kept[task.id] = row;
+      unfolded(row, number);
+      kept[number] = row;
       return row.item;
     }));
     listed = kept;
+  }
+
+  /* Open the task of that number in place, or close the one that is open (null). One task
+     is open at a time, and the address names it. */
+  function open(number) {
+    state.task = number;
+    whole = null;
+    byId("unopened").textContent = "";
+    note();
+    lay();
+    if (number !== null) {
+      look();
+    }
   }
 
   /* Bring the items of a list into the order `wanted`, and take out what is not among
@@ -1228,22 +1456,32 @@
     byId("reported").hidden = !events.length;
   }
 
-  /* Ask for what awaits the person, and show it: when a job is chosen, when the person
-     asks for it, and by itself. What the page shows stays until the answer is there, and
-     where none comes the page says so and keeps what it shows. */
+  /* Ask for what awaits the person, and for the task that is open, and show it: when a
+     job is chosen, when a task is opened, when the person asks for it, and by itself. What
+     the page shows stays until the answer is there, and where none comes the page says so
+     and keeps what it shows. */
   async function look() {
     const turn = ++turnOf.tasks;
+    const opened = state.task;
     const awaited = byId("awaited");
     let answers;
     let found = null;
+    let none = null;
     try {
       answers = await Promise.all([
         ask("tasks", { job: state.job }, { state: "open" }),
         ask("reader", { job: state.job }, { events: EVENTS }),
-        ask("clients")
+        ask("clients"),
+        /* What the server refuses of the task alone, as it does a number that is no task
+           of the job, is no fault of the list, and is said by itself. */
+        opened === null ? null
+          : ask("task", { job: state.job, task: opened }).catch(function (trouble) {
+            none = trouble;
+            return null;
+          })
       ]);
       answers = await Promise.all(answers.map(function (answer) {
-        return answer.json();
+        return answer && answer.json();
       }));
     } catch (error) {
       found = error;
@@ -1259,12 +1497,22 @@
     }
     /* The server gives the newest first, and the sort keeps that order within each
        state. */
-    const tasks = answers[0].tasks.slice().sort(function (one, other) {
+    shown = answers[0].tasks.slice().sort(function (one, other) {
       return ORDER.indexOf(one.state) - ORDER.indexOf(other.state);
     });
-    const ready = tasks.filter(function (task) {
+    const ready = shown.filter(function (task) {
       return task.state === "ready";
     }).length;
+    /* The person may have closed the task while the answer for it was under way. */
+    if (opened !== null && opened === state.task) {
+      if (none) {
+        state.task = null;
+        byId("unopened").textContent = sentence(none);
+        note();
+      } else {
+        whole = answers[3].task;
+      }
+    }
     const names = {};
     answers[2].clients.forEach(function (client) {
       names[client.id] = line(client.name);
@@ -1273,12 +1521,16 @@
     function name(row) {
       return names[row.client] || row.client;
     }
-    lay(tasks);
+    lay();
+    if (sought !== null && listed[sought]) {
+      listed[sought].line.focus();
+    }
+    sought = null;
     failed(answers[1].readers, name);
     reported(answers[1].events, name);
     put(byId("ready-count"), ready + (ready === 1 ? " draft" : " drafts") + " ready to send");
     byId("ready").hidden = !ready;
-    put(awaited, tasks.length ? ""
+    put(awaited, shown.length ? ""
       : (answers[1].readers.length ? SAYS.nothing_open : SAYS.nothing_read));
   }
 
@@ -1286,12 +1538,15 @@
   function fresh() {
     listed = {};
     written = {};
+    shown = [];
+    whole = null;
     empty(byId("open"));
     empty(byId("failing"));
     empty(byId("events"));
     byId("reported").hidden = true;
     byId("ready").hidden = true;
     byId("awaited").textContent = "";
+    byId("unopened").textContent = "";
     byId("tasks").hidden = false;
     look();
   }
