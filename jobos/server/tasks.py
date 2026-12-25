@@ -82,6 +82,14 @@ person's own to the function that says which draft it is."""
 PREVIEW = 200
 """How many characters of its message the list of tasks gives for each task."""
 
+NOTE_LIMIT = 1000
+"""How many characters the note of a task may have. The list of tasks gives the note of
+every task whole."""
+
+CARD_LIMIT = 100
+"""How many characters the id of a task's card may have. The list gives it with every task
+as well."""
+
 LIMITS = {"reads": 5, "rotation": 3, "seconds": 40}
 """What one pass may take, as every plan says it: the conversations it opens at most, how
 many of those may go to the conversations read longest ago, and the seconds it has for its
@@ -631,13 +639,18 @@ class Tasks:
         task stays `ready`. A note that is not empty replaces the task's note. A task has
         one card: its id is kept from the first report on, and a report from another card is
         refused. A report about a closed task changes nothing but the note.
+
+        The id of the card, without the spaces around it, may have `CARD_LIMIT` characters
+        and the note `NOTE_LIMIT`. A longer one is refused with `bad_request`, in a sentence
+        that says how long it is and how long it may be.
         """
         if not isinstance(state, str) or state not in CARD_STATES:
             raise TasksError("bad_request", "state must be one of: " + ", ".join(CARD_STATES))
         card = _text(str(card) if type(card) is int else card, "card").strip()
         if not card:
             raise TasksError("bad_request", "card must be the id of the card")
-        note = _text(note, "note")
+        card = _within(card, "card", CARD_LIMIT)
+        note = _within(_text(note, "note"), "note", NOTE_LIMIT)
         with self._write() as db:
             task = self._found(job, identifier)
             if task["card"] not in (None, card):
@@ -682,11 +695,14 @@ class Tasks:
 
         `dismissed` is the person's word and closes a task in any open state. `no_reply` is the
         word of an agent that found nothing to send, which a task whose draft awaits the person
-        does not allow. Closing a closed task answers what it is and changes nothing.
+        does not allow. Closing a closed task answers what it is and changes nothing. A note
+        that is not empty becomes the task's note; one of more than `NOTE_LIMIT` characters
+        is refused with `bad_request`, in a sentence that says how long it is and how long it
+        may be.
         """
         if not isinstance(why, str) or why not in CLOSINGS:
             raise TasksError("bad_request", "why must be one of: " + ", ".join(CLOSINGS))
-        note = _text(note, "note")
+        note = _within(_text(note, "note"), "note", NOTE_LIMIT)
         with self._write() as db:
             task = self._found(job, identifier)
             if task["state"] != "closed":
@@ -945,6 +961,13 @@ def _text(value: Any, name: str, most: int | None = None) -> str:
     except UnicodeEncodeError:
         # Half of a character pair, which a cut in the page can leave and no file can hold.
         value = value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return value
+
+
+def _within(value: str, name: str, most: int) -> str:
+    """A text that the list repeats for every task, held to the length it may have."""
+    if len(value) > most:
+        _refuse(f"{name} has {len(value)} characters and may have {most}")
     return value
 
 

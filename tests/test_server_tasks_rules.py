@@ -236,5 +236,78 @@ class Stuck(records.TasksCase):
                          {"index", "section", "unread", "age", "last"})
 
 
+class Lengths(records.TasksCase):
+    """A task's note and the id of its card are given with every task of the list, so each
+    has a length, and a longer one is refused before anything is changed."""
+
+    def note(self, task):
+        return self.tasks.task("acme", task)["note"]
+
+    def test_the_note_of_a_closing_has_1000_characters_at_most(self):
+        self.assertEqual(tasks_module.NOTE_LIMIT, 1000)
+        task = self.filed()
+        why = self.refused("bad_request", self.tasks.close, "acme", task, "dismissed", "n" * 1001)
+        self.assertEqual(why, "note has 1001 characters and may have 1000",
+                         "how long it is, and how long it may be")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["note"]), ("new", ""))
+        got = self.tasks.close("acme", task, "dismissed", "n" * 1000)
+        self.assertEqual((got["state"], got["note"]), ("closed", "n" * 1000))
+
+    def test_the_note_of_a_report_about_a_card_has_1000_characters_at_most(self):
+        task = self.filed()
+        why = self.refused("bad_request", self.tasks.card, "acme", task, "card-1", "working",
+                           "n" * 1001)
+        self.assertEqual(why, "note has 1001 characters and may have 1000")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["card"], whole["note"]), ("new", None, ""))
+        got = self.tasks.card("acme", task, "card-1", "working", "n" * 1000)
+        self.assertEqual((got["state"], got["card"], got["note"]),
+                         ("working", "card-1", "n" * 1000))
+
+    def test_the_id_of_a_card_has_100_characters_at_most(self):
+        self.assertEqual(tasks_module.CARD_LIMIT, 100)
+        task = self.filed()
+        why = self.refused("bad_request", self.tasks.card, "acme", task, "c" * 101, "working")
+        self.assertEqual(why, "card has 101 characters and may have 100")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["card"]), ("new", None))
+        got = self.tasks.card("acme", task, f"  {'c' * 100}\n", "working")
+        self.assertEqual(got["card"], "c" * 100, "the spaces around an id are no part of it")
+
+    def test_a_card_that_is_named_by_a_number_is_held_to_the_same_length(self):
+        task = self.filed()
+        why = self.refused("bad_request", self.tasks.card, "acme", task, 10 ** 100, "queued")
+        self.assertEqual(why, "card has 101 characters and may have 100")
+        self.assertEqual(self.tasks.card("acme", task, 10 ** 99, "queued")["card"],
+                         str(10 ** 99))
+
+    def test_a_closed_task_takes_no_longer_note_either(self):
+        task = self.brought("closed")
+        self.refused("bad_request", self.tasks.card, "acme", task, "card-1", "ended", "n" * 1001)
+        self.refused("bad_request", self.tasks.close, "acme", task, "dismissed", "n" * 1001)
+        self.assertEqual(self.note(task), "")
+        self.tasks.card("acme", task, "card-1", "ended", "n" * 1000)
+        self.assertEqual(self.note(task), "n" * 1000)
+
+    def test_a_length_is_counted_in_characters_whatever_bytes_they_take(self):
+        face = "\U0001f600"      # one character, four bytes as UTF-8
+        task = self.filed()
+        self.refused("bad_request", self.tasks.close, "acme", task, "dismissed", face * 1001)
+        self.refused("bad_request", self.tasks.card, "acme", task, face * 101, "working")
+        self.assertEqual(self.tasks.card("acme", task, face * 100, "working", face * 1000)["note"],
+                         face * 1000)
+
+    def test_a_request_that_is_refused_for_something_else_says_that(self):
+        """What a length is checked of is text, and what is no text is said to be none."""
+        task = self.filed()
+        self.assertEqual(self.refused("bad_request", self.tasks.close, "acme", task,
+                                      "dismissed", ["n"] * 1001), "note must be text")
+        self.assertEqual(self.refused("bad_request", self.tasks.card, "acme", task,
+                                      ["c"] * 101, "working"), "card must be text")
+        self.assertEqual(self.refused("bad_request", self.tasks.card, "acme", task,
+                                      " " * 101, "working"), "card must be the id of the card")
+
+
 if __name__ == "__main__":
     unittest.main()
