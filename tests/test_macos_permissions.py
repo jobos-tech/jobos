@@ -35,6 +35,7 @@ from jobos import cli, paths
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing
 from jobos.client.recorder import macos, macos_build
+from tests import reader_chrome, test_page_browser
 from tests import test_client_describe as described
 from tests import test_setup as first_runs
 
@@ -795,6 +796,20 @@ class TheStatus(unittest.TestCase):
         self.assertEqual(self.said("linux"), "The recorder runs, but the desktop has not been "
                                              "allowed to share the screen. Allow it with: jobos "
                                              "client allow")
+
+
+class TheChromeOfTheTests(unittest.TestCase):
+    """The tests that run a page's script in a Chrome give it a home of its own. On a Mac there
+    is no keychain in that home, and without the switch for a Chrome under test macOS asks about
+    it on the screen while every such test class waits two minutes and is then skipped."""
+
+    def test_it_is_told_to_ask_for_no_keychain(self):
+        self.assertIn("--use-mock-keychain", reader_chrome.FLAGS)
+        with mock.patch.object(test_page_browser.subprocess, "Popen",
+                               side_effect=FileNotFoundError) as started, \
+                self.assertRaises(FileNotFoundError):
+            test_page_browser.loaded("a Chrome", Path("home"), "http://127.0.0.1/")
+        self.assertIn("--use-mock-keychain", started.call_args.args[0])
 
 
 class TheSetup(first_runs.Computer):

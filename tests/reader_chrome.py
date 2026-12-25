@@ -62,6 +62,7 @@ TAB = "tab"
 
 FLAGS = (
     "--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
+    "--use-mock-keychain",      # its home has no keychain, and macOS would ask for one
     # Nothing of this may leave the computer: no update, no sync, no report, and no name
     # is looked up but this computer's own address.
     "--disable-background-networking", "--disable-component-update", "--disable-sync",

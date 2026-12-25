@@ -56,6 +56,7 @@ def loaded(program, home, address, budget=20000):
                    "XDG_CONFIG_HOME": str(home / "config"),
                    "XDG_CACHE_HOME": str(home / "cache")}
     words = [program, "--headless=new", "--no-first-run", "--no-default-browser-check",
+             "--use-mock-keychain",     # its home has no keychain, and macOS would ask for one
              "--disable-gpu", "--disable-extensions", "--disable-background-networking",
              "--disable-component-update", "--disable-sync", "--mute-audio",
              "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
