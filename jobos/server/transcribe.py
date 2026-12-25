@@ -73,6 +73,10 @@ runs both sides in about twice the meeting's length; many times that is not slow
 END_SECONDS = 5
 """How long the program that ends the child's tree on Windows may take."""
 
+WATCH_SECONDS = 1.0
+"""How long the child waits on Windows before it asks again whether the server still holds
+the other end of its standard input."""
+
 SIDES = {"far": "them", "near": "me"}
 
 WINDOWS = sys.platform == "win32"
@@ -376,14 +380,35 @@ def _end_with_server() -> None:
     """End this process, and what it started, when the server that started it is gone.
 
     The server holds the other end of this process's standard input and writes nothing to
-    it. When the server closes that end or dies, reading here ends. This works alike on
-    every system and also when the server had no chance to say goodbye.
+    it. When the server closes that end or dies, a read here ends, also when the server had
+    no chance to say goodbye.
+
+    On Windows the standard input is not read. A read that waits on a pipe there keeps
+    other calls on the same pipe waiting until it returns, and a library can make such a
+    call on the standard input while it is loaded: the import of a recognizer then never
+    comes back. So the pipe is asked every `WATCH_SECONDS` whether its other end is still
+    open, which waits for nothing. Where the standard input is no pipe, as for a person who
+    starts this module in a console, nothing is watched and this process is not ended.
     """
-    try:
-        while os.read(0, 4096):
+    if WINDOWS:
+        # Only Windows has these two modules.
+        import _winapi
+        import msvcrt
+        try:
+            pipe = msvcrt.get_osfhandle(0)
+            while True:
+                _winapi.PeekNamedPipe(pipe, 0)
+                time.sleep(WATCH_SECONDS)
+        except BrokenPipeError:
+            pass        # the other end is closed
+        except OSError:
+            return      # no standard input, or one that is no pipe
+    else:
+        try:
+            while os.read(0, 4096):
+                pass
+        except OSError:
             pass
-    except OSError:
-        pass
     engines.stop_children()
     if os.name == "posix" and os.getpgrp() == os.getpid():
         os.killpg(os.getpgrp(), signal.SIGKILL)     # also what a recognizer started
