@@ -34,6 +34,7 @@ import ctypes
 import importlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -425,6 +426,39 @@ def claimed(root: str | os.PathLike) -> bool | None:
             return True
         runtime.locking(held.fileno(), runtime.LK_UNLCK, 1)
     return False
+
+
+_TEMPORARY = re.compile(r"\.[a-z0-9_]{8}\.tmp")
+"""What follows a file's name in that of the temporary file which `files.write_atomic` writes
+first and then moves into the file's place."""
+
+
+def remove_leftovers(cfg: dict) -> None:
+    """Remove the temporary files that an earlier run has left of three files which are
+    replaced in one step: the recorder's status and the kept sizes of the sound tracks in the
+    ring, and the capture module's status in the state directory.
+
+    A run that ends between the writing and the move, as at a loss of power, leaves such a
+    file, and nothing uses it again. The caller has claimed the ring, so no other recorder is
+    writing the status. The two other files may be written at this moment, by a call for the
+    sizes and by the recorder of another ring with the same state directory. Either does
+    without a write that fails and writes the file anew later.
+
+    A file that cannot be removed is left where it is.
+    """
+    for written in (cfg["status_path"], os.path.join(cfg["root"], TRACKS_CACHE),
+                    os.path.join(cfg["state_dir"], "capture.json")):
+        directory, name = os.path.split(os.path.abspath(written))
+        try:
+            found = os.listdir(directory)
+        except OSError:
+            continue
+        for left in found:
+            if left.startswith(name) and _TEMPORARY.fullmatch(left, len(name)):
+                try:
+                    os.remove(os.path.join(directory, left))
+                except OSError:
+                    pass
 
 
 def vaapi_usable(cfg: dict) -> bool:
@@ -983,6 +1017,7 @@ class Ring:
         # First of all, so that a recorder which finds another one at work ends without
         # having opened the log, loaded a capture module or written a status.
         self.lock = claim(cfg["root"])
+        remove_leftovers(cfg)
         self.logfh = open(cfg["log_path"], "a", encoding="utf-8")
         # Every command line starts the ffmpeg that was found, which the system need not
         # find by the name in the settings (see `jobos.programs`). The capture module and
