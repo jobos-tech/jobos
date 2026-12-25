@@ -552,6 +552,12 @@ def _allow(args: argparse.Namespace) -> int:
 
 
 def _answered(answer: dict) -> int:
+    """Say what the recorder answered to a request of `_allow`, which is the whole of its
+    `capture.json`. Returns the status of the command.
+
+    `consent` in it is the recorder's own word, and is not shown to the person. Where the
+    recorder names an error, that error says why the screen is not shared.
+    """
     consent = answer.get("consent")
     if consent == "granted":
         print("The desktop shares the screen with the recorder, and will not ask again "
@@ -560,8 +566,17 @@ def _answered(answer: dict) -> int:
     if consent == "not_needed":
         print("Nothing to allow: on X11 a program can record the screen without asking.")
         return 0
-    why = answer.get("error") or f"the recorder answered {consent!r}"
-    print(f"jobos: the screen is not shared: {why}", file=sys.stderr)
+    why = answer.get("error")
+    if not why and consent == "denied":
+        why = ("the desktop's question was closed or refused. `jobos client allow` asks "
+               "again.")
+    elif not why and consent == "needed":
+        why = "the desktop has to ask you first. `jobos client allow` has it ask."
+    if why:
+        print(f"jobos: the screen is not shared: {why}", file=sys.stderr)
+    else:
+        print("jobos: the screen is not shared, and the recorder did not say why. `jobos "
+              "client status` says how it stands.", file=sys.stderr)
     return 1
 
 

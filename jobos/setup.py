@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import math
 import os
 import re
 import shlex
@@ -606,44 +607,60 @@ class Setup:
     def recording(self) -> bool:
         """Steps 8 and 9: wait until the recorder records, and have the system asked on the
         way where it lets no program see the screen unasked. Says what the recorder does, as
-        `jobos client status` would. True when it records."""
+        `jobos client status` would. True when it records.
+
+        Nothing is waited for once the person has not allowed the recording: the recorder
+        waits for the person then. Where they have allowed it, the recorder has a minute
+        from the answer on, and the seconds that are left of it are shown."""
         by_hand = self.started.get("client") == "hand"
-        recording = False
         if not records(self.status(), self.clock(), self.held()):
             self.terminal.say("Waiting for the recorder to record.")
         if self.wait_for(self.recorder_runs, BY_HAND_SECONDS if by_hand else WAIT_SECONDS):
             asked = False
             deadline = self.clock() + WAIT_SECONDS
             while True:
-                status = self.status()
-                recording = records(status, self.clock(), self.held())
-                if recording:
+                status, now = self.status(), self.clock()
+                if records(status, now, self.held()):
                     break
                 if not asked and _gate(status) == "consent_needed":
                     asked = True
-                    self.allow()
+                    if not self.allow():
+                        break
                     # The person's time at the system's question is not the recorder's.
                     deadline = self.clock() + WAIT_SECONDS
-                elif self.clock() >= deadline:
+                elif now >= deadline:
                     break
                 else:
+                    if asked:
+                        self.terminal.progress("Waiting for the recorder to record, "
+                                               f"{math.ceil(deadline - now)} s left.")
                     self.sleep(1)
-        # Where this setup has installed the entry that starts the recorder at login, that
-        # entry is how a recorder that does not run is started. The setup knows what it did,
-        # and the system is not asked.
-        entry = self.started.get("client") == "login"
-        for line in describe.lines(self.status(), self.clock(), self.system, entry=entry,
-                                   held=self.held()):
+        recording, lines = self.look()
+        for line in lines:
             self.terminal.say(line)
         if not recording:
             self.terminal.say("`jobos client status` says later how it stands, and `jobos "
                               "client check` whether something that it needs is missing.")
         return recording
 
-    def allow(self) -> None:
+    def look(self) -> tuple[bool, list[str]]:
+        """Whether this computer records at this moment, and what `jobos client status` would
+        say of the recorder. Both come from one reading of the recorder's status, so that they
+        cannot contradict each other.
+
+        Where this setup has installed the entry that starts the recorder at login, that
+        entry is how a recorder that does not run is started. The setup knows what it did,
+        and the system is not asked."""
+        status, now, held = self.status(), self.clock(), self.held()
+        entry = self.started.get("client") == "login"
+        return (records(status, now, held),
+                describe.lines(status, now, self.system, entry=entry, held=held))
+
+    def allow(self) -> bool:
         """Step 8: say what the system is about to show, and have it asked as `jobos client
         allow` asks it. X11 and Windows ask nothing, and their recorder never says that it
-        waits for this.
+        waits for this. False where the recording is not allowed after this, which only the
+        person can change.
 
         macOS is asked about the helper application, which runs the recorder that starts at
         login. A recorder that the person started in a terminal has the terminal's permissions,
@@ -664,8 +681,8 @@ class Setup:
                 self.terminal.say()
                 self.terminal.say(f"    {shlex.quote(app)}")
                 self.terminal.say()
-                self.wait_for(lambda: _gate(self.status()) != "consent_needed", BY_HAND_SECONDS)
-                return
+                return self.wait_for(lambda: _gate(self.status()) != "consent_needed",
+                                     BY_HAND_SECONDS)
         if self.system == "darwin":
             self.terminal.say("macOS has to be asked before a program may record the screen "
                               "and the microphone. It now shows its questions for both, in "
@@ -674,7 +691,7 @@ class Setup:
             self.terminal.say("The desktop has to be asked before a program may see the "
                               "screen. It now opens its dialog for sharing the screen, and "
                               "remembers the answer.")
-        client_cli._allow(argparse.Namespace())
+        return client_cli._allow(argparse.Namespace()) == 0
 
     def first_recording(self) -> None:
         """Step 10: wait for the first recording of this setup to reach the server, and show
@@ -766,12 +783,25 @@ class Setup:
             self.terminal.say(f"To do that later: {command}")
 
     def summary(self, local: bool) -> None:
-        """Step 12: what runs now and what starts at login, and the commands for afterward."""
+        """Step 12: whether this computer records now, what runs and what starts at login,
+        and the commands for afterward.
+
+        Whether it records is asked once more. The recording may have ended while the first
+        one was waited for, and it may have begun since its minute was over."""
         slug = self.slug
         where = "this computer" if local else f"the server at {self.known.server}"
+        job = client_cli._job(self.known)
         self.terminal.say()
-        self.terminal.say(f"This computer records for {client_cli._job(self.known)}, and the "
-                          f"recordings are kept on {where}.")
+        recording, lines = self.look()
+        if recording:
+            self.terminal.say(f"This computer records for {job}, and the recordings are kept on "
+                              f"{where}.")
+        else:
+            self.terminal.say(f"This computer is set up for {job} and is not recording now. What "
+                              f"it records is kept on {where}.")
+            for line in lines:
+                self.terminal.say(line)
+        runs = {"server": self.answers, "client": self.recorder_runs}
         for role, command in (("server", "jobos server run"), ("client", "jobos client run")):
             what = _ROLES[role]
             what = what[0].upper() + what[1:]
@@ -781,7 +811,7 @@ class Setup:
             elif how == "hand":
                 self.terminal.say(f"{what} runs for as long as `{command}` runs in its "
                                   "terminal. Nothing starts it at login.")
-            elif how == "before":
+            elif how == "before" and runs[role]():
                 self.terminal.say(f"{what} ran already, and this setup did not change how it "
                                   "is started.")
         self.terminal.say("What you may need afterward:")

@@ -1173,8 +1173,8 @@ class WhereTheSystemHasToBeAsked(Computer):
         self.assertIn("the dialog was closed", err)
         self.assertIn("The recorder runs, but macOS does not let it record the screen. "
                       "Allow it with: jobos client allow", out)
-        self.assertEqual(self.clock.now, NOW + setup.WAIT_SECONDS,
-                         "a minute after the answer, and no waiting for a recording")
+        self.assertEqual(self.clock.now, NOW,
+                         "no waiting for a recorder that waits for the person")
 
     def test_the_time_the_person_takes_to_answer_is_not_the_recorders(self):
         def allow(args):
