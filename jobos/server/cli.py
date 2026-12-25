@@ -19,6 +19,7 @@ from pathlib import Path
 from jobos import autostart, files, logfile, paths, ring
 from jobos.server import meetings_cli, page, run, running, timeline
 from jobos.server import notes_cli
+from jobos.server import tasks_cli
 from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError, unusable
 
@@ -77,6 +78,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
 
     meetings_cli.add_parsers(actions, _guarded)
     notes_cli.add_parsers(actions, _guarded)
+    tasks_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
                                             "this computer")
