@@ -10,6 +10,11 @@ The recipe is the shell script among the sources, `build.sh`. This module runs i
 of the sources, in a temporary directory beside the place of the application, and puts the
 result in place only once the script has ended well. So a build that fails or is interrupted
 leaves an application that is there as it was.
+
+No application is replaced while a recorder runs. The recorder works through the application, and
+once another one is in its place, also one that is the same to the byte, macOS gives the running
+one no picture any more. Where no application is, a build takes nothing from a recorder: it starts
+without the application too, and records once it is there.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from importlib import resources
 from pathlib import Path
 
@@ -60,11 +66,22 @@ def source(name: str):
     return resources.files(__package__) / "macos_app" / name
 
 
+def _recorder_runs() -> bool:
+    """Whether a recorder runs for this computer, as `jobos client status` decides it."""
+    from jobos import paths
+    from jobos.client import cli, describe, pairing
+
+    dirs = paths.dirs()
+    status = cli._read(pairing.ring_dir(dirs) / "status.json")
+    return describe.runs(status, time.time(), cli._held(dirs))
+
+
 def build(to: str | None, system: str) -> int:
     """Build the application and put it into the Applications directory of the account, or
     into the directory `to`. Prints what a person is to know, and returns the status of the
     command: 0 when the application is in place, or when `system` is not macOS and needs
-    none; 1 when it could not be built, with the reason on the standard error.
+    none; 1 when it could not be built, or was not because a recorder runs, with the reason
+    on the standard error.
     """
     from jobos.client.recorder import macos, supervisor
 
@@ -79,6 +96,14 @@ def build(to: str | None, system: str) -> int:
             return 1
     directory = Path(to).expanduser().absolute() if to else macos.app_dirs()[0]
     target = directory / macos.BUNDLE
+    # Asked once the tools are there, so that nobody ends a recording for a build that
+    # cannot be made yet.
+    if os.path.lexists(target) and _recorder_runs():
+        print("jobos: a recorder runs on this computer, and it would lose the screen if the "
+              "application that it works through were replaced. End it first with `jobos "
+              "client stop`. After the build, `jobos client autostart on` starts it again if "
+              "it is the one that starts at login.", file=sys.stderr)
+        return 1
     print("Building the JobOS helper application. This takes about a minute.", flush=True)
     try:
         directory.mkdir(parents=True, exist_ok=True)

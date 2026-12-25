@@ -28,9 +28,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli
+from jobos import cli, paths
 from jobos.client import cli as client_cli
-from jobos.client import describe
+from jobos.client import describe, pairing
 from jobos.client.recorder import macos, macos_build
 from tests import test_client_describe as described
 from tests import test_setup as first_runs
@@ -155,6 +155,17 @@ if tool == "open":
     print("Unable to block on application (GetProcessPID() returned 18446744073709551016)",
           file=sys.stderr)
     sys.exit(0)
+if tool == "swiftc":
+    # What is compiled is the program of a stand-in application, with the text in
+    # STAND_IN_BUILD in it, so that one build can be told from another.
+    program = words[words.index("-o") + 1]
+    fake = f"'{sys.executable}' -I -S '{__file__}' JobOS"
+    build = os.environ.get("STAND_IN_BUILD", "the first build")
+    Path(program).write_text(f'#!/bin/sh\n# {build}\nexec {fake} "$0" "$@"\n')
+    Path(program).chmod(0o755)
+    end()
+if tool == "codesign" and words[0] in ("--force", "--verify"):
+    end()
 if tool == "uname":
     end(0, {"-s": "Darwin", "-m": "arm64"}[words[0]])
 end(2, complaint=f"no stand-in for {tool} {words}")
@@ -184,11 +195,13 @@ class Mac:
         path.write_text(f'#!/bin/sh\n{more}exec {fixed} "$@"\n', encoding="utf-8")
         path.chmod(0o755)
 
-    def install(self, bundle, build="the first build"):
-        """The application at `bundle`, as a build of its own. Returns its program."""
+    def install(self, bundle):
+        """The application at `bundle`, as the build leaves it. Returns its program."""
         program = bundle / "Contents" / "MacOS" / "JobOS"
         program.parent.mkdir(parents=True, exist_ok=True)
-        self.script(program, "JobOS", program, more=f"# {build}\n")
+        self.script(program, "JobOS", more="# the first build\n")
+        program.write_text(program.read_text(encoding="utf-8").replace('"$@"', '"$0" "$@"'),
+                           encoding="utf-8")
         return program
 
     def environment(self):
@@ -357,6 +370,77 @@ class Allow(OnAMac):
                 code, _, err = self.client("allow")
                 self.assertEqual(code, 1)
                 self.assertIn("macOS does not let JobOS record the screen", err)
+
+
+class Building(OnAMac):
+    """An account whose application was built before, for `jobos client helper build`."""
+
+    def setUp(self):
+        super().setUp()
+        self.program = self.mac.install(self.app)
+        self.before = self.program.read_bytes()
+
+    def build(self, *words, build="the second build", **environment):
+        with mock.patch.dict(os.environ, {"STAND_IN_BUILD": build, **environment}):
+            return self.client("helper", "build", *words)
+
+    def recorder(self, written=0.0, state="running", gate="recording"):
+        """Leave the status file of a recorder that wrote it `written` seconds ago."""
+        ring = pairing.ring_dir(paths.prepare(paths.dirs()))
+        ring.mkdir(parents=True, exist_ok=True)
+        found = described.status(gate, written=time.time() - written, video=state, audio=state)
+        (ring / "status.json").write_text(json.dumps(found), encoding="utf-8")
+
+
+@on_a_stand_in_mac
+class BesideARecorder(Building):
+    """A recorder works through the application, and loses the screen when another one is put
+    in its place."""
+
+    def test_nothing_is_built_and_the_two_commands_are_named(self):
+        self.recorder()
+        code, out, err = self.build()
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.count("\n"), 1)
+        self.assertTrue(err.startswith("jobos: a recorder runs on this computer"), err)
+        ends, starts = err.find("`jobos client stop`"), err.find("`jobos client autostart on`")
+        self.assertTrue(0 < ends < starts, err)
+        self.assertEqual(self.program.read_bytes(), self.before)
+        self.assertEqual(self.mac.calls("swiftc"), [])
+
+    def test_a_recorder_that_waits_for_the_application_gets_it(self):
+        """A recorder starts without the application too, and records once it is there. Where
+        no application is replaced, none is taken away from it."""
+        shutil.rmtree(self.app)
+        self.recorder(state="idle", gate="consent_needed")
+        code, _, err = self.build()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("the second build", self.program.read_text(encoding="utf-8"))
+
+    def test_in_a_directory_that_is_named_the_same_holds(self):
+        self.recorder()
+        elsewhere = str(self.home / "elsewhere")
+        self.assertEqual(self.build("--to", elsewhere)[0], 0)
+        self.assertEqual(self.build("--to", elsewhere)[0], 1)
+
+    def test_whether_one_runs_is_decided_as_the_status_decides_it(self):
+        minute = describe.STALE_SECONDS
+        for name, held, written, state, runs in (
+                ("no recorder ever wrote a status", None, None, None, False),
+                ("one that said that it stopped", None, 0, "stopped", False),
+                ("one that fell silent", None, minute + 5, "running", False),
+                ("one that wrote a moment ago", None, 5, "running", True),
+                # Where the lock on the ring tells, it is believed.
+                ("one that was ended from outside", False, 5, "running", False),
+                ("one that cannot write its status", True, minute + 5, "running", True)):
+            with self.subTest(name), \
+                    mock.patch.object(client_cli, "_held", lambda dirs, held=held: held):
+                if state is not None:
+                    self.recorder(written, state)
+                said = " ".join(self.client("status")[1].splitlines())
+                self.assertEqual("The recorder is recording" in said, runs, said)
+                self.assertEqual(self.build(build=name)[0], 1 if runs else 0)
+                self.assertEqual(name in self.program.read_text(encoding="utf-8"), not runs)
 
 
 class TheStatus(unittest.TestCase):
