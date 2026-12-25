@@ -1,0 +1,24 @@
+# An example of a package that adds a pass over the recordings to the JobOS server.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jobos-pass-minutes"
+version = "0.1"
+description = "An example pass for JobOS that keeps how many minutes were recorded each day."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# The pass imports nothing of JobOS and needs no other package.
+dependencies = []
+
+# What makes the package a pass of JobOS. The name on the left is the key by which the
+# setting `passes` names the pass. The object on the right is called with the context that
+# JobOS gives the pass, and returns the pass.
+[project.entry-points."jobos.passes"]
+minutes = "jobos_pass_minutes:Minutes"
+
+[tool.setuptools]
+py-modules = ["jobos_pass_minutes"]
