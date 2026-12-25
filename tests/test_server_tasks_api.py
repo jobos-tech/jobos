@@ -834,7 +834,7 @@ class WhoMayAskAsTheOwner(OwnerCase):
                 ("POST", f"{one}/draft", {"text": "Written by another."}, False),
                 ("POST", f"{one}/close", {"why": "dismissed"}, False),
                 ("POST", f"{one}/card", {"card": "card-9", "state": "working"}, False),
-                ("GET", READER, None, False))
+                ("GET", READER, None, True))
 
     def test_every_address_is_the_owners_on_this_computer(self):
         identifier = self.filed()
@@ -847,7 +847,7 @@ class WhoMayAskAsTheOwner(OwnerCase):
                 self.unchanged(identifier, self.refused, refusal, method, path, body,
                                token=token, headers=headers)
 
-    def test_a_page_key_reads_the_list_and_one_task_and_nothing_else_of_these(self):
+    def test_a_page_key_reads_the_list_one_task_and_the_readers_state_and_changes_nothing(self):
         identifier = self.filed()
         key = self.page_key()
         for method, path, body, reads in self.requests(identifier):
@@ -864,7 +864,7 @@ class WhoMayAskAsTheOwner(OwnerCase):
                 self.unchanged(identifier, self.refused, (403, "page_reads"), method, path,
                                body, token=key)
         for path in (f"{TASKS}/{identifier}/draft", f"{TASKS}/{identifier}/close",
-                     f"{TASKS}/{identifier}/card", f"{TASKS}/", f"{READER}?events=1"):
+                     f"{TASKS}/{identifier}/card", f"{TASKS}/", f"{READER}/"):
             self.refused((403, "page_reads"), "GET", path, token=key)
         self.assertEqual(self.ask("GET", f"{TASKS}?state=new", token=key)[1]["tasks"][0]["id"],
                          identifier, "the key reads a narrowed list as well")

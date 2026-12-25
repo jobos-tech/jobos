@@ -31,7 +31,8 @@ LIMIT = 120_000
 PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12"}
 
 # What a page key reads and the script does not ask for yet: the page shows no tasks so far.
-UNASKED = ("/v1/owner/jobs/acme/tasks", "/v1/owner/jobs/acme/tasks/12")
+UNASKED = ("/v1/owner/jobs/acme/tasks", "/v1/owner/jobs/acme/tasks/12",
+           "/v1/owner/jobs/acme/reader")
 
 
 def read(name):

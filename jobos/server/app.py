@@ -54,7 +54,8 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
     POST /v1/page/session          exchange a ticket for a page key
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
-timeline, frame, play, meetings, transcripts and tasks, and nothing else.
+timeline, frame, play, meetings, transcripts, tasks and the state of its readers, and nothing
+else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
