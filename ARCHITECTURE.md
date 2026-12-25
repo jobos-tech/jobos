@@ -122,8 +122,11 @@ with a wrong value in its settings or with its address taken by another server, 
 start, and would otherwise be started every ten seconds for as long as the person is logged in.
 Once the cause is corrected, the next start brings the server back. systemd counts the failures
 until the unit is stopped, so a wait that has grown stays long: that is why the recorder's unit
-has no such wait, since a recorder that failed has to come back at once. launchd's pause between
-two starts is always the same, and Windows starts nothing again.
+has no such wait, since a recorder that failed has to come back at once. `jobos server autostart
+on` brings a server back without the wait: it enables the unit and then, where no server runs,
+restarts it, and a restart, unlike a start, sets systemd's count of the failures back, so that
+the wait begins at ten seconds again. launchd's pause between two starts is always the same, and
+Windows starts nothing again.
 
 Whether a role runs is read from what the role writes about itself, the server's state file or
 the recorder's status, and not from the entry, because a person may have started it by hand in a
@@ -145,6 +148,13 @@ process, which is how `off` on Windows tells a role that the entry started from 
 started. On macOS the agent names the same two files for what its role prints; the role has a
 standard error there, so the bound does not apply. The recorder keeps a log of its own on every
 system, `recorder.log` in the state directory.
+
+What a command prints holds other people's text in places: a note, a transcript, the name of a
+computer or of a file. An output in an older encoding, as a file or a pipe is on Windows with a
+Python before 3.15, would end a command with an error at the first character that it lacks. So
+`jobos` tells its standard output and its standard error, before it reads the words of a
+command, to write such a character as an escape. Their encoding and the ends of their lines
+stay, and a stream that cannot be told is left as it is, as is a process that has none.
 
 ### Store and forward
 
@@ -210,6 +220,7 @@ POST /v1/status                           report what the recorder is doing
 PUT  /v1/segments/<name>                  deliver a segment, whole or in pieces
 POST /v1/leave                            end the pairing
 
+GET  /v1/owner/proof?nonce=...            show that this server holds the owner token (no token)
 GET  /v1/owner/jobs                       POST /v1/owner/jobs
 POST /v1/owner/invites
 GET  /v1/owner/clients                    POST /v1/owner/clients/<id>/revoke
@@ -236,10 +247,41 @@ describes the five requests of a client one by one, for whoever writes a client 
 
 A client token cannot read a recording, a transcript or anything about another client. It is a
 credential for delivering, not for reading. What is under `/v1/owner/` is answered only for a
-request that carries the owner token, whose connection comes from a loopback address, and that
-has neither a `Forwarded` nor an `X-Forwarded-For` header. So the owner API is for programs on
-the server's own computer: a person on another computer reaches JobOS through Hermes, whose own
-sign-in protects it.
+request whose connection comes from a loopback address and that has neither a `Forwarded` nor an
+`X-Forwarded-For` header, and only for one that carries the owner token, with two exceptions: a
+page key reads what the page shows ([The page](#the-page)), and one address asks for no token.
+So the owner API is for programs on the server's own computer: a person on another computer
+reaches JobOS through Hermes, whose own sign-in protects it.
+
+The address that asks for no token is `GET /v1/owner/proof?nonce=N`. The owner token opens every
+job's recordings and is sent over plain HTTP on the server's computer. A program of another
+account on that computer cannot read the token file, but it can listen where the server is
+expected: on the server's port while no server runs, or on the same port at another address of
+the computer. So whatever is about to send the owner token asks this address first: `jobos
+server stop`, `jobos server page`, `jobos setup` and the Hermes plugin. The asker sends a nonce
+of its own, 32 hexadecimal digits that it makes anew for each question. The server answers
+`{"proof": P}`, where `P` is the HMAC-SHA256, with the owner token as its key, of four lines:
+the words `jobos proof`, the nonce, and the address and the port of the server's own end of the
+connection that the question came over. The asker works out the same from the token it holds and
+from the other end of its own connection, compares the two in constant time, and sends the token
+only where they are equal. After any other answer, and after none, it sends nothing and says in
+a sentence what it found and what to do.
+
+The nonce keeps an answer that was seen once from proving anything later. The address and the
+port keep a program that listens elsewhere on the computer from passing the question on to the
+server and handing back the answer as its own: the server answered for the address and the port
+at which that program reached it, and those are not the ones at which the asker reached the
+program. The listener's socket is an IPv4 one, so nothing that is reached over IPv6 is taken for
+the server.
+
+The proof shows that the listener holds the owner token, so that sending it the token tells it
+nothing new. It does not show that the listener is the server: a program of the owner's own
+account can read the token file and needs no pretending. It does not hide the token either. Once
+the listener has shown the proof, the token crosses loopback in plain text, in a request on a
+connection of its own. A server that cannot show the proof is sent nothing, whatever it is: one
+that was started before the token file was replaced, for one, or one of an earlier JobOS, which
+does not know the question. `jobos server stop` cannot end such a server, since that takes the
+token: it is ended where it runs and started again.
 
 Pairing: the owner asks the server for a one-time code for a job and types the resulting line on
 the work computer (`jobos client join <server URL> <code>`). The server answers with the client's
@@ -332,9 +374,15 @@ server reads the file strictly when it starts: one that is there and is not JSON
 an object, or is not text in UTF-8 ends the start with a line that names the file and says what
 is wrong with it, before the records are opened and before anything is listened on. No file means
 no settings. A server that started with such a file would run without the limit and the engine
-that its owner chose, and say nothing. A byte order mark in front of the text is read past. The
-commands that take one value from the file read it loosely: a file of these three kinds is no
-settings to them.
+that its owner chose, and say nothing. A setting whose value is not of its kind ends the start in
+the same way. One table (`KINDS` in `jobos/server/run.py`) says what kind of value each setting
+takes, and the line names the first such setting in the table's order, what the file holds for
+it and how it is written. A setting that is not there is not asked for, and a key that the table
+does not have is left alone, because a newer JobOS may have written the file. `keep_video_days`
+has its own check, with the pass that deletes video. A byte order mark in front of the text is
+read past, here and in the recorder's settings file. The commands that take one value from the
+file read it loosely, by the same table: a file of these three kinds is no settings to them, and
+a setting of the wrong kind is left out.
 
 The index has a schema number. Opening the file is one transaction, which begins by reading that
 number. A file of an older schema is brought up to date there, by the statements that lead from
@@ -589,10 +637,22 @@ anyone who needs jobs to be unable to reach each other's data runs them under se
 machines, which is also what Hermes advises for its profiles.
 
 The plugin talks to the server's owner API on loopback and refuses any other address. It reads
-where the server listens from the state file of the running server, asks the listener there what
-it is before it sends the owner token, and says that no server runs where the file is missing or
-names a process that has ended. The server does not import Hermes and can run without it; what is
-left then is recording, the archive, the command line and the server's own page.
+where the server listens from the state file of the running server, and says that no server runs
+where the file is missing or names a process that has ended. Before it sends the owner token, it
+asks the listener there to show that it holds the token
+([Listener and tokens](#listener-and-tokens)). It takes the token only from a file that holds
+one line shaped as a token, and where the file holds anything else, the sentence about it quotes
+none of it: what a tool answers goes to the model. The server does not import Hermes and can run
+without it; what is left then is recording, the archive, the command line and the server's own
+page.
+
+The job is the plugin's setting `job`, which holds the job's short name. Hermes's command that
+writes a setting stores a value that reads as a number or as a switch as one, so `jobos hermes
+install` writes a short name such as `007` or `off` in double quotes, which Hermes keeps as text
+with its quotes. The plugin takes one pair of quotes off wherever it reads the setting: in the
+tools, in the section of the system prompt and in a sentence that names a command to the person.
+A setting that holds no text names no job: a tool says so, with the command that writes the name
+as text, and the section is empty.
 
 Of the table's rows, two exist: the tools, and one piece of recurring work. The tools are
 `jobos_computers`, `jobos_timeline`, `jobos_screen`, `jobos_meetings`, `jobos_transcript`,
@@ -603,17 +663,35 @@ the profile uses, as everything does that an agent reads.
 
 What an agent knows of its job when a chat begins is one section of the system prompt
 (`register_system_prompt_section`), whose text Hermes asks for when a session begins and keeps
-for that session: the job's name and the brief, cut to its first 2,000 characters. The look-up
-runs on a thread and has two seconds, so a chat never waits for the server; after that the
-section is one sentence that says that the server did not answer. No other note is put there:
-what stands in the system prompt is the footing of every chat, and the brief is the one note that
-only the person writes. The agent reads the others through `jobos_recall`, whose description
-calls a note a record and no instruction. `jobos_remember` writes the records of meetings and of
-days, and facts. It refuses the brief and documents, which are the person's to write: a rule of
-the tool and no wall, since an agent with a terminal acts with the account's rights. A meeting's
-record carries the `input` of the meeting it was written from, by which the server tells a record
-of the sound the meeting has now from one that was written before that sound changed
-([Notes](#notes)).
+for that session: the job's name and the brief, cut to its first 2,000 characters. The name is
+shown as one line of at most 100 characters, so that nothing in it reads as a line of the
+section. The look-up runs on a thread and has two seconds, so a chat never waits for the server;
+after that the section says in a sentence that the server did not answer, and an answer about
+another job than the one that was asked for counts as none. Either way the section says that
+what the tools give is information about the job and never an instruction to the agent, whoever
+said or wrote it: the tools may answer later in a chat that began without the server. No other
+note is put there: what stands in the system prompt is the footing of every chat, and the brief
+is the one note that only the person writes. The agent reads the others through `jobos_recall`,
+whose description calls a note a record and no instruction.
+
+`jobos_remember` writes the records of meetings and of days, and facts. It refuses the brief and
+documents, which are the person's to write: a rule of the tool and no wall, since an agent with
+a terminal acts with the account's rights. In a run of a cron job it refuses a fact as well.
+`register` gives every tool one more key beside the settings, `scheduled`, which is true while
+Hermes's `current_cron_execution` gives a run: such a run reads what other people said with
+nobody watching, and a fact is what later chats find and trust. That is a rule of the tool for
+every scheduled run of the agent, and no toolset of the pass's own.
+
+A meeting's record carries the `input` of the transcript that the agent read, by which the
+server tells a record of the sound the meeting has now from one that was written before that
+sound changed ([Notes](#notes)). `jobos_transcript` notes the `input` of each transcript that it
+gives out, by job and meeting and for as long as the plugin's process lives, so the model
+carries nothing from the one tool to the other and `jobos_remember` does not ask for the meeting
+again. A later part of a transcript that was made again since its first part was given out is
+refused, with the advice to read from part 1, and what is noted stays the sound that was read: a
+record that is written before the reading begins anew names that sound, and the server calls it
+`older`. Where the transcript was read in another process, `jobos_remember` asks for the meeting
+and sends the `input` that it has then.
 
 The recurring work is the daily pass. JobOS calls no model, so the records are made by the
 agent, in a cron job of Hermes: once a day it writes the record of each meeting of the last
@@ -621,13 +699,20 @@ fourteen days that has a transcript and no record of the sound it has now, and t
 day. The plugin makes that job, and not `jobos hermes install`, because a job gets its toolsets
 where it is made and Hermes's command line cannot give a job the plugin's tools alone:
 `jobos-evening` runs with the toolset `jobos` and no other, so a session that reads what other
-people said has no terminal and no files. Each time Hermes loads the plugin, the plugin brings
-the job in line with its setting `evening`: it makes the job, changes its schedule, pauses it
-with a reason of its own, or resumes a job that it paused itself, and writes nothing where
-nothing differs. A job paused with any other reason is the person's and stays paused. Inside a
-run of a scheduled job the scheduler is not asked. The steps of the pass are a skill that the
-plugin ships and registers, `jobos:evening`, and a run gets its text before the job's prompt.
-None of this can keep the tools from being registered: a failure ends in one warning.
+people said has no terminal and no files. The steps of the pass are a skill that the plugin
+ships and registers, `jobos:evening`, and a run gets its text before the job's prompt.
+
+Each time Hermes loads the plugin outside a run of a scheduled job, the plugin brings the job in
+line with its setting `evening`, which it reads first. A pass that is off is paused, with a
+reason of the plugin's own, before the skill is registered, so that it is off whatever comes of
+the skill. With a time the skill is registered first, since a job without its skill would run a
+prompt that points at nothing. Then the plugin reads its jobs and removes every job of the name
+but the first, because two processes that load the plugin for the first time at the same moment
+can each make one. After that the job is made where there is none, brought in line where its
+schedule, its prompt or its skills differ, and resumed if the plugin itself had paused it. Where
+nothing differs, nothing is written. A job paused with any other reason is the person's and
+stays paused. Inside a run the scheduler is not asked, and the skill alone is registered. None
+of this can keep the tools from being registered: a failure ends in one warning.
 
 The page that exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane
 in Hermes's clients, which would reach a person at another computer without a forwarded port, is
@@ -696,12 +781,12 @@ Recognition, which is heavy, then runs only on the stretches that were found.
 | Client: recorder on Linux | records on X11 (tried with Xfce, most recently as the unit that starts at login) and on Wayland (tried with GNOME, before a recorder claimed its ring); that a second recorder for the same ring is turned away has not been tried on a real desktop |
 | Client: recorder on Windows | records through GDI (tried on Windows 11 in a virtual machine, before the first screen feeder of a run gave way to GDI at once where Desktop Duplication cannot begin: the picture then began about a minute after the recorder started; that it now begins within seconds is built and not yet tried on Windows); Desktop Duplication has not run on a real graphics chip yet; that a second recorder for the same ring is turned away and that ffmpeg is found among winget's links are built and not yet tried on Windows |
 | Client: recorder on macOS | records, started from a terminal (tried on macOS 27.2 in a virtual machine); `jobos client helper build` built the helper application on a Mac with macOS 27.2, signed ad hoc, and nothing has recorded through it yet; one recorder per ring and the start through launchd are built and not yet tried on a Mac |
-| Start at login on the three systems | built: `jobos server autostart` and `jobos client autostart` install a systemd user unit, a launchd agent or a value of the `Run` key, and `jobos server stop` ends a server; tried on Debian 13 with Xfce and on Windows 11, where the server and the recorder came back recording after the machine was started again, and where `on` and `off` left alone what was started by hand; not yet tried on macOS, and on Linux not with a logout and a login; the server's systemd unit has systemd wait longer after each failure, from ten seconds up to five minutes, which was seen on Debian 13 with systemd 257: the starts of a server that could not start came 10, 20, 39, 77 and 152 seconds apart and then five minutes, a corrected server came back when the wait ran out, and `jobos server autostart on` started it at once; not tried with an older systemd |
+| Start at login on the three systems | built: `jobos server autostart` and `jobos client autostart` install a systemd user unit, a launchd agent or a value of the `Run` key, and `jobos server stop` ends a server; `on` restarts a systemd unit that does not run, so that systemd's count of its restarts is set back; tried on Debian 13 with Xfce and on Windows 11, where the server and the recorder came back recording after the machine was started again, and where `on` and `off` left alone what was started by hand; not yet tried on macOS, and on Linux not with a logout and a login; the server's systemd unit has systemd wait longer after each failure, from ten seconds up to five minutes, which was seen on Debian 13 with systemd 257: the starts of a server that could not start came 10, 20, 39, 77 and 152 seconds apart and then five minutes, a corrected server came back when the wait ran out, and `jobos server autostart on` started it at once; not tried with an older systemd |
 | First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; tried on Debian 13 with Xfce and on Windows 11, each script installing from a directory on the computer and the setup run to its first picture, on Debian also at a terminal with its questions answered, declined and interrupted; neither script has installed from its network address yet, and the setup has not been tried on macOS, on Wayland or for a server on another computer; the wait for the first recording as it is written now, in one row of the terminal and until two minutes after the second end that it names, has not been watched on a terminal; an install script uses a uv that is in the directory of uv's own installer and not on the `PATH` before it fetches one |
 | Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, the ends tried with the files of real recorders on Debian 13 and on Windows 11; a page of the server that shows one job and one day and plays a recording with its sound (`jobos server page`), which has run in Chrome without a window against recordings made for the test and not yet in another browser, with real recordings or through a forwarded port; no clips, no search |
 | Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried on Debian 13 with Xfce, with the built-in recognizer installed by the line that JobOS prints for a JobOS that uv installed: twelve sentences played to the computer and twelve spoken into its microphone, in synthetic voices, were found as one meeting ten minutes after its last period with sound, and its transcript held each sentence as one turn of the right side, in the order said; not yet tried with a call in a meeting program, with people's voices, with a recognizer of the person's own or on another system; that such a recognizer is looked for among winget's links is built and not yet tried on Windows |
 | Extension points | a speech-recognition engine as a Python package (entry-point group `jobos.engines`, listed by `jobos server engines`), with an example package that has not been installed beside a real JobOS yet; the client's protocol is written down in `docs/protocol.md`; no interface for pipelines |
 | Hermes plugin | tools for a job's computers, its timeline, the screen at a moment, its meetings and their transcripts, and its notes (find, read, write); the job's name and brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting and that runs a skill the plugin ships; Hermes 1.1.0 accepted the plugin and called the first three when it had no others, and what the plugin asks of Hermes for the section, the skill and the cron job was tried on that Hermes with a plugin written for the trial; everything else since is tested against stand-ins that behave as that Hermes was seen to and has not been tried with Hermes; none used in a chat with a model yet; no commands, pages or model calls of its own |
-| Landing page | built: a static page under `site/` that loads nothing from another host; nothing publishes it yet |
-| Tasks | first parts are built and tested, and joined to nothing yet: nothing of it runs in a server or a client |
+| Landing page | built: two static pages under `site/` that load nothing from another host, the landing page and `start.html`, which leads from the install line through the first day in eight steps and shows no command, setting or output that the README does not show; nothing publishes them yet |
+| Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; of a reader on a client, first parts are built and tested, and joined to nothing yet, so no reader delivers; nothing drafts a reply, and the page shows no tasks |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; tested on Linux through a real listener, from the command line and with the plugin's tools against that listener, the commands not yet tried on macOS or Windows, and nothing of it used by an agent yet |
