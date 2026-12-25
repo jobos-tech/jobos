@@ -600,6 +600,14 @@ PART_CHARACTERS = 12_000
 """How much of a transcript one answer holds. A long meeting is given in parts, so that one
 answer does not fill what the agent can keep in view."""
 
+READ: dict[tuple[str, str], str] = {}
+"""The `input` of each meeting whose transcript this process has given out, by the job and
+the meeting's identifier: the digest of the sound that the transcript was made from. The
+record of a meeting names the sound of the transcript that was read, and a meeting can be
+made of other sound by the time its record is written. It is kept here, so that the model
+does not have to carry a digest from the one tool to the other. One entry stays for each
+meeting that was read, for as long as the process lives."""
+
 
 def _days(args: dict) -> tuple[date, date, int, int]:
     """The days the arguments `day` and `days` ask for: the first and the last, and the
@@ -710,6 +718,14 @@ def transcript(settings: dict, args: dict) -> dict:
         raise Failed("`part` is a whole number, 1 or more.")
     found = transcribed(server, identifier)
     meeting = found["meeting"]
+    read = (server.job, meeting["id"])
+    if part > 1 and READ.get(read, meeting["input"]) != meeting["input"]:
+        # The parts before this one were given from another transcript. A reading begins
+        # with part 1, which is given whatever was read before.
+        READ[read] = meeting["input"]
+        raise Failed("The transcript of this meeting was made again while it was read, "
+                     "because more of the meeting's sound arrived. Read it again from part "
+                     "1.")
     names = {client.get("id"): client.get("name") for client in server.clients()}
     lines = [f"{datetime.fromtimestamp(turn['start']):%H:%M:%S} {turn['side']}: {turn['text']}"
              for turn in found["turns"]]
@@ -717,6 +733,7 @@ def transcript(settings: dict, args: dict) -> dict:
     if part > len(cut):
         raise Failed(f"This transcript has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
                      f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
+    READ[read] = meeting["input"]
     note = (f"Part {part} of {len(cut)}. `me` is the person at the recorded computer, `them` "
             "the others in the meeting.")
     if part < len(cut):

@@ -373,6 +373,10 @@ class Memory(unittest.TestCase):
         token.write_text("the-owner-token-of-tests\n", encoding="utf-8")
         self.settings = {"job": "acme", "token_file": str(token),
                          "server": serving(self, self.kept)}
+        # The plugin keeps what it read of a meeting for as long as its process lives, and
+        # a test is a process of its own to the plugin.
+        tools.READ.clear()
+        self.addCleanup(tools.READ.clear)
 
     def call(self, name, settings=None, **args):
         context = Context(self.settings if settings is None else settings)
@@ -788,6 +792,128 @@ class Remember(Memory):
         # The control: the longest title and the longest text are taken.
         answer = self.call("jobos_remember", kind="fact", title="t" * 200, text="x" * 30_000)
         self.assertEqual((answer.get("characters"), answer.get("replaced")), (30_000, False))
+
+
+class Read(Memory):
+    """The record of a meeting names the sound of the transcript that `jobos_transcript`
+    gave out in this process, whatever sound the meeting is made of when the record is
+    written: more of a meeting's sound can arrive, and its transcript be made again,
+    between the two."""
+
+    SAID = {"title": "Weekly planning", "text": "We planned the week."}
+    AGAIN = {"error": "The transcript of this meeting was made again while it was read, "
+                      "because more of the meeting's sound arrived. Read it again from part "
+                      "1."}
+
+    @staticmethod
+    def turns(count, words="the first transcript"):
+        """So many turns of a transcript. 600 of them are three parts."""
+        start = int(time.time()) - 7200
+        return [{"start": start + 10 * number, "end": start + 10 * number + 5,
+                 "side": "them" if number % 2 else "me",
+                 "text": f"Sentence {number} of {words}."} for number in range(count)]
+
+    def meeting(self, identifier="20260314T1015-ab12", job="acme", sound="5", turns=2):
+        return self.kept.meeting(identifier, job=job, input=sound * 64, turns=self.turns(turns))
+
+    def again(self, identifier, sound="6", turns=2):
+        """More of the meeting's sound arrived, and its transcript was made again."""
+        self.kept.meetings["acme"][identifier] |= {
+            "input": sound * 64, "turns": self.turns(turns, "the second transcript")}
+
+    def read(self, identifier, settings=None, **args):
+        answer = self.call("jobos_transcript", settings, meeting=identifier, **args)
+        del self.kept.asked[:]
+        return answer
+
+    def sent(self, identifier):
+        """What the job's addresses are asked when the record of the meeting is written."""
+        del self.kept.asked[:]
+        written = self.call("jobos_remember", kind="meeting", meeting=identifier, **self.SAID)
+        self.assertEqual((written.get("error"), written.get("meeting")),
+                         (None, identifier.strip()))
+        return self.asked()
+
+    def record(self, identifier, sound):
+        """The one request that writes the record with this sound."""
+        return ("POST", "notes", {"kind": "meeting", "meeting": identifier,
+                                  "input": sound * 64} | self.SAID)
+
+    def test_the_record_names_the_sound_of_the_transcript_that_was_read(self):
+        identifier = self.meeting()
+        self.assertIn("Sentence 1 of the first transcript.",
+                      self.read(identifier).get("text", ""))
+        self.again(identifier)
+        # The meeting is not asked for again: what it is made of by now was not read.
+        self.assertEqual(self.sent(identifier), [self.record(identifier, "5")])
+        [note] = self.kept.notes["acme"]
+        self.assertEqual((note["meeting"], note["input"]), (identifier, "5" * 64))
+        # So the record is one of the meeting as it was, and the next pass writes it anew.
+        [listed] = self.call("jobos_meetings", days=2)["meetings"]
+        self.assertEqual((listed["record"], listed["record_id"]), ("older", note["id"]))
+        # It is read again, and what is written then names the sound that it has now.
+        self.assertIn("Sentence 1 of the second transcript.",
+                      self.read(identifier).get("text", ""))
+        self.assertEqual(self.sent(f" {identifier} "), [self.record(identifier, "6")])
+        [listed] = self.call("jobos_meetings", days=2)["meetings"]
+        self.assertEqual((listed["record"], len(self.kept.notes["acme"])), ("current", 1))
+
+    def test_a_meeting_that_was_not_read_here_is_asked_for_when_its_record_is_written(self):
+        identifier = self.meeting()
+        other = self.meeting("20260314T1100-cd34", sound="7")
+        self.meeting(identifier, job="globex", sound="8")
+        asked = [("GET", f"meetings/{identifier}", {}), self.record(identifier, "5")]
+        # Nothing was read in this process: in another, or not at all.
+        self.assertEqual(self.sent(identifier), asked)
+        # Another meeting of the job was read.
+        self.assertNotIn("error", self.read(other))
+        self.assertEqual(self.sent(identifier), asked)
+        # A meeting of another job was read, which has the same identifier there.
+        theirs = self.read(identifier, self.settings | {"job": "globex"})
+        self.assertEqual((theirs.get("error"), theirs.get("meeting")), (None, identifier))
+        self.assertEqual(self.sent(identifier), asked)
+        self.assertEqual([note["input"] for note in self.kept.notes["acme"]], ["5" * 64])
+        # A transcript of which a part was asked for that it does not have was not read.
+        short = self.meeting("20260314T1200-ef56", sound="9")
+        self.assertIn("has 1 part;", self.read(short, part=7)["error"])
+        self.assertEqual(self.sent(short),
+                         [("GET", f"meetings/{short}", {}), self.record(short, "9")])
+
+    def test_a_later_part_of_a_transcript_that_was_made_again_is_refused(self):
+        identifier = self.meeting(turns=600)
+        first = self.read(identifier)
+        self.assertEqual((first.get("part"), first.get("parts")), (1, 3))
+        self.assertEqual(self.read(identifier, part=2).get("part"), 2)
+        self.again(identifier, turns=600)
+        # Part 3 would be of another transcript than the two parts before it.
+        self.assertEqual(self.read(identifier, part=3), self.AGAIN)
+        # It is read again from part 1, as the answer says, and then to its end.
+        for part in (1, 2, 3):
+            with self.subTest(part=part):
+                answer = self.read(identifier, part=part)
+                self.assertEqual((answer.get("error"), answer.get("part")), (None, part))
+                self.assertIn("of the second transcript.", answer.get("text", ""))
+        self.assertEqual(self.sent(identifier), [self.record(identifier, "6")])
+
+    def test_a_reading_begins_with_the_first_part_whatever_was_read_before(self):
+        identifier = self.meeting(turns=600)
+        # A part after the first where nothing was read here: the reading began elsewhere.
+        self.assertEqual(self.read(identifier, part=2).get("part"), 2)
+        self.again(identifier, turns=600)
+        again = self.read(identifier)
+        self.assertEqual((again.get("error"), again.get("part")), (None, 1))
+        self.assertIn("Sentence 1 of the second transcript.", again.get("text", ""))
+        self.assertEqual(self.read(identifier, part=2).get("part"), 2)
+        # A transcript that was made again from the same sound is the same reading.
+        self.again(identifier, turns=600)
+        self.assertEqual(self.read(identifier, part=3).get("part"), 3)
+
+    def test_after_the_refusal_the_sound_of_the_new_transcript_is_the_one_that_is_held(self):
+        identifier = self.meeting(turns=600)
+        self.read(identifier)
+        self.again(identifier, turns=600)
+        self.assertEqual(self.read(identifier, part=2), self.AGAIN)
+        self.assertEqual(self.sent(identifier), [self.record(identifier, "6")])
 
 
 class Telling(Context):

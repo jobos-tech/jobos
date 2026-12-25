@@ -159,9 +159,15 @@ def remember(settings: dict, args: dict) -> dict:
     if kind == "meeting":
         # The record names the sound that its transcript was made from: the server can then
         # tell a record of the meeting as it is now from one that was written before its
-        # sound changed.
-        meeting = tools.transcribed(server, identifier)["meeting"]
-        note |= {"meeting": meeting["id"], "input": meeting["input"]}
+        # sound changed. Where this process gave the transcript out, that is the sound of
+        # what was read, and the meeting is not asked for again: it can be made of other
+        # sound by now. Where the transcript was read elsewhere or not at all, the meeting
+        # is asked for, and the sound is the one that it has now.
+        sound = tools.READ.get((server.job, identifier))
+        if sound is None:
+            meeting = tools.transcribed(server, identifier)["meeting"]
+            identifier, sound = meeting["id"], meeting["input"]
+        note |= {"meeting": identifier, "input": sound}
     try:
         answer = json.loads(server.to_job("notes", note))
     except Failed as failed:
