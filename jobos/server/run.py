@@ -14,7 +14,7 @@ from pathlib import Path
 
 import jobos
 from jobos import files, paths
-from jobos.server import engines, meetings, retention, transcribe
+from jobos.server import engines, meetings, play, retention, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -198,6 +198,9 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         watch.join()
         server.shutdown()
         server.server_close()
+        # The threads of the requests are abandoned here. What one of them was having
+        # made to be played would stay behind: the program, and its file.
+        play.stop()
         keeper.join(30)
         store.close()
         files.remove(running)

@@ -21,7 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import ring
-from jobos.server import play, retention, timeline
+from jobos.server import play, retention, running, timeline
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -30,9 +30,42 @@ T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
 OWNER = "owner-token-for-tests"
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
+Popen = subprocess.Popen        # the class itself, also where a test notes the starts
 needs_ffmpeg = unittest.skipUnless(FFMPEG and FFPROBE, "needs ffmpeg and ffprobe")
 
 WIDTH, HEIGHT, RATE = 160, 120, 48000
+
+LIMIT = 60
+"""Seconds a test waits at most for what is due at once."""
+
+SLOW = """import os
+import sys
+import time
+
+with open(sys.argv[-1], "wb") as made:
+    made.write(b"a little of a recording")
+open(os.path.join(sys.argv[1], str(os.getpid())), "w").close()
+parent = os.getppid()
+for _ in range(1200):
+    if os.getppid() != parent:      # the test run has gone
+        break
+    time.sleep(0.5)
+"""
+"""A stand-in for an ffmpeg that is still at work: it writes a little of the file it is to
+make, which is its last argument, notes in the directory that is its first that it has
+begun, and then goes on for longer than any test waits."""
+
+QUICK = "import sys; open(sys.argv[-1], 'wb').write(bytes.fromhex(sys.argv[1]))"
+"""A stand-in for an ffmpeg that makes its file at once: the bytes that it is given."""
+
+
+def stated(seconds):
+    """The bytes of an MP4 file that is a header alone, which states this length."""
+    def box(kind, content):
+        return struct.pack(">I4s", 8 + len(content), kind) + content
+
+    header = struct.pack(">B3xIIII", 0, 1, 2, 1000, int(seconds * 1000)) + bytes(80)
+    return box(b"ftyp", b"isom") + box(b"moov", box(b"mvhd", header))
 
 
 def probe(path):
@@ -119,6 +152,11 @@ class PlayCase(unittest.TestCase):
         patch = mock.patch.object(tempfile, "tempdir", str(self.work))
         patch.start()
         self.addCleanup(patch.stop)
+        # What `play` knows that it started and made is this test's alone.
+        for known in ("_programs", "_files"):
+            patch = mock.patch.object(play, known, set())
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def place(self, track, start, client=None, ended=None):
         """Where an archived segment lies, with its row in the records."""
@@ -173,6 +211,53 @@ class PlayCase(unittest.TestCase):
     def left(self):
         """The names of the files that lie where files for playing are made."""
         return sorted(path.name for path in self.work.iterdir())
+
+    def until(self, holds, seconds=10):
+        deadline = time.monotonic() + seconds
+        while not holds() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return holds()
+
+    def started(self):
+        """Has every program that `play` starts noted here. One that a test leaves running
+        is ended with the test."""
+        started, real = [], subprocess.Popen
+
+        def start(*arguments, **more):
+            started.append(real(*arguments, **more))
+            return started[-1]
+
+        def end():
+            for process in started:
+                if process.poll() is None:
+                    process.kill()
+                process.wait(LIMIT)
+
+        patch = mock.patch.object(play.subprocess, "Popen", start)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(end)
+        return started
+
+    def slow(self):
+        """Put a program in the place of ffmpeg that begins a file and does not finish it.
+        Returns the programs that are started; each notes in `self.began` that it runs."""
+        script = self.root / "slow.py"
+        script.write_text(SLOW, encoding="utf-8")
+        self.began = self.root / "began"
+        self.began.mkdir()
+        patch = mock.patch.object(play, "command", lambda ffmpeg, picture, sounds, target: [
+            sys.executable, str(script), str(self.began), str(target)])
+        patch.start()
+        self.addCleanup(patch.stop)
+        return self.started()
+
+    def quick(self, seconds=4.0):
+        """Put a program in the place of ffmpeg that makes a file of this length at once."""
+        patch = mock.patch.object(play, "command", lambda ffmpeg, picture, sounds, target: [
+            sys.executable, "-c", QUICK, stated(seconds).hex(), str(target)])
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def assertNear(self, found, expected, by=0.05):
         self.assertEqual(len(found), len(expected), found)
@@ -507,19 +592,6 @@ class Limits(PlayCase):
                 for thread in [*threads, waiting]:
                     thread.join(10)
 
-    def started(self):
-        """Has every program that `play` starts noted here."""
-        started, real = [], subprocess.Popen
-
-        def start(*arguments, **more):
-            started.append(real(*arguments, **more))
-            return started[-1]
-
-        patch = mock.patch.object(play.subprocess, "Popen", start)
-        patch.start()
-        self.addCleanup(patch.stop)
-        return started
-
     def test_the_program_is_ended_when_the_asker_has_gone(self):
         started = self.started()
         asked = []
@@ -547,6 +619,178 @@ class Limits(PlayCase):
     def test_a_program_that_ends_by_itself_says_how(self):
         self.assertEqual(play.run([sys.executable, "-c", "raise SystemExit(0)"]), 0)
         self.assertEqual(play.run([sys.executable, "-c", "raise SystemExit(3)"]), 3)
+
+
+class Stopping(PlayCase):
+    """What `stop` ends and removes, as a server has it do when it ends. No ffmpeg is
+    needed: a stand-in is started in its place."""
+
+    def setUp(self):
+        super().setUp()
+        self.place("v", T0)
+        # The threads that ask are waited for last: by then the programs that a test left
+        # running are ended, and nothing holds a making any more.
+        self.threads = []
+        self.addCleanup(lambda: [thread.join(LIMIT) for thread in self.threads])
+
+    def outcome(self, at):
+        """What becomes of a request for the recording of a moment: the recording, or the
+        error that it ends with."""
+        try:
+            return play.recording(self.store, self.archive, "acme", at)
+        except Exception as error:
+            return error
+
+    def made(self, at):
+        """The recording of a moment, where a test expects one to be made."""
+        found = self.outcome(at)
+        self.assertIsInstance(found, play.Recording, "no recording was made")
+        return found
+
+    def asked(self, at):
+        """Ask for a recording in a thread of its own. Returns the thread, and a list that
+        holds what became of the request once the thread has ended."""
+        outcome = []
+        thread = threading.Thread(target=lambda: outcome.append(self.outcome(at)))
+        thread.start()
+        self.threads.append(thread)
+        return thread, outcome
+
+    def began_by(self, count):
+        """Wait until so many stand-ins have begun their files. A request that has ended
+        starts none any more."""
+        self.until(lambda: len(list(self.began.iterdir())) == count
+                   or not any(thread.is_alive() for thread in self.threads), LIMIT)
+        self.assertEqual(len(list(self.began.iterdir())), count,
+                         "the stand-in for ffmpeg did not begin")
+
+    def abandoned(self):
+        """Hold every making where it would wait for its program to be gone and where it
+        would remove its file. Returns the event that lets them go on, which the end of
+        the test sets at the latest."""
+        go, test = threading.Event(), threading.current_thread()
+        remove, wait = play.remove, Popen.wait
+
+        def removed(path):
+            if threading.current_thread() is not test:
+                go.wait(LIMIT)
+            remove(path)
+
+        def waited(process, timeout=None):
+            if threading.current_thread() is not test:
+                go.wait(LIMIT)
+            return wait(process, timeout=timeout)
+
+        for patch in (mock.patch.object(play, "remove", removed),
+                      mock.patch.object(Popen, "wait", waited)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(go.set)
+        return go
+
+    def test_stop_ends_the_program_and_removes_the_file_of_a_making_that_does_neither(self):
+        """The thread of a request is abandoned when its server ends: it neither ends the
+        program that it waits for nor removes the file. Here the making cannot end the
+        program and is held where it would do the rest, so that what is found after `stop`
+        is the doing of `stop`."""
+        started, go = self.slow(), self.abandoned()
+        with mock.patch.object(play, "POLL", 600):
+            thread, outcome = self.asked(T0 + 1)
+            self.began_by(1)
+            pid = started[0].pid
+            self.assertTrue(running.alive(pid))
+            self.assertEqual([name[:11] for name in self.left()], ["jobos-play-"])
+            play.stop()
+            self.assertFalse(running.alive(pid), "the program still runs")
+            self.assertEqual(self.left(), [], "the file that it was making stays")
+            go.set()
+            thread.join(LIMIT)
+        self.assertEqual([type(found).__name__ for found in outcome],
+                         ["ConnectionAbortedError"], "what the making ended with")
+        self.assertEqual((play._programs, play._files), (set(), set()))
+
+    def test_stop_removes_a_file_that_was_made_and_not_yet_sent(self):
+        self.quick()
+        made = self.made(T0 + 1)
+        self.assertEqual((made.seconds, self.left()), (4.0, [made.path.name]))
+        play.stop()
+        self.assertEqual(self.left(), [], "a recording that nobody sends any more stays")
+        self.assertEqual(play._files, set())
+
+    def test_a_file_that_cannot_be_removed_does_not_keep_stop_from_the_others(self):
+        """Windows removes no file that a program has open, as one that is being sent."""
+        self.quick()
+        first, second = self.made(T0 + 1), self.made(T0 + 1)
+        remove = play.files.remove
+
+        def refused(path):
+            if Path(path) == first.path:
+                raise PermissionError(13, "another program has the file open", str(path))
+            return remove(path)
+
+        with mock.patch.object(play.files, "remove", refused), \
+                self.assertLogs("jobos.server", "WARNING") as logs:
+            try:
+                play.stop()
+            except PermissionError:
+                self.fail("`stop` gave up at the file that it could not remove")
+        self.assertEqual(self.left(), [first.path.name], second.path.name)
+        self.assertEqual(play._files, {first.path}, "it is still one to remove")
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn(str(first.path), logs.output[0])
+
+    def test_a_making_that_had_begun_starts_no_program_after_stop(self):
+        """Between two of its steps a making runs no program that `stop` could end. It
+        must not start one afterward: nothing would end that one."""
+        started = self.slow()
+        reached, go, sounds = threading.Event(), threading.Event(), play._sounds
+
+        def held(*arguments):
+            reached.set()
+            go.wait(LIMIT)
+            return sounds(*arguments)
+
+        with mock.patch.object(play, "_sounds", held):
+            thread, outcome = self.asked(T0 + 1)
+            self.assertTrue(reached.wait(LIMIT))
+            play.stop()
+            go.set()
+            self.until(lambda: started or not thread.is_alive(), LIMIT)
+        self.assertEqual(started, [], "a program was started after `stop`")
+        thread.join(LIMIT)
+        self.assertEqual([type(found).__name__ for found in outcome],
+                         ["ConnectionAbortedError"])
+        self.assertEqual((self.left(), play._files), ([], set()))
+
+    def test_a_making_that_stop_ended_does_not_go_on_to_the_recording_that_follows(self):
+        """Around some moments two recordings can hold the picture, and the second is
+        made where the first turns out not to hold it. After `stop` neither is made."""
+        self.place("v", T0 + 6)
+        started = self.slow()
+        thread, outcome = self.asked(T0 + 4)
+        self.began_by(1)
+        play.stop()
+        self.until(lambda: len(started) > 1 or not thread.is_alive(), LIMIT)
+        self.assertEqual(len(started), 1, "the file was made again")
+        thread.join(LIMIT)
+        self.assertEqual([type(found).__name__ for found in outcome],
+                         ["ConnectionAbortedError"])
+        self.assertEqual((self.left(), play._files), ([], set()))
+
+    def test_a_making_that_begins_after_stop_is_made(self):
+        """`stop` ends what is being made. It does not turn the making off."""
+        self.quick()
+        play.stop()
+        made = self.made(T0 + 1)
+        self.assertEqual(self.left(), [made.path.name])
+
+    def test_a_file_that_is_removed_is_none_of_those_that_stop_removes(self):
+        self.quick()
+        made = self.made(T0 + 1)
+        self.assertEqual(play._files, {made.path})
+        play.remove(made.path)
+        self.assertEqual((self.left(), play._files), ([], set()))
+        play.remove(made.path)      # a second time does nothing
 
 
 class Address(PlayCase):
@@ -582,12 +826,6 @@ class Address(PlayCase):
                       f"Host: 127.0.0.1:{port}\r\n"
                       f"Authorization: Bearer {OWNER}\r\n\r\n".encode())
         return asker
-
-    def until(self, holds, seconds=10):
-        deadline = time.monotonic() + seconds
-        while not holds() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        return holds()
 
     @needs_ffmpeg
     def test_the_owner_gets_the_recording_as_a_file_and_where_it_lies_in_time(self):
@@ -710,6 +948,29 @@ class Address(PlayCase):
             asker.close()
             self.assertTrue(self.until(lambda: self.left() == []),
                             "the file stays when nobody took it")
+            self.assertEqual(self.refusal(f"at={T0 - 3600}", job="nowhere"), (404, "no_job"))
+        failed.assert_not_called()
+
+    def test_a_file_that_was_sent_is_none_of_those_that_stop_removes(self):
+        self.place("v", T0)
+        self.quick()
+        response, body = self.get(f"at={T0 + 1}")
+        self.assertEqual((response.status, body), (200, stated(4.0)))
+        self.assertTrue(self.until(lambda: self.left() == [], LIMIT),
+                        "the file stays when it is sent")
+        self.assertTrue(self.until(lambda: not play._files),
+                        "a file that was sent and removed is still one for `stop` to remove")
+
+    def test_a_file_that_is_gone_when_it_is_to_be_sent_ends_the_connection_and_no_more(self):
+        """`stop` removes a file that was made and not yet sent, and the request that
+        was to send it finds none."""
+        gone = self.work / "jobos-play-gone.mp4"
+        with mock.patch.object(play, "recording",
+                               lambda *arguments, **more: play.Recording(gone, T0, 4.0, 0.0)), \
+                mock.patch.object(self.server, "handle_error") as failed:
+            asker = self.raw(T0)
+            asker.settimeout(LIMIT)
+            self.assertEqual(asker.recv(1024), b"", "an answer was begun")
             self.assertEqual(self.refusal(f"at={T0 - 3600}", job="nowhere"), (404, "no_job"))
         failed.assert_not_called()
 

@@ -15,7 +15,9 @@ that holds it:
 The file is made for a player that has all of it: the index stands at its beginning. It is
 written to the system's temporary directory and belongs to whoever asked for it, who
 removes it. Nothing that is made here is kept, so no copy of a recording can outlive the
-recording itself.
+recording itself. A server that ends has `stop` end the programs that are still making a
+file and remove every file that was made and is still there; a server that is killed
+outright leaves the file that it was making.
 
 A paired computer decides what bytes an archived file holds. Every file is therefore given
 to `ffmpeg` and to `ffprobe` as Matroska and as a local file (`archive.ffmpeg_input`), each
@@ -57,16 +59,32 @@ PROBE_SECONDS = 30
 POLL = 0.2
 """Seconds between two looks at whether the asker is still there."""
 
+ENDED_SECONDS = 5.0
+"""How long `stop` waits for a program that it has ended to be gone. The files are removed
+after that: Windows removes no file that a program has open."""
+
 RATE = 48000
 """Samples a second in the sound of the file. Recorders write Opus, which is decoded at this
 rate, so shifts counted in samples are exact."""
 
 _slots = threading.BoundedSemaphore(AT_ONCE)
 
+# What was started and made here and has not been seen to end or to be removed, so that
+# `stop` can end and remove all of it.
+_lock = threading.Lock()
+_programs: set[subprocess.Popen] = set()
+_files: set[Path] = set()
+_stops = 0
+"""How often `stop` was called. A making that began before a call has nothing made after
+it."""
+
+_UNWANTED = "nobody waits for the recording any more"
+
 
 @dataclass(frozen=True)
 class Recording:
-    """A file to play. `path` is a temporary file that whoever asked for it removes."""
+    """A file to play. `path` is a temporary file that whoever asked for it removes, with
+    `remove`."""
     path: Path
     start: int
     """When the file begins, in seconds since 1970."""
@@ -91,18 +109,25 @@ def recording(store: Store, archive: Archive, job: str, at: int,
     `several_clients`, and `not_kept` for a picture that the server has deleted.
 
     `gone` is asked while the file is made and says whether the asker is still there. Once
-    it is not, the making is ended and `ConnectionAbortedError` is raised.
+    it is not, the making is ended and `ConnectionAbortedError` is raised. A making that
+    had begun when `stop` was called ends the same way.
     """
+    began = _stops
+
+    def unwanted() -> bool:
+        """Whether nobody waits for the file any more."""
+        return _stops != began or (gone is not None and gone())
+
     for segment in holding(store, job, at, clients):
         if segment["pruned_at"] is not None:
             raise TimelineError("not_kept", "the picture of that time is no longer kept; "
                                 "the server's setting keep_video_days says for how many "
                                 "days video stays")
         while not _slots.acquire(timeout=POLL):
-            if gone is not None and gone():
-                raise ConnectionAbortedError("the asker has gone")
+            if unwanted():
+                raise ConnectionAbortedError(_UNWANTED)
         try:
-            path = _made(store, archive, job, segment, ffmpeg, gone)
+            path = _made(store, archive, job, segment, ffmpeg, unwanted)
         finally:
             _slots.release()
         if path is None:
@@ -111,7 +136,7 @@ def recording(store: Store, archive: Archive, job: str, at: int,
         offset = max(0.0, float(at - segment["start"]))
         if seconds and offset < seconds:
             return Recording(path, segment["start"], seconds, offset)
-        files.remove(path)      # the file ended before the moment
+        remove(path)        # the file ended before the moment
     raise TimelineError("no_picture", "the recording had stopped by that moment")
 
 
@@ -131,17 +156,19 @@ def _made(store: Store, archive: Archive, job: str, segment: dict, ffmpeg: str,
     handle, name = tempfile.mkstemp(prefix="jobos-play-", suffix=".mp4")
     os.close(handle)
     target = Path(name)
+    with _lock:
+        _files.add(target)
     try:
         status = run(command(program, picture, sounds, target), gone)
     except FileNotFoundError:
-        files.remove(target)
+        remove(target)
         raise TimelineError("no_ffmpeg", "ffmpeg was not found on the server; playing a "
                                          "recording needs it") from None
     except BaseException:
-        files.remove(target)
+        remove(target)
         raise
     if status != 0 or not target.stat().st_size:
-        files.remove(target)
+        remove(target)
         return None
     return target
 
@@ -222,11 +249,19 @@ def run(command: list[str], gone: Callable[[], bool] | None = None) -> int:
     """Run a program to its end and return its exit status.
 
     It is ended, and `ConnectionAbortedError` raised, as soon as `gone` says that the asker
-    is no longer there: nobody waits for what it makes. It is ended after `PLAY_SECONDS`
-    too, which is the error `timeout`.
+    is no longer there: nobody waits for what it makes. Where `gone` says so before the
+    start, it is not started. It is ended after `PLAY_SECONDS` too, which is the error
+    `timeout`. While it runs it is one of the programs that `stop` ends.
     """
-    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.PIPE, **programs.quiet())
+    with _lock:
+        # Asked and started in one step, as `stop` counts and looks in one: a program is
+        # either among those that `stop` ends or is not started after it.
+        if gone is not None and gone():
+            raise ConnectionAbortedError(_UNWANTED)
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                   **programs.quiet())
+        _programs.add(process)
     deadline = time.monotonic() + PLAY_SECONDS
     try:
         while True:
@@ -234,20 +269,64 @@ def run(command: list[str], gone: Callable[[], bool] | None = None) -> int:
                 _, said = process.communicate(timeout=POLL)
             except subprocess.TimeoutExpired:
                 if gone is not None and gone():
-                    raise ConnectionAbortedError("the asker has gone") from None
+                    raise ConnectionAbortedError(_UNWANTED) from None
                 if time.monotonic() >= deadline:
                     raise TimelineError("timeout", "making the recording playable took too "
                                                    "long") from None
                 continue
             if process.returncode != 0:
+                # A program that `stop` ended has made nothing, and its status is not
+                # taken for a recording that cannot be played.
+                if gone is not None and gone():
+                    raise ConnectionAbortedError(_UNWANTED)
                 lines = said.decode("utf-8", "replace").strip().splitlines()
                 log.info("%s ended with status %s: %s", Path(command[0]).name,
                          process.returncode, lines[-1][:200] if lines else "it said nothing")
             return process.returncode
     finally:
+        with _lock:
+            _programs.discard(process)
         if process.poll() is None:
             process.kill()
             process.communicate()
+
+
+def remove(path: Path | str) -> None:
+    """Remove a file that `recording` made, which is then none of those that `stop`
+    removes. Whoever was given the file calls this once it is sent or not wanted."""
+    files.remove(path)
+    with _lock:
+        _files.discard(Path(path))
+
+
+def stop() -> None:
+    """End every program that `run` waits for, and remove every file that was made here
+    and is still there. A server does this when it ends: the threads of its requests are
+    abandoned then, and would do neither.
+
+    A making that had begun ends with `ConnectionAbortedError` and has nothing more made
+    or started. One that begins afterward is made as any other.
+    """
+    global _stops
+    with _lock:
+        _stops += 1
+        running, made = list(_programs), list(_files)
+    for process in running:
+        try:
+            process.kill()
+        except OSError:
+            pass
+    for process in running:
+        try:
+            process.wait(ENDED_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass
+    for path in made:
+        try:
+            remove(path)
+        except OSError as error:
+            log.warning("a recording that was made to be played stays at %s: %s", path,
+                        error)
 
 
 def length(path: Path | str) -> float | None:

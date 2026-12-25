@@ -1,23 +1,47 @@
 """How the server starts, where it listens and how it ends (`jobos.server.run`)."""
 
 import contextlib
+import http.client
 import io
 import json
 import logging
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from jobos import cli, paths
-from jobos.server import retention, run
+from jobos import cli, paths, ring
+from jobos.server import play, retention, run, running
 from jobos.server.store import Store
 
 LIMIT = 60
 """Seconds a test waits at most for what is due at once. A server that works never takes
 them; one that does not is seen by what it left undone when they are over."""
+
+T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
+
+SLOW = """import os
+import sys
+import time
+
+with open(sys.argv[-1], "wb") as made:
+    made.write(b"a little of a recording")
+open(os.path.join(sys.argv[1], str(os.getpid())), "w").close()
+parent = os.getppid()
+for _ in range(1200):
+    if os.getppid() != parent:      # the test run has gone
+        break
+    time.sleep(0.5)
+"""
+"""A stand-in for an ffmpeg that is still at work: it writes a little of the file it is to
+make, which is its last argument, notes in the directory that is its first that it has
+begun, and then goes on for longer than any test waits."""
 
 MISSING_COMMA = '{\n  "keep_video_days": 30\n  "listen": "127.0.0.1:0"\n}\n'
 """A settings file as a person leaves it who added a line: the parser stops at the third
@@ -304,6 +328,105 @@ class Ending(Case):
             self.assertEqual(self.started(), 0)
         passes[0].join(LIMIT)
         self.assertEqual(order, ["the pass used the records", "the records were closed"])
+
+
+class Playing(Case):
+    """A server that ends while it makes a recording playable."""
+
+    def setUp(self):
+        super().setUp()
+        self.work, self.began = Path(self.home) / "work", Path(self.home) / "began"
+        self.work.mkdir()
+        self.began.mkdir()
+        script = Path(self.home) / "slow.py"
+        script.write_text(SLOW, encoding="utf-8")
+        records = Store(run.store_path(self.dirs))
+        records.add_job("acme")
+        client, _ = records.pair(records.invite("acme"), "laptop", "linux")
+        records.record_segment(client.id, "acme", ring.segment_name("v", T0), "v", T0, 100,
+                               "0" * 64)
+        records.close()
+        self.started, self.threads, self.stop = [], [], threading.Event()
+        self.server, self.go = None, threading.Event()
+        start, remove = subprocess.Popen, play.remove
+
+        def started(*arguments, **more):
+            self.started.append(start(*arguments, **more))
+            return self.started[-1]
+
+        def removed(path):
+            if threading.current_thread() is not self.server:
+                self.go.wait(LIMIT)
+            remove(path)
+
+        for patch in (
+                # The file is made where the test can see what is left of it.
+                mock.patch.object(tempfile, "tempdir", str(self.work)),
+                mock.patch.object(play, "command", lambda ffmpeg, picture, sounds, target: [
+                    sys.executable, str(script), str(self.began), str(target)]),
+                mock.patch.object(play.subprocess, "Popen", started),
+                # A server that ends abandons the thread of a request. In a test that
+                # thread lives on, so it is kept from ending the program itself and is
+                # held where it would remove the file itself.
+                mock.patch.object(play, "POLL", 600),
+                mock.patch.object(play, "remove", removed)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(self.over)
+
+    def over(self):
+        """End what a test left: the server, the stand-ins, and then the threads."""
+        self.stop.set()
+        self.go.set()
+        for process in self.started:
+            if process.poll() is None:
+                process.kill()
+            process.wait(LIMIT)
+        for thread in self.threads:
+            thread.join(LIMIT)
+
+    def test_a_server_that_ends_leaves_neither_the_program_nor_its_file(self):
+        ready, answers = threading.Event(), []
+        server = self.server = threading.Thread(target=run.serve, args=(self.dirs,), kwargs={
+            "listen": "127.0.0.1:0", "stop": self.stop, "ready": ready})
+        self.threads.append(server)
+        server.start()
+        self.assertTrue(ready.wait(LIMIT))
+        port = json.loads((self.dirs.state / "server.json").read_text())["port"]
+
+        def ask():
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=LIMIT)
+            try:
+                connection.request("GET", f"/v1/owner/jobs/acme/play?at={T0 + 1}", headers={
+                    "Authorization": f"Bearer {run.owner_token(self.dirs)}"})
+                answers.append(connection.getresponse().status)
+            except (OSError, http.client.HTTPException) as error:
+                answers.append(error)
+            finally:
+                connection.close()
+
+        asker = threading.Thread(target=ask)
+        self.threads.append(asker)
+        asker.start()
+        deadline = time.monotonic() + LIMIT
+        while not list(self.began.iterdir()) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(len(list(self.began.iterdir())), 1, "the stand-in did not begin")
+        pid = self.started[0].pid
+        self.assertTrue(running.alive(pid))
+        self.assertEqual([path.name[:11] for path in self.work.iterdir()], ["jobos-play-"])
+        self.stop.set()
+        server.join(LIMIT)
+        self.assertFalse(server.is_alive())
+        self.assertFalse(running.alive(pid), "the program outlives the server")
+        self.assertEqual([path.name for path in self.work.iterdir()], [],
+                         "the file that it was making outlives the server")
+        self.go.set()
+        asker.join(LIMIT)
+        self.assertEqual(len(answers), 1, "the request did not end")
+        self.assertIsInstance(answers[0], (ConnectionError, http.client.HTTPException),
+                              "the request was answered")
+        self.assertEqual(len(self.started), 1, "the file was made again")
 
 
 if __name__ == "__main__":

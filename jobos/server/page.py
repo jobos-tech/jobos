@@ -50,7 +50,6 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from jobos import files
 from jobos.server import play
 
 TICKET_SECONDS = 120
@@ -314,7 +313,12 @@ def send(handler, status: int, body: Any) -> None:
     source = None
     try:
         if path is not None:
-            source = open(path, "rb")
+            try:
+                source = open(path, "rb")
+            except FileNotFoundError:
+                # A server that ends removes what was made to be played (`play.stop`).
+                handler.close_connection = True
+                return
         size = os.fstat(source.fileno()).st_size if source is not None else len(data)
         handler.send_response(status)
         handler.send_header("Content-Type", kind)
@@ -336,7 +340,7 @@ def send(handler, status: int, body: Any) -> None:
         if source is not None:
             source.close()
         if path is not None:
-            files.remove(path)
+            play.remove(path)
     if handler._unread:
         handler._take_the_rest()
 
