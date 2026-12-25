@@ -158,13 +158,66 @@ def _was(segments: list) -> str:
     return "was" if len(segments) == 1 else "were"
 
 
+LEAVE_SECONDS = 30
+"""How long `jobos client leave` gives the last recordings to reach the server before it
+ends the pairing."""
+
+
+def _deliver_the_last(dirs: paths.Dirs) -> bool:
+    """Have what the ring holds delivered while this computer is still paired. Once the
+    pairing has ended nothing delivers it: the next pairing sets it aside.
+
+    A recorder that runs has its newest files open. It is made to close them as `jobos
+    client pause` makes it, and its own upload loop delivers them. That is waited for.
+    Where no recorder runs, one pass over the ring is made here, as after a recorder's end.
+    Either takes `LEAVE_SECONDS` at most. What is not delivered by then stays in the ring,
+    and the caller says so when it counts what was not sent.
+
+    Returns whether recording was paused here. The caller ends that pause once the pairing
+    has ended, so that the recorder does not record for it again in between. A pause that
+    the person made is left as it is.
+    """
+    if not run.unsent(dirs):
+        return False
+    print(f"Delivering the last recordings first, for at most {LEAVE_SECONDS} seconds.",
+          flush=True)
+    try:
+        recorder = autostart.runs("client")
+    except OSError:
+        recorder = False
+    if not recorder:
+        try:
+            run.deliver_the_rest(dirs, budget_seconds=LEAVE_SECONDS)
+        except (Unreachable, Refused, OSError):
+            pass
+        return False
+    flag = pairing.paused_flag(dirs)
+    paused_here = not flag.exists()
+    flag.touch()
+    try:
+        deadline = time.monotonic() + LEAVE_SECONDS
+        while run.unsent(dirs) and time.monotonic() < deadline:
+            time.sleep(0.5)
+    except BaseException:
+        if paused_here:
+            files.remove(flag)
+        raise
+    return paused_here
+
+
 def _leave(args: argparse.Namespace) -> int:
     dirs = paths.dirs()
     known = pairing.load(dirs)
-    # The server is told while this computer still has the token to say it with. Leaving
-    # does not depend on the answer: the pairing is forgotten here either way.
-    server = "" if known is None else _SERVER[Api.leave(known.server, known.token)]
-    pairing.clear(dirs)
+    paused_here = (known is not None and not args.delete_recordings
+                   and _deliver_the_last(dirs))
+    try:
+        # The server is told while this computer still has the token to say it with.
+        # Leaving does not depend on the answer: the pairing is forgotten here either way.
+        server = "" if known is None else _SERVER[Api.leave(known.server, known.token)]
+        pairing.clear(dirs)
+    finally:
+        if paused_here:
+            files.remove(pairing.paused_flag(dirs))
     root = pairing.ring_dir(dirs)
     # What the server has is of no use here any more. What it does not have is the person's
     # to keep or to delete.

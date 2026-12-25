@@ -174,6 +174,31 @@ def sent(done: Pass) -> str:
             f"{done.waiting} waiting")
 
 
+def closed_for_a_pause(dirs: paths.Dirs) -> bool:
+    """Whether recording is paused and the recorder has closed its files for the pause.
+
+    While the flag of a pause exists, no writer is started. A recorder stops the writers
+    that ran within one of its passes, and then says of both tracks in its status that
+    they have no signal. From then on the newest file of each track is finished, and a pass
+    over the ring need not wait until it has been still for `ring.QUIET` seconds. A status
+    that says anything else of a track, or no status, leaves the wait as it is.
+
+    So does a status that was not written after the pause began. A recorder that said that
+    its writers are stopped, as it does while the screen is locked, may have started them
+    since, and says so only at the end of its pass.
+    """
+    flag, said = pairing.paused_flag(dirs), pairing.ring_dir(dirs) / "status.json"
+    try:
+        if said.stat().st_mtime_ns <= flag.stat().st_mtime_ns:
+            return False
+    except OSError:
+        return False
+    status = files.read_json(said)
+    return isinstance(status, dict) and all(
+        (status.get(track) or {}).get("state") in ("no_signal", "stopped")
+        for track in ("video", "audio"))
+
+
 def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET) -> Pass | None:
     """One pass for a recorder that has ended, which also sends the files it wrote last.
 
@@ -283,7 +308,10 @@ class _Loop:
             return self.interval
         try:
             uploader = Uploader(self.api, pairing.ring_dir(dirs), uploaded_file(dirs))
-            self.last = uploader.run_once(budget_seconds=PASS_BUDGET)
+            # What a paused recorder was recording is sent at once: `jobos client leave`
+            # waits for it.
+            quiet = 0.0 if closed_for_a_pause(dirs) else ring.QUIET
+            self.last = uploader.run_once(budget_seconds=PASS_BUDGET, quiet=quiet)
             if self.last.sent:
                 log.info("%s", sent(self.last))
             # A pass with nothing to send and no report to make has asked the server nothing.

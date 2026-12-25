@@ -64,6 +64,13 @@ class TwoComputers(unittest.TestCase):
         asks.start()
         self.addCleanup(asks.stop)
 
+        # `jobos client leave` has the ring delivered before it ends the pairing. The tests
+        # here leave with recordings that no server has, as a computer does whose server
+        # takes nothing in that time. The delivery has its tests in `test_repairs5_leave`.
+        undelivered = mock.patch.object(client_cli, "_deliver_the_last", lambda dirs: False)
+        undelivered.start()
+        self.addCleanup(undelivered.stop)
+
         # `jobos client run` sets up logging for its process. Here that process is the test
         # run, so what one test set up is taken down again before the next.
         root = logging.getLogger()
