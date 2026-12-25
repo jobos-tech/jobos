@@ -694,7 +694,19 @@ class ChromeUse:
 
     def close(self, tab: Tab) -> None:
         self._own(tab, "close a tab")
-        said = self._ask(["tab", "close"], 30, "close a tab", tab=tab)
+        said, error = {}, None
+        try:
+            said = self._ask(["tab", "close"], 30, "close a tab", tab=tab)
+        except BrowserError as raised:
+            error = raised
+        if error is not None:
+            # Once the tool has closed a tab it goes on to another of the session's. Where
+            # that is one the person has closed, it says after some seconds that the step
+            # failed. So the list tells whether this tab is closed.
+            with contextlib.suppress(BrowserError):
+                self._mine()
+            if tab.id in self._names:
+                raise error
         self._names.pop(tab.id, None)
         if said.get("sessionClosed") is True or not self._names:
             self._forget()      # the tool ends a session with its last tab

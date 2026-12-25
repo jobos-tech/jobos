@@ -55,7 +55,9 @@ odd:
   that begins for the session's own list and finds no tab of the session makes a blank
   one. For a session that was ended, that list is empty and begins nothing.
 - A tab that the person closed is gone from the list of every tab and stays in the
-  session's own list. A tab that the browser unloaded is in both, under another identifier.
+  session's own list. Once the tool has closed a tab it goes on to another of the session's,
+  and where that is one the person closed, it says that the command failed.
+- A tab that the browser unloaded is in both lists, under another identifier.
   Any step but a frame loads its page again. The tab has no size then before somebody looks
   at it, and it draws no frame, whatever changes in its page.
 - `close` answers in three ways: for a session with a process, for one of which the tool
@@ -79,6 +81,8 @@ NO_PROCESS = ("this session has a browser record but no running daemon; use --cd
 ENDED = ("This session has ended (`done` or `close`), so it has no tabs; nothing was opened to "
          "list them. `chrome-use open <url>` starts a new task; `chrome-use tab list --all` "
          "lists every tab in Chrome without connecting.")
+GONE = ("the tab this command was driving is gone \u2014 it navigated across processes (e.g. an "
+        "OAuth/SSO redirect) or was closed. Run `tab list` first.")
 PROFILE = {"dir": "Default", "email": None, "id": "7c2f9a54-0b1d-4e63-8a7f-3d5e6b1c2a90",
            "name": "Your Chrome", "reason": "the only connected profile"}
 
@@ -258,6 +262,11 @@ def session(state, command, name):
             # The tool ends a session with its last tab.
             data.update(closed([tab]), sessionClosed=True)
             state["running"] = state["record"] = False
+            return data
+        if state["on"] == tab["name"]:
+            state["on"] = own(state)[-1]["name"]
+        if entry_of(state, state["on"]).get("gone"):
+            raise Refused(GONE, "command_failed")
         return data
     return {}
 
@@ -875,6 +884,25 @@ class TheTool(Tool):
             "closed": True, "label": None, "sessionClosed": True, "tabId": "t2",
             "verifiedAbsent": True, "verifiedBy": "extension-tabs", "tabsClosed": [],
             "tabsAlreadyGone": [self.row(mail)]})
+
+    def test_closing_a_tab_is_told_as_failed_where_the_tool_goes_on_to_one_that_is_gone(self):
+        for on_it in (True, False):
+            with self.subTest(the_session_is_on_the_tab_that_is_gone=on_it):
+                tabs = [self.new(self.CHAT), self.new(self.MAIL), self.new("about:blank")]
+                gone = tabs[2 if on_it else 0]
+                self.closes(gone["targetId"])
+                status, said = self.tool("tab", "close", tabs[1]["tabId"])
+                self.assertEqual(status, 1 if on_it else 0)
+                if on_it:
+                    self.assertEqual((said["success"], said["code"]), (False, "command_failed"))
+                    self.assertIn("this command was driving is gone", said["error"])
+                self.assertNotIn(tabs[1]["targetId"],
+                                 [row["targetId"] for row in self.listed()], "it is closed")
+                # So it is where the tool stood on the tab that it closed.
+                status, _ = self.tool("tab", "close", tabs[0 if on_it else 2]["tabId"])
+                self.assertEqual(status, 1)
+                self.assertEqual([row["targetId"] for row in self.listed()], [gone["targetId"]])
+                self.tool("close")
 
     def test_closing_its_last_tab_ends_the_session(self):
         self.new(self.CHAT)
@@ -1723,17 +1751,34 @@ class Tabs(Tool):
         self.assertEqual(made.tabs(), [])
         self.assertEqual(self.calls(), [])
 
-    def test_the_last_tab_is_the_last_that_the_browser_has(self):
-        # A tab that the person closed stays on the tool's list of the session, so the
-        # tool does not say that the session ended with the tab that is closed here.
-        made, chat = self.started(self.CHAT, self.MAIL)
-        self.assertEqual(made.tabs(), self.held)
-        self.closes(self.held[1].id)
+    def test_a_tab_is_closed_also_where_the_tool_closed_it_and_says_that_it_failed(self):
+        made, chat = self.started(self.CHAT, self.MAIL, "about:blank")
+        self.closes(self.held[2].id)        # the tab that the tool's session is on
         made.close(chat)
-        self.assertNotIn("sessionClosed", json.dumps(self.calls()[-1]))
+        self.assertEqual(self.asked(), [EVERY, ["tab", "close", "t2"], EVERY],
+                         "the tab is looked for, and asked to be closed once")
+        self.assertEqual(made.tabs(), [self.held[1]])
+        # The last tab is the last that the browser has, though the tool still lists the
+        # one that the person closed.
+        made.close(self.held[1])
         self.forget()
         self.assertEqual(made.tabs(), [])
         self.assertEqual(self.calls(), [], "the session is begun anew by the next tab")
+
+    def test_a_tab_that_the_tool_did_not_close_is_told_so(self):
+        broke = {"when": ["tab", "close"], "error": "It broke."}
+        made, chat = self.started(self.CHAT, self.MAIL, answers=[broke])
+        error = failure(made.close, chat)
+        self.assertEqual((error.code, error.message), browser.fault("close a tab", "It broke."))
+        self.shown(error)
+        self.assertEqual(self.asked(), [EVERY, ["tab", "close", "t2"], EVERY])
+        self.assertEqual(made.tabs(), self.held)
+        # A look that fails as well decides nothing.
+        self.table({"when": ["tab", "list"], "first": 1}, broke,
+                   {"when": ["tab", "list"], "error": "The list broke."})
+        error = failure(made.close, chat)
+        self.assertEqual((error.code, error.message), browser.fault("close a tab", "It broke."))
+        self.shown(error)
 
     def test_a_session_whose_tabs_are_gone_begins_anew(self):
         made, tab = self.started()
