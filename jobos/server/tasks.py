@@ -50,6 +50,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import re
 import sqlite3
 import threading
@@ -115,8 +116,9 @@ _COUNT = 2 ** 31          # a count below this fits every column and every reade
 
 # Times are seconds since 1970 by the server's clock, with two exceptions, both in
 # milliseconds: `messages.sent` is the application's time, and `reader_since.since` is the
-# moment a reader was switched on, by the clock of its computer, which is held against the
-# times of messages and nothing else. `conversations.read_at` is the moment at which the
+# moment a reader was switched on, by the clock of its computer and never later than the
+# server's clock stood when it was delivered, which is held against the times of messages
+# and nothing else. `conversations.read_at` is the moment at which the
 # pass began that last read the conversation or failed to read it: the moment its delivery
 # was filed, less the seconds the pass took. No clock of another computer is kept, so that
 # two computers of one job whose clocks differ are planned for alike.
@@ -327,7 +329,7 @@ class Tasks:
         with self._write() as db:
             at = self.clock()
             self._health(db, reader, delivery, at)
-            since = self._since(db, job, delivery)
+            since = self._since(db, job, delivery, at)
             # A pass that failed read nothing, so neither its list nor its messages are
             # taken. An unread mark that one of its reads lost is kept all the same.
             if delivery["ok"]:
@@ -377,19 +379,26 @@ class Tasks:
                    "error, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                    (*reader, at, kind, conversation, error, detail))
 
-    def _since(self, db, job: str, delivery: dict) -> int:
+    def _since(self, db, job: str, delivery: dict, at: float) -> int:
         """Keep from which moment on a message is work, and answer that moment as it stands
-        with this delivery.
+        with this delivery, which is filed at the moment `at`.
 
         Each computer says when its reader was last switched on. The job goes by the newest
         of those moments, so that two computers that were switched on at different times
         file one message alike. A newer moment moves the kept one, also where its pass
         failed, and an older one changes nothing.
+
+        A moment that lies after the server's own clock is kept as the server's clock at
+        this filing. The moment is given by the clock of the computer that delivers, and one
+        that runs a day ahead would otherwise make a day of messages no work for every
+        computer of the job, with nothing to take the moment back. The delivery is not
+        refused for it: where it is the server's clock that is behind, that would refuse
+        every reader whose clock is right.
         """
         key = (job, delivery["source"])
         db.execute("INSERT INTO reader_since (job, source, since) VALUES (?, ?, ?) "
                    "ON CONFLICT (job, source) DO UPDATE SET since = MAX(since, excluded.since)",
-                   (*key, delivery["since"]))
+                   (*key, min(delivery["since"], math.floor(at * 1000))))
         return db.execute("SELECT since FROM reader_since WHERE job = ? AND source = ?",
                           key).fetchone()["since"]
 
@@ -687,7 +696,8 @@ class Tasks:
 
         `since` is the moment from which a message is work, in milliseconds, as the server
         holds it for the job: the newest moment at which one of its readers was switched on,
-        and 0 while no delivery has come.
+        and 0 while no delivery has come. A reader that gave a moment from the future is
+        taken to have been switched on when it delivered that moment.
 
         `known` holds for each conversation `{"index", "section", "unread", "age", "last"}`:
         its place, its section and its unread mark as the list showed them at its last turn,
