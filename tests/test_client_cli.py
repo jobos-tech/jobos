@@ -1067,10 +1067,12 @@ class TwoComputers(unittest.TestCase):
         def has_the_ring(program):
             return client_cli._read(status).get("pid") == program.pid
 
+        # Each recorder is a real program, whose start alone takes seconds on a busy computer.
+        # It has a minute for what is waited for here, which only one that hangs uses up.
         first = self.a_recorder()
-        self.wait_for(lambda: has_the_ring(first))
+        self.wait_for(lambda: has_the_ring(first), 60, "the first recorder to take the ring")
         second = self.a_recorder()
-        out, err = second.communicate(timeout=20)
+        out, err = second.communicate(timeout=60)
         self.assertEqual((second.returncode, out, err), (
             1, "", "jobos: a recorder already runs on this computer. "
                    "`jobos client stop` ends it.\n"))
@@ -1080,7 +1082,7 @@ class TwoComputers(unittest.TestCase):
         first.kill()
         first.wait(30)
         third = self.a_recorder()
-        self.wait_for(lambda: has_the_ring(third))
+        self.wait_for(lambda: has_the_ring(third), 60, "the third recorder to take the ring")
         third.send_signal(signal.SIGTERM)
         self.assertEqual(third.wait(60), 0)
         self.assertNotIn("Traceback", third.stderr.read())
@@ -1347,13 +1349,13 @@ class TwoComputers(unittest.TestCase):
         self.assertIn("Nothing to allow", out)
         self.assertFalse((self.client_dirs.state / "allow-screen.request").exists())
 
-    def wait_for(self, condition, seconds=10):
+    def wait_for(self, condition, seconds=10, what="the condition"):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             if condition():
                 return
             time.sleep(0.05)
-        self.fail("the condition did not come true in time")
+        self.fail(f"waited {seconds} s for {what}")
 
 
 class Sizes(unittest.TestCase):
