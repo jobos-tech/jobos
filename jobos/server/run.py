@@ -65,12 +65,14 @@ KINDS = {
     "transcribe.language": (_TEXT, '"en"'),
     "transcribe.words": (_TEXTS, '["Acme", "Globex"]'),
     "transcribe.command": (_COMMAND, '["recognizer", "--fast"]'),
+    "passes": (_OBJECT, '{"minutes": {"every": 60}}'),
+    "passes.*": (_OBJECT, '{"every": 60}'),
 }
 """What kind of value each setting of `server.json` takes, with one such value as the
-sentence shows it that refuses another. A name with a dot is a key of the object
-`transcribe`. `settings` and `checked_settings` both read this table, so that a command
-leaves out what the server refuses. `keep_video_days` is not here: `retention.keep_days`
-checks it, and has its own sentence."""
+sentence shows it that refuses another. A name with a dot is a key of the object that stands
+before the dot, and `*` is every key that the object has. `settings` and `checked_settings`
+both read this table, so that a command leaves out what the server refuses.
+`keep_video_days` is not here: `retention.keep_days` checks it, and has its own sentence."""
 
 
 def _of_another_kind(found: dict):
@@ -79,13 +81,16 @@ def _of_another_kind(found: dict):
     kind is written and the example.
 
     A setting that is not there is none of them, and neither is a key that the table does
-    not have. What `transcribe` holds is looked at only where `transcribe` is an object.
+    not have. What `transcribe` or `passes` holds is looked at only where it is an object.
     """
     for name, ((fits, written), example) in KINDS.items():
-        inside, _, key = name.rpartition(".")
+        inside, _, last = name.rpartition(".")
         holder = found.get(inside) if inside else found
-        if isinstance(holder, dict) and key in holder and not fits(holder[key]):
-            yield holder, key, name, written, example
+        if not isinstance(holder, dict):
+            continue
+        for key in holder if last == "*" else [last]:
+            if key in holder and not fits(holder[key]):
+                yield holder, key, f"{inside}.{key}" if inside else key, written, example
 
 
 def settings(dirs: paths.Dirs) -> dict:
@@ -113,6 +118,10 @@ def settings(dirs: paths.Dirs) -> dict:
                 16 kHz and the language code (empty where none is set), and prints what it
                 hears as JSON: a list of `{"start": seconds, "end": seconds, "text": words}`
                 with times from the start of the file.
+
+    `passes`  the passes that the server is to run beside its own: an object with a key for
+    each, the name under which an installed package registers it (`jobos server passes` lists
+    them). The value is an object of options for that pass, which nothing here looks into.
 
     What kind of value each of them takes stands in `KINDS`, but for `keep_video_days`,
     which `retention.keep_days` checks.

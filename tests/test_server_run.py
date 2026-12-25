@@ -59,6 +59,7 @@ RIGHT = {
     "keep_video_days": 30,
     "transcribe": {"engine": "command", "model": "small", "language": "en",
                    "words": ["Acme", "Globex"], "command": ["recognizer", "--fast"]},
+    "passes": {"*": {"every": 60}},
 }
 """A settings file in which every setting has a value of its kind."""
 
@@ -76,6 +77,8 @@ WRITTEN = {
     "transcribe.words": f'{TEXTS}, such as ["Acme", "Globex"]',
     "transcribe.command": f"{TEXTS}, the recognizer's program first and then the arguments it "
                           'always gets, such as ["recognizer", "--fast"]',
+    "passes": 'an object between { and }, such as {"minutes": {"every": 60}}',
+    "passes.*": 'an object between { and }, such as {"every": 60}',
 }
 """How each setting is written, as the sentence says it that refuses a value of another
 kind."""
@@ -103,6 +106,8 @@ OTHER_KINDS = (
     ("transcribe.command", "prog", '"prog"'),
     ("transcribe.command", [], "[]"),
     ("transcribe.command", ["recognizer", 2], '["recognizer", 2]'),
+    ("passes", ["minutes"], '["minutes"]'),
+    ("passes.*", 60, "60"),
 )
 """A setting, a value for it that is not of its kind, and that value as the file holds it."""
 

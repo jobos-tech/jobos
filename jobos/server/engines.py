@@ -65,7 +65,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from jobos import about, programs
+from jobos import about, entrypoints, programs
 
 log = logging.getLogger("jobos.server.engines")
 # The running server writes a warning from here into its log. A command prints what
@@ -541,13 +541,7 @@ def _package(point: Any) -> str:
 def _points() -> dict[str, list]:
     """The entry points of the group, by their names. This reads the metadata of the
     installed packages and imports none of them."""
-    # Imported here and not above: it takes longer to import than the rest of this module
-    # together, and most commands of JobOS never read the group.
-    from importlib import metadata
-    found: dict[str, list] = {}
-    for point in metadata.entry_points(group=GROUP):
-        found.setdefault(point.name, []).append(point)
-    return found
+    return entrypoints.points(GROUP)
 
 
 def _once(named: list[tuple[str, Any]]) -> list[tuple[str, Any]]:

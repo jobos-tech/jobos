@@ -1,7 +1,8 @@
 """`jobos server meetings`, `transcript` and `transcribe`: the meetings of a job, what was
 said in them and which of them the job's notes hold a record of, read from the server's
-records. And `jobos server engines`: the engines of speech recognition that transcripts can
-be made with.
+records. And what installed packages can add to the server: `jobos server engines`, the
+engines of speech recognition that transcripts can be made with, and `jobos server passes`,
+the passes over the recordings.
 
 Like the other managing commands they work on the records directly and do not need the
 server to be running. Finding meetings and making transcripts is the running server's work;
@@ -17,7 +18,7 @@ import time
 from datetime import datetime
 
 from jobos import paths
-from jobos.server import engines, meetings, run, transcribe
+from jobos.server import engines, meetings, passes, run, transcribe
 from jobos.server.store import Store
 
 
@@ -46,6 +47,11 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                                                  "built in and from installed packages")
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(run=guarded(_engines))
+
+    added = actions.add_parser("passes", help="list the passes that installed packages add to "
+                                              "the server")
+    added.add_argument("--json", action="store_true")
+    added.set_defaults(run=guarded(_passes))
 
 
 def _meetings(args: argparse.Namespace) -> int:
@@ -172,11 +178,7 @@ def _engines(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(found, indent=2))
     else:
-        wide = {column: max(len(line[column]) for line in found)
-                for column in ("name", "source")}
-        for line in found:
-            print(f"{line['name']:{wide['name']}}   {line['source']:{wide['source']}}   "
-                  f"{'chosen' if line['chosen'] else '':6}   {line['says'] or ''}".rstrip())
+        _names(found)
         if not any(line["chosen"] for line in found):
             # Recognition is turned off, or the settings name what is not registered.
             print(engines.choose(settings)[1])
@@ -186,6 +188,38 @@ def _engines(args: argparse.Namespace) -> int:
         print(f"jobos: {unread}", file=sys.stderr)
         return 1
     return 0
+
+
+def _passes(args: argparse.Namespace) -> int:
+    """List every registered pass on a line of its own: its name, the package that registers
+    it, `chosen` where the settings name it, and why a name is not used. Under them stands a
+    sentence for each name in the settings that nothing registers. Only the settings file is
+    read, nothing is written, and no pass is loaded. Where the passes of packages could not
+    be read, that is said and the command fails."""
+    found, unread = passes.listed(run.command_settings(paths.dirs()))
+    if args.json:
+        print(json.dumps(found, indent=2))
+    elif unread is None:
+        there = [line for line in found if line["source"]]
+        if there:
+            _names(there)
+        else:
+            print("No installed package registers a pass.")
+        for line in found:
+            if not line["source"]:
+                print(line["says"])
+    if unread:
+        print(f"jobos: {unread}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _names(found: list[dict]) -> None:
+    """Print the names that `engines.listed` or `passes.listed` gave, in columns."""
+    wide = {column: max(len(line[column]) for line in found) for column in ("name", "source")}
+    for line in found:
+        print(f"{line['name']:{wide['name']}}   {line['source']:{wide['source']}}   "
+              f"{'chosen' if line['chosen'] else '':6}   {line['says'] or ''}".rstrip())
 
 
 def _local(seconds: float) -> datetime:
