@@ -22,6 +22,8 @@ import json
 import os
 import shlex
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -35,6 +37,8 @@ from jobos.client import describe, pairing
 from jobos.client.recorder import macos, macos_build
 from tests import test_client_describe as described
 from tests import test_setup as first_runs
+
+ROOT = Path(__file__).resolve().parents[1]
 
 APPLICATION, TERMINAL = "JobOS", "Terminal"
 """The names in macOS's questions: that of the application, and that of the terminal in which
@@ -67,8 +71,10 @@ STAND_IN_MAC names:
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 FILE = Path(os.environ["STAND_IN_MAC"])
@@ -95,6 +101,12 @@ if tool != "JobOS":
     mac["calls"].append([tool, *words])
     if tool in mac["fails"]:
         end(1, complaint=f"the stand-in for {tool} fails")
+    if tool in mac["stands"]:
+        # It does not end by itself, and says that it has begun.
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        FILE.write_text(json.dumps(mac))
+        FILE.with_name("begun").touch()
+        time.sleep(120)
 
 if tool == "JobOS":
     program, words = words[0], words[1:]
@@ -225,7 +237,7 @@ class Mac:
         self.fake.write_text(MAC, encoding="utf-8")
         self.put({"calls": [], "asked": [], "screen": {}, "microphone": {}, "noted": False,
                   "known": False, "tools": True, "allows": ["microphone", "screen"],
-                  "fails": []})
+                  "fails": [], "stands": []})
         for name in PROGRAMS:
             self.script(self.bin / name, name)
         for name in LINKED:
@@ -265,6 +277,16 @@ class Mac:
         return [words for tool, *words in self.kept["calls"] if tool == name]
 
 
+@contextlib.contextmanager
+def a_failure(test):
+    """Make a Ctrl-C that goes through a whole command a failure of the test. Left to itself it
+    would end the test run."""
+    try:
+        yield
+    except KeyboardInterrupt:
+        test.fail("a Ctrl-C went through the whole command")
+
+
 class OnAMac(unittest.TestCase):
     """This computer as a Mac of the stand-in's, with an account of its own."""
 
@@ -297,7 +319,7 @@ class OnAMac(unittest.TestCase):
         what it printed and what went to the errors."""
         out, err = io.StringIO(), io.StringIO()
         with contextlib.chdir(self.home), contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(err):
+                contextlib.redirect_stderr(err), a_failure(self):
             code = cli.main(["client", *words])
         return code, out.getvalue(), err.getvalue()
 
@@ -621,6 +643,135 @@ class WithoutTheTools(Building):
         self.mac.change(tools=True)
         self.assertEqual(self.build()[0], 0)
         self.assertNotEqual(self.program.read_bytes(), self.before)
+
+
+COMMAND = """
+import sys
+from pathlib import Path
+from jobos import cli
+from jobos.client import cli as client_cli
+from jobos.client.recorder import macos, macos_build
+client_cli._system = macos_build._system = lambda: "darwin"
+macos.app_dirs = lambda: (Path.home() / "Applications", Path.home() / "none")
+sys.exit(cli.main(sys.argv[1:]))
+"""
+
+
+@on_a_stand_in_mac
+class CtrlC(Building):
+    """A person who leaves a command with Ctrl-C, which the terminal sends to the command and
+    to every program that it has started."""
+
+    ENDED = ("jobos: the build was ended before it was done, and nothing of it is left. An "
+             "application that was there is as it was.\n")
+
+    def leaves(self, *words, at, **environment):
+        """Run `jobos client ...` and press Ctrl-C once the program `at` stands."""
+        self.mac.change(stands=[at])
+        with subprocess.Popen(
+                [sys.executable, "-c", COMMAND, "client", *words], start_new_session=True,
+                env=dict(os.environ, PYTHONPATH=str(ROOT), TMPDIR=str(self.temporary),
+                         **environment),
+                cwd=self.home, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True) as command:
+            try:
+                deadline = time.monotonic() + 60
+                while not (self.tmp / "begun").exists() and command.poll() is None:
+                    self.assertLess(time.monotonic(), deadline, f"{at} was never started")
+                    time.sleep(0.02)
+                os.killpg(command.pid, signal.SIGINT)
+                out, err = command.communicate(timeout=60)
+            finally:
+                # Whatever of it is still there: the group goes by the number of its first.
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(command.pid, signal.SIGKILL)
+        return command.returncode, out, err
+
+    def test_the_build_ends_with_one_sentence_and_leaves_nothing_behind(self):
+        status, out, err = self.leaves("helper", "build", at="swiftc")
+        self.assertEqual((status, err), (1, self.ENDED))
+        self.assertTrue(out.endswith("\n\n"), "the sentence stands below what ^C wrote")
+        self.assertEqual(self.program.read_bytes(), self.before)
+        self.assertEqual([path.name for path in self.app.parent.iterdir()], ["JobOS.app"])
+        self.assertEqual(list(self.temporary.iterdir()), [])
+
+    def test_the_wait_for_the_person_ends_with_one_sentence(self):
+        status, out, err = self.leaves("allow", at="open")
+        self.assertEqual((status, err), (1, "jobos: nobody waits for your answer any more. "
+                                            "`jobos client allow` asks again.\n"))
+        self.assertTrue(out.endswith("\n\n"), out)
+        self.assertEqual(list(self.temporary.iterdir()), [])
+
+    def test_a_build_that_waits_for_the_person_says_what_the_wait_says(self):
+        """The application is in place by then, and what is left is the question."""
+        self.mac.change(stands=["tccutil"])
+        status, out, err = self.leaves("helper", "build", at="tccutil",
+                                       STAND_IN_BUILD="the second build")
+        self.assertEqual((status, err), (1, "jobos: nobody waits for your answer any more. "
+                                            "`jobos client allow` asks again.\n"))
+        self.assertNotEqual(self.program.read_bytes(), self.before)
+
+    def interrupted(self, moves):
+        """Build with a Ctrl-C that comes when `moves` moves have been made, and once only:
+        whatever is moved after it is moved as ever."""
+        rename, made = os.rename, []
+
+        def moving(old, new):
+            if len(made) < moves:
+                rename(old, new)
+            made.append(new)
+            if len(made) == max(moves, 1):
+                raise KeyboardInterrupt
+            if len(made) > moves:
+                rename(old, new)
+
+        with mock.patch.object(macos_build.os, "rename", moving):
+            return self.build()
+
+    def test_at_every_moment_of_the_two_moves_one_application_is_in_place(self):
+        for moves, there in ((0, "the old one"), (1, "the old one"), (2, "the new one")):
+            with self.subTest(moves=moves):
+                self.program.write_bytes(self.before)
+                code, _, err = self.interrupted(moves)
+                self.assertEqual((code, err), (1, self.ENDED))
+                self.assertEqual(self.program.read_bytes() == self.before,
+                                 there == "the old one")
+                self.assertEqual([path.name for path in self.app.parent.iterdir()],
+                                 ["JobOS.app"])
+
+    def test_where_none_was_there_none_is_put_back(self):
+        shutil.rmtree(self.app)
+        code, _, err = self.interrupted(0)
+        self.assertEqual((code, err), (1, self.ENDED))
+        self.assertEqual(list(self.app.parent.iterdir()), [])
+
+    def test_the_setup_hears_of_it_and_ends_with_a_sentence_of_its_own(self):
+        """It asks through the same code, and does not go on for a person who has left."""
+        for asks in (lambda: client_cli._allow(None), lambda: macos_build.build(None, "darwin")):
+            with mock.patch.object(macos, "_open", side_effect=KeyboardInterrupt), \
+                    mock.patch.object(macos_build, "_put", side_effect=KeyboardInterrupt), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaises(KeyboardInterrupt):
+                asks()
+
+
+class OnADesktopThatIsNoMac(unittest.TestCase):
+    """`jobos client allow` waits for the person's answer on Wayland too."""
+
+    def test_the_wait_ends_with_the_same_sentence_and_the_request_is_withdrawn(self):
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"JOBOS_HOME": home}), \
+                mock.patch.object(client_cli, "_system", lambda: "linux"), \
+                mock.patch.object(client_cli.describe, "runs", lambda *_: True), \
+                mock.patch.object(client_cli.time, "sleep", side_effect=KeyboardInterrupt):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                    a_failure(self):
+                code = cli.main(["client", "allow"])
+            self.assertEqual((code, err.getvalue()), (
+                1, "jobos: nobody waits for your answer any more. `jobos client allow` asks "
+                   "again.\n"))
+            self.assertFalse((paths.dirs().state / "allow-screen.request").exists())
 
 
 class TheStatus(unittest.TestCase):

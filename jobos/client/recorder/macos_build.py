@@ -67,7 +67,15 @@ def _system() -> str:
 
 
 def _command(args: argparse.Namespace) -> int:
-    return build(args.to, _system())
+    try:
+        return build(args.to, _system())
+    except KeyboardInterrupt:
+        # The directory that the build worked in is gone by now. `jobos setup` builds with
+        # `build` itself, and has a sentence of its own for a Ctrl-C.
+        print()
+        print("jobos: the build was ended before it was done, and nothing of it is left. An "
+              "application that was there is as it was.", file=sys.stderr)
+        return 1
 
 
 def source(name: str):
@@ -107,6 +115,7 @@ def build(to: str | None, system: str) -> int:
     none; 1 when it could not be built, or was not because a recorder runs, with the reason
     on the standard error.
     """
+    from jobos.client import cli
     from jobos.client.recorder import macos, supervisor
 
     if system != "darwin":
@@ -169,7 +178,11 @@ def build(to: str | None, system: str) -> int:
     elif before and _requirement(target) == before:
         print("It is the same as the one that was there, so what macOS allows it stays.")
     else:
-        _ask_anew(target / macos.PROGRAM)
+        try:
+            _ask_anew(target / macos.PROGRAM)
+        except KeyboardInterrupt:
+            # The application is in place, and only the question is left.
+            return cli._left()
     return 0
 
 
@@ -223,15 +236,16 @@ def _put(built: Path, target: Path, aside: Path) -> bool:
     `aside`. Returns whether one was there.
 
     All three are in one directory tree, so each move is a rename. The place is empty only
-    between the two renames, and where the second one fails the first is undone.
+    between the two renames. Where the second one fails, or a Ctrl-C comes between them, the
+    first is undone.
     """
     replaced = os.path.lexists(target)
-    if replaced:
-        os.rename(target, aside)
     try:
-        os.rename(built, target)
-    except OSError:
         if replaced:
+            os.rename(target, aside)
+        os.rename(built, target)
+    except BaseException:
+        if os.path.lexists(aside) and not os.path.lexists(target):
             os.rename(aside, target)
         raise
     return replaced

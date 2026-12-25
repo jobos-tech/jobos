@@ -51,7 +51,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
 
     allow = actions.add_parser(
         "allow", help="let the recorder see the screen, where the system has to be asked")
-    allow.set_defaults(run=_allow)
+    allow.set_defaults(run=_allow_command)
     check = actions.add_parser("check", help="see whether this computer has what the recorder "
                                              "needs")
     check.set_defaults(run=_check)
@@ -479,6 +479,24 @@ ALLOW_SECONDS = 300.0
 
 def _system() -> str:
     return sys.platform
+
+
+def _allow_command(args: argparse.Namespace) -> int:
+    """`jobos client allow`, which a Ctrl-C ends with one sentence. `jobos setup` asks through
+    `_allow` itself: it ends with that Ctrl-C too, and has a sentence of its own for it."""
+    try:
+        return _allow(args)
+    except KeyboardInterrupt:
+        return _left()
+
+
+def _left() -> int:
+    """Say that the person left the wait for their answer with Ctrl-C. Returns the status of
+    the command."""
+    print()         # below the sign that the terminal wrote for the Ctrl-C
+    print("jobos: nobody waits for your answer any more. `jobos client allow` asks again.",
+          file=sys.stderr)
+    return 1
 
 
 def _allow(args: argparse.Namespace) -> int:

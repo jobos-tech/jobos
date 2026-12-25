@@ -505,9 +505,9 @@ class Build(AMacWithTools):
     def test_an_interrupted_build_leaves_the_application_that_is_there_and_nothing_else(self):
         self.build()
         before = tree(self.home)
-        with mock.patch.object(macos_build.subprocess, "run", side_effect=KeyboardInterrupt), \
-                self.assertRaises(KeyboardInterrupt):
-            self.build()
+        with mock.patch.object(macos_build.subprocess, "run", side_effect=KeyboardInterrupt):
+            code, _, err = self.build()
+        self.assertEqual((code, err.count("\n")), (1, 1), "one sentence")
         self.assertEqual(tree(self.home), before)
         self.assertEqual([path.name for path in self.own.iterdir()], ["JobOS.app"])
 
