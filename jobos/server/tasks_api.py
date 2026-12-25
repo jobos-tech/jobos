@@ -1,21 +1,43 @@
-"""Tasks at the listener: what the server does for the requests of a reader.
+"""Tasks at the listener: what the server does for the requests of a reader and for the
+owner's side of tasks.
 
-A reader on a work computer reads the person's chats and delivers what it read
-(`jobos.server.tasks` has every rule of what becomes of that). It is a client, and asks
-with the token of its pairing:
+`jobos.server.tasks` has every rule of the records. The listener keeps the routes and
+hands each request over. What is here is what the records leave to their caller: whose
+job a request is for, how much of it is read, and which of its values reach the records.
+
+A reader on a work computer reads the person's chats and delivers what it read. It is a
+client, and asks with the token of its pairing:
 
     GET  /v1/reader/plan?source=teams   what the server knows of the person's chats, for
                                         the pass that is about to read them (`Tasks.plan`)
     POST /v1/reader/pass                what that pass read (`Tasks.file`)
 
-The listener keeps the routes and hands each request over, with the client whose token
-came with it. What is here is what the records leave to their caller.
-
 A plan and a delivery are held to the job and the computer of the token they came with.
 Neither is ever taken from a body or a query: a client is told of its own job and files
 into the records of its own job, whatever else its request says.
 
-A value of the query reaches the records as it came, also an empty one, so that what the
+The owner's side is the person, with commands and on the page, and the job's agent,
+through its tools. It asks at the owner's addresses, behind the listener's gate for them:
+
+    GET  /v1/owner/jobs/<job>/tasks              the tasks, newest first (`Tasks.tasks`);
+                                                 `state` narrows them
+    GET  /v1/owner/jobs/<job>/tasks/<id>         one task, whole (`Tasks.task`)
+    POST /v1/owner/jobs/<job>/tasks/<id>/draft   store the reply that the person is to
+                                                 send, `{"text"}` (`Tasks.draft`)
+    POST /v1/owner/jobs/<job>/tasks/<id>/close   close a task that needs no reply,
+                                                 `{"why", "note"}` (`Tasks.close`)
+    POST /v1/owner/jobs/<job>/tasks/<id>/card    report the card on which an agent works
+                                                 on a task, `{"card", "state", "note"}`
+                                                 (`Tasks.card`)
+    GET  /v1/owner/jobs/<job>/reader             how the reading goes on each computer, and
+                                                 the newest events (`Tasks.reader`,
+                                                 `Tasks.events`); `events` says how many
+
+A job that the server does not have is refused as everywhere. The body of a request that
+changes a task is an object with the keys that its address names, and any other key is
+refused, so that a misspelled one is noticed. `note` may be left out.
+
+A value of a query reaches the records as it came, also an empty one, so that what the
 records refuse is refused here. What they refuse is answered with their word and their
 sentence. A fault of the server is answered 500 like every other: a failure of SQLite, or
 a draft that the function which knows a sent draft named without having been given it.
@@ -24,12 +46,27 @@ The records then keep nothing of the request.
 
 from __future__ import annotations
 
+import re
 from urllib.parse import parse_qs
+
+from jobos.server import tasks
 
 PASS_BYTES = 4 * 1024 ** 2
 """The most bytes a delivery holds. A longer one is refused before any of it is read. A
 reader leaves reads out of a delivery until it fits, and makes them again in a later
 pass."""
+
+EVENTS = 50
+"""How many events of a job's readers one question is answered with, unless it asks for
+another number."""
+
+_TASKS = re.compile(r"/v1/owner/jobs/([^/]+)/tasks")
+_TASK = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)")
+_CHANGE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)/(draft|close|card)")
+_READER = re.compile(r"/v1/owner/jobs/([^/]+)/reader")
+
+# The keys that the body of each request that changes a task may hold.
+_KEYS = {"draft": ("text",), "close": ("why", "note"), "card": ("card", "state", "note")}
 
 
 def plan(handler, client, query: str) -> tuple[int, dict]:
@@ -49,6 +86,64 @@ def delivery(handler, client) -> tuple[int, dict]:
     """
     body = handler._json(PASS_BYTES)
     return 200, handler.service.store.tasks.file(client.job, client.id, body)
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer a request to one of the owner's six addresses of tasks, and None for any
+    other request. The listener has let the request through its gate for the owner's
+    addresses before, and a page key through to what `jobos.server.page` lets it read.
+    """
+    store = handler.service.store
+    kept = store.tasks
+    if method == "GET":
+        match = _TASKS.fullmatch(path)
+        if match:
+            job = store.job(match.group(1))["slug"]
+            return 200, {"tasks": kept.tasks(job, _asked(query, "state"))}
+        match = _TASK.fullmatch(path)
+        if match:
+            job = store.job(match.group(1))["slug"]
+            return 200, {"task": kept.task(job, match.group(2))}
+        match = _READER.fullmatch(path)
+        if match:
+            job = store.job(match.group(1))["slug"]
+            return 200, {"readers": kept.reader(job), "events": kept.events(job, _events(query))}
+    match = _CHANGE.fullmatch(path)
+    if method == "POST" and match:
+        change = match.group(3)
+        body = _body(handler, _KEYS[change])
+        job, identifier = store.job(match.group(1))["slug"], match.group(2)
+        if change == "draft":
+            return 201, {"draft": kept.draft(job, identifier, body.get("text"))}
+        if change == "close":
+            return 200, {"task": kept.close(job, identifier, body.get("why"),
+                                            body.get("note", ""))}
+        return 200, {"task": kept.card(job, identifier, body.get("card"), body.get("state"),
+                                       body.get("note", ""))}
+    return None
+
+
+def _body(handler, named: tuple) -> dict:
+    """The body of a request that changes a task: an object that holds no other key than
+    those its address names. A key that is left out is for the records to miss."""
+    body = handler._json()
+    others = sorted(set(body) - set(named))
+    if others:
+        raise tasks.TasksError("bad_request", f"this request takes {', '.join(named)} "
+                                              f"and not: {', '.join(others)}")
+    return body
+
+
+def _events(query: str) -> int:
+    """How many events a question about a job's readers asks for: `events` of its query,
+    a whole number from 1 to `tasks.EVENTS_LIMIT` in digits, and `EVENTS` without it."""
+    asked = _asked(query, "events")
+    if asked is None:
+        return EVENTS
+    if not re.fullmatch(r"[0-9]{1,9}", asked) or not 1 <= int(asked) <= tasks.EVENTS_LIMIT:
+        raise tasks.TasksError("bad_request", "events must be a whole number from 1 to "
+                                              f"{tasks.EVENTS_LIMIT}")
+    return int(asked)
 
 
 def _asked(query: str, key: str) -> str | None:

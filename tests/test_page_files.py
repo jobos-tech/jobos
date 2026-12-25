@@ -30,6 +30,9 @@ LIMIT = 120_000
 # What stands for the parts of an address that the script fills in.
 PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12"}
 
+# What a page key reads and the script does not ask for yet: the page shows no tasks so far.
+UNASKED = ("/v1/owner/jobs/acme/tasks", "/v1/owner/jobs/acme/tasks/12")
+
 
 def read(name):
     return (FILES / name).read_text(encoding="utf-8")
@@ -150,7 +153,10 @@ class Files(unittest.TestCase):
         (block,) = re.findall(r"const ADDRESSES = \{(.*?)\};", self.script, re.DOTALL)
         named = dict(re.findall(r'(\w+): "([^"]*)"', block))
         self.assertEqual(named.pop("session"), "/v1/page/session")
-        self.assertEqual(len(named), len(page.READS), "one address for each kind on the list")
+        for address in UNASKED:
+            self.assertTrue(page.reads("GET", address), address)
+        self.assertEqual(len(named) + len(UNASKED), len(page.READS),
+                         "one address for each kind on the list, or a place in UNASKED")
         for name, address in named.items():
             for part, value in PARTS.items():
                 address = address.replace(part, value)

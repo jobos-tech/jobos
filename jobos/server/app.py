@@ -29,6 +29,18 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/notes/<id>      one note, whole
     POST /v1/owner/jobs/<job>/notes/<id>/remove
     GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind
+    GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages that a reader
+                                              delivered, newest first; `state` narrows them
+    GET  /v1/owner/jobs/<job>/tasks/<id>      one task: its message, what was said before
+                                              and after it, and its drafts
+    POST /v1/owner/jobs/<job>/tasks/<id>/draft
+                                              store the reply that the person is to send
+    POST /v1/owner/jobs/<job>/tasks/<id>/close
+                                              close a task that needs no reply
+    POST /v1/owner/jobs/<job>/tasks/<id>/card
+                                              report the card on which an agent works on it
+    GET  /v1/owner/jobs/<job>/reader          how the reading of chats goes on each computer,
+                                              and the newest events of the job's readers
     POST /v1/owner/stop                       end the server
     GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its
                                               sound, as an MP4 file
@@ -40,7 +52,7 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
     POST /v1/page/session          exchange a ticket for a page key
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
-timeline, frame, play, meetings and transcripts, and nothing else.
+timeline, frame, play, meetings, transcripts and tasks, and nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
@@ -98,7 +110,7 @@ _STATUS = {
     "no_picture": 404, "several_clients": 409, "no_ffmpeg": 503, "timeout": 504,
     "not_kept": 410, "no_meeting": 404, "no_ffprobe": 503,
     "bad_note": 400, "bad_query": 400, "no_note": 404, "other_kind": 409,
-    "bad_request": 400,
+    "bad_request": 400, "not_found": 404, "not_allowed": 409,
 }
 
 
@@ -471,6 +483,10 @@ class Handler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/brief", path)
             if method == "GET" and match:
                 return 200, service.brief(match.group(1))
+            # A job's tasks and its readers: `jobos.server.tasks_api` answers all of it.
+            answer = tasks_api.owner(self, method, path, url.query)
+            if answer is not None:
+                return answer
             # The page, from here to the end: `jobos.server.page` answers all of it. These
             # two are the owner's as those above are, and a page key reads the second.
             if (method, path) == ("POST", "/v1/owner/page-ticket"):

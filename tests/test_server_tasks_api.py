@@ -1,6 +1,7 @@
 """The server's side of tasks: the records of tasks as a part of the server's records, and
-the two addresses of a reader, asked of a real listener: what each one answers, what it
-refuses, who may ask, and that a client reads and files for its own job alone."""
+the two addresses of a reader and the six of the owner's side, asked of a real listener:
+what each one answers, what it refuses, who may ask, and that two jobs never see each
+other's messages and tasks."""
 
 import contextlib
 import gc
@@ -20,6 +21,7 @@ from unittest import mock
 from jobos.server import app, tasks_api
 from jobos.server import notes as notes_module
 from jobos.server import store as store_module
+from jobos.server import tasks as tasks_module
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -466,6 +468,474 @@ class Faults(AddressCase):
             self.assertEqual(self.plan()["since"], 0)
             self.assertEqual(self.deliver(read(said(5))), {"ok": True, "filed": 1, "closed": 0})
         self.assertEqual(self.kept()["tasks"], 1)
+
+
+TASKS, READER = "/v1/owner/jobs/acme/tasks", "/v1/owner/jobs/acme/reader"
+LISTED = {"id", "state", "why", "note", "card", "filed", "closed", "source", "conversation",
+          "title", "message", "version", "author", "text", "draft"}
+"""What the list says of a task, and what one task says besides."""
+WHOLE = LISTED | {"asked", "earlier", "later", "drafts"}
+
+
+class OwnerCase(AddressCase):
+    """The owner's side: a task of `acme` is filed through the reader's address, and asked
+    for and changed through the owner's."""
+
+    def filed(self, number=5, text="Please send the report.", chat=CHAT, token=None):
+        """The id of a task that waits: a message of somebody else was delivered."""
+        self.deliver(read(said(number, text), chat=chat), token=token,
+                     **{"list": [listed(chat)]})
+        job = "globex" if token == self.other_token else "acme"
+        [task] = [task for task in self.tasks.tasks(job)
+                  if (task["conversation"], task["message"]) == (chat, str(SINCE + number))]
+        return task["id"]
+
+    def listing(self, query="", job="acme"):
+        status, answer = self.ask("GET", f"/v1/owner/jobs/{job}/tasks{query}")
+        self.assertEqual((status, set(answer)), (200, {"tasks"}), answer)
+        return answer["tasks"]
+
+    def one(self, identifier, job="acme"):
+        status, answer = self.ask("GET", f"/v1/owner/jobs/{job}/tasks/{identifier}")
+        self.assertEqual((status, set(answer)), (200, {"task"}), answer)
+        return answer["task"]
+
+    def change(self, identifier, what, body=None, job="acme", **more):
+        """One request that changes a task. Returns `(status, answer)`."""
+        return self.ask("POST", f"/v1/owner/jobs/{job}/tasks/{identifier}/{what}", body, **more)
+
+    def unchanged(self, identifier, call, *args, **more):
+        """That a request leaves a task as it was. Returns what the request returned."""
+        before = self.tasks.task("acme", identifier)
+        result = call(*args, **more)
+        self.assertEqual(self.tasks.task("acme", identifier), before)
+        return result
+
+
+class Listing(OwnerCase):
+    def test_the_tasks_of_a_job_are_answered_as_the_records_give_them(self):
+        self.assertEqual(self.ask("GET", TASKS), (200, {"tasks": []}))
+        first = self.filed(5)
+        self.clock.now += 60
+        second = self.filed(6, "And the chart, please.", OTHER_CHAT)
+        self.tasks.draft("acme", second, "Both are attached.")
+        found = self.listing()
+        self.assertEqual([task["id"] for task in found], [second, first], "newest first")
+        self.assertEqual(found, self.tasks.tasks("acme"))
+        self.assertEqual(found[1], {
+            "id": first, "state": "new", "why": None, "note": "", "card": None,
+            "filed": self.clock.now - 60, "closed": None, "source": "teams",
+            "conversation": CHAT, "title": "Ben Sample", "message": str(SINCE + 5),
+            "version": 1, "author": "Ben Sample", "text": "Please send the report.",
+            "draft": None})
+        self.assertEqual((set(found[0]), found[0]["state"], found[0]["draft"]),
+                         (LISTED, "ready", "Both are attached."))
+        self.assertEqual(self.listing(job="globex"), [])
+
+    def test_a_state_narrows_the_list_and_without_one_all_are_given(self):
+        ids = {}
+        for number, state in enumerate(("new", "working", "ready", "closed")):
+            ids[state] = self.filed(5 + number, chat=f"19:{state}@thread.v2")
+            self.clock.now += 1
+        self.tasks.card("acme", ids["working"], "card-1", "working")
+        self.tasks.draft("acme", ids["ready"], "It is attached.")
+        self.tasks.close("acme", ids["closed"], "dismissed")
+        for state, identifier in ids.items():
+            self.assertEqual([task["id"] for task in self.listing(f"?state={state}")],
+                             [identifier], state)
+        self.assertEqual([task["id"] for task in self.listing("?state=open")],
+                         [ids["ready"], ids["working"], ids["new"]])
+        self.assertEqual(len(self.listing()), 4)
+        self.assertEqual(len(self.listing("?states=new")), 4, "another key asks for no state")
+        self.assertEqual([task["id"] for task in self.listing("?state=closed&state=new")],
+                         [ids["closed"]], "of a key that is given twice the first value counts")
+        for query in ("?state=done", "?state=", "?state=NEW", "?state=new,ready",
+                      "?state=&state=new"):
+            why = self.refused((400, "bad_request"), "GET", TASKS + query)
+            self.assertEqual(why, "state must be one of: open, new, working, ready, closed")
+
+    def test_one_task_is_answered_whole_or_as_not_found(self):
+        self.deliver(read(said(3, "Good morning."), own(4, "Good morning to you."), said(5),
+                          said(6, "Today, if you can.")))
+        identifier = self.tasks.tasks("acme")[1]["id"]
+        draft = self.tasks.draft("acme", identifier, "It is attached.")
+        task = self.one(identifier)
+        self.assertEqual(task, self.tasks.task("acme", identifier))
+        self.assertEqual(set(task), WHOLE)
+        self.assertEqual((task["asked"]["text"], task["asked"]["author"], task["asked"]["own"]),
+                         ("Please send the report.", "Ben Sample", False))
+        self.assertEqual([(said["text"], said["own"]) for said in task["earlier"]],
+                         [("Good morning.", False), ("Good morning to you.", True)])
+        self.assertEqual([said["text"] for said in task["later"]], ["Today, if you can."])
+        self.assertEqual(task["drafts"], [draft])
+        for missing in ("999", "0", "abc", "1.0", "-1", f"{identifier}x"):
+            why = self.refused((404, "not_found"), "GET", f"{TASKS}/{missing}")
+            self.assertEqual(why, "this job has no task of that number")
+        self.refused((404, "not_found"), "GET", f"/v1/owner/jobs/globex/tasks/{identifier}")
+
+    def test_a_job_that_the_server_does_not_have_is_said_at_every_address(self):
+        identifier = self.filed()
+        nowhere = "/v1/owner/jobs/nowhere"
+        for method, path, body in (
+                ("GET", f"{nowhere}/tasks", None), ("GET", f"{nowhere}/tasks/{identifier}", None),
+                ("POST", f"{nowhere}/tasks/{identifier}/draft", {"text": "It is attached."}),
+                ("POST", f"{nowhere}/tasks/{identifier}/close", {"why": "dismissed"}),
+                ("POST", f"{nowhere}/tasks/{identifier}/card",
+                 {"card": "card-1", "state": "working"}),
+                ("GET", f"{nowhere}/reader", None)):
+            why = self.refused((404, "no_job"), method, path, body)
+            self.assertIn("nowhere", why)
+        self.assertEqual(self.one(identifier)["state"], "new")
+
+    def test_nothing_else_is_served_under_these_addresses(self):
+        identifier = self.filed()
+        one = f"{TASKS}/{identifier}"
+        for method, path in (("POST", TASKS), ("PUT", TASKS), ("POST", one), ("PUT", one),
+                             ("GET", f"{one}/draft"), ("GET", f"{one}/close"),
+                             ("GET", f"{one}/card"), ("PUT", f"{one}/draft"),
+                             ("POST", f"{one}/draft/again"), ("POST", f"{one}/dismiss"),
+                             ("POST", f"{one}/remove"), ("GET", f"{TASKS}/"),
+                             ("POST", READER), ("GET", f"{READER}/events"),
+                             ("GET", "/v1/owner/jobs/acme/readers")):
+            body = None if method == "GET" else {"text": "Anew.", "why": "dismissed"}
+            status, answer = self.unchanged(identifier, self.ask, method, path, body)
+            self.assertEqual((status, answer["error"]), (404, "not_found"), (method, path))
+            self.assertEqual(answer["message"], "there is nothing at this address")
+
+
+class Changing(OwnerCase):
+    def test_a_draft_is_stored_and_answered_and_its_task_is_ready(self):
+        identifier = self.filed()
+        self.clock.now += 30
+        status, answer = self.change(identifier, "draft", {"text": "It is attached."})
+        self.assertEqual((status, answer), (201, {"draft": {
+            "id": answer["draft"]["id"], "task": identifier, "conversation": CHAT,
+            "state": "ready", "text": "It is attached.", "created": self.clock.now,
+            "replaced": None, "sent": None}}))
+        [task] = self.listing("?state=ready")
+        self.assertEqual((task["id"], task["draft"]), (identifier, "It is attached."))
+        status, newer = self.change(identifier, "draft", {"text": "It is attached, anew."})
+        self.assertEqual(status, 201)
+        self.assertEqual([(draft["state"], draft["text"]) for draft in
+                          self.one(identifier)["drafts"]],
+                         [("superseded", "It is attached."), ("ready", "It is attached, anew.")])
+
+    def test_a_draft_that_cannot_be_stored_is_refused_and_nothing_is_kept(self):
+        identifier = self.filed()
+        for body, says in (({}, "text must be text"), ({"text": None}, "text must be text"),
+                           ({"text": 5}, "text must be text"),
+                           ({"text": " \n"}, "text must hold the words of the draft"),
+                           ({"text": "x" * 6001}, "text is longer than 6000 characters"),
+                           (b"", "text must be text")):
+            status, answer = self.unchanged(identifier, self.change, identifier, "draft", body)
+            self.assertEqual((status, answer), (400, {"error": "bad_request", "message": says}))
+        self.assertEqual(self.change(identifier, "draft", {"text": "x" * 6000})[0], 201)
+        self.refused((404, "not_found"), "POST", f"{TASKS}/999/draft", {"text": "Words."})
+        self.tasks.close("acme", identifier, "dismissed")
+        status, answer = self.unchanged(identifier, self.change, identifier, "draft",
+                                        {"text": "Too late."})
+        self.assertEqual((status, answer["error"]), (409, "not_allowed"))
+
+    def test_a_long_draft_of_characters_beyond_the_basic_plane_has_to_be_sent_as_utf8(self):
+        """A request that stores a draft keeps the 64 KiB of the others. A draft of 6,000
+        characters fits in them, but for one whose characters are written as escapes of
+        twelve bytes each."""
+        identifier = self.filed()
+        text = "\U0001f600" * 6000
+        escaped = json.dumps({"text": text}).encode()
+        self.assertEqual(len(escaped), 6000 * 12 + 12)
+        self.unchanged(identifier, self.refused, (413, "too_large"), "POST",
+                       f"{TASKS}/{identifier}/draft", escaped)
+        as_utf8 = json.dumps({"text": text}, ensure_ascii=False).encode("utf-8")
+        self.assertEqual(len(as_utf8), 6000 * 4 + 12)
+        status, answer = self.change(identifier, "draft", as_utf8)
+        self.assertEqual((status, answer["draft"]["text"]), (201, text))
+
+    def test_a_task_is_closed_as_dismissed_or_as_needing_no_reply(self):
+        first, second = self.filed(5), self.filed(6, chat=OTHER_CHAT)
+        self.clock.now += 60
+        status, answer = self.change(first, "close", {"why": "dismissed",
+                                                      "note": "Answered by telephone."})
+        self.assertEqual((status, set(answer), set(answer["task"])), (200, {"task"}, LISTED))
+        self.assertEqual(answer["task"], self.tasks.tasks("acme", "closed")[0])
+        self.assertEqual((answer["task"]["id"], answer["task"]["why"], answer["task"]["note"],
+                          answer["task"]["closed"]),
+                         (first, "dismissed", "Answered by telephone.", self.clock.now))
+        status, answer = self.change(second, "close", {"why": "no_reply"})
+        self.assertEqual((status, answer["task"]["state"], answer["task"]["why"],
+                          answer["task"]["note"]), (200, "closed", "no_reply", ""))
+        again = self.unchanged(first, self.change, first, "close", {"why": "no_reply",
+                                                                    "note": "Nothing to send."})
+        self.assertEqual((again[0], again[1]["task"]["why"]), (200, "dismissed"),
+                         "closing a closed task answers what it is")
+
+    def test_a_closing_that_the_records_do_not_allow_is_refused(self):
+        identifier = self.filed()
+        for body, says in (({}, "why must be one of: dismissed, no_reply"),
+                           ({"why": "sent"}, "why must be one of: dismissed, no_reply"),
+                           ({"note": "Not for me."}, "why must be one of: dismissed, no_reply"),
+                           ({"why": "dismissed", "note": None}, "note must be text"),
+                           ({"why": "dismissed", "note": "n" * 1001},
+                            "note has 1001 characters and may have 1000")):
+            status, answer = self.unchanged(identifier, self.change, identifier, "close", body)
+            self.assertEqual((status, answer), (400, {"error": "bad_request", "message": says}))
+        self.refused((404, "not_found"), "POST", f"{TASKS}/999/close", {"why": "dismissed"})
+        self.tasks.draft("acme", identifier, "It is attached.")
+        status, answer = self.unchanged(identifier, self.change, identifier, "close",
+                                        {"why": "no_reply"})
+        self.assertEqual((status, answer["error"]), (409, "not_allowed"))
+        self.assertIn("draft", answer["message"])
+
+    def test_what_is_reported_of_a_card_is_taken_to_its_task(self):
+        identifier = self.filed()
+        steps = (({"card": "card-1", "state": "queued"}, ("new", None, "")),
+                 ({"card": "card-1", "state": "working"}, ("working", None, "")),
+                 ({"card": "card-1", "state": "blocked", "note": "The sign-in was refused."},
+                  ("working", None, "The sign-in was refused.")),
+                 ({"card": "card-1", "state": "ended"},
+                  ("closed", "no_reply", "The sign-in was refused.")))
+        for body, (state, why, note) in steps:
+            status, answer = self.change(identifier, "card", body)
+            self.assertEqual((status, set(answer), set(answer["task"])), (200, {"task"}, LISTED))
+            task = answer["task"]
+            self.assertEqual((task["id"], task["card"], task["state"], task["why"], task["note"]),
+                             (identifier, "card-1", state, why, note), body)
+        self.assertEqual(self.change(self.filed(6), "card", {"card": 17, "state": "queued"})[1][
+            "task"]["card"], "17", "a card may be named by a number")
+
+    def test_a_report_about_a_card_that_the_records_do_not_allow_is_refused(self):
+        identifier = self.filed()
+        states = "state must be one of: queued, working, blocked, ended"
+        for body, says in (({}, states), ({"card": "card-1"}, states),
+                           ({"card": "card-1", "state": "done"}, states),
+                           ({"state": "working"}, "card must be text"),
+                           ({"card": " ", "state": "working"}, "card must be the id of the card"),
+                           ({"card": "c" * 101, "state": "working"},
+                            "card has 101 characters and may have 100"),
+                           ({"card": "card-1", "state": "working", "note": "n" * 1001},
+                            "note has 1001 characters and may have 1000")):
+            status, answer = self.unchanged(identifier, self.change, identifier, "card", body)
+            self.assertEqual((status, answer), (400, {"error": "bad_request", "message": says}))
+        self.refused((404, "not_found"), "POST", f"{TASKS}/999/card",
+                     {"card": "card-1", "state": "working"})
+        self.assertEqual(self.change(identifier, "card", {"card": "card-1",
+                                                          "state": "working"})[0], 200)
+        status, answer = self.unchanged(identifier, self.change, identifier, "card",
+                                        {"card": "card-2", "state": "blocked"})
+        self.assertEqual((status, answer), (409, {"error": "not_allowed",
+                                                  "message": "this task has another card"}))
+
+    def test_a_key_that_an_address_does_not_name_is_refused_so_that_it_is_noticed(self):
+        identifier = self.filed()
+        for what, body, unknown in (
+                ("draft", {"text": "It is attached.", "txt": "It is."}, "txt"),
+                ("draft", {"text": "It is attached.", "note": "A note."}, "note"),
+                ("close", {"why": "dismissed", "notes": "Not for me."}, "notes"),
+                ("close", {"why": "dismissed", "text": "Not for me."}, "text"),
+                ("card", {"card": "card-1", "state": "working", "status": "working"}, "status"),
+                ("card", {"card": "card-1", "state": "working", "why": "no_reply"}, "why")):
+            status, answer = self.unchanged(identifier, self.change, identifier, what, body)
+            self.assertEqual((status, answer["error"]), (400, "bad_request"), body)
+            self.assertIn(f"not: {unknown}", answer["message"])
+            for named in set(body) - {unknown}:
+                self.assertIn(named, answer["message"].partition(" and not: ")[0])
+        status, answer = self.change(identifier, "close", {"b": 1, "why": "dismissed", "a": 2})
+        self.assertEqual(answer["message"], "this request takes why, note and not: a, b")
+
+    def test_a_body_that_is_no_json_object_is_refused_as_everywhere(self):
+        identifier = self.filed()
+        for what in ("draft", "close", "card"):
+            for body in (b"not JSON", b"[1]", b'"words"'):
+                status, answer = self.unchanged(identifier, self.change, identifier, what, body)
+                self.assertEqual((status, answer["error"]), (400, "bad_json"), what)
+
+    def test_the_three_requests_that_change_a_task_keep_the_64_kib_of_the_others(self):
+        for number, (what, body, done) in enumerate((
+                ("draft", {"text": "It is attached."}, 201),
+                ("close", {"why": "dismissed"}, 200),
+                ("card", {"card": "card-1", "state": "working"}, 200))):
+            identifier = self.filed(5 + number)
+            why = self.unchanged(identifier, self.refused, (413, "too_large"), "POST",
+                                 f"{TASKS}/{identifier}/{what}", padded(body, 64 * KIB + 1))
+            self.assertIn("64 KiB", why)
+            refusal, connection = self.head_only(f"{TASKS}/{identifier}/{what}", OWNER,
+                                                 64 * KIB + 1)
+            self.assertEqual((refusal, connection), ((413, "too_large"), "close"), what)
+            self.assertEqual(self.change(identifier, what, padded(body, 64 * KIB))[0], done)
+
+    def test_a_write_that_fails_is_the_servers_fault_and_the_same_request_is_done_after_it(self):
+        for number, (what, body, statement, done) in enumerate((
+                ("draft", {"text": "It is attached."}, "INTO drafts", 201),
+                ("close", {"why": "dismissed"}, "SET state = 'closed'", 200),
+                ("card", {"card": "card-1", "state": "working"}, "SET card", 200))):
+            identifier = self.filed(5 + number)
+            failing = Failing(self.store._connection, statement, once=True)
+            with mock.patch.object(self.tasks, "_connection", failing), \
+                    self.assertLogs("jobos.server", "ERROR"):
+                status, answer = self.unchanged(identifier, self.change, identifier, what, body)
+                self.assertEqual((status, answer["error"]), (500, "server"), what)
+                self.assertFalse(self.store._connection.in_transaction)
+                self.assertEqual(self.change(identifier, what, body)[0], done, what)
+
+
+class Readers(OwnerCase):
+    def test_the_health_and_the_events_of_a_jobs_readers_come_in_one_answer(self):
+        self.assertEqual(self.ask("GET", READER), (200, {"readers": [], "events": []}))
+        self.deliver(read(said(5), mark="lost"), **{"list": [listed()]})
+        self.clock.now += 60
+        for _ in range(3):
+            self.deliver(ok=False, error="signed_out",
+                         detail="The application asks for a sign-in.")
+        status, answer = self.ask("GET", READER)
+        self.assertEqual((status, set(answer)), (200, {"readers", "events"}))
+        self.assertEqual(answer, {"readers": self.tasks.reader("acme"),
+                                  "events": self.tasks.events("acme")})
+        [reader] = answer["readers"]
+        self.assertEqual((reader["client"], reader["source"], reader["last"], reader["good"],
+                          reader["error"], reader["detail"], reader["failed"]),
+                         (self.laptop.id, "teams", self.clock.now, self.clock.now - 60,
+                          "signed_out", "The application asks for a sign-in.", 3))
+        self.assertEqual([(event["kind"], event["client"], event["title"])
+                          for event in answer["events"]],
+                         [("failing", self.laptop.id, ""), ("mark_lost", self.laptop.id,
+                                                            "Ben Sample")])
+        self.assertEqual(self.ask("GET", "/v1/owner/jobs/globex/reader"),
+                         (200, {"readers": [], "events": []}))
+
+    def test_the_newest_50_events_are_given_unless_another_number_is_asked_for(self):
+        chats = [f"19:{number}@thread.v2" for number in range(30)]
+        for _ in range(2):
+            self.deliver(*[read(chat=chat, mark="lost") for chat in chats])
+
+        def events(query=""):
+            status, answer = self.ask("GET", READER + query)
+            self.assertEqual(status, 200, answer)
+            return [event["id"] for event in answer["events"]]
+
+        self.assertEqual(events(), list(range(60, 10, -1)))
+        self.assertEqual(tasks_api.EVENTS, 50)
+        self.assertEqual(events("?events=1"), [60])
+        self.assertEqual(events("?events=007"), list(range(60, 53, -1)))
+        self.assertEqual(len(events("?events=500")), 60)
+        self.assertEqual(len(events("?event=1")), 50, "another key asks for no number")
+        self.assertEqual(tasks_module.EVENTS_LIMIT, 500)
+        for query in ("?events=0", "?events=501", "?events=ten", "?events=", "?events=-1",
+                      "?events=1.5", "?events=%2B5", "?events=5%0A", "?events=1e2",
+                      "?events=" + "9" * 30, "?events=%D9%A5", "?events=0x10"):
+            why = self.refused((400, "bad_request"), "GET", READER + query)
+            self.assertEqual(why, "events must be a whole number from 1 to 500", query)
+
+
+class WhoMayAskAsTheOwner(OwnerCase):
+    def requests(self, identifier):
+        """A request to each of the six addresses, with whether a page key may make it."""
+        one = f"{TASKS}/{identifier}"
+        return (("GET", TASKS, None, True), ("GET", one, None, True),
+                ("POST", f"{one}/draft", {"text": "Written by another."}, False),
+                ("POST", f"{one}/close", {"why": "dismissed"}, False),
+                ("POST", f"{one}/card", {"card": "card-9", "state": "working"}, False),
+                ("GET", READER, None, False))
+
+    def test_every_address_is_the_owners_on_this_computer(self):
+        identifier = self.filed()
+        for method, path, body, _ in self.requests(identifier):
+            for token, headers, refusal in (
+                    (None, {}, (401, "unauthorized")), ("wrong", {}, (401, "unauthorized")),
+                    (self.laptop_token, {}, (401, "unauthorized")),
+                    (OWNER, {"X-Forwarded-For": "192.0.2.7"}, (403, "owner_is_local")),
+                    (OWNER, {"Forwarded": "for=192.0.2.7"}, (403, "owner_is_local"))):
+                self.unchanged(identifier, self.refused, refusal, method, path, body,
+                               token=token, headers=headers)
+
+    def test_a_page_key_reads_the_list_and_one_task_and_nothing_else_of_these(self):
+        identifier = self.filed()
+        key = self.page_key()
+        for method, path, body, reads in self.requests(identifier):
+            if reads:
+                status, answer = self.ask(method, path, token=key)
+                self.assertEqual((status, answer), self.ask(method, path), path)
+                self.assertEqual(status, 200)
+                self.refused((403, "page_is_local"), method, path, token=key,
+                             headers={"X-Forwarded-For": "192.0.2.7"})
+                for other in ("POST", "PUT"):
+                    self.unchanged(identifier, self.refused, (403, "page_reads"), other, path,
+                                   {"text": "Written by another."}, token=key)
+            else:
+                self.unchanged(identifier, self.refused, (403, "page_reads"), method, path,
+                               body, token=key)
+        for path in (f"{TASKS}/{identifier}/draft", f"{TASKS}/{identifier}/close",
+                     f"{TASKS}/{identifier}/card", f"{TASKS}/", f"{READER}?events=1"):
+            self.refused((403, "page_reads"), "GET", path, token=key)
+        self.assertEqual(self.ask("GET", f"{TASKS}?state=new", token=key)[1]["tasks"][0]["id"],
+                         identifier, "the key reads a narrowed list as well")
+
+    def test_two_jobs_neither_sees_nor_changes_a_task_of_the_other(self):
+        ours = self.filed(5, "For acme.")
+        theirs = self.filed(5, "For globex.", token=self.other_token)
+        self.assertEqual(ours, 1)
+        self.assertEqual(theirs, 2)
+        for identifier, job, other in ((ours, "acme", "globex"), (theirs, "globex", "acme")):
+            self.assertEqual([task["id"] for task in self.listing(job=job)], [identifier])
+            there = f"/v1/owner/jobs/{other}/tasks/{identifier}"
+            self.refused((404, "not_found"), "GET", there)
+            self.refused((404, "not_found"), "POST", f"{there}/draft", {"text": "Taken over."})
+            self.refused((404, "not_found"), "POST", f"{there}/close", {"why": "dismissed"})
+            self.refused((404, "not_found"), "POST", f"{there}/card",
+                         {"card": "card-1", "state": "ended"})
+            self.assertEqual(self.one(identifier, job)["state"], "new")
+        status, answer = self.ask("GET", "/v1/owner/jobs/globex/reader")
+        self.assertEqual([reader["client"] for reader in answer["readers"]], [self.other.id])
+        self.assertEqual(self.change(theirs, "close", {"why": "dismissed"}, job="globex")[0], 200)
+        self.assertEqual(self.one(ours)["state"], "new")
+
+
+class TheWholeWay(OwnerCase):
+    def test_from_a_colleagues_message_to_a_task_that_is_closed_as_sent(self):
+        # A computer is paired and its reader asks what is known: nothing yet.
+        status, paired = self.ask("POST", "/v1/pair", {
+            "code": self.store.invite("acme"), "name": "desk", "system": "linux"}, token=None)
+        self.assertEqual(status, 201, paired)
+        token = paired["token"]
+        self.assertEqual(self.ask("GET", PLAN, token=token),
+                         (200, {"since": 0, "known": {}, "force": [], "limits": LIMITS}))
+        # Its first pass reads a message of somebody else, which becomes a task.
+        asked = said(5, "Please send the report by Friday.")
+        status, answer = self.ask("POST", PASS, delivery(read(asked), **{"list": [listed()]}),
+                                  token=token)
+        self.assertEqual((status, answer), (200, {"ok": True, "filed": 1, "closed": 0}))
+        [task] = self.listing("?state=new")
+        self.assertEqual((task["author"], task["title"], task["text"], task["draft"]),
+                         ("Ben Sample", "Ben Sample", "Please send the report by Friday.", None))
+        # An agent takes it and stores the reply that the person is to send.
+        self.assertEqual(self.change(task["id"], "card", {"card": "card-1",
+                                                          "state": "working"})[0], 200)
+        self.assertEqual(self.one(task["id"])["asked"]["text"],
+                         "Please send the report by Friday.")
+        self.clock.now += 30
+        status, answer = self.change(task["id"], "draft",
+                                     {"text": "It is attached.\nThe chart is on page two."})
+        self.assertEqual(status, 201, answer)
+        [ready] = self.listing("?state=open")
+        self.assertEqual((ready["id"], ready["state"], ready["draft"]),
+                         (task["id"], "ready", "It is attached.\nThe chart is on page two."))
+        # The next plan has the conversation read at once, for the answer that is awaited.
+        self.assertEqual(self.ask("GET", PLAN, token=token)[1]["force"], [CHAT])
+        # The person sends the draft, and the pass after that reads it as their own message.
+        sent = own(after(self.clock), "It is attached.\nThe chart is on page two.")
+        status, answer = self.ask("POST", PASS, delivery(read(sent)), token=token)
+        self.assertEqual((status, answer), (200, {"ok": True, "filed": 0, "closed": 1}))
+        self.assertEqual(self.listing("?state=open"), [])
+        closed = self.one(task["id"])
+        self.assertEqual((closed["state"], closed["why"], closed["closed"], closed["draft"]),
+                         ("closed", "sent", self.clock.now, None))
+        [draft] = closed["drafts"]
+        self.assertEqual((draft["state"], draft["sent"]), ("sent", {
+            "conversation": CHAT, "message": sent["id"], "share": 1.0, "how": "same"}))
+        self.assertEqual([(said["id"], said["own"]) for said in closed["later"]],
+                         [(sent["id"], True)])
+        self.assertEqual(self.ask("GET", PLAN, token=token)[1]["force"], [])
+        [reader] = self.ask("GET", READER)[1]["readers"]
+        self.assertEqual((reader["client"], reader["failed"]), (paired["client"], 0))
 
 
 if __name__ == "__main__":
