@@ -56,6 +56,8 @@ odd:
   one. For a session that was ended, that list is empty and begins nothing.
 - A tab that the person closed is gone from the list of every tab and stays in the
   session's own list. A tab that the browser unloaded is in both, under another identifier.
+  Any step but a frame loads its page again. The tab has no size then before somebody looks
+  at it, and it draws no frame, whatever changes in its page.
 - `close` answers in three ways: for a session with a process, for one of which the tool
   has only its record, and for one that has nothing.
 - In a browser that is `still`, a hidden tab draws a frame only for a change in its page:
@@ -246,7 +248,7 @@ def step(state, tab, command):
     """What the tool answers to a step in `tab`."""
     if command[:1] == ["screenshot"]:
         changed = tab.pop("changed", False)
-        if tab.get("discarded") or state["still"] and not changed:
+        if tab.get("sizeless") or state["still"] and not changed:
             raise Refused("CDP error (Page.captureScreenshot): timeout after 25000ms: "
                           "chrome.debugger.sendCommand(Page.captureScreenshot).", "timeout")
         return {"origin": tab["url"], "path": command[1],
@@ -580,7 +582,7 @@ class Tool(unittest.TestCase):
         def alter(state):
             (tab,) = [tab for tab in own_tabs(state) if tab["target"] == target]
             state["made"] += 1
-            tab.update(discarded=True, chrome=800 + state["made"],
+            tab.update(discarded=True, sizeless=True, chrome=800 + state["made"],
                        target=hashlib.md5(b"tab %d" % state["made"]).hexdigest().upper())
             return tab["target"]
         return self.change(alter)
@@ -804,6 +806,12 @@ class TheTool(Tool):
         row = self.rows()[1]
         self.assertEqual((row["targetId"], row["discarded"]), (now, False))
         self.assertNotIn("discarded", self.listed()[1])
+        # Scripts run in it, and it still draws nothing.
+        self.script("t3", "() => { document.body.animate([], 300); }")
+        status, said = self.tool("--tab", "t3", "screenshot", str(self.tmp / "frame.jpg"))
+        self.assertEqual((status, said["code"]), (1, "timeout"))
+        self.assertEqual(self.tool("--tab", "t2", "screenshot", str(self.tmp / "frame.jpg"))[0],
+                         0, "the session's other tab draws as before")
 
     def test_close_answers_in_three_ways(self):
         nothing = {"closed": True, "nothingToClose": True, "tabsClosed": [],
@@ -1963,7 +1971,7 @@ class Held(Tool):
 
     def test_no_frame_is_asked_of_a_tab_that_the_browser_has_unloaded(self):
         made, chat = self.started(self.CHAT, self.MAIL)
-        now = self.unloads(self.held[1].id)
+        self.unloads(self.held[1].id)
         (asleep,) = [tab for tab in made.tabs() if not tab.loaded]
         self.forget()
         error = failure(made.frame, asleep)
@@ -1971,23 +1979,28 @@ class Held(Tool):
         self.assertEqual(self.asked(), [EVERY], "the tool is not asked for the frame")
         self.assertEqual(made.frames["asked"], 0)
         self.assertEqual(os.listdir(made.directory), [])
-        # A load wakes the tab, and the tab that was listed then draws.
-        made.load(asleep, self.MAIL)
-        self.assertGreater(made.frame(asleep), 0)
-        self.assertEqual(made.tabs(), [chat, Tab(now, self.MAIL, "Mail", True)])
-        # Every other step is left to the tool, which wakes the tab for it.
-        for name, arguments in STEPS[1:2] + STEPS[3:6]:
+        self.assertGreater(made.frame(chat), 0)
+
+    def test_a_tab_that_was_unloaded_is_woken_by_a_step_and_asked_for_no_frame_again(self):
+        made, chat = self.started(self.CHAT, self.MAIL)
+        now = self.held[1].id
+        for name, arguments in STEPS[:2] + STEPS[3:6]:
             with self.subTest(step=name):
+                # Nothing but this step shows the caller that the tab was unloaded.
                 now = self.unloads(now)
-                asleep = Tab(now, self.MAIL, "Mail", False)
-                self.assertEqual(failure(made.frame, asleep).code, "unloaded")
+                tab = Tab(now, self.MAIL, "Mail", True)
                 self.forget()
-                getattr(made, name)(asleep, *arguments)
+                getattr(made, name)(tab, *arguments)
                 self.assertEqual(self.where(), {now})
                 self.assertTrue(made.tabs()[1].loaded)
+                self.forget()
+                self.assertEqual(failure(made.frame, tab).code, "unloaded")
+                self.assertEqual(self.asked(), [EVERY], "the tool is not asked for the frame")
+        # The caller closes it and opens the address in a new tab, which draws.
+        made.close(tab)
+        self.assertGreater(made.frame(made.open(self.MAIL)), 0)
+        self.assertEqual(made.frames["asked"], 1)
 
-
-class Scripts(Tool):
     def test_a_script_travels_on_standard_input_and_its_value_comes_back(self):
         value = {"rows": [{"id": "1798119990123", "text": "caf\u00e9"}], "n": 2, "none": None}
         made, tab = self.started(answers=[page(value)])

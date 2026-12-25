@@ -153,9 +153,11 @@ def replaced() -> BrowserError:
 
 
 def unloaded() -> BrowserError:
-    """The error for a frame of a tab that the browser has unloaded."""
-    return BrowserError("unloaded", "The browser has unloaded the tab, and it draws no frame "
-                                    "before a page is loaded in it again.")
+    """The error for a frame of a tab that the browser has unloaded at some time. Its page can
+    be loaded again, but the tab then has no size before somebody looks at it, and draws
+    nothing. The caller closes it and opens the address in a new tab."""
+    return BrowserError("unloaded", "The browser has unloaded the tab to save memory, and such "
+                                    "a tab draws no frame again while it is hidden.")
 
 
 def out_of_time(doing: str) -> BrowserError:
@@ -617,9 +619,12 @@ class ChromeUse:
       left there, it holds up the end of the session for some seconds. Anything else is
       told as `replaced`, and the caller lists its tabs anew and finds its page by the
       address. A tab that the browser unloads is such a tab, because it gets another
-      identifier. A step in an unloaded tab wakes it, but for a frame, which is refused
-      as `unloaded`: a frame asked of such a tab leaves a stale entry in the session's
-      own list.
+      identifier.
+    - A step in an unloaded tab loads its page again, but for a frame, which is refused as
+      `unloaded`: a frame asked of such a tab leaves a stale entry in the session's own
+      list. It is refused also once the page is loaded again. The tab has no size then
+      before somebody looks at it, so that it draws nothing, and the tool would give up
+      each frame after its 25 seconds. A new tab for the address draws at once.
     - Nothing is asked while the tool's connection to the browser does not accept. Without
       it the tool can open a page of its own through the system, which starts a browser, and
       JobOS never starts one.
@@ -652,6 +657,7 @@ class ChromeUse:
         self._version: tuple[int, ...] | None = None
         self._begun = False
         self._names: dict[str, str] = {}        # the tool's name of each tab at the last list
+        self._unloaded: set[str] = set()        # the tabs that a list showed as unloaded
 
     def tabs(self) -> list[Tab]:
         """The session's tabs as the browser has them now, each with the identifier, the
@@ -730,7 +736,8 @@ class ChromeUse:
         the deadline of the pass ends the wait before that, and the next step then waits
         until the tool has given the frame up.
         """
-        if self._own(tab, "draw a frame").get("discarded") is True:
+        self._own(tab, "draw a frame")
+        if tab.id in self._unloaded:
             raise unloaded()
         # What comes of the script decides nothing. A page that draws by itself needs none,
         # and what keeps the tool from the page is told by the picture.
@@ -869,24 +876,22 @@ class ChromeUse:
             raise out_of_time(doing)
         return left
 
-    def _own(self, tab: Tab, doing: str) -> dict:
-        """The row that the tool's list of every tab has for `tab` now, where the tab is
-        the session's own. The steps that follow are asked under the name in that row."""
+    def _own(self, tab: Tab, doing: str) -> None:
+        """Make sure of `tab` before a step in it: the tool's list of every tab has it as one
+        of the session's own. The steps that follow are asked under its name in that list."""
         self._in_time(doing)
         held = getattr(tab, "id", None)
         if not isinstance(held, str) or not _TARGET.fullmatch(held):
             raise refusal()
         if not self._begun:
             raise replaced()        # the session that had the tab is gone, and it with it
-        rows = self._mine()
-        for row in rows:
-            if row["targetId"] == held:
-                return row
-        raise self._missing(held, rows)
+        self._mine()
+        if held not in self._names:
+            raise self._missing(held)
 
-    def _missing(self, held: str, rows: list[dict]) -> BrowserError:
-        """The error for a tab with the identifier `held`, which none of the session's
-        `rows` in the list of every tab has.
+    def _missing(self, held: str) -> BrowserError:
+        """The error for a tab with the identifier `held`, which none of the session's own
+        rows in the list of every tab has.
 
         The session's own list keeps a tab that the person has closed. Such a tab is closed
         for the tool as well, under the name that the list has just given it, and whatever
@@ -900,7 +905,7 @@ class ChromeUse:
             error = closed()
             with contextlib.suppress(BrowserError):
                 self._ask(["tab", "close", names[0]], 30, "close a tab")
-        if not rows:
+        if not self._names:
             self._forget()      # a session without a tab is begun anew by the next tab
         return error
 
@@ -922,6 +927,7 @@ class ChromeUse:
         rows = answer.get("browserTabs")
         mine = [row for row in rows if _is_own(row)] if isinstance(rows, list) else []
         self._names = {row["targetId"]: row["tabId"] for row in mine}
+        self._unloaded.update(row["targetId"] for row in mine if row.get("discarded") is True)
         return mine
 
     def _name_group(self) -> None:
@@ -931,7 +937,7 @@ class ChromeUse:
             pass        # the group then keeps the title the tool gave it
 
     def _forget(self) -> None:
-        self._begun, self._names = False, {}
+        self._begun, self._names, self._unloaded = False, {}, set()
 
     @contextlib.contextmanager
     def _waited(self) -> Iterator[None]:
