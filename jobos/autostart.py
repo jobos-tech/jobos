@@ -12,6 +12,22 @@ installation, so that nothing depends on a `jobos` command being found by the se
 starts the entry. Everything is the account's own: nothing here asks for elevated rights or
 writes outside the account's directories.
 
+The three ways differ in what they do about a role that has ended. systemd and launchd start it
+again after a failure, and not after it ended well, so the commands that stop a role still end
+it. Windows starts a role at login and at no other time.
+
+systemd starts the recorder again ten seconds after every failure. The server's unit has
+systemd wait longer after each failure, from ten seconds up to five minutes (`RestartSteps=`
+and `RestartMaxDelaySec=`): a server that cannot start as it is set up, with a wrong value in
+its settings or with its address taken by another server, fails at every start, and would be
+started every ten seconds for as long as the person is logged in. Once the cause is corrected,
+the next start brings the server back, at most five minutes later. systemd knows the two keys
+since version 254; an older one passes over them and keeps the ten seconds. The recorder's unit
+has neither key: a recorder that failed has to come back at once, and systemd counts the
+failures until the unit is stopped, so a wait that has grown would stay long for the rest of a
+login. launchd has no such keys: its pause between two starts is always the same. Windows
+starts nothing again.
+
 A second, separate copy of JobOS on the account, which `JOBOS_HOME` sets apart, has entries of
 its own. Their names carry eight hexadecimal digits of the SHA-256 of that directory, and they
 pass the directory on with `--home`, so neither copy's `off` touches the other's entry.
@@ -76,7 +92,7 @@ Description=JobOS {noun}
 ExecStart={command}
 Restart=on-failure
 RestartSec=10
-# The stop signal goes to the main process alone, which ends what it started itself and
+{more}# The stop signal goes to the main process alone, which ends what it started itself and
 # closes its recordings. It has a minute for that.
 KillMode=mixed
 TimeoutStopSec={stop}
@@ -84,6 +100,10 @@ TimeoutStopSec={stop}
 [Install]
 WantedBy=default.target
 """
+
+_WAITS_LONGER = "RestartSteps=5\nRestartMaxDelaySec=300\n"
+"""What the server's unit holds beside `RestartSec=`: systemd waits longer after each failure,
+in five steps from those ten seconds to five minutes, and five minutes from then on."""
 
 
 class Unsupported(Exception):
@@ -360,8 +380,10 @@ class _Systemd:
         self.how = f"the systemd user unit {self.unit}"
 
     def text(self) -> str:
-        return _UNIT.format(noun=_NOUN[self.role], stop=STOP_SECONDS, command=" ".join(
-            _systemd_word(word) for word in command(self.role)))
+        return _UNIT.format(
+            noun=_NOUN[self.role], stop=STOP_SECONDS,
+            more=_WAITS_LONGER if self.role == "server" else "",
+            command=" ".join(_systemd_word(word) for word in command(self.role)))
 
     def ready(self) -> None:
         if not _yes("systemctl", "--user", "show-environment"):

@@ -262,7 +262,7 @@ Description=JobOS {noun}
 ExecStart={command}
 Restart=on-failure
 RestartSec=10
-# The stop signal goes to the main process alone, which ends what it started itself and
+{more}# The stop signal goes to the main process alone, which ends what it started itself and
 # closes its recordings. It has a minute for that.
 KillMode=mixed
 TimeoutStopSec=60
@@ -270,6 +270,10 @@ TimeoutStopSec=60
 [Install]
 WantedBy=default.target
 """
+
+LONGER = "RestartSteps=5\nRestartMaxDelaySec=300\n"
+"""What the server's unit holds beside the two keys about a failed start, and the recorder's
+does not."""
 
 SERVER, CLIENT = "jobos-server.service", "jobos-client.service"
 RELOAD = ["systemctl", "--user", "daemon-reload"]
@@ -285,10 +289,15 @@ class Systemd(Fixture):
     def unit(self, name):
         return self.home / ".config" / "systemd" / "user" / name
 
+    def starts_again(self, name):
+        """The lines of a unit that say when systemd starts its program again."""
+        return [line for line in self.unit(name).read_text(encoding="utf-8").splitlines()
+                if line.startswith("Restart")]
+
     def test_on_writes_the_unit_reloads_and_enables_it_with_a_start(self):
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
-            noun="recorder", command="/opt/py/bin/python3 -m jobos client run"))
+            noun="recorder", more="", command="/opt/py/bin/python3 -m jobos client run"))
         self.assertEqual(self.changes(), [RELOAD, systemctl("enable", "--now", CLIENT)])
         found = self.manager()
         self.assertEqual(found["reloads"], [[CLIENT]], "the unit was there when systemd looked")
@@ -302,8 +311,18 @@ class Systemd(Fixture):
     def test_the_servers_unit_runs_the_server(self):
         autostart.on("server")
         self.assertEqual(self.unit(SERVER).read_text(encoding="utf-8"), UNIT.format(
-            noun="server", command="/opt/py/bin/python3 -m jobos server run"))
+            noun="server", more=LONGER, command="/opt/py/bin/python3 -m jobos server run"))
         self.assertFalse(self.unit(CLIENT).exists())
+
+    def test_only_the_server_is_started_again_more_seldom_after_each_failed_start(self):
+        """A server that cannot start as it is set up would otherwise be started every ten
+        seconds for as long as the person is logged in. A recorder that failed has to come
+        back at once, every time."""
+        for role in autostart.ROLES:
+            autostart.on(role)
+        self.assertEqual(self.starts_again(SERVER), [
+            "Restart=on-failure", "RestartSec=10", "RestartSteps=5", "RestartMaxDelaySec=300"])
+        self.assertEqual(self.starts_again(CLIENT), ["Restart=on-failure", "RestartSec=10"])
 
     def test_on_says_that_the_server_stops_at_logout_unless_the_account_lingers(self):
         said = autostart.on("server")
@@ -573,7 +592,7 @@ class Systemd(Fixture):
         self.unit(CLIENT).write_text("[Unit]\nDescription=an older text\n", encoding="utf-8")
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
-            noun="recorder", command="/opt/py/bin/python3 -m jobos client run"))
+            noun="recorder", more="", command="/opt/py/bin/python3 -m jobos client run"))
         self.assertEqual(self.changes()[2:], [RELOAD, systemctl("enable", "--now", CLIENT),
                                               systemctl("restart", CLIENT)])
         self.assertIn("was started now", said)
