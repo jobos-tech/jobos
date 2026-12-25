@@ -47,6 +47,11 @@ to five seconds, as `status` looks. A role that does not run by then is said to 
 right after its start, with where what it printed can be read: the journal for a systemd
 unit, and on the other systems the log file that the entry gives the role.
 
+On a Mac a person can switch off under Login Items in System Settings what launchd starts. macOS
+then ends the program and does not start it at the next login, and leaves the agent's file as it
+is. `status` and `on` therefore ask macOS, through the helper application where it is there, and
+say that the entry is switched off in the place of saying that it starts the role.
+
 Other code calls `on`, `off` and `status`. The first two raise `Unsupported` or `Failed` when
 they cannot do what was asked, and `on` raises `NotRunning` where it has installed the entry
 and the role does not run.
@@ -199,8 +204,10 @@ def on(role: str) -> str:
         way.ready()
         there = runs(role)
         if there and way.current():
+            off = _switched_off(way)
             return (f"{_capital(way.how)} is already installed, and the {noun} runs. Nothing "
-                    "was changed.")
+                    "was changed." + (f"\nThe {noun} does not start when you log in: {off}"
+                                      if off else ""))
         active = way.active()
         by_hand = there and not active
         if not by_hand:
@@ -211,7 +218,10 @@ def on(role: str) -> str:
             way.install(start=not by_hand, active=active)
     except OSError as error:
         raise Failed(f"{way.how} could not be installed: {error}") from None
-    said = [f"{_capital(way.how)} is installed: the {noun} starts when you log in."]
+    off = _switched_off(way)
+    said = [f"{_capital(way.how)} is installed" + (
+        f", but the {noun} does not start when you log in: {off}" if off else
+        f": the {noun} starts when you log in.")]
     if refused:
         raise NotRunning(said[0], f"{refused}\nThe {noun} starts once the file is corrected, "
                                   f"at the next login or with `jobos {role} autostart on` again.",
@@ -273,13 +283,22 @@ def status(role: str) -> dict:
         installed = way.installed()
     except (Failed, OSError):
         installed = False
-    if installed:
+    off = _switched_off(way) if installed else ""
+    if off:
+        entry = f"The {noun} does not start when you log in: {way.how} is installed, but {off}"
+    elif installed:
         entry = f"The {noun} starts when you log in: {way.how} is installed."
     else:
         entry = (f"Nothing starts the {noun} when you log in: {way.how} is not installed. "
                  f"`jobos {role} autostart on` installs it.")
     return {"installed": installed, "running": there, "how": way.how,
             "detail": f"{entry}\n{now}"}
+
+
+def _switched_off(way) -> str:
+    """The end of a sentence that says why an installed entry does not start its role at
+    login; empty where nothing is known to keep it from that. Only macOS is asked."""
+    return way.switched_off() if isinstance(way, _Launchd) else ""
 
 
 def runs(role: str) -> bool:
@@ -582,21 +601,24 @@ class _Launchd:
         settings = files.read_json(paths.dirs().config / "recorder.json")
         return macos.app_program(settings if isinstance(settings, dict) else {})
 
-    def definition(self) -> bytes:
-        """The agent's file: the role is started when the agent is loaded and again after a
-        failure, has a minute to end, and writes to a log in the state directory."""
-        run = command(self.role)
+    def words(self) -> list[str]:
+        """The command that launchd runs."""
         if self.role == "client":
             # macOS holds the program that launchd starts responsible for all that it starts,
             # and gives the permission to record to that program. So launchd starts the helper
             # application, which holds the permissions and runs the recorder as its child.
-            run = [self.helper(), "run", *run]
+            return [self.helper(), "run", *command(self.role)]
+        return command(self.role)
+
+    def definition(self) -> bytes:
+        """The agent's file: the role is started when the agent is loaded and again after a
+        failure, has a minute to end, and writes to a log in the state directory."""
         log = str(paths.dirs().state / f"{self.role}.log")
         # launchd's `PATH` lacks the directories of package managers, where ffmpeg is.
         ffmpeg = shutil.which("ffmpeg")
         return plistlib.dumps({
             "Label": self.label,
-            "ProgramArguments": run,
+            "ProgramArguments": self.words(),
             "RunAtLoad": True,
             "KeepAlive": {"SuccessfulExit": False},
             "ExitTimeOut": STOP_SECONDS,
@@ -623,6 +645,21 @@ class _Launchd:
         return self.path.is_file()
 
     installed = exists
+
+    def switched_off(self) -> str:
+        """Where the person has switched the agent off under Login Items, the end of the
+        sentence that says so, and otherwise nothing.
+
+        macOS tells this to an application, so the helper application is asked. Where it is
+        not there, or is one of an older JobOS, which has no such answer, nothing is known.
+        """
+        try:
+            said = _ask(self.helper(), "agent", str(self.path)).stdout.strip()
+        except (Failed, OSError):
+            return ""
+        # macOS lists an agent by the file name of the program that launchd starts.
+        return (f"{Path(self.words()[0]).name} is switched off in System Settings, under "
+                "General, Login Items. Switch it on there." if said == "off" else "")
 
     def current(self) -> bool:
         """Whether the agent's file is there as `install` would leave it."""

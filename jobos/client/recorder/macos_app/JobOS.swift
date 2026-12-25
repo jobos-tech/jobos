@@ -15,6 +15,9 @@
 //                                       the microphone is "granted", "denied" or "unknown"
 //   JobOS                               ask the person for what is missing
 //   JobOS --for PID                     the same, for as long as the process PID runs
+//   JobOS agent PLIST                   whether macOS starts the launchd agent of the file PLIST
+//                                       at login: "on", "off" when the person switched it off
+//                                       under Login Items in System Settings, or "unknown"
 //   JobOS run PROGRAM ARGUMENT...       run a program, and pass a request to stop on to it
 //
 // `run` is for starting the recorder itself. macOS holds the program that launchd started
@@ -31,6 +34,7 @@
 import AVFoundation
 import AppKit
 import ScreenCaptureKit
+import ServiceManagement
 
 // The capture module reads these two exit codes: STOPPED and REFUSED in macos.py.
 let stoppedByPerson: Int32 = 5
@@ -361,6 +365,12 @@ case "sound":
     sound()
 case "state":
     print(String(data: try! JSONSerialization.data(withJSONObject: state(), options: .sortedKeys), encoding: .utf8)!)
+case "agent" where words.count == 2:
+    switch SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: words[1])) {
+    case .enabled: print("on")
+    case .requiresApproval: print("off")
+    default: print("unknown")
+    }
 case "--for" where words.count == 2:
     // macOS opened this application for a program that waits for it, and that program is no
     // parent of it. Once it has ended nobody waits for the person's answers any more.
@@ -374,5 +384,5 @@ case nil:
 default:
     // Finder and launchd can add arguments of their own when a person opens the application.
     if words[0].hasPrefix("-") { ask() }
-    fail("usage: JobOS [--for PID | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
+    fail("usage: JobOS [--for PID | agent PLIST | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
 }
