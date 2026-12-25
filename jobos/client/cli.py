@@ -448,8 +448,10 @@ def _allow(args: argparse.Namespace) -> int:
         return _allow_macos(cfg)
 
     if not describe.runs(_read(pairing.ring_dir(dirs) / "status.json"), time.time()):
+        # The command that starts it is the one that `jobos client status` names.
+        start = describe.START_AT_LOGIN if _starts_at_login() else describe.START
         print("jobos: the recorder is not running, and it is the recorder that asks the "
-              f"desktop. {describe.START}", file=sys.stderr)
+              f"desktop. {start}", file=sys.stderr)
         return 1
     state = Path(cfg["state_dir"])
     request, asked = state / "allow-screen.request", secrets.token_hex(8)

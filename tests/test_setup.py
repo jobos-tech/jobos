@@ -1052,7 +1052,21 @@ class OnOneComputer(Computer):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.clock.now, NOW + setup.WAIT_SECONDS,
                          "a minute to come up, and none to record for a recorder that is away")
-        self.assertIn("The recorder has not run yet. Start it with: jobos client run", out)
+        # The setup has installed the entry that starts the recorder at login, and says what
+        # `jobos client status` says where there is one.
+        self.assertIn("The recorder has not run yet. Start it with: jobos client autostart on\n",
+                      out)
+        self.assertNotIn("Start it with: jobos client run", out)
+
+    def test_a_recorder_that_was_to_be_started_by_hand_is_said_to_start_with_run(self):
+        """The setup installed no entry for the recorder, so nothing but `jobos client run`
+        starts it. What the setup did itself decides the command, and the system is not
+        asked."""
+        code, out, err = self.first_run([None, "No"], job="Acme Ltd")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.starts.roles, ["server"], "no entry for the recorder")
+        self.assertIn("The recorder has not run yet. Start it with: jobos client run\n", out)
+        self.assertNotIn("jobos client autostart on", out)
 
     def test_hermes_is_offered_where_it_is_installed_and_given_the_job_on_a_yes(self):
         root = self.hermes_is_installed()

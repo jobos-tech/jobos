@@ -1299,6 +1299,29 @@ class TwoComputers(unittest.TestCase):
         self.assertIn("jobos client run", err)
         self.assertFalse((self.client_dirs.state / "allow-screen.request").exists())
 
+    def test_allow_names_the_command_that_starts_the_recorder_as_status_does(self):
+        """Where an entry starts the recorder at login, `jobos client run` would run a second
+        recorder in a terminal beside the one that the entry starts."""
+        for entry, command in ((False, "jobos client run"), (True, "jobos client autostart on")):
+            with self.subTest(entry=entry):
+                self.entry, self.asked = entry, []
+                code, out, err = self.allow()
+                self.assertEqual((code, out), (1, ""))
+                self.assertEqual(err, "jobos: the recorder is not running, and it is the "
+                                      "recorder that asks the desktop. Start it with: "
+                                      f"{command}\n")
+                self.assertEqual(self.asked, ["client"], "the recorder's entry is asked")
+
+    def test_allow_asks_about_the_entry_only_for_a_recorder_that_does_not_run(self):
+        """Asking may start a tool of the system, and a recorder that runs needs no start.
+        Here it runs, and nobody answers the desktop's question."""
+        self.entry = True
+        self.recorder_status()
+        code, out, err = self.allow()
+        self.assertEqual(code, 1)
+        self.assertIn("no answer", err)
+        self.assertEqual(self.asked, [])
+
     def test_allow_on_windows_has_nothing_to_ask(self):
         code, out, err = self.allow("win32")
         self.assertEqual((code, err), (0, ""))

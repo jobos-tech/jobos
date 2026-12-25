@@ -567,7 +567,11 @@ class Setup:
                     break
                 else:
                     self.sleep(1)
-        for line in describe.lines(self.status(), self.clock(), self.system):
+        # Where this setup has installed the entry that starts the recorder at login, that
+        # entry is how a recorder that does not run is started. The setup knows what it did,
+        # and the system is not asked.
+        entry = self.started.get("client") == "login"
+        for line in describe.lines(self.status(), self.clock(), self.system, entry=entry):
             self.terminal.say(line)
         if not recording:
             self.terminal.say("`jobos client status` says later how it stands, and `jobos "
