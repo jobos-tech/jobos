@@ -5,7 +5,7 @@ and then the record of the day. Which meetings get a record, and how each record
 is said in the skill that the plugin ships, `skills/evening/SKILL.md`. This module registers
 that skill and, each time Hermes loads the plugin, brings one cron job of Hermes in line
 with the setting: the job is made, given another time, paused or resumed, and where nothing
-differs nothing is written.
+differs nothing is written. More than one job of the name is brought back to one.
 
 The plugin makes the job, and not `jobos hermes install`, because a plugin can say which
 toolsets a job has. This job has the plugin's own and no other: a session that reads what
@@ -66,7 +66,8 @@ def arrange(ctx) -> None:
 
     A pass that is off is paused before the skill is registered, so that it is off whatever
     comes of the skill. A job is made only after the skill is registered: a job without its
-    skill would run a prompt that points at nothing.
+    skill would run a prompt that points at nothing. Where Hermes holds more than one job
+    of the pass's name, a time brings them back to one before that one is brought in line.
     """
     doing = "tell whether a scheduled run is executing"
     try:
@@ -94,6 +95,20 @@ def arrange(ctx) -> None:
         if wanted is None:          # a run of a job, or a pass that is off
             return
         doing = f"make the cron job {NAME}"
+        # Two processes of Hermes that load the plugin for the first time at the same moment
+        # can each find no job and each make one. Hermes then refuses to choose among jobs
+        # of one name, and each of them runs the pass. Hermes gives a plugin only the jobs
+        # that the plugin made, so every job of the name is the pass's own: all but the
+        # first are removed.
+        named = [job for job in ctx.cron.list_jobs() if job["name"] == NAME]
+        if len(named) > 1:
+            doing = f"remove {len(named) - 1} of the {len(named)} cron jobs {NAME}"
+            for job in named[1:]:
+                ctx.cron.remove(job["id"])
+            log.warning("The JobOS plugin found %d cron jobs named %s and removed %d of "
+                        "them, so that the daily pass runs once a day.",
+                        len(named), NAME, len(named) - 1)
+            doing = f"make the cron job {NAME}"
         # This gives the job there is unchanged, also where its schedule is another.
         job = ctx.cron.ensure_named(NAME, wanted, PROMPT, skills=SKILLS,
                                     enabled_toolsets=TOOLSETS)

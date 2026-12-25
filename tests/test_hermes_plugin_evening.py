@@ -18,6 +18,10 @@ SKILL = SOURCE / "skills" / "evening" / "SKILL.md"
 PROJECT = Path(__file__).parent.parent / "pyproject.toml"
 
 
+class CronAmbiguousError(Exception):
+    """What Hermes's scheduler raises where it is to choose among jobs of one name."""
+
+
 class Cron:
     """A stand-in for `ctx.cron` of Hermes Agent 1.1.0: the cron jobs that one plugin made.
 
@@ -26,6 +30,10 @@ class Cron:
     its schedule differs. `update`, `pause` and `resume` give the job as it is afterward. A
     schedule that is none raises `ValueError` and changes nothing. Every call is noted in
     `calls`, with what it was given.
+
+    Where the plugin has more than one job of a name, `ensure_named` refuses to choose
+    between them. `remove` takes a job away by its identifier, as `pause` and `resume` take
+    one: the trial did not use it.
     """
 
     def __init__(self):
@@ -42,7 +50,8 @@ class Cron:
 
     def written(self):
         """The calls since this was last asked that change a job, and none that only read."""
-        found = [call for call in self.calls if call[0] in ("update", "pause", "resume")]
+        found = [call for call in self.calls
+                 if call[0] in ("update", "pause", "resume", "remove")]
         del self.calls[:]
         return found
 
@@ -69,6 +78,8 @@ class Cron:
         self.called("ensure_named", name=name, schedule=schedule, prompt=prompt,
                     deliver=deliver, skills=skills, repeat=repeat,
                     enabled_toolsets=enabled_toolsets)
+        if sum(job["name"] == name for job in self.jobs.values()) > 1:
+            raise CronAmbiguousError(f"More than one cron job of this plugin is named {name!r}")
         for job in self.jobs.values():
             if job["name"] == name:
                 return dict(job)
@@ -106,6 +117,22 @@ class Cron:
         job = self.owned(job_id)
         job |= {"state": "scheduled", "paused_reason": None}
         return dict(job)
+
+    def remove(self, job_id):
+        self.called("remove", job_id=job_id)
+        self.owned(job_id)
+        del self.jobs[job_id], self.toolsets[job_id]
+        return True
+
+    def twin(self, job_id):
+        """One more job like this one, with an identifier of its own: what a second process
+        of Hermes makes that loads the plugin at the same moment and finds no job either."""
+        twin_id = f"{next(self._ids):012x}"
+        self.jobs[twin_id] = dict(self.jobs[job_id], id=twin_id,
+                                  skills=list(self.jobs[job_id]["skills"]),
+                                  output_dir=f"cron/output/{twin_id}")
+        self.toolsets[twin_id] = self.toolsets[job_id]
+        return twin_id
 
 
 class Context:
@@ -166,7 +193,7 @@ class Job(unittest.TestCase):
 
     def test_a_time_makes_one_job_that_has_the_skill_and_the_plugins_tools_alone(self):
         loaded = self.start("18:30")
-        self.assertEqual(self.cron.calls, [("ensure_named", self.MADE)])
+        self.assertEqual(self.cron.calls, [("list_jobs", {}), ("ensure_named", self.MADE)])
         job = self.job()
         self.assertEqual({key: job[key] for key in ("name", "schedule", "prompt", "skills",
                                                     "state")},
@@ -227,7 +254,7 @@ class Job(unittest.TestCase):
         del self.cron.calls[:]
         for _ in range(3):
             self.start("18:30")
-        self.assertEqual(self.cron.calls, [("ensure_named", self.MADE)] * 3)
+        self.assertEqual(self.cron.calls, [("list_jobs", {}), ("ensure_named", self.MADE)] * 3)
         self.assertEqual(len(self.cron.jobs), 1)
 
     def test_another_time_changes_the_schedule_and_nothing_else(self):
@@ -330,7 +357,8 @@ class Job(unittest.TestCase):
         # A Hermes that cannot say whether a run is executing: there is none.
         self.cron.raises = {}
         self.start("18:30", Context)
-        self.assertEqual([method for method, _ in self.cron.calls], ["ensure_named"])
+        self.assertEqual([method for method, _ in self.cron.calls],
+                         ["list_jobs", "ensure_named"])
 
     def test_a_setting_that_is_no_time_of_day_is_off_and_is_named_in_a_warning(self):
         self.start("18:30")
@@ -392,6 +420,8 @@ class Job(unittest.TestCase):
                  {}, "tell whether a scheduled run is executing"),
                 ("none", "18:30", failing("get_config", RuntimeError("a fault")), {},
                  "read the setting `evening`"),
+                ("none", "18:30", Context, {"list_jobs": OSError("the jobs cannot be read")},
+                 "make the cron job jobos-evening"),
                 ("none", "18:30", Context, {"ensure_named": refused}, "make the cron job"),
                 ("none", "18:30", Context, {"ensure_named": no_schedule}, "make the cron job"),
                 ("none", "18:30", Context, {"ensure_named": RuntimeError("no scheduler")},
@@ -438,6 +468,75 @@ class Job(unittest.TestCase):
         with self.assertLogs(evening.__name__, "WARNING"):
             self.start("19:45", unable, quiet=False)
         self.assertEqual((self.cron.calls, self.job()["schedule"]), ([], "30 18 * * *"))
+
+    FOUND = ("The JobOS plugin found {found} cron jobs named jobos-evening and removed "
+             "{removed} of them, so that the daily pass runs once a day.")
+
+    def test_more_than_one_job_of_the_name_is_brought_back_to_one(self):
+        """Two processes of Hermes that load the plugin for the first time at the same
+        moment can each find no job and each make one. Hermes then refuses to choose among
+        them at every load, and each of them runs the pass."""
+        self.start("18:30")
+        first = self.job()
+        twins = [self.cron.twin(first["id"]), self.cron.twin(first["id"])]
+        other = self.cron.ensure_named("jobos-other", "0 6 * * *", "Something else.")
+        del self.cron.calls[:]
+        with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+            self.start("19:45", quiet=False)
+        # The first is kept, and is then brought in line with the setting as a single job.
+        self.assertEqual(self.cron.calls, [
+            ("list_jobs", {}),
+            ("remove", {"job_id": twins[0]}), ("remove", {"job_id": twins[1]}),
+            ("ensure_named", self.MADE | {"schedule": "45 19 * * *"}),
+            ("update", {"job_id": first["id"], "schedule": "45 19 * * *"})])
+        self.assertEqual(list(self.cron.jobs), [first["id"], other["id"]])
+        self.assertEqual((first["schedule"], first["state"]), ("45 19 * * *", "scheduled"))
+        self.assertEqual(self.cron.jobs[other["id"]]["schedule"], "0 6 * * *")
+        self.assertEqual([(record.name, record.getMessage()) for record in logged.records],
+                         [(evening.__name__, self.FOUND.format(found=3, removed=2))])
+        # The next start finds one job, removes nothing and says nothing.
+        del self.cron.calls[:]
+        self.start("19:45")
+        self.assertEqual(self.cron.calls, [
+            ("list_jobs", {}), ("ensure_named", self.MADE | {"schedule": "45 19 * * *"})])
+
+    def test_with_the_pass_off_every_job_of_the_name_is_paused_and_none_is_removed(self):
+        self.start("18:30")
+        first = self.job()
+        twin = self.cron.twin(first["id"])
+        del self.cron.calls[:]
+        self.start("")
+        self.assertEqual(self.cron.calls, [("list_jobs", {})] + [
+            ("pause", {"job_id": job_id, "reason": evening.PAUSED})
+            for job_id in (first["id"], twin)])
+        self.assertEqual([(job["id"], job["state"]) for job in self.cron.jobs.values()],
+                         [(first["id"], "paused"), (twin, "paused")])
+        # A time then leaves one of the two, and resumes it, since the plugin paused it.
+        with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+            self.start("18:30", quiet=False)
+        self.assertEqual(self.cron.written(), [
+            ("pause", {"job_id": first["id"], "reason": evening.PAUSED}),
+            ("pause", {"job_id": twin, "reason": evening.PAUSED}),
+            ("remove", {"job_id": twin}), ("resume", {"job_id": first["id"]})])
+        self.assertEqual([(job["id"], job["state"]) for job in self.cron.jobs.values()],
+                         [(first["id"], "scheduled")])
+        self.assertEqual([record.getMessage() for record in logged.records],
+                         [self.FOUND.format(found=2, removed=1)])
+
+    def test_a_job_too_many_that_cannot_be_removed_is_told_in_the_one_warning(self):
+        self.start("18:30")
+        first = self.job()
+        twins = [self.cron.twin(first["id"]), self.cron.twin(first["id"])]
+        del self.cron.calls[:]
+        self.cron.raises = {"remove": RuntimeError("no scheduler")}
+        with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+            self.start("18:30", quiet=False)
+        self.assertEqual([record.getMessage() for record in logged.records], [
+            "The JobOS plugin could not remove 2 of the 3 cron jobs jobos-evening "
+            "(RuntimeError: no scheduler). Its tools work all the same."])
+        # Hermes is not asked to choose among them.
+        self.assertEqual(self.cron.calls, [("list_jobs", {}), ("remove", {"job_id": twins[0]})])
+        self.assertEqual(len(self.cron.jobs), 3)
 
     @staticmethod
     def without_the_skill(error):
