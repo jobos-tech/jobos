@@ -9,6 +9,11 @@ itself, the server's address on this computer, and the file that holds the owner
 Hermes's own command is asked where the agent's home is, and it writes the settings, so both
 are right for every way Hermes can be installed. This command therefore needs `hermes` on the
 `PATH`, and it runs on the computer that runs the JobOS server, as the account that owns it.
+
+`--evening` sets one more setting, the time of the daily pass in which the agent makes the
+records of the job's meetings and of the day. The plugin makes the cron job for it when
+Hermes next loads the plugin: a job gets its toolsets where it is made, and Hermes's command
+line has no way to give a job the plugin's tools alone.
 """
 
 from __future__ import annotations
@@ -37,6 +42,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     install.add_argument("--profile", metavar="NAME",
                          help="the agent, as `hermes -p NAME` selects it (default: the agent "
                               "that `hermes` uses when none is named)")
+    install.add_argument("--evening", metavar="HH:MM|off",
+                         help="have the agent make the records of the job's meetings and of "
+                              "the day every day at this time, or `off` for no such daily "
+                              "pass (default: as it was set before, and off at first)")
     install.set_defaults(run=_install)
 
 
@@ -131,6 +140,13 @@ def copy_plugin(home: Path) -> Path:
 
 
 def _install(args: argparse.Namespace) -> int:
+    # The daily pass is the one setting that is written on request. `jobos setup` installs
+    # with a job and an agent alone, and so does a person who leaves the pass as it is.
+    evening = getattr(args, "evening", None)
+    if evening not in (None, "off") and hermes_plugin.evening.schedule(evening) is None:
+        print("jobos: --evening takes a time of day written HH:MM, such as 18:30, or the "
+              f"word off. It was given {evening!r}.", file=sys.stderr)
+        return 2
     dirs = paths.prepare(paths.dirs())
     store = Store(run.store_path(dirs))
     try:
@@ -158,7 +174,11 @@ def _install(args: argparse.Namespace) -> int:
             return 1
         target = copy_plugin(home)
         hermes.ask("plugins", "enable", PLUGIN)
-        for key, value in settings(dirs, job["slug"]).items():
+        values = settings(dirs, job["slug"])
+        if evening is not None:
+            # "Off" is the empty text: Hermes's command would keep the word as no text.
+            values["evening"] = "" if evening == "off" else evening
+        for key, value in values.items():
             hermes.ask("config", "set", f"plugins.entries.{PLUGIN}.settings.{key}", value)
     except (HermesFailed, OSError) as error:
         print(f"jobos: {error}", file=sys.stderr)
@@ -171,4 +191,12 @@ def _install(args: argparse.Namespace) -> int:
           f"{', '.join(tools[:-1])} and {tools[-1]}.")
     print(f"The plugin is in {target}. A session that is started from now on has the tools; "
           "a gateway that is running has them after `hermes gateway restart`.")
+    if evening == "off":
+        print("The daily pass is off, from Hermes's next start.")
+    elif evening is not None:
+        status = f"hermes {f'-p {args.profile} ' if args.profile else ''}cron status"
+        print(f"Every day at {evening} the agent makes the records of the job's meetings and "
+              f"of the day. Hermes makes the cron job `{hermes_plugin.evening.NAME}` for that "
+              "when it next starts a chat or its gateway. Scheduled jobs run only while "
+              f"Hermes's gateway runs: `{status}` says whether it does.")
     return 0

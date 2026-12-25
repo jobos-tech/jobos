@@ -1,5 +1,6 @@
 """`jobos hermes install`, with a stand-in for the `hermes` command."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -15,6 +16,8 @@ from unittest import mock
 from jobos import cli, hermes, hermes_plugin, paths
 from jobos.server import run, running
 from jobos.server.store import Store
+from tests.test_hermes_plugin_evening import Context as Loaded
+from tests.test_hermes_plugin_evening import Cron
 
 FAKE = '''"""A stand-in for `hermes`: it answers the four things `jobos hermes install` asks.
 
@@ -136,6 +139,100 @@ class Install(unittest.TestCase):
         self.assertEqual(sorted(self.set_to()), sorted(set(hermes_plugin.SETTINGS) - {"evening"}))
         self.assertEqual(hermes_plugin.SETTINGS["evening"], "")
         self.assertEqual(self.set_to()["state_file"], str(running.state_file(self.dirs)))
+
+    def test_a_time_for_the_daily_pass_is_set_and_said(self):
+        code, out, err = self.run_command("hermes", "install", "acme", "--evening", "18:30")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.set_to()["evening"], "18:30")
+        self.assertEqual(self.calls()[-1],
+                         ["config", "set", "plugins.entries.jobos.settings.evening", "18:30"])
+        self.assertEqual(sorted(self.set_to()), sorted(hermes_plugin.SETTINGS))
+        self.assertIn(
+            "Every day at 18:30 the agent makes the records of the job's meetings and of the "
+            "day. Hermes makes the cron job `jobos-evening` for that when it next starts a chat "
+            "or its gateway. Scheduled jobs run only while Hermes's gateway runs: `hermes cron "
+            "status` says whether it does.\n", out)
+        self.assertEqual(len(out.splitlines()), 3, "the two lines about the tools, and this one")
+
+    def test_the_way_to_see_the_gateway_is_named_for_the_agent_that_was_named(self):
+        code, out, _ = self.run_command("hermes", "install", "acme", "--evening", "07:05",
+                                        "--profile", "acme-agent")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.set_to(self.root / "profiles" / "acme-agent")["evening"], "07:05")
+        self.assertIn("Every day at 07:05 the agent", out)
+        self.assertIn("`hermes -p acme-agent cron status` says whether it does.\n", out)
+
+    def test_off_writes_the_empty_text_and_says_that_the_pass_is_off(self):
+        self.assertEqual(self.run_command("hermes", "install", "acme", "--evening", "18:30")[0], 0)
+        code, out, err = self.run_command("hermes", "install", "acme", "--evening", "off")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.set_to()["evening"], "")
+        self.assertEqual(self.calls()[-1],
+                         ["config", "set", "plugins.entries.jobos.settings.evening", ""])
+        self.assertEqual(out.splitlines()[2:],
+                         ["The daily pass is off, from Hermes's next start."])
+        self.assertNotIn("Every day", out)
+
+    def test_without_the_option_the_daily_pass_is_left_as_it_is(self):
+        code, out, _ = self.run_command("hermes", "install", "acme")
+        self.assertEqual(code, 0)
+        self.assertNotIn("evening", self.set_to(), "a first install turned a pass on or off")
+        self.assertEqual(len(out.splitlines()), 2)
+        self.assertEqual(self.run_command("hermes", "install", "acme", "--evening", "18:30")[0], 0)
+        asked = len(self.calls())
+        code, out, _ = self.run_command("hermes", "install", "acme")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.set_to()["evening"], "18:30", "a second install changed the pass")
+        self.assertNotIn("plugins.entries.jobos.settings.evening",
+                         [call[2] for call in self.calls()[asked:] if call[1:2] == ["set"]])
+        self.assertEqual(len(out.splitlines()), 2)
+        self.assertNotIn("daily pass", out)
+
+    def test_a_time_that_is_none_is_wrong_usage_and_nothing_is_copied_or_set(self):
+        for given in ("25:00", "7:5", "18:30 ", "6pm", "1830", "on", "OFF", "", "18:30:00"):
+            with self.subTest(given=given):
+                code, out, err = self.run_command("hermes", "install", "acme", "--evening", given)
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(err, "jobos: --evening takes a time of day written HH:MM, such "
+                                      f"as 18:30, or the word off. It was given {given!r}.\n")
+                self.assertFalse((self.root / "calls.json").exists(), "Hermes was asked")
+                self.assertFalse((self.root / "plugins").exists(), "the plugin was copied")
+        # Wrong usage is said before the job is looked for.
+        code, _, err = self.run_command("hermes", "install", "nowhere", "--evening", "late")
+        self.assertEqual(code, 2)
+        self.assertIn("--evening", err)
+
+    def test_the_install_that_the_setup_offers_names_no_time_and_changes_none(self):
+        """`jobos setup` installs with a job and an agent, and with nothing else."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                code = hermes._install(argparse.Namespace(job="acme", profile=None))
+            except AttributeError as error:
+                self.fail(f"the install needs more than a job and an agent: {error}")
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertNotIn("evening", self.set_to())
+
+    def test_the_plugin_reads_what_the_command_wrote_as_the_command_meant_it(self):
+        """The command writes through `hermes config set`, which keeps a time and the empty
+        text as text. The plugin, loaded with what was written, makes the job and pauses
+        it."""
+        cron = Cron()
+
+        def start():
+            loaded = Loaded(self.set_to(), cron)
+            with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
+                hermes_plugin.register(loaded)
+            return [(job["schedule"], job["state"]) for job in cron.jobs.values()]
+
+        self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
+        self.assertEqual(start(), [])
+        self.assertEqual(self.run_command("hermes", "install", "acme", "--evening", "07:05")[0], 0)
+        self.assertEqual(start(), [("5 7 * * *", "scheduled")])
+        self.assertEqual(self.run_command("hermes", "install", "acme", "--evening", "off")[0], 0)
+        self.assertEqual(start(), [("5 7 * * *", "paused")])
+        self.assertEqual(self.run_command("hermes", "install", "acme", "--evening", "23:59")[0], 0)
+        self.assertEqual(start(), [("59 23 * * *", "scheduled")])
 
     def test_the_agent_finds_the_server_on_whatever_port_it_listens(self):
         """The agent is set up while the server's settings name one port, and the server is
