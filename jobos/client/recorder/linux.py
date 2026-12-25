@@ -89,9 +89,14 @@ SLEPT_SECONDS = 5
 When none arrive for this long, or the clock jumps by more, the computer slept or the stream
 stopped, as it can when the screen changes its size."""
 
-DESCRIPTION = re.compile(rb"\x00\x00\x01\x67(.+?)\x00\x00\x01", re.S)
+DESCRIPTION = re.compile(rb"\x00\x00\x01\x67(.+?)(?=\x00\x00\x01)", re.S)
 """The unit of an H.264 byte stream that describes its pictures, their size among the rest. One
-precedes every key frame."""
+precedes every key frame, and the unit after it shows where it ends."""
+
+BROKEN_OFF = re.compile(
+    rb"\x00\x00\x01\x67(?:(?!\x00\x00\x01).)*\Z|\x00(?:\x00\x01?)?\Z", re.S)
+"""The beginning of a description, or of a unit that can turn out to be one, at the end of what
+has been read. The rest comes with the next read."""
 
 FIRST_PICTURE_SECONDS = 20
 """How long a feeder waits for the first bytes of its stream."""
@@ -1145,7 +1150,8 @@ def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
     Returns the feeder's exit code: 0 when the stream ended, NO_PICTURE when nothing came by
     the monotonic time `deadline`, and NEW_FILE when the pictures changed their size or
     stopped coming. ffmpeg, downstream, describes every file by the first description it saw
-    and dates pictures by counting them, so neither a new size nor a gap may reach it.
+    and dates pictures by counting them, so neither a new size nor a gap may reach it. Several
+    descriptions can come in one read, and one can be spread over two.
 
     The pipeline is killed in every case, because an interrupted `gst-launch-1.0` can wait
     for its source for ever. The kernel is asked to kill it with this process as well, which
@@ -1174,16 +1180,25 @@ def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
             return NO_PICTURE
         # The wall clock, because it goes on while the computer sleeps.
         size, last = None, time.time()
+        held, changed = b"", False
         while data:
-            found = DESCRIPTION.search(data)
-            if (found and size and found[1] != size) or time.time() - last > SLEPT_SECONDS:
+            if time.time() - last > SLEPT_SECONDS:
                 return NEW_FILE
-            size = found[1] if found else size
             last = time.time()
-            out.write(data)
+            data = held + data
+            # What is passed on: all but the beginning of a description that the read broke off
+            # in, and nothing from a description of another size on.
+            whole = BROKEN_OFF.sub(b"", data)
+            for found in DESCRIPTION.finditer(data):
+                size = size or found[1]
+                if found[1] != size:
+                    whole, changed = data[:found.start()], True
+                    break
+            out.write(whole)
             out.flush()
-            if not select.select([proc.stdout], [], [], SLEPT_SECONDS)[0]:
+            if changed or not select.select([proc.stdout], [], [], SLEPT_SECONDS)[0]:
                 return NEW_FILE
+            held = data[len(whole):]
             data = os.read(proc.stdout.fileno(), 65536)
         return 0
     finally:
