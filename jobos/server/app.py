@@ -6,6 +6,9 @@ For a client, with the token it got when it was paired:
     POST /v1/status                report what the recorder is doing
     POST /v1/leave                 end the pairing; the token is refused from then on
     PUT  /v1/segments/<name>       deliver a segment, whole or in pieces
+    GET  /v1/reader/plan           what the server knows of the person's chats, for a
+                                   reader that is about to read those of `source`
+    POST /v1/reader/pass           deliver what one pass of a reader read
 
 For the owner, with the owner token and from this computer only:
 
@@ -74,6 +77,7 @@ from jobos.server import timeline
 from jobos.server import meetings, transcribe
 from jobos.server import notes
 from jobos.server import page
+from jobos.server import tasks, tasks_api
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError
 
@@ -94,6 +98,7 @@ _STATUS = {
     "no_picture": 404, "several_clients": 409, "no_ffmpeg": 503, "timeout": 504,
     "not_kept": 410, "no_meeting": 404, "no_ffprobe": 503,
     "bad_note": 400, "bad_query": 400, "no_note": 404, "other_kind": 409,
+    "bad_request": 400,
 }
 
 
@@ -353,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
         except Refusal as refusal:
             status, body = refusal.status, refusal.body
         except (StoreError, ArchiveError, timeline.TimelineError,
-                meetings.MeetingsError, notes.NotesError) as error:
+                meetings.MeetingsError, notes.NotesError, tasks.TasksError) as error:
             status = _STATUS.get(error.code, 400)
             body = {"error": error.code, "message": str(error), **getattr(error, "more", {})}
             if getattr(error, "received", None) is not None:
@@ -423,6 +428,10 @@ class Handler(BaseHTTPRequestHandler):
                 headers.get("X-JobOS-SHA256"), self._unread, _Counted(self),
                 headers.get("X-JobOS-Ended"))
             return status, body
+        if (method, path) == ("GET", "/v1/reader/plan"):
+            return tasks_api.plan(self, service.client(authorization), url.query)
+        if (method, path) == ("POST", "/v1/reader/pass"):
+            return tasks_api.delivery(self, service.client(authorization))
 
         if path.startswith("/v1/owner/"):
             forwarded = any(headers.get(name) for name in ("Forwarded", "X-Forwarded-For"))

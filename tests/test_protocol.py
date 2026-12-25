@@ -35,6 +35,11 @@ DOCUMENT = Path(__file__).resolve().parent.parent / "docs" / "protocol.md"
 # request of this kind is no part of the client's protocol and is left out of the document.
 OTHERS = set()
 
+# What the listener serves to a client and the document does not describe yet: the requests
+# of a reader of the person's chats. The reader that makes these requests is not part of
+# JobOS's client yet, and the document describes them when it is.
+LATER = {"GET /v1/reader/plan", "POST /v1/reader/pass"}
+
 # Words that the code on a client's way can raise and that no client is ever answered with,
 # each with the reason.
 NEVER = {
@@ -178,8 +183,10 @@ class Reading(unittest.TestCase):
     """What can be held by reading the document and the code."""
 
     def test_the_requests_it_describes_are_the_ones_served_without_the_owners_token(self):
-        self.assertEqual(set(requests()), served() - OTHERS)
+        self.assertEqual(set(requests()), served() - OTHERS - LATER)
         self.assertFalse(OTHERS & set(requests()))
+        for request in LATER:
+            self.assertNotIn(request.split()[1], text())
         # The table at its head names the same ones.
         head = text().split("\n## ")[0]
         self.assertEqual({cells[0].partition("]")[0].strip("[`") for cells in
