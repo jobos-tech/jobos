@@ -1239,17 +1239,24 @@ class Feeder(Desktop):
     def encode(self, patience, out=None):
         """Feed from a file that stands for the PipeWire connection. Returns the exit code and
         what was written for ffmpeg. The process that stood for GStreamer is kept as
-        `self.gstreamer`, as the feeder left it."""
+        `self.gstreamer`, as the feeder left it, and the seconds that the feeder was ready
+        to wait for the stream, one wait after the other, as `self.waits`."""
         (self.facts / "connection").write_bytes(b"encoded")
         self.fd = os.open(self.facts / "connection", os.O_RDONLY)
         out = io.BytesIO() if out is None else out
         started, popen = [], subprocess.Popen
+        self.waits, select = [], linux.select.select
 
         def launch(*arguments, **options):
             started.append(popen(*arguments, **options))
             return started[-1]
 
-        with mock.patch.object(subprocess, "Popen", launch):
+        def wait(readers, writers, others, seconds):
+            self.waits.append(seconds)
+            return select(readers, writers, others, seconds)
+
+        with mock.patch.object(subprocess, "Popen", launch), \
+                mock.patch.object(linux.select, "select", wait):
             code = linux.encode(self.fd, 46, "15", "3", "27", "veryfast",
                                 time.monotonic() + patience, out)
         [self.gstreamer] = started
@@ -1267,7 +1274,7 @@ class Feeder(Desktop):
             for argument; do
                 case "$argument" in fd=*) exec cat "/proc/self/fd/${argument#fd=}" ;; esac
             done""")
-        self.assertEqual(self.encode(5), (0, b"encoded"))
+        self.assertEqual(self.encode(30), (0, b"encoded"))
         started = (self.facts / "started").read_text().split()
         self.assertEqual(
             started, linux.pipeline(self.fd, 46, "15", "3", "27", "veryfast")[1:])
@@ -1282,6 +1289,9 @@ class Feeder(Desktop):
         # gave up at its deadline and not at the end of the stream, whatever time this
         # computer took to start the script and to end it.
         self.assertEqual(self.gstreamer.returncode, -signal.SIGKILL)
+        # The one wait of the feeder was for what was left of its tenth of a second.
+        [wait] = self.waits
+        self.assertLessEqual(wait, 0.1)
         # A stream that ends without a byte is no picture either. This one ends by itself,
         # long before the deadline.
         self.program("gst-launch-1.0", "exit 0")
@@ -1307,18 +1317,31 @@ class Feeder(Desktop):
     def test_a_stream_that_falls_silent_ends_the_feeder(self):
         # The stream repeats the last picture while nothing changes, so silence is a fault.
         self.assertEqual(linux.SLEPT_SECONDS, 5)
-        self.program("gst-launch-1.0", "echo before; exec sleep 10")
-        began = time.monotonic()
+        self.program("gst-launch-1.0", "echo before; exec sleep 30")
         with mock.patch.object(linux, "SLEPT_SECONDS", 0.3):
-            self.assertEqual(self.encode(5), (linux.NEW_FILE, b"before\n"))
-        self.assertLess(time.monotonic() - began, 3)
+            self.assertEqual(self.encode(30), (linux.NEW_FILE, b"before\n"))
+        # After its first picture the feeder gave the stream that long for the next, once,
+        # and ended GStreamer while the stream was open: it did not wait for the end.
+        self.assertEqual(self.waits[1:], [0.3])
+        self.assertEqual(self.gstreamer.returncode, -signal.SIGKILL)
 
     def test_a_sleep_of_the_computer_ends_the_feeder(self):
-        self.program("gst-launch-1.0", "echo before; sleep 0.2; echo after; exec sleep 10")
-        out = io.BytesIO()
+        # The second picture comes when the feeder has passed the first one on, however long
+        # this computer lets the feeder wait for its turn.
+        self.program("gst-launch-1.0", """
+            echo before
+            until [ -e passed-on ]; do sleep 0.05; done
+            echo after; exec sleep 30""")
+        passed_on = self.facts / "passed-on"
+
+        class Out(io.BytesIO):
+            def flush(self):
+                passed_on.touch()
+
+        out = Out()
         # The clock is a minute further once the first picture has gone out.
         with mock.patch.object(linux.time, "time", lambda: 160.0 if out.getvalue() else 100.0):
-            self.assertEqual(self.encode(5, out), (linux.NEW_FILE, b"before\n"))
+            self.assertEqual(self.encode(30, out), (linux.NEW_FILE, b"before\n"))
 
 
 class FeederProgram(Desktop):
