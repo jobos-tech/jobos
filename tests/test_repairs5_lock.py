@@ -143,10 +143,8 @@ class TheLockOnTheRing(Computer):
             self.assertIsNone(S.claimed(ring))
         self.assertEqual(os.listdir(self.ring), [], "asking leaves no file behind")
 
-    def test_on_the_other_systems_the_lock_is_not_asked(self):
-        self.recorder()
-        with mock.patch.object(S, "_msvcrt", lambda: None):
-            self.assertIsNone(S.claimed(self.ring))
+    def test_only_windows_locks_through_its_c_runtime(self):
+        """`tests/test_repairs7_lock.py` holds how the other systems lock."""
         self.assertEqual(RUNTIME() is None, os.name != "nt")
 
     def test_the_lock_is_the_first_byte_whatever_the_file_holds(self):
@@ -229,10 +227,10 @@ class ARefusalIsAskedAgain(Computer):
         Path(self.ring, S.LOCK).touch()
         with mock.patch.object(S, "_msvcrt", lambda: failing), \
                 mock.patch.object(S, "open", opening, create=True):
-            for ask in (S.claim, S.claimed):
-                with self.assertRaises(OSError) as failed:
-                    ask(self.ring)
-                self.assertEqual(failed.exception.errno, errno.EINVAL)
+            with self.assertRaises(OSError) as failed:
+                S.claim(self.ring)
+            self.assertEqual(failed.exception.errno, errno.EINVAL)
+            self.assertIsNone(S.claimed(self.ring), "the lock does not tell then")
         self.assertEqual(failing.locking.call_count, 2)
         self.assertEqual([file.closed for file in opened], [True, True])
 

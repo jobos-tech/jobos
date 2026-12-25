@@ -115,8 +115,8 @@ it stays when the recorder ends: the lock is the claim, not the file."""
 
 LOCK_TRIES = 3
 LOCK_PAUSE = 0.05
-"""On Windows, how often a lock that is refused is asked for in all, and the seconds between
-two tries, before the refusal is taken for the lock of a recorder (`_lock`)."""
+"""How often a lock that is refused is asked for in all, and the seconds between two tries,
+before the refusal is taken for the lock of a recorder (`_lock`)."""
 
 TRACKS_CACHE = "tracks.json"
 """The file beside the segments that keeps each closed audio segment's bytes per side, so that
@@ -363,8 +363,10 @@ def _msvcrt():
 
 
 def _lock(runtime, held) -> None:
-    """Lock the first byte of the open file `held` for this process, on Windows. Raises
-    `BlockingIOError` where another process holds it, as `fcntl.flock` does.
+    """Lock the open file `held` for this process: with the C runtime of Windows
+    (`_msvcrt`) its first byte, elsewhere the file, through `fcntl.flock`. Raises
+    `BlockingIOError` where another process holds the lock, and the system's own `OSError`
+    where the file cannot be locked.
 
     No try waits for the lock. But whoever asks whether a recorder runs holds the lock for
     the moment of the question (`claimed`). So a refusal is tried again, `LOCK_TRIES` times
@@ -372,16 +374,29 @@ def _lock(runtime, held) -> None:
     which holds it for as long as it runs.
     """
     for left in range(LOCK_TRIES - 1, -1, -1):
-        # The lock begins where the file is read or written next. That is the end of a
-        # file opened to be added to, and both sides have to mean the same byte.
-        os.lseek(held.fileno(), 0, os.SEEK_SET)
         try:
-            runtime.locking(held.fileno(), runtime.LK_NBLCK, 1)
+            _try_lock(runtime, held)
             return
-        except PermissionError:
-            if left:
-                time.sleep(LOCK_PAUSE)
-    raise BlockingIOError
+        except BlockingIOError:
+            if not left:
+                raise
+        time.sleep(LOCK_PAUSE)
+
+
+def _try_lock(runtime, held) -> None:
+    """One try of `_lock`."""
+    if runtime is None:
+        import fcntl
+
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
+    # The lock begins where the file is read or written next. That is the end of a file
+    # opened to be added to, and both sides have to mean the same byte.
+    os.lseek(held.fileno(), 0, os.SEEK_SET)
+    try:
+        runtime.locking(held.fileno(), runtime.LK_NBLCK, 1)
+    except PermissionError:
+        raise BlockingIOError from None
 
 
 def claim(root: str):
@@ -399,15 +414,9 @@ def claim(root: str):
     system cannot lock raises the system's own `OSError`. On Windows the capture module
     claims a name of the login session as well, which it makes from the same directory.
     """
-    runtime = _msvcrt()
     held = open(os.path.join(root, LOCK), "ab")
     try:
-        if runtime is None:
-            import fcntl
-
-            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        else:
-            _lock(runtime, held)
+        _lock(_msvcrt(), held)
     except BlockingIOError:
         held.close()
         raise AlreadyRunning() from None
@@ -425,16 +434,15 @@ def claimed(root: str | os.PathLike) -> bool | None:
     So the answer is right at once, where a status file is taken for that of a running
     recorder until it is a minute old.
 
-    None where the lock does not tell. That is on every system but Windows: nothing is
-    asked here, and a recorder is known by its process there. And it is for a ring without
-    the lock's file: a recorder of an older JobOS, which takes no lock, may run for it.
-    Whoever asks then reads the status file.
+    None where the lock does not tell: for a ring without the lock's file, for which a
+    recorder of an older JobOS that takes no lock may run, and where the file system cannot
+    lock. Whoever asks then reads the status file.
     """
     runtime = _msvcrt()
-    if runtime is None:
-        return None
     try:
-        held = open(os.path.join(root, LOCK), "rb")
+        # Opened for writing, though nothing is written: over NFS, Linux locks a file in the
+        # way a recorder does only then.
+        held = open(os.path.join(root, LOCK), "r+b")
     except FileNotFoundError:
         return None
     with held:
@@ -442,7 +450,11 @@ def claimed(root: str | os.PathLike) -> bool | None:
             _lock(runtime, held)
         except BlockingIOError:
             return True
-        runtime.locking(held.fileno(), runtime.LK_UNLCK, 1)
+        except OSError:
+            return None
+        if runtime is not None:
+            runtime.locking(held.fileno(), runtime.LK_UNLCK, 1)
+        # Elsewhere the lock ends when this file is closed.
     return False
 
 
