@@ -82,7 +82,7 @@ MEETINGS = {
         "jobos_transcript and its `id`. `record` says whether the job's notes hold a record "
         "of the meeting: `none`; `current`, written from the sound the meeting is made of "
         "now; or `older`, written before that sound changed, as it does when a late part "
-        "of a recording arrives: the transcript was made again since. `record_id` is that "
+        "of a recording arrives: the transcript is then made again. `record_id` is that "
         "note's `id` for jobos_recall."
     ),
     "parameters": {

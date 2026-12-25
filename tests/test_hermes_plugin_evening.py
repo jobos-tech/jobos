@@ -187,6 +187,34 @@ class Job(unittest.TestCase):
         for word in ("load", "skill_view", "jobos:evening"):
             self.assertNotIn(word, evening.PROMPT)
 
+    EARLIER = ("Make the records of this job as the skill above says: the record of each "
+               "meeting that has a transcript and no record, and then the record of the day.")
+    """The prompt of a job that an earlier version of the plugin made."""
+
+    def test_the_prompt_asks_for_what_the_skill_says_and_names_no_narrower_rule(self):
+        """The skill takes the meetings without a record and those whose record is older
+        than their sound. A prompt that asked for the meetings without a record would say
+        another rule than the skill that it names."""
+        self.assertEqual(evening.PROMPT, (
+            "Make the records of this job as the skill above says: the records of the "
+            "meetings first, and then the record of the day."))
+        # The module says of itself what it asks of a run.
+        said = " ".join((evening.__doc__ or "").split())
+        for words in ("no record", "that has a transcript"):
+            with self.subTest(words=words):
+                self.assertNotIn(words, evening.PROMPT)
+                self.assertNotIn(words, said)
+
+    def test_a_job_that_was_made_with_an_earlier_prompt_gets_this_one(self):
+        self.start("18:30")
+        job = self.job()
+        job["prompt"] = self.EARLIER
+        self.cron.written()
+        self.start("18:30")
+        self.assertEqual(self.cron.written(),
+                         [("update", {"job_id": job["id"], "prompt": evening.PROMPT})])
+        self.assertEqual(job["prompt"], evening.PROMPT)
+
     def test_a_time_of_day_is_the_minute_and_the_hour_of_a_schedule(self):
         for setting, schedule in (("18:30", "30 18 * * *"), ("00:00", "0 0 * * *"),
                                   ("23:59", "59 23 * * *"), ("07:05", "5 7 * * *"),

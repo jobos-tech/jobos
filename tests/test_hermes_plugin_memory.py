@@ -1369,6 +1369,15 @@ class Marks(Memory):
                      "jobos_recall"):
             self.assertIn(word, said)
 
+    def test_the_model_is_not_told_that_a_meeting_whose_sound_changed_has_its_transcript(self):
+        """A meeting whose sound has changed can still wait for its new transcript when
+        the model reads of its `older` record."""
+        said = schemas.MEETINGS["description"]
+        self.assertIn("or `older`, written before that sound changed, as it does when a late "
+                      "part of a recording arrives: the transcript is then made again. "
+                      "`record_id` is", said)
+        self.assertNotIn("was made again", said)
+
 
 class Token(unittest.TestCase):
     """The owner token opens the whole server. What the memory asks and writes goes where

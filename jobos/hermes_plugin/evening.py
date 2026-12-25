@@ -1,11 +1,11 @@
 """The daily pass: one cron job of the agent, kept in line with the setting `evening`.
 
-Once a day, at the time the person set, the agent makes the record of each meeting that has
-a transcript and no record of it, and the record of the day. How it does that is written in
-the skill that the plugin ships, `skills/evening/SKILL.md`. This module registers that skill
-and, each time Hermes loads the plugin, brings one cron job of Hermes in line with the
-setting: the job is made, given another time, paused or resumed, and where nothing differs
-nothing is written.
+Once a day, at the time the person set, the agent makes the records of the job's meetings
+and then the record of the day. Which meetings get a record, and how each record is written,
+is said in the skill that the plugin ships, `skills/evening/SKILL.md`. This module registers
+that skill and, each time Hermes loads the plugin, brings one cron job of Hermes in line
+with the setting: the job is made, given another time, paused or resumed, and where nothing
+differs nothing is written.
 
 The plugin makes the job, and not `jobos hermes install`, because a plugin can say which
 toolsets a job has. This job has the plugin's own and no other: a session that reads what
@@ -35,10 +35,10 @@ SKILLS = ("jobos:evening",)
 TOOLSETS = ("jobos",)
 """The toolsets of the job: the plugin's own."""
 
-PROMPT = ("Make the records of this job as the skill above says: the record of each meeting "
-          "that has a transcript and no record, and then the record of the day.")
+PROMPT = ("Make the records of this job as the skill above says: the records of the "
+          "meetings first, and then the record of the day.")
 """What a run of the job is asked. The steps are the skill's, which a run is given before
-these words, so nothing here says how a skill is read."""
+these words, so nothing here says how a skill is read, or which meetings get a record."""
 
 PAUSED = ("JobOS turned the daily pass off, because the setting `evening` of its plugin is "
           "empty. Turn it on with: jobos hermes install JOB --evening HH:MM")
