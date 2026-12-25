@@ -577,7 +577,8 @@ h3 {
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 0.75rem 1rem;
-  padding: 0 0 1rem 2.5rem;
+  /* A little under the line, so that the line's focus ring stands clear of the draft. */
+  padding: 0.25rem 0 1rem 2.5rem;
 }
 
 .draft .words {
