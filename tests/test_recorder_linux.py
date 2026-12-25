@@ -26,7 +26,7 @@ from unittest import mock
 
 from jobos import files, ring
 from jobos.client import recorder
-from jobos.client.recorder import linux
+from jobos.client.recorder import linux, supervisor
 
 linux_only = unittest.skipUnless(
     sys.platform == "linux", "capture on Linux is put to work on Linux only")
@@ -1695,13 +1695,12 @@ class HolderLoop(unittest.TestCase):
 
 def cutting_ffmpeg(capture, directory, period):
     """The ffmpeg of a writer whose feeder lasts: the capture module's arguments for the
-    stream, then files cut on the clock and flushed every second."""
+    stream, then the supervisor's own for files that ffmpeg cuts on the clock."""
     _, arguments = capture.video_arguments()
+    writer = supervisor.Writer("video", ring.VIDEO,
+                               {"root": str(directory), "segment_seconds": period}, None)
     return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *arguments,
-            "-f", "segment", "-segment_time", str(period), "-segment_atclocktime", "1",
-            "-reset_timestamps", "1", "-strftime", "1",
-            "-segment_format_options", "flush_packets=1:cluster_time_limit=1000",
-            str(directory / "v-%Y%m%dT%H%M%S.mkv")]
+            *writer._segment_args()]
 
 
 def packets(path):
@@ -1758,18 +1757,38 @@ class SegmentFiles(Encoders):
         self.assertGreater(min(sizes.values()), 0)
 
     def test_a_live_stream_is_cut_on_the_clock_and_written_without_delay(self):
-        screen = subprocess.Popen([
-            "ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "color=size=128x72:rate=30",
-            "-t", "6", "-c:v", "libx264", "-tune", "zerolatency", "-g", "15",
-            "-flush_packets", "1", "-f", "h264", "-"], stdout=subprocess.PIPE)
-        self.addCleanup(screen.kill)
-        writer = subprocess.Popen(cutting_ffmpeg(self.capture, self.ring, 2),
-                                  stdin=screen.stdout, env=dict(os.environ, TZ="UTC"))
+        """The writer gets half a second of pictures to begin its first file with, and the
+        live stream once that file's period is over. A first file that is begun right after
+        a boundary ends at the next key frame. Here they come every half second, so the
+        file after it could be begun, and named, in the same second."""
+        def screen_of(seconds):
+            return ["ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i",
+                    "color=size=128x72:rate=30", "-t", seconds, "-c:v", "libx264", "-tune",
+                    "zerolatency", "-g", "15", "-flush_packets", "1", "-f", "h264", "-"]
+
+        reading, writing = os.pipe()
+        writer = subprocess.Popen(cutting_ffmpeg(self.capture, self.ring, 2), stdin=reading,
+                                  env=dict(os.environ, TZ="UTC"))
         self.addCleanup(writer.kill)
-        screen.stdout.close()
-        written, grew_at, waits = 0, None, []
+        os.close(reading)
+        with os.fdopen(writing, "wb") as stream:
+            subprocess.run(screen_of("0.5"), stdout=stream, check=True)
+            # A minute, which only a writer that hangs uses up.
+            patience = time.monotonic() + 60
+            while not (begun := ring.list_segments(self.ring)):
+                self.assertLess(time.monotonic(), patience, "the writer began no file")
+                time.sleep(0.02)
+            boundary = (begun[0].start // 2 + 1) * 2
+            time.sleep(max(0.0, boundary + 0.1 - time.time()))
+            screen = subprocess.Popen(screen_of("6"), stdout=stream)
+        self.addCleanup(screen.kill)
+        written, grew_at, waits, seen = 0, None, [], {}
         while screen.poll() is None:
-            size = sum(segment.size for segment in ring.list_segments(self.ring))
+            segments = ring.list_segments(self.ring)
+            for segment in segments:
+                seen.setdefault(segment.name, time.time())
+            # The live stream fills the files after the first one.
+            size = sum(segment.size for segment in segments[1:])
             if size > written:
                 if grew_at is not None:
                     waits.append(time.monotonic() - grew_at)
@@ -1787,10 +1806,13 @@ class SegmentFiles(Encoders):
             # Every file begins with a key frame at time zero.
             self.assertEqual(float(file[0]["pts_time"]), 0)
             self.assertTrue(file[0]["flags"].startswith("K"), file[0])
-        self.assertEqual(count, 180)
-        # The first file begins when the stream does; every later one on the clock.
-        for earlier, later in zip(segments[1:], segments[2:]):
-            self.assertAlmostEqual(later.start - earlier.start, 2, delta=1)
+        self.assertEqual(count, 195)
+        # The first file begins when the stream does, and every later one is named by the
+        # boundary that ended the file before it. Where this computer was late to begin a
+        # file, that is a later second, but none after the one in which the file was seen.
+        for earlier, later in zip(segments, segments[1:]):
+            self.assertLessEqual((earlier.start // 2 + 1) * 2, later.start, later.name)
+            self.assertLessEqual(later.start, seen.get(later.name, time.time()), later.name)
 
 
 @linux_only

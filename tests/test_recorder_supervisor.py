@@ -1171,7 +1171,7 @@ class CaptureSeam(Case):
         self.assertEqual(
             command[command.index("fake264") + 1:],
             ["-f", "segment", "-segment_time", "300", "-segment_atclocktime", "1",
-             "-reset_timestamps", "1", "-strftime", "1",
+             "-segment_clocktime_offset", "0.05", "-reset_timestamps", "1", "-strftime", "1",
              "-segment_format_options", "flush_packets=1:cluster_time_limit=1000",
              video.pattern()])
         # The supervisor leaves such a writer alone at a boundary, and still cuts the other.
@@ -1745,8 +1745,9 @@ class TrackSizes(unittest.TestCase):
 
 class Patterns(FakeCapture):
     """A capture whose picture and sound are ffmpeg's own test sources, played at the speed of
-    the clock. The video has a feeder's manner: ffmpeg cuts its files. The far side is a tone,
-    the near side silence."""
+    the clock. The video has a feeder's manner: ffmpeg cuts its files. A key frame comes every
+    half second, so that a file is begun in the second of its boundary. The far side is a
+    tone, the near side silence."""
 
     lasting = ("video",)
     audio_maps = ("0:a", "1:a")
@@ -1761,7 +1762,7 @@ class Patterns(FakeCapture):
     def video_arguments(self):
         return "libx264", ["-re", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=10",
                            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-                           "-g", "10", "-pix_fmt", "yuv420p"]
+                           "-g", "5", "-pix_fmt", "yuv420p"]
 
     def feeder_command(self, writer_name):
         return None
@@ -1814,12 +1815,15 @@ class RealWriters(unittest.TestCase):
             return (len(found) == count
                     and not ring.holds_nothing(os.path.join(root, found[-1].name)))
 
-        def three_periods_on_end():
-            """Whether ffmpeg has begun a picture file in each of three periods that follow
-            one another: it has cut at two boundaries on end."""
-            periods = [segment.start // period for segment in files(ring.VIDEO)]
-            return any((second - first, third - second) == (1, 1) for first, second, third
-                       in zip(periods, periods[1:], periods[2:]))
+        def next_boundary(start):
+            return (start // period + 1) * period
+
+        def two_cuts_on_end():
+            """Whether ffmpeg has cut the picture's files at two boundaries that follow one
+            another, and has named the file that it began at each by that boundary."""
+            starts = [segment.start for segment in files(ring.VIDEO)]
+            return any(second == next_boundary(first) and third == next_boundary(second)
+                       for first, second, third in zip(starts, starts[1:], starts[2:]))
 
         # A zone far from UTC: a writer that named its files by this computer's clock would
         # be hours out.
@@ -1846,7 +1850,7 @@ class RealWriters(unittest.TestCase):
                     clock.hold(boundaries[-1])
                     tick()
                 until(lambda: sound_files(3), "sound in sound file 3")
-                until(three_periods_on_end, "picture files of three periods on end")
+                until(two_cuts_on_end, "picture files named by two boundaries on end")
                 self.assertEqual([state["state"] for state in states], ["running", "running"])
                 # The supervisor's clock still stands, so each ffmpeg has the time that this
                 # computer takes to let it write its trailer.
@@ -1863,8 +1867,12 @@ class RealWriters(unittest.TestCase):
             self.assertLessEqual(int(before), first.start, first.name)
             self.assertLessEqual(first.start, found_by, first.name)
         # Every later file of the sound is named by the boundary that ended the one before.
-        # The picture's later files are named by ffmpeg, in the periods waited for above.
+        # The picture's later files are named by ffmpeg, two of them by the boundaries waited
+        # for above. On a busy computer another one can be begun late and named by a later
+        # second, but none is named by one before its boundary.
         self.assertEqual([segment.start for segment in sounds[1:]], boundaries)
+        for earlier, later in zip(pictures[1:], pictures[2:]):
+            self.assertLessEqual(next_boundary(earlier.start), later.start, later.name)
         for segment in pictures + sounds:
             # Every file was ended so that it has its trailer: it knows how long it is.
             duration = subprocess.check_output(

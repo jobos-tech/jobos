@@ -87,6 +87,20 @@ FLUSHED = ("-flush_packets", "1", "-f", "matroska", "-cluster_time_limit", "1000
 and a Matroska cluster holds one second at most. A low-bitrate stream otherwise sits in the
 muxer for a long time, and a file that does not grow is taken for a writer that is stuck."""
 
+CUT_BEHIND_SECONDS = 0.05
+"""How long after a period's boundary ffmpeg begins the next file, where it cuts the files
+itself.
+
+ffmpeg sees by one clock that a boundary has passed and names the next file by another, which
+moves on in steps and is behind by up to one of them: 2.3 ms on a Linux kernel that ticks every
+4 ms. Kernels that tick every 10 ms are common, and a clock of Windows usually steps every
+15.6 ms. A file that was begun before that clock had passed the boundary would be named by the
+second before it, and would replace a file that was begun in that second.
+
+A writer that begins its first file within this time after a boundary ends it at the next key
+frame. The two files have names of their own as long as key frames are at least a second apart,
+and a recording has one every `gop_seconds`."""
+
 VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
                  "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
                  "out_color_primaries=bt709:out_color_transfer=bt709")
@@ -735,10 +749,12 @@ class Writer:
         return os.path.join(self.cfg["root"], ring.segment_name(self.prefix, now()))
 
     def _segment_args(self) -> list[str]:
-        """The output of a writer whose files ffmpeg cuts: on the boundaries of the wall clock,
-        each file starting at time zero, and written as promptly as a single file is."""
+        """The output of a writer whose files ffmpeg cuts: right after the boundaries of the
+        wall clock (`CUT_BEHIND_SECONDS`), each file starting at time zero, and written as
+        promptly as a single file is."""
         return ["-f", "segment", "-segment_time", str(self.cfg["segment_seconds"]),
-                "-segment_atclocktime", "1", "-reset_timestamps", "1", "-strftime", "1",
+                "-segment_atclocktime", "1", "-segment_clocktime_offset", str(CUT_BEHIND_SECONDS),
+                "-reset_timestamps", "1", "-strftime", "1",
                 "-segment_format_options", "flush_packets=1:cluster_time_limit=1000",
                 self.pattern()]
 
