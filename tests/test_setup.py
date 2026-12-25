@@ -471,6 +471,40 @@ class OnOneComputer(Computer):
         self.assertEqual((code, err), (0, ""))
         self.assertNotIn("Ctrl-C", out)
 
+    def test_the_wait_lasts_until_a_recording_of_the_second_named_end_can_have_arrived(self):
+        """The wait begins ten seconds into a period, so the second end that it names is
+        almost ten minutes away. A recorder whose first picture came after the first end
+        closes its first recording at the second, and the server has it a minute later."""
+        self.clock.now = T0 + 10
+        self.clock.after(650, lambda: self.deliver(T0 + 305, picture=False))
+        with mock.patch.object(setup.timeline, "frame", return_value=b"\xff\xd8 a picture"):
+            code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("has not arrived", out)
+        self.assertEqual(self.clock.now, T0 + 660, "a minute after the second end")
+        picture = self.dirs.state / f"acme-ltd-{clock_time(T0 + 305, '%Y%m%dT%H%M%S')}.jpg"
+        self.assertInOrder(out, [
+            f"The first one arrives shortly after {clock_time(T0 + 300, '%H:%M')} or after "
+            f"{clock_time(T0 + 600, '%H:%M')}.",
+            f"This is your screen as it was recorded at {clock_time(T0 + 305, '%H:%M:%S')}: "
+            f"{picture}"])
+        self.assertEqual(picture.read_bytes(), b"\xff\xd8 a picture")
+
+    def test_a_wait_in_which_nothing_arrives_ends_two_minutes_after_the_second_named_end(self):
+        """A recording reaches the server within about a minute and a half of its end. Two
+        minutes after the second end that was named, none of this setup is to come, and
+        the sentence that ends the wait names that moment."""
+        self.clock.now = T0 + 10
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.clock.now, T0 + 720)
+        self.assertInOrder(out, [
+            f"or after {clock_time(T0 + 600, '%H:%M')}.",
+            f"The first recording has not arrived by {clock_time(T0 + 720, '%H:%M')}. `jobos "
+            "client status` says what the recorder is doing, and `jobos server timeline "
+            "acme-ltd` shows when a recording has arrived."])
+        self.assertEqual(len(self.person.progressed), 710, "a line for every second")
+
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_the_picture_is_asked_for_among_the_recordings_of_this_pairing(self):
         """The pairings to look in are given as a collection of identifiers. One identifier
@@ -511,7 +545,7 @@ class OnOneComputer(Computer):
     def test_the_wait_for_the_first_recording_ends_by_itself(self):
         code, out, err = self.first_run(job="Acme Ltd", yes=True)
         self.assertEqual((code, err), (0, ""), "the recorder records, which was achieved")
-        self.assertEqual(self.clock.now, NOW + 600, "ten minutes after the wait began")
+        self.assertEqual(self.clock.now, T0 + 720, "two minutes after the second named end")
         self.assertInOrder(out, ["The first recording has not arrived", "`jobos client status`",
                                  "`jobos server timeline acme-ltd`",
                                  "What you may need afterward"])
@@ -526,7 +560,7 @@ class OnOneComputer(Computer):
         self.clock.after(100, lambda: self.deliver(NOW + 3, client=other.id, picture=False))
         code, out, err = self.first_run(job="acme", yes=True)
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(self.clock.now, NOW + setup.FIRST_RECORDING_SECONDS)
+        self.assertEqual(self.clock.now, T0 + 600 + setup.DELIVERY_SECONDS)
         self.assertIn("The first recording has not arrived", out)
         self.assertNotIn("picture", out, "nothing was shown, and nothing was tried")
         self.assertEqual(list(self.dirs.state.glob("*.jpg")), [])
@@ -537,7 +571,7 @@ class OnOneComputer(Computer):
         self.clock.after(100, lambda: self.deliver(NOW - 1, picture=False))
         code, out, err = self.first_run(job="Acme Ltd", yes=True)
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(self.clock.now, NOW + setup.FIRST_RECORDING_SECONDS)
+        self.assertEqual(self.clock.now, T0 + 600 + setup.DELIVERY_SECONDS)
         self.assertIn("The first recording has not arrived", out)
         self.assertNotIn("picture", out, "nothing was shown, and nothing was tried")
 

@@ -41,14 +41,17 @@ that runs to record."""
 BY_HAND_SECONDS = 300
 """How long the setup waits for a program that the person starts in another terminal."""
 
-FIRST_RECORDING_SECONDS = 600
-"""How long the setup waits for the first recording, from the moment it begins to wait. A
-recording is closed when its period of five minutes ends, and it reaches the server within
-about a minute and a half of that: once the recorder has opened its next file, or once the
-closed one has been still for a minute, the upload loop sends it on its next look at the
-ring. Ten minutes cover that with room to spare. A recorder whose first picture comes after
-that end closes its first recording at the end that follows, and ten minutes cover that one
-too unless the wait began in the first minute and a half of its period."""
+DELIVERY_SECONDS = 120
+"""For how long after the end of a period the setup still waits for the recording that was
+closed at that end. A recording is closed when its period of five minutes ends, and it
+reaches the server within about a minute and a half of that: once the recorder has opened
+its next file, or once the closed one has been still for a minute, the upload loop sends it
+on its next look at the ring. Two minutes cover that with room to spare.
+
+The setup names two ends before it waits for the first recording, because a recorder whose
+first picture comes after the first of them closes its first recording at the second. The
+wait lasts until this long after the second, by the clock. Measured from its beginning it
+would run out before that recording has arrived whenever it began early in a period."""
 
 ON_ITS_WAY_SECONDS = 30
 """For how long after the end of a period the wait for the first recording says that the
@@ -575,18 +578,20 @@ class Setup:
         setup records.
 
         The recorder may have begun its first recording before the next end of a period or,
-        on a slow computer, after it. So two ends are named before the wait, and the wait
-        itself says what `_waiting` gives for the moment. How the waiting is ended is said
-        once before it begins, in a line of its own: the line that is replaced every second
-        has to fit into a row of the terminal."""
-        waiting_since = self.clock()
-        closes = ring.period_end(int(waiting_since))
+        on a slow computer, after it. So two ends are named before the wait, which lasts
+        until a recording that was closed at the second of them has had the time to arrive
+        (`DELIVERY_SECONDS`), and the sentence that ends a wait in which none arrived names
+        that moment. The wait itself says what `_waiting` gives for the moment. How the
+        waiting is ended is said once before it begins, in a line of its own: the line that
+        is replaced every second has to fit into a row of the terminal."""
+        closes = ring.period_end(int(self.clock()))
+        second = closes + ring.PERIOD
+        until = second + DELIVERY_SECONDS
         later = (f"Once a recording has arrived, `jobos server frame {self.slug}` saves a "
                  "picture of the screen as it was recorded.")
         self.terminal.say(f"A recording is closed and delivered every {ring.PERIOD // 60} "
                           "minutes on the clock. The first one arrives shortly after "
-                          f"{_shown(closes, '%H:%M')} or after "
-                          f"{_shown(closes + ring.PERIOD, '%H:%M')}.")
+                          f"{_shown(closes, '%H:%M')} or after {_shown(second, '%H:%M')}.")
         if not self.wait:
             self.terminal.say(later)
             return
@@ -598,7 +603,7 @@ class Setup:
                     mine = [segment for segment in store.segments(self.slug, track=ring.VIDEO)
                             if segment["client"] == self.known.client
                             and segment["start"] >= self.began]
-                    if mine or self.clock() >= waiting_since + FIRST_RECORDING_SECONDS:
+                    if mine or self.clock() >= until:
                         break
                     self.terminal.progress(_waiting(self.clock()))
                     self.sleep(1)
@@ -608,8 +613,8 @@ class Setup:
                 return
             if not mine:
                 self.terminal.say(
-                    f"The first recording has not arrived within {FIRST_RECORDING_SECONDS // 60} "
-                    "minutes. `jobos client status` says what the recorder is doing, and "
+                    f"The first recording has not arrived by {_shown(until, '%H:%M')}. `jobos "
+                    "client status` says what the recorder is doing, and "
                     f"`jobos server timeline {self.slug}` shows when a recording has arrived.")
                 return
             start = mine[0]["start"]
