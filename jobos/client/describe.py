@@ -49,6 +49,17 @@ that is not paired, and one at whose screen nobody is logged in, keep their gate
 pause. What becomes of a gate that JobOS does not know is not known either."""
 
 
+def _records_nothing(status: dict, gate: str) -> str:
+    """The sentence for a word of the gate that JobOS does not know, as only the capture module
+    of an installed package answers with one: the sentence that this module has for it, which
+    the recorder writes into its status, or else the word itself."""
+    sentences = status.get("sentences")
+    said = sentences.get(gate) if isinstance(sentences, dict) else None
+    if isinstance(said, str) and said:
+        return said
+    return f"The recorder runs and records nothing ({gate})."
+
+
 def size(count: float) -> str:
     """A number of bytes as a person reads it, in steps of a thousand."""
     if count < 1000:
@@ -184,7 +195,7 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
                         "permissions of its terminal instead: end it there, and start it with "
                         "`jobos client autostart on`.")
     else:
-        said = [_NOT_RECORDING.get(gate, f"The recorder runs and records nothing ({gate}).")]
+        said = [_NOT_RECORDING.get(gate) or _records_nothing(status, gate)]
 
     if capture.get("error"):
         said.append(f"It reports: {capture['error']}")

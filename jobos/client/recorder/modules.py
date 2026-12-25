@@ -37,6 +37,7 @@ why (`Unusable`). This interface may change until JobOS has a first release.
 from __future__ import annotations
 
 import functools
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,6 +52,10 @@ AUTO = "auto"
 NONE = "none"
 """What `capture` is set to where no capture module is used and the settings name the X display
 and the two sources of the sound."""
+
+
+_PROFILE = re.compile("[a-z0-9-]{1,32}")
+"""The form of the kind of source that a module states (`shared.Capture.profile`)."""
 
 
 class Unusable(Exception):
@@ -172,8 +177,28 @@ def unread() -> str | None:
 def load(cfg: dict) -> type:
     """The class of the capture module that the setting `capture` names. The entry's module is
     imported for it. Raises `Unusable` where the setting names no entry, or one that is left
-    out, that cannot be loaded or that is no class of a capture module."""
+    out, that cannot be loaded, or that is no class of a capture module or one that lacks
+    something."""
     return _loaded(cfg)[1]
+
+
+def _wrong(capture: type) -> str | None:
+    """What a class that derives from `shared.Capture` lacks or states in a form that the
+    recorder cannot use, for the end of a sentence; None where nothing is wrong. Looked for
+    before the start: a method that is not there would otherwise end a recorder at the first
+    pass that asks for it."""
+    lacks = [f"the method `{name}`" for name in shared.REQUIRED
+             if getattr(capture, name) is getattr(shared.Capture, name)]
+    if lacks:
+        return f"lacks {_and(lacks)}, which every capture module has"
+    if not (isinstance(capture.profile, str) and _PROFILE.fullmatch(capture.profile)):
+        return (f"calls its kind of source {capture.profile!r} (`profile`), which is no word of "
+                "1 to 32 lower-case letters, digits and hyphens")
+    if not (isinstance(capture.sentences, dict)
+            and all(isinstance(text, str) for pair in capture.sentences.items()
+                    for text in pair)):
+        return "has `sentences` that do not give one sentence, as text, for each word"
+    return None
 
 
 def _loaded(cfg: dict) -> tuple[Entry, type]:
@@ -195,6 +220,9 @@ def _loaded(cfg: dict) -> tuple[Entry, type]:
     if not (isinstance(found, type) and issubclass(found, shared.Capture)):
         raise Unusable(f"{entry} is no capture module: what its entry point gave is no class "
                        "that derives from `jobos.client.recorder.shared.Capture`")
+    wrong = _wrong(found)
+    if wrong:
+        raise Unusable(f"{entry} {wrong}")
     return entry, found
 
 

@@ -52,8 +52,8 @@ VERSION = "1"
 records is named by the file's key `jobos`."""
 
 PROFILE = "desktop"
-"""The kind of source this recorder is: a person's desktop. The settings and the status file
-state it as `profile`."""
+"""The kind of source of a recorder whose capture module names no other: a person's desktop. The
+settings and the status file state it as `profile`."""
 
 PASS_SECONDS = 5
 """Seconds between two passes while recording runs."""
@@ -704,7 +704,10 @@ class Writer:
         self.encoder_failures = 0
         # What the writer of the last closed segment cost.
         self.last_segment: dict | None = None
-        # The size of the grabbed display when the present grab started.
+        # Whether this writer grabs the X display of the settings, as the video writer does
+        # unless a capture module supplies its input, and the display's size when the present
+        # grab started.
+        self.grabs_display = name == "video"
         self.display_size_at_start: str | None = None
 
     # -- commands --------------------------------------------------------------------------
@@ -803,6 +806,7 @@ class Writer:
         cfg = self.cfg
         out = [*FLUSHED, target or self.target()]
         given = self.capture.video_arguments() if self.capture else None
+        self.grabs_display = not given
         if given:
             # The capture module supplies the input and its encoding, and names the encoder.
             self.encoder, arguments = given
@@ -877,7 +881,7 @@ class Writer:
                 # has died fails at its next write and ends as well.
                 self.feeder.stdout.close()
         self.segment_started_at = now()
-        if self.name == "video" and not self.feeder:
+        if self.grabs_display:
             self.display_size_at_start = display_size(self.cfg["display"],
                                                       self.cfg.get("xauthority"))
         self.started_at = now()
@@ -1000,7 +1004,7 @@ class Writer:
             else:
                 state = "waiting"
         else:
-            if self.name == "video" and not self.feeder and t - self.started_at > 30:
+            if self.grabs_display and t - self.started_at > 30:
                 size = display_size(cfg["display"], cfg.get("xauthority"))
                 known = self.display_size_at_start
                 if size and known is not None and size != known:
@@ -1089,6 +1093,9 @@ class Ring:
             raise
         for writer in self.writers:
             writer.capture = self.capture
+        # The kind of source is for the module to say, whatever the settings file holds. Like
+        # the sentences in the status it is the class's, whose form was checked (`modules`).
+        cfg["profile"] = getattr(type(self.capture), "profile", PROFILE)
         self.stop_flag = False
         self.signal_text: str | None = None
         self.started_at = now()
@@ -1141,7 +1148,9 @@ class Ring:
     def status(self, per_writer: list[dict], listing: Listing | None = None) -> dict:
         """What the status file says: the JobOS that records, the signal, each writer's
         state, what the ring holds, what was pruned and, with a capture module, that module's
-        own report. `version` is the number of the file's form."""
+        own report. Where the module has sentences for words of its own, they are in it for
+        `jobos client status`, which loads no module. `version` is the number of the file's
+        form."""
         cfg = self.cfg
         if listing is None:
             listing = self.listing()
@@ -1171,6 +1180,9 @@ class Ring:
         }
         if self.capture:
             status["capture"] = self.capture.report(video)
+        sentences = getattr(type(self.capture), "sentences", None)
+        if sentences:
+            status["sentences"] = sentences
         return status
 
     def write_status(self, status: dict) -> None:

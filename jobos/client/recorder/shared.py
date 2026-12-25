@@ -5,8 +5,9 @@ writer gets its input from a feeder: a second process, run by the system's captu
 writes raw pictures or raw samples to the writer's standard input. This module holds what the
 two systems do alike:
 
-- `Capture`, the base of both capture classes: the gate that decides on every pass of the
-  supervisor whether recording is allowed now, and the capture part of the status;
+- `Capture`, the base of both capture classes and of every capture module that an installed
+  package brings (`modules`): the gate that decides on every pass of the supervisor whether
+  recording is allowed now, and the capture part of the status;
 - `interleave`, the loop of a sound feeder: both sides of the sound as one stereo stream that
   keeps to the clock;
 - `feed_screen`, the loop of a screen feeder: each new picture of a program that grabs the
@@ -101,27 +102,60 @@ def save(path: Path | str, value: dict) -> None:
     files.write_json(path, value, private=True)
 
 
+REQUIRED = ("login", "screen", "video_arguments", "feeder_command")
+"""The methods of `Capture` that have no default. A class that lacks one is refused before the
+recorder starts (`modules`), and does not fail in the middle of a pass."""
+
+
 class Capture:
-    """The gate and the capture status, as the capture classes of both systems start from them.
+    """The gate and the capture status, as the capture classes of both systems start from them,
+    and the interface of a capture module that an installed package brings.
 
     A subclass says who is at the screen (`login`), what recording needs beyond that (`ready`)
-    and what the screen is called (`screen`). It also gives the supervisor what this class
-    cannot know: `video_arguments()`, `feeder_command(writer)` and `feeder_exit(code, writer)`.
+    and what the screen is called (`screen`). It also says how the picture reaches the video
+    writer (`video_arguments`, `feeder_command`). The rest has a default.
+
+    The supervisor makes one object, once the recorder has claimed its ring, and calls it from
+    one thread, one method after the other. A pass waits for each answer, so none of them may
+    take long, and an exception from one ends the recorder.
     """
 
     kind = "none"
     """The name of the session in the status."""
 
+    profile = "desktop"
+    """The kind of source, which the recorder states as `profile` in its status file and in the
+    settings it works with: a word of 1 to 32 lower-case letters, digits and hyphens. It is
+    read from the class, whose form is checked before the recorder starts."""
+
+    sentences: dict[str, str] = {}
+    """What `jobos client status` says for the words that only this module answers the gate
+    with (`ready`): a whole sentence for each word, such as `{"no_signal": "The recorder runs.
+    The camera gives no picture, so nothing is recorded."}`. The recorder writes them into its
+    status file. A word without a sentence is said as it is, and the words that
+    `jobos.client.describe` has a sentence for keep that one. Read from the class as well."""
+
     lasting = ()
     """The names of the writers whose feeder goes on from one segment to the next. None here:
-    every segment gets feeders of its own."""
+    every segment gets feeders of its own, and the supervisor starts the writer of the next
+    segment before it ends the one before. With `video` in it the picture's writer is started
+    once and ffmpeg cuts the files itself, each at the first key frame after the boundary. The
+    sound's writer has no such way, so `audio` cannot be named."""
 
     audio_maps = ("[far]", "[near]")
-    """The two sides of the sound, as the filter in `audio_inputs` names them."""
+    """The far and the near side of the sound, in this order, as ffmpeg's `-map` names them:
+    the outputs of the filter in `audio_inputs`, or the stream of an input such as `0:a`. Each
+    becomes one stream with one channel."""
 
     def __init__(self, cfg, writers, die_with_parent):
-        """`writers` is the supervisor's pair `(video, audio)`. `die_with_parent` belongs to
-        the signature every capture module has; nothing here uses it."""
+        """`cfg` holds the settings that the recorder works with, those that JobOS does not
+        know included, so a module finds options of its own there. `writers` is the
+        supervisor's pair `(video, audio)`.
+
+        `die_with_parent` is for the programs that a module starts itself (`audio_inputs`):
+        given to `Popen` as its `preexec_fn`, it has Linux end the program with the recorder,
+        however that ends. On macOS it does nothing, and Windows takes no `preexec_fn`.
+        Nothing here uses it."""
         self.cfg = cfg
         self.video, self.audio = writers
         state = Path(cfg["state_dir"])
@@ -140,26 +174,64 @@ class Capture:
 
     def login(self) -> tuple[bool, bool]:
         """Whether the person is logged in at this computer's screen, and whether the screen
-        is locked."""
+        is locked. Recording needs the first and not the second. Asked on every pass."""
         raise NotImplementedError
 
     def ready(self) -> str:
         """The gate once nothing else stands against recording: "recording", or the name of
-        what the system still lacks."""
+        what the system still lacks. That is one of the words that `jobos.client.describe`
+        knows or a word of the module's own, for which `sentences` can have a sentence."""
         return "recording"
 
     def screen(self) -> str:
-        """The screen as the log and the status name it."""
+        """The screen as the log and the status name it. Not an empty text: that is how the
+        supervisor is told that recording is not allowed."""
         raise NotImplementedError
 
     # What the supervisor asks.
 
+    def video_arguments(self) -> tuple[str, list[str]] | None:
+        """The encoder's name for the status, and the arguments of the video writer's ffmpeg
+        from its input to its encoder. Asked for each start of that writer.
+
+        The supervisor puts the program and `-nostdin` in front of them and the file behind
+        them. What they encode is H.264 with a key frame every `gop_seconds` of the settings.
+        With None the supervisor grabs and encodes the X display that the settings name, which
+        is what the module for Linux has it do on X11."""
+        raise NotImplementedError
+
+    def feeder_command(self, writer: str) -> list[str] | None:
+        """The program whose output is the standard input of the ffmpeg of `writer`, "video" or
+        "audio"; None where ffmpeg reads the source itself. Asked for each start of a writer,
+        after its arguments.
+
+        A writer is ended by an interrupt for ffmpeg, which then completes the file, and a
+        termination for the feeder. Windows has no such signals: there the feeder is ended,
+        and ffmpeg completes the file because its input is over. An ffmpeg without a feeder is
+        killed there after five seconds, and its file stays without its duration and its
+        index."""
+        raise NotImplementedError
+
+    def feeder_exit(self, code: int | None, writer: str) -> None:
+        """A writer that has a feeder ended by itself. `code` is how the feeder ended, None
+        where it still ran and only ffmpeg had ended. The supervisor starts both again on a
+        new file, not before the writer's `next_start_at`, which may be set here."""
+
     def set_environment(self, env) -> None:
-        """Nothing to add: the feeders find the screen and the devices without it."""
+        """Nothing to add: the feeders find the screen and the devices without it. Asked for
+        each program of a writer, with the environment that it is about to be started with."""
 
     def audio_inputs(self) -> list[str]:
         """The input of the audio writer: the feeder's stereo stream, and the filter that
-        splits it into the two sides."""
+        splits it into the two sides. Asked for each start of that writer.
+
+        A module without a feeder for the sound names inputs that ffmpeg reads itself, and in
+        `audio_maps` which of them is which side. A side that it does not have is silence that
+        keeps to the clock: `-re -f lavfi -i anullsrc=r=48000:cl=mono`.
+
+        Here as in `video_arguments` an input can be what a program of the module's own
+        writes, such as a pipe with a name. The module starts that program itself, ties it to
+        the recorder with `die_with_parent` and ends it in `close`."""
         # No timestamps from the clock here. The feeder writes exactly as many samples as time
         # has passed, so their count is the time.
         return ["-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "-", "-filter_complex",
@@ -218,7 +290,8 @@ class Capture:
             pass
 
     def close(self) -> None:
-        """The supervisor has stopped its writers and is about to end."""
+        """The supervisor has stopped its writers and is about to end. Programs that the module
+        has started end here."""
 
 
 # The sound feeder.
