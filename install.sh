@@ -79,10 +79,14 @@ main() {
     had=
     [ -d "$tools/jobos" ] && had=yes
 
+    # Every commit of JobOS carries one version of the package. Where the source is an
+    # archive at an address, uv fetches the newer archive, takes the installed JobOS for it
+    # and leaves the older code in place. So uv is told to install the package of JobOS
+    # itself anew, and no other package, wherever it upgrades or installs JobOS.
     upgraded=
     if [ -n "$had" ] && [ -z "${JOBOS_SOURCE:-}" ]; then
         echo "Bringing the installed JobOS up to date, with what was installed beside it."
-        if "$uv" tool upgrade jobos; then
+        if "$uv" tool upgrade jobos --reinstall-package jobos; then
             upgraded=yes
         else
             echo "uv could not bring JobOS up to date. Installing it anew from $from"
@@ -96,8 +100,8 @@ main() {
         # whole. One that runs is not: were the source not to build, nothing would be left.
         broken=
         [ -n "$had" ] && ! "$jobos" --version >/dev/null 2>&1 && broken=yes
-        "$uv" tool install --python "$python" --upgrade ${broken:+--force} "$from" ||
-            fail "uv could not install JobOS from $from"
+        "$uv" tool install --python "$python" --upgrade --reinstall-package jobos \
+            ${broken:+--force} "$from" || fail "uv could not install JobOS from $from"
     fi
 
     [ -x "$jobos" ] || fail "uv installed JobOS, but there is no jobos command in $bin"

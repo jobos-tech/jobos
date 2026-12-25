@@ -286,12 +286,14 @@ on Linux and macOS, and on Windows, in PowerShell:
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
-Where uv has JobOS installed, the script has uv upgrade it with `uv tool upgrade jobos`. That
-brings JobOS to the newest commit of what it was installed from and keeps what was installed
-beside it, the speech recognizer for one. Where uv cannot upgrade it, the script says so and
-installs JobOS anew, and what was installed beside it has to be installed again. The same holds
-after a run with `JOBOS_SOURCE` set, which installs from that source over the JobOS that is
-there.
+Where uv has JobOS installed, the script has uv upgrade it with
+`uv tool upgrade jobos --reinstall-package jobos`. uv then fetches what JobOS was installed
+from and installs JobOS anew from it, in the place of the installed one. That brings JobOS to
+the newest commit of its source, although every commit carries the same version of the package,
+and keeps what was installed beside it, the speech recognizer for one. Where uv cannot upgrade
+it, the script says so and installs JobOS anew, and what was installed beside it has to be
+installed again. The same holds after a run with `JOBOS_SOURCE` set, which installs from that
+source over the JobOS that is there.
 
 A server and a recorder that are running go on with the older version until they are started
 again. Log out and in, or end both and start them as they were started before:

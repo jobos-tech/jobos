@@ -113,10 +113,14 @@
             throw "a program of JobOS runs from $tool, so nothing was changed"
         }
 
+        # Every commit of JobOS carries one version of the package. Where the source is an
+        # archive at an address, uv fetches the newer archive, takes the installed JobOS for
+        # it and leaves the older code in place. So uv is told to install the package of
+        # JobOS itself anew, and no other package, wherever it upgrades or installs JobOS.
         $upgraded = $false
         if ($had -and -not $env:JOBOS_SOURCE) {
             Write-Host "Bringing the installed JobOS up to date, with what was installed beside it."
-            & $uv tool upgrade jobos
+            & $uv tool upgrade jobos --reinstall-package jobos
             $upgraded = $LASTEXITCODE -eq 0
             if (-not $upgraded) {
                 Write-Host "uv could not bring JobOS up to date. Installing it anew from $from"
@@ -138,7 +142,7 @@
                 } catch { }
                 if (-not $runs) { $force = @("--force") }
             }
-            & $uv tool install --python $python --upgrade @force $from
+            & $uv tool install --python $python --upgrade --reinstall-package jobos @force $from
             if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
         }
 

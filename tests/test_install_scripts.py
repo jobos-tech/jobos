@@ -44,7 +44,16 @@ ASKED = ["uv tool dir", "uv tool dir --bin"]
 """What a script asks uv before it installs or upgrades anything: where uv keeps its tools,
 and where it puts their commands."""
 
-UPGRADE = "uv tool upgrade jobos"
+ANEW = "--reinstall-package jobos"
+"""What a script tells uv wherever it has uv install or upgrade JobOS: to install the package
+of JobOS itself anew. Every commit carries one version of the package, and uv takes a JobOS
+of the installed version for what it has fetched."""
+
+UPGRADE = f"uv tool upgrade jobos {ANEW}"
+
+INSTALL = f"uv tool install --python {PYTHON} --upgrade {ANEW} "
+"""How every install of a script begins, the first and one over an installed JobOS alike.
+The source follows, after `--force` where the installed JobOS does not run."""
 
 UP_TO_DATE = "Bringing the installed JobOS up to date, with what was installed beside it.\n"
 """What a script says before it has uv upgrade a JobOS that is installed."""
@@ -75,6 +84,14 @@ As uv does, the stand-in keeps a tool in a directory of the tool's name, `jobos`
 STAND_IN_TOOLS. A file `damaged` in it stands for an environment that uv removed in part.
 uv upgrades nothing in such a one, installs over it only when it is told to force that, and
 the `jobos` of such a one does not run.
+
+STAND_IN_SOURCE_HOLDS is the commit that the source holds when uv fetches it. The file
+`commit` of the tool holds the commit of the JobOS that is installed, which its `jobos`
+names after its version. As uv does for an archive at an address, the stand-in takes a
+JobOS that is installed for what the source holds, whatever commit that is, because every
+commit carries one version of the package. It installs what the source holds where no JobOS
+is installed, where it is told to install the package of JobOS anew, and where it is told
+to force the install.
 """
 import os
 import shutil
@@ -93,6 +110,9 @@ if fails and call.startswith(fails):
     sys.exit(3)
 tool = Path(os.environ["STAND_IN_TOOLS"]) / "jobos"
 damaged = (tool / "damaged").exists()
+installed = tool / "commit"
+holds = os.environ.get("STAND_IN_SOURCE_HOLDS", "")
+anew = any(words[at:at + 2] == ["--reinstall-package", "jobos"] for at in range(len(words)))
 if name in ("curl", "wget"):
     # What was fetched is uv's installer, for a shell: it starts this program as one.
     print('"$STAND_IN_PYTHON" "$STAND_IN_PROGRAM" installer')
@@ -108,18 +128,24 @@ elif words[:2] == ["tool", "dir"]:
 elif words[:2] == ["tool", "upgrade"]:
     if damaged or not tool.is_dir():
         sys.exit("error: Failed to upgrade jobos")
+    if anew:
+        installed.write_text(holds, encoding="utf-8")
+        print("Modified jobos environment")
     print("Nothing to upgrade")
 elif words[:2] == ["tool", "install"]:
     if damaged and "--force" not in words:
         sys.exit("error: Invalid environment: missing Python executable")
     if "--force" in words:
         shutil.rmtree(tool, ignore_errors=True)
-    tool.mkdir(parents=True, exist_ok=True)
+    if anew or not tool.is_dir():
+        tool.mkdir(parents=True, exist_ok=True)
+        installed.write_text(holds, encoding="utf-8")
     print("Installed 1 executable: jobos")
 elif name == "jobos":
     if damaged:
         sys.exit("error: this stand-in is the command of a damaged environment")
-    print(os.environ.get("STAND_IN_VERSION", "jobos 0.0.1"))
+    commit = installed.read_text(encoding="utf-8") if installed.exists() else ""
+    print("jobos 0.0.1" + (f" ({commit})" if commit else ""))
 '''
 
 
@@ -150,14 +176,17 @@ class Stage(unittest.TestCase):
             "STAND_IN_PROGRAM": str(self.program), "STAND_IN_STAGED": str(self.staged),
             "STAND_IN_TOOL_BIN": str(self.tools), "STAND_IN_TOOLS": str(self.kept)}
         self.stand_in("jobos", self.tools)
-        self.install = f"uv tool install --python {PYTHON} --upgrade {self.source}"
+        self.install = INSTALL + str(self.source)
         self.installed = ASKED + [self.install, "jobos --version"]
 
-    def install_before(self, damaged=False):
-        """As after an earlier run: uv keeps a JobOS among its tools. A `damaged` one is as
-        uv leaves it where it could remove its environment in part only."""
+    def install_before(self, damaged=False, holds=None):
+        """As after an earlier run: uv keeps a JobOS among its tools, of the commit `holds`
+        where one is named. A `damaged` one is as uv leaves it where it could remove its
+        environment in part only."""
         tool = self.kept / "jobos"
         tool.mkdir(parents=True, exist_ok=True)
+        if holds:
+            (tool / "commit").write_text(holds, encoding="utf-8")
         if damaged:
             (tool / "damaged").write_text("", encoding="utf-8")
 
@@ -223,23 +252,50 @@ class SecondRun:
             self.assertNotIn(words, out)
 
     def test_the_version_is_shown_as_the_installed_jobos_gives_it(self):
-        """With the commit of an install from a Git repository, by which a person tells
-        the JobOS that was installed from the one that still runs."""
+        """With the commit of the install, by which a person tells the JobOS that was
+        installed from the one that still runs."""
         self.stand_in("uv", self.bin)
-        code, out, err = self.run_script(STAND_IN_VERSION="jobos 0.0.1 (0123abc)")
+        code, out, err = self.run_script(STAND_IN_SOURCE_HOLDS="0123abc")
         self.assertEqual(code, 0, err)
         self.assertIn("\nInstalled: jobos 0.0.1 (0123abc)\nSet this computer up with:\n", out)
-        code, out, err = self.run_script(JOBOS_SOURCE=None,
-                                         STAND_IN_VERSION="jobos 0.0.1 (4567def)")
+
+    def test_a_second_run_brings_what_the_source_holds_by_then(self):
+        """Every commit carries one version of the package, and uv takes a JobOS of the
+        installed version for what it has fetched unless it is told to install the package
+        anew. Without those words a second run fetches the newer source and leaves the
+        older JobOS in place."""
+        self.stand_in("uv", self.bin)
+        self.install_before(holds="0123abc")
+        code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS="4567def")
         self.assertEqual(code, 0, err)
+        self.assertEqual(self.calls(), ASKED + [UPGRADE, "jobos --version"])
         self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1 (4567def)\n{OLDER}"), out)
+
+    def test_an_install_over_an_installed_jobos_brings_what_the_source_holds_by_then(self):
+        self.stand_in("uv", self.bin)
+        with self.subTest("with a source"):
+            self.install_before(holds="0123abc")
+            code, out, err = self.run_script(STAND_IN_SOURCE_HOLDS="4567def")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.calls(), ASKED + ["jobos --version", self.install,
+                                                    "jobos --version"])
+            self.assertTrue(
+                out.endswith(f"\nInstalled: jobos 0.0.1 (4567def)\n{BESIDE}{OLDER}"), out)
+        with self.subTest("after an upgrade that failed"):
+            code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_FAILS=UPGRADE,
+                                             STAND_IN_SOURCE_HOLDS="89abcde")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(self.calls(), ASKED + [UPGRADE, "jobos --version",
+                                                    INSTALL + REPOSITORY, "jobos --version"])
+            self.assertTrue(
+                out.endswith(f"\nInstalled: jobos 0.0.1 (89abcde)\n{BESIDE}{OLDER}"), out)
 
     def test_a_second_run_asks_for_the_upgrade_and_installs_nothing(self):
         self.stand_in("uv", self.bin)
         code, out, err = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), ASKED + [
-            f"uv tool install --python {PYTHON} --upgrade {REPOSITORY}", "jobos --version"])
+            INSTALL + REPOSITORY, "jobos --version"])
         self.assertIn("Set this computer up with:\n", out)
         code, out, err = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0, err)
@@ -270,7 +326,7 @@ class SecondRun:
         self.assertNotIn("jobos: ", err)
         self.assertEqual(self.calls(), ASKED + [
             UPGRADE, "jobos --version",
-            f"uv tool install --python {PYTHON} --upgrade {REPOSITORY}", "jobos --version"])
+            INSTALL + REPOSITORY, "jobos --version"])
         self.assertTrue(out.startswith(UP_TO_DATE + FAILED.format(REPOSITORY)), out)
         self.assertEqual(out.count("could not"), 1, out)
         self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1\n{BESIDE}{OLDER}"), out)
@@ -281,7 +337,7 @@ class SecondRun:
         is told to force the install there, and nowhere else: where the installed JobOS
         runs, an install that failed would otherwise leave nothing of it."""
         self.stand_in("uv", self.bin)
-        forced = f"uv tool install --python {PYTHON} --upgrade --force "
+        forced = INSTALL + "--force "
         with self.subTest("without a source"):
             self.install_before(damaged=True)
             code, out, err = self.run_script(JOBOS_SOURCE=None)
@@ -307,7 +363,7 @@ class SecondRun:
             self.run_script(JOBOS_SOURCE=None, STAND_IN_FAILS="uv tool install"),
             f"uv could not install JobOS from {REPOSITORY}",
             ASKED + [UPGRADE, "jobos --version",
-                     f"uv tool install --python {PYTHON} --upgrade --force {REPOSITORY}"])
+                     INSTALL + "--force " + REPOSITORY])
 
     def test_a_jobos_of_another_program_on_the_path_is_not_taken_for_uvs_tool(self):
         self.stand_in("uv", self.bin)
@@ -315,7 +371,7 @@ class SecondRun:
         code, out, err = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), ASKED + [
-            f"uv tool install --python {PYTHON} --upgrade {REPOSITORY}", "jobos --version"])
+            INSTALL + REPOSITORY, "jobos --version"])
         self.assertIn("Set this computer up with:\n", out)
         self.assertNotIn(UP_TO_DATE, out)
 
@@ -326,7 +382,7 @@ class SecondRun:
         self.assertStopped(
             self.run_script(JOBOS_SOURCE=None, STAND_IN_FAILS="uv tool install"),
             f"uv could not install JobOS from {REPOSITORY}",
-            ASKED + [f"uv tool install --python {PYTHON} --upgrade {REPOSITORY}"])
+            ASKED + [INSTALL + REPOSITORY])
 
     def test_it_stops_when_uv_does_not_say_where_it_keeps_its_tools(self):
         self.stand_in("uv", self.bin)
@@ -506,7 +562,7 @@ class InstallSh(SecondRun, Stage):
         code, out, _ = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0)
         self.assertEqual(self.calls()[2],
-                         f"uv tool install --python {PYTHON} --upgrade {REPOSITORY}")
+                         INSTALL + REPOSITORY)
         self.assertIn(f"Installing JobOS from {REPOSITORY}\n", out)
 
     def test_it_runs_the_same_when_it_is_piped_into_a_shell(self):
@@ -525,7 +581,7 @@ class InstallSh(SecondRun, Stage):
         """The script is then the shell's input, and it starts one program more than a
         first run does: the installed `jobos`, which it asks whether it runs."""
         self.stand_in("uv", self.bin)
-        forced = f"uv tool install --python {PYTHON} --upgrade --force {self.source}"
+        forced = INSTALL + f"--force {self.source}"
         for name, shell in SHELLS:
             for piped in (False, True):
                 with self.subTest(name, piped=piped):
@@ -863,7 +919,7 @@ class InstallPs1(SecondRun, Stage):
         code, _, err = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls()[2],
-                         f"uv tool install --python {PYTHON} --upgrade {REPOSITORY}")
+                         INSTALL + REPOSITORY)
 
     def test_it_runs_the_same_when_its_text_is_evaluated(self):
         self.stand_in("uv", self.bin)
@@ -973,7 +1029,7 @@ class WhatTheScriptsAre(unittest.TestCase):
                              "jobos setup", "uv tool update-shell", "Open a new terminal:",
                              "uv's installer has put both on the PATH of terminals", REPOSITORY,
                              f"https://astral.sh/uv/{name}", "XDG_BIN_HOME", ".local",
-                             "tool upgrade jobos", "--force", UP_TO_DATE.strip(),
+                             f"tool upgrade jobos {ANEW}", "--force", UP_TO_DATE.strip(),
                              FAILED.format("$from").strip(), *BESIDE.splitlines(),
                              OLDER.splitlines()[0]):
                     self.assertIn(part, text)
@@ -984,6 +1040,24 @@ class WhatTheScriptsAre(unittest.TestCase):
                                                        "tool upgrade jobos",
                                                        "tool install --python")]
                 self.assertEqual(steps, sorted(set(steps)))
+
+    def test_uv_is_told_to_install_jobos_anew_wherever_it_installs_or_upgrades_it(self):
+        """Every commit carries one version of the package. Left to itself, uv fetches a
+        newer archive, takes the installed JobOS for it and leaves the older code in
+        place. A script has one upgrade and one install, which serves a first install and
+        one over an installed JobOS alike, and both carry the words. `--force` stands
+        before the source, and only where the script found a JobOS that does not run."""
+        install = (r'tool install --python "?\$python"? --upgrade ' + re.escape(ANEW)
+                   + r' (\$\{broken:\+--force\} "\$from"|@force \$from)( |$)')
+        for name in self.texts:
+            with self.subTest(name):
+                # A command that is broken over two lines is one command.
+                code = " ".join(self.code(name).replace("\\\n", " ").split())
+                self.assertEqual(code.count("tool upgrade "), 1)
+                self.assertIn(f"tool upgrade jobos {ANEW}", code)
+                self.assertEqual(code.count("tool install "), 1)
+                self.assertRegex(code, install)
+                self.assertEqual(code.count(ANEW), 2)
 
     def test_only_the_powershell_script_looks_for_programs_that_run(self):
         """The one step that the two scripts do not share. Windows cannot replace a program
@@ -1031,6 +1105,14 @@ class WhatTheScriptsAre(unittest.TestCase):
         with mock.patch.object(engines, "_importable", lambda name: False), \
                 mock.patch.object(engines, "_source", lambda: REPOSITORY):
             self.assertIn(f"\n```\n{engines.install_line()}\n```\n", readme)
+
+    def test_the_readme_names_the_upgrade_as_the_scripts_ask_for_it(self):
+        readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn(f"`{UPGRADE}`", readme)
+        self.assertEqual(readme.count("uv tool upgrade"), 1, "named once, with all its words")
+        for name, text in self.texts.items():
+            with self.subTest(name):
+                self.assertIn(UPGRADE[len("uv "):], text)
 
     def test_each_looks_into_uvs_own_directory_before_it_fetches_uvs_installer(self):
         """What a run of a script shows where its shell is installed, held for both on
