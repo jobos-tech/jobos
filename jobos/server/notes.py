@@ -1,0 +1,405 @@
+"""The notes of a job: what was learned about it, written down to be found again.
+
+A note belongs to one job and has a kind, a title and a text. The server keeps notes and
+finds them, and writes none by itself: a person writes them with commands, and the job's
+agent writes them through the owner's addresses. There are five kinds:
+
+    brief      what the job is about, in the person's own words. A job has one.
+    meeting    the record of one meeting. A meeting has one, and it names the `input` of
+               the meeting that it was made from (`jobos.server.meetings.shown`).
+    day        the record of one day. A day has one.
+    fact       something that holds for the job. Any number.
+    document   a text the person added. Any number.
+
+Writing the brief, the note of a meeting or the note of a day again replaces the note that
+is there: it keeps its identifier and the moment it was created, and gets the new title and
+text. A fact or a document is replaced only where its identifier is given.
+
+Search is plain. Every word asked for must occur in the title or in the text, compared
+without regard to case, and nothing is ranked. The notes of one job are read row by row in
+the order of an index, the newest change first, and the words are compared as the rows are
+read, so that the memory used does not grow with the number of notes. That is meant for a
+few thousand short texts per job.
+
+Every row carries the job's short name and every question is asked for one job, so that two
+jobs on one server never see each other's notes, also where both have a meeting of the same
+identifier. Whether a job exists is for the caller to know.
+
+Nothing here is derived from recordings, so nothing here can be made again from them.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime
+import math
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from typing import Any, Callable, Iterable
+
+KINDS = ("brief", "meeting", "day", "fact", "document")
+
+TITLE_LIMIT = 200
+"""Characters of a title, which is on one line."""
+
+TEXT_LIMIT = 30_000
+"""Characters of a text."""
+
+EXCERPT = 300
+"""How many characters of its text a list gives for each note."""
+
+GIVEN = 20
+"""How many notes one question of the owner's address is answered with, unless it asks for
+another number."""
+
+MOST = 100
+"""The most notes one question of the owner's address can ask for."""
+
+# Times are seconds since 1970 by the server's clock. `meeting` and `input` are set for the
+# kind `meeting` and `day` for the kind `day`, and each is NULL for every other kind. The
+# first three indexes hold a job to one brief, one note of a meeting and one note of a day,
+# whatever writes the row, and find that note: SQLite counts no two NULLs as equal, so the
+# notes of the other kinds are left alone. The last index gives the notes of a job in the
+# order of a list. The text stands last in a row, so that a question for the other columns
+# does not read through it.
+TABLES = """
+CREATE TABLE IF NOT EXISTS notes (
+    job     TEXT NOT NULL,
+    id      TEXT NOT NULL,
+    kind    TEXT NOT NULL,
+    title   TEXT NOT NULL,
+    meeting TEXT,
+    input   TEXT,
+    day     TEXT,
+    created REAL NOT NULL,
+    changed REAL NOT NULL,
+    text    TEXT NOT NULL,
+    PRIMARY KEY (job, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS notes_one_brief ON notes (job) WHERE kind = 'brief';
+CREATE UNIQUE INDEX IF NOT EXISTS notes_one_of_a_meeting ON notes (job, meeting);
+CREATE UNIQUE INDEX IF NOT EXISTS notes_one_of_a_day ON notes (job, day);
+CREATE INDEX IF NOT EXISTS notes_by_job_changed ON notes (job, changed, id);
+"""
+
+_NOTE = "SELECT * FROM notes WHERE job = ? AND id = ?"
+
+# What a request to write a note of each kind holds besides `kind`, `title` and `text`. A
+# fact and a document may leave their `id` out, and every other key is required.
+_TAKES = {"brief": (), "meeting": ("meeting", "input"), "day": ("day",),
+          "fact": ("id",), "document": ("id",)}
+
+# The kinds of which a job has one note for one thing, each with the condition that finds
+# that note among the job's and the keys whose values the condition takes.
+_ONE = {"brief": ("kind = 'brief'", ()), "meeting": ("meeting = ?", ("meeting",)),
+        "day": ("day = ?", ("day",))}
+
+# ASCII digits alone: `\d` and `int` take the digits of every script, and one day or one
+# input written in two ways would be two.
+_INPUT = re.compile(r"[0-9a-f]{64}")
+_DAY = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
+_SPACE = re.compile(r"\s+")
+
+
+class NotesError(Exception):
+    """A request the notes do not allow. `code` is a stable word for the caller: `bad_note`,
+    `bad_query`, `no_note`, `no_meeting` or `other_kind`."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def install(connection: sqlite3.Connection) -> None:
+    """Create the table in the file that `connection` has open. Safe to run again."""
+    for statement in filter(None, map(str.strip, TABLES.split(";"))):
+        connection.execute(statement)
+
+
+def is_day(text: str) -> bool:
+    """Whether `text` is a date that exists, written `YYYY-MM-DD`."""
+    match = _DAY.fullmatch(text)
+    if match is None:
+        return False
+    try:
+        datetime.date(*map(int, match.groups()))
+    except ValueError:
+        return False
+    return True
+
+
+def _bad(message: str) -> NotesError:
+    return NotesError("bad_note", message)
+
+
+def _checked(body: Any) -> dict:
+    """The note that a request to write one describes, held to every rule that needs no
+    look at the records: `kind`, `title` and `text` as they are stored, and `meeting`,
+    `input`, `day` and `id`, each None where the request has none."""
+    if not isinstance(body, dict):
+        raise _bad("a note is an object with kind, title and text")
+    kind = body.get("kind")
+    if kind not in KINDS:
+        raise _bad(f"kind is one of {', '.join(KINDS)}")
+    takes = ("kind", "title", "text", *_TAKES[kind])
+    for key in body:
+        if key == "id" and key not in takes:
+            raise _bad(f"a note of kind {kind} takes no id: it is replaced by writing it "
+                       "again")
+        if key not in takes:
+            raise _bad(f"a note of kind {kind} has no key {key}: it takes "
+                       f"{', '.join(takes)}")
+    note = dict.fromkeys(("meeting", "input", "day", "id"))
+    for key in takes:
+        if key not in body:
+            if key == "id":
+                continue
+            raise _bad(f"a note of kind {kind} needs {key}")
+        value = body[key]
+        if not isinstance(value, str):
+            raise _bad(f"{key} has to be text")
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            # JSON can spell one half of a surrogate pair, which is no character and which
+            # the file cannot hold.
+            raise _bad(f"{key} holds half of a surrogate pair, which is no text") from None
+        note[key] = value
+    title, text = note["title"].strip(), note["text"].rstrip()
+    for name, value in (("title", title), ("text", text)):
+        if "\0" in value:
+            raise _bad(f"the {name} holds a NUL character")
+        if not value:
+            raise _bad(f"the {name} is empty")
+    if len(title.splitlines()) > 1:
+        raise _bad("the title is on one line")
+    if len(title) > TITLE_LIMIT:
+        raise _bad(f"the title has {len(title)} characters and may have {TITLE_LIMIT}")
+    if len(text) > TEXT_LIMIT:
+        raise _bad(f"the text has {len(text)} characters and may have {TEXT_LIMIT}")
+    if kind == "meeting" and not _INPUT.fullmatch(note["input"]):
+        raise _bad("input is 64 hexadecimal digits in lower case, as the list of meetings "
+                   "gives it for the meeting")
+    if kind == "day" and not is_day(note["day"]):
+        raise _bad("day is a date that exists, written YYYY-MM-DD")
+    return {**note, "title": title, "text": text}
+
+
+def _given(row: sqlite3.Row, whole: bool = True) -> dict:
+    """A note as it is given: whole, or as a list gives it, with an excerpt in place of its
+    text. The excerpt is the first `EXCERPT` characters of the text, with every run of white
+    space made one space."""
+    text = row["text"]
+    said = {"text": text} if whole else {"excerpt": _SPACE.sub(" ", text[:EXCERPT])}
+    return {"id": row["id"], "kind": row["kind"], "title": row["title"], **said,
+            "characters": len(text), "meeting": row["meeting"], "input": row["input"],
+            "day": row["day"], "created": row["created"], "changed": row["changed"]}
+
+
+class Notes:
+    """The notes of one server, asked for one job at a time.
+
+    `connection` is the server's own connection to its SQLite file, and `lock` is the lock
+    that guards it. Every change is one transaction that takes the write lock at its start,
+    so that what it read still holds when it writes, also against another process.
+    """
+
+    def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
+                 clock: Callable[[], float] = time.time):
+        self._connection = connection
+        self._lock = lock
+        self.clock = clock
+
+    @contextlib.contextmanager
+    def _write(self):
+        with self._lock:
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._connection
+                self._connection.execute("COMMIT")
+            except BaseException:
+                # The commit can fail as well as anything before it, and the connection is
+                # the whole server's: left inside a transaction, it would refuse the next
+                # one of everybody. A failure that ended the transaction by itself leaves
+                # nothing to roll back. Whatever comes of the rollback, the first error is
+                # the one to raise.
+                with contextlib.suppress(sqlite3.Error):
+                    if self._connection.in_transaction:
+                        self._connection.execute("ROLLBACK")
+                raise
+
+    def _one(self, query: str, values: tuple | list = ()) -> sqlite3.Row | None:
+        with self._lock:
+            return self._connection.execute(query, values).fetchone()
+
+    # Writing
+
+    def write(self, job: str, body: Any) -> tuple[dict, bool]:
+        """Write the note that `body` describes. Returns the note whole, and whether it
+        replaced one that was there.
+
+        `body` holds `kind`, `title` and `text`, and by kind: nothing more for the brief;
+        `meeting`, the identifier of a meeting of the job, and `input`, 64 hexadecimal
+        digits in lower case, for the note of a meeting; `day`, a date `YYYY-MM-DD` that
+        exists, for the note of a day; and for a fact or a document, where it is to
+        replace one, the `id` of that note. Each value is text. The title is taken without
+        the white space around it and the text without the white space at its end.
+
+        Refused with `bad_note` is a body that is none of this, with a sentence that says
+        in what: a kind that is none of the five, a key that its kind does not take, a key
+        that is missing, a value that is not text, a title that is empty, longer than
+        `TITLE_LIMIT` characters or not on one line, a text that is empty or longer than
+        `TEXT_LIMIT` characters, and a NUL in either. `no_meeting` refuses the note of a
+        meeting that the job does not have, which is asked in the transaction that writes.
+        `no_note` refuses an `id` that no note of the job has, and `other_kind` one whose
+        note is of another kind than the body says. The `input` is stored as it is given
+        and is not held against the meeting's own.
+        """
+        note = _checked(body)
+        kind = note["kind"]
+        with self._write() as db:
+            if kind == "meeting" and db.execute(
+                    "SELECT 1 FROM meetings WHERE job = ? AND id = ?",
+                    (job, note["meeting"])).fetchone() is None:
+                raise NotesError("no_meeting", f"the job {job} has no meeting "
+                                               f"{note['meeting']}")
+            held = self._held(db, job, note)
+            now = self.clock()
+            if held is None:
+                identifier = self._free(db, job)
+                db.execute(
+                    "INSERT INTO notes (job, id, kind, title, text, meeting, input, day, "
+                    "created, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (job, identifier, kind, note["title"], note["text"], note["meeting"],
+                     note["input"], note["day"], now, now))
+            else:
+                identifier = held["id"]
+                db.execute("UPDATE notes SET title = ?, text = ?, input = ?, changed = ? "
+                           "WHERE job = ? AND id = ?",
+                           (note["title"], note["text"], note["input"], now, job, identifier))
+            row = db.execute(_NOTE, (job, identifier)).fetchone()
+        return _given(row), held is not None
+
+    @staticmethod
+    def _held(db: sqlite3.Connection, job: str, note: dict) -> sqlite3.Row | None:
+        """The note of the job that writing `note` replaces, None where it adds one."""
+        kind, identifier = note["kind"], note["id"]
+        if identifier is not None:
+            row = db.execute(_NOTE, (job, identifier)).fetchone()
+            if row is None:
+                raise NotesError("no_note", f"the job {job} has no note {identifier}")
+            if row["kind"] != kind:
+                raise NotesError("other_kind", f"the note {identifier} is of the kind "
+                                               f"{row['kind']} and not of the kind {kind}")
+            return row
+        if kind not in _ONE:
+            return None
+        condition, keys = _ONE[kind]
+        return db.execute(f"SELECT * FROM notes WHERE job = ? AND {condition}",
+                          (job, *(note[key] for key in keys))).fetchone()
+
+    @staticmethod
+    def _free(db: sqlite3.Connection, job: str) -> str:
+        """An identifier that no note of the job has: `n_` and twelve hexadecimal digits."""
+        while True:
+            identifier = "n_" + secrets.token_hex(6)
+            if db.execute(_NOTE, (job, identifier)).fetchone() is None:
+                return identifier
+
+    def remove(self, job: str, identifier: str) -> dict:
+        """Remove a note of the job. Returns it whole, as it was."""
+        with self._write() as db:
+            row = db.execute(_NOTE, (job, identifier)).fetchone()
+            if row is None:
+                raise NotesError("no_note", f"the job {job} has no note {identifier}")
+            db.execute("DELETE FROM notes WHERE job = ? AND id = ?", (job, identifier))
+        return _given(row)
+
+    # Reading
+
+    def note(self, job: str, identifier: str) -> dict:
+        """A note of the job, whole."""
+        row = self._one(_NOTE, (job, identifier))
+        if row is None:
+            raise NotesError("no_note", f"the job {job} has no note {identifier}")
+        return _given(row)
+
+    def brief(self, job: str) -> dict | None:
+        """The job's brief, whole. None for a job without one."""
+        row = self._one("SELECT * FROM notes WHERE job = ? AND kind = 'brief'", (job,))
+        return _given(row) if row is not None else None
+
+    def listed(self, job: str, words: Iterable[str] = (), kind: str | None = None,
+               since: float | None = None, meeting: str | None = None,
+               day: str | None = None, limit: int | None = None) -> tuple[list[dict], bool]:
+        """The job's notes, the newest change first, each with an excerpt in place of its
+        text, and whether more of them matched than are given.
+
+        A note is given if every one of `words` occurs in its title or in its text, without
+        regard to case. `kind`, `meeting` and `day` narrow the list to the notes of that
+        kind, of that meeting and of that day, and `since` to those changed at that moment
+        or later. `limit` is how many are given at most; without one all are.
+        """
+        query, values = "SELECT * FROM notes WHERE job = ?", [job]
+        for condition, value in (("kind = ?", kind), ("changed >= ?", since),
+                                 ("meeting = ?", meeting), ("day = ?", day)):
+            if value is not None:
+                query += f" AND {condition}"
+                values.append(value)
+        words = [word.casefold() for word in words]
+        found: list[dict] = []
+        more = False
+        with self._lock:
+            # The rows come in the order of the index `notes_by_job_changed`, so nothing
+            # is sorted, and each is weighed and dropped before the next is read.
+            rows = self._connection.execute(query + " ORDER BY changed DESC, id DESC", values)
+            try:
+                for row in rows:
+                    held = f"{row['title']}\n{row['text']}".casefold()
+                    if not all(word in held for word in words):
+                        continue
+                    if limit is not None and len(found) == limit:
+                        more = True
+                        break
+                    found.append(_given(row, whole=False))
+            finally:
+                rows.close()
+        return found, more
+
+    def asked(self, job: str, query: dict[str, list[str]]) -> dict:
+        """What the owner's address answers to a question about the job's notes: `notes`,
+        as `listed` gives them, and `more`.
+
+        `query` is the question as `urllib.parse.parse_qs` reads it, every key optional:
+        `words`, split at white space; `kind`; `since`, in seconds since 1970; `meeting`;
+        `day`; and `limit`, 1 to `MOST`, without which `GIVEN` notes are given. A value
+        that its key does not take is refused with `bad_query`.
+        """
+        def one(key: str) -> str | None:
+            return query[key][0] if key in query else None
+
+        kind, day, since, limit = one("kind"), one("day"), None, GIVEN
+        if kind is not None and kind not in KINDS:
+            raise NotesError("bad_query", f"kind is one of {', '.join(KINDS)}")
+        if day is not None and not is_day(day):
+            raise NotesError("bad_query", "day is a date that exists, written YYYY-MM-DD")
+        if "since" in query:
+            try:
+                since = float(query["since"][0])
+            except ValueError:
+                since = math.nan
+            if not math.isfinite(since):
+                raise NotesError("bad_query", "since is a moment in seconds since 1970")
+        if "limit" in query:
+            try:
+                limit = int(query["limit"][0])
+            except ValueError:
+                limit = 0
+            if not 1 <= limit <= MOST:
+                raise NotesError("bad_query", f"limit is a whole number from 1 to {MOST}")
+        words = " ".join(query.get("words", ())).split()
+        notes, more = self.listed(job, words, kind, since, one("meeting"), day, limit)
+        return {"notes": notes, "more": more}

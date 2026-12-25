@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from jobos.server import notes
+
 SCHEMA = 2
 
 PAIRING_SECONDS = 15 * 60
@@ -205,6 +207,7 @@ class Store:
             if isinstance(error, sqlite3.Error):
                 raise unusable(self.path, error) from error
             raise
+        self.notes = notes.Notes(self._connection, self._lock, clock)
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
@@ -238,6 +241,7 @@ class Store:
                                            "and that is the one to run")
             for statement in filter(None, map(str.strip, _TABLES.split(";"))):
                 db.execute(statement)
+            notes.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             for step in range(found + 1, SCHEMA + 1):
