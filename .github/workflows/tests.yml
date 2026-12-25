@@ -20,7 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.15"]
+        # The oldest Python that the package allows, the one that the install scripts
+        # install JobOS on, and the newest.
+        python: ["3.11", "3.13", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -44,7 +46,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
-        python: ["3.11", "3.15"]
+        # The Python that the install scripts install JobOS on, and the newest. The oldest
+        # runs on Linux alone.
+        python: ["3.13", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
