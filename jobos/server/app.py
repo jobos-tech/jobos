@@ -12,6 +12,8 @@ For a client, with the token it got when it was paired:
 
 For the owner, with the owner token and from this computer only:
 
+    GET  /v1/owner/proof?nonce=...            show that this server holds the owner token;
+                                              asked before the token is sent, so without it
     GET  /v1/owner/jobs            POST /v1/owner/jobs
     POST /v1/owner/invites
     GET  /v1/owner/clients         POST /v1/owner/clients/<id>/revoke
@@ -159,6 +161,30 @@ class Service:
             local = False
         if not local:
             raise Refusal(403, "owner_is_local", "the owner is served on this computer only")
+
+    def proof(self, query: dict[str, list[str]], peer: str, forwarded: bool, port: int) -> dict:
+        """`GET /v1/owner/proof?nonce=N`: show that this server holds the owner token, to a
+        program that is about to send the token and first wants to know that it goes to the
+        server it belongs to. No token is asked for.
+
+        The proof is the HMAC-SHA256, with the owner token as its key, of the nonce and of
+        `port`, the port that this listener is bound to. Only a holder of the token can make
+        it, and it tells nothing of the token to one who does not hold it. The nonce is the
+        asker's own and new for each question, so an answer that was seen once proves
+        nothing later. The port is in it so that a program that listens elsewhere cannot
+        pass the question on to this server and hand back the answer as its own: this
+        server answers for its own port.
+        """
+        # The owner's rule about where a request comes from, asked with the token that this
+        # server holds itself: the rule and its sentence stay in the one place they stand.
+        self.owner(f"Bearer {self.owner_token}", peer, forwarded)
+        nonce = query.get("nonce", [""])[0]
+        if not re.fullmatch(r"[0-9a-f]{32,64}", nonce):
+            raise Refusal(400, "bad_nonce",
+                          "the nonce is 32 to 64 hexadecimal digits in lower case")
+        message = f"jobos proof\n{nonce}\n{port}"
+        return {"proof": hmac.new(self.owner_token.encode("utf-8"), message.encode("utf-8"),
+                                  "sha256").hexdigest()}
 
     # What a client asks
 
@@ -447,6 +473,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/v1/owner/"):
             forwarded = any(headers.get(name) for name in ("Forwarded", "X-Forwarded-For"))
+            # The one address of the owner that asks for no token: a program asks it to
+            # learn whether this is the server its token belongs to, before it sends it.
+            if (method, path) == ("GET", "/v1/owner/proof"):
+                return 200, service.proof(parse_qs(url.query), self.client_address[0],
+                                          forwarded, self.server.server_address[1])
             # A page key is let through to what it may read, and refused for all else.
             if not page.admits(self, method, path, forwarded):
                 service.owner(authorization, self.client_address[0], forwarded)
