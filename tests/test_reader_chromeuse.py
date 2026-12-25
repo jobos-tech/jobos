@@ -715,11 +715,14 @@ class Tool(unittest.TestCase):
         self.fail(f"{directory} could be made")
 
     def shown(self, error):
-        """Everything of an error that a log or a message could come to hold."""
+        """Everything of an error that a log or a message could come to hold, but for the paths
+        of the files in its traceback: those say where this copy of the tests stands."""
         self.assertIsNone(error.__context__, "an error the caller met is not carried along")
         self.assertIsNone(error.__cause__)
-        return "\n".join((error.message, str(error), repr(error), repr(error.args),
-                          "".join(traceback.format_exception(error))))
+        trace = re.sub(r'^  File ".*", line', "  File, line",
+                       "".join(traceback.format_exception(error)), flags=re.MULTILINE)
+        self.assertNotIn(os.path.dirname(os.path.abspath(__file__)), trace)
+        return "\n".join((error.message, str(error), repr(error), repr(error.args), trace))
 
     def assert_no_address(self, text):
         for part in (GUID, GUID[:8], GUID[-12:], str(self.listening.port)):
