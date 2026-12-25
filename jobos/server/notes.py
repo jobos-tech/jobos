@@ -58,6 +58,12 @@ another number."""
 MOST = 100
 """The most notes one question of the owner's address can ask for."""
 
+BODY_BYTES = 256 * 1024
+"""The most bytes a request that writes a note holds. A text of `TEXT_LIMIT` characters
+takes 180,000 bytes as JSON where each character is written as an escape of six bytes.
+Past the basic plane an escaped character takes twelve, and a text of that many of them
+stays within this limit only as UTF-8, at four bytes each."""
+
 # Times are seconds since 1970 by the server's clock. `meeting` and `input` are set for the
 # kind `meeting` and `day` for the kind `day`, and each is NULL for every other kind. The
 # first three indexes hold a job to one brief, one note of a meeting and one note of a day,

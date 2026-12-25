@@ -18,6 +18,12 @@ For the owner, with the owner token and from this computer only:
                                               once or more, names the pairings to look in
     GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings
     GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript
+    GET  /v1/owner/jobs/<job>/notes           the notes of a job, newest change first, and
+                                              those that hold the `words` asked for
+    POST /v1/owner/jobs/<job>/notes           write a note, or replace the one it stands for
+    GET  /v1/owner/jobs/<job>/notes/<id>      one note, whole
+    POST /v1/owner/jobs/<job>/notes/<id>/remove
+    GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind
     POST /v1/owner/stop                       end the server
     GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its
                                               sound, as an MP4 file
@@ -64,6 +70,7 @@ import jobos
 from jobos import ring
 from jobos.server import timeline
 from jobos.server import meetings, transcribe
+from jobos.server import notes
 from jobos.server import page
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError
@@ -84,6 +91,7 @@ _STATUS = {
     "out_of_step": 409, "checksum": 422, "incomplete": 409,
     "no_picture": 404, "several_clients": 409, "no_ffmpeg": 503, "timeout": 504,
     "not_kept": 410, "no_meeting": 404, "no_ffprobe": 503,
+    "bad_note": 400, "bad_query": 400, "no_note": 404, "other_kind": 409,
 }
 
 
@@ -261,6 +269,27 @@ class Service:
         return {"meetings": meetings.listed(self.store, job, _number(query, "start"),
                                             _number(query, "end"), self.settings)}
 
+    # A job's notes: `jobos.server.notes` has every rule, and these hand over to it.
+
+    def notes(self, job: str, query: dict[str, list[str]],
+              identifier: str | None = None) -> dict:
+        self.store.job(job)
+        if identifier is not None:
+            return {"note": self.store.notes.note(job, identifier)}
+        return self.store.notes.asked(job, query)
+
+    def write_note(self, job: str, body: dict) -> tuple[int, dict]:
+        self.store.job(job)
+        note, replaced = self.store.notes.write(job, body)
+        return (200 if replaced else 201), {"note": note, "replaced": replaced}
+
+    def remove_note(self, job: str, identifier: str) -> dict:
+        self.store.job(job)
+        return {"note": self.store.notes.remove(job, identifier)}
+
+    def brief(self, job: str) -> dict:
+        return {"job": self._job(job), "brief": self.store.notes.brief(job)}
+
     def _job(self, slug: str) -> dict:
         job = self.store.job(slug)
         return {"slug": job["slug"], "name": job["name"]}
@@ -318,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
         except Refusal as refusal:
             status, body = refusal.status, refusal.body
         except (StoreError, ArchiveError, timeline.TimelineError,
-                meetings.MeetingsError) as error:
+                meetings.MeetingsError, notes.NotesError) as error:
             status = _STATUS.get(error.code, 400)
             body = {"error": error.code, "message": str(error), **getattr(error, "more", {})}
             if getattr(error, "received", None) is not None:
@@ -415,6 +444,18 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and match:
                 return 200, service.meetings(match.group(1), parse_qs(url.query),
                                              match.group(2))
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/notes(?:/([^/]+))?", path)
+            if method == "GET" and match:
+                return 200, service.notes(match.group(1), parse_qs(url.query), match.group(2))
+            if method == "POST" and match and match.group(2) is None:
+                return service.write_note(match.group(1), self._json(notes.BODY_BYTES))
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/notes/([^/]+)/remove", path)
+            if method == "POST" and match:
+                self._json()
+                return 200, service.remove_note(match.group(1), match.group(2))
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/brief", path)
+            if method == "GET" and match:
+                return 200, service.brief(match.group(1))
             # The page, from here to the end: `jobos.server.page` answers all of it. These
             # two are the owner's as those above are, and a page key reads the second.
             if (method, path) == ("POST", "/v1/owner/page-ticket"):
@@ -433,9 +474,9 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return 0
 
-    def _json(self) -> dict:
-        if self._unread > MAX_JSON_BYTES:
-            raise Refusal(413, "too_large", "this request is at most 64 KiB")
+    def _json(self, most: int = MAX_JSON_BYTES) -> dict:
+        if self._unread > most:
+            raise Refusal(413, "too_large", f"this request is at most {most // 1024} KiB")
         data = self.rfile.read(self._unread)
         self._unread -= len(data)
         try:
