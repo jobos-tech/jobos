@@ -37,8 +37,14 @@ because a person may have started it by hand in a terminal. `on` starts no secon
 role that runs that way: it installs the entry, which takes over at the next login. `off` ends
 what the entry started and leaves alone what a person started.
 
+`on` does not say that a role was started which cannot start. Before it starts one, it reads
+the role's settings as the role's program reads them when it starts. Where the program would
+refuse them, the entry is installed all the same, nothing is started, and `on` says the
+program's own sentence in the place of the start.
+
 Other code calls `on`, `off` and `status`. The first two raise `Unsupported` or `Failed` when
-they cannot do what was asked.
+they cannot do what was asked, and `on` raises `NotRunning` where it has installed the entry
+and the role does not run.
 """
 
 from __future__ import annotations
@@ -115,6 +121,19 @@ class Failed(Exception):
     """The system's tool refused. The text says what it answered."""
 
 
+class NotRunning(Exception):
+    """The entry is installed, and its role does not run.
+
+    The text is what `on` says of the role in the place of its start, for the standard
+    error. `installed` is the sentence about the entry, which holds all the same and is
+    printed first.
+    """
+
+    def __init__(self, installed: str, said: str) -> None:
+        super().__init__(said)
+        self.installed = installed
+
+
 # -- what the commands and other code call ---------------------------------------------------
 
 def add_parser(actions: argparse._SubParsersAction, role: str) -> None:
@@ -136,6 +155,11 @@ def _command(args: argparse.Namespace) -> int:
             print(off(args.role))
         else:
             print(status(args.role)["detail"])
+    except NotRunning as kept:
+        # What was done is said as what was done, and what was not as an error.
+        print(kept.installed, flush=True)
+        print(f"jobos: {kept}", file=sys.stderr)
+        return 1
     except (Unsupported, Failed) as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
@@ -150,8 +174,14 @@ def on(role: str) -> str:
     already, started by hand, is not started a second time: the entry is installed and takes
     over at the next login. Raises `Unsupported` where there is no way to start a program at
     login, and `Failed` with what the system's tool answered when it refused.
+
+    A role whose program would refuse its settings is not started: the entry is installed,
+    and `NotRunning` is raised with the program's own sentence and with when the role
+    starts. Nothing is ended for it either. A role that still runs from an older entry took
+    its settings when it started, and would not come back.
     """
     way, noun = _way(role), _NOUN[role]
+    refused = None
     try:
         way.ready()
         there = runs(role)
@@ -160,10 +190,18 @@ def on(role: str) -> str:
                     "was changed.")
         active = way.active()
         by_hand = there and not active
-        way.install(start=not by_hand, active=active)
+        if not by_hand:
+            refused = _refusal(role)
+        if refused:
+            way.install(start=False, active=False)
+        else:
+            way.install(start=not by_hand, active=active)
     except OSError as error:
         raise Failed(f"{way.how} could not be installed: {error}") from None
     said = [f"{_capital(way.how)} is installed: the {noun} starts when you log in."]
+    if refused:
+        raise NotRunning(said[0], f"{refused}\nThe {noun} starts once the file is corrected, "
+                                  f"at the next login or with `jobos {role} autostart on` again.")
     if by_hand:
         said.append(f"The {noun} runs already, started by hand, and was left alone. The entry "
                     f"takes over at the next login, or at once if you stop the running {noun} "
@@ -243,6 +281,39 @@ def runs(role: str) -> bool:
     # No start of the process tells the recorder from another program that has its number by
     # now. So its status has to be a new one, and must not say that the recorder stopped.
     return describe.runs(_wrote(pairing.ring_dir(dirs) / "status.json"), time.time())
+
+
+def _refusal(role: str) -> str | None:
+    """The sentence with which the program of `role` would refuse its settings if it were
+    started now, as that program prints it after `jobos: `. None where it would take them.
+
+    The settings are read as the program reads them when it starts: the server's file, the
+    address in it and the days in it as `jobos.server.run.serve` does, and the recorder's
+    file as `jobos client run` does. The server has no sentence for a file that it cannot
+    open and fails on the system's error, so such a file is no refusal here: the start
+    shows what comes of it.
+    """
+    dirs = paths.dirs()
+    if role == "server":
+        from jobos.server import retention, run
+
+        try:
+            configured = run.checked_settings(dirs)
+            run.parse_listen(configured.get("listen") or run.DEFAULT_LISTEN)
+            retention.keep_days(configured)
+        except ValueError as error:
+            return str(error)
+        except OSError:
+            return None
+        return None
+    from jobos.client.recorder import supervisor
+
+    settings = supervisor.settings_path()
+    try:
+        supervisor.load_config(settings)
+    except (OSError, ValueError) as error:
+        return f"cannot read {settings}: {error}"
+    return None
 
 
 def _starts_are_told() -> bool:

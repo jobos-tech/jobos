@@ -1428,7 +1428,8 @@ class WhatOnSaysOfTheRole(unittest.TestCase):
     def on(self, runs, current=False, active=False):
         way = Way(current, active)
         with mock.patch.object(autostart, "_way", lambda role: way), \
-                mock.patch.object(autostart, "runs", lambda role: runs):
+                mock.patch.object(autostart, "runs", lambda role: runs), \
+                mock.patch.object(autostart, "_refusal", lambda role: None):
             said = autostart.on("client")
         return way, said.splitlines()
 

@@ -119,6 +119,16 @@ class Failed(Exception):
     """The system's own tool refused to start a role. The text says what it answered."""
 
 
+class NotRunning(Exception):
+    """The entry that starts a role at login is installed, and the role's settings keep it
+    from starting. `installed` is the sentence about the entry. The text says what keeps the
+    role and when it starts, as `jobos ROLE autostart on` prints it after `jobos: `."""
+
+    def __init__(self, installed: str, said: str) -> None:
+        super().__init__(said)
+        self.installed = installed
+
+
 class Starter:
     """What starts a role, `server` or `client`, now and at every login.
 
@@ -128,7 +138,8 @@ class Starter:
 
     def start(self, role: str) -> str:
         """Install and start `role`. Returns the sentences to print about it; raises
-        `Unsupported` or `Failed` with the sentence to print instead."""
+        `Unsupported` or `Failed` with the sentence to print instead, and `NotRunning`
+        where the entry is installed and the role does not run."""
         autostart = importlib.import_module("jobos.autostart")
         try:
             return autostart.on(role)
@@ -136,6 +147,8 @@ class Starter:
             raise Unsupported(str(error)) from None
         except autostart.Failed as error:
             raise Failed(str(error)) from None
+        except autostart.NotRunning as kept:
+            raise NotRunning(kept.installed, str(kept)) from None
 
 
 class Terminal:
@@ -299,6 +312,7 @@ class Setup:
         # offer is then taken as its default.
         self.asks = terminal.interactive() and not yes
         self.started: dict[str, str] = {}   # role: "login", "hand" or "before"
+        self.kept: set[str] = set()         # the roles that their settings keep from starting
         self.slug = ""                      # the job's short name
         self.new_job: str | None = None     # its name, if the server does not have it yet
 
@@ -490,6 +504,13 @@ class Setup:
             self.terminal.say(f"The JobOS server answers at {self.url}.")
             return True
         by_login = self.start("server")
+        if "server" in self.kept:
+            # Its entry is installed, and it was not started. Nothing is waited for, and
+            # no command for a terminal is named: a server started there would be refused
+            # as well.
+            print("jobos: the setup cannot go on without the server. Run `jobos setup` again "
+                  "once the file is corrected.", file=sys.stderr)
+            return False
         if not by_login:
             self.by_hand("server")
         self.terminal.say(f"Waiting for the server to answer at {self.url}.")
@@ -735,8 +756,12 @@ class Setup:
 
     def start(self, role: str) -> bool:
         """Start `role` now and at every login, where the person wants that and the system
-        has a way. True when the system started it; where it could not, its sentence is
-        said."""
+        has a way. True when the entry that starts it is installed; where the system could
+        not install it, its sentence is said.
+
+        A role that its settings keep from starting has its entry all the same. That is said
+        as `jobos ROLE autostart on` says it, the role is noted in `kept`, and the answer is
+        True: the role starts at every login, once the file is corrected."""
         what = _ROLES[role]
         wanted = self.autostart and self.offer(
             f"Start {what} now and at every login?",
@@ -747,6 +772,10 @@ class Setup:
             self.terminal.say(f"Starting {what}, now and at every login.")
         try:
             self.terminal.say(self.starter.start(role))
+        except NotRunning as kept:
+            self.terminal.say(kept.installed)
+            print(f"jobos: {kept}", file=sys.stderr)
+            self.kept.add(role)
         except (Unsupported, Failed) as error:
             self.terminal.say(str(error))
             return False
