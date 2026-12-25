@@ -68,8 +68,24 @@ else:
 
 
 class Piece:
-    def __init__(self, start, end, text):
-        self.start, self.end, self.text = start, end, text
+    """A piece as the package gives it. Its words are None where the model was not asked for
+    them, as the package has it."""
+
+    def __init__(self, start, end, text, words=None):
+        self.start, self.end, self.text, self.words = start, end, text, words
+
+
+class Word:
+    """A word of a piece as the package gives it: its two times, and the word with the space
+    that stands before it."""
+
+    def __init__(self, start, end, word):
+        self.start, self.end, self.word = start, end, word
+
+
+def timed(*words):
+    """Words from `(start, end, word)`, with the space before each."""
+    return [Word(start, end, " " + word) for start, end, word in words]
 
 
 def installed(said):
@@ -102,16 +118,19 @@ def not_installed():
     return mock.patch.object(metadata, "distribution", distribution)
 
 
-def stand_in_package(calls):
-    """A module that takes the place of `faster_whisper` and notes how it is used."""
+def stand_in_package(calls, hears=()):
+    """A module that takes the place of `faster_whisper` and notes how it is used. Its model
+    hears the pieces of `hears`, as they are when it is asked, and two pieces of its own
+    where there are none."""
     class WhisperModel:
         def __init__(self, *args, **kwargs):
             calls.append(("model", args, kwargs))
 
         def transcribe(self, *args, **kwargs):
             calls.append(("transcribe", args, kwargs))
+            heard = list(hears) or [Piece(0.0, 1.5, " Good morning."), Piece(2, 3, " Yes.")]
             # The package gives what it hears one piece at a time, as it gets to it.
-            return iter([Piece(0.0, 1.5, " Good morning."), Piece(2, 3, " Yes.")]), object()
+            return iter(heard), object()
 
     module = types.ModuleType("faster_whisper")
     module.WhisperModel = WhisperModel
@@ -318,8 +337,9 @@ class FasterWhisper(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.work = Path(directory.name)
-        self.calls = []
-        modules = mock.patch.dict(sys.modules, {"faster_whisper": stand_in_package(self.calls),
+        self.calls, self.hears = [], []
+        package = stand_in_package(self.calls, self.hears)
+        modules = mock.patch.dict(sys.modules, {"faster_whisper": package,
                                                 "numpy": stand_in_numpy()})
         modules.start()
         self.addCleanup(modules.stop)
@@ -337,14 +357,83 @@ class FasterWhisper(unittest.TestCase):
         self.assertEqual(heard, [{"start": 0.0, "end": 1.5, "text": " Good morning."},
                                  {"start": 2.0, "end": 3.0, "text": " Yes."}])
         self.assertEqual(again, heard)
+        # The voice detection is told how long a silence it takes out, and the model is
+        # asked for the time of every word: `test_a_piece_is_cut_...` says what for.
+        always = {"vad_filter": True, "vad_parameters": {"min_silence_duration_ms": 2000},
+                  "word_timestamps": True}
         self.assertEqual([(name, kwargs) for name, _, kwargs in self.calls], [
             ("model", {"device": "cpu", "compute_type": "int8"}),
-            ("transcribe", {"language": "en", "vad_filter": True,
-                            "initial_prompt": "Acme, Globex"}),
+            ("transcribe", {"language": "en", "initial_prompt": "Acme, Globex", **always}),
             # The model is loaded once for both sides. Without a language the package
             # decides, and without words it is told nothing.
-            ("transcribe", {"language": None, "vad_filter": True, "initial_prompt": None})])
+            ("transcribe", {"language": None, "initial_prompt": None, **always})])
         self.assertEqual(self.calls[0][1], ("small",))
+
+    def heard(self, *pieces):
+        """What the engine gives when the model hears these pieces."""
+        self.hears[:] = pieces
+        return engines.FasterWhisper({}).transcribe(sound_file(self.work / "far.wav", [0]))
+
+    def test_a_piece_whose_words_follow_each_other_is_given_as_the_model_gave_it(self):
+        whole = Piece(10.0, 13.0, " Good morning, everyone.", timed(
+            (10.0, 10.4, "Good"), (10.4, 11.0, "morning,"), (12.99, 13.0, "everyone.")))
+        self.assertEqual(self.heard(whole, Piece(20.0, 20.5, " Yes.", timed((20.0, 20.5, "Yes."))),
+                                    Piece(30.0, 31.0, " No.", []), Piece(40, 41, " So.")),
+                         [{"start": 10.0, "end": 13.0, "text": " Good morning, everyone."},
+                          {"start": 20.0, "end": 20.5, "text": " Yes."},
+                          {"start": 30.0, "end": 31.0, "text": " No."},
+                          {"start": 40.0, "end": 41.0, "text": " So."}])
+
+    def test_a_piece_is_cut_where_two_of_its_words_lie_a_silence_apart(self):
+        """The model hears the stretches of speech end to end, and the package moves every
+        time back to where it lies in the whole sound, by the words. Words on the two sides
+        of a silence that was taken out then lie about as far apart as that silence was
+        long, which is `QUIET` seconds or more. The piece here runs on from one stretch into
+        two more."""
+        across = Piece(5.0, 19.0, " I will check the numbers again.", timed(
+            (5.0, 5.2, "I"), (5.2, 5.5, "will"), (5.5, 6.0, "check"),
+            (8.0, 8.2, "the"), (8.2, 8.7, "numbers"), (18.7, 19.0, "again.")))
+        self.assertEqual(engines.QUIET, 2.0)
+        self.assertEqual(self.heard(across),
+                         [{"start": 5.0, "end": 6.0, "text": " I will check"},
+                          {"start": 8.0, "end": 8.7, "text": " the numbers"},
+                          {"start": 18.7, "end": 19.0, "text": " again."}])
+
+    def test_a_first_word_that_was_placed_before_the_silence_is_given_with_the_rest(self):
+        """The first word of a piece can be heard across the join of two stretches, and the
+        package then places it at the end of the earlier one: the piece is said to begin
+        when the silence began. The times are those that a recognizer gave such a piece,
+        with the middle of its sentence left out: it was said from 355.8 on, after eleven
+        seconds of silence."""
+        early = Piece(344.22, 360.26, " Good morning, everyone: this is the review.", timed(
+            (344.22, 345.30, "Good"), (355.92, 356.34, "morning,"), (356.56, 356.86, "everyone"),
+            (357.58, 357.82, "this"), (357.82, 358.00, "is"), (358.00, 358.16, "the"),
+            (359.54, 360.26, "review.")))
+        # Nothing of it is cut, so its words stay as the model wrote them, which is not
+        # always what its timed words add up to.
+        self.assertEqual(self.heard(early), [
+            {"start": 355.92, "end": 360.26,
+             "text": " Good morning, everyone: this is the review."}])
+        # Only a first part of a single word is taken for a word that was misplaced. And it
+        # is given with the part that follows it, whatever follows that.
+        self.assertEqual(self.heard(Piece(1.0, 30.0, " Well then. So it is. Yes.", timed(
+            (1.0, 1.5, "Well"), (9.0, 9.4, "then."), (9.6, 9.9, "So"), (20.0, 20.2, "it"),
+            (20.2, 20.4, "is."), (29.5, 30.0, "Yes.")))), [
+            {"start": 9.0, "end": 9.9, "text": " Well then. So"},
+            {"start": 20.0, "end": 20.4, "text": " it is."},
+            {"start": 29.5, "end": 30.0, "text": " Yes."}])
+        self.assertEqual(self.heard(Piece(1.0, 9.4, " Well now then.", timed(
+            (1.0, 1.5, "Well"), (1.5, 1.9, "now"), (9.0, 9.4, "then.")))), [
+            {"start": 1.0, "end": 1.9, "text": " Well now"},
+            {"start": 9.0, "end": 9.4, "text": " then."}])
+
+    def test_a_pause_shorter_than_the_silence_that_is_taken_out_cuts_nothing(self):
+        pause = Piece(1.0, 5.0, " Yes. No.", timed((1.0, 1.5, "Yes."), (3.49, 5.0, "No.")))
+        self.assertEqual(self.heard(pause), [{"start": 1.0, "end": 5.0, "text": " Yes. No."}])
+        longer = Piece(1.0, 5.0, " Yes. No. So.", timed(
+            (1.0, 1.5, "Yes."), (1.5, 2.0, "No."), (4.0, 5.0, "So.")))
+        self.assertEqual(self.heard(longer), [{"start": 1.0, "end": 2.0, "text": " Yes. No."},
+                                              {"start": 4.0, "end": 5.0, "text": " So."}])
 
     def test_the_model_is_given_the_samples_of_the_file_and_not_the_file(self):
         """Given a file, the package decodes it with a decoder of its own, which is one more
