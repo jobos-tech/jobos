@@ -54,6 +54,9 @@ odd:
   Every other command begins one first, but for `close` and the group's name. A process
   that begins for the session's own list and finds no tab of the session makes a blank
   one. For a session that was ended, that list is empty and begins nothing.
+- A process outlives a browser that is closed. When the browser has been started again, the
+  list of every tab fails until the process is asked for something else, which connects it
+  anew. It then finds none of the session's tabs, and its names for tabs go on.
 - A tab that the person closed is gone from the list of every tab and stays in the
   session's own list. Once the tool has closed a tab it goes on to another of the session's,
   and where that is one the person closed, it says that the command failed.
@@ -78,6 +81,9 @@ here = os.path.dirname(os.path.abspath(__file__))
 
 NO_PROCESS = ("this session has a browser record but no running daemon; use --cdp to name "
               "its existing browser; refusing to list another profile")
+LOST = ("action_outcome_unknown: Failed to send CDP command (Target.getTargets): Trying to work "
+        "with closed connection. The operation may have run in part; inspect the page before "
+        "repeating it.")
 ENDED = ("This session has ended (`done` or `close`), so it has no tabs; nothing was opened to "
          "list them. `chrome-use open <url>` starts a new task; `chrome-use tab list --all` "
          "lists every tab in Chrome without connecting.")
@@ -135,6 +141,12 @@ def begin(state):
     state["running"] = state["record"] = state["used"] = True
 
 
+def connect(state):
+    """The process of the session connects to a browser that was started again."""
+    state["tabs"] = [tab for tab in state["tabs"] if not tab.get("gone")]
+    state["lost"] = False
+
+
 def entry_of(state, name):
     for tab in own(state):
         if tab["name"] == name:
@@ -147,6 +159,8 @@ def every(state):
     """The list of every tab of the browser, as the session is shown it."""
     if state["record"] and not state["running"]:
         raise Refused(NO_PROCESS, None)
+    if state["lost"]:
+        raise Refused(LOST, "action_outcome_unknown")
     shown = [tab for tab in state["tabs"] if not tab.get("gone")]
     rows = []
     for tab in sorted(shown, key=lambda tab: tab["owner"] != "self"):
@@ -228,7 +242,7 @@ def session(state, command, name):
             data = {"closed": True, "nothingToClose": True, "tabsClosed": [],
                     "verifiedAbsent": True}
         state["tabs"] = [tab for tab in state["tabs"] if tab["owner"] != "self"]
-        state["running"] = state["record"] = False
+        state["running"] = state["record"] = state["lost"] = False
         return data
     if command[:2] == ["tab", "list"] and state["used"] and not state["record"]:
         # Of a session that was ended the tool lists nothing, and it begins nothing for it.
@@ -236,13 +250,17 @@ def session(state, command, name):
     began = not state["running"]
     # The tool makes a blank tab for a session of which it has a record, and for a name
     # that it has never seen, where the process that begins finds no tab of the session.
-    blank = began and (state["record"] or not state["used"])
+    # So it does where a process connects to a browser that was started again.
+    blank = state["lost"] or began and (state["record"] or not state["used"])
+    name = "t1" if began else "t%d" % state["next"]
     if began:
         begin(state)
+    if state["lost"]:
+        connect(state)
     if command[:2] == ["tab", "list"]:
         if blank and not own(state):
-            fresh(state, "about:blank", "t1", blank=True)
-            state["on"] = "t1"
+            state["on"] = fresh(state, "about:blank", name, blank=True)["name"]
+            state["next"] += not began
         return listed(state)
     if command[:2] == ["tab", "new"]:
         # The tool closes its blank tab once the session has a tab of its own.
@@ -347,6 +365,8 @@ try:
     else:
         if not state["running"]:
             begin(state)
+        if state["lost"]:
+            connect(state)
         found = entry_of(state, tab)
         if found.get("gone"):
             raise Refused("Failed to switch to target tab `%s`: CDP error (Target."
@@ -556,7 +576,7 @@ class Tool(unittest.TestCase):
         self.put(dict({"tabs": [{"chrome": 500, "url": "https://example.com/own",
                                  "title": "The person's own tab", "owner": "user",
                                  "front": True}],
-                       "running": False, "record": False, "used": False, "next": 2,
+                       "running": False, "record": False, "used": False, "lost": False, "next": 2,
                        "made": 0, "group": 7, "order": "kept", "on": None, "still": False,
                        "titles": {self.CHAT: "Chat", self.MAIL: "Mail"}}, **more))
 
@@ -593,6 +613,15 @@ class Tool(unittest.TestCase):
                 state["group"] += 1
                 for tab in own_tabs(state):
                     tab["group"] = None
+        self.change(alter)
+
+    def restarts(self):
+        """The person closes the browser and starts it again. The session's tabs are gone,
+        and its background process goes on without a connection."""
+        def alter(state):
+            state["lost"] = state["running"]
+            for tab in own_tabs(state):
+                tab["gone"] = True
         self.change(alter)
 
     def closes(self, target):
@@ -809,6 +838,38 @@ class TheTool(Tool):
         self.closes(chat["targetId"])
         self.ends(hard=True)
         self.assertEqual([row["url"] for row in self.listed()], ["about:blank"])
+
+    def test_a_process_that_outlived_the_browser_lists_nothing_before_it_connects_anew(self):
+        chat = self.new(self.CHAT)
+        self.new(self.MAIL)
+        self.restarts()
+        for _ in range(2):
+            status, said = self.tool(*EVERY)
+            self.assertEqual((status, said["success"], said["code"]),
+                             (1, False, "action_outcome_unknown"))
+            self.assertIn("closed connection", said["error"])
+        # The session's own list connects it. As none of the session's tabs is left, the
+        # tool makes a blank one, whose name goes on from the names before.
+        (blank,) = self.listed()
+        self.assertEqual((blank["tabId"], blank["url"]), ("t4", "about:blank"))
+        self.assertEqual([row.get("tabId") for row in self.rows()], ["t4", None])
+        self.assertEqual(self.new(self.CHAT)["tabId"], "t5")
+        self.assertEqual([row["url"] for row in self.listed()], [self.CHAT])
+        # So does every other command.
+        self.restarts()
+        self.assertEqual(self.new(self.CHAT)["tabId"], "t6")
+        self.assertEqual(len(self.rows()), 2)
+        self.restarts()
+        status, said = self.tool("--tab", "t6", "press", "Escape")
+        self.assertEqual((status, said["code"]), (1, "command_failed"))
+        self.assertEqual(len(self.rows()), 1)
+        # A session that is ended in that state had its tabs before.
+        chat = self.new(self.CHAT)
+        self.restarts()
+        said = self.tool("close")[1]["data"]
+        self.assertEqual((said["tabsClosed"], [row["targetId"] for row in said["tabsAlreadyGone"]]),
+                         ([], [chat["targetId"]]))
+        self.assertEqual(len(self.rows()), 1)
 
     def test_a_tab_the_browser_unloaded_has_another_identifier_under_the_same_name(self):
         chat, mail = self.new(self.CHAT), self.new(self.MAIL)
@@ -1927,6 +1988,31 @@ class Held(Tool):
                 self.forget()
                 self.assertEqual(made.tabs(), self.held)
                 self.assertEqual(self.asked(), [EVERY, OWN, EVERY])
+
+    def test_a_session_goes_on_after_the_browser_was_started_again(self):
+        made, chat = self.started(self.CHAT, self.MAIL)
+        for step in (lambda: failure(made.key, chat, "Escape"), made.tabs):
+            self.restarts()
+            self.forget()
+            said = step()
+            self.assertEqual(self.asked()[:3], [EVERY, OWN, EVERY], "the own list is asked once")
+            self.assertEqual(self.where(), set())
+            if isinstance(said, BrowserError):
+                self.assertEqual(said.code, "replaced")
+                said = made.tabs()
+            # The tool keeps a blank tab for the session, and closes it with the next one.
+            self.assertEqual([tab.url for tab in said], ["about:blank"])
+            chat = made.open(self.CHAT)
+            made.key(chat, "Escape")
+            self.assertEqual(self.where(), {chat.id})
+            self.assertEqual(made.tabs(), [chat])
+            self.assertEqual(self.addresses(), [self.CHAT])
+        # A tab that is opened first needs no list.
+        self.restarts()
+        self.forget()
+        chat = made.open(self.CHAT)
+        self.assertEqual(self.asked(), [["tab", "new", self.CHAT]])
+        self.assertEqual(made.tabs(), [chat])
 
     def test_a_list_that_fails_is_told_once_and_without_the_tools_advice(self):
         made, tab = self.started()

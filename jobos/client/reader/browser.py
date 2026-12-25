@@ -251,6 +251,11 @@ NO_PROCESS = "no running daemon"
 """What the tool says when it is asked for every tab of the browser under a session of which
 it has a record and no background process. It lists nothing then, and begins no process."""
 
+NO_ANSWER = "action_outcome_unknown"
+"""What the tool says of a command that did not reach the browser. The background process of a
+session outlives the browser. Asked for every tab after the browser was started again, it says
+this each time, until a command of another kind has connected it anew."""
+
 _NOT_CONNECTED = re.compile(r"is(?:n't| not) connected|not accepting connections|"
                             r"extension is(?:n't| not) (?:running|installed)|disconnected",
                             re.IGNORECASE)
@@ -605,9 +610,11 @@ class ChromeUse:
       step is made under the name that the session's own row with the tab's identifier
       has then.
     - Where the tool has a record of the session and no process for it, it refuses that
-      list and begins no process. The session's own list begins one, and makes no tab
-      where the session still has tabs, so it is asked once, and then the list of every
-      tab again.
+      list and begins no process. Where the process is older than the browser, because
+      Chrome was closed and started again, it fails at that list and does not connect
+      anew. The session's own list begins a process or connects it, and makes no tab where
+      the session still has tabs, so it is asked once, and then the list of every tab
+      again.
     - A step is made only in a tab that the list shows as the session's own. The tool
       refuses a tab of another session, and a tab of the person's own, unless it is forced,
       which is never done here. The tab group decides nothing: it is how the tool shows
@@ -926,12 +933,13 @@ class ChromeUse:
         touches none of them. Each row has the tool's name for the tab at this moment and
         the browser's identifier of it, and the names are noted for the steps that follow.
 
-        Where the tool refuses the list because the session has no background process, the
-        session's own list is asked once, which begins one, and then this list again.
+        Where the tool fails because the session has no background process, or has one that
+        lost the browser, the session's own list is asked once, which begins or connects
+        one, and then this list again.
         """
         words = ["tab", "list", "--all", "--limit", "500"]
         answer, problem = self._once(words, 30, "list the tabs")
-        if problem is not None and NO_PROCESS in problem[2]:
+        if problem is not None and (NO_PROCESS in problem[2] or NO_ANSWER in problem[2]):
             self._ask(["tab", "list", "--full"], 30, "list the tabs")
             answer, problem = self._once(words, 30, "list the tabs")
         if problem is not None:
