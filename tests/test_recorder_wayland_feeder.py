@@ -107,5 +107,16 @@ class PicturesOfTheSameSize(Reads):
                 self.assertEqual(self.feed(frame + frame[:at]), (0, frame))
 
 
+class Silence(Reads):
+    def test_a_silence_is_counted_from_the_last_picture_and_not_from_the_first(self):
+        """A feeder that counted from the first would end every stream after five seconds."""
+        pictures = b"first", b"second", b"third"
+        # The clock is four seconds further each time the feeder has waited for a picture.
+        self.assertLess(4, linux.SLEPT_SECONDS)
+        self.assertGreater(4 * (len(pictures) - 1), linux.SLEPT_SECONDS)
+        with mock.patch.object(linux.time, "time", lambda: 100.0 + 4 * self.asked):
+            self.assertEqual(self.feed(*pictures), (0, b"".join(pictures)))
+
+
 if __name__ == "__main__":
     unittest.main()
