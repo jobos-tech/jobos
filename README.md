@@ -342,7 +342,8 @@ with `Nothing to upgrade` where it has just installed the newer JobOS: the scrip
 upgrade it, the script says so and installs JobOS anew from the archive of the main branch,
 whatever it was installed from before. What was installed beside it then has to be installed
 again, as it has after a run with `JOBOS_SOURCE` set, which installs from that source over the
-JobOS that is there.
+JobOS that is there. [ARCHITECTURE.md](ARCHITECTURE.md#install-and-upgrade) says why the script
+takes each of these steps.
 
 A server and a recorder that are running go on with the older version until they are started
 again. Log out and in, or end both and start them as they were started before:
@@ -356,8 +357,9 @@ jobos client autostart on
 
 The last two are for a start at login ([Starting at login](#starting-at-login)), and they start
 what does not run. A server or a recorder that you started in a terminal is started there again
-instead. On a Linux account that lingers, logging out ends neither of them, and the four lines are
-the way.
+instead. On Linux, stay logged out for more than ten seconds: by default systemd ends the two only
+that long after the logout, and whoever logs in again sooner finds the older version still running.
+On a Linux account that lingers, logging out ends neither of them, and the four lines are the way.
 
 A server that still runs an early JobOS cannot show that it holds the owner token ([What is
 recorded, and where it goes](#what-is-recorded-and-where-it-goes)), so `jobos server stop`, `jobos
