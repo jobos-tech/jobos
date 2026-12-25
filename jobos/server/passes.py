@@ -23,15 +23,22 @@ that makes it run and not its presence. The group is read as that of the engines
 them, and once, when the server starts. A name that is registered more than once is used from
 no package. This interface may change until JobOS has a first release.
 
-`registered` says what there is, and `listed` which of it the settings name.
+The server gives each pass a thread of its own, in which it is imported, made and run
+(`Runner`). A pass that is broken costs a sentence in the server's log, and not the server.
+
+`registered` says what there is, and `listed` which of it the settings name. `start` starts
+the passes, and `join` waits for them to end.
 """
 
 from __future__ import annotations
 
 import copy
+import functools
 import logging
+import threading
+import time
 from pathlib import Path
-from typing import Collection
+from typing import Any, Callable, Collection
 
 from jobos import entrypoints, files, programs
 from jobos.server import engines, timeline
@@ -42,6 +49,16 @@ log = logging.getLogger("jobos.server.passes")
 
 GROUP = "jobos.passes"
 """The entry-point group in which an installed package names its passes."""
+
+PAUSE = 5.0
+"""Seconds from a run that failed to the next one. Each failure that follows in a row doubles
+them."""
+
+PAUSE_MOST = 300.0
+"""The most seconds that such a pause takes."""
+
+LASTED = 600.0
+"""A run that lasted this many seconds was a good one: when it fails, the pauses begin anew."""
 
 
 class Context:
@@ -192,3 +209,119 @@ def listed(settings: dict) -> tuple[list[dict], str | None]:
         found += [{"name": name, "source": None, "chosen": True, "used": False,
                    "says": _unregistered(name, entries)} for name in wanted if name not in known]
     return found, unread
+
+
+class Runner(threading.Thread):
+    """The thread of one pass that the settings name.
+
+    What the package's code does is done here and nowhere else: its import, the making of the
+    pass and its run. So a package that takes long to import, or never comes back from it,
+    holds up neither the listener nor another pass, nor the server's end. The thread does not
+    keep the process alive either. `context` gives a new `Context` for the pass each time that
+    it is made.
+
+    A pass that cannot be loaded or made when the server starts is broken: one sentence says
+    how, and the thread ends. One that could be made is made and run again whenever its run
+    ends while the server goes on, after a pause (`PAUSE`), also where it then cannot be made:
+    what keeps it from that, such as a full disk, can pass.
+    """
+
+    def __init__(self, entry: engines.Entry, context: Callable[[], Context],
+                 stop: threading.Event, clock: Callable[[], float] = time.monotonic,
+                 wait: Callable[[float], Any] | None = None):
+        super().__init__(name=f"jobos-pass-{entry.name}", daemon=True)
+        self.who = f"The pass {entry.name} of the package {entry.source}"
+        self.entry = entry
+        self.context = context
+        self.stop = stop
+        self.clock = clock
+        self.wait = wait or stop.wait
+
+    def run(self) -> None:
+        made, says = self._made()
+        if made is None:
+            log.warning("%s", says)
+            return
+        pause = PAUSE
+        while not self.stop.is_set():
+            began, error = self.clock(), None
+            if made is None:
+                made, says = self._made()
+            if made is not None:
+                says = f"{self.who} returned while the server runs."
+                try:
+                    made.run(self.stop)
+                except BaseException as raised:
+                    says, error = f"{self.who} failed.", raised
+            if self.stop.is_set():
+                if error is not None:
+                    log.error("%s", says, exc_info=error)
+                return
+            if self.clock() - began >= LASTED:
+                pause = PAUSE
+            log.error("%s It is tried again in %d seconds.", says, pause, exc_info=error)
+            # What the run held, such as an open file, is let go before the pass is made anew.
+            made = error = None
+            self.wait(pause)
+            pause = min(2 * pause, PAUSE_MOST)
+
+    def _made(self) -> tuple[Any, str | None]:
+        """A new pass, or None and the sentence that says why there is none. Whatever the
+        package's code raises is caught, since it is not ours: also `SystemExit`, which would
+        end this thread without a word."""
+        try:
+            make = self.entry.point.load()
+        except BaseException as error:
+            return None, f"{self.who} could not be loaded: {engines._said(error)}"
+        try:
+            made = make(self.context())
+            runs = callable(getattr(made, "run", None))
+        except BaseException as error:
+            return None, f"{self.who} could not be made: {engines._said(error)}"
+        if not runs:
+            return None, f"{self.who} is no pass: what its entry point gave has no method `run`."
+        return made, None
+
+
+def start(settings: dict, store: Store, archive: Archive, ffmpeg: str, server: str,
+          owner_token: str, stop: threading.Event) -> list[Runner]:
+    """Start the passes that the settings name. Returns their threads, which end once `stop`
+    is set and which the caller joins before it closes the records. The server answers at
+    `server` by now, since a pass may ask it from the moment it is made.
+
+    A name in the settings that nothing registers, or that is not used, is said in the log.
+    Where the settings name no pass, the group is not read.
+    """
+    wanted = options(settings)
+    if not wanted:
+        return []
+    entries, unread = registered()
+    if unread:
+        log.warning("%s", unread)
+        return []
+    known = {entry.name: entry for entry in entries}
+    threads = []
+    for name, given in wanted.items():
+        entry = known.get(name)
+        if entry is None:
+            log.warning("%s", _unregistered(name, entries))
+        elif entry.unused:
+            log.warning("The setting `passes` names %r. %s", name, entry.unused)
+        else:
+            context = functools.partial(Context, name, given, store, archive, ffmpeg, server,
+                                        owner_token)
+            threads.append(Runner(entry, context, stop))
+    for thread in threads:
+        thread.start()
+    return threads
+
+
+def join(threads: list[Runner], seconds: float) -> None:
+    """Wait until the passes have ended, `seconds` at most for all of them together. One that
+    has not by then is named in the log and left to itself."""
+    until = time.monotonic() + seconds
+    for thread in threads:
+        thread.join(max(0.0, until - time.monotonic()))
+    for thread in threads:
+        if thread.is_alive():
+            log.warning("%s has not ended, and the server ends without it.", thread.who)

@@ -17,12 +17,16 @@ from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, paths
-from jobos.server import engines, meetings, play, retention, transcribe
+from jobos.server import engines, meetings, passes, play, retention, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
 DEFAULT_LISTEN = "127.0.0.1:8760"
+
+ENDING = 30.0
+"""Seconds that a server which ends waits for the deletion of old video and for the passes of
+packages, for all of them together. What starts the server at login gives it a minute."""
 
 log = logging.getLogger("jobos.server")
 
@@ -307,6 +311,9 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     A settings file that cannot be read ends the start with the `ValueError` of
     `checked_settings`, before the records are opened and before anything is listened on.
     """
+    # That module imports this one, so it is looked up when it is needed.
+    from jobos.server.running import reach
+
     configured = checked_settings(dirs)
     listen = listen or configured.get("listen") or DEFAULT_LISTEN
     host, port = parse_listen(listen)
@@ -350,13 +357,17 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         target=meetings.Pass(store, service.archive, configured, maker=maker).run,
         args=(stop,), name="jobos-meetings")
     watch.start()
+    # What installed packages add and the settings name, each in a thread of its own.
+    added = passes.start(configured, store, service.archive, service.ffmpeg,
+                         f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)
     if ready is not None:
         ready.set()
     try:
         while not stop.wait(0.5):
             pass
     finally:
-        # The two passes use the records, so both have ended before the records are closed.
+        # The passes use the records, so they have ended before the records are closed. Those
+        # of packages may not end, and the server then ends without them.
         stop.set()
         watch.join()
         server.shutdown()
@@ -364,7 +375,9 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         # The threads of the requests are abandoned here. What one of them was having
         # made to be played would stay behind: the program, and its file.
         play.stop()
-        keeper.join(30)
+        until = time.monotonic() + ENDING
+        keeper.join(ENDING)
+        passes.join(added, until - time.monotonic())
         store.close()
         files.remove(running)
         log.info("JobOS server stopped")
