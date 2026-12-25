@@ -178,10 +178,10 @@ class Settings(Case):
         for key in ("display", "xauthority", "far_source", "near_source"):
             self.assertFalse(cfg[key], key)
 
-    def test_a_feeder_is_asked_for_fewer_pictures_a_second_than_a_grab(self):
-        for platform, fps in (("linux", 30), ("darwin", 10), ("win32", 10)):
+    def test_every_system_takes_ten_pictures_a_second(self):
+        for platform in ("linux", "darwin", "win32"):
             with mock.patch.object(S.sys, "platform", platform):
-                self.assertEqual(self.defaults()["fps"], fps, platform)
+                self.assertEqual(self.defaults()["fps"], 10, platform)
 
     def test_the_settings_file_is_looked_for_in_the_configuration_directory(self):
         with mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}):

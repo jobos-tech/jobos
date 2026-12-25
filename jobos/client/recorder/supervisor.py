@@ -162,10 +162,14 @@ def defaults() -> dict:
         # no more, or a computer with a full disk would record and deliver nothing.
         "max_bytes": 40 * 1024 ** 3,
         "min_free_bytes": 2 * 1024 ** 3,
-        # Pictures a second. Where a feeder hands over whole pictures (macOS, Windows), ten
-        # show a day of work well enough, at about two thirds of what fifteen cost while the
-        # whole screen moves.
-        "fps": 10 if sys.platform in ("win32", "darwin") else 30,
+        # Pictures a second. Ten show a day of work well enough: a recording is played as it
+        # was recorded, and a picture is cut at a moment. Where a feeder hands over whole
+        # pictures (macOS, Windows), ten cost about two thirds of what fifteen do while the
+        # whole screen moves. On Linux every picture is encoded, also one that equals the
+        # picture before it. With thirty, that took a third to half of a core of a fast
+        # processor on a Wayland desktop on which nothing moved but the clock; ten took 14
+        # percent.
+        "fps": 10,
         # A keyframe this often keeps a seek close to the moment that was asked for.
         "gop_seconds": 2,
         # The encoder of the X11 grab. `auto` takes VA-API if a test encode on `vaapi_device`
