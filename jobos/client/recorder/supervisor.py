@@ -185,10 +185,14 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
     A file that is not a JSON object raises `ValueError`. A recorder that fell back to its
     defaults there would record into another directory, or up to another limit, than the
     person set.
+
+    A byte order mark in front of the text is read past, as it is in the server's settings
+    file. Editors and shells on Windows put one in front of UTF-8, and such a file holds
+    what the person wrote.
     """
     cfg = defaults()
     if path and os.path.exists(path):
-        with open(path, encoding="utf-8") as source:
+        with open(path, encoding="utf-8-sig") as source:
             loaded = json.load(source)
         if not isinstance(loaded, dict):
             raise ValueError(f"{path} does not hold a JSON object")

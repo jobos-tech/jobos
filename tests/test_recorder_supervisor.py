@@ -24,6 +24,8 @@ T0 = 1773483300  # 2026-03-14 10:15:00 UTC
 TOOLS = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 FAR_ZONE = "XYZ-13"
 """A time zone thirteen hours ahead of UTC, as the offset that every system's C library reads."""
+MARK = b"\xef\xbb\xbf"
+"""The byte order mark, as it stands in front of text in UTF-8."""
 
 
 def put(root, track, start, size=10, mtime=None):
@@ -208,6 +210,36 @@ class Settings(Case):
                 out.write(text)
             with self.assertRaises(ValueError, msg=text):
                 S.load_config(path)
+
+    def test_a_settings_file_with_a_byte_order_mark_in_front_is_read(self):
+        """Editors and shells on Windows put the mark in front of text that they write as
+        UTF-8. Such a file holds what the person wrote, and is read as the same text
+        without the mark is."""
+        wrote = json.dumps({"segment_seconds": 60, "max_bytes": 12345}).encode("utf-8")
+        marked, plain = os.path.join(self.tmp, "marked.json"), os.path.join(self.tmp, "plain.json")
+        Path(marked).write_bytes(MARK + wrote)
+        Path(plain).write_bytes(wrote)
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}):
+            cfg = S.load_config(marked)
+            unmarked = S.load_config(plain)
+        self.assertEqual((cfg["segment_seconds"], cfg["max_bytes"]), (60, 12345))
+        self.assertEqual(cfg["min_free_bytes"], self.defaults()["min_free_bytes"],
+                         "a key that the file does not name keeps its default")
+        self.assertEqual(cfg, unmarked)
+        self.assertEqual(dict(self.defaults(), segment_seconds=60, max_bytes=12345), unmarked,
+                         "a file without the mark is read as before")
+
+    def test_a_list_behind_a_byte_order_mark_is_refused_as_one_without_it(self):
+        path = os.path.join(self.tmp, "recorder.json")
+        said = []
+        for front in (b"", MARK):
+            Path(path).write_bytes(front + b"[1, 2]")
+            with self.assertRaises(ValueError) as refused:
+                S.load_config(path)
+            said.append(str(refused.exception))
+        plain, marked = said
+        self.assertIn("does not hold a JSON object", plain)
+        self.assertEqual(marked, plain, "the mark changed what the file is refused for")
 
 
 class Listings(Case):
