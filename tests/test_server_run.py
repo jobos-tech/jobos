@@ -47,6 +47,9 @@ MISSING_COMMA = '{\n  "keep_video_days": 30\n  "listen": "127.0.0.1:0"\n}\n'
 """A settings file as a person leaves it who added a line: the parser stops at the third
 line, where the second setting begins."""
 
+MARK = b"\xef\xbb\xbf"
+"""The byte order mark, as it stands in front of text in UTF-8."""
+
 
 class Case(unittest.TestCase):
     """A temporary home for a server."""
@@ -143,6 +146,35 @@ class Settings(Case):
         """A shell that writes its output in another encoding leaves such a file."""
         said = self.refused('{"listen": "127.0.0.1:0"}'.encode("utf-16"))
         self.assertIn("UTF-8", said)
+
+    def test_a_file_with_a_byte_order_mark_in_front_is_read(self):
+        """Editors and shells on Windows put the mark in front of text that they write as
+        UTF-8. Such a file holds what the person wrote, and both reads give its settings."""
+        wrote = {"listen": "127.0.0.1:0", "keep_video_days": 30}
+        self.settings.write_bytes(MARK + json.dumps(wrote, indent=2).encode("utf-8"))
+        self.assertEqual(run.checked_settings(self.dirs), wrote)
+        self.assertEqual(run.settings(self.dirs), wrote)
+
+    def test_a_server_starts_with_the_settings_of_such_a_file(self):
+        self.settings.write_bytes(MARK + b'{"listen": "127.0.0.1:0"}')
+        heard, listener = [], run.listener
+
+        def noted(service, host, port):
+            heard.append((host, port))
+            # Whatever was read, the system chooses the port: a server of this machine may
+            # listen on the one that a server without settings takes.
+            return listener(service, host, 0)
+
+        with mock.patch.object(run, "listener", noted):
+            self.assertEqual(self.started(listen=None), 0)
+        self.assertEqual(heard, [("127.0.0.1", 0)], "the address that the file names")
+
+    def test_a_command_that_only_reads_a_setting_goes_on_without_a_file_that_is_not_text(self):
+        """The server does not start with such a file. A command that takes one value from
+        it reads it as it reads a file that is not JSON: as no settings."""
+        self.settings.write_bytes('{"listen": "127.0.0.1:0"}'.encode("utf-16"))
+        self.assertEqual(run.settings(self.dirs), {})
+        self.assertEqual(run.client_url(self.dirs), "http://127.0.0.1:8760")
 
     def test_the_command_ends_with_the_sentence_as_its_one_line(self):
         for content in (MISSING_COMMA, "[]"):

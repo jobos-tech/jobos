@@ -64,6 +64,24 @@ class AtomicFiles(unittest.TestCase):
         broken.write_text("{not json", encoding="utf-8")
         self.assertIsNone(files.read_json(broken))
 
+    def test_read_json_reads_past_a_byte_order_mark(self):
+        """Editors and shells on Windows put the mark in front of text that they write as
+        UTF-8. Such a file holds what the person wrote."""
+        marked = self.dir / "marked.json"
+        marked.write_bytes(b"\xef\xbb\xbf" + b'{\n  "listen": "127.0.0.1:8760"\n}\n')
+        self.assertEqual(files.read_json(marked, default={}), {"listen": "127.0.0.1:8760"})
+        marked.write_bytes(b"\xef\xbb\xbf" + b"{not json")
+        self.assertEqual(files.read_json(marked, default={}), {}, "the mark makes no JSON")
+
+    def test_read_json_gives_the_default_for_a_file_that_is_not_text_in_utf_8(self):
+        """Such a file is no JSON, as a file is none that holds half an object."""
+        other = self.dir / "other.json"
+        for content in ('{"listen": "127.0.0.1:8760"}'.encode("utf-16"), b'{"name": "\xff"}'):
+            with self.subTest(content=content):
+                other.write_bytes(content)
+                self.assertIsNone(files.read_json(other))
+                self.assertEqual(files.read_json(other, default={}), {})
+
 
 class Patience(unittest.TestCase):
     """What Windows refuses while another program has a file open is tried again."""

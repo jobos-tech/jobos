@@ -62,13 +62,18 @@ def checked_settings(dirs: paths.Dirs) -> dict:
     settings where there is no file.
 
     Raises `ValueError` for a file that is there and holds no settings: one that is not
-    JSON, or is JSON and not an object. `settings` reads such a file as no settings, which
-    is enough for a command that takes one value from it. A server that started that way
-    would run without the limit and the engine that its owner chose, and say nothing.
+    text in UTF-8, is not JSON, or is JSON and not an object. `settings` reads such a file
+    as no settings, which is enough for a command that takes one value from it. A server
+    that started that way would run without the limit and the engine that its owner chose,
+    and say nothing.
+
+    A byte order mark in front of the text is read past here as it is there. Editors and
+    shells on Windows put one in front of UTF-8, and such a file holds what the person
+    wrote.
     """
     path = dirs.config / "server.json"
     try:
-        found = json.loads(files.patiently(path.read_text, "utf-8"))
+        found = json.loads(files.patiently(path.read_text, "utf-8-sig"))
     except FileNotFoundError:
         return {}
     except json.JSONDecodeError as error:

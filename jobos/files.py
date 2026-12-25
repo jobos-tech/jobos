@@ -98,8 +98,13 @@ def write_json(path: Path | str, value: Any, private: bool = False) -> None:
 
 
 def read_json(path: Path | str, default: Any = None) -> Any:
-    """The file's content, or `default` when it does not exist or is not JSON."""
+    """The file's content, or `default` when it does not exist or is not JSON. A file that
+    is not text in UTF-8 is not JSON either.
+
+    A byte order mark in front of the text is read past. Editors and shells on Windows put
+    one there, and such a file holds what the person wrote.
+    """
     try:
-        return json.loads(patiently(Path(path).read_text, "utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError):
+        return json.loads(patiently(Path(path).read_text, "utf-8-sig"))
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
         return default
