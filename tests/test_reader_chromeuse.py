@@ -1209,42 +1209,18 @@ class Refusals(Tool):
             self.refused(made, Tab(name, "https://example.com/", "", True))
         self.assertEqual(self.calls(), [])
 
-    def test_a_tab_the_person_took_out_of_the_group_is_refused(self):
+    def test_the_tab_group_decides_nothing(self):
+        # The group shows the reader's tabs together in the person's window. Whose a tab
+        # is, the tool decides by the session that made it.
         made, tab = self.started(row("t1", group=7), row("t2", group=7))
         for group in (9, None):
             self.table(*listing(row("t1", group=group), row("t2", group=7)))
-            self.refused(made, tab)
-            for command in self.asked():
-                self.assertEqual(command, ["tab", "list", "--all", "--limit", "500"])
-            self.forget()
-        # Its group is the one it was first seen in, also after it was listed elsewhere.
-        self.assertEqual([found.id for found in made.tabs()], ["t1", "t2"])
-        self.forget()
-        self.refused(made, tab)
-        made.key(Tab("t2", "", "", True), "Escape")
-        self.assertEqual(self.asked("press"), [["--tab", "t2", "press", "Escape"]])
-
-    def test_a_tab_the_browser_does_not_list_or_never_had_in_a_group_keeps_its_place(self):
-        made, tab = self.started(row("t1", group=7), row("t2", group=None))
-        self.table(*listing(row("t1", unlisted=True), row("t2", group=4)))
-        made.key(tab, "Escape")
-        made.key(Tab("t2", "", "", True), "Enter")
-        self.assertEqual(self.asked("press"), [["--tab", "t1", "press", "Escape"],
-                                               ["--tab", "t2", "press", "Enter"]])
-        # The group is asked for where one is known, before the step and not instead of it.
-        self.assertEqual(self.asked()[0], ["tab", "list", "--all", "--limit", "500"])
-        self.assertEqual(len(self.asked()), 3)
-
-    def test_a_tab_that_is_gone_from_the_session_loses_its_group(self):
-        made, tab = self.started(row("t1", group=7))
-        self.table(*listing(row("t2", group=7)))
-        made.tabs()
-        self.table(*listing(row("t1", group=9), row("t2", group=7)))
-        self.assertEqual([found.id for found in made.tabs()], ["t1", "t2"])
-        self.forget()
-        made.key(tab, "Escape")
-        self.assertEqual(self.asked("press"), [["--tab", "t1", "press", "Escape"]],
-                         "the name stands for a tab that was first seen in the other group")
+            made.key(tab, "Escape")
+            self.assertEqual([found.id for found in made.tabs()], ["t1", "t2"])
+            made.key(tab, "Enter")
+        self.assertEqual(self.asked("press"), [["--tab", "t1", "press", key]
+                                               for key in ("Escape", "Enter") * 2])
+        self.assertNotIn("group", browser.refusal().message)
 
     def test_the_tools_own_refusal_is_the_same_reason(self):
         made, tab = self.started(answers=[
@@ -1366,15 +1342,6 @@ class Frames(Tool):
             "worst": round(max(times), 3), "redraws": 0, "redraw": "off:system"})
         self.assertGreaterEqual(made.frames["late"], 2)
 
-    def test_the_time_of_a_frame_is_the_time_of_the_picture_alone(self):
-        made, tab = self.started()
-        slow = listing(row("t1"))
-        slow[1]["sleep"] = 1.0      # the look at the tab's group, which comes before
-        self.table(*slow)
-        began = time.monotonic()
-        took = made.frame(tab)
-        self.assertGreaterEqual(time.monotonic() - began, 1.0)
-        self.assertLess(took, 1.0)
 
     def test_a_frame_that_does_not_come_in_its_time_is_given_up_and_counted(self):
         made, tab = self.started(answers=[{"when": ["screenshot"], "sleep": 30}])
@@ -1397,9 +1364,9 @@ class Frames(Tool):
         self.assertEqual(list(made.directory.iterdir()), [])
 
     def test_a_frame_whose_directory_cannot_be_made_is_a_failure_that_says_why(self):
-        # A tab that was never seen in a group is not looked up before the frame, so the
-        # frame is the first to need the directory.
-        made, tab = self.started(row("t1", group=None))
+        # Nothing is asked of the tool before a frame, so the frame is the first to need
+        # the directory.
+        made, tab = self.started()
         shutil.rmtree(made.directory.parent)
         made.directory.parent.write_text("", encoding="utf-8")
         reason = self.refused_by_the_system(made.directory)

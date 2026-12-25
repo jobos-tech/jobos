@@ -73,8 +73,8 @@ class Browser(Protocol):
     frames: dict                # {"asked": int, "late": int, "worst": float,
                                 #  "redraws": int, "redraw": str}
 
-    def tabs(self) -> list[Tab]: ...             # the tabs of this session's group only
-    def open(self, url: str) -> Tab: ...         # a new tab of the group, never shown
+    def tabs(self) -> list[Tab]: ...             # the tabs of this session only
+    def open(self, url: str) -> Tab: ...         # a new tab of the session, never shown
     def close(self, tab: Tab) -> None: ...
     def load(self, tab: Tab, url: str) -> None: ...   # http, https, about:blank only
     def evaluate(self, tab: Tab, script: str, argument: Any = None,
@@ -130,8 +130,8 @@ def script_error(kind: Any = "") -> BrowserError:
 
 def refusal() -> BrowserError:
     """The error for a tab that is not the reader's to work in."""
-    return BrowserError("refused", "The tab is not one of the reader's own: another program "
-                                   "owns it, or it was taken out of the reader's tab group.")
+    return BrowserError("refused", "The tab is not one of the reader's own: the reader's "
+                                   "session in the browser does not list it.")
 
 
 def out_of_time(doing: str) -> BrowserError:
@@ -527,10 +527,11 @@ class ChromeUse:
     - A session is begun by opening its first tab. A list of tabs asked of a session that
       has not begun would begin it, and the tool then opens a tab by itself, so before the
       first tab this caller has no tabs and asks nothing.
-    - A step is made only in a tab of the session that is still in the tab group it was
-      first seen in. The tool refuses a tab of another session unless it is forced, which is
-      never done here. A tab the person dragged out of the group it would still work in, so
-      the group is asked for before each step.
+    - A step is made only in a tab that the session lists as its own. The tool refuses a
+      tab of another session, and a tab of the person's own, unless it is forced, which is
+      never done here. The tab group decides nothing: it is how the tool shows the reader's
+      tabs together, a tab of the person's that stands in it is not the session's, and a
+      tab of the session's outside it still is.
     - Nothing is asked while the tool's connection to the browser does not accept. Without
       it the tool can open a page of its own through the system, which starts a browser, and
       JobOS never starts one.
@@ -560,7 +561,6 @@ class ChromeUse:
         self._version: tuple[int, ...] | None = None
         self._begun = False
         self._chrome: dict[str, Any] = {}       # the browser's number of each tab
-        self._groups: dict[str, int] = {}       # the group each tab was first seen in
 
     def tabs(self) -> list[Tab]:
         self._in_time("list the tabs")
@@ -589,7 +589,6 @@ class ChromeUse:
         ref = self._own(tab, "close a tab")
         said = self._ask(["tab", "close", ref], 30, "close a tab")
         self._chrome.pop(ref, None)
-        self._groups.pop(ref, None)
         if said.get("sessionClosed") is True or not self._chrome:
             self._forget()      # the tool ends a session with its last tab
 
@@ -756,9 +755,7 @@ class ChromeUse:
         return left
 
     def _own(self, tab: Tab, doing: str) -> str:
-        """The tool's name for `tab`, where the tab is the session's and still stands in the
-        group it was first seen in. A tab that the browser does not list, as it lists none
-        that it has unloaded, and one that was never seen in a group keep their place."""
+        """The tool's name for `tab`, where the session lists the tab as its own."""
         self._in_time(doing)
         ref = getattr(tab, "id", None)
         if not isinstance(ref, str) or not _REF.fullmatch(ref) or not self._begun:
@@ -767,11 +764,6 @@ class ChromeUse:
             self._listed()
             if ref not in self._chrome:
                 raise refusal()
-        group, number = self._groups.get(ref), self._chrome[ref]
-        if group is not None and number is not None:
-            now = [row for row in self._every() if row.get("chromeTabId") == number]
-            if now and now[0].get("groupId") != group:
-                raise refusal()
         return ref
 
     def _listed(self) -> list[tuple[Tab, bool]]:
@@ -779,11 +771,11 @@ class ChromeUse:
 
         The session's own list keeps a tab that the browser has unloaded. The list of every
         tab of the browser leaves such a tab out or marks it, and it is the browser's own
-        word for a tab's address, title and group.
+        word for a tab's address and title.
         """
         own = self._ask(["tab", "list", "--full"], 30, "list the tabs").get("tabs")
         every = {row.get("targetId"): row for row in self._every()}
-        found, chrome, groups = [], {}, {}
+        found, chrome = [], {}
         for row in own if isinstance(own, list) else []:
             ref = row.get("tabId") if isinstance(row, dict) else None
             if not isinstance(ref, str) or not _REF.fullmatch(ref):
@@ -794,13 +786,8 @@ class ChromeUse:
             found.append((Tab(ref, _text(shown.get("url")), _text(shown.get("title")), loaded),
                           row.get("active") is True))
             chrome[ref] = None if seen is None else seen.get("chromeTabId")
-            group = None if seen is None else seen.get("groupId")
-            if isinstance(group, int) and not isinstance(group, bool) and group >= 0:
-                groups[ref] = group
-        # A tab keeps the group it was first seen in for as long as the session lists it.
-        # One that is no longer listed is forgotten, and so is the session with its last.
-        groups.update({ref: group for ref, group in self._groups.items() if ref in chrome})
-        self._chrome, self._groups, self._begun = chrome, groups, bool(found)
+        # A tab that is no longer listed is forgotten, and so is the session with its last.
+        self._chrome, self._begun = chrome, bool(found)
         return found
 
     def _every(self) -> list[dict]:
@@ -817,7 +804,7 @@ class ChromeUse:
             pass        # the group then keeps the title the tool gave it
 
     def _forget(self) -> None:
-        self._begun, self._chrome, self._groups = False, {}, {}
+        self._begun, self._chrome = False, {}
 
     @contextlib.contextmanager
     def _waited(self) -> Iterator[None]:
