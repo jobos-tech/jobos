@@ -1,0 +1,681 @@
+"""The bars of a day on the server's page, as a headless Chrome draws them and takes a click.
+
+A computer that was paired anew has several pairings, and the page draws one bar for it with
+what all of them recorded. Which pairings are one computer is the server's rule, which
+`tests/test_page2_computers.py` holds. Here the page has to show it, and to ask for the
+picture and the recording of a moment by the pairing that recorded it.
+
+The Chrome is the one of `tests/test_page_browser.py`, started the same way, and the page is
+driven as in `tests/test_page_tasks_browser.py`: the server of the test sends the page's
+script with lines of the test's own after it (`DRIVER`), which click where a person would
+and write what the page showed into the page, where the test reads it.
+
+No ffmpeg is needed. The server cuts no picture here: a stand-in answers with a picture of
+one color, and the color is the first six digits of the pairing's identifier, which the test
+gave it. So the color on the page says whose picture it is.
+
+Where no Chrome is found, or the one found does not start, the tests are skipped.
+"""
+
+import json
+import re
+import shutil
+import struct
+import tempfile
+import threading
+import unittest
+import zlib
+from pathlib import Path
+from unittest import mock
+from urllib.parse import parse_qsl, urlsplit
+
+from jobos import ring
+from jobos.server import page, timeline, transcribe
+from jobos.server.app import Service, make_server
+from jobos.server.archive import Archive
+from jobos.server.store import Store
+from tests.test_page_browser import chrome, loaded
+
+DAY = 1773446400  # 2026-03-14 00:00:00 UTC, the first second of the first day of the records
+
+NOT_RECORDED = "Nothing was recorded at this moment."
+NO_FFMPEG = ("The server found no ffmpeg, which it needs to show a picture and to play a "
+             "recording.")
+
+DRIVER = """
+(function () {
+  const WHO = /*WHO*/;
+  const seen = {};
+  const asked = [];
+  const real = window.fetch;
+  window.fetch = function (address, more) {
+    asked.push(String(address));
+    return real.call(window, address, more);
+  };
+  function sleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+  function one(selector) {
+    return document.querySelector(selector);
+  }
+  function all(selector) {
+    return Array.from(document.querySelectorAll(selector));
+  }
+  async function until(found) {
+    for (let tries = 0; tries < 200 && !found(); tries += 1) {
+      await sleep(50);
+    }
+  }
+  /* The seconds since midnight for a time of the day, written HH:MM or HH:MM:SS. */
+  function clock(text) {
+    const parts = text.split(":").map(Number);
+    return parts[0] * 3600 + parts[1] * 60 + (parts[2] || 0);
+  }
+  /* The address of a moment, or of a day alone. The days are counted from the first one of
+     the records. */
+  function link(job, day, client, text) {
+    return "job=" + job + "&day=2026-03-" + (14 + day) + (client
+      ? "&client=" + client + "&at=" + (/*DAY*/ + day * 86400 + clock(text)) : "");
+  }
+  /* Open an address in this tab, and wait until the day that it names is drawn. */
+  async function go(address) {
+    const before = one("#bars").firstChild;
+    location.hash = address;
+    await until(function () { return one("#bars").firstChild !== before; });
+  }
+  function spans(row, kind) {
+    return Array.from(row.querySelectorAll(kind)).map(function (drawn) {
+      const from = Number(drawn.getAttribute("x"));
+      return [from, from + Number(drawn.getAttribute("width"))];
+    });
+  }
+  function bars() {
+    return all("#bars .row").map(function (row) {
+      const which = row.querySelector(".which");
+      const now = row.querySelector(".now");
+      return {
+        name: row.querySelector(".computer").firstChild.textContent,
+        which: which && which.textContent,
+        stretches: spans(row, ".stretch"),
+        meetings: spans(row, ".meeting"),
+        now: now.getAttribute("visibility") === "visible" ? Number(now.getAttribute("x1")) : null
+      };
+    });
+  }
+  /* A click on the bar of that number, on the place of a time of the day. */
+  function click(number, text) {
+    const bar = all("#bars .bar")[number];
+    const box = bar.querySelector("svg").getBoundingClientRect();
+    bar.dispatchEvent(new MouseEvent("click", { bubbles: true, clientY: box.top + 5,
+      clientX: box.left + clock(text) * box.width / 86400 }));
+  }
+  function press(number, key) {
+    all("#bars .bar")[number].dispatchEvent(
+      new KeyboardEvent("keydown", { key: key, bubbles: true, cancelable: true }));
+  }
+  function color() {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d");
+    context.drawImage(one("#picture"), 0, 0, 1, 1);
+    return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
+  }
+  /* What the page shows once the server has answered for the moment that `act` chose, and
+     what the page asked the server for until then. An address that is opened is followed a
+     little later, and until the page asks, it still shows the moment before. */
+  async function after(act) {
+    const picture = one("#picture");
+    const trouble = one("#trouble");
+    const before = picture.getAttribute("src");
+    asked.length = 0;
+    act();
+    await until(function () {
+      return asked.length && (trouble.textContent || (!picture.hidden && picture.complete &&
+        picture.getAttribute("src") !== before));
+    });
+    return {
+      address: location.hash.slice(1),
+      asked: asked.slice(),
+      trouble: trouble.textContent,
+      color: picture.hidden ? null : color(),
+      moment: one("#moment").textContent,
+      now: bars().map(function (bar) { return bar.now; })
+    };
+  }
+  async function drive() {
+    await until(function () { return one(".bar"); });
+    /*STEPS*/
+  }
+  drive().catch(function (fault) {
+    seen.fault = String(fault && fault.stack || fault);
+  }).then(function () {
+    const report = document.createElement("pre");
+    report.id = "driven";
+    report.textContent = JSON.stringify(seen);
+    document.body.appendChild(report);
+  });
+}());
+"""
+
+
+def clock(text):
+    """The seconds since midnight for a time of the day, written HH:MM or HH:MM:SS."""
+    hours, minutes, seconds = (int(part) for part in (text + ":00:00").split(":")[:3])
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def painted(width, height, color):
+    """A picture of one color, as a PNG."""
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+    rows = (b"\0" + bytes(color) * width) * height
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def color(client):
+    """The color of a pairing's pictures: what the first six digits of its identifier say."""
+    return list(bytes.fromhex(client.removeprefix("c_")[:6]))
+
+
+class Driven(unittest.TestCase):
+    """A server with the records that a class writes, and a Chrome that loads its page and
+    does there what `STEPS` says."""
+
+    STEPS = ""
+    START = "job=acme&day=2026-03-14"    # what the address says after the ticket
+    BUDGET = 120_000    # the milliseconds of the page's own time after which it is read
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.root = Path(tmp.name)
+        cls.store = Store(cls.root / "server.db")
+        cls.addClassCleanup(cls.store.close)
+        cls.store.add_job("acme", "Acme Ltd")
+        cls.store.add_job("globex")
+        cls.who = {}
+        cls.records()
+
+        cls.service = Service(cls.store, Archive(cls.root), "owner-token-for-tests",
+                              ffmpeg=str(cls.root / "no-ffmpeg"))
+        cls.service.settings = {}
+        server = make_server(cls.service)
+        cls.addClassCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        cls.addClassCleanup(server.shutdown)
+        cls.port = server.server_address[1]
+        # A short path of its own: a Chrome keeps a socket under its profile, and the path
+        # of a socket has a limit.
+        cls.home = Path(tempfile.mkdtemp(prefix="c"))
+        cls.addClassCleanup(shutil.rmtree, cls.home, True)
+        served = page.file
+        lines = (DRIVER.replace("/*STEPS*/", cls.STEPS).replace("/*DAY*/", str(DAY))
+                 .replace("/*WHO*/", json.dumps(cls.who))).encode()
+        for stand_in in (
+                mock.patch.object(page, "file", lambda name: served(name) + (
+                    lines if name == "page.js" else b"")),
+                mock.patch.object(timeline, "cut_frame", cls.cut)):
+            stand_in.start()
+            cls.addClassCleanup(stand_in.stop)
+        cls.load()
+
+    @classmethod
+    def records(cls):
+        """Write what the class needs before the server listens."""
+
+    @classmethod
+    def load(cls):
+        cls.seen = cls.opened()
+
+    @classmethod
+    def opened(cls, load=loaded):
+        """What the lines of the test's own found in the page of `START`."""
+        elements = load(chrome(), cls.home,
+                        f"http://127.0.0.1:{cls.port}/#ticket={cls.service.page.ticket()}"
+                        f"&{cls.START}", cls.BUDGET)
+        (driven,) = [element for element in elements if element.attrs.get("id") == "driven"]
+        return json.loads("".join(driven.strings()))
+
+    @staticmethod
+    def cut(path, offset, width, ffmpeg):
+        """In place of `timeline.cut_frame`: a picture in the color of the pairing whose
+        recording lies at `path`."""
+        return painted(16, 9, color(Path(path).parts[-3]))
+
+    @classmethod
+    def paired(cls, key, name, digits, job="acme", end=None):
+        """Pair a computer, and call the pairing `key` in the steps and in the tests. Its
+        identifier is made of the six `digits`, so the test says how the identifiers are
+        ordered. `end` ends the pairing: with `leave` or with `revoke`."""
+        with mock.patch("jobos.server.store.secrets.token_hex", return_value=digits * 2):
+            client, _ = cls.store.pair(cls.store.invite(job), name, "linux")
+        if end:
+            getattr(cls.store, end)(client.id)
+        cls.who[key] = client.id
+
+    @classmethod
+    def recorded(cls, key, first, after, job="acme", day=0):
+        """Record a stretch of a pairing: a file for each period, each with the end that its
+        client reports. `after` is the first second after the stretch."""
+        begin, last = (DAY + day * 86400 + clock(text) for text in (first, after))
+        while begin < last:
+            ended = min(last, ring.period_end(begin))
+            cls.store.record_segment(cls.who[key], job, ring.segment_name("v", begin), "v",
+                                     begin, 1000, "0" * 64, ended=ended)
+            begin = ended
+
+    @classmethod
+    def met(cls, key, first, after, words, job="acme"):
+        """A meeting of a pairing, with a transcript of one turn seven minutes after the
+        meeting's first second."""
+        start, end = DAY + clock(first), DAY + clock(after)
+        client = cls.who[key]
+        cls.store.set_meetings(job, client, start,
+                               [{"start": start, "end": end, "sound": "0" * 64}])
+        (meeting,) = [meeting for meeting in cls.store.meetings(job)
+                      if meeting["client"] == client]
+        kept = transcribe.kept(cls.root, job, meeting["id"])[0]
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps({"input": "0" * 64, "turns": [
+            {"start": start + 420, "end": start + 425, "side": "them", "text": words}]}),
+            encoding="utf-8")
+        cls.store.mark_meeting(job, meeting["id"], "ready")
+
+    def step(self, name):
+        """What a step showed, with the pairing and the moment that the address names then.
+        The moment is in seconds since midnight, and `asked` lists the pictures and the
+        recordings that the page asked for: the kind, the pairings and the moment."""
+        self.assertNotIn("fault", self.seen)
+        found = dict(self.seen[name])
+        address = dict(parse_qsl(found["address"]))
+        found["client"], found["at"] = address.get("client"), int(address.get("at", DAY)) - DAY
+        found["asked"] = []
+        for url in map(urlsplit, self.seen[name]["asked"]):
+            kind = url.path.rpartition("/")[2]
+            if kind in ("frame", "play"):
+                query = parse_qsl(url.query)
+                found["asked"].append((
+                    kind, [value for name, value in query if name == "client"],
+                    [int(value) - DAY for name, value in query if name == "at"]))
+        return found
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OneComputer(Driven):
+    """A laptop that was paired three times and recorded under each pairing in turn, and a
+    desk that was paired twice."""
+
+    # What the meetings of the laptop heard, by the pairing.
+    HEARD = {"left": "The first call.", "revoked": "The second call.",
+             "force": "The third call.", "desk-left": "Good night."}
+
+    @classmethod
+    def records(cls):
+        # The order of the identifiers is neither that of the pairings nor that of time.
+        cls.paired("left", "laptop", "e00000", end="leave")
+        cls.paired("revoked", "laptop", "0000e0", end="revoke")
+        cls.paired("force", "laptop", "00a000")
+        cls.paired("desk-left", "desk", "808000", end="leave")
+        cls.paired("desk-force", "desk", "008080")
+        cls.recorded("left", "08:00", "09:57")
+        cls.recorded("revoked", "10:01", "11:00")
+        cls.recorded("force", "13:00", "14:00")
+        cls.recorded("desk-left", "15:00", "23:59")
+        cls.recorded("desk-force", "09:00", "10:00", day=1)
+        # A meeting is widened by a period at each end. So one can begin before its pairing
+        # recorded anything, and reach into a meeting of the pairing before.
+        for key, first, after in (("left", "09:20", "10:00"), ("revoked", "09:55", "10:45"),
+                                  ("force", "12:55", "13:40"), ("desk-left", "23:30", "24:05")):
+            cls.met(key, first, after, cls.HEARD[key])
+
+    STEPS = """
+    function meetings() {
+      return all("#meetings button");
+    }
+    /* The meetings that are marked as the one shown, by their place in the list, and what
+       is shown of one, once its transcript has come and the page has marked it again. */
+    async function heard(step) {
+      await until(function () { return one("#turns .words"); });
+      step.current = meetings().map(function (button, number) {
+        return button.getAttribute("aria-current") === "true" ? number : null;
+      }).filter(function (number) { return number !== null; });
+      step.words = all("#turns .words").map(function (words) { return words.textContent; });
+      return step;
+    }
+    seen.bars = bars();
+    seen.before = await after(function () { click(1, "07:00"); });
+    for (const at of ["08:30", "10:30", "13:30"]) {
+      seen["click " + at] = await after(function () { click(1, at); });
+      seen["play " + at] = await after(function () { one("#play").click(); });
+    }
+    seen.gap = await after(function () { click(1, "11:30"); });
+    seen["play gap"] = await after(function () { one("#play").click(); });
+    seen.later = await after(function () { click(1, "18:00"); });
+
+    seen.second = await heard(await after(function () { meetings()[1].click(); }));
+    seen.stays = await heard(await after(function () {
+      location.hash = link("acme", 0, WHO.left, "09:58");
+    }));
+    seen.first = await heard(await after(function () { meetings()[0].click(); }));
+    seen["first stays"] = await heard(await after(function () {
+      location.hash = link("acme", 0, WHO.left, "09:59");
+    }));
+    asked.length = 0;
+    meetings()[0].click();
+    await sleep(100);
+    seen["asked again"] = asked.filter(function (address) {
+      return address.indexOf("/meetings/") >= 0;
+    });
+    seen.third = await heard(await after(function () { meetings()[2].click(); }));
+    seen.turn = await after(function () { one("#turns .turn").click(); });
+    seen.both = await heard(await after(function () {
+      location.hash = link("acme", 0, WHO.left, "09:58");
+    }));
+    seen.over = await heard(await after(function () {
+      location.hash = link("acme", 0, WHO.left, "10:00");
+    }));
+    seen.third = await heard(await after(function () { meetings()[2].click(); }));
+    seen.within = await heard(await after(function () { click(1, "10:30"); }));
+
+    /* Links that were made before the computer was paired anew, and one that names the
+       pairing in force for what an earlier one recorded. */
+    await go(link("acme", 1));
+    seen["another day"] = bars();
+    seen.old = await after(function () {
+      location.hash = link("acme", 0, WHO.left, "08:45");
+    });
+    seen.key = await after(function () { press(1, "ArrowRight"); });
+    seen.moved = await after(function () {
+      location.hash = link("acme", 0, WHO.left, "13:15");
+    });
+    seen.edge = await after(function () {
+      location.hash = link("acme", 0, WHO.left, "13:00:00");
+    });
+    await go(link("acme", 1));
+    seen.unrecorded = await after(function () {
+      location.hash = link("acme", 0, WHO["desk-force"], "15:30");
+    });
+    seen.elsewhere = await after(function () {
+      location.hash = "job=acme&day=2026-03-14&client=" + WHO["desk-force"] + "&at=" +
+        (DAYS + 86400 + clock("09:30"));
+    });
+    await go(link("acme", 1));
+    seen.night = await after(function () { meetings()[0].click(); });
+    """.replace("DAYS", str(DAY))
+
+    def showed(self, name, key, trouble=""):
+        """Whether a step asked for one picture, of that pairing and of the moment in the
+        address, and the address and the page show that pairing's."""
+        step = self.step(name)
+        client = self.who[key]
+        self.assertEqual(step["asked"], [("frame", [client], [step["at"]])])
+        self.assertEqual((step["client"], step["trouble"], step["color"]),
+                         (client, trouble, None if trouble else color(client)))
+        return step["at"]
+
+    def test_a_computer_has_one_bar_with_what_all_its_pairings_recorded(self):
+        """The bars are in the order of the names, whatever was recorded first."""
+        self.assertNotIn("fault", self.seen)
+        desk, laptop = self.seen["bars"]
+        self.assertEqual([(bar["name"], bar["which"]) for bar in (desk, laptop)],
+                         [("desk", None), ("laptop", None)])
+        self.assertEqual(laptop["stretches"], [[clock("08:00"), clock("09:57")],
+                                               [clock("10:01"), clock("11:00")],
+                                               [clock("13:00"), clock("14:00")]])
+        self.assertEqual(desk["stretches"], [[clock("15:00"), clock("23:59")]])
+
+    def test_the_bar_has_the_meetings_of_all_the_pairings(self):
+        desk, laptop = self.seen["bars"]
+        self.assertEqual(laptop["meetings"], [[clock("09:20"), clock("10:00")],
+                                              [clock("09:55"), clock("10:45")],
+                                              [clock("12:55"), clock("13:40")]])
+        self.assertEqual(desk["meetings"], [[clock("23:30"), clock("24:00")]])
+
+    def test_a_day_with_a_meeting_of_one_pairing_and_a_recording_of_another_has_one_bar(self):
+        """The meeting of the evening before reaches into the day."""
+        (desk,) = self.seen["another day"]
+        self.assertEqual((desk["name"], desk["which"]), ("desk", None))
+        self.assertEqual(desk["stretches"], [[clock("09:00"), clock("10:00")]])
+        self.assertEqual(desk["meetings"], [[0, clock("00:05")]])
+
+    def test_a_click_into_a_stretch_shows_the_picture_of_the_pairing_that_recorded_it(self):
+        for text, key in (("08:30", "left"), ("10:30", "revoked"), ("13:30", "force")):
+            with self.subTest(clock=text):
+                at = self.showed("click " + text, key)
+                # A pixel of the bar is about two minutes.
+                self.assertAlmostEqual(at, clock(text), delta=180)
+                self.assertEqual(self.step("click " + text)["now"], [None, at])
+                self.assertTrue(self.step("click " + text)["moment"].startswith("laptop, "))
+
+    def test_the_recording_is_played_from_the_same_pairing(self):
+        for text, key in (("08:30", "left"), ("10:30", "revoked"), ("13:30", "force"),
+                          ("gap", "revoked")):
+            with self.subTest(clock=text):
+                step = self.step("play " + text)
+                self.assertEqual(step["asked"], [("play", [self.who[key]], [step["at"]])])
+                self.assertEqual(step["client"], self.who[key])
+
+    def test_where_nothing_was_recorded_the_pairing_that_recorded_last_before_is_asked(self):
+        self.assertAlmostEqual(self.showed("gap", "revoked", NOT_RECORDED), clock("11:30"),
+                               delta=180)
+        self.showed("later", "force", NOT_RECORDED)
+
+    def test_before_the_first_stretch_the_pairing_that_stands_for_the_computer_is_asked(self):
+        self.showed("before", "force", NOT_RECORDED)
+
+    def test_the_meeting_whose_button_was_pressed_is_the_one_that_is_shown(self):
+        """The laptop's second meeting begins while its earlier pairing still recorded, and
+        within the earlier pairing's meeting. The picture is the one that was recorded
+        then, and the transcript is that of the second meeting, also after the moment has
+        moved within both."""
+        self.assertEqual(self.showed("second", "left"), clock("09:55"))
+        self.assertEqual(self.showed("stays", "left", NOT_RECORDED), clock("09:58"))
+        for name in ("second", "stays"):
+            with self.subTest(step=name):
+                self.assertEqual(self.step(name)["current"], [1])
+                self.assertEqual(self.step(name)["words"], [self.HEARD["revoked"]])
+        self.assertEqual(self.showed("first", "left"), clock("09:20"))
+        self.assertEqual(self.showed("first stays", "left", NOT_RECORDED), clock("09:59"))
+        for name in ("first", "first stays"):
+            with self.subTest(step=name):
+                self.assertEqual(self.step(name)["current"], [0])
+                self.assertEqual(self.step(name)["words"], [self.HEARD["left"]])
+        self.assertEqual(self.seen["asked again"], [], "a transcript that is shown already")
+
+    def test_a_moment_within_a_meeting_shows_it_without_its_button(self):
+        """Where two hold the moment and neither is shown yet, it is the one that began
+        first, and a meeting ends before its last second."""
+        for name, number, key in (("within", 1, "revoked"), ("both", 0, "left"),
+                                  ("over", 1, "revoked")):
+            with self.subTest(step=name):
+                self.assertEqual(self.step(name)["current"], [number])
+                self.assertEqual(self.step(name)["words"], [self.HEARD[key]])
+
+    def test_a_meeting_that_begins_before_its_pairing_recorded_is_shown_as_well(self):
+        self.assertEqual(self.showed("third", "revoked", NOT_RECORDED), clock("12:55"))
+        self.assertEqual(self.step("third")["current"], [2])
+        self.assertEqual(self.step("third")["words"], [self.HEARD["force"]])
+
+    def test_a_turn_is_played_from_the_pairing_that_heard_it(self):
+        step = self.step("turn")
+        self.assertEqual(step["asked"], [("play", [self.who["force"]], [clock("13:02")])])
+
+    def test_a_link_that_names_an_ended_pairing_opens_the_bar_of_its_computer(self):
+        self.assertEqual(self.showed("old", "left"), clock("08:45"))
+        self.assertEqual(self.step("old")["now"], [None, clock("08:45")])
+
+    def test_a_key_moves_on_from_a_moment_of_an_ended_pairing(self):
+        self.assertEqual(self.showed("key", "left"), clock("08:46"))
+
+    def test_a_link_to_a_moment_that_another_pairing_recorded_shows_that_ones_picture(self):
+        """From the first second of its stretch on."""
+        self.assertEqual(self.showed("moved", "force"), clock("13:15"))
+        self.assertEqual(self.step("moved")["now"], [None, clock("13:15")])
+        self.assertEqual(self.showed("edge", "force"), clock("13:00"))
+
+    def test_a_link_that_names_a_pairing_without_a_recording_of_the_day_opens_the_bar(self):
+        self.assertEqual(self.showed("unrecorded", "desk-left"), clock("15:30"))
+        self.assertEqual(self.step("unrecorded")["now"], [clock("15:30"), None])
+
+    def test_a_link_to_a_moment_of_another_day_than_it_names_asks_whom_it_names(self):
+        """The page knows the recordings of the day that it shows, and of no other."""
+        self.assertEqual(self.showed("elsewhere", "desk-force"), 86400 + clock("09:30"))
+
+    def test_a_meeting_of_the_evening_before_asks_the_pairing_that_held_it(self):
+        self.assertEqual(self.showed("night", "desk-left", NOT_RECORDED), 86400)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SeveralBars(Driven):
+    """Two towers that are paired at the same time, a third pairing of that name that has
+    ended, and a kiosk whose pairings recorded at the same time on some days."""
+
+    START = "job=globex&day=2026-03-14"
+
+    # On each day the first second after what the kiosk's ended pairing recorded from 08:00,
+    # and the first second that the pairing in force recorded, until 11:00.
+    DAYS = (("10:00:00", "09:00:00"),
+            ("09:00:00", "09:30:00"),
+            ("09:00:00", "09:00:10"),
+            ("09:00:00", "09:00:11"))
+
+    @classmethod
+    def records(cls):
+        for key, digits, end in (("tower-old", "808080", "leave"), ("tower-one", "f0f000", None),
+                                 ("tower-two", "100000", None)):
+            cls.paired(key, "tower", digits, "globex", end)
+        # The bar whose recording began first has the last stretch of the three, and the one
+        # that comes second has a meeting that begins before any of them recorded.
+        cls.recorded("tower-one", "07:00", "07:30", "globex")
+        cls.recorded("tower-two", "08:00", "08:30", "globex")
+        cls.recorded("tower-old", "09:00", "09:30", "globex")
+        cls.recorded("tower-one", "10:00", "10:30", "globex")
+        cls.met("tower-two", "06:50", "08:35", "Good morning.", "globex")
+        cls.recorded("tower-one", "08:00", "09:00", "globex", 1)
+        cls.paired("kiosk-first", "kiosk", "606060", "globex", "leave")
+        cls.paired("kiosk-left", "kiosk", "a0a000", "globex", "leave")
+        cls.paired("kiosk-force", "kiosk", "00a0a0", "globex")
+        cls.recorded("kiosk-first", "07:00", "07:30", "globex", 1)
+        for day, (after, first) in enumerate(cls.DAYS):
+            cls.recorded("kiosk-left", "08:00", after, "globex", day)
+            cls.recorded("kiosk-force", first, "11:00", "globex", day)
+
+    STEPS = """
+    seen.bars = [bars()];
+    for (const key of ["tower-one", "tower-two", "tower-old"]) {
+      const number = 2 + ["tower-one", "tower-two", "tower-old"].indexOf(key);
+      seen[key] = await after(function () { click(number, "0" + (5 + number) + ":15"); });
+    }
+    seen["kiosk-left"] = await after(function () { click(0, "09:30"); });
+    seen["kiosk-force"] = await after(function () { click(1, "09:30"); });
+    seen.gap = await after(function () { click(1, "08:30"); });
+    seen["link kiosk-left"] = await after(function () {
+      location.hash = link("globex", 0, WHO["kiosk-left"], "09:45");
+    });
+    for (let day = 1; day < 4; day += 1) {
+      await go(link("globex", day));
+      seen.bars.push(bars());
+    }
+    await go(link("globex", 0, WHO["kiosk-first"], "09:45"));
+    await sleep(500);
+    seen.nobar = [one("#moment").textContent, one("#trouble").textContent,
+                  bars().map(function (bar) { return bar.now; })];
+    seen["link nobar"] = await after(function () {
+      location.hash = link("globex", 0, WHO["kiosk-first"], "09:50");
+    });
+    await go(link("globex", 1));
+    seen["link kiosk-first"] = await after(function () {
+      location.hash = link("globex", 1, WHO["kiosk-first"], "07:15");
+    });
+    """
+
+    def drawn(self, day, name):
+        """The bars of that name on a day: the identifier beside the name, and the
+        stretches."""
+        self.assertNotIn("fault", self.seen)
+        return [(bar["which"], bar["stretches"]) for bar in self.seen["bars"][day]
+                if bar["name"] == name]
+
+    def test_two_computers_of_one_name_have_a_bar_each_in_the_order_of_their_recordings(self):
+        """With their identifiers. The ended pairing of the name has a bar of its own as
+        well, because nothing says which of the two it was."""
+        self.assertEqual(self.drawn(0, "tower"), [
+            (self.who["tower-one"], [[clock("07:00"), clock("07:30")],
+                                     [clock("10:00"), clock("10:30")]]),
+            (self.who["tower-two"], [[clock("08:00"), clock("08:30")]]),
+            (self.who["tower-old"], [[clock("09:00"), clock("09:30")]])])
+        self.assertEqual([bar["name"] for bar in self.seen["bars"][0]],
+                         ["kiosk"] * 2 + ["tower"] * 3)
+
+    def test_a_click_on_one_of_them_shows_its_own_picture(self):
+        for number, key in enumerate(("tower-one", "tower-two", "tower-old")):
+            with self.subTest(pairing=key):
+                step = self.step(key)
+                self.assertEqual((step["client"], step["color"]),
+                                 (self.who[key], color(self.who[key])))
+                self.assertEqual([now is not None for now in step["now"]],
+                                 [place == 2 + number for place in range(5)])
+
+    def test_a_computer_whose_pairings_recorded_at_the_same_time_has_a_bar_for_each(self):
+        """On that day, and one bar on a day on which they did not, whatever another
+        computer recorded then."""
+        self.assertEqual(self.drawn(0, "kiosk"), [
+            (self.who["kiosk-left"], [[clock("08:00"), clock("10:00")]]),
+            (self.who["kiosk-force"], [[clock("09:00"), clock("11:00")]])])
+        self.assertEqual(self.drawn(1, "kiosk"), [
+            (None, [[clock("07:00"), clock("07:30")], [clock("08:00"), clock("09:00")],
+                    [clock("09:30"), clock("11:00")]])])
+
+    def test_a_click_on_such_a_bar_shows_the_picture_of_its_pairing(self):
+        for key in ("kiosk-left", "kiosk-force"):
+            for name in (key, "link " + key)[:2 if key == "kiosk-left" else 1]:
+                with self.subTest(step=name):
+                    step = self.step(name)
+                    self.assertEqual((step["client"], step["color"]),
+                                     (self.who[key], color(self.who[key])))
+        step = self.step("gap")
+        self.assertEqual((step["client"], step["trouble"]),
+                         (self.who["kiosk-force"], NOT_RECORDED),
+                         "the other pairing recorded then, and this bar is not its")
+
+    def test_a_link_to_a_pairing_that_has_no_bar_on_such_a_day_chooses_nothing(self):
+        """Neither of the computer's two bars is its. Where the day is shown already, the
+        server is asked, and says that nothing was recorded."""
+        self.assertEqual(self.seen["nobar"], ["No moment is chosen.", "", [None] * 5])
+        first = self.who["kiosk-first"]
+        step = self.step("link nobar")
+        self.assertEqual((step["asked"], step["trouble"], step["now"]), (
+            [("frame", [first], [clock("09:50")])], NOT_RECORDED, [None] * 5))
+        step = self.step("link kiosk-first")
+        self.assertEqual((step["client"], step["color"]), (first, color(first)))
+
+    def test_at_the_same_time_is_what_the_server_refuses_to_choose_between(self):
+        """`timeline.holding` answers `several_clients` where two of the pairings that it is
+        asked for recorded around the moment. A day on which it does so for any moment is a
+        day with two bars, down to the second."""
+        pairings = [self.who["kiosk-left"], self.who["kiosk-force"]]
+        for day, times in enumerate(self.DAYS):
+            midnight = DAY + day * 86400
+            ended, began = (midnight + clock(text) for text in times)
+            refused = set()
+            for at in range(min(ended, began) - 20, max(ended, began) + 20):
+                try:
+                    timeline.holding(self.store, "globex", at, pairings)
+                except timeline.TimelineError as error:
+                    refused.add(error.code)
+            with self.subTest(day=day):
+                self.assertEqual(len(self.drawn(day, "kiosk")),
+                                 2 if "several_clients" in refused else 1)
+        self.assertEqual([len(self.drawn(day, "kiosk")) for day in range(4)], [2, 1, 2, 1])
+
+    def test_the_page_and_the_server_have_one_measure_of_it(self):
+        self.assertEqual(re.findall(r"const LATE = (\d+);", page.file("page.js").decode()),
+                         [str(timeline.LATE_SECONDS)])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,8 +8,8 @@
 
    Whatever came from a recording, a computer, a transcript or a chat is put into the page
    as text, through textContent, and never as markup. The job, the day, the task that is
-   open, the computer and the moment stand after the # of the address, so that a link to a
-   moment or to a task can be kept. */
+   open, the pairing that is asked and the moment stand after the # of the address, so that a
+   link to a moment or to a task can be kept. */
 
 (function () {
   "use strict";
@@ -41,6 +41,11 @@
   /* A meeting that began on the day before can reach into this one. The day's meetings
      are asked for from this many seconds before its start. */
   const REACH = 12 * 3600;
+
+  /* Two pairings recorded at the same time where one of them began no more than this many
+     seconds after the other had ended. It is the measure by which the server refuses to
+     choose between two (`LATE_SECONDS` of its timeline). */
+  const LATE = 10;
 
   /* The tasks of the job are asked for again by themselves after this many milliseconds,
      while the page is in front. */
@@ -144,14 +149,15 @@
     day: null,            /* the day shown, as YYYY-MM-DD on this computer's calendar */
     start: 0,             /* its first second and the first of the next day, since 1970 */
     end: 0,
-    clients: {},          /* the paired computers of the job, by identifier */
-    rows: [],             /* the computers that have a bar, with what each bar shows */
+    clients: {},          /* the pairings of the job, by identifier */
+    apart: [],            /* the computers that have a bar for each pairing on this day */
+    rows: [],             /* the bars, with the stretches that each shows */
     meetings: [],
-    client: null,         /* the computer and the moment chosen */
+    client: null,         /* the pairing and the moment chosen */
     at: null,
     heard: null,          /* the meeting whose transcript is shown, and its turns */
     turns: [],
-    playing: null         /* the recording in the player: its computer, start, end, file */
+    playing: null         /* the recording in the player: its pairing, start, end, file */
   };
 
   /* A request that is answered after a later one was made is dropped: each kind of
@@ -556,10 +562,59 @@
     return state.clients[client] ? state.clients[client].name : client;
   }
 
+  /* The computer that a pairing is one of. A computer that is paired anew leaves its
+     earlier pairings behind, and the server says which one stands for them all. */
+  function computerOf(client) {
+    return state.clients[client] ? state.clients[client].computer : client;
+  }
+
+  /* The pairing that a bar goes by. The bar of a computer shows what all of its pairings
+     recorded, and goes by the one that stands for them. Where a computer has a bar for
+     each pairing, each goes by its own. */
+  function barOf(client) {
+    const computer = computerOf(client);
+    return state.apart.indexOf(computer) < 0 ? computer : client;
+  }
+
   function rowOf(client) {
     return state.rows.filter(function (row) {
-      return row.client === client;
+      return row.client === barOf(client);
     })[0];
+  }
+
+  /* The computers of which two pairings recorded at the same time on this day. Only the name
+     says that pairings are one computer's, so these are two computers, of which one has
+     ended its pairing since. One bar could not say whose picture a click on it means, and
+     each of the pairings has a bar of its own on such a day. */
+  function doubled(stretches) {
+    const found = [];
+    stretches.forEach(function (one) {
+      stretches.forEach(function (other) {
+        if (one.client !== other.client && one.start <= other.start &&
+            other.start <= one.end + LATE &&
+            computerOf(one.client) === computerOf(other.client)) {
+          found.push(computerOf(one.client));
+        }
+      });
+    });
+    return found;
+  }
+
+  /* The pairing to ask for a moment of a bar: the one whose stretch holds it, or else the
+     one that recorded last before it. Both are the one whose stretch was the last to begin
+     by then, because the stretches of one bar follow one another. Where none had begun on
+     this day, and for a moment of another day, it is `client`, the pairing that was named. */
+  function askedOf(client, at) {
+    const row = rowOf(client);
+    let found = client;
+    if (row && at < state.end) {
+      row.own.forEach(function (stretch) {
+        if (stretch.start <= at) {
+          found = stretch.client;
+        }
+      });
+    }
+    return found;
   }
 
   /* A stretch or a meeting as it lies within the day: where it begins, counted from the
@@ -572,18 +627,26 @@
   function draw(stretches) {
     const bars = byId("bars");
     const length = state.end - state.start;
-    const shown = {};
+    const began = {};
+    state.apart = doubled(stretches);
+    /* The server gives the stretches in the order of time, so the first of each bar is
+       where its recording of the day began. A bar can have a meeting and no stretch: a
+       meeting is widened, and one of the evening before can reach into the day. */
     stretches.concat(state.meetings).forEach(function (found) {
-      shown[found.client] = true;
+      const client = barOf(found.client);
+      if (began[client] === undefined) {
+        began[client] = found.start;
+      }
     });
-    const clients = Object.keys(shown).sort(function (one, other) {
-      return nameOf(one).localeCompare(nameOf(other)) || (one < other ? -1 : 1);
+    const clients = Object.keys(began).sort(function (one, other) {
+      return nameOf(one).localeCompare(nameOf(other)) || began[one] - began[other] ||
+        (one < other ? -1 : 1);
     });
     empty(bars);
     state.rows = clients.map(function (client) {
       const row = make("div", "row");
       const name = make("p", "computer", nameOf(client));
-      /* Two computers of one name are told apart by their identifiers. */
+      /* Two bars of one name are told apart by the identifiers of their pairings. */
       if (clients.some(function (other) {
         return other !== client && nameOf(other) === nameOf(client);
       })) {
@@ -602,7 +665,7 @@
         "aria-hidden": "true", focusable: "false"
       });
       const own = stretches.filter(function (stretch) {
-        return stretch.client === client;
+        return barOf(stretch.client) === client;
       });
       own.forEach(function (stretch) {
         const place = within(stretch.start, stretch.end);
@@ -610,7 +673,7 @@
           { x: place.x, y: 5, width: place.width, height: 7 }));
       });
       state.meetings.forEach(function (meeting) {
-        if (meeting.client === client) {
+        if (barOf(meeting.client) === client) {
           const place = within(meeting.start, meeting.end);
           drawing.appendChild(drawn("rect", "meeting",
             { x: place.x, y: 0, width: place.width, height: 3 }));
@@ -629,7 +692,7 @@
       row.appendChild(name);
       row.appendChild(bar);
       bars.appendChild(row);
-      return { client: client, bar: bar, now: now };
+      return { client: client, own: own, bar: bar, now: now };
     });
     if (clients.length) {
       /* The hours as this computer's clock shows them and as its language writes them,
@@ -682,7 +745,7 @@
                     PageDown: -600, PageUp: 600 };
     const first = own.length ? Math.max(state.start, own[0].start) : state.start;
     const last = own.length ? Math.min(state.end, own[own.length - 1].end) - 1 : state.end - 1;
-    let at = state.client === client && state.at !== null ? state.at : first;
+    let at = barOf(state.client) === client && state.at !== null ? state.at : first;
     if (steps[event.key]) {
       at += steps[event.key];
     } else if (event.key === "Home") {
@@ -716,6 +779,10 @@
       }
       button.appendChild(make("span", "more", more));
       button.addEventListener("click", function () {
+        /* This meeting is meant, also where another one holds the moment too. */
+        if (meeting.id !== state.heard) {
+          hear(meeting);
+        }
         choose(meeting.client, Math.max(meeting.start, state.start));
         byId("screen-head").scrollIntoView({ block: "nearest" });
       });
@@ -774,8 +841,9 @@
   /* Show where the chosen moment lies: on the bars, in words, in the address, in the
      list of meetings and among the turns. */
   function marked() {
+    const client = barOf(state.client);
     state.rows.forEach(function (row) {
-      const chosen = row.client === state.client && state.at !== null;
+      const chosen = row.client === client && state.at !== null;
       row.now.setAttribute("visibility", chosen ? "visible" : "hidden");
       if (chosen) {
         row.now.setAttribute("x1", String(state.at - state.start));
@@ -789,9 +857,14 @@
     });
     byId("moment").textContent = nameOf(state.client) + ", " + time(state.at);
     note();
-    const meeting = state.meetings.filter(function (one) {
-      return one.client === state.client && one.start <= state.at && state.at < one.end;
-    })[0] || null;
+    /* The server finds the meetings pairing by pairing and widens each a little, so two of
+       one computer can hold the same moment. The one that is shown already stays. */
+    const held = state.meetings.filter(function (one) {
+      return barOf(one.client) === client && one.start <= state.at && state.at < one.end;
+    });
+    const meeting = held.filter(function (one) {
+      return one.id === state.heard;
+    })[0] || held[0] || null;
     state.meetings.forEach(function (one) {
       if (one === meeting) {
         one.button.setAttribute("aria-current", "true");
@@ -820,11 +893,14 @@
     });
   }
 
-  /* A click on a bar or on a meeting, or a key on a bar: the screen at that moment, as a
-     picture. `held` says that the moment may move on at once, as it does under a key. */
-  async function choose(client, at, held) {
+  /* A click on a bar or on a meeting, a key on a bar, or an address: the screen of a
+     computer at that moment, as a picture. `named` is a pairing of the computer, and the
+     one that recorded the moment is asked. `held` says that the moment may move on at
+     once, as it does under a key. */
+  async function choose(named, at, held) {
     const turn = turned();
     const signal = underWay.signal;
+    const client = askedOf(named, at);
     stopped();
     state.client = client;
     state.at = at;
