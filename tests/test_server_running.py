@@ -1,6 +1,7 @@
 """`jobos server stop`, and how the server that runs on this computer is found."""
 
 import contextlib
+import hmac
 import http.client
 import http.server
 import io
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,6 +20,9 @@ from unittest import mock
 from jobos import cli, files, paths
 from jobos.server import run, running
 from jobos.server.app import Service
+from tests.proof_stand_in import STRANGERS, StandIn, holder, passing_on, proof, shown
+
+TOKEN = "the-owner-token-of-these-tests"
 
 
 class Case(unittest.TestCase):
@@ -127,15 +132,15 @@ class Stop(Case):
         self.assertIsNotNone(running.find(self.dirs))
 
         # A state file that names the other copy's listener does not make that server this
-        # copy's: the request carries this copy's owner token, and the other refuses it.
+        # copy's: it does not hold this copy's owner token, and is sent nothing.
         theirs = self.serve(other)
         self.assertEqual(self.run_command("server", "stop")[0], 0)
         self.assertTrue(self.ended(mine))
-        files.write_json(self.dirs.state / "server.json",
-                         json.loads((other.state / "server.json").read_text()))
+        named = json.loads((other.state / "server.json").read_text())
+        files.write_json(self.dirs.state / "server.json", named)
         code, out, err = self.run_command("server", "stop")
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("needs the owner token", err)
+        self.assertEqual(err, f"jobos: {running.no_proof('127.0.0.1', named['port'])}\n")
         self.assertTrue(theirs.is_alive())
         self.assertIsNotNone(running.find(other))
 
@@ -219,15 +224,196 @@ class Found(Case):
         self.assertFalse(running.alive(ended.pid))
 
 
+class HoldsTheToken(Case):
+    """The owner token is sent only to a listener that has shown that it holds the token.
+    Another program can listen where the server did, and it is sent nothing."""
+
+    def named(self, stand_in):
+        """Have the state file of this home name the stand-in as its running server."""
+        files.write_json(self.dirs.state / "server.json", {
+            "pid": os.getpid(), "host": "127.0.0.1", "port": stand_in.port})
+
+    def test_the_server_of_this_installation_shows_that_it_holds_the_token(self):
+        self.serve()
+        port = json.loads((self.dirs.state / "server.json").read_text())["port"]
+        token = run.owner_token(self.dirs)
+        self.assertIs(running.holds_token("127.0.0.1", port, token), True)
+        self.assertIs(running.holds_token("127.0.0.1", port, token + "x"), False)
+
+    def test_a_listener_that_holds_the_token_is_asked_once_and_without_it(self):
+        stand_in = StandIn(self, holder(TOKEN))
+        self.assertIs(running.holds_token("127.0.0.1", stand_in.port, TOKEN), True)
+        self.assertEqual(stand_in.requests(), [("GET", "/v1/owner/proof")])
+        self.assertEqual(stand_in.credentials(), [])
+        # The token as UTF-8, where it is no ASCII.
+        other = "t\u00f8ken-\u2713-of-these-tests"
+        stand_in.answers = holder(other)
+        self.assertIs(running.holds_token("127.0.0.1", stand_in.port, other), True)
+        self.assertIs(running.holds_token("127.0.0.1", stand_in.port, TOKEN), False)
+
+    def test_the_nonce_is_new_at_every_question(self):
+        stand_in = StandIn(self, holder(TOKEN))
+        for _ in range(3):
+            self.assertIs(running.holds_token("127.0.0.1", stand_in.port, TOKEN), True)
+        self.assertEqual(len(set(stand_in.nonces)), 3, stand_in.nonces)
+        for nonce in stand_in.nonces:
+            self.assertRegex(nonce, r"\A[0-9a-f]{32}\Z")
+
+    def test_an_answer_that_is_no_proof_or_a_wrong_one_is_a_no(self):
+        def right(nonce, port):
+            return proof(TOKEN, nonce, port)
+
+        answers = dict(STRANGERS) | {
+            "a proof that is no text": lambda nonce, port: (200, {"proof": 7}),
+            "a proof that is a list": lambda nonce, port: (200, {"proof": [right(nonce, port)]}),
+            "no proof in the object": lambda nonce, port: (200, {"ok": True}),
+            "an empty proof": lambda nonce, port: (200, {"proof": ""}),
+            "the proof in a list": lambda nonce, port: (200, [right(nonce, port)]),
+            "the proof and no object": lambda nonce, port: (200, right(nonce, port)),
+            "the right proof under another status":
+                lambda nonce, port: (500, {"proof": right(nonce, port)}),
+            "the right proof in capital letters":
+                lambda nonce, port: (200, {"proof": right(nonce, port).upper()}),
+            "the right proof and one digit more":
+                lambda nonce, port: (200, {"proof": right(nonce, port) + "0"}),
+            "the right proof but for its last digit":
+                lambda nonce, port: (200, {"proof": right(nonce, port)[:-1]}),
+            "the proof of another nonce":
+                lambda nonce, port: (200, {"proof": right("0" * 32, port)}),
+            "the proof of another port":
+                lambda nonce, port: (200, {"proof": right(nonce, port + 1)}),
+            "the proof of another token":
+                lambda nonce, port: (200, {"proof": proof(TOKEN + "x", nonce, port)}),
+            "a proof that is no ASCII": lambda nonce, port: (200, {"proof": "\u00e9" * 64}),
+            "a proof that is half a character":
+                lambda nonce, port: (200, b'{"proof": "\\ud83d"}'),
+            "an empty answer": lambda nonce, port: (200, b""),
+            "an answer that is no HTTP":
+                lambda nonce, port: (None, b"220 mail.example.com ready\r\n"),
+            "no answer": lambda nonce, port: None,
+        }
+        stand_in = StandIn(self, None)
+        for name, how in answers.items():
+            with self.subTest(answer=name):
+                stand_in.answers = how
+                self.assertIs(running.holds_token("127.0.0.1", stand_in.port, TOKEN), False)
+        self.assertEqual(len(stand_in.nonces), len(answers), "each was asked once")
+        self.assertEqual(stand_in.credentials(), [])
+        stand_in.answers = holder(TOKEN)        # the control: the listener itself can be asked
+        self.assertIs(running.holds_token("127.0.0.1", stand_in.port, TOKEN), True)
+
+    def test_where_nothing_listens_the_answer_is_no(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            closed = probe.getsockname()[1]
+        self.assertIs(running.holds_token("127.0.0.1", closed, TOKEN), False)
+
+    def test_a_listener_that_passes_the_question_on_to_the_server_is_not_taken_for_it(self):
+        """The server answers for the port it listens on itself, so its answer is of no use
+        to a program that listens on another port and hands the question on."""
+        self.serve()
+        real = json.loads((self.dirs.state / "server.json").read_text())["port"]
+        token = run.owner_token(self.dirs)
+        stand_in = StandIn(self, passing_on(real))
+        self.assertIs(running.holds_token("127.0.0.1", stand_in.port, token), False)
+        self.assertEqual(len(stand_in.nonces), 1, "the stand-in was asked")
+        # The controls: what it handed back is the server's own proof, which the server is
+        # taken by where it is asked itself.
+        status, handed = passing_on(real)("0" * 32, stand_in.port)
+        self.assertEqual((status, json.loads(handed)),
+                         (200, {"proof": proof(token, "0" * 32, real)}))
+        self.assertIs(running.holds_token("127.0.0.1", real, token), True)
+
+    def test_a_listener_that_says_nothing_is_not_waited_for_longer_than_an_answer_may_take(self):
+        release = threading.Event()
+
+        def silent(nonce, port):
+            release.wait(20)
+
+        stand_in = StandIn(self, silent)
+        self.addCleanup(release.set)
+        started = time.monotonic()
+        with mock.patch.object(running, "ANSWER_SECONDS", 0.3):
+            self.assertIs(running.holds_token("127.0.0.1", stand_in.port, TOKEN), False)
+        self.assertLess(time.monotonic() - started, 10, "the listener was waited for")
+
+    def test_the_proof_is_compared_in_constant_time(self):
+        stand_in = StandIn(self, holder(TOKEN))
+        with mock.patch.object(running.hmac, "compare_digest",
+                               wraps=hmac.compare_digest) as compared:
+            self.assertIs(running.holds_token("127.0.0.1", stand_in.port, TOKEN), True)
+        [call] = compared.call_args_list
+        expected = proof(TOKEN, stand_in.nonces[0], stand_in.port).encode()
+        self.assertEqual(call.args, (expected, expected))
+
+    def test_stop_sends_nothing_to_a_listener_that_does_not_show_that_it_holds_the_token(self):
+        """A server that was killed leaves its state file behind, and another program may
+        listen by now where it did. It answers as a JobOS server when it is asked whether it
+        runs, and cannot read the token file."""
+        for name, how in STRANGERS.items():
+            with self.subTest(answer=name):
+                stand_in = StandIn(self, how)
+                self.named(stand_in)
+                sentence = running.no_proof("127.0.0.1", stand_in.port)
+                with self.assertRaises(running.Refused) as refused:
+                    running.stop(self.dirs)
+                self.assertEqual(str(refused.exception), sentence)
+                code, out, err = self.run_command("server", "stop")
+                self.assertEqual((code, out, err), (1, "", f"jobos: {sentence}\n"))
+                self.assertEqual(stand_in.credentials(), [])
+                self.assertEqual(stand_in.requests(),
+                                 [("GET", "/v1/health"), ("GET", "/v1/owner/proof")] * 2)
+
+    def test_stop_asks_a_listener_that_has_shown_that_it_holds_the_token(self):
+        token = run.owner_token(self.dirs)
+        stand_in = StandIn(self, holder(token))
+        self.named(stand_in)
+        with mock.patch.object(running, "STOP_SECONDS", 0.2):
+            self.assertIs(running.stop(self.dirs), False, "the stand-in does not end")
+        self.assertEqual(stand_in.requests(), [("GET", "/v1/health"), ("GET", "/v1/owner/proof"),
+                                               ("POST", "/v1/owner/stop")])
+        self.assertTrue(stand_in.credentials() == [f"Bearer {token}"],
+                        "the request to end did not carry the owner token of this home")
+
+    def test_the_sentence_says_what_was_found_and_what_to_do(self):
+        for system in ("linux", "darwin", "win32"):
+            with self.subTest(system=system):
+                said = running.no_proof("127.0.0.1", 8760, system)
+                self.assertTrue(said.startswith(
+                    "what answers at 127.0.0.1:8760 did not show that it holds this "
+                    "installation's owner token, so nothing was sent to it. "), said)
+                for part in ("Another program may be using the port.",
+                             "started before JobOS was upgraded or before the token file was "
+                             "replaced", "`jobos server stop` cannot end such a server",
+                             "Ctrl-C in the terminal it runs in", "`jobos server run`"):
+                    self.assertIn(part, said)
+        elsewhere = running.no_proof("127.0.0.1", 8760, "linux")
+        self.assertTrue(elsewhere.endswith(
+            "or, if it starts at login, with `jobos server autostart off` and `jobos server "
+            "autostart on`."), elsewhere)
+        self.assertEqual(running.no_proof("127.0.0.1", 8760, "darwin"), elsewhere)
+        # On Windows the entry's server is ended as `jobos server stop` ends one.
+        windows = running.no_proof("127.0.0.1", 8760, "win32")
+        self.assertTrue(windows.endswith("or, if it starts at login, by logging out and in "
+                                         "again."), windows)
+        self.assertNotIn("autostart", windows)
+        self.assertEqual(running.no_proof("127.0.0.1", 8760),
+                         running.no_proof("127.0.0.1", 8760, sys.platform))
+        self.assertIn("at 192.0.2.10:9000 did not", running.no_proof("192.0.2.10", 9000))
+
+
 class EndsWithoutAnswering(Case):
     def test_a_server_that_ends_before_it_answers_has_still_ended(self):
         """The answer and the end race each other. A connection that breaks after the request
         was sent is not a refusal, and the state file still tells when the server is gone."""
         state = self.dirs.state / "server.json"
+        token = run.owner_token(self.dirs)
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                body = b'{"ok": true}'
+                # It passes for the server of this home, so it holds the home's owner token.
+                asked = self.path.startswith("/v1/owner/proof")
+                body = json.dumps(shown(token, self) if asked else {"ok": True}).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()

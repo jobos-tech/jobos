@@ -10,14 +10,22 @@ then waits for the file to go. A request and not a signal, because Windows has n
 one program can send another, and the command is to work the same on every system. The request
 carries the owner token of this installation, so a second copy of JobOS on the account, which
 has a token of its own, is not ended by it.
+
+The owner token opens every job's recordings, so it is sent only to a listener that has shown
+that it holds the token itself (`holds_token`). A program of another account cannot read the
+token file, but it can listen where a server that was killed did, and answer as a JobOS server
+does when it is asked whether it runs. Whatever of this package sends the owner token asks
+here first: `stop`, `jobos server page` and `jobos setup`.
 """
 
 from __future__ import annotations
 
 import argparse
+import hmac
 import http.client
 import json
 import os
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -33,7 +41,9 @@ ANSWER_SECONDS = 3.0
 
 
 class Refused(Exception):
-    """The server answered that it will not end. The text says what it answered."""
+    """The server was not asked to end, because what answers at its address did not show
+    that it holds the owner token, or it answered that it will not end. The text says which,
+    in a sentence for the person."""
 
 
 def add_parser(actions: argparse._SubParsersAction) -> None:
@@ -91,16 +101,20 @@ def stop(dirs: paths.Dirs) -> bool | None:
     """Ask the running server to end and wait for it, `STOP_SECONDS` at most.
 
     None when no server runs, True once its state file is gone, False when it is still there
-    after the wait. Raises `Refused` when the server answers that it will not end.
+    after the wait. Raises `Refused` when what answers at the server's address does not show
+    that it holds the owner token, which is then not sent, and when the server answers that
+    it will not end.
     """
     found = find(dirs)
     if found is None:
         return None
-    host = reach(found.get("host"))
+    host, token = reach(found.get("host")), run.owner_token(dirs)
+    if not holds_token(host, found["port"], token):
+        raise Refused(no_proof(host, found["port"]))
     connection = http.client.HTTPConnection(host, found["port"], timeout=ANSWER_SECONDS)
     try:
         connection.request("POST", "/v1/owner/stop",
-                           headers={"Authorization": f"Bearer {run.owner_token(dirs)}"})
+                           headers={"Authorization": f"Bearer {token}"})
         response = connection.getresponse()
         answer = response.read()
     except (OSError, http.client.HTTPException):
@@ -120,6 +134,61 @@ def stop(dirs: paths.Dirs) -> bool | None:
     while state_file(dirs).exists() and time.monotonic() < deadline:
         time.sleep(0.1)
     return not state_file(dirs).exists()
+
+
+def holds_token(host: str, port: int, token: str) -> bool:
+    """Whether what listens at `host` and `port` has shown that it holds `token`, the owner
+    token of this installation.
+
+    It is asked `GET /v1/owner/proof` with a nonce that is made here, and has
+    `ANSWER_SECONDS` to answer with the HMAC-SHA256 of the nonce and of `port` under the
+    token, as `Service.proof` in `jobos.server.app` makes it. No answer, an answer that is
+    no proof and a wrong proof are all a no. The question carries no token.
+
+    A yes says that the listener holds the token, and so that sending it the token tells it
+    nothing new. It does not say that the listener is the server: a program of the owner's
+    own account can read the token file, and needs no pretending.
+    """
+    nonce = secrets.token_hex(16)
+    connection = http.client.HTTPConnection(host, port, timeout=ANSWER_SECONDS)
+    try:
+        connection.request("GET", f"/v1/owner/proof?nonce={nonce}")
+        response = connection.getresponse()
+        answer = json.loads(response.read())
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    finally:
+        connection.close()
+    given = answer.get("proof") if isinstance(answer, dict) else None
+    if response.status != 200 or not isinstance(given, str):
+        return False
+    expected = hmac.new(token.encode("utf-8"), f"jobos proof\n{nonce}\n{port}".encode("utf-8"),
+                        "sha256").hexdigest()
+    # Bytes, because the comparison takes no text beyond ASCII, and the answer is anybody's.
+    return hmac.compare_digest(given.encode("utf-8", "replace"), expected.encode("utf-8"))
+
+
+def no_proof(host: str, port: int, system: str | None = None) -> str:
+    """What a command says when what answers at `host` and `port` did not show that it holds
+    the owner token: what was found, that nothing was sent, and what the person does.
+    `system` names the system as `sys.platform` does.
+
+    A server that was started before it could answer the question cannot be asked to end,
+    since asking takes the token. One that runs in a terminal ends with Ctrl-C there. One
+    that starts at login is stopped by `jobos server autostart off` where the system's own
+    tool stops what the entry started. On Windows that command asks the server to end as
+    `jobos server stop` does, so there such a server ends when the person logs out.
+    """
+    system = sys.platform if system is None else system
+    at_login = ("by logging out and in again" if system == "win32"
+                else "with `jobos server autostart off` and `jobos server autostart on`")
+    return (f"what answers at {host}:{port} did not show that it holds this installation's "
+            "owner token, so nothing was sent to it. Another program may be using the port. "
+            "Or it is a JobOS server that was started before JobOS was upgraded or before "
+            "the token file was replaced: `jobos server stop` cannot end such a server, "
+            "because that takes the token. End it with Ctrl-C in the terminal it runs in and "
+            "start it again with `jobos server run`, or, if it starts at login, "
+            f"{at_login}.")
 
 
 def reach(host: object) -> str:

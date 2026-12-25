@@ -18,10 +18,11 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, paths, ring
-from jobos.server import page, run
+from jobos.server import page, run, running
 from jobos.server.app import Refusal, Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests.proof_stand_in import STRANGERS, StandIn, holder, shown
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
 OWNER = "owner-token-for-tests"
@@ -561,8 +562,10 @@ class Command(unittest.TestCase):
         self.assertEqual(opened.call_count, 0)
 
     def test_a_server_that_gives_no_ticket_is_said_plainly(self):
-        """The state file of this copy may name another copy's server, which does not know
-        this copy's owner token."""
+        """A server that has shown that it holds the owner token can still fail on the
+        request for a ticket, and what it answers then is said as it is."""
+        token = run.owner_token(self.dirs)
+
         class Handler(http.server.BaseHTTPRequestHandler):
             def answer(self, status, body):
                 data = json.dumps(body).encode()
@@ -572,11 +575,13 @@ class Command(unittest.TestCase):
                 self.wfile.write(data)
 
             def do_GET(self):
-                self.answer(200, {"ok": True})
+                # It passes for the server of this home, so it holds the home's owner token.
+                asked = self.path.startswith("/v1/owner/proof")
+                self.answer(200, shown(token, self) if asked else {"ok": True})
 
             def do_POST(self):
-                self.answer(401, {"error": "unauthorized",
-                                  "message": "this request needs the owner token"})
+                self.answer(500, {"error": "server",
+                                  "message": "the server failed on this request"})
 
             def log_message(self, *arguments):
                 pass
@@ -591,8 +596,44 @@ class Command(unittest.TestCase):
         code, out, err, opened = self.run_command("server", "page", "--open")
         self.assertEqual((code, out), (1, ""))
         self.assertTrue(err.startswith("jobos: "), err)
-        self.assertIn("needs the owner token", err)
+        self.assertIn("gives no ticket for the page: the server failed on this request", err)
         self.assertEqual(opened.call_count, 0)
+
+    def test_nothing_is_sent_to_a_listener_that_does_not_show_that_it_holds_the_token(self):
+        """A server that was killed leaves its state file behind, and another program may
+        listen by now where it did: one of another account, which cannot read the token
+        file, or the server of another copy of JobOS, which has a token of its own."""
+        token = run.owner_token(self.dirs)
+        for name, how in STRANGERS.items():
+            with self.subTest(answer=name):
+                stand_in = StandIn(self, how)
+                files.write_json(self.dirs.state / "server.json", {
+                    "pid": os.getpid(), "host": "127.0.0.1", "port": stand_in.port})
+                sentence = running.no_proof("127.0.0.1", stand_in.port)
+                code, out, err, opened = self.run_command("server", "page", "--open")
+                self.assertEqual((code, out, err), (1, "", f"jobos: {sentence}\n"))
+                self.assertEqual(opened.call_count, 0)
+                with self.assertRaises(ValueError) as refused:
+                    page.address("127.0.0.1", stand_in.port, token)
+                self.assertEqual(str(refused.exception), sentence)
+                self.assertEqual(stand_in.credentials(), [])
+                self.assertEqual(stand_in.requests(), [
+                    ("GET", "/v1/health"), ("GET", "/v1/owner/proof"), ("GET", "/v1/owner/proof")])
+
+    def test_a_ticket_is_asked_for_once_the_listener_has_shown_that_it_holds_the_token(self):
+        token = run.owner_token(self.dirs)
+        stand_in = StandIn(self, holder(token), other=lambda method, path: (
+            201, {"ticket": "a-ticket", "expires_in": page.TICKET_SECONDS}))
+        self.assertEqual(page.address("127.0.0.1", stand_in.port, token),
+                         f"http://127.0.0.1:{stand_in.port}/#ticket=a-ticket")
+        self.assertEqual(stand_in.requests(), [("GET", "/v1/owner/proof"),
+                                               ("POST", "/v1/owner/page-ticket")])
+        self.assertTrue(stand_in.credentials() == [f"Bearer {token}"],
+                        "the request for a ticket did not carry the owner token of this home")
+        # A listener that holds another token than the one that would be sent is no such one.
+        with self.assertRaises(ValueError):
+            page.address("127.0.0.1", stand_in.port, token + "x")
+        self.assertEqual(len(stand_in.credentials()), 1, "a second request carried a token")
 
 
 class Refusals(unittest.TestCase):

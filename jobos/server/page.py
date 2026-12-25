@@ -352,8 +352,17 @@ def address(host: str, port: int, owner_token: str) -> str:
     """The address that signs a browser in to the page of the server that listens on this
     computer at `host` and `port`: the page's address with a new ticket after the `#`.
 
-    Raises `ValueError` with a sentence when the server gives no ticket.
+    The ticket is asked for with `owner_token`. So what answers at the address first has to
+    show that it holds that token, and is sent nothing where it does not: another program
+    may listen where the server did.
+
+    Raises `ValueError` with a sentence then, and when the server gives no ticket.
     """
+    # The listener imports this module, so the one that asks is looked up when it is needed.
+    from jobos.server import running
+
+    if not running.holds_token(host, port, owner_token):
+        raise ValueError(running.no_proof(host, port))
     connection = http.client.HTTPConnection(host, port, timeout=ASK_SECONDS)
     try:
         connection.request("POST", "/v1/owner/page-ticket",

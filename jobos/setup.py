@@ -21,12 +21,13 @@ import sys
 import time
 import unicodedata
 from typing import Callable
+from urllib.parse import urlsplit
 
 from jobos import files, hermes, paths, ring
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing
 from jobos.client.api import Api, Refused, Unreachable
-from jobos.server import run, timeline
+from jobos.server import run, running, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError, bad_slug
 
@@ -264,7 +265,9 @@ def _waiting(now: float) -> str:
 
 class _Owner(Api):
     """The owner's side of the server's interface, as far as the setup asks. The owner is
-    served on the server's own computer only, so the address is a loopback one."""
+    served on the server's own computer only, so the address is a loopback one. Every
+    request carries the owner token: one of these is made only for a listener that has shown
+    that it holds the token (`Setup.pair`)."""
 
     def add_job(self, slug: str, name: str) -> dict:
         return self._ask("POST", "/v1/owner/jobs", {"slug": slug, "name": name})["job"]
@@ -503,9 +506,18 @@ class Setup:
 
     def pair(self, remote: tuple[str, str] | None) -> bool:
         """Step 6: pair this computer, as `jobos client join` does. For a server on this
-        computer the code is asked of it here and used at once, so nobody has to see it."""
+        computer the code is asked of it here and used at once, so nobody has to see it.
+
+        The code is asked for as the owner. What answers at the server's address was started
+        by the system or by the person, or ran before, and another program may listen there
+        instead. So it first has to show that it holds the owner token, and is sent nothing
+        where it does not."""
         if remote is None:
-            owner = _Owner(self.url, run.owner_token(self.dirs))
+            token, port = run.owner_token(self.dirs), urlsplit(self.url).port
+            if not running.holds_token("127.0.0.1", port, token):
+                print(f"jobos: {running.no_proof('127.0.0.1', port)}", file=sys.stderr)
+                return False
+            owner = _Owner(self.url, token)
             try:
                 if self.new_job:
                     job = owner.add_job(self.slug, self.new_job)

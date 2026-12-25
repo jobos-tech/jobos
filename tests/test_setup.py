@@ -32,9 +32,11 @@ from jobos.client import describe, pairing
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
+from jobos.server import running
 from jobos.server import store as server_store
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests.proof_stand_in import STRANGERS, StandIn
 
 FFMPEG = shutil.which("ffmpeg")
 T0 = 1773483300   # 2026-03-14 10:15:00 UTC, the start of a period
@@ -761,10 +763,31 @@ class OnOneComputer(Computer):
         self.serve(theirs)
         code, _, err = self.first_run(job="Acme Ltd", yes=True)
         self.assertEqual(code, 1)
-        self.assertTrue(err.startswith(f"jobos: the server at {self.url} refused"), err)
-        self.assertIn("owner token", err)
+        # It holds a token of its own and not this account's, so it is sent nothing.
+        self.assertEqual(err, f"jobos: {running.no_proof('127.0.0.1', self.port)}\n")
         self.assertIsNone(pairing.load(self.dirs))
         self.assertEqual(self.records(theirs).jobs(), [], "nothing was added there")
+
+    def test_the_owner_token_goes_to_no_listener_that_does_not_show_that_it_holds_it(self):
+        """Another program may listen where the server of this computer would, and answer
+        as a JobOS server does when the setup asks whether one runs."""
+        for name, how in STRANGERS.items():
+            with self.subTest(answer=name):
+                stand_in = StandIn(self, how)
+                self.port, self.url = stand_in.port, f"http://127.0.0.1:{stand_in.port}"
+                (self.dirs.config / "server.json").write_text(
+                    json.dumps({"listen": f"127.0.0.1:{self.port}"}), encoding="utf-8")
+                self.served = True      # something listens, and the setup asks it itself
+                code, out, err = self.first_run(job="Acme Ltd", yes=True)
+                self.assertEqual((code, err),
+                                 (1, f"jobos: {running.no_proof('127.0.0.1', self.port)}\n"))
+                self.assertIn(f"The JobOS server answers at {self.url}.", out)
+                self.assertEqual(stand_in.credentials(), [])
+                self.assertEqual(stand_in.requests(),
+                                 [("GET", "/v1/health"), ("GET", "/v1/owner/proof")])
+                self.assertIsNone(pairing.load(self.dirs))
+                self.assertEqual(self.starts.roles, [], "no recorder without a pairing")
+                self.assertNotIn("afterward", out, "no summary of what was not done")
 
     def test_where_nothing_starts_a_role_at_login_the_command_is_named_instead(self):
         self.starts.refuses = {
