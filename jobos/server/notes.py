@@ -423,9 +423,9 @@ class Notes:
 
         `record` is `none` where the job has no note of the meeting, `current` where its
         note names the `input` that the meeting has now, and `older` where it names
-        another: the record was then made from sound that the meeting no longer is.
-        `note` is the identifier of that note, or None. The notes are asked once, however
-        many meetings there are.
+        another: the record was then made from other sound than the meeting is made of
+        now. `note` is the identifier of that note, or None. The notes are asked once,
+        however many meetings there are.
         """
         with self._lock:
             rows = self._connection.execute(
