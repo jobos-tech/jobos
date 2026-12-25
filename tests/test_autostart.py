@@ -186,7 +186,10 @@ class Fixture(unittest.TestCase):
                       mock.patch.object(autostart, "_system", lambda: self.SYSTEM),
                       mock.patch.object(autostart, "_python", lambda: self.python),
                       mock.patch.object(autostart, "_uid", lambda: 4242),
-                      mock.patch.object(autostart, "program", self.program)):
+                      mock.patch.object(autostart, "program", self.program),
+                      # Nothing is started here, so no role would ever say that it runs.
+                      # A role that `on` starts is taken to have come up.
+                      mock.patch.object(autostart, "_came_up", lambda role: True)):
             patch.start()
             self.addCleanup(patch.stop)
         for name in ("JOBOS_HOME", "FAKE_FAILS", "FAKE_NO_MANAGER", "FAKE_LINGER", "FAKE_BOOTOUT"):
@@ -1429,7 +1432,8 @@ class WhatOnSaysOfTheRole(unittest.TestCase):
         way = Way(current, active)
         with mock.patch.object(autostart, "_way", lambda role: way), \
                 mock.patch.object(autostart, "runs", lambda role: runs), \
-                mock.patch.object(autostart, "_refusal", lambda role: None):
+                mock.patch.object(autostart, "_refusal", lambda role: None), \
+                mock.patch.object(autostart, "_came_up", lambda role: True):
             said = autostart.on("client")
         return way, said.splitlines()
 

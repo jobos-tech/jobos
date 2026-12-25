@@ -40,7 +40,10 @@ what the entry started and leaves alone what a person started.
 `on` does not say that a role was started which cannot start. Before it starts one, it reads
 the role's settings as the role's program reads them when it starts. Where the program would
 refuse them, the entry is installed all the same, nothing is started, and `on` says the
-program's own sentence in the place of the start.
+program's own sentence in the place of the start. After a start it looks for the role for up
+to five seconds, as `status` looks. A role that does not run by then is said to have ended
+right after its start, with where what it printed can be read: the journal for a systemd
+unit, and on the other systems the log file that the entry gives the role.
 
 Other code calls `on`, `off` and `status`. The first two raise `Unsupported` or `Failed` when
 they cannot do what was asked, and `on` raises `NotRunning` where it has installed the entry
@@ -76,7 +79,11 @@ TOOL_SECONDS = 120
 """How long one call of a system tool may take. Stopping an entry waits for its role to end."""
 
 POLL_SECONDS = 0.5
-"""How often a role that was told to end is looked at again."""
+"""How often a role that was told to end, or one that was started, is looked at again."""
+
+STARTED_SECONDS = 5
+"""For how long `on` looks for a role that it has started, before it says that the role has
+ended."""
 
 AGENT = "io.github.jobos-tech.jobos"
 """What the labels of the launchd agents begin with."""
@@ -126,12 +133,13 @@ class NotRunning(Exception):
 
     The text is what `on` says of the role in the place of its start, for the standard
     error. `installed` is the sentence about the entry, which holds all the same and is
-    printed first.
+    printed first. `started` is whether the role was started and does not run since: it is
+    False where the role's settings kept `on` from starting it.
     """
 
-    def __init__(self, installed: str, said: str) -> None:
+    def __init__(self, installed: str, said: str, started: bool) -> None:
         super().__init__(said)
-        self.installed = installed
+        self.installed, self.started = installed, started
 
 
 # -- what the commands and other code call ---------------------------------------------------
@@ -179,6 +187,9 @@ def on(role: str) -> str:
     and `NotRunning` is raised with the program's own sentence and with when the role
     starts. Nothing is ended for it either. A role that still runs from an older entry took
     its settings when it started, and would not come back.
+
+    A role that was started and does not run within `STARTED_SECONDS` raises `NotRunning`
+    as well, with where what it printed can be read.
     """
     way, noun = _way(role), _NOUN[role]
     refused = None
@@ -201,13 +212,17 @@ def on(role: str) -> str:
     said = [f"{_capital(way.how)} is installed: the {noun} starts when you log in."]
     if refused:
         raise NotRunning(said[0], f"{refused}\nThe {noun} starts once the file is corrected, "
-                                  f"at the next login or with `jobos {role} autostart on` again.")
+                                  f"at the next login or with `jobos {role} autostart on` again.",
+                         started=False)
     if by_hand:
         said.append(f"The {noun} runs already, started by hand, and was left alone. The entry "
                     f"takes over at the next login, or at once if you stop the running {noun} "
                     f"and run `jobos {role} autostart on` again.")
-    else:
+    elif _came_up(role):
         said.append(f"The {noun} was started now.")
+    else:
+        raise NotRunning(said[0], f"the {noun} ended right after its start. {way.printed()}",
+                         started=True)
     # A way's notes are about a role that its entry started. The way is told when the role
     # that runs now is one that a person started, of which a note may not be true.
     return "\n".join(said + way.notes(by_hand))
@@ -281,6 +296,22 @@ def runs(role: str) -> bool:
     # No start of the process tells the recorder from another program that has its number by
     # now. So its status has to be a new one, and must not say that the recorder stopped.
     return describe.runs(_wrote(pairing.ring_dir(dirs) / "status.json"), time.time())
+
+
+def _came_up(role: str) -> bool:
+    """Whether the role that was started a moment ago runs: looked for as `status` looks,
+    every `POLL_SECONDS` for `STARTED_SECONDS` at most. Where it cannot be told whether the
+    role runs, it is not said to have ended."""
+    deadline = time.monotonic() + STARTED_SECONDS
+    while True:
+        try:
+            if runs(role):
+                return True
+        except OSError:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(POLL_SECONDS)
 
 
 def _refusal(role: str) -> str | None:
@@ -502,6 +533,10 @@ class _Systemd:
         files.remove(self.path)
         _do("systemctl", "--user", "daemon-reload")
 
+    def printed(self) -> str:
+        """Where what the unit's role printed can be read: systemd keeps it in the journal."""
+        return f"`journalctl --user -u {self.unit}` shows what it printed."
+
     def notes(self, by_hand: bool) -> list[str]:
         """For the server: that it stops at logout, where the account does not linger. That
         is so of the server that the unit starts, now or at the next login, so it is said
@@ -622,6 +657,11 @@ class _Launchd:
     def remove(self) -> None:
         self.unload()
         files.remove(self.path)
+
+    def printed(self) -> str:
+        """Where what the agent's role printed can be read: the log that the agent's file
+        names for both of its streams."""
+        return f"What it printed is in {paths.dirs().state / f'{self.role}.log'}."
 
     def notes(self, by_hand: bool) -> list[str]:
         """For the recorder: what macOS will ask, and about which program. That concerns the
@@ -779,6 +819,11 @@ class _RunKey:
             if time.monotonic() >= deadline:
                 raise Failed(f"the recorder did not end within {cli.STOP_SECONDS} seconds")
             time.sleep(POLL_SECONDS)
+
+    def printed(self) -> str:
+        """Where what the value's role printed can be read: the log that a role without a
+        terminal writes to in the place of its streams."""
+        return f"What it printed is in {paths.dirs().state / f'{self.role}.log'}."
 
     def notes(self, by_hand: bool) -> list[str]:
         """Where the role's output goes. That is so of a role that the value started. With

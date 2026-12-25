@@ -120,13 +120,15 @@ class Failed(Exception):
 
 
 class NotRunning(Exception):
-    """The entry that starts a role at login is installed, and the role's settings keep it
-    from starting. `installed` is the sentence about the entry. The text says what keeps the
-    role and when it starts, as `jobos ROLE autostart on` prints it after `jobos: `."""
+    """The entry that starts a role at login is installed, and the role does not run.
+    `installed` is the sentence about the entry. The text says what became of the role, as
+    `jobos ROLE autostart on` prints it after `jobos: `. `started` is whether the role was
+    started and did not run a moment later: it is False where the role's settings kept it
+    from being started at all."""
 
-    def __init__(self, installed: str, said: str) -> None:
+    def __init__(self, installed: str, said: str, started: bool) -> None:
         super().__init__(said)
-        self.installed = installed
+        self.installed, self.started = installed, started
 
 
 class Starter:
@@ -148,7 +150,7 @@ class Starter:
         except autostart.Failed as error:
             raise Failed(str(error)) from None
         except autostart.NotRunning as kept:
-            raise NotRunning(kept.installed, str(kept)) from None
+            raise NotRunning(kept.installed, str(kept), kept.started) from None
 
 
 class Terminal:
@@ -759,9 +761,11 @@ class Setup:
         has a way. True when the entry that starts it is installed; where the system could
         not install it, its sentence is said.
 
-        A role that its settings keep from starting has its entry all the same. That is said
-        as `jobos ROLE autostart on` says it, the role is noted in `kept`, and the answer is
-        True: the role starts at every login, once the file is corrected."""
+        A role that does not run after this has its entry all the same, and the answer is
+        True. What became of it is said as `jobos ROLE autostart on` says it. One that its
+        settings kept from being started is noted in `kept`. One that was started is waited
+        for as after every start: it may take longer to say that it runs than it was looked
+        for, and on two of the three systems a role that failed is started again."""
         what = _ROLES[role]
         wanted = self.autostart and self.offer(
             f"Start {what} now and at every login?",
@@ -775,7 +779,8 @@ class Setup:
         except NotRunning as kept:
             self.terminal.say(kept.installed)
             print(f"jobos: {kept}", file=sys.stderr)
-            self.kept.add(role)
+            if not kept.started:
+                self.kept.add(role)
         except (Unsupported, Failed) as error:
             self.terminal.say(str(error))
             return False

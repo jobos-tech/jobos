@@ -16,6 +16,7 @@ from tests import test_autostart as stand_ins
 
 LATER = ("The {noun} starts once the file is corrected, at the next login or with `jobos "
          "{role} autostart on` again.")
+LOOKS = autostart._came_up      # how `on` looks for the role it has started, unreplaced
 NOUN = {"server": "server", "client": "recorder"}
 
 REFUSED = {
@@ -68,7 +69,22 @@ class Account(stand_ins.Fixture):
         """`on` for a role whose settings are refused: what it raises."""
         with self.assertRaises(autostart.NotRunning) as raised:
             autostart.on(role)
+        self.assertIs(raised.exception.started, False)
         return raised.exception
+
+    def looking(self, *answers):
+        """Have `on` look for the role that it starts as it does unreplaced, without the
+        wait between two looks. `answers` are what it finds, look by look, and the last of
+        them at every look after that. The first look is the one before the start."""
+        left = list(answers)
+        self.looks = []
+
+        def runs(role):
+            self.looks.append(role)
+            return left.pop(0) if len(left) > 1 else left[0]
+
+        return mock.patch.multiple(autostart, _came_up=LOOKS, runs=runs, STARTED_SECONDS=0.05,
+                                   POLL_SECONDS=0.01)
 
 
 class Refusals:
@@ -80,6 +96,37 @@ class Refusals:
         """The sentence that says that the entry of `role` is installed."""
         how = self.how(role)
         return f"{how[0].upper()}{how[1:]} is installed: the {NOUN[role]} starts when you log in."
+
+    def test_a_role_that_runs_after_its_start_was_started(self):
+        for role in autostart.ROLES:
+            with self.subTest(role=role), self.looking(False, False, True):
+                said = autostart.on(role).splitlines()
+                self.assertEqual(said[:2], [self.installed(role),
+                                            f"The {NOUN[role]} was started now."])
+                self.assertEqual(self.looks, [role] * 3)
+                self.was_started(role)
+
+    def test_a_role_that_does_not_run_after_its_start_is_said_to_have_ended(self):
+        for role in autostart.ROLES:
+            with self.subTest(role=role), self.looking(False):
+                with self.assertRaises(autostart.NotRunning) as raised:
+                    autostart.on(role)
+                ended = raised.exception
+                self.assertEqual((ended.installed, ended.started), (self.installed(role), True))
+                self.assertEqual(str(ended), f"the {NOUN[role]} ended right after its start. "
+                                             f"{self.printed(role)}")
+                self.assertGreater(len(self.looks), 2, "it was looked for once and no more")
+                self.was_started(role)
+
+    def test_the_command_says_so_in_one_line_and_ends_with_status_1(self):
+        for role in autostart.ROLES:
+            with self.subTest(role=role), self.looking(False):
+                code, out, err = self.run_command(role, "autostart", "on")
+                self.assertEqual(code, 1)
+                self.assertEqual(out.splitlines(), [self.installed(role)])
+                self.assertEqual(err.splitlines(), [
+                    f"jobos: the {NOUN[role]} ended right after its start. "
+                    f"{self.printed(role)}"])
 
     def test_the_entry_is_installed_and_the_programs_own_sentence_is_said(self):
         for role, refused in REFUSED.items():
@@ -143,6 +190,12 @@ class WithSystemd(Refusals, Account):
     def how(self, role):
         return f"the systemd user unit jobos-{role}.service"
 
+    def printed(self, role):
+        return f"`journalctl --user -u jobos-{role}.service` shows what it printed."
+
+    def was_started(self, role):
+        self.assertIn(stand_ins.systemctl("restart", f"jobos-{role}.service"), self.changes())
+
     def left_installed(self, role):
         unit = f"jobos-{role}.service"
         self.assertTrue((self.home / ".config" / "systemd" / "user" / unit).is_file())
@@ -186,6 +239,13 @@ class WithLaunchd(Refusals, Account):
     def how(self, role):
         return f"the launchd agent {stand_ins.AGENT}.{role}"
 
+    def printed(self, role):
+        return f"What it printed is in {paths.dirs().state / f'{role}.log'}."
+
+    def was_started(self, role):
+        self.assertIn("bootstrap", [call[1] for call in self.changes()
+                                    if call[-1].endswith(f"{role}.plist")])
+
     def left_installed(self, role):
         label = f"{stand_ins.AGENT}.{role}"
         self.assertTrue((self.home / "Library" / "LaunchAgents" / f"{label}.plist").is_file())
@@ -216,6 +276,17 @@ class WithTheRunKey(Refusals, Account):
 
     def how(self, role):
         return f'the value "JobOS {role}" of the registry key HKCU\\{stand_ins.RUN}'
+
+    def printed(self, role):
+        return f"What it printed is in {paths.dirs().state / f'{role}.log'}."
+
+    def was_started(self, role):
+        self.assertIn([self.pythonw, "-m", "jobos", role, "run"], self.started)
+
+    def test_a_role_that_ended_is_not_said_to_run_without_a_window(self):
+        with self.looking(False):
+            code, out, err = self.run_command("server", "autostart", "on")
+        self.assertNotIn("It runs", out + err)
 
     def left_installed(self, role):
         self.assertEqual(self.registry.keys[stand_ins.RUN][f"JobOS {role}"],
@@ -260,13 +331,114 @@ class WhatKeepsARole(Account):
             self.assertIsNone(autostart._refusal(role))
 
 
+class Way(stand_ins.Way):
+    """The stand-in for a system's way, which also says where a role's words are."""
+
+    def printed(self):
+        return "Its words are where the stand-in keeps them."
+
+
+class Clock:
+    """A clock for `on` that moves only when `on` waits."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.waits = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
+        self.now += seconds
+
+
+class HowLongARoleIsLookedFor(unittest.TestCase):
+    """`on` against a stand-in for the system's way, a role that says when it runs, and a
+    clock that the test reads."""
+
+    def on(self, runs_after, active=False):
+        """Turn the recorder on. Its start is the first look after which it is started, and
+        it says that it runs from `runs_after` seconds after that; never, if that is None."""
+        self.way, self.clock, self.looks = Way(False, active), Clock(), []
+        began = []
+
+        def runs(role):
+            self.looks.append(self.clock.now)
+            if not began:
+                began.append(self.clock.now)
+                return active
+            return runs_after is not None and self.clock.now - began[0] >= runs_after
+
+        with mock.patch.multiple(autostart, _way=lambda role: self.way, runs=runs,
+                                 _refusal=lambda role: None, time=self.clock):
+            return autostart.on("client").splitlines()
+
+    def test_it_is_looked_for_twice_a_second_for_five_seconds(self):
+        self.assertEqual((autostart.STARTED_SECONDS, autostart.POLL_SECONDS), (5, 0.5))
+        with self.assertRaises(autostart.NotRunning) as raised:
+            self.on(runs_after=None)
+        self.assertEqual(self.clock.waits, [0.5] * 10)
+        self.assertEqual(len(self.looks), 12, "once before the start, and eleven times after")
+        self.assertEqual(str(raised.exception), "the recorder ended right after its start. "
+                                                "Its words are where the stand-in keeps them.")
+        self.assertEqual(self.way.installs, [(True, False)])
+        self.assertEqual(self.way.told, [], "a role that ended gets no note on one that runs")
+
+    def test_a_role_that_runs_at_once_is_not_waited_for(self):
+        said = self.on(runs_after=0)
+        self.assertEqual(said[1], "The recorder was started now.")
+        self.assertEqual(self.clock.waits, [])
+
+    def test_a_role_that_runs_by_the_last_look_was_started(self):
+        said = self.on(runs_after=5)
+        self.assertEqual(said[1:], ["The recorder was started now.",
+                                    "A note on a role that the entry started."])
+        self.assertEqual(self.clock.waits, [0.5] * 10)
+
+    def test_a_role_that_would_run_only_after_that_is_said_to_have_ended(self):
+        with self.assertRaises(autostart.NotRunning):
+            self.on(runs_after=5.5)
+        self.assertEqual(self.clock.now, 1005.0)
+
+    def test_a_role_that_is_started_anew_from_its_entry_is_looked_for_as_well(self):
+        """The entry was there, and not as it is installed now, and its role ran."""
+        with self.assertRaises(autostart.NotRunning) as raised:
+            self.on(runs_after=None, active=True)
+        self.assertEqual(self.way.installs, [(True, True)])
+        self.assertIs(raised.exception.started, True)
+
+    def test_a_role_that_a_person_started_is_not_looked_for_again(self):
+        way = Way(False, False)
+        looked = mock.Mock(side_effect=AssertionError("nothing was started"))
+        with mock.patch.multiple(autostart, _way=lambda role: way, runs=lambda role: True,
+                                 _refusal=lambda role: None, _came_up=looked):
+            said = autostart.on("client").splitlines()
+        self.assertIn("The recorder runs already, started by hand, and was left alone.", said[1])
+
+    def test_where_it_cannot_be_told_whether_the_role_runs_it_is_not_said_to_have_ended(self):
+        way, answers = Way(False, False), [False, PermissionError(13, "Permission denied")]
+
+        def runs(role):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with mock.patch.multiple(autostart, _way=lambda role: way, runs=runs,
+                                 _refusal=lambda role: None):
+            said = autostart.on("client").splitlines()
+        self.assertEqual(said[1], "The recorder was started now.")
+        self.assertEqual(answers, [])
+
+
 class TheNames(unittest.TestCase):
     def test_a_role_that_does_not_run_is_no_refusal_of_the_systems_tool(self):
         """Code that handles `Failed` reads the text as what a tool answered."""
         self.assertFalse(issubclass(autostart.NotRunning, autostart.Failed))
-        kept = autostart.NotRunning("The entry is installed.", "The file is refused.")
-        self.assertEqual((kept.installed, str(kept)),
-                         ("The entry is installed.", "The file is refused."))
+        kept = autostart.NotRunning("The entry is installed.", "The file is refused.", False)
+        self.assertEqual((kept.installed, str(kept), kept.started),
+                         ("The entry is installed.", "The file is refused.", False))
 
 
 if __name__ == "__main__":
