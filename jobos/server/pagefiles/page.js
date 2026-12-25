@@ -621,9 +621,7 @@
       drawing.appendChild(now);
       bar.appendChild(drawing);
       bar.addEventListener("click", function (event) {
-        const box = bar.getBoundingClientRect();
-        const share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-        choose(client, Math.min(state.end - 1, state.start + Math.floor(share * length)));
+        choose(client, pointed(event.clientX, drawing.getBoundingClientRect(), own));
       });
       bar.addEventListener("keydown", function (event) {
         stepped(event, client, own);
@@ -646,6 +644,35 @@
       }
       bars.appendChild(hours);
     }
+  }
+
+  /* The moment that a click on a bar chooses: the one under the pointer, or, where that
+     one was not recorded, the nearest recorded moment that the pointer's pixel shows. The
+     bar of a whole day shows about a minute in each pixel and draws a pixel as recorded
+     when any second of it was, so the first second of a pixel that looks recorded need
+     not be. A pixel that shows no recorded moment gives the one under the pointer. `x` is
+     where the pointer is, `box` where the drawing lies, which is the bar without its
+     border, and `own` the stretches of the bar's computer. */
+  function pointed(x, box, own) {
+    const length = state.end - state.start;
+    function second(place) {
+      return state.start + Math.max(0, (place - box.left) * length / box.width);
+    }
+    const at = Math.min(state.end - 1, Math.floor(second(x)));
+    const first = Math.floor(second(Math.floor(x)));
+    const last = Math.min(state.end, Math.ceil(second(Math.floor(x) + 1))) - 1;
+    let chosen = at;
+    let away = Infinity;
+    own.forEach(function (stretch) {
+      const from = Math.max(stretch.start, first);
+      const to = Math.min(stretch.end - 1, last);
+      const near = Math.min(to, Math.max(from, at));
+      if (from <= to && Math.abs(near - at) < away) {
+        chosen = near;
+        away = Math.abs(near - at);
+      }
+    });
+    return chosen;
   }
 
   /* The keys of a bar: the arrows move the moment by a minute, the page keys by ten, and
