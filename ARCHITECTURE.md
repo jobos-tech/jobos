@@ -6,7 +6,7 @@ the code is right and this file has a bug.
 
 ## What JobOS does
 
-A person who works for an employer or for several clients does that work on a computer: in
+A person who works for an employer or for several customers does that work on a computer: in
 meetings, chats, mail, documents and code. JobOS keeps a record of that work and makes it usable by
 an AI agent:
 
@@ -18,7 +18,7 @@ an AI agent:
   [Hermes Agent](https://github.com/NousResearch/hermes-agent); JobOS is an extension of it and
   does not replace any part of it.
 
-A **job** is the unit everything is keyed by: one employer, one client, one project that should
+A **job** is the unit everything is keyed by: one employer, one customer, one project that should
 not mix with the others. Each job has its own recordings, transcripts and memory, and its own
 agent profile in Hermes.
 
