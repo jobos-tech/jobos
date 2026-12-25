@@ -228,9 +228,10 @@ _NOT_CONNECTED = re.compile(r"is(?:n't| not) connected|not accepting connections
                             r"extension is(?:n't| not) (?:running|installed)|disconnected",
                             re.IGNORECASE)
 _OUT_OF_TIME = re.compile(r"timed out|timeout after", re.IGNORECASE)
-_REPEATS_THE_PAGE = frozenset(("selector_ambiguous", "element_occluded", "stale_ref",
-                               "kept_ref_unverified"))
-"""The tool's own codes for refusals whose words repeat what stands in the page."""
+_REPEATS_THE_PAGE = frozenset(("selector_ambiguous", "element_not_found", "element_occluded",
+                               "stale_ref", "kept_ref_unverified"))
+"""The tool's own codes for refusals whose words repeat what stands in the page, or the
+selector that was looked for there."""
 
 SCRIPT = "run a script"
 """What the step that runs a script is called in a sentence. `fault` knows the step by it."""
@@ -241,6 +242,16 @@ TASKLIST = ("tasklist",)
 _TASK = re.compile(r'"([^"\r\n]+)","([0-9]+)"(?:,.*)?')
 """One process as `tasklist` prints it in CSV without a heading: the file name of its
 program, its number, and what else is said of it."""
+
+MATCHES = ("(selector) => {\n"
+           "  try {\n"
+           "    return document.querySelectorAll(selector).length;\n"
+           "  } catch (error) {\n"
+           "    return -1;\n"
+           "  }\n"
+           "}")
+"""A script that counts the elements a selector matches. It answers -1 for a selector that
+the page cannot read, and the tool then says what is wrong with it."""
 
 _REF = re.compile(r"t[0-9]+")
 _KEY = re.compile(r"[A-Za-z0-9]+(?:\+[A-Za-z0-9]+)*")
@@ -589,8 +600,18 @@ class ChromeUse:
 
     def evaluate(self, tab: Tab, script: str, argument: Any = None,
                  seconds: float = 10.0) -> Any:
+        """Run `script` in the page of `tab` with `argument`, and return what it returns.
+
+        The tool itself ends a script after eight seconds, so a larger `seconds` gains
+        nothing. A smaller one ends this caller's wait and not the script: the tool's
+        session answers nothing else until the script has ended or the eight seconds are
+        over, and the next step in any tab of the job waits for that.
+        """
         text = source(script, argument)
-        ref = self._own(tab, SCRIPT)
+        return self._script(self._own(tab, SCRIPT), text, seconds)
+
+    def _script(self, ref: str, text: str, seconds: float) -> Any:
+        """What the script in `text` returns in the tab that the tool calls `ref`."""
         answer = _parsed(self._ask(["--tab", ref, "eval", "--stdin"], seconds, SCRIPT,
                                    text).get("result"))
         if isinstance(answer, dict) and answer.get("ok") is True:
@@ -640,6 +661,12 @@ class ChromeUse:
                 return
             # The tool clicks with the left button only. A right click is the pointer moved
             # to the element's center, and the right button pressed and released there.
+            # The tool's own click refuses a selector that several elements match. Its
+            # answer for an element's box is the box of the first of them, so the elements
+            # are counted before it is asked, and several are refused in the same words.
+            count = self._script(ref, source(MATCHES, selector), 30)
+            if isinstance(count, int) and count > 1:
+                raise BrowserError(*fault("click", "", "selector_ambiguous"))
             place = _center(self._ask(["--tab", ref, "get", "box", selector], 30, "click"))
             if place is None:
                 raise BrowserError("failed", "The element to click has no place on the page.")

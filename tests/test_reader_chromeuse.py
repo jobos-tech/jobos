@@ -27,6 +27,7 @@ from unittest import mock
 from jobos import paths
 from jobos.client.reader import browser, redraw
 from jobos.client.reader.browser import Browser, BrowserError, ChromeUse, Tab
+from tests import reader_chrome
 
 FAKE = '''"""A stand-in for the browser tool, which answers from a table.
 
@@ -79,6 +80,9 @@ for place, entry in enumerate(table.get("answers", [])):
         json.dump(used, file)
     answer = entry
     break
+if not answer and command[:1] == ["eval"]:
+    # A script that returns nothing, as the caller's wrapper in the page answers for it.
+    answer = {"data": {"result": json.dumps({"ok": True})}}
 sys.stderr.write(answer.get("early", ""))
 sys.stderr.flush()
 time.sleep(answer.get("sleep", 0))
@@ -601,7 +605,7 @@ class Faults(unittest.TestCase):
         self.assertEqual(self.of("Evaluation error: the page says it timed out")[0], "script")
 
     def test_a_refusal_that_repeats_the_page_is_told_without_its_words(self):
-        for code in ("selector_ambiguous", "element_occluded", "stale_ref",
+        for code in ("selector_ambiguous", "element_not_found", "element_occluded", "stale_ref",
                      "kept_ref_unverified"):
             with self.subTest(code=code):
                 found, message = self.of("3 elements match: the page's own words, which are "
@@ -613,10 +617,10 @@ class Faults(unittest.TestCase):
     def test_a_script_step_that_fails_otherwise_is_told_without_the_tools_words(self):
         # For this one step the tool's words can be the page's.
         code, message = browser.fault("run a script", "Unexpected token: the page's own words",
-                                      "element_not_found")
+                                      "command_failed")
         self.assertEqual(code, "failed")
         self.assertIn("run a script", message)
-        for word in ("own words", "Unexpected", "element_not_found"):
+        for word in ("own words", "Unexpected", "command_failed"):
             self.assertNotIn(word, message)
         self.assertEqual(browser.fault("run a script", "It broke.")[1], message)
         # What is known before that is known for this step as for every other.
@@ -630,7 +634,7 @@ class Faults(unittest.TestCase):
         self.assertIn("stale_ref", browser.fault("run a script", "words", "stale_ref")[1])
 
     def test_anything_else_is_a_failure_in_the_tools_words_shortened_and_masked(self):
-        code, message = self.of("No element matches\n   the selector  #send.", "element_not_found")
+        code, message = self.of("No element matches\n   the selector  #send.", "command_failed")
         self.assertEqual(code, "failed")
         self.assertIn("press a key", message)
         self.assertIn("No element matches the selector #send.", message)
@@ -1514,6 +1518,65 @@ class Input(Tool):
         self.assertEqual(self.asked("mouse", "move"), [["--tab", "t1", "mouse", "move", "61",
                                                         "36"]])
 
+    NOTHING = ("Element not found: #nothing\nHint: the selector matched nothing in the page DOM. "
+               "Check the exact label/text first, and for text matching prefer `find "
+               "\"<label>\"` over CSS/XPath.")
+
+    def test_a_selector_that_matches_nothing_is_told_without_the_selector_or_advice(self):
+        # The tool's words for it repeat the selector and go on with advice for a program
+        # that looks for an element by its label.
+        made, tab = self.started(answers=[
+            {"when": ["click"], "code": "element_not_found", "error": self.NOTHING},
+            {"when": ["get", "box"], "code": "element_not_found", "error": self.NOTHING}])
+        for right in (False, True):
+            with self.subTest(right=right):
+                error = failure(made.click, tab, "#nothing", right)
+                self.assertEqual((error.code, error.message), (
+                    "failed", "The browser tool refused to click (element_not_found)."))
+                for word in ("#nothing", "Hint", "label"):
+                    self.assertNotIn(word, self.shown(error))
+        self.assertEqual(self.asked("mouse"), [])
+
+    def test_a_right_click_on_a_selector_that_several_elements_match_clicks_nothing(self):
+        # The tool's own click refuses such a selector. Its question for an element's box
+        # answers with the first of the elements, so they are counted before it is asked.
+        made, tab = self.started(answers=[page(2, first=1), page(7), self.BOX])
+        for count in (2, 7):
+            with self.subTest(count=count):
+                error = failure(made.click, tab, ".twin", right=True)
+                self.assertEqual((error.code, error.message),
+                                 browser.fault("click", "", "selector_ambiguous"))
+                self.assertEqual(error.code, "failed")
+                self.assertIn("selector_ambiguous", error.message)
+        self.assertEqual(self.asked("get"), [])
+        self.assertEqual(self.asked("mouse"), [])
+        # The selector travels as the script's argument and never as a part of a script.
+        counted = [call for call in self.calls() if "eval" in call["argv"]]
+        self.assertEqual(len(counted), 2)
+        for call in counted:
+            self.assertEqual(call["argv"], ["--json", "--tab", "t1", "eval", "--stdin"])
+            self.assertEqual(call["stdin"], browser.source(browser.MATCHES, ".twin"))
+
+    def test_a_right_click_goes_on_where_one_element_matches_or_the_count_says_nothing(self):
+        # No element, and a selector that the page cannot read (-1): the tool says so when
+        # it is asked for the box.
+        for count in (1, 0, -1, None, "2", [2, 2], 2.5):
+            with self.subTest(count=count):
+                made, tab = self.started(answers=[page(count), self.BOX])
+                made.click(tab, ".twin", right=True)
+                self.assertEqual(self.asked()[-4:], [
+                    ["--tab", "t1", "get", "box", ".twin"],
+                    ["--tab", "t1", "mouse", "move", "40", "60"], self.DOWN, self.UP])
+
+    def test_a_right_click_whose_elements_cannot_be_counted_clicks_nothing(self):
+        for answer, code in (({"when": ["eval"], "error": "It broke."}, "failed"),
+                             (page(kind="TypeError"), "script")):
+            with self.subTest(code=code):
+                made, tab = self.started(answers=[answer, self.BOX])
+                self.assertEqual(failure(made.click, tab, ".twin", right=True).code, code)
+                self.assertEqual(self.asked("get"), [])
+                self.assertEqual(self.asked("mouse"), [])
+
     def test_a_right_click_without_a_place_on_the_page_presses_nothing(self):
         for box in ({}, {"centerX": -4, "centerY": 20}, {"centerX": 40, "centerY": "60"},
                     {"centerX": True, "centerY": 60}, {"x": 5, "y": 5, "width": None},
@@ -1889,6 +1952,33 @@ class Repair(Lister, Tool):
                 self.assertEqual(len(self.asked("press")), 1)
                 self.assertEqual(self.questions(), [])
                 self.kill.assert_not_called()
+
+
+class InAPage(unittest.TestCase):
+    """The scripts that the caller itself runs in a page, in a real Chrome without a window
+    (`tests/reader_chrome.py` says how). Skipped where no Chrome is found."""
+
+    @classmethod
+    def setUpClass(cls):
+        program = reader_chrome.find()
+        if program is None:
+            raise unittest.SkipTest(reader_chrome.MISSING)
+        cls.chrome = reader_chrome.Chrome(program)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.chrome.close()
+
+    def test_the_elements_that_a_selector_matches_are_counted(self):
+        self.chrome.show('<!doctype html><html><head><title>buttons</title></head><body>'
+                         '<button class="twin">first</button><button class="twin">second'
+                         '</button><button id="one">the one</button></body></html>')
+        for selector, count in ((".twin", 2), ("#one", 1), ("button", 3), ("#nothing", 0),
+                                # A selector that the page cannot read is no exception.
+                                ("[[", -1), ("", -1)):
+            with self.subTest(selector=selector):
+                self.assertEqual(self.chrome.evaluate(reader_chrome.TAB, browser.MATCHES,
+                                                      selector), count)
 
 
 class Describe(Tool):
