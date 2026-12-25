@@ -677,7 +677,7 @@ class ChromeUse:
         check_address(url)
         first = not self._begun
         if first:
-            # This costs the first tab some seconds: release 1.7.3 of the tool took about
+            # This costs the first tab some seconds: release 1.7.4 of the tool takes about
             # five to open a tab at once after `close`, and half a second otherwise.
             self._ask(["close"], 40, "close the tabs that an earlier run left")
         said = self._ask(["tab", "new", url], 60, "open a tab")

@@ -44,7 +44,7 @@ the answer (no `data`, `say`, `error` or `raw`) leaves the answer to the browser
 adds what it names: a wait, or words on standard error.
 
 `browser.json` is a browser with one session of the tool in it. What the table does not
-answer is answered from it, as the tool answers in its release 1.7.3, also where that is
+answer is answered from it, as the tool answers in its release 1.7.4, also where that is
 odd:
 
 - The session's background process names the session's tabs `t2`, `t3` and so on. A process
@@ -59,7 +59,8 @@ odd:
   Any step but a frame loads its page again. The tab has no size then before somebody looks
   at it, and it draws no frame, whatever changes in its page.
 - `close` answers in three ways: for a session with a process, for one of which the tool
-  has only its record, and for one that has nothing.
+  has only its record, and for one that has nothing. It tells the tabs that it closed from
+  those that were gone before.
 - In a browser that is `still`, a hidden tab draws a frame only for a change in its page:
   a script that animates something there. A picture of such a tab is otherwise given up
   in the words that the tool has for it after its 25 seconds, which the stand-in does not
@@ -183,8 +184,26 @@ def listed(state):
     return {"full": True, "tabs": rows}
 
 
-def closed(tab):
-    return {"label": None, "tabId": tab["name"], "targetId": tab["target"], "url": tab["url"]}
+def closed(tabs):
+    """What the tool says of `tabs` of the session that it was asked to close: which it has
+    closed, and in a list of their own those that the person had closed before."""
+    rows = {False: [], True: []}
+    for tab in tabs:
+        rows[bool(tab.get("gone"))].append({
+            "label": None, "ownership": "created", "tabId": tab["name"],
+            "targetId": tab["target"], "title": tab["title"], "url": tab["url"]})
+    return dict({"tabsClosed": rows[False]},
+                **({"tabsAlreadyGone": rows[True]} if rows[True] else {}))
+
+
+def recorded(tabs):
+    """The same from the tool's record of a session, which has less of a tab."""
+    said = closed(tabs)
+    for kind, kept in (("tabsClosed", ("ownership", "targetId", "title", "url")),
+                       ("tabsAlreadyGone", ("ownership", "targetId"))):
+        if kind in said:
+            said[kind] = [{key: row[key] for key in kept} for row in said[kind]]
+    return said
 
 
 def session(state, command, name):
@@ -196,12 +215,11 @@ def session(state, command, name):
                           "session": name}}
     if command == ["close"]:
         if state["running"]:
-            data = {"closed": True, "tabsClosed": [closed(tab) for tab in own(state)],
-                    "verifiedAbsent": True, "verifiedBy": "extension-tabs"}
+            data = dict(closed(own(state)), closed=True, verifiedAbsent=True,
+                        verifiedBy="extension-tabs")
         elif state["record"]:
-            data = {"closed": True, "verifiedAbsent": True, "verifiedBy": "saved-record",
-                    "tabsClosed": [{"targetId": tab["target"]} for tab in own(state)
-                                   if not tab.get("gone")]}
+            data = dict(recorded(own(state)), closed=True, verifiedAbsent=True,
+                        verifiedBy="saved-record")
         else:
             data = {"closed": True, "nothingToClose": True, "tabsClosed": [],
                     "verifiedAbsent": True}
@@ -238,7 +256,7 @@ def session(state, command, name):
                 "verifiedBy": "extension-tabs"}
         if not own(state):
             # The tool ends a session with its last tab.
-            data.update(sessionClosed=True, tabsClosed=[closed(tab)])
+            data.update(closed([tab]), sessionClosed=True)
             state["running"] = state["record"] = False
         return data
     return {}
@@ -822,17 +840,41 @@ class TheTool(Tool):
         chat = self.new(self.CHAT)
         self.assertEqual(self.tool("close")[1]["data"], {
             "closed": True, "verifiedAbsent": True, "verifiedBy": "extension-tabs",
-            "tabsClosed": [{"label": None, "tabId": "t2", "targetId": chat["targetId"],
-                            "url": self.CHAT}]})
+            "tabsClosed": [self.row(chat)]})
         self.assertEqual(len(self.rows()), 1)
         # Of a session without a process the tool has only its record of the tabs.
         chat = self.new(self.CHAT)
         self.ends(hard=True)
         self.assertEqual(self.tool("close")[1]["data"], {
             "closed": True, "verifiedAbsent": True, "verifiedBy": "saved-record",
-            "tabsClosed": [{"targetId": chat["targetId"]}]})
+            "tabsClosed": [self.row(chat, "ownership", "targetId", "title", "url")]})
         self.assertEqual(len(self.rows()), 1)
         self.assertEqual(self.tool("close")[1]["data"], nothing)
+
+    def row(self, tab, *keys):
+        """What the tool says of a tab of the session's that it was asked to close, with the
+        names `keys` alone where they are given. `tab` is what it answered to `tab new`."""
+        whole = dict({"label": None, "ownership": "created"},
+                     **{key: tab[key] for key in ("tabId", "targetId", "title", "url")})
+        return {key: whole[key] for key in keys or whole}
+
+    def test_a_tab_that_was_gone_before_the_close_is_told_apart(self):
+        for hard, keys in ((False, ()), (True, ("ownership", "targetId"))):
+            with self.subTest(process=not hard):
+                chat, mail = self.new(self.CHAT), self.new(self.MAIL)
+                if hard:
+                    self.ends(hard=True)
+                self.closes(mail["targetId"])
+                said = self.tool("close")[1]["data"]
+                self.assertEqual([row["targetId"] for row in said["tabsClosed"]],
+                                 [chat["targetId"]])
+                self.assertEqual(said["tabsAlreadyGone"], [self.row(mail, *keys)])
+        mail = self.new(self.MAIL)
+        self.closes(mail["targetId"])
+        self.assertEqual(self.tool("tab", "close", "t2")[1]["data"], {
+            "closed": True, "label": None, "sessionClosed": True, "tabId": "t2",
+            "verifiedAbsent": True, "verifiedBy": "extension-tabs", "tabsClosed": [],
+            "tabsAlreadyGone": [self.row(mail)]})
 
     def test_closing_its_last_tab_ends_the_session(self):
         self.new(self.CHAT)
@@ -841,8 +883,7 @@ class TheTool(Tool):
         self.assertEqual(self.tool("tab", "close", "t3")[1]["data"], {
             "closed": True, "label": None, "sessionClosed": True, "tabId": "t3",
             "verifiedAbsent": True, "verifiedBy": "extension-tabs",
-            "tabsClosed": [{"label": None, "tabId": "t3", "targetId": mail["targetId"],
-                            "url": self.MAIL}]})
+            "tabsClosed": [self.row(mail)]})
         state = self.state()
         self.assertFalse(state["running"] or state["record"])
         # The own list of a session that was ended makes no tab, and its next tab is named
