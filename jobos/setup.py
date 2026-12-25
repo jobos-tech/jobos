@@ -487,7 +487,7 @@ class Setup:
         while True:
             if name is None:
                 name = self.terminal.line(
-                    "What is the job called? A job is a client, an employer or a project "
+                    "What is the job called? A job is a customer, an employer or a project "
                     "that should not mix with the others. Its name:")
             self.slug = short_name(name)
             if not self.slug:

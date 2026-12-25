@@ -205,6 +205,21 @@ class AComputerThatIsPairedAlready(stand_ins.Computer):
                 self.assertEqual(out.splitlines()[-1], self.AS_BEFORE)
 
 
+class TheQuestionForAJobsName(stand_ins.Computer):
+    def test_a_job_is_a_customer_and_a_client_is_a_computer(self):
+        """A client is a computer that records and delivers. Whom a person works for is
+        a customer."""
+        self.serve()
+        self.recorder()
+        code, out, err = self.first_run(["On this computer", "Acme Ltd", "No"], wait=False)
+        self.assertEqual((code, err), (0, ""))
+        [question] = [asked for asked in self.person.questions if "job" in asked]
+        self.assertEqual(question, "What is the job called? A job is a customer, an employer "
+                                   "or a project that should not mix with the others. Its "
+                                   "name:")
+        self.assertNotIn("client", question)
+
+
 class TheRowOfTheWait(unittest.TestCase):
     """The terminal, with a window whose width the test says."""
 
