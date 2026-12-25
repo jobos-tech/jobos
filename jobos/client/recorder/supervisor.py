@@ -189,11 +189,14 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
     A byte order mark in front of the text is read past, as it is in the server's settings
     file. Editors and shells on Windows put one in front of UTF-8, and such a file holds
     what the person wrote.
+
+    Windows refuses for a moment to open a file that another program has open: the editor
+    that saves it, a virus scanner. The read is tried again for as long as the server's read
+    of its settings is, and a file that stays refused raises the system's error.
     """
     cfg = defaults()
     if path and os.path.exists(path):
-        with open(path, encoding="utf-8-sig") as source:
-            loaded = json.load(source)
+        loaded = json.loads(files.patiently(Path(path).read_text, "utf-8-sig"))
         if not isinstance(loaded, dict):
             raise ValueError(f"{path} does not hold a JSON object")
         cfg.update(loaded)
