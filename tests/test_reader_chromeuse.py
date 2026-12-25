@@ -67,6 +67,9 @@ odd:
 - `close` answers in three ways: for a session with a process, for one of which the tool
   has only its record, and for one that has nothing. It tells the tabs that it closed from
   those that were gone before.
+- A page that the browser cannot load, here every one at `http://nowhere.invalid/`, is told
+  as a failure. The tab that it was to be loaded in is the session's all the same, and it
+  shows the browser's own page for the error.
 - In a browser that is `still`, a hidden tab draws a frame only for a change in its page:
   a script that animates something there. A picture of such a tab is otherwise given up
   in the words that the tool has for it after its 25 seconds, which the stand-in does not
@@ -90,6 +93,10 @@ ENDED = ("This session has ended (`done` or `close`), so it has no tabs; nothing
          "lists every tab in Chrome without connecting.")
 GONE = ("the tab this command was driving is gone \u2014 it navigated across processes (e.g. an "
         "OAuth/SSO redirect) or was closed. Run `tab list` first.")
+NOT_LOADED = ("navigation_incomplete: Navigation to %s failed. Chrome shows its error page: "
+              "ERR_INTERNET_DISCONNECTED. The requested page did not load; the tab is kept on "
+              "the error page. Check the URL and that the site is reachable before trying "
+              "again.")
 PROFILE = {"dir": "Default", "email": None, "id": "7c2f9a54-0b1d-4e63-8a7f-3d5e6b1c2a90",
            "name": "Your Chrome", "reason": "the only connected profile"}
 
@@ -146,6 +153,12 @@ def connect(state):
     """The process of the session connects to the browser anew."""
     state["tabs"] = [tab for tab in state["tabs"] if not tab.get("gone")]
     state["lost"] = False
+
+
+def arrives(url, more=""):
+    """Whether the browser can load `url`. Where it cannot, the tool says so."""
+    if url.startswith("http://nowhere.invalid/"):
+        raise Refused(NOT_LOADED % url + more, "navigation_incomplete")
 
 
 def entry_of(state, name):
@@ -269,6 +282,7 @@ def session(state, command, name):
         tab = fresh(state, command[2], "t%d" % state["next"])
         state["next"] += 1
         state["on"] = tab["name"]
+        arrives(command[2], " The new tab is %s (%s)." % (tab["name"], tab["target"]))
         data = {"label": None, "tabId": tab["name"], "targetId": tab["target"],
                 "title": tab["title"], "total": len(own(state)), "url": tab["url"]}
         return dict(data, profile=PROFILE) if began else data
@@ -303,6 +317,7 @@ def step(state, tab, command):
     tab["discarded"] = False        # every other step loads an unloaded tab again
     if command[:1] == ["open"]:
         tab["url"], tab["title"] = command[1], state["titles"].get(command[1], command[1])
+        arrives(command[1])
         return {"navigation": "in-page", "profile": PROFILE, "title": tab["title"],
                 "url": tab["url"]}
     if command[:1] == ["eval"]:
@@ -505,6 +520,8 @@ class Tool(unittest.TestCase):
     """A computer with the stand-in for the tool, and a browser that is connected."""
 
     CHAT, MAIL = "https://chat.example.com/", "https://mail.example.com/"
+    NOWHERE = "http://nowhere.invalid/"
+    """An address whose page the stand-in's browser cannot load."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -726,7 +743,7 @@ class Interface(Tool):
 
 
 class TheTool(Tool):
-    """What the stand-in's browser answers, which is what release 1.7.3 of the tool answers
+    """What the stand-in's browser answers, which is what release 1.7.4 of the tool answers
     in the same place. These tests so say what the caller has to cope with."""
 
     def new(self, url):
@@ -755,6 +772,21 @@ class TheTool(Tool):
         # The answer about the group's name has another form than every other answer.
         self.assertEqual(self.tool("session", "name", "JobOS"), (0, {
             "name": "JobOS", "ok": True, "renamedExistingGroup": True, "session": "jobos-acme"}))
+
+    def test_a_page_that_cannot_be_loaded_is_told_as_failed_and_its_tab_is_there(self):
+        for tabs in (1, 2):
+            status, said = self.tool("tab", "new", self.NOWHERE)
+            self.assertEqual((status, said["success"], said["code"]),
+                             (1, False, "navigation_incomplete"))
+            shown = self.listed()[-1]
+            self.assertEqual((len(self.listed()), shown["url"]), (tabs, self.NOWHERE))
+            self.assertIn(f"The new tab is {shown['tabId']} ({shown['targetId']})", said["error"])
+        # So it is where the page was to be loaded in a tab that was there before.
+        chat = self.new(self.CHAT)
+        status, said = self.tool("--tab", chat["tabId"], "open", self.NOWHERE)
+        self.assertEqual((status, said["code"]), (1, "navigation_incomplete"))
+        self.assertNotIn("The new tab", said["error"])
+        self.assertEqual([row["url"] for row in self.listed()], [self.NOWHERE] * 3)
 
     def test_the_list_of_every_tab_says_whose_each_tab_is(self):
         chat = self.new(self.CHAT)
@@ -1218,6 +1250,18 @@ class Faults(unittest.TestCase):
         self.assertIn("no open window", message)
         self.assertEqual(self.of("Auto-launch failed: profile not open: no window")[0],
                          "not_connected")
+
+    def test_a_computer_without_a_network_is_not_a_browser_that_is_closed(self):
+        # The browser's own name for that error is among the tool's words for a page that
+        # did not load.
+        for name in ("ERR_INTERNET_DISCONNECTED", "DNS_PROBE_FINISHED_NO_INTERNET",
+                     "ERR_CONNECTION_TIMED_OUT"):
+            with self.subTest(name=name):
+                code, message = self.of("navigation_incomplete: Navigation to "
+                                        "https://example.com/ failed. Chrome shows its error "
+                                        f"page: {name}.", "navigation_incomplete")
+                self.assertEqual(code, "failed")
+                self.assertIn(name, message)
 
     def test_a_step_the_tool_gave_up_for_time_is_a_matter_of_time(self):
         for said, code in (("The capture timed out after 25000 ms.", ""),
@@ -1735,6 +1779,30 @@ class Tabs(Tool):
         self.assertEqual(made.tabs(), [])
         self.assertEqual(self.asked("tab", "list"), [])
         self.assertEqual(self.asked("session", "name"), [])
+
+    def test_a_page_that_does_not_load_is_told_and_its_tab_is_not_left_behind(self):
+        made = self.made()
+        error = failure(made.open, self.NOWHERE)
+        self.assertEqual(error.code, "failed")
+        self.assertIn("ERR_INTERNET_DISCONNECTED", error.message)
+        self.assertEqual(self.addresses(), [self.NOWHERE], "the tool keeps the tab")
+        # The caller has no first tab yet. The next one ends what the tool began for this.
+        self.assertEqual(made.tabs(), [])
+        chat = made.open(self.CHAT)
+        self.assertEqual(self.addresses(), [self.CHAT])
+        # Beside a tab that the caller holds, the tab is there to be loaded again.
+        self.assertEqual(failure(made.open, self.NOWHERE).code, "failed")
+        self.assertEqual([tab.url for tab in made.tabs()], [self.CHAT, self.NOWHERE])
+        again = made.tabs()[1]
+        self.assertEqual(failure(made.load, again, self.NOWHERE).code, "failed")
+        made.load(again, self.MAIL)
+        self.assertEqual([(tab.id, tab.url) for tab in made.tabs()],
+                         [(chat.id, self.CHAT), (again.id, self.MAIL)])
+        made.end()
+        # A caller that gives up after its first tab ends its session as every other does.
+        self.assertEqual(failure(made.open, self.NOWHERE).code, "failed")
+        made.end()
+        self.assertEqual(self.addresses(), [])
 
     def test_only_an_address_a_browser_loads_is_opened_or_loaded(self):
         made, tab = self.started()

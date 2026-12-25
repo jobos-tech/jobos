@@ -257,7 +257,8 @@ session outlives the browser. Asked for every tab after the browser was started 
 this each time, until a command of another kind has connected it anew."""
 
 _NOT_CONNECTED = re.compile(r"is(?:n't| not) connected|not accepting connections|"
-                            r"extension is(?:n't| not) (?:running|installed)|disconnected",
+                            r"extension is(?:n't| not) (?:running|installed)|"
+                            r"\bdisconnected\b",      # and not ERR_INTERNET_DISCONNECTED
                             re.IGNORECASE)
 _OUT_OF_TIME = re.compile(r"timed out|timeout after", re.IGNORECASE)
 _REPEATS_THE_PAGE = frozenset(("selector_ambiguous", "element_not_found", "element_occluded",
@@ -599,6 +600,10 @@ class ChromeUse:
       which closes the tabs that an earlier caller for the job left and begins nothing
       where there is nothing. So no tab is taken over, and none is left behind with every
       start of the client.
+    - Where Chrome cannot load the address of a new tab, the step fails and the tool keeps
+      the tab, on Chrome's page for the error. Beside a tab that the caller holds, `tabs`
+      has it with that address, to be loaded again or closed. A first tab goes with the
+      next `open`, or with `end`.
     - A list of tabs asked of a session that has not begun would begin it, and the tool
       then opens a tab by itself, so before the first tab this caller has no tabs and asks
       for no list.
