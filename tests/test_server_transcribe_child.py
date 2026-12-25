@@ -1,6 +1,11 @@
 """The process that the server starts for one transcript: how it learns that the server is
-gone, which on Windows it has to do without reading its standard input."""
+gone, which on Windows it has to do without reading its standard input, and what it says
+where the built-in recognizer is installed and cannot be loaded."""
 
+import contextlib
+import importlib
+import io
+import json
 import os
 import subprocess
 import sys
@@ -11,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.server import transcribe
+from jobos.server import engines, transcribe
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -253,6 +258,133 @@ class OnWindows(unittest.TestCase):
         status = child.wait(self.DEADLINE)
         self.assertLess(time.monotonic() - closed, 3)
         self.assertEqual(status, 1)
+
+
+NOT_LOADED = "The speech recognition is installed and could not be loaded: "
+
+RUNTIME = (" What is usually missing is Microsoft's Visual C++ runtime, which `winget install "
+           "Microsoft.VCRedist.2015+.x64 --source winget` installs.")
+"""The second sentence, which follows on Windows where a library was not found."""
+
+NO_LIBRARY = ("Could not find module 'ctranslate2.dll' (or one of its dependencies). Try "
+              "using the full path with constructor syntax.")
+"""The words of the `FileNotFoundError` that Python's `ctypes` raises on Windows for a
+library that cannot be loaded because it, or a library that it needs, is not found. The
+error carries no number."""
+
+
+def of_windows(number, words, kind=OSError):
+    """An error as Python raises it on Windows for the system's error `number`. Python
+    keeps that number on Windows only, so it is set here for the other systems."""
+    error = kind(22, words, None, number)
+    error.winerror = number
+    return error
+
+
+class NotLoaded(unittest.TestCase):
+    """The built-in recognizer where its package is installed and its import fails. A
+    package of the test's own takes the place of `faster-whisper`: a directory on the path
+    whose import ends in the error that the test names."""
+
+    def package(self, raises):
+        """Put a package `faster_whisper` first on the path whose import executes the
+        statement `raises`, for the length of the test."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        package = Path(directory.name) / "faster_whisper"
+        package.mkdir()
+        (package / "__init__.py").write_text(raises + "\n", encoding="utf-8")
+        for patch in (mock.patch.dict(sys.modules),
+                      mock.patch.object(sys, "path", [directory.name, *sys.path])):
+            patch.start()
+            self.addCleanup(patch.stop)
+        sys.modules.pop("faster_whisper", None)
+        importlib.invalidate_caches()
+        return Path(directory.name)
+
+    def said(self):
+        """What the engine raises when it is asked for a transcript."""
+        with self.assertRaises(engines.EngineError) as caught:
+            engines.FasterWhisper({}).transcribe("far.wav", "en")
+        return str(caught.exception)
+
+    def test_an_import_that_fails_is_said_in_one_sentence_with_the_errors_own_words(self):
+        self.package("raise ImportError('DLL load failed while importing _ext: The "
+                     "specified procedure could not be found.')")
+        self.assertEqual(self.said(), NOT_LOADED + "ImportError: DLL load failed while "
+                         "importing _ext: The specified procedure could not be found.")
+
+    def test_an_error_of_the_system_is_said_in_the_same_way(self):
+        self.package("raise PermissionError(13, 'Access is denied')")
+        self.assertEqual(self.said(), NOT_LOADED + "PermissionError: [Errno 13] Access is "
+                                                   "denied.")
+
+    def test_a_library_that_is_not_found_is_said_with_the_runtime_on_windows_only(self):
+        """The error as it was raised on Windows 11 without Microsoft's Visual C++
+        runtime, by the system that runs the test."""
+        self.package(f"raise FileNotFoundError({NO_LIBRARY!r})")
+        self.assertEqual(self.said(), NOT_LOADED + "FileNotFoundError: " + NO_LIBRARY
+                         + (RUNTIME if sys.platform == "win32" else ""))
+
+    def test_on_windows_the_line_for_the_runtime_follows_a_library_that_is_not_found(self):
+        unloaded = engines.FasterWhisper.unloaded
+        self.assertEqual(unloaded(FileNotFoundError(NO_LIBRARY), "win32"),
+                         NOT_LOADED + "FileNotFoundError: " + NO_LIBRARY + RUNTIME)
+        # The same error of Windows where Python hands on the system's number for it.
+        numbered = of_windows(126, "The specified module could not be found")
+        self.assertEqual(unloaded(numbered, "win32"),
+                         f"{NOT_LOADED}OSError: {numbered}.{RUNTIME}")
+
+    def test_no_other_error_gets_the_line_for_the_runtime(self):
+        unloaded = engines.FasterWhisper.unloaded
+        others = [ImportError("DLL load failed while importing _ext"),
+                  PermissionError(13, "Access is denied"),
+                  of_windows(193, "%1 is not a valid Win32 application"),
+                  # A file of the package's own that is not there is no missing library.
+                  of_windows(2, "The system cannot find the file specified",
+                             FileNotFoundError)]
+        for error in others:
+            with self.subTest(error):
+                self.assertEqual(unloaded(error, "win32"),
+                                 f"{NOT_LOADED}{type(error).__name__}: {error}.")
+
+    def test_on_another_system_the_runtime_is_not_named(self):
+        unloaded = engines.FasterWhisper.unloaded
+        for error in (FileNotFoundError(NO_LIBRARY),
+                      of_windows(126, "The specified module could not be found")):
+            for system in ("linux", "darwin"):
+                with self.subTest(error=error, system=system):
+                    self.assertNotIn("Visual C++", unloaded(error, system))
+        # Without a system given it is the one that runs JobOS.
+        for system, follows in (("win32", RUNTIME), ("linux", "")):
+            with mock.patch.object(engines.sys, "platform", system):
+                self.assertEqual(unloaded(FileNotFoundError(NO_LIBRARY)),
+                                 NOT_LOADED + "FileNotFoundError: " + NO_LIBRARY + follows)
+
+    def test_the_line_is_the_one_that_installed_the_runtime(self):
+        """It names its source: the winget of a new Windows 11 also searched its other
+        source without that, failed there and installed nothing."""
+        self.assertEqual(engines.FasterWhisper.RUNTIME,
+                         "winget install Microsoft.VCRedist.2015+.x64 --source winget")
+
+    def test_the_program_gives_the_sentence_as_the_reason_for_no_transcript(self):
+        """The list of meetings shows `outcome.json`'s sentence as it is, so the sentence
+        of the engine is not wrapped into another one, and no trace is printed for it."""
+        work = self.package("raise PermissionError(13, 'Access is denied')")
+        task = work / "task.json"
+        task.write_text(json.dumps({
+            "meeting": {"id": "20260314T1015-abcd", "job": "acme", "client": "c_abcd",
+                        "start": 1773483300, "end": 1773484200, "sound": "0" * 16},
+            "segments": [], "settings": {}, "work": str(work)}), encoding="utf-8")
+        sound = {side: work / f"{side}.wav" for side in transcribe.SIDES}
+        printed = io.StringIO()
+        with mock.patch.object(transcribe, "join", return_value=sound), \
+                contextlib.redirect_stderr(printed):
+            self.assertEqual(transcribe.main([str(task)]), 1)
+        self.assertEqual(json.loads((work / "outcome.json").read_text(encoding="utf-8")),
+                         {"error": NOT_LOADED + "PermissionError: [Errno 13] Access is denied."})
+        self.assertEqual(printed.getvalue(), "")
+        self.assertFalse((work / "transcript.json").exists())
 
 
 if __name__ == "__main__":

@@ -352,9 +352,18 @@ class FasterWhisper:
     over it. The model is given the samples of a file and not the file (`_samples`), and it
     is asked for the time of every word, by which a piece is put where it was said
     (`_timed`).
+
+    The package holds compiled libraries, so it can be installed and still not load.
+    `unloaded` is what a transcript then says in the place of its text.
     """
 
     name = PACKAGE
+
+    RUNTIME = "winget install Microsoft.VCRedist.2015+.x64 --source winget"
+    """The line that installs Microsoft's Visual C++ runtime on Windows, which the
+    libraries of the recognizer's packages need and a new Windows does not have where they
+    look for it. It names winget's source because the winget of a new Windows 11 searched
+    its other source as well without that, failed there and installed nothing."""
 
     def __init__(self, settings: dict):
         self.model = str(settings.get("model") or MODEL)
@@ -367,10 +376,34 @@ class FasterWhisper:
         before = before_install()
         return f"{lacks} {before}" if before else lacks
 
+    @classmethod
+    def unloaded(cls, error: BaseException, platform: str | None = None) -> str:
+        """What is said where the package is installed and its import ended in `error`:
+        that the speech recognition could not be loaded, with the error's own words.
+
+        On Windows a second sentence follows where a library, or one that it needs, was
+        not found: it names Microsoft's Visual C++ runtime, which is usually what is
+        missing, and the line that installs it. Windows has the number 126 for that. For
+        a library that `ctypes` loads, which is how the package's own library is loaded,
+        Python raises a `FileNotFoundError` in words of its own that carries no number, so
+        such an error is taken for it as well as an error with the number. `platform` is
+        this system, unless one is given.
+        """
+        said = f"The speech recognition is installed and could not be loaded: {_said(error)}"
+        number = getattr(error, "winerror", None)
+        if (platform or sys.platform) == "win32" and (
+                number == 126 or number is None and isinstance(error, FileNotFoundError)):
+            said += (" What is usually missing is Microsoft's Visual C++ runtime, which "
+                     f"`{cls.RUNTIME}` installs.")
+        return said
+
     def transcribe(self, path: Path | str, language: str | None = None,
                    words: list[str] | None = None) -> list[dict]:
         if self._loaded is None:
-            from faster_whisper import WhisperModel
+            try:
+                from faster_whisper import WhisperModel
+            except (ImportError, OSError) as error:
+                raise EngineError(self.unloaded(error)) from None
             self._loaded = WhisperModel(self.model, device="cpu", compute_type="int8")
         # The words go in as text that is said to have come before, which is how this
         # recognizer is told that a name exists and how it is written.
