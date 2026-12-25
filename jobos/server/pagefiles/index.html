@@ -37,7 +37,7 @@
   <p id="said" class="said" role="status" aria-live="polite">This page needs its script, which the browser has not run.</p>
 
   <div id="shown" hidden>
-    <section class="part" aria-labelledby="recorded-head">
+    <section class="part recorded" aria-labelledby="recorded-head">
       <h2 id="recorded-head">Recorded</h2>
       <p class="hint">A stretch of color is a stretch of recording, and a mark above it is a meeting. Choose a moment to see the screen: with a click, or with the arrow keys once a bar has the focus.</p>
       <p id="keys" class="visually-hidden">An arrow key moves the moment by a minute, and by ten minutes with Shift. It passes over what was not recorded. Home and End lead to where the recording of the day begins and ends, and Enter or the space bar shows the screen of the moment anew.</p>
@@ -52,7 +52,7 @@
           <img id="picture" alt="" hidden>
           <video id="player" controls playsinline hidden></video>
         </div>
-        <p class="controls">
+        <p id="controls" class="controls">
           <button type="button" id="play" class="button" disabled>Play from here</button>
         </p>
         <p id="trouble" class="trouble" role="alert"></p>

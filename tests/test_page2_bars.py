@@ -215,7 +215,7 @@ class Driven(unittest.TestCase):
         cls.home = Path(tempfile.mkdtemp(prefix="c"))
         cls.addClassCleanup(shutil.rmtree, cls.home, True)
         served = page.file
-        lines = (DRIVER.replace("/*STEPS*/", cls.STEPS).replace("/*DAY*/", str(DAY))
+        lines = (DRIVER.replace("/*STEPS*/", cls.steps()).replace("/*DAY*/", str(DAY))
                  .replace("/*WHO*/", json.dumps(cls.who))).encode()
         for stand_in in (
                 mock.patch.object(page, "file", lambda name: served(name) + (
@@ -228,6 +228,11 @@ class Driven(unittest.TestCase):
     @classmethod
     def records(cls):
         """Write what the class needs before the server listens."""
+
+    @classmethod
+    def steps(cls):
+        """`STEPS`, for a class that fills in what it learns when it writes the records."""
+        return cls.STEPS
 
     @classmethod
     def load(cls):

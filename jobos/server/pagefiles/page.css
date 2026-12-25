@@ -3,8 +3,9 @@
    The colors and the type are those of the project's landing page, so that the two belong
    together: two inks on paper, a near-black for what is said and one red for what was
    recorded, in the reader's own system type. A narrow screen is the default; the screen
-   and the transcript stand side by side from 62rem. The tasks of the job stand under the
-   day. Nothing here moves. */
+   and the transcript stand side by side from 62rem, and everything stands closer together
+   where such a window is not high. The tasks of the job stand under the day. Nothing here
+   moves. */
 
 :root {
   color-scheme: light dark;
@@ -310,10 +311,14 @@ h2 {
   display: none;
 }
 
-/* The screen at the moment, and the recording played from there */
+/* The screen at the moment, and the recording played from there. The script gives the two
+   their width, so that they and the controls under them are in sight together with what
+   stands above (`fit`), and their height follows from their own proportions. Where the
+   window would leave them less than the least height of their frame, the page moves. */
 
 .screen {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-height: 9rem;
   margin-top: 0.75rem;
@@ -326,14 +331,18 @@ h2 {
 .screen img,
 .screen video {
   display: block;
-  width: 100%;
+  max-width: 100%;
   height: auto;
-  max-height: 80vh;
-  object-fit: contain;
 }
 
+/* The space under the button is part of what the script brings into sight. */
 .controls {
   margin-top: 0.75rem;
+  padding-bottom: 0.5rem;
+}
+
+.viewer .trouble {
+  margin-top: 0.25rem;
 }
 
 .button {
@@ -728,5 +737,87 @@ main {
 @media (min-width: 75rem) {
   .hours li {
     border-left-color: var(--line);
+  }
+}
+
+/* A window that is wide and not high, as most are. What stands above the picture leaves it
+   its height, so it takes less here: the name of a computer is beside its bar and not over
+   it, and what a section says of itself is beside its heading. In a window from 80rem on, a
+   picture as wide as its column has room under four bars without that. */
+@media (min-width: 62rem) and (max-height: 79.99rem) {
+  .top {
+    padding-block: 0.5rem 0;
+  }
+
+  h1 {
+    margin-top: 0.25rem;
+    font-size: 1.75rem;
+  }
+
+  .count {
+    margin-top: 0.25rem;
+  }
+
+  .part {
+    margin-top: 0.75rem;
+    padding-top: 0.625rem;
+  }
+
+  .recorded,
+  .viewer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 1rem;
+  }
+
+  /* In the rest of the line: beside the heading, and the last one beside the button. */
+  .recorded .hint,
+  .viewer .moment,
+  .viewer .trouble {
+    flex: 1 1 0;
+    max-width: none;
+    margin-top: 0;
+  }
+
+  /* In a line of their own. */
+  .bars,
+  .screen {
+    flex: 0 0 100%;
+    margin-top: 0.5rem;
+  }
+
+  /* One grid for all the rows, so that the bars begin at one place, whichever name is the
+     longest. */
+  .bars {
+    display: grid;
+    grid-template-columns: fit-content(16rem) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.375rem 0.75rem;
+  }
+
+  .row {
+    display: contents;
+  }
+
+  .bar {
+    height: 1.75rem;
+    margin-top: 0;
+  }
+
+  .hours {
+    grid-column: 2;
+    margin-top: -0.125rem;
+  }
+
+  .controls {
+    margin-top: 0.5rem;
+  }
+}
+
+/* Beside the names an hour is wider than a number only from 92rem on. */
+@media (min-width: 62rem) and (max-width: 91.99rem) and (max-height: 79.99rem) {
+  .hours li:not(:nth-child(3n + 1)) {
+    border-left-color: transparent;
   }
 }

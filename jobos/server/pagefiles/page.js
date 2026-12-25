@@ -155,6 +155,7 @@
     meetings: [],
     client: null,         /* the pairing and the moment chosen */
     at: null,
+    shape: null,          /* how many times its height the recording is wide */
     heard: null,          /* the meeting whose transcript is shown, and its turns */
     turns: [],
     playing: null         /* the recording in the player: its pairing, start, end, file */
@@ -821,18 +822,64 @@
 
   /* The screen at a moment, and the recording played from there */
 
-  /* Put a picture into the page, or none, and give back what the one before it held. */
+  /* Put a picture into the page, or none, and give back what the one before it held. A
+     picture is shown once it is loaded, because only then is its size known. */
   function pictured(blob) {
     const before = picture.getAttribute("src");
     if (blob) {
       picture.src = URL.createObjectURL(blob);
     } else {
       picture.removeAttribute("src");
+      picture.hidden = true;
     }
-    picture.hidden = !blob;
     if (before) {
       URL.revokeObjectURL(before);
     }
+  }
+
+  /* Make the picture and the player as high as the window leaves room for with the page at
+     its top, so that the bars, the picture and the controls below it are in sight together.
+     Where that is less than the least height of their frame, which the style sheet says, it
+     is what the window leaves for the section of the screen alone, and `reveal` moves the
+     page there. The size is given to the two elements as their attributes `width` and
+     `height`, in the proportions of the recording, because the page is allowed no style in
+     its markup. The style sheet keeps them from being wider than their frame. */
+  function fit() {
+    if (!state.shape) {
+      return;
+    }
+    const frame = byId("screen");
+    const box = frame.getBoundingClientRect();
+    const head = byId("screen-head").getBoundingClientRect().top;
+    const foot = byId("controls").getBoundingClientRect().bottom;
+    /* What the section takes besides the picture, with the two edges of the frame. */
+    const around = box.top - head + foot - box.bottom + 2 * frame.clientTop;
+    const least = parseFloat(getComputedStyle(frame).minHeight);
+    const view = document.documentElement.clientHeight;
+    let height = view - window.scrollY - head - around;
+    if (height < least) {
+      height = Math.max(least, view - around);
+    }
+    const width = Math.floor(height * state.shape);
+    [picture, player].forEach(function (element) {
+      element.width = width;
+      element.height = Math.round(width / state.shape);
+    });
+  }
+
+  /* Have the screen and its controls in sight, or the sentence that says why there is no
+     picture. The page moves as little as it has to, and not at all where they are in sight.
+     A task that has the keyboard's place is kept in sight instead: a link can name a task
+     and a moment, and leads to the task, which the picture above it can push out of the
+     window. */
+  function reveal() {
+    const place = document.activeElement;
+    if (byId("tasks").contains(place)) {
+      place.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    byId("screen-head").scrollIntoView({ block: "nearest" });
+    (trouble.textContent ? trouble : byId("controls")).scrollIntoView({ block: "nearest" });
   }
 
   /* Empty the player, and give back the recording it held. */
@@ -948,6 +995,7 @@
       if (turn === turnOf.screen) {
         pictured(null);
         trouble.textContent = sentence(found);
+        reveal();
       }
       return;
     }
@@ -975,6 +1023,11 @@
         playButton.disabled = false;
         trouble.textContent = after && found instanceof Trouble && found.error === "no_picture"
           ? SAYS.ends : sentence(found);
+        /* A recording that ends while the person reads something else on the page does not
+           take the page away from it. */
+        if (!after) {
+          reveal();
+        }
       }
       return;
     }
@@ -1026,8 +1079,19 @@
     }
   }
 
+  picture.addEventListener("load", function () {
+    state.shape = picture.naturalWidth / picture.naturalHeight;
+    picture.hidden = false;
+    fit();
+    reveal();
+  });
+
+  window.addEventListener("resize", fit);
+
   player.addEventListener("loadedmetadata", function () {
     if (state.playing) {
+      state.shape = player.videoWidth / player.videoHeight;
+      fit();
       player.currentTime = state.playing.from;
       started(player.play());
     }
@@ -1658,6 +1722,8 @@
     reported(answers[1].events, name);
     put(byId("ready-count"), ready + (ready === 1 ? " draft" : " drafts") + " ready to send");
     byId("ready").hidden = !ready;
+    /* The line of the count stands above the picture, which gives way to it. */
+    fit();
     put(awaited, shown.length ? ""
       : (answers[1].readers.length ? SAYS.nothing_open : SAYS.nothing_read));
   }
