@@ -57,7 +57,8 @@ def parse_name(name: str) -> tuple[str, int] | None:
 
     None for any other name, including one whose digits are not a date.
     """
-    match = _NAME.match(name)
+    # The whole name: the `$` of the pattern also stands before a line feed that ends the text.
+    match = _NAME.fullmatch(name)
     if not match:
         return None
     track, *numbers = match.groups()

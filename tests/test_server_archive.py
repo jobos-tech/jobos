@@ -120,6 +120,22 @@ class Refusals(ArchiveCase):
             self.refused("bad_checksum", self.archive.received, CLIENT, NAME, bad)
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), [])
 
+    def test_a_name_and_an_identifier_are_checked_whole(self):
+        """The `$` of a pattern also stands before a line feed that ends the text, so a
+        value that is checked up to it is taken with a line feed after it: `acme` and a
+        line feed would be a job, with a directory of its own."""
+        digest = sha(self.data)
+        self.assertEqual(self.archive.received(CLIENT, NAME, digest), 0)
+        self.assertIsNone(self.archive.size("acme", CLIENT, NAME))
+        for code, call, arguments in (
+                ("bad_client", self.archive.received, (CLIENT + "\n", NAME, digest)),
+                ("bad_checksum", self.archive.received, (CLIENT, NAME, digest + "\n")),
+                ("bad_job", self.archive.size, ("acme\n", CLIENT, NAME)),
+                ("bad_name", self.archive.received, (CLIENT, NAME + "\n", digest))):
+            with self.subTest(code=code):
+                self.refused(code, call, *arguments)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), [])
+
 
 class InputOfFfmpeg(unittest.TestCase):
     def test_an_archived_file_is_read_as_matroska_from_a_file_and_as_nothing_else(self):

@@ -34,6 +34,13 @@ class Names(unittest.TestCase):
         for track in "vam":
             self.assertEqual(ring.parse_name(ring.segment_name(track, T0)), (track, T0))
 
+    def test_a_name_is_read_whole(self):
+        """The `$` of a pattern also stands before a line feed that ends the text, so a
+        name that is checked up to it is taken with a line feed after it."""
+        name = ring.segment_name("v", T0)
+        self.assertEqual(ring.parse_name(name), ("v", T0))
+        self.assertIsNone(ring.parse_name(name + "\n"))
+
     def test_parse_refuses_what_is_not_a_segment(self):
         for name in (
             "status.json",

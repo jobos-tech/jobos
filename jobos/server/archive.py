@@ -168,12 +168,16 @@ def ffmpeg_input(path: Path | str) -> list[str]:
 
 
 def _check(job: str | None, client: str, name: str, sha256: str | None = None) -> None:
-    """Refuse anything that could name a place outside the archive."""
+    """Refuse anything that could name a place outside the archive.
+
+    Each value is matched whole: the `$` of a pattern also stands before a line feed that
+    ends the text, and a value with one after it is not the value.
+    """
     if ring.parse_name(name) is None:
         raise ArchiveError("bad_name", "not a segment name")
-    if not _CLIENT.match(client):
+    if not _CLIENT.fullmatch(client):
         raise ArchiveError("bad_client", "not a client identifier")
-    if job is not None and not _JOB.match(job):
+    if job is not None and not _JOB.fullmatch(job):
         raise ArchiveError("bad_job", "not a job's short name")
-    if sha256 is not None and not _SHA256.match(sha256):
+    if sha256 is not None and not _SHA256.fullmatch(sha256):
         raise ArchiveError("bad_checksum", "SHA-256 is 64 lower-case hexadecimal digits")
