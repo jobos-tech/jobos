@@ -478,7 +478,8 @@ class Environment(unittest.TestCase):
         "CHROME_USE_NO_UPDATE_NOTICE": "1", "CHROME_USE_AUTO_UPGRADE": "0",
         "AGENT_BROWSER_NO_UPDATE_CHECK": "1", "AGENT_BROWSER_NO_SKILL": "1",
         "AGENT_BROWSER_SITES_NO_AUTO_UPDATE": "1", "AGENT_BROWSER_NO_REPORT_HINTS": "1",
-        "AGENT_BROWSER_TIMING": "0", "AGENT_BROWSER_GROUP_CLEANUP_MS": "0"}
+        "AGENT_BROWSER_TIMING": "0", "AGENT_BROWSER_GROUP_CLEANUP_MS": "0",
+        "AGENT_BROWSER_IDLE_TIMEOUT_MS": "0"}
     OWN = {"PATH": "/opt/own/bin", "HOME": "/home/you", "JOBOS_HOME": "/srv/jobos",
            "DISPLAY": ":7", "LANG": "another", "AGENT_BROWSER_KEEP_HIDDEN": "0",
            "AGENT_BROWSER_SESSION": "another", "CHROME_USE_AUTO_UPGRADE": "1",
@@ -913,6 +914,8 @@ class Starts(Tool):
             self.assertNotIn("JOBOS_TEST_MARK", call["env"])
             self.assertEqual(call["env"]["CHROME_USE_AUTO_UPGRADE"], "0")
             self.assertEqual(call["env"]["AGENT_BROWSER_KEEP_HIDDEN"], "1")
+            self.assertEqual(call["env"]["AGENT_BROWSER_IDLE_TIMEOUT_MS"], "0",
+                             "left to itself the tool's background process ends when idle")
             self.assertTrue(os.path.samefile(call["cwd"], made.directory))
             self.assertFalse(os.path.samefile(call["cwd"], os.getcwd()))
             if call["argv"] != ["--version"]:

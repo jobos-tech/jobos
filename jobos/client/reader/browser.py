@@ -203,10 +203,14 @@ SWITCHES = {
     "AGENT_BROWSER_NO_REPORT_HINTS": "1",       # no advice to report a fault
     "AGENT_BROWSER_TIMING": "0",                # an answer carries no timing
     "AGENT_BROWSER_GROUP_CLEANUP_MS": "0",      # idle tabs are not put to sleep or closed
+    "AGENT_BROWSER_IDLE_TIMEOUT_MS": "0",       # its background process does not end when idle
 }
 """What every start of the tool is told: to keep the reader's tabs hidden, and to do nothing
 by itself. Left to itself the tool can open a page in the person's browser, replace its own
-program between two steps, and close the tabs of a session that it takes for abandoned."""
+program between two steps, and close the tabs of a session that it takes for abandoned. It
+also ends a session's background process after ten minutes without a command. The session's
+tabs stay open then, but they leave their tab group until the next command, so the group's
+label in the person's window would go and come with every pause of the reader."""
 
 SYSTEM = ("SYSTEMROOT", "SYSTEMDRIVE", "PATH", "PATHEXT", "TEMP", "TMP", "USERPROFILE",
           "USERNAME", "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMDATA", "COMPUTERNAME")
