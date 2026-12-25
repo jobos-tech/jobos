@@ -971,6 +971,15 @@ class WhatTheScriptsAre(unittest.TestCase):
                 mock.patch.object(engines, "PYTHON", "3.99"):
             self.assertIn("uv tool install --python 3.99 --with ", engines.install_line())
 
+    def test_the_readme_gives_its_two_lines_for_uv_with_that_python(self):
+        """The line for an install by hand from a clone, and the line that JobOS prints for
+        the recognizer after an install script."""
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"\nuv tool install --python {PYTHON} ./jobos\n```\n", readme)
+        with mock.patch.object(engines, "_importable", lambda name: False), \
+                mock.patch.object(engines, "_source", lambda: REPOSITORY):
+            self.assertIn(f"\n```\n{engines.install_line()}\n```\n", readme)
+
     def test_each_looks_into_uvs_own_directory_before_it_fetches_uvs_installer(self):
         """What a run of a script shows where its shell is installed, held for both on
         every system as far as their text can hold it: the directory is looked into twice,

@@ -69,14 +69,24 @@ package manager is run, nothing is started, and nothing needs elevated rights. B
 short and begin with a comment that says what they do, to be read before they are piped into a
 shell.
 
-Where the shell does not find `jobos` yet, the script names the command with its full path, and
-`uv tool update-shell` puts uv's directory for tools on the `PATH` of terminals opened afterward.
+The scripts install JobOS on Python 3.13, which uv fetches where the computer lacks it: the
+packages of the speech recognizer that makes transcripts
+([Meetings and transcripts](#meetings-and-transcripts)) are built for that Python on Linux,
+Windows and macOS, and for no newer Python on all three. A script that is run again brings the
+installed JobOS up to date ([Bringing JobOS up to date](#bringing-jobos-up-to-date)).
+
+Where the shell does not find `jobos` yet, the script names the command with its full path. A
+terminal in which the script has just installed uv finds neither `jobos` nor `uv` by its name.
+The script then says to open a new terminal, because uv's installer has put both on the `PATH`
+of terminals opened afterward. Where the shell finds `uv` and not `jobos`, the script names
+`uv tool update-shell`, which puts uv's directory for tools on the `PATH` of terminals opened
+afterward.
 
 The same by hand, from a clone:
 
 ```
 git clone https://github.com/jobos-tech/jobos
-uv tool install ./jobos
+uv tool install --python 3.13 ./jobos
 ```
 
 Neither way installs the programs the recorder works through. Those come from the system:
@@ -262,6 +272,57 @@ recorder again if the entry had started it.
 On macOS and Windows what the two would print goes to `server.log` and `client.log` in the `state`
 directory that `jobos paths` prints.
 
+## Bringing JobOS up to date
+
+Run the install line again:
+
+```
+curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
+```
+
+on Linux and macOS, and on Windows, in PowerShell:
+
+```
+irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
+```
+
+Where uv has JobOS installed, the script has uv upgrade it with `uv tool upgrade jobos`. That
+brings JobOS to the newest commit of what it was installed from and keeps what was installed
+beside it, the speech recognizer for one. Where uv cannot upgrade it, the script says so and
+installs JobOS anew, and what was installed beside it has to be installed again. The same holds
+after a run with `JOBOS_SOURCE` set, which installs from that source over the JobOS that is
+there.
+
+A server and a recorder that are running go on with the older version until they are started
+again. Log out and in, or end both and start them as they were started before:
+
+```
+jobos client stop
+jobos server stop
+jobos server autostart on
+jobos client autostart on
+```
+
+The last two are for a start at login ([Starting at login](#starting-at-login)), and they start
+what does not run. A server or a recorder that you started in a terminal is started there again
+instead.
+
+`jobos --version` says which JobOS is installed. After an install from a Git repository, which
+is what the install scripts make, it names the commit after the version, as in
+`jobos 0.0.1 (7f424b4)`. The first line that a server logs names the commit of the server that
+runs, so the two tell whether the server has been started again since.
+
+On Windows the install line changes nothing while the server or the recorder runs, because
+Windows cannot replace a program that runs. It says so and names the steps: end both with
+`jobos client stop` and `jobos server stop`, run the install line again, and start both again.
+
+Do not run a command that makes uv build the installation anew while the server or the recorder
+runs: `uv tool install --force`, `uv tool install --reinstall`, or an install that names another
+Python than JobOS runs on. On Windows uv then removes the installation in part and stops. No
+`jobos` command is left, and a recorder that still runs records nothing. The way out is to end
+both, as the `pythonw.exe` tasks in Task Manager where the `jobos` command no longer answers, and
+to run the install line again, which then installs JobOS anew.
+
 ## Looking at a day
 
 ```
@@ -340,11 +401,17 @@ A transcript needs a speech recognizer on the server's computer, and JobOS runs 
 the meetings are then listed with the line that installs it in the place of a transcript. JobOS
 uses the Python package `faster-whisper` where it is installed for the Python that runs JobOS.
 Where that Python has pip, the line is `PYTHON -m pip install faster-whisper`, with the path of
-that Python. For a JobOS that uv installed, uv installs JobOS anew with the recognizer beside it,
-so the line names what JobOS was installed from. After an install script it is
+that Python. For a JobOS that uv installed, uv installs JobOS again with the recognizer beside
+it, so the line names what JobOS was installed from. It also names the Python to install on,
+3.13, for which the recognizer's packages are built on every system and on which the install
+scripts install JobOS. Where JobOS runs on another Python, as after an install by hand, uv then
+installs JobOS anew on Python 3.13, and a sentence after the line says so: end the recorder and
+the server before you run the line, with `jobos client stop` and `jobos server stop`, and start
+them again afterward. On Windows that sentence follows the line whatever Python JobOS runs on,
+because Windows cannot replace a program that runs. After an install script the line is
 
 ```
-uv tool install --with faster-whisper git+https://github.com/jobos-tech/jobos
+uv tool install --python 3.13 --with faster-whisper git+https://github.com/jobos-tech/jobos
 ```
 
 After an install from a clone it ends with the path of the clone instead, in double quotes where
