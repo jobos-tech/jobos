@@ -105,14 +105,17 @@ class Person:
         self.terminal = terminal
         self.questions = []
         self.progressed = []
+        self.heard = []     # ("say", text) and ("progress", text), in the order they came
 
     def interactive(self):
         return self.terminal
 
     def say(self, text=""):
+        self.heard.append(("say", text))
         print(text)
 
     def progress(self, text):
+        self.heard.append(("progress", text))
         self.progressed.append(text)
 
     def answer(self, question):
@@ -409,12 +412,12 @@ class OnOneComputer(Computer):
                       f"{clock_time(NOW + 3, '%H:%M:%S')}: {picture}", out)
         self.assertEqual(self.clock.now, NOW + 200, "the waiting ends when the file is there")
         said = self.person.progressed
-        self.assertEqual(said[0], f"The next recording is closed in 3 min 13 s. {LEAVE}")
-        self.assertEqual(said[192], f"The next recording is closed in 0 min 01 s. {LEAVE}")
+        self.assertEqual(said[0], "The next recording is closed in 3 min 13 s.")
+        self.assertEqual(said[192], "The next recording is closed in 0 min 01 s.")
         # The period has ended. Whether this computer made a recording in it is not known
         # before the recording is there.
-        on_its_way = (f"The recording that was closed at {clock_time(T0 + 300, '%H:%M')}, if "
-                      f"this computer made one, is on its way to the server. {LEAVE}")
+        on_its_way = (f"If this computer closed a recording at {clock_time(T0 + 300, '%H:%M')}, "
+                      "it is on its way to the server.")
         self.assertEqual(said[193:], [on_its_way] * 7)
         self.assertInOrder(out, ["This is your screen", "jobos client status"])
 
@@ -433,11 +436,10 @@ class OnOneComputer(Computer):
         self.assertEqual(len(said), 500, "a line for every second")
 
         def closed_at(end):
-            return (f"The recording that was closed at {end}, if this computer made one, is "
-                    f"on its way to the server. {LEAVE}")
+            return f"If this computer closed a recording at {end}, it is on its way to the server."
 
         def closes_in(minutes, seconds):
-            return f"The next recording is closed in {minutes} min {seconds:02d} s. {LEAVE}"
+            return f"The next recording is closed in {minutes} min {seconds:02d} s."
 
         self.assertEqual(said[0], closes_in(3, 13))
         self.assertEqual(said[192], closes_in(0, 1))
@@ -449,6 +451,25 @@ class OnOneComputer(Computer):
         self.assertInOrder(out, [
             f"The first one arrives shortly after {first} or after {second}.",
             "The first recording has arrived"])
+
+    def test_how_to_end_the_waiting_is_said_once_before_it_begins(self):
+        """The line of the wait is replaced every second and has to fit into a row of the
+        terminal. What Ctrl-C does is the same at every second, so it is said once, in a
+        line of its own that stays above the one that changes."""
+        self.clock.after(200, lambda: self.deliver(NOW + 3, picture=False))
+        code, out, err = self.first_run(job="Acme Ltd", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        heard, shown = self.person.heard, self.person.progressed
+        self.assertEqual(len(shown), 200, "a line for every second of the wait")
+        self.assertEqual([kind for kind, text in heard if "Ctrl-C" in text], ["say"])
+        self.assertLess(heard.index(("say", LEAVE)), heard.index(("progress", shown[0])),
+                        "said as a line of its own, before the waiting begins")
+        self.assertEqual([line for line in shown if len(line) > 79], [])
+
+    def test_where_nothing_is_waited_for_nothing_is_said_about_ending_the_waiting(self):
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("Ctrl-C", out)
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_the_picture_is_asked_for_among_the_recordings_of_this_pairing(self):
@@ -1245,6 +1266,15 @@ class Tty(io.StringIO):
 class TheTerminal(unittest.TestCase):
     """The real terminal, with a keyboard that the test types on."""
 
+    def setUp(self):
+        # How wide the terminal is, is asked of the system, and the answer is that of
+        # whatever runs the tests. A stand-in answers: 80 columns, or what a test sets.
+        self.columns = 80
+        size = mock.patch.object(shutil, "get_terminal_size",
+                                 lambda *fallback: os.terminal_size((self.columns, 24)))
+        size.start()
+        self.addCleanup(size.stop)
+
     def typing(self, *lines):
         typed = iter(lines)
         self.prompts = []
@@ -1299,6 +1329,34 @@ class TheTerminal(unittest.TestCase):
         self.assertEqual(out.getvalue(),
                          "\rthree minutes\ra minute     \nIt is here.\nDone.\n")
 
+    def test_progress_cuts_a_line_that_is_wider_than_the_terminal(self):
+        """A carriage return takes the cursor to the start of the row it is in. A line that
+        reaches the last column has wrapped into a second row, and the line after it would
+        replace that row alone: every second would leave a row behind. So a window of 40
+        columns gets 39 characters, and a text that is shorter gets all of its own."""
+        self.columns = 40
+        wide = "The next recording is closed in 3 min 13 s, and more is said after that."
+        out = Tty()
+        with contextlib.redirect_stdout(out):
+            terminal = setup.Terminal()
+            terminal.progress(wide)
+            terminal.progress("a minute")
+            terminal.say("It is here.")
+        self.assertEqual(out.getvalue(), "\r" + wide[:39] + "\r" + "a minute".ljust(39)
+                         + "\nIt is here.\n")
+        self.assertEqual(len(wide[:39]), 39, "the text was longer than the window is wide")
+
+    def test_progress_cuts_the_blanks_that_cover_the_line_before_as_well(self):
+        """The window was made narrower after a line was written. The blanks that are to
+        cover that line are written as far as the window reaches now."""
+        out = Tty()
+        with contextlib.redirect_stdout(out):
+            terminal = setup.Terminal()
+            terminal.progress("The next recording is closed in 3 min 13 s, and more is said.")
+            self.columns = 40
+            terminal.progress("a minute")
+        self.assertEqual(out.getvalue().rpartition("\r")[2], "a minute".ljust(39))
+
     def test_progress_is_not_shown_where_a_line_cannot_be_replaced(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -1306,6 +1364,21 @@ class TheTerminal(unittest.TestCase):
             terminal.progress("three minutes")
             terminal.say("It is here.")
         self.assertEqual(out.getvalue(), "It is here.\n")
+
+
+class WhatTheWaitSays(unittest.TestCase):
+    """The line that the wait for the first recording shows, at every second."""
+
+    def test_no_line_is_longer_than_a_terminal_of_80_columns_can_replace(self):
+        """A line that fills all 80 columns has wrapped, so 79 characters are the most that
+        such a terminal shows in a row and replaces."""
+        kinds = set()
+        for hour in range(24):      # every hour of a day, those of two digits among them
+            for second in range(ring.PERIOD):
+                line = setup._waiting(T0 + hour * 3600 + second)
+                self.assertLessEqual(len(line), 79, line)
+                kinds.add(re.sub("[0-9]", "0", line))
+        self.assertEqual(len(kinds), 2, "the half minute after an end, and the countdown")
 
 
 class StartingARole(unittest.TestCase):

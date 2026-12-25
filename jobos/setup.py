@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import re
+import shutil
 import sys
 import time
 import unicodedata
@@ -151,10 +152,20 @@ class Terminal:
 
     def progress(self, text: str) -> None:
         """Show `text` in place of the progress line before it. Only a terminal can replace a
-        line; elsewhere a line for every second would fill a log, so none is written."""
+        line; elsewhere a line for every second would fill a log, so none is written.
+
+        The line is replaced by a carriage return, which takes the cursor to the start of
+        the row it is in. A line that reaches the terminal's last column has wrapped into a
+        second row, and the line after it would replace that row alone: every second would
+        leave a row behind. One column less than the terminal has is therefore the most that
+        is written: a longer text is cut there, and so are the blanks that cover the line
+        before.
+        """
         if not sys.stdout.isatty():
             return
-        sys.stdout.write("\r" + text.ljust(self._progress))
+        room = shutil.get_terminal_size().columns - 1
+        text = text[:room]
+        sys.stdout.write("\r" + text.ljust(min(self._progress, room)))
         sys.stdout.flush()
         self._progress = len(text)
 
@@ -234,12 +245,16 @@ def _waiting(now: float) -> str:
     the clock tells. A recording is closed at every end of a period. Whether this computer
     made one in a period is not known here before it has arrived, so nothing is said of the
     first recording: for half a minute after an end, that the recording of that period is on
-    its way if there is one, and otherwise how long it is to the next end."""
+    its way if there is one, and otherwise how long it is to the next end.
+
+    The line is replaced every second, so it has to fit into one row of the terminal
+    (`Terminal.progress`). Neither sentence is longer than 79 characters at any time of day,
+    which is what a terminal of 80 columns shows in a row and replaces."""
     closes = ring.period_end(int(now))
     closed = closes - ring.PERIOD
     if now - closed < ON_ITS_WAY_SECONDS:
-        return (f"The recording that was closed at {_shown(closed, '%H:%M')}, if this "
-                "computer made one, is on its way to the server.")
+        return (f"If this computer closed a recording at {_shown(closed, '%H:%M')}, it is on "
+                "its way to the server.")
     left = closes - int(now)
     return f"The next recording is closed in {left // 60} min {left % 60:02d} s."
 
@@ -561,7 +576,9 @@ class Setup:
 
         The recorder may have begun its first recording before the next end of a period or,
         on a slow computer, after it. So two ends are named before the wait, and the wait
-        itself says what `_waiting` gives for the moment."""
+        itself says what `_waiting` gives for the moment. How the waiting is ended is said
+        once before it begins, in a line of its own: the line that is replaced every second
+        has to fit into a row of the terminal."""
         waiting_since = self.clock()
         closes = ring.period_end(int(waiting_since))
         later = (f"Once a recording has arrived, `jobos server frame {self.slug}` saves a "
@@ -573,7 +590,7 @@ class Setup:
         if not self.wait:
             self.terminal.say(later)
             return
-        leave = "Ctrl-C ends the waiting, and the recorder goes on."
+        self.terminal.say("Ctrl-C ends the waiting, and the recorder goes on.")
         store = Store(run.store_path(self.dirs))
         try:
             try:
@@ -583,7 +600,7 @@ class Setup:
                             and segment["start"] >= self.began]
                     if mine or self.clock() >= waiting_since + FIRST_RECORDING_SECONDS:
                         break
-                    self.terminal.progress(f"{_waiting(self.clock())} {leave}")
+                    self.terminal.progress(_waiting(self.clock()))
                     self.sleep(1)
             except KeyboardInterrupt:
                 self.terminal.say("The waiting has ended. The recorder goes on recording.")
