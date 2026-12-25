@@ -17,7 +17,9 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs            POST /v1/owner/jobs
     POST /v1/owner/invites
     GET  /v1/owner/clients         POST /v1/owner/clients/<id>/revoke
-    GET  /v1/owner/jobs/<job>/segments
+    GET  /v1/owner/jobs/<job>/segments        the recordings, in the order of time; with
+                                              `after`, those above that arrival in the order
+                                              of their arrival, `limit` of them at most
     GET  /v1/owner/jobs/<job>/timeline        stretches of recording
     GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; `client`,
                                               once or more, names the pairings to look in
@@ -100,6 +102,13 @@ log = logging.getLogger("jobos.server")
 
 MAX_JSON_BYTES = 64 * 1024
 MAX_PIECE_BYTES = 64 * 1024 ** 2
+
+ARRIVALS_GIVEN = 100
+"""How many recordings one question with `after` is answered with, unless it asks for another
+number."""
+
+ARRIVALS_MOST = 1000
+"""The most recordings one question with `after` can ask for."""
 
 LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
@@ -286,8 +295,18 @@ class Service:
     def segments(self, job: str, query: dict[str, list[str]]) -> dict:
         self.store.job(job)
         track = query.get("track", [None])[0]
-        return {"segments": self.store.segments(job, _number(query, "start"),
-                                                _number(query, "end"), track)}
+        start, end, after = (_number(query, key) for key in ("start", "end", "after"))
+        if after is None:
+            return {"segments": self.store.segments(job, start, end, track)}
+        if start is not None or end is not None:
+            raise Refusal(400, "bad_query", "after goes with neither start nor end: it gives the "
+                                            "recordings in the order of their arrival, and those "
+                                            "two give them in the order of time")
+        limit = _number(query, "limit")
+        limit = ARRIVALS_GIVEN if limit is None else limit
+        if not 1 <= limit <= ARRIVALS_MOST:
+            raise Refusal(400, "bad_query", f"limit is between 1 and {ARRIVALS_MOST}")
+        return {"segments": self.store.arrived(after, limit, job, track)}
 
     def timeline(self, job: str, query: dict[str, list[str]]) -> dict:
         self.store.job(job)

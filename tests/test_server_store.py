@@ -627,7 +627,9 @@ class Upgrading(unittest.TestCase):
             self.assertEqual(len(found), len(rows), table)
             for row, old in zip(found, rows):
                 self.assertEqual(row[:len(old)], old, "what the row held, it still holds")
-                self.assertEqual(set(row[len(old):]) - {None}, set(), "the new columns are empty")
+                gained = dict(zip(self.columns(table)[len(old):], row[len(old):]))
+                gained.pop("arrival", None)     # every segment gets one
+                self.assertEqual(set(gained.values()) - {None}, set(), "the new columns are empty")
         client = store.client_by_token("token-of-schema-1")
         self.assertEqual((client.id, client.name, client.job, client.seen_at, client.status),
                          (self.CLIENT, "laptop", "acme", 250.0, {"paused": False}))

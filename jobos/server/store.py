@@ -21,7 +21,7 @@ from typing import Any, Callable
 
 from jobos.server import matching, notes, tasks
 
-SCHEMA = 2
+SCHEMA = 3
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -78,9 +78,12 @@ CREATE TABLE IF NOT EXISTS segments (
     received_at REAL NOT NULL,
     ended       INTEGER,
     pruned_at   REAL,
+    arrival     INTEGER,
     PRIMARY KEY (client, name)
 );
 CREATE INDEX IF NOT EXISTS segments_by_job_start ON segments (job, start);
+CREATE INDEX IF NOT EXISTS segments_by_arrival ON segments (arrival);
+CREATE INDEX IF NOT EXISTS segments_by_job_arrival ON segments (job, arrival);
 CREATE TABLE IF NOT EXISTS sound (
     client      TEXT NOT NULL REFERENCES clients(id),
     name        TEXT NOT NULL,
@@ -119,13 +122,19 @@ _STEPS = {
         # When the server deleted the segment's file, because video is kept for a limited time.
         "ALTER TABLE segments ADD COLUMN pruned_at REAL",
     ],
+    3: [
+        # The number that the server gave the delivery which the row describes. The rows that
+        # are there get theirs from `Store._number`.
+        "ALTER TABLE segments ADD COLUMN arrival INTEGER",
+    ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
 `_TABLES` describes the newest schema, which a new file gets at once. A column that is added
 there needs its statement here too, at the end of its table as `ALTER TABLE` puts it, so that
 an upgraded file and a new one are alike. A new table needs no step: opening a file creates
-the tables it lacks.
+the tables it lacks, and the indexes. That comes after the steps, so that an index of
+`_TABLES` can be of a column that a step adds.
 """
 
 
@@ -257,16 +266,45 @@ class Store:
                 raise StoreError("schema", f"{self.path} has schema {found}, and this JobOS "
                                            f"reads up to {SCHEMA}: a newer JobOS wrote it, "
                                            "and that is the one to run")
+            for step in range(found + 1, SCHEMA + 1):
+                for statement in _STEPS[step]:
+                    db.execute(statement)
             for statement in filter(None, map(str.strip, _TABLES.split(";"))):
                 db.execute(statement)
             notes.install(db)
             tasks.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
-            for step in range(found + 1, SCHEMA + 1):
-                for statement in _STEPS[step]:
-                    db.execute(statement)
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))
+            self._number(db)
+
+    def _number(self, db: sqlite3.Connection) -> None:
+        """Give an arrival to every segment that has none, in the order in which the server
+        took them.
+
+        These are the rows of a file that an older JobOS made. They are also what a server
+        of an older JobOS has recorded since: it goes on with the code it loaded when a
+        newer one is installed, also once a command of the newer one has brought this file
+        up to date. So they are looked for at every open and not in the step alone.
+        """
+        db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('arrival', '0')")
+        rows = db.execute("SELECT rowid FROM segments WHERE arrival IS NULL "
+                          "ORDER BY received_at, client, name").fetchall()
+        first = self._arrivals(db, len(rows))
+        db.executemany("UPDATE segments SET arrival = ? WHERE rowid = ?",
+                       [(arrival, row["rowid"]) for arrival, row in enumerate(rows, first)])
+
+    @staticmethod
+    def _arrivals(db: sqlite3.Connection, count: int) -> int:
+        """Give out the next `count` arrivals of this file. Returns the first of them.
+
+        The last one that was given out is kept in `meta`. The largest one among the
+        segments would not do in its place: where the newest of them were removed, it would
+        have numbers given out again that a program has worked through already.
+        """
+        [last] = db.execute("SELECT value FROM meta WHERE key = 'arrival'").fetchone()
+        db.execute("UPDATE meta SET value = ? WHERE key = 'arrival'", (str(int(last) + count),))
+        return int(last) + 1
 
     @contextlib.contextmanager
     def _write(self):
@@ -418,17 +456,22 @@ class Store:
 
         `ended` is when its file was last written, where the client said so. A segment whose
         file the server had deleted is in force again.
+
+        The row gets the next arrival of the records, also where it replaces one: a number
+        that is larger than every one given out before. It is given in the transaction that
+        writes the row, so that no row appears below an arrival that was there to be seen.
         """
         with self._write() as db:
+            arrival = self._arrivals(db, 1)
             db.execute(
                 "INSERT INTO segments "
-                "(client, name, job, track, start, bytes, sha256, received_at, ended) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "(client, name, job, track, start, bytes, sha256, received_at, ended, arrival) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (client, name) DO UPDATE SET job = excluded.job, "
                 "bytes = excluded.bytes, sha256 = excluded.sha256, "
                 "received_at = excluded.received_at, ended = excluded.ended, "
-                "pruned_at = NULL",
-                (client, name, job, track, start, size, sha256, self.clock(), ended))
+                "pruned_at = NULL, arrival = excluded.arrival",
+                (client, name, job, track, start, size, sha256, self.clock(), ended, arrival))
 
     def segments(self, job: str, start: int | None = None, end: int | None = None,
                  track: str | None = None) -> list[dict]:
@@ -445,6 +488,26 @@ class Store:
             query += " AND track = ?"
             values.append(track)
         return [dict(row) for row in self._all(query + " ORDER BY start, track, client", values)]
+
+    def arrived(self, after: int, limit: int, job: str | None = None,
+                track: str | None = None) -> list[dict]:
+        """The segments whose arrival is larger than `after`, the oldest arrival first and
+        `limit` of them at most: of every job, or of `job` alone.
+
+        A program that keeps the arrival of the last row it was given, and asks for what is
+        above it the next time, is given each delivery once. `received_at` cannot serve for
+        that: two deliveries can have the same one, and a clock can be set back.
+        """
+        query = "SELECT * FROM segments WHERE arrival > ?"
+        values: list[Any] = [after]
+        if job is not None:
+            query += " AND job = ?"
+            values.append(job)
+        if track is not None:
+            query += " AND track = ?"
+            values.append(track)
+        rows = self._all(query + " ORDER BY arrival LIMIT ?", [*values, limit])
+        return [dict(row) for row in rows]
 
     def kept(self, track: str, before: int) -> list[dict]:
         """The segments of `track`, of every job, that began before `before` and whose files
