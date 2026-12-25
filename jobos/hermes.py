@@ -108,9 +108,10 @@ def settings(dirs: paths.Dirs, job: str) -> dict[str, str]:
 
     The port in `server` is the one the server's settings name now. The server can be
     started on another later, so the plugin reads where it listens from the state file and
-    falls back on `server` only where it is given no such file."""
+    falls back on `server` only where it is given no such file. Of a settings file that the
+    server refuses, the standard error says what was left out (`run.command_settings`)."""
     run.owner_token(dirs)       # made on first use, so that the file is there to be read
-    listen = run.settings(dirs).get("listen") or run.DEFAULT_LISTEN
+    listen = run.command_settings(dirs).get("listen") or run.DEFAULT_LISTEN
     return {"job": job, "server": f"http://127.0.0.1:{run.parse_listen(listen)[1]}",
             "token_file": str(dirs.config / "owner-token"),
             "state_file": str(running.state_file(dirs))}

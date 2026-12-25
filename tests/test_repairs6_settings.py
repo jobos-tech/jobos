@@ -246,8 +246,7 @@ class Read(Home):
         self.assertEqual(said.count(" as the setting "), 1, said)
 
     def test_the_loose_read_itself_says_nothing(self):
-        """The setup and the installing of the plugin read with it, and print what they
-        printed before."""
+        """The setup reads with it, and prints what it printed before."""
         for wrong, wrote in REFUSED.items():
             with self.subTest(wrong=wrong):
                 self.write(wrote)
