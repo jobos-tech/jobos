@@ -61,6 +61,12 @@ On Windows, in PowerShell:
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
+On a Linux desktop that has `wget` and no `curl`, the line is:
+
+```
+wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
+```
+
 Either script installs JobOS for the account that runs it, with [uv](https://docs.astral.sh/uv/).
 If there is no `uv` command, and no uv in the directory that uv's own installer puts it into, it
 installs uv first, with that installer. Then it has uv put JobOS into its directory for tools,
