@@ -1,13 +1,14 @@
-/* The JobOS page: one job and one day of what a JobOS server recorded.
+/* The JobOS page: one job and one day of what a JobOS server recorded, and the messages of
+   the job's chats that await the person's reply, each with its draft.
 
    The page is served by the server itself to a browser on the same computer, and it only
    reads. It signs in with the ticket that stands after the # of the address which
    `jobos server page` prints: the ticket is taken out of the address at once and
    exchanged for a key, which is kept in this tab alone and sent with every request.
 
-   Whatever came from a recording, a computer or a transcript is put into the page as
-   text, through textContent, and never as markup. The job, the day, the computer and the
-   moment stand after the # of the address, so that a link to a moment can be kept. */
+   Whatever came from a recording, a computer, a transcript or a chat is put into the page
+   as text, through textContent, and never as markup. The job, the day, the computer and
+   the moment stand after the # of the address, so that a link to a moment can be kept. */
 
 (function () {
   "use strict";
@@ -22,7 +23,9 @@
     frame: "/v1/owner/jobs/{job}/frame",
     play: "/v1/owner/jobs/{job}/play",
     meetings: "/v1/owner/jobs/{job}/meetings",
-    transcript: "/v1/owner/jobs/{job}/meetings/{meeting}"
+    transcript: "/v1/owner/jobs/{job}/meetings/{meeting}",
+    tasks: "/v1/owner/jobs/{job}/tasks",
+    reader: "/v1/owner/jobs/{job}/reader"
   };
 
   /* The name the key has in the storage of this tab. */
@@ -36,6 +39,20 @@
   /* A meeting that began on the day before can reach into this one. The day's meetings
      are asked for from this many seconds before its start. */
   const REACH = 12 * 3600;
+
+  /* The tasks of the job are asked for again by themselves after this many milliseconds,
+     while the page is in front. */
+  const AGAIN = 60000;
+
+  /* How many events of the job's readers are listed, the newest. */
+  const EVENTS = 10;
+
+  /* How many characters of its message the line of a task shows, as the line of
+     `jobos server tasks` does. */
+  const FIRST = 80;
+
+  /* For how many milliseconds a button says that it has copied. */
+  const MOMENT = 2000;
 
   const SAYS = {
     signin: "This page shows what a JobOS server has recorded. To open it, run " +
@@ -63,7 +80,12 @@
     unplayable: "The browser cannot play this recording.",
     choose: "No moment is chosen.",
     heard: "A moment within a meeting shows here what was said in it.",
-    unsaid: "Nothing was said in this meeting that the recognizer made out."
+    unsaid: "Nothing was said in this meeting that the recognizer made out.",
+    nothing_read: "Nothing is read for this job yet: no reader has delivered its chats.",
+    nothing_open: "Nothing awaits you: no task of this job is open.",
+    copied: "The text is on the clipboard.",
+    not_copied: "The browser did not let this page copy. The text is selected: copy it " +
+      "yourself."
   };
 
   /* Where the transcript of a meeting stands, in words. */
@@ -74,6 +96,28 @@
     unavailable: "no transcript",
     failed: "no transcript"
   };
+
+  /* Where a task stands, in the words the page has for it wherever it says so, and the
+     order in which the tasks are listed: what awaits the person comes first. */
+  const AWAITS = {
+    ready: "draft ready to send",
+    working: "an agent is working on it",
+    new: "waiting for an agent"
+  };
+  const ORDER = ["ready", "working", "new"];
+
+  /* What a reader reported, in the words of `jobos server reader`. */
+  const REPORTED = {
+    mark_lost: "an unread mark was lost",
+    incomplete: "messages may be missing",
+    stuck: "cannot be read",
+    failing: "the reader keeps failing",
+    working: "the reader works again"
+  };
+
+  /* The errors of a delivery that read nothing through nobody's fault: another program had
+     the browser, or the person was looking at the reader's tab. */
+  const NO_FAULT = ["busy", "shown"];
 
   const state = {
     key: null,
@@ -94,7 +138,7 @@
 
   /* A request that is answered after a later one was made is dropped: each kind of
      request counts its own. */
-  const turnOf = { day: 0, screen: 0, heard: 0 };
+  const turnOf = { day: 0, screen: 0, heard: 0, tasks: 0 };
 
   /* The request for the screen that is under way: a picture or a recording. Once the
      person has chosen something else it is given up. The browser then closes it, and the
@@ -126,6 +170,7 @@
   const hourOf = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
   const longDay = new Intl.DateTimeFormat(undefined,
     { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const dated = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
   function make(tag, className, text) {
     const element = document.createElement(tag);
@@ -294,10 +339,16 @@
       /* A browser that keeps nothing has nothing to forget. */
     }
     state.key = null;
+    /* No job is chosen any more, so that a browser which signs in again is shown its job
+       anew, with the tasks of it. */
+    state.job = null;
     turnOf.day += 1;
+    turnOf.tasks += 1;
     quiet();
     byId("choose").hidden = true;
     byId("shown").hidden = true;
+    byId("ready").hidden = true;
+    byId("tasks").hidden = true;
     said.textContent = SAYS.unauthorized;
   }
 
@@ -405,6 +456,7 @@
   async function show(job, day, client, at) {
     const turn = ++turnOf.day;
     const date = dateOf(day);
+    const other = job !== state.job;
     state.job = job;
     state.day = day;
     state.start = seconds(date);
@@ -417,6 +469,11 @@
     byId("title").textContent = named(job).name + ", " + longDay.format(date);
     document.title = "JobOS: " + named(job).name + ", " + day;
     note();
+    if (other) {
+      /* The tasks belong to the job and to no day: they are asked for when a job is
+         chosen, and stay while the day changes. */
+      fresh();
+    }
     let answers;
     try {
       answers = await Promise.all([
@@ -896,6 +953,369 @@
       marked();
     }
   }
+
+  /* What awaits the person: the tasks of the job, each with its draft */
+
+  /* The tasks that are listed, by their number: the item of each and the elements of it
+     that are filled in. They are kept from one asking to the next and changed in place,
+     so that a list which is asked for again takes neither the keyboard's place nor what
+     is selected. */
+  let listed = {};
+
+  /* The lines above and below the list as they were last written, to write them anew only
+     where they have changed. */
+  let written = {};
+
+  /* Write words into an element that does not hold them yet. What stands there already is
+     left alone, and with it what is selected of it. */
+  function put(element, words) {
+    if (element.textContent !== words) {
+      element.textContent = words;
+    }
+  }
+
+  /* A text that somebody else wrote, as it stands within one line: every run of white
+     space, line breaks among it, is one space. */
+  function line(text) {
+    return text.split(/\s+/).filter(Boolean).join(" ");
+  }
+
+  /* The first words of a message as `jobos server tasks` shows them. */
+  function firstWords(text) {
+    const signs = Array.from(line(text));
+    if (!signs.length) {
+      return "(no words)";
+    }
+    return signs.length > FIRST ? signs.slice(0, FIRST).join("") + "..." : signs.join("");
+  }
+
+  function when(moment) {
+    return dated.format(new Date(moment * 1000));
+  }
+
+  /* An element for what somebody else wrote, a person or a model, within a line of the
+     page. It stands in an isolation of its own, so that a name which turns the direction
+     of writing does not reorder the page's own words around it. */
+  function quoted(className, text) {
+    return make("bdi", className, text);
+  }
+
+  /* Put parts into an element with a space between them, so that their words stay apart
+     wherever the page is read as text. */
+  function joined(holder, parts) {
+    parts.forEach(function (part, index) {
+      if (index) {
+        holder.appendChild(document.createTextNode(" "));
+      }
+      holder.appendChild(part);
+    });
+    return holder;
+  }
+
+  /* A new item of the list. `filled` writes into it what the server says of its task. */
+  function itemOf() {
+    const row = {
+      item: make("li", "task"),
+      line: make("div", "line"),
+      number: make("span", "number"),
+      who: quoted("who"),
+      where: quoted("where"),
+      stands: make("span", "stands"),
+      words: quoted("words"),
+      draft: null
+    };
+    joined(row.line, [row.number, joined(make("span", "about"), [
+      joined(make("span", "from"), [row.who, row.where]), row.stands, row.words])]);
+    row.item.appendChild(row.line);
+    return row;
+  }
+
+  /* Write what the server says of a task into its item: who asked, the conversation where
+     it has a title of its own, where the task stands, the first words of the message,
+     and under the line the draft, while the task has one that awaits the person. */
+  function filled(row, task) {
+    row.item.classList.toggle("ready", task.state === "ready");
+    put(row.number, String(task.id));
+    put(row.who, line(task.author));
+    /* A conversation with one person goes by that person's name, which the line has. */
+    put(row.where, line(task.title) === line(task.author) ? "" : line(task.title));
+    put(row.stands, AWAITS[task.state]);
+    put(row.words, firstWords(task.text));
+    if (task.draft === null) {
+      if (row.draft) {
+        row.item.removeChild(row.draft.block);
+        row.draft = null;
+      }
+      return;
+    }
+    if (!row.draft) {
+      row.draft = drafted();
+      row.item.insertBefore(row.draft.block, row.line.nextSibling);
+    }
+    put(row.draft.words, task.draft);
+  }
+
+  /* The draft of a task, whole and with its line breaks, and beside it the button that
+     copies it. */
+  function drafted() {
+    const block = make("div", "draft");
+    const words = make("p", "words");
+    const button = make("button", "button", "Copy the draft");
+    const denied = make("p", "trouble");
+    words.dir = "auto";
+    button.type = "button";
+    denied.setAttribute("role", "alert");
+    copier(button, words, denied);
+    block.appendChild(words);
+    block.appendChild(make("p", "copying")).appendChild(button);
+    block.appendChild(denied);
+    return { block: block, words: words };
+  }
+
+  /* Write a text to the clipboard, from which nothing in this script reads. */
+  function copy(text) {
+    try {
+      return navigator.clipboard.writeText(text);
+    } catch (error) {
+      /* A browser that gives a page no clipboard has no such function. */
+      return Promise.reject(error);
+    }
+  }
+
+  function selected(element) {
+    const range = document.createRange();
+    const selection = window.getSelection();
+    range.selectNodeContents(element);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  /* Have a button copy the text of `source`. The button says for a moment that it did.
+     Where the browser does not let the page copy, the page says so in `denied` and
+     selects the text, for the person to copy it. */
+  function copier(button, source, denied) {
+    const label = button.textContent;
+    let clicks = 0;
+    button.addEventListener("click", function () {
+      const click = ++clicks;
+      button.textContent = label;
+      denied.textContent = "";
+      byId("copied").textContent = "";
+      copy(source.textContent).then(function () {
+        button.textContent = "Copied";
+        byId("copied").textContent = SAYS.copied;
+        setTimeout(function () {
+          if (click === clicks) {
+            button.textContent = label;
+            byId("copied").textContent = "";
+          }
+        }, MOMENT);
+      }, function () {
+        denied.textContent = SAYS.not_copied;
+        selected(source);
+      });
+    });
+  }
+
+  /* Bring the list to what the server answered, task by task. A task that is listed keeps
+     its item, and only what has changed of it is written anew. */
+  function lay(tasks) {
+    const kept = {};
+    ordered(byId("open"), tasks.map(function (task) {
+      const row = listed[task.id] || itemOf();
+      filled(row, task);
+      kept[task.id] = row;
+      return row.item;
+    }));
+    listed = kept;
+  }
+
+  /* Bring the items of a list into the order `wanted`, and take out what is not among
+     them. The item that holds the keyboard's place, or else the one in which something is
+     selected, is never taken out of the page: the others are moved around it, because an
+     element that is moved loses both. */
+  function ordered(list, wanted) {
+    Array.from(list.children).forEach(function (item) {
+      if (wanted.indexOf(item) < 0) {
+        list.removeChild(item);
+      }
+    });
+    if (!wanted.length) {
+      return;
+    }
+    function holding(node) {
+      return wanted.findIndex(function (item) {
+        return item.contains(node);
+      });
+    }
+    let still = holding(document.activeElement);
+    if (still < 0) {
+      still = holding(window.getSelection().anchorNode);
+    }
+    if (still < 0) {
+      still = Math.max(0, wanted.findIndex(function (item) {
+        return item.parentNode === list;
+      }));
+    }
+    if (wanted[still].parentNode !== list) {
+      list.appendChild(wanted[still]);
+    }
+    for (let before = still - 1; before >= 0; before -= 1) {
+      if (wanted[before + 1].previousSibling !== wanted[before]) {
+        list.insertBefore(wanted[before], wanted[before + 1]);
+      }
+    }
+    for (let after = still + 1; after < wanted.length; after += 1) {
+      if (wanted[after - 1].nextSibling !== wanted[after]) {
+        list.insertBefore(wanted[after], wanted[after - 1].nextSibling);
+      }
+    }
+  }
+
+  /* An element of the page's own words with what is quoted among them: a word of the page
+     is given as text, and what a computer or a person wrote as `{ quoted: text }`. */
+  function worded(tag, className, parts) {
+    const element = make(tag, className);
+    parts.forEach(function (part) {
+      element.appendChild(typeof part === "string"
+        ? document.createTextNode(part) : quoted("", part.quoted));
+    });
+    return element;
+  }
+
+  /* Write the lines of `holder` anew if they are not the ones that stand in it. */
+  function lines(holder, tag, className, all) {
+    const now = JSON.stringify(all);
+    if (written[holder.id] !== now) {
+      written[holder.id] = now;
+      empty(holder);
+      all.forEach(function (parts) {
+        holder.appendChild(worded(tag, className, parts));
+      });
+    }
+  }
+
+  /* Where the last delivery of a reader failed, the page says so above the list, in the
+     words of `jobos server reader`. A delivery that read nothing through nobody's fault
+     is no failure. */
+  function failed(readers, name) {
+    lines(byId("failing"), "p", "trouble", readers.filter(function (reader) {
+      return reader.error && NO_FAULT.indexOf(reader.error) < 0;
+    }).map(function (reader) {
+      return [
+        { quoted: name(reader) },
+        ", " + reader.source + ": last delivery " + when(reader.last) + ", " +
+          (reader.good === null ? "no good one yet" : "last good one " + when(reader.good)) +
+          "; the last one failed, ",
+        { quoted: [reader.error, reader.detail].map(line).filter(Boolean).join(": ") },
+        " (" + reader.failed + " failed in a row)"
+      ];
+    }));
+  }
+
+  /* The newest events of the job's readers stand under the tasks, in the words of
+     `jobos server reader`. A kind of event that the page does not know is shown by its
+     word. */
+  function reported(events, name) {
+    lines(byId("events"), "li", "", events.map(function (event) {
+      const parts = [
+        when(event.at) + ", ",
+        { quoted: name(event) },
+        ": " + (REPORTED[event.kind] || event.kind)
+      ];
+      return event.title ? parts.concat([", ", { quoted: line(event.title) }]) : parts;
+    }));
+    byId("reported").hidden = !events.length;
+  }
+
+  /* Ask for what awaits the person, and show it: when a job is chosen, when the person
+     asks for it, and by itself. What the page shows stays until the answer is there, and
+     where none comes the page says so and keeps what it shows. */
+  async function look() {
+    const turn = ++turnOf.tasks;
+    const awaited = byId("awaited");
+    let answers;
+    let found = null;
+    try {
+      answers = await Promise.all([
+        ask("tasks", { job: state.job }, { state: "open" }),
+        ask("reader", { job: state.job }, { events: EVENTS }),
+        ask("clients")
+      ]);
+      answers = await Promise.all(answers.map(function (answer) {
+        return answer.json();
+      }));
+    } catch (error) {
+      found = error;
+    }
+    /* An answer that comes when the page has asked anew, for this job or for another, is
+       dropped, and so is the news that none came. */
+    if (turn !== turnOf.tasks) {
+      return;
+    }
+    if (found) {
+      awaited.textContent = sentence(found);
+      return;
+    }
+    /* The server gives the newest first, and the sort keeps that order within each
+       state. */
+    const tasks = answers[0].tasks.slice().sort(function (one, other) {
+      return ORDER.indexOf(one.state) - ORDER.indexOf(other.state);
+    });
+    const ready = tasks.filter(function (task) {
+      return task.state === "ready";
+    }).length;
+    const names = {};
+    answers[2].clients.forEach(function (client) {
+      names[client.id] = line(client.name);
+    });
+    /* A computer goes by its name, and by its identifier where it is no longer known. */
+    function name(row) {
+      return names[row.client] || row.client;
+    }
+    lay(tasks);
+    failed(answers[1].readers, name);
+    reported(answers[1].events, name);
+    put(byId("ready-count"), ready + (ready === 1 ? " draft" : " drafts") + " ready to send");
+    byId("ready").hidden = !ready;
+    put(awaited, tasks.length ? ""
+      : (answers[1].readers.length ? SAYS.nothing_open : SAYS.nothing_read));
+  }
+
+  /* A job is chosen: its tasks are asked for, and nothing of another job's stays. */
+  function fresh() {
+    listed = {};
+    written = {};
+    empty(byId("open"));
+    empty(byId("failing"));
+    empty(byId("events"));
+    byId("reported").hidden = true;
+    byId("ready").hidden = true;
+    byId("awaited").textContent = "";
+    byId("tasks").hidden = false;
+    look();
+  }
+
+  byId("again").addEventListener("click", function () {
+    look();
+  });
+
+  /* By itself the page asks while somebody can see it: a tab that is hidden asks for
+     nothing. */
+  setInterval(function () {
+    if (state.key && state.job && document.visibilityState === "visible") {
+      look();
+    }
+  }, AGAIN);
+
+  /* The link at the top leads down to the tasks. What stands after the # of the address
+     is the page's own, so the link does not go by the address: the tasks are brought into
+     view, and the keyboard's place with them. */
+  byId("to-tasks").addEventListener("click", function (event) {
+    event.preventDefault();
+    byId("tasks").scrollIntoView({ block: "start" });
+    byId("tasks-head").focus({ preventScroll: true });
+  });
 
   /* The job and the day */
 

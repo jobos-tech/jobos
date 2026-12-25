@@ -30,9 +30,9 @@ LIMIT = 120_000
 # What stands for the parts of an address that the script fills in.
 PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12"}
 
-# What a page key reads and the script does not ask for yet: the page shows no tasks so far.
-UNASKED = ("/v1/owner/jobs/acme/tasks", "/v1/owner/jobs/acme/tasks/12",
-           "/v1/owner/jobs/acme/reader")
+# What a page key reads and the script does not ask for yet: the page lists the tasks and
+# opens none so far.
+UNASKED = ("/v1/owner/jobs/acme/tasks/12",)
 
 
 def read(name):
@@ -107,11 +107,17 @@ class Markup(unittest.TestCase):
                   for name, value in element.attrs.items()
                   if name in ("href", "src", "srcset", "poster", "data", "action", "formaction",
                               "background", "ping", "manifest")]
-        self.assertEqual(sorted(loaded), [("link", "href", "/page/page.css"),
+        self.assertEqual(sorted(loaded), [("a", "href", "#tasks"),
+                                          ("link", "href", "/page/page.css"),
                                           ("script", "src", "/page/page.js")])
-        for _, _, address in loaded:
-            self.assertIn(address, page.FILES, "the server serves it")
-        self.assertEqual(self.named("iframe", "object", "embed", "base", "form", "a"), [])
+        for tag, _, address in loaded:
+            if tag == "a":
+                # The one link leads to a place on the page itself.
+                self.assertIn(address.removeprefix("#"), self.ids)
+            else:
+                self.assertIn(address, page.FILES, "the server serves it")
+        self.assertEqual(self.named("iframe", "object", "embed", "base", "form"), [])
+        self.assertEqual(len(self.named("a")), 1)
 
     def test_every_element_the_script_looks_up_is_on_the_page(self):
         looked_up = set(re.findall(r'byId\("([^"]+)"\)', read("page.js")))
@@ -124,7 +130,8 @@ class Markup(unittest.TestCase):
         # Without its script the page shows one sentence, and nothing that looks like a day.
         hidden = {element.attrs.get("id") for element in self.elements
                   if "hidden" in element.attrs}
-        self.assertLessEqual({"choose", "shown", "picture", "player"}, hidden)
+        self.assertLessEqual({"choose", "shown", "picture", "player", "ready", "tasks",
+                              "reported"}, hidden)
         (said,) = [element for element in self.elements if element.attrs.get("id") == "said"]
         self.assertIn("script", said.text())
 
@@ -204,6 +211,52 @@ class Files(unittest.TestCase):
                 self.assertNotIn(markup, self.script)
         self.assertIn("element.textContent = text;", self.script)
 
+    def test_the_script_writes_what_a_button_names_to_the_clipboard_and_reads_nothing_from_it(
+            self):
+        """A page that could read the clipboard would see whatever the person copied last."""
+        self.assertEqual(re.findall(r"clipboard\s*\.\s*(\w+)", self.script), ["writeText"])
+        self.assertEqual(self.script.count("navigator.clipboard.writeText(text)"), 1)
+        (copy,) = re.findall(r"function copy\(text\) \{(.*?)\n  \}", self.script, re.DOTALL)
+        self.assertIn("return navigator.clipboard.writeText(text);", copy)
+        # One function writes, and a button's click is all that calls it: with the text of
+        # the element that the button stands beside.
+        self.assertEqual(re.findall(r"\bcopy\((.*?)\)", self.script),
+                         ["text", "source.textContent"])
+        self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
+                         ["button, words, denied", "button, source, denied"])
+        self.assertIn("put(row.draft.words, task.draft);", self.script)
+        for other in ("readText", "clipboard.read", "clipboardData", "ClipboardItem",
+                      "execCommand", '"paste"', '"copy"', '"cut"', "onpaste", "oncopy"):
+            with self.subTest(other=other):
+                self.assertNotIn(other, self.script)
+
+    def test_the_tasks_are_asked_for_once_a_minute_and_only_while_the_page_is_in_front(self):
+        self.assertIn("const AGAIN = 60000;", self.script)
+        self.assertEqual(self.script.count("setInterval("), 1)
+        (by_itself,) = re.findall(r"setInterval\(function \(\) \{(.*?)\}, AGAIN\);",
+                                  self.script, re.DOTALL)
+        self.assertEqual(by_itself.split(), 'if (state.key && state.job && '
+                         'document.visibilityState === "visible") { look(); }'.split())
+
+    def test_a_state_is_said_in_words_of_the_page_and_never_in_the_servers_word(self):
+        (block,) = re.findall(r"const AWAITS = \{(.*?)\};", self.script, re.DOTALL)
+        words = dict(re.findall(r'(\w+): "([^"]*)"', block))
+        self.assertEqual(sorted(words), ["new", "ready", "working"])
+        for state, said in words.items():
+            with self.subTest(state=state):
+                self.assertNotIn(said, words, "a word of the server")
+                self.assertGreater(len(said.split()), 2)
+        self.assertIn('const ORDER = ["ready", "working", "new"];', self.script)
+
+    def test_the_link_to_the_tasks_does_not_go_by_the_address(self):
+        """What stands after the # is the job, the day and the moment. A link that went
+        there by the address would write the place of the tasks over them."""
+        (link,) = re.findall(r'byId\("to-tasks"\)\.addEventListener\("click", function '
+                             r'\(event\) \{(.*?)\n  \}\);', self.script, re.DOTALL)
+        self.assertEqual(link.split()[0], "event.preventDefault();")
+        self.assertIn('byId("tasks").scrollIntoView(', link)
+        self.assertIn('byId("tasks-head").focus(', link)
+
     def test_a_day_is_found_by_its_date_and_never_by_adding_24_hours(self):
         self.assertIn("date.getDate() + 1", self.script)
         self.assertIn("date.getDate() + by", self.script)
@@ -229,8 +282,9 @@ class Files(unittest.TestCase):
         """The hours under the bars too. Written in one way for every reader, they would
         say 15 beside a meeting at 3 PM."""
         written = re.findall(r"new Intl\.DateTimeFormat\(([^,]+),", self.script)
-        self.assertEqual(written, ["undefined"] * 4, "a time, a time without seconds, an "
-                         "hour and a day, each in the browser's own language")
+        self.assertEqual(written, ["undefined"] * 5, "a time, a time without seconds, an "
+                         "hour, a day and a day with its time, each in the browser's own "
+                         "language")
         for other in ("getHours", "getMinutes", "getSeconds", "toLocale", "toISOString",
                       "toTimeString", "hour12", "hourCycle"):
             with self.subTest(other=other):

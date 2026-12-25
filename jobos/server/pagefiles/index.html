@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="One job and one day of what a JobOS server recorded: where each computer was recorded, the meetings, the screen at a moment, and the recording played from there.">
+<meta name="description" content="One job and one day of what a JobOS server recorded: where each computer was recorded, the meetings, the screen at a moment, and the recording played from there. And the messages of the job's chats that await a reply, each with its draft.">
 <title>JobOS: a day of recording</title>
 <link rel="stylesheet" href="/page/page.css">
 <script src="/page/page.js" defer></script>
@@ -33,6 +33,7 @@
 
 <main class="wrap">
   <h1 id="title">A day of recording</h1>
+  <p id="ready" class="count" hidden><a id="to-tasks" href="#tasks"><span id="ready-count"></span> <span aria-hidden="true">&darr;</span></a></p>
   <p id="said" class="said" role="status" aria-live="polite">This page needs its script, which the browser has not run.</p>
 
   <div id="shown" hidden>
@@ -69,6 +70,22 @@
       <ul id="meetings" class="meetings"></ul>
     </section>
   </div>
+
+  <section id="tasks" class="part" aria-labelledby="tasks-head" hidden>
+    <div class="head">
+      <h2 id="tasks-head" tabindex="-1">Tasks</h2>
+      <button type="button" id="again" class="quiet">Look again</button>
+    </div>
+    <p class="hint">Each message in this job's chats that awaits your reply is a task here, and the job's agent drafts the reply. A draft that is ready stands under its task: copy it, paste it into the chat and send it there yourself. JobOS sends nothing.</p>
+    <div id="failing" class="failing"></div>
+    <p id="awaited" class="said" role="status" aria-live="polite"></p>
+    <ul id="open" class="tasks"></ul>
+    <div id="reported" class="reported" hidden>
+      <h3>What the readers reported</h3>
+      <ul id="events" class="events"></ul>
+    </div>
+    <p id="copied" class="visually-hidden" role="status" aria-live="polite"></p>
+  </section>
 </main>
 
 </body>

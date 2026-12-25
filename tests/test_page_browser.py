@@ -45,9 +45,13 @@ def chrome():
     return mac if os.path.exists(mac) else None
 
 
-def loaded(program, home, address):
+def loaded(program, home, address, budget=20000):
     """The page at `address` as a Chrome leaves it once its script has run: its markup.
-    Raises `unittest.SkipTest` where the Chrome does not run."""
+    Raises `unittest.SkipTest` where the Chrome does not run.
+
+    The Chrome reads the page when `budget` milliseconds of the page's own time have
+    passed. That time stands still while the page waits for the server and runs on at once
+    while it waits for nothing, so a minute of it takes no minute."""
     environment = {**os.environ, "HOME": str(home), "TMPDIR": str(home), "TZ": "UTC",
                    "XDG_CONFIG_HOME": str(home / "config"),
                    "XDG_CACHE_HOME": str(home / "cache")}
@@ -55,7 +59,7 @@ def loaded(program, home, address):
              "--disable-gpu", "--disable-extensions", "--disable-background-networking",
              "--disable-component-update", "--disable-sync", "--mute-audio",
              "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-             f"--user-data-dir={home / 'profile'}", "--virtual-time-budget=20000",
+             f"--user-data-dir={home / 'profile'}", f"--virtual-time-budget={budget}",
              "--dump-dom", address]
     # A session of its own, so that everything the Chrome started ends with it.
     started = subprocess.Popen(words, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -192,6 +196,9 @@ class SignedOut(Served):
         self.assertIn("hidden", self.one(self.page, id="shown").attrs)
         self.assertIn("hidden", self.one(self.page, id="choose").attrs)
         self.assertEqual(self.found(self.page, klass="bar"), [])
+        for name in ("ready", "tasks"):
+            self.assertIn("hidden", self.one(self.page, id=name).attrs, name)
+        self.assertEqual(self.found(self.page, klass="task"), [])
         self.assertIsNotNone(self.service.page.exchange(self.ticket), "the ticket was not used")
 
 
