@@ -5,9 +5,9 @@ description: Use when asked for the daily pass. Makes the day's records.
 
 # The daily pass
 
-This pass writes the records of the job that this agent works for: the record of each
-meeting that has a transcript and no record of it yet, and the record of today. It uses the
-`jobos_` tools and nothing else. Do its steps in this order.
+This pass writes the records of the job that this agent works for: the records of its
+meetings, and then the record of today. It uses the `jobos_` tools and nothing else. Do its
+steps in this order.
 
 1. **Find the meetings.** Ask `jobos_meetings` for the last fourteen days (`days` is 14).
    Take each meeting whose `transcript` is `ready` and whose `record` is `none` or `older`,

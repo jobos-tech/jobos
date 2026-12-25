@@ -225,12 +225,18 @@ class Job(unittest.TestCase):
         self.assertEqual(evening.PROMPT, (
             "Make the records of this job as the skill above says: the records of the "
             "meetings first, and then the record of the day."))
-        # The module says of itself what it asks of a run.
+        # The module says of itself what it asks of a run, and the skill says in its first
+        # lines what it is for. Which meetings get a record is said once, in the skill's
+        # first step.
         said = " ".join((evening.__doc__ or "").split())
+        skill = Path(evening.__file__).parent / "skills" / evening.SKILL / "SKILL.md"
+        first = " ".join(skill.read_text(encoding="utf-8").partition("\n1. ")[0].split())
+        self.assertIn("This pass writes the records of the job", first)
         for words in ("no record", "that has a transcript"):
             with self.subTest(words=words):
                 self.assertNotIn(words, evening.PROMPT)
                 self.assertNotIn(words, said)
+                self.assertNotIn(words, first)
 
     def test_a_job_that_was_made_with_an_earlier_prompt_gets_this_one(self):
         self.start("18:30")
