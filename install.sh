@@ -82,11 +82,18 @@ main() {
     echo
     if [ "$(command -v jobos)" = "$jobos" ]; then
         echo "    jobos setup"
-    else
-        echo "    \"$jobos\" setup"
-        echo
+        return 0
+    fi
+    echo "    \"$jobos\" setup"
+    echo
+    # `uv tool update-shell` helps a shell that finds uv by its name. One that does not, as
+    # the one that uv's installer has just run in, cannot run that command either.
+    if command -v uv >/dev/null 2>&1; then
         echo "This shell does not find the jobos command by its name yet. \`uv tool update-shell\`"
         echo "puts it on the PATH of terminals that are opened afterward."
+    else
+        echo "This shell finds neither jobos nor uv by its name yet. Open a new terminal:"
+        echo "uv's installer has put both on the PATH of terminals opened afterward."
     fi
 }
 

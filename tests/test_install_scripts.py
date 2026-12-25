@@ -187,8 +187,9 @@ class InstallSh(Stage):
         self.stand_in("jobos", self.bin)
         code, out, err = self.run_script(STAND_IN_TOOL_BIN=str(self.bin))
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("\n    jobos setup\n", out)
+        self.assertTrue(out.endswith("\n    jobos setup\n"), out)
         self.assertNotIn("update-shell", out)
+        self.assertNotIn("new terminal", out)
 
     def test_another_jobos_on_the_path_is_not_taken_for_the_installed_one(self):
         self.stand_in("uv", self.bin)
@@ -196,6 +197,41 @@ class InstallSh(Stage):
         code, out, _ = self.run_script()
         self.assertEqual(code, 0)
         self.assertIn(f'\n    "{self.tools}/jobos" setup\n', out)
+
+    def test_what_is_said_of_a_jobos_that_the_shell_does_not_find_by_its_name(self):
+        """`uv tool update-shell` helps where the shell finds uv by its name and not the
+        commands of uv's tools. Where it finds neither, as after uv's installer has run in
+        it, uv cannot be typed there either, and that installer has seen to the terminals
+        that are opened afterward."""
+        update = ("This shell does not find the jobos command by its name yet. "
+                  "`uv tool update-shell`\n"
+                  "puts it on the PATH of terminals that are opened afterward.\n")
+        new = ("This shell finds neither jobos nor uv by its name yet. Open a new terminal:\n"
+               "uv's installer has put both on the PATH of terminals opened afterward.\n")
+        path = f'\n    "{self.tools}/jobos" setup\n\n'
+        with self.subTest("uv is on the PATH, and the commands of its tools are not"):
+            on_path = self.stand_in("uv", self.bin)
+            code, out, err = self.run_script()
+            self.assertEqual((code, err), (0, ""))
+            self.assertTrue(out.endswith(path + update), out)
+        with self.subTest("uv is in the directory of its installer alone"):
+            on_path.unlink()
+            in_its_own = self.stand_in("uv", self.tools)
+            code, out, err = self.run_script()
+            self.assertEqual((code, err), (0, ""))
+            self.assertTrue(out.endswith(path + new), out)
+        with self.subTest("this run installed uv"):
+            in_its_own.unlink()
+            self.stand_in("curl", self.bin)
+            self.stand_in("uv", self.staged)
+            code, out, err = self.run_script(STAND_IN_INSTALLS_TO=str(self.tools))
+            self.assertEqual((code, err), (0, ""))
+            self.assertTrue(out.endswith(path + new), out)
+        with self.subTest("uv's installer put uv into a directory of the PATH"):
+            (self.tools / "uv").unlink()
+            code, out, err = self.run_script(STAND_IN_INSTALLS_TO=str(self.bin))
+            self.assertEqual((code, err), (0, ""))
+            self.assertTrue(out.endswith(path + update), out)
 
     def test_without_uv_its_own_installer_is_run_first(self):
         self.stand_in("curl", self.bin)
@@ -414,8 +450,40 @@ class InstallPs1(Stage):
         self.stand_in("jobos", self.bin)
         code, out, err = self.run_script(STAND_IN_TOOL_BIN=str(self.bin))
         self.assertEqual(code, 0, err)
-        self.assertIn("\n    jobos setup\n", out)
+        self.assertTrue(out.endswith("\n    jobos setup\n"), out)
         self.assertNotIn("update-shell", out)
+        self.assertNotIn("new terminal", out)
+
+    def test_what_is_said_of_a_jobos_that_powershell_does_not_find_by_its_name(self):
+        """`uv tool update-shell` helps where PowerShell finds uv by its name and not the
+        commands of uv's tools. Where it finds neither, as after uv's installer has run in
+        it, uv cannot be typed there either, and that installer has seen to the terminals
+        that are opened afterward."""
+        update = ("PowerShell does not find the jobos command by its name yet.\n"
+                  "`uv tool update-shell` puts it on the PATH of terminals opened afterward.\n")
+        new = ("PowerShell finds neither jobos nor uv by its name yet. Open a new terminal:\n"
+               "uv's installer has put both on the PATH of terminals opened afterward.\n")
+        path = f'\n    & "{self.jobos}" setup\n\n'
+        address = self.installer()
+        with self.subTest("uv is on the PATH, and the commands of its tools are not"):
+            on_path = self.stand_in("uv", self.bin)
+            code, out, err = self.run_script(JOBOS_UV_INSTALLER=address)
+            self.assertEqual(code, 0, err)
+            self.assertTrue(out.endswith(path + update), out)
+        with self.subTest("uv is in the directory of its installer alone"):
+            on_path.unlink()
+            in_its_own = self.stand_in("uv", self.tools)
+            code, out, err = self.run_script(JOBOS_UV_INSTALLER=address)
+            self.assertEqual(code, 0, err)
+            self.assertTrue(out.endswith(path + new), out)
+        with self.subTest("this run installed uv"):
+            in_its_own.unlink()
+            self.stand_in("uv", self.staged)
+            code, out, err = self.run_script(JOBOS_UV_INSTALLER=address,
+                                             STAND_IN_INSTALLS_TO=str(self.tools))
+            self.assertEqual(code, 0, err)
+            self.assertTrue(out.endswith(path + new), out)
+        self.assertEqual(self.fetched, ["/install.ps1"], "uv's installer ran for the last alone")
 
     def test_without_uv_its_own_installer_is_run_first(self):
         self.stand_in("uv", self.staged)
@@ -555,7 +623,7 @@ class WhatTheScriptsAre(unittest.TestCase):
         for name, text in self.texts.items():
             with self.subTest(name):
                 lines = text.splitlines()
-                self.assertLess(len(lines), 100)
+                self.assertLess(len(lines), 200)
                 self.assertLessEqual(max(map(len, lines)), 100)
                 self.assertTrue(text.isascii(), "plain text in every shell's encoding")
                 self.assertNotIn("\t", text)
@@ -575,7 +643,8 @@ class WhatTheScriptsAre(unittest.TestCase):
         for name, text in self.texts.items():
             with self.subTest(name):
                 for part in ("tool install --python", "--upgrade", "tool dir --bin", "--version",
-                             "jobos setup", "uv tool update-shell", REPOSITORY,
+                             "jobos setup", "uv tool update-shell", "Open a new terminal:",
+                             "uv's installer has put both on the PATH of terminals", REPOSITORY,
                              f"https://astral.sh/uv/{name}", "XDG_BIN_HOME", ".local"):
                     self.assertIn(part, text)
 

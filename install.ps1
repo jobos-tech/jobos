@@ -84,13 +84,21 @@
         Write-Host "Installed: $version"
         Write-Host "Set this computer up with:"
         Write-Host ""
-        if ((Find-Program "jobos") -eq $jobos) {
+        $named = (Find-Program "jobos") -eq $jobos
+        if ($named) {
             Write-Host "    jobos setup"
         } else {
             Write-Host ('    & "{0}" setup' -f $jobos)
             Write-Host ""
+        }
+        # `uv tool update-shell` helps a PowerShell that finds uv by its name. One that does
+        # not, as the one that uv's installer has just run in, cannot run that command either.
+        if (-not $named -and (Find-Program "uv")) {
             Write-Host 'PowerShell does not find the jobos command by its name yet.'
             Write-Host '`uv tool update-shell` puts it on the PATH of terminals opened afterward.'
+        } elseif (-not $named) {
+            Write-Host "PowerShell finds neither jobos nor uv by its name yet. Open a new terminal:"
+            Write-Host "uv's installer has put both on the PATH of terminals opened afterward."
         }
     } catch {
         [Console]::Error.WriteLine("jobos: " + $_.Exception.Message)
