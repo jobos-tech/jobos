@@ -1660,7 +1660,7 @@ class Tabs(Tool):
                 self.forget()
                 self.assertEqual(made.tabs(), [])
                 self.assertEqual(self.calls(), [])
-                self.assertEqual(failure(made.key, tab, "Escape").code, "refused")
+                self.assertEqual(failure(made.key, tab, "Escape").code, "replaced")
                 self.assertEqual(self.calls(), [])
                 made.open("about:blank")
                 self.assertEqual(self.asked()[:3], [["close"], ["tab", "new", "about:blank"],
@@ -1705,7 +1705,7 @@ class Tabs(Tool):
         self.assertEqual(self.addresses(), [])
         self.assertEqual(len(self.state()["tabs"]), 1, "the person's tab stays")
         self.assertEqual(made.tabs(), [])
-        self.assertEqual(failure(made.frame, tab).code, "refused")
+        self.assertEqual(failure(made.frame, tab).code, "replaced")
         self.assertEqual(self.asked(), [["close"]])
         # A session an earlier run left is ended too, though this run has not begun one.
         self.made().open(self.CHAT)
@@ -1731,12 +1731,11 @@ STEPS = (("load", ("https://example.com/",)), ("evaluate", ("() => 1",)), ("fram
 
 
 class Refusals(Tool):
-    def refused(self, made, tab):
+    def refused(self, made, tab, error=browser.refusal()):
         for name, arguments in STEPS:
             with self.subTest(step=name, tab=tab.id):
-                error = failure(getattr(made, name), tab, *arguments)
-                self.assertEqual((error.code, error.message),
-                                 ("refused", browser.refusal().message))
+                said = failure(getattr(made, name), tab, *arguments)
+                self.assertEqual((said.code, said.message), (error.code, error.message))
 
     def test_what_is_no_identifier_of_the_browsers_is_refused_and_nothing_is_asked(self):
         made, tab = self.started()
@@ -1747,10 +1746,11 @@ class Refusals(Tool):
         made.key(Tab(tab.id, "", "", False), "Escape")
         self.assertEqual(self.where(), {tab.id}, "the identifier is all of a tab that is read")
 
-    def test_a_caller_that_has_begun_nothing_refuses_every_tab_and_asks_nothing(self):
+    def test_a_caller_without_a_session_has_none_of_the_tabs_and_asks_nothing(self):
         made, tab = self.started()
         self.forget()
-        self.refused(self.made(), tab)
+        self.refused(self.made(), tab, browser.replaced())
+        self.refused(self.made(), Tab("t2", tab.url, "", True))
         self.assertEqual(self.calls(), [])
 
     def test_the_tab_group_decides_nothing(self):
@@ -1917,7 +1917,7 @@ class Held(Tool):
         self.assertEqual(self.asked(), [EVERY, OWN, ["tab", "close", "t2"]])
         self.forget()
         self.assertEqual(made.tabs(), [])
-        self.assertEqual(failure(made.key, tab, "Escape").code, "refused")
+        self.assertEqual(failure(made.key, tab, "Escape").code, "replaced")
         self.assertEqual(self.calls(), [], "a session without a tab is asked nothing")
         made.open(self.CHAT)
         self.assertEqual(self.asked()[:2], [["close"], ["tab", "new", self.CHAT]])
@@ -1947,11 +1947,15 @@ class Held(Tool):
         made.key(chat, "Escape")
 
     def test_a_session_that_was_ended_meanwhile_has_none_of_the_callers_tabs(self):
-        made, tab = self.started()
+        made, chat = self.started(self.CHAT, self.MAIL)
         self.tool("close")              # as another caller for the job ends the session
         self.forget()
-        self.assertEqual(failure(made.key, tab, "Escape").code, "replaced")
-        self.assertEqual(self.asked(), [EVERY, OWN])
+        for tab in (chat, self.held[1], chat):
+            error = failure(made.key, tab, "Escape")
+            self.assertEqual((error.code, error.message),
+                             ("replaced", browser.replaced().message))
+        self.assertIn("has ended", browser.replaced().message)
+        self.assertEqual(self.asked(), [EVERY, OWN], "one of them is looked for")
         self.assertFalse(self.state()["running"], "nothing is begun for it")
         self.forget()
         self.assertEqual(made.tabs(), [])

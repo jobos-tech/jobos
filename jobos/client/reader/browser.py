@@ -144,11 +144,12 @@ def closed() -> BrowserError:
 
 def replaced() -> BrowserError:
     """The error for a tab that is no longer the one a caller holds. A browser gives a tab
-    that it unloads another identifier, and what else can stand in a tab's place has not all
-    been seen. The caller lists the tabs anew and finds its page by the address."""
+    that it unloads another identifier, a session that has ended has none of its tabs any
+    more, and what else can stand in a tab's place has not all been seen. The caller lists
+    the tabs anew and finds its page by the address, or opens it again."""
     return BrowserError("replaced", "The tab is no longer the one the reader held: the "
-                                    "browser has unloaded it since, or has another in its "
-                                    "place.")
+                                    "browser has unloaded it since or has another in its "
+                                    "place, or the reader's session there has ended.")
 
 
 def unloaded() -> BrowserError:
@@ -873,8 +874,10 @@ class ChromeUse:
         the session's own. The steps that follow are asked under the name in that row."""
         self._in_time(doing)
         held = getattr(tab, "id", None)
-        if not isinstance(held, str) or not _TARGET.fullmatch(held) or not self._begun:
+        if not isinstance(held, str) or not _TARGET.fullmatch(held):
             raise refusal()
+        if not self._begun:
+            raise replaced()        # the session that had the tab is gone, and it with it
         rows = self._mine()
         for row in rows:
             if row["targetId"] == held:
