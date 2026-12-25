@@ -11,6 +11,9 @@ That is a capture module, chosen by `sys.platform`:
     macos     ScreenCaptureKit, through the helper application
     windows   Desktop Duplication through ffmpeg; WASAPI for sound
 
+An installed Python package can bring another capture module, which the setting `capture` of
+the recorder then names. `modules` finds it.
+
 `shared` holds what the macOS and Windows modules have in common.
 
 A capture module provides one class, `Capture(cfg, writers, die_with_parent)`. The supervisor

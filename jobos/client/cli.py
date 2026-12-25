@@ -353,7 +353,7 @@ def _run(args: argparse.Namespace) -> int:
     either and left running. When the recorder fails, the program ends with it: one line says
     what failed, and the traceback is in the recorder's log.
     """
-    from jobos.client.recorder import AlreadyRunning, supervisor
+    from jobos.client.recorder import AlreadyRunning, modules, supervisor
 
     dirs = paths.prepare(paths.dirs())
     logfile.replace_missing(dirs.state / "client.log")
@@ -373,6 +373,9 @@ def _run(args: argparse.Namespace) -> int:
         recorder = supervisor.Ring(cfg)
     except AlreadyRunning as refused:
         print(f"jobos: {refused}", file=sys.stderr)
+        return 1
+    except modules.Unusable as unusable:
+        print(f"jobos: {unusable} ({settings})", file=sys.stderr)
         return 1
     except Exception as error:
         print(f"jobos: {supervisor.failure(cfg, 'the recorder could not start', error)}",

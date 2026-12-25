@@ -22,9 +22,10 @@ Where pictures and samples come from, and whether recording is allowed now, is w
 capture module of this system knows (see the package's docstring). Its answer on each pass is
 called the signal: the screen's name while recording may run, an empty string while it may not.
 
-With the setting `capture` at anything but `auto`, no capture module is loaded. The settings
-then name an X display and two PulseAudio sources, and the signal is that display for as long
-as it answers, this computer is paired and recording is not paused.
+With the setting `capture` at `none`, no capture module is loaded. The settings then name an X
+display and two PulseAudio sources, and the signal is that display for as long as it answers,
+this computer is paired and recording is not paused. Any word but `auto` and `none` names a
+capture module that an installed package registers (see `modules`).
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ import traceback
 from pathlib import Path
 
 from jobos import about, files, paths, programs, ring
-from jobos.client.recorder import AlreadyRunning, helper_environment
+from jobos.client.recorder import AlreadyRunning, helper_environment, modules
 
 VERSION = "1"
 """The number of the status file's form, which the file and the log state. The JobOS that
@@ -142,9 +143,10 @@ def defaults() -> dict:
     return {
         "profile": PROFILE,
         # `auto`: this system's capture module finds the screen and the sound devices and
-        # decides when recording is allowed. With any other value no module is loaded, and
-        # `display`, `far_source` and `near_source` say what is recorded.
-        "capture": "auto",
+        # decides when recording is allowed. `none`: no module is loaded, and `display`,
+        # `far_source` and `near_source` say what is recorded. Any other word is the name
+        # under which an installed package registers a capture module (`modules`).
+        "capture": modules.AUTO,
         "root": str(root),
         "status_path": str(root / "status.json"),
         "log_path": str(found.state / "recorder.log"),
@@ -1043,6 +1045,17 @@ def capture_module():
     return importlib.import_module(f"jobos.client.recorder.{name}")
 
 
+def capture_for(cfg: dict, writers: list[Writer]):
+    """The object of the capture module that the setting `capture` chooses, made for these
+    writers; None for `none`. Raises `modules.Unusable` where the setting names a module that
+    is not there or cannot be used."""
+    if cfg.get("capture") == modules.NONE:
+        return None
+    if cfg.get("capture") == modules.AUTO:
+        return capture_module().Capture(cfg, writers, _die_with_parent)
+    return modules.make(cfg, writers, _die_with_parent)
+
+
 # -- the supervisor ------------------------------------------------------------------------
 
 class Ring:
@@ -1066,11 +1079,16 @@ class Ring:
         # the writers share these settings.
         cfg["ffmpeg"] = programs.find(cfg["ffmpeg"]) or cfg["ffmpeg"]
         self.writers = ring_writers(cfg, self.logfh)
-        self.capture = None
-        if cfg.get("capture") == "auto":
-            self.capture = capture_module().Capture(cfg, self.writers, _die_with_parent)
-            for writer in self.writers:
-                writer.capture = self.capture
+        try:
+            self.capture = capture_for(cfg, self.writers)
+        except BaseException:
+            # Nothing records into this ring, so nothing may go on claiming it: whoever holds
+            # the error holds this object too.
+            self.logfh.close()
+            self.lock.close()
+            raise
+        for writer in self.writers:
+            writer.capture = self.capture
         self.stop_flag = False
         self.signal_text: str | None = None
         self.started_at = now()
@@ -1213,11 +1231,19 @@ def cannot_start(cfg: dict) -> str | None:
     """Why a recorder with these settings cannot work, in one line; None when it can.
 
     Said before the start, and not by the first writer that fails once recording is allowed.
+    The capture module of a package is loaded for it. Its object is made by `Ring`, once the
+    ring is claimed: a module may open its source when it is made, and must not do that under
+    a recorder that runs already. So `Ring` raises `modules.Unusable` where that fails.
     """
-    if cfg.get("capture") != "auto":
+    if cfg.get("capture") == modules.NONE:
         missing = [key for key in ("display", "far_source", "near_source") if not cfg.get(key)]
         if missing:
             return "without a capture module the settings must name: " + ", ".join(missing)
+    elif cfg.get("capture") != modules.AUTO:
+        try:
+            modules.load(cfg)
+        except modules.Unusable as unusable:
+            return str(unusable)
     if programs.find(cfg["ffmpeg"]) is None:
         return f"cannot find ffmpeg ({cfg['ffmpeg']}): install it, or name it in the settings"
     return None
@@ -1280,7 +1306,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         recorder = Ring(cfg)
-    except AlreadyRunning as refused:
+    except (AlreadyRunning, modules.Unusable) as refused:
         print(refused, file=sys.stderr)
         return 1
     return recorder.run()
