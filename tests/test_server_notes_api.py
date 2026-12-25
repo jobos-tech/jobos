@@ -257,11 +257,11 @@ class Writing(AddressCase):
         self.assertIn("30000", said, "and how long it may be")
         self.assertEqual(len(self.listed()["notes"]), 1)
 
-    def test_a_note_is_at_most_256_kib_and_every_other_request_64(self):
-        status, answer = self.ask("POST", NOTES, padded(fact(), 256 * KIB))
+    def test_a_note_is_at_most_384_kib_and_every_other_request_64(self):
+        status, answer = self.ask("POST", NOTES, padded(fact(), 384 * KIB))
         self.assertEqual((status, answer["note"]["title"]), (201, "Builds"))
-        said = self.refused((413, "too_large"), "POST", NOTES, padded(fact(), 256 * KIB + 1))
-        self.assertIn("256 KiB", said)
+        said = self.refused((413, "too_large"), "POST", NOTES, padded(fact(), 384 * KIB + 1))
+        self.assertIn("384 KiB", said)
         self.assertEqual(len(self.listed()["notes"]), 1)
         # The others keep their limit, and say it.
         status, _ = self.ask("POST", "/v1/owner/jobs", padded({"slug": "beta"}, 64 * KIB))
@@ -276,7 +276,26 @@ class Writing(AddressCase):
         self.assertIn("64 KiB", said)
         self.assertEqual([job["slug"] for job in self.store.jobs()], ["acme", "beta", "globex"])
         self.assertEqual(len(self.listed()["notes"]), 1, "and the note was not removed")
-        self.assertEqual((app.MAX_JSON_BYTES, notes_module.BODY_BYTES), (64 * KIB, 256 * KIB))
+        self.assertEqual((app.MAX_JSON_BYTES, notes_module.BODY_BYTES), (64 * KIB, 384 * KIB))
+
+    def test_the_longest_note_fits_a_request_however_its_characters_are_written(self):
+        """A character past the basic plane takes twelve bytes where a client escapes what
+        is not ASCII, and four as UTF-8. Both requests are within what a note may hold."""
+        beyond = "\U00010000"
+        longest = {"kind": "fact", "title": beyond * notes_module.TITLE_LIMIT,
+                   "text": beyond * notes_module.TEXT_LIMIT}
+        escaped = json.dumps(longest).encode()
+        plain = json.dumps(longest, ensure_ascii=False).encode("utf-8")
+        self.assertEqual((len(escaped) - len(json.dumps(fact("", "")).encode()),
+                          len(plain) - len(json.dumps(fact("", "")).encode())),
+                         (12 * 30_200, 4 * 30_200))
+        self.assertLess(len(escaped), notes_module.BODY_BYTES)
+        for sent in (escaped, plain):
+            status, answer = self.ask("POST", NOTES, sent)
+            self.assertEqual((status, answer["note"]["characters"]), (201, 30_000))
+            status, read = self.ask("GET", f"{NOTES}/{answer['note']['id']}")
+            self.assertEqual((read["note"]["title"], read["note"]["text"]),
+                             (longest["title"], longest["text"]))
 
     def test_a_body_that_is_no_json_object_is_refused_as_everywhere(self):
         for body in (b"not JSON", b"[1]", b'"words"'):

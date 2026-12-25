@@ -65,11 +65,12 @@ another number."""
 MOST = 100
 """The most notes one question of the owner's address can ask for."""
 
-BODY_BYTES = 256 * 1024
-"""The most bytes a request that writes a note holds. A text of `TEXT_LIMIT` characters
-takes 180,000 bytes as JSON where each character is written as an escape of six bytes.
-Past the basic plane an escaped character takes twelve, and a text of that many of them
-stays within this limit only as UTF-8, at four bytes each."""
+BODY_BYTES = 384 * 1024
+"""The most bytes a request that writes a note holds. It is as wide as the longest note
+that the rules above allow is as JSON, however its client writes it: a client may write
+every character that is not ASCII as an escape, as Python's `json.dumps` does unasked, and
+past the basic plane an escaped character takes twelve bytes. A text of `TEXT_LIMIT` such
+characters then takes 360,000 bytes, and a title of `TITLE_LIMIT` of them 2,400 more."""
 
 # Times are seconds since 1970 by the server's clock. `meeting` and `input` are set for the
 # kind `meeting` and `day` for the kind `day`, and each is NULL for every other kind. The

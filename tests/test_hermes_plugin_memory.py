@@ -175,8 +175,8 @@ class Kept:
                 "more": len(found) > limit}
 
     def written(self, job, sent):
-        if len(sent) > 256 * 1024:
-            raise Refused(413, "too_large", "this request is at most 256 KiB")
+        if len(sent) > 384 * 1024:
+            raise Refused(413, "too_large", "this request is at most 384 KiB")
         try:
             body = json.loads(sent)
         except ValueError:
