@@ -1,6 +1,7 @@
-"""`jobos server meetings`, `transcript` and `transcribe`: the meetings of a job and what was
-said in them, read from the server's records. And `jobos server engines`: the engines of
-speech recognition that transcripts can be made with.
+"""`jobos server meetings`, `transcript` and `transcribe`: the meetings of a job, what was
+said in them and which of them the job's notes hold a record of, read from the server's
+records. And `jobos server engines`: the engines of speech recognition that transcripts can
+be made with.
 
 Like the other managing commands they work on the records directly and do not need the
 server to be running. Finding meetings and making transcripts is the running server's work;
@@ -55,6 +56,8 @@ def _meetings(args: argparse.Namespace) -> int:
     store = Store(run.store_path(dirs))
     try:
         found = meetings.listed(store, args.job, since, settings=run.settings(dirs))
+        # Each with what the job's notes hold of it, as the owner's address gives it.
+        found = store.notes.marked(args.job, found)
         names = {client.id: client.name for client in store.clients()}
         unmeasured = bool(store.unmeasured(1, args.job))
     except meetings.MeetingsError as error:
@@ -76,7 +79,7 @@ def _meetings(args: argparse.Namespace) -> int:
         minutes = (meeting["end"] - meeting["start"]) // 60
         print(f"{meeting['id']}  {start:%Y-%m-%d %H:%M} to {end.strftime(until)}"
               f"  {minutes:4} min  {names.get(meeting['client'], meeting['client']):20}"
-              f"  {_standing(args.job, meeting)}")
+              f"  {_standing(args.job, meeting)}{_record(meeting)}")
     return 0
 
 
@@ -89,6 +92,19 @@ def _standing(job: str, meeting: dict) -> str:
         said = f"no transcript: {meeting['reason']} {_again(job, meeting)}"
     if meeting["long"]:
         said += f" (longer than {meetings.LONG // 60} minutes: it may be more than one meeting)"
+    return said
+
+
+def _record(meeting: dict) -> str:
+    """What follows where a meeting's transcript stands: the note that is the record of the
+    meeting, which `jobos server note show` prints, and nothing where the job's notes hold
+    none. A record names the sound it was written from, and one that names other sound than
+    the meeting is made of now is said to be of the meeting as it was."""
+    if meeting["record"] == "none":
+        return ""
+    said = f"  record {meeting['note']}"
+    if meeting["record"] == "older":
+        said += ", written before the meeting's sound changed"
     return said
 
 

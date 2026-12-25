@@ -665,11 +665,11 @@ class Home(unittest.TestCase):
         self.settings = {"transcribe": {"engine": "command", "command": [sys.executable]}}
         files.write_json(self.dirs.config / "server.json", self.settings)
 
-    def meeting(self, start, periods=3, client=None):
+    def meeting(self, start, periods=3, client=None, sound="0" * 16):
         """A meeting put into the records as a pass would."""
         client = client or self.laptop
         done = self.store.set_meetings(client.job, client.id, start, [
-            {"start": start, "end": start + periods * P, "sound": "0" * 16}])
+            {"start": start, "end": start + periods * P, "sound": sound}])
         return done["added"][0]
 
     def an_ffprobe(self):
@@ -738,7 +738,42 @@ class Commands(Home):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out), [{
             "id": identifier, "client": self.laptop.id, "start": T0, "end": T0 + 3 * P,
-            "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16}])
+            "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16,
+            "record": "none", "note": None}])
+
+    def test_a_meeting_is_listed_with_the_record_that_the_notes_hold_of_it(self):
+        """A record names the sound it was written from. Where the meeting is made of other
+        sound by now, the list says that the record is of the meeting as it was."""
+        then, now = "3f" * 32, "9a" * 32
+        without = self.meeting(T0)
+        current = self.meeting(T0 + 10 * P, sound=then)
+        older = self.meeting(T0 + 20 * P, sound=now)
+        notes = {meeting: self.store.notes.write("acme", {
+            "kind": "meeting", "title": "What was said", "text": "Little.",
+            "meeting": meeting, "input": then})[0]["id"] for meeting in (current, older)}
+        code, out, err = self.run_command("server", "meetings", "acme")
+        self.assertEqual((code, err), (0, ""))
+        first, second, third = out.splitlines()
+        self.assertTrue(first.endswith("waiting for its transcript"), first)
+        self.assertNotIn("record", first)
+        self.assertTrue(second.startswith(current), second)
+        self.assertTrue(second.endswith(f"waiting for its transcript  record {notes[current]}"),
+                        second)
+        self.assertTrue(third.startswith(older), third)
+        self.assertTrue(third.endswith(f"waiting for its transcript  record {notes[older]}, "
+                                       "written before the meeting's sound changed"), third)
+        # The record of a long meeting follows what is said of its length.
+        long = self.meeting(T0 + 40 * P, periods=20, sound=then)
+        self.store.notes.write("acme", {"kind": "meeting", "title": "A long one",
+                                        "text": "Much.", "meeting": long, "input": then})
+        _, out, _ = self.run_command("server", "meetings", "acme")
+        self.assertRegex(out.splitlines()[3], r"it may be more than one meeting\)  record n_\w+$")
+
+        _, out, _ = self.run_command("server", "meetings", "acme", "--json")
+        self.assertEqual([(meeting["id"], meeting["record"], meeting["note"])
+                          for meeting in json.loads(out)[:3]],
+                         [(without, "none", None), (current, "current", notes[current]),
+                          (older, "older", notes[older])])
 
     def test_a_missing_ffprobe_is_said_instead_of_no_meetings(self):
         name = ring.segment_name("a", T0)
