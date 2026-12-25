@@ -43,11 +43,12 @@ import time
 import traceback
 from pathlib import Path
 
-from jobos import files, paths, programs, ring
+from jobos import about, files, paths, programs, ring
 from jobos.client.recorder import AlreadyRunning, helper_environment
 
 VERSION = "1"
-"""The recorder's version, as the status file and the log state it."""
+"""The number of the status file's form, which the file and the log state. The JobOS that
+records is named by the file's key `jobos`."""
 
 PROFILE = "desktop"
 """The kind of source this recorder is: a person's desktop. The settings and the status file
@@ -1066,6 +1067,9 @@ class Ring:
         self.started_at = now()
         # With the process's number in the status, what `jobos client stop` knows it by.
         self.started = process_start(os.getpid())
+        # For the status: the JobOS that this process has loaded. Asked once, because the
+        # answer is slow to read, and because after an update it is that of another JobOS.
+        self.jobos = about.version()
         self.deleted = 0
         self.deleted_bytes = 0
 
@@ -1108,8 +1112,9 @@ class Ring:
             listing.remove(path)
 
     def status(self, per_writer: list[dict], listing: Listing | None = None) -> dict:
-        """What the status file says: the signal, each writer's state, what the ring holds,
-        what was pruned and, with a capture module, that module's own report."""
+        """What the status file says: the JobOS that records, the signal, each writer's
+        state, what the ring holds, what was pruned and, with a capture module, that module's
+        own report. `version` is the number of the file's form."""
         cfg = self.cfg
         if listing is None:
             listing = self.listing()
@@ -1118,6 +1123,7 @@ class Ring:
         times = [mtime for _path, _size, mtime in video + audio]
         status = {
             "version": VERSION,
+            "jobos": self.jobos,
             "profile": cfg.get("profile", PROFILE),
             "display": cfg.get("display"),
             "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
