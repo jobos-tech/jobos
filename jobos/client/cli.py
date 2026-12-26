@@ -468,7 +468,7 @@ def _stop(args: argparse.Namespace) -> int:
 
 
 def _check(args: argparse.Namespace) -> int:
-    from jobos.client.recorder import modules, needs, supervisor
+    from jobos.client.recorder import needs, supervisor
 
     settings = supervisor.settings_path()
     try:
@@ -478,22 +478,10 @@ def _check(args: argparse.Namespace) -> int:
         return 1
     found = needs.check(cfg, _system())
     for need in found:
-        mark = "unknown " if not need.checked else "ok      " if need.found else "missing "
-        print(f"{mark} {need.what}{': ' if need.detail else ''}{need.detail}")
-    missing = [need for need in found if not need.found]
-    if missing:
-        if any(need.what == modules.MODULE for need in missing):
-            then = "does not start without its capture module"
-        elif cfg["capture"] in (modules.AUTO, modules.NONE):
-            then = "starts all the same, and records once they are there"
-        else:
-            # Whether the module of a package can be made without them is not known here.
-            then = "records once they are there"
-        print(f"{len(missing)} of {len(found)} missing. The recorder {then}.")
-        return 1
-    print("This computer has what the recorder needs." if all(need.checked for need in found)
-          else "Nothing that JobOS can check is missing.")
-    return 0
+        print(need.line())
+    said, missing = needs.verdict(cfg, found)
+    print(said)
+    return 1 if missing else 0
 
 
 def _modules(args: argparse.Namespace) -> int:

@@ -474,10 +474,11 @@ class Setup:
 
     def check(self) -> bool:
         """Step 4: what the recorder needs on this computer, as `jobos client check` lists
-        it. Nothing is installed here: what is missing is shown with what brings it, and the
-        person has it checked again or goes on without. The one thing that is built here, if
-        the person wants it, is the helper application for macOS, as `jobos client helper
-        build` builds it. False when the recorder's settings cannot be read."""
+        it, without what is there. Nothing is installed here: what is missing is shown with
+        what brings it, and the person has it checked again or goes on without. What could not
+        be looked into is shown too, and nothing is offered for it. The one thing that is
+        built here, if the person wants it, is the helper application for macOS, as `jobos
+        client helper build` builds it. False when the recorder's settings cannot be read."""
         from jobos.client.recorder import macos_build, needs, supervisor
 
         settings = supervisor.settings_path()
@@ -489,19 +490,17 @@ class Setup:
                 print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
                 return False
             found = needs.check(cfg, self.system)
-            missing = [need for need in found if not need.found]
+            for need in found:
+                if not (need.found and need.checked):
+                    self.terminal.say(need.line())
+            said, missing = needs.verdict(cfg, found)
+            self.terminal.say(said)
             if not missing:
-                self.terminal.say("This computer has what the recorder needs.")
                 return True
-            for need in missing:
-                self.terminal.say(f"missing  {need.what}{': ' if need.detail else ''}"
-                                  f"{need.detail}")
-            self.terminal.say(f"{len(missing)} of {len(found)} missing. The recorder starts "
-                              "all the same, and records once they are there.")
             # A build that ended well is not tried a second time: what it did not bring
             # then, it would not bring now. One that failed can be, once the person has
             # removed what kept it.
-            if not built and any(need.what == needs.HELPER for need in missing):
+            if not built and any(need.what == needs.HELPER and not need.found for need in found):
                 if self.offer("Build the helper application now?", ["Yes.", "No."]) == 0:
                     built = macos_build.build(None, self.system) == 0
                     if built:

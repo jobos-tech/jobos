@@ -31,10 +31,21 @@ class Need:
     checked: bool = True
     """False for what JobOS cannot look into. It counts as found, and `detail` says so."""
 
+    def line(self) -> str:
+        """The line about it, as `jobos client check` and `jobos setup` show it."""
+        mark = "unknown" if not self.checked else "ok" if self.found else "missing"
+        return f"{mark:8} {self.what}{': ' if self.detail else ''}{self.detail}"
+
 
 HELPER = "the helper application"
 """What the need for the helper application of macOS is called. It is the one need that
 JobOS can bring itself, with `jobos client helper build`."""
+
+
+def of_a_package(cfg: dict) -> bool:
+    """Whether the setting `capture` is neither `auto` nor `none`, and so names the capture
+    module of a package. Whether there is such a module is not looked at."""
+    return cfg.get("capture", modules.AUTO) not in (modules.AUTO, modules.NONE)
 
 
 def check(cfg: dict, system: str = sys.platform) -> list[Need]:
@@ -42,7 +53,7 @@ def check(cfg: dict, system: str = sys.platform) -> list[Need]:
     they name the capture module of an installed package, that module says it, on any system."""
     ffmpeg = programs.find(cfg["ffmpeg"], system)
     needs = [Need("ffmpeg", bool(ffmpeg), ffmpeg or _install_ffmpeg(system))]
-    if cfg.get("capture", modules.AUTO) not in (modules.AUTO, modules.NONE):
+    if of_a_package(cfg):
         # Asked with the ffmpeg that the recorder would start.
         return needs + [Need(*need) for need in modules.needs(
             dict(cfg, ffmpeg=ffmpeg or cfg["ffmpeg"]))]
@@ -54,6 +65,24 @@ def check(cfg: dict, system: str = sys.platform) -> list[Need]:
         return needs + _windows(ffmpeg)
     return needs + [Need(f"a capture module for {system}", False,
                          "JobOS records on Linux, macOS and Windows")]
+
+
+def verdict(cfg: dict, found: list[Need]) -> tuple[str, bool]:
+    """What follows for the recorder from the needs that `check` found with the settings `cfg`:
+    the sentence for the person, and whether anything is missing. `jobos client check` and
+    `jobos setup` both print this sentence below the lines of the needs."""
+    missing = [need for need in found if not need.found]
+    if not missing:
+        return ("This computer has what the recorder needs." if all(need.checked for need in found)
+                else "Nothing that JobOS can check is missing."), False
+    if any(need.what == modules.MODULE for need in missing):
+        then = "does not start without its capture module"
+    elif of_a_package(cfg):
+        # Whether the module of a package can be made without them is not known here.
+        then = "records once they are there"
+    else:
+        then = "starts all the same, and records once they are there"
+    return f"{len(missing)} of {len(found)} missing. The recorder {then}.", True
 
 
 def _install_ffmpeg(system: str) -> str:
