@@ -7,7 +7,7 @@ import json
 import socket
 import sys
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import jobos
 
@@ -30,6 +30,10 @@ LEAVE_SECONDS = 5.0
 """How long a computer that ends its pairing waits for its server to take note. It leaves
 whatever the answer, so it does not wait long for one."""
 
+PASS_BYTES = 4 * 1024 ** 2
+"""The most bytes that the server takes as the delivery of one pass of a reader, counted as
+`encoded` writes it."""
+
 TOLD, NOT_TOLD, NOT_KNOWN = "told", "not told", "not known"
 """What became of telling a server that a pairing has ended, as `Api.leave` answers it."""
 
@@ -37,6 +41,11 @@ TOLD, NOT_TOLD, NOT_KNOWN = "told", "not told", "not known"
 def system_name(platform: str | None = None) -> str:
     platform = sys.platform if platform is None else platform
     return {"win32": "windows", "darwin": "macos"}.get(platform, "linux")
+
+
+def encoded(body: dict) -> bytes:
+    """The body of a request as it is sent."""
+    return json.dumps(body).encode("utf-8")
 
 
 class Api:
@@ -122,19 +131,31 @@ class Api:
         return self._ask("PUT", f"/v1/segments/{name}", data, _delivery(
             f"bytes {first}-{first + len(data) - 1}/{total}", sha256, ended))
 
+    def reader_plan(self, source: str) -> dict:
+        """What the server knows of the person's chats in the application `source`, for the
+        pass of a reader that is about to read them."""
+        return self._ask("GET", f"/v1/reader/plan?source={quote(source, safe='')}")
+
+    def reader_pass(self, delivery: dict) -> dict:
+        """Deliver what one pass of a reader read. The answer says how many tasks that filed
+        and how many it closed: `{"ok": True, "filed": ..., "closed": ...}`. A delivery of
+        more than `PASS_BYTES` is refused."""
+        return self._ask("POST", "/v1/reader/pass", delivery)
+
     # Transport
 
     def _ask(self, method: str, path: str, body: Any = None,
              headers: dict[str, str] | None = None) -> dict:
         headers = dict(headers or {})
         if isinstance(body, dict):
-            body = json.dumps(body).encode("utf-8")
+            body = encoded(body)
             headers["Content-Type"] = "application/json"
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         # A connection the server closed while it was idle fails on its next use. One more try
         # on a new connection tells that apart from a server that is not there. Sending a piece
         # twice is harmless: the server refuses the second and says where the upload stands.
+        # So is the delivery of a reader's pass: the second files nothing.
         for attempt in (1, 2):
             reused = self._connection is not None
             try:
