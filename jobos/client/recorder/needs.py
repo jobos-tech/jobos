@@ -2,8 +2,9 @@
 
 The recorder is Python and needs no Python package, but it works through programs of the
 system: `ffmpeg` everywhere, and per system what the capture module's own description names.
-A missing one does not stop the recorder from starting. It stops it from recording, and what
-the recorder can then say about it is not always clear. `jobos client check` asks beforehand.
+Without ffmpeg the recorder does not start. Any other one that is missing stops it from
+recording and not from starting, and what the recorder can then say about it is not always
+clear. `jobos client check` asks beforehand.
 
 The hints name the packages of Debian and Ubuntu, where they were tried. Other distributions
 have the same programs under their own names.
@@ -48,6 +49,15 @@ def of_a_package(cfg: dict) -> bool:
     return cfg.get("capture", modules.AUTO) not in (modules.AUTO, modules.NONE)
 
 
+def unnamed(cfg: dict) -> list[str]:
+    """The settings without which a recorder that uses no capture module does not start, as far
+    as `cfg` leaves them out: the X display and the two sources of the sound. None of them is
+    needed where `capture` is another word than `none`."""
+    if cfg.get("capture") != modules.NONE:
+        return []
+    return [key for key in ("display", "far_source", "near_source") if not cfg.get(key)]
+
+
 def check(cfg: dict, system: str = sys.platform) -> list[Need]:
     """What the recorder with the settings `cfg` needs on this computer, found or not. Where
     they name the capture module of an installed package, that module says it, on any system."""
@@ -70,19 +80,35 @@ def check(cfg: dict, system: str = sys.platform) -> list[Need]:
 def verdict(cfg: dict, found: list[Need]) -> tuple[str, bool]:
     """What follows for the recorder from the needs that `check` found with the settings `cfg`:
     the sentence for the person, and whether anything is missing. `jobos client check` and
-    `jobos setup` both print this sentence below the lines of the needs."""
+    `jobos setup` both print this sentence below the lines of the needs. It says that the
+    recorder does not start where `supervisor.cannot_start` refuses it, and nowhere else."""
     missing = [need for need in found if not need.found]
-    if not missing:
+    without = []        # what the recorder does not start without
+    # The name of a need does not tell what the start lacks: the module of a package can give its
+    # own needs any name. The module is asked for as the recorder asks for it, and the
+    # recorder's own ffmpeg is what `check` puts first.
+    if modules.refused(cfg):
+        without.append("its capture module")
+    if found[0].what == "ffmpeg" and not found[0].found:
+        without.append("ffmpeg")
+    more = len(missing) > len(without)
+    names = [f"`{key}`" for key in unnamed(cfg)]
+    if names:
+        without.append(f"{modules._and(names)} in its settings")
+    if without:
+        then = "does not start " + " and ".join(f"without {what}" for what in without)
+        if more:
+            then += ", and records once all of them are there"
+    elif not missing:
         return ("This computer has what the recorder needs." if all(need.checked for need in found)
                 else "Nothing that JobOS can check is missing."), False
-    if any(need.what == modules.MODULE for need in missing):
-        then = "does not start without its capture module"
     elif of_a_package(cfg):
         # Whether the module of a package can be made without them is not known here.
         then = "records once they are there"
     else:
         then = "starts all the same, and records once they are there"
-    return f"{len(missing)} of {len(found)} missing. The recorder {then}.", True
+    count = f"{len(missing)} of {len(found)} missing. " if missing else ""
+    return f"{count}The recorder {then}.", True
 
 
 def _install_ffmpeg(system: str) -> str:

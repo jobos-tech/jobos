@@ -45,7 +45,7 @@ import traceback
 from pathlib import Path
 
 from jobos import about, files, paths, programs, ring
-from jobos.client.recorder import AlreadyRunning, helper_environment, modules
+from jobos.client.recorder import AlreadyRunning, helper_environment, modules, needs
 
 VERSION = "1"
 """The number of the status file's form, which the file and the log state. The JobOS that
@@ -1247,10 +1247,9 @@ def cannot_start(cfg: dict) -> str | None:
     ring is claimed: a module may open its source when it is made, and must not do that under
     a recorder that runs already. So `Ring` raises `modules.Unusable` where that fails.
     """
-    if cfg.get("capture") == modules.NONE:
-        missing = [key for key in ("display", "far_source", "near_source") if not cfg.get(key)]
-        if missing:
-            return "without a capture module the settings must name: " + ", ".join(missing)
+    unnamed = needs.unnamed(cfg)
+    if unnamed:
+        return "without a capture module the settings must name: " + ", ".join(unnamed)
     refused = modules.refused(cfg)
     if refused:
         return refused

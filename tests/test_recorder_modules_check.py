@@ -186,7 +186,7 @@ class Check(Case):
 
     def test_the_command_goes_on_saying_that_the_recorder_starts_without_what_jobos_needs(self):
         for word in ("auto", "none"):
-            self.configure(capture=word)
+            self.configure(capture=word, display=":7", far_source="far", near_source="near")
             with mock.patch.object(needs, "check",
                                    return_value=[needs.Need("a screen", False, "log in")]):
                 self.assertEqual(self.client("check"), (1, [
