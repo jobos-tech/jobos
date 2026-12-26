@@ -1,0 +1,256 @@
+"""The line that installs a package beside JobOS, and what it names of the packages there.
+
+`uv tool install` makes the environment of a tool hold what its line names, and removes every
+other package from it. uv keeps a receipt of what the tool was installed with. The receipts here
+are written by the tests into a temporary directory that stands for the tool's own, and in the
+form that uv 0.12 writes. uv itself is not run, and nothing is installed.
+"""
+
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import cli
+from jobos.server import engines
+from tests.test_about import installed
+
+ROOT = Path(__file__).resolve().parent.parent
+
+SOURCE = "https://example.com/user/jobos/archive/refs/heads/main.tar.gz"
+"""What the JobOS of these tests was installed from."""
+
+UV = f"uv tool install --python {engines.PYTHON} "
+TODAY = f"{UV}--with faster-whisper {SOURCE}"
+"""The line for a JobOS that has nothing beside it."""
+
+LEFT_OUT = ("uv installs what that line names and nothing else: a package that was installed "
+            "beside JobOS before needs a `--with` of its own in it.")
+"""What follows the line where nobody can tell what is beside JobOS."""
+
+JOBOS = f'{{ name = "jobos", url = "{SOURCE}" }}'
+RECOGNIZER = '{ name = "faster-whisper" }'
+
+
+def receipt(*requirements):
+    """The text of uv's receipt of a tool that was installed with these."""
+    listed = "".join(f"    {requirement},\n" for requirement in requirements)
+    return (f'[tool]\nrequirements = [\n{listed}]\npython = "3.13"\nentrypoints = [\n'
+            '    { name = "jobos", install-path = "/opt/bin/jobos", from = "jobos" },\n]\n')
+
+
+class Line(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tool = Path(tmp.name)
+        self.pip = False
+        for patch in (
+                mock.patch.object(sys, "prefix", str(self.tool)),
+                mock.patch.object(engines, "_importable",
+                                  lambda name: self.pip and name == "pip"),
+                mock.patch.object(engines, "_python", lambda: engines.PYTHON),
+                mock.patch.object(sys, "platform", "linux")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        metadata = installed({"url": SOURCE, "archive_info": {}})
+        metadata.__enter__()
+        self.addCleanup(metadata.__exit__, None, None, None)
+
+    def keep(self, content):
+        """Have the tool's directory hold this receipt; None for none."""
+        path = self.tool / "uv-receipt.toml"
+        path.unlink(missing_ok=True)
+        if content is not None:
+            path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+
+    def assertPrints(self, line, *after):
+        """The recognizer's line, and what the engine says of itself with that line in it."""
+        self.assertEqual(engines.install_line(), line)
+        self.assertEqual(engines.FasterWhisper({}).missing(), " ".join(
+            [f"No speech recognition is installed. Install it with: {line}", *after]))
+
+
+class WhatIsBesideJobOS(Line):
+    def test_without_a_receipt_the_line_is_as_it_was_and_says_what_it_leaves_out(self):
+        self.keep(None)
+        self.assertPrints(TODAY, LEFT_OUT)
+
+    def test_with_nothing_or_the_recognizer_alone_the_line_is_as_it_was(self):
+        """The recognizer can be in the receipt and not in the environment, as after an
+        install that was broken off. It is named once."""
+        for held in ((JOBOS,), (JOBOS, RECOGNIZER), (RECOGNIZER, JOBOS)):
+            with self.subTest(held=held):
+                self.keep(receipt(*held))
+                self.assertPrints(TODAY)
+
+    def test_every_other_package_has_a_with_of_its_own(self):
+        directory = os.path.join(os.sep, "opt", "jobos-engine-fixed")
+        two = (f"{{ name = \"jobos-engine-fixed\", directory = '{directory}' }}",
+               '{ name = "jobos-pass-minutes" }')
+        line = (f"{UV}--with {directory} --with jobos-pass-minutes --with faster-whisper "
+                f"{SOURCE}")
+        for held in ((JOBOS, *two), (JOBOS, *two, RECOGNIZER)):
+            with self.subTest(held=held):
+                self.keep(receipt(*held))
+                self.assertPrints(line)
+
+    def test_a_receipt_that_cannot_be_read_is_as_none(self):
+        """Also where one entry alone has a form that is not known here: a line that left
+        that package out and did not say so would remove it."""
+        other = '{ name = "jobos-pass-minutes" }'
+        for content in (
+                "", "requirements = [", "\0", b"\xff\xfe", "[tool]\n", 'tool = "jobos"\n',
+                "[tool]\nrequirements = 5\n", '[tool]\nrequirements = ["jobos", "other"]\n',
+                receipt(JOBOS, other, "{ }"), receipt(JOBOS, other, '{ url = "x" }'),
+                receipt(JOBOS, other, '{ name = "virtual-one", virtual = "/opt/one" }'),
+                receipt(JOBOS, other, '{ name = "two-places", directory = "/a", path = "/b" }'),
+                receipt(JOBOS, other, '{ name = "later", of-later = "/opt/one" }'),
+                receipt(JOBOS, other, "{ name = \"for-some\", marker = \"os_name == 'nt'\" }"),
+                receipt(JOBOS, other, '{ name = "with-more", directory = "/a", '
+                                      'extras = ["more"] }'),
+                receipt(JOBOS, other, '{ name = "a-number", directory = 5 }')):
+            with self.subTest(content=content):
+                self.keep(content)
+                self.assertPrints(TODAY, LEFT_OUT)
+
+    def test_a_directory_in_the_place_of_the_receipt_is_as_none(self):
+        (self.tool / "uv-receipt.toml").mkdir()
+        self.assertPrints(TODAY, LEFT_OUT)
+
+    def test_the_sentence_stands_between_the_line_and_what_is_to_be_done_before_it(self):
+        self.keep(None)
+        before = "Before you run that line, do something."
+        with mock.patch.object(engines, "before_install", lambda: before):
+            self.assertPrints(TODAY, LEFT_OUT, before)
+            self.keep(receipt(JOBOS))
+            self.assertPrints(TODAY, before)
+
+    def test_the_command_that_lists_the_engines_prints_the_line(self):
+        self.keep(receipt(JOBOS, '{ name = "jobos-pass-minutes" }'))
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tool / "home")}), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["server", "engines"]), 0)
+        self.assertIn(f"Install it with: {UV}--with jobos-pass-minutes --with faster-whisper "
+                      f"{SOURCE}\n", out.getvalue())
+
+
+class HowAPackageIsNamed(Line):
+    """What the line holds for each form in which uv notes a package."""
+
+    def named(self, entry):
+        self.keep(receipt(JOBOS, entry))
+        line = engines.line_for("jobos-pass-minutes")
+        start, end = UV, f" --with jobos-pass-minutes {SOURCE}"
+        self.assertEqual((line[:len(start)], line[-len(end):]), (start, end))
+        return line[len(start):-len(end)]
+
+    def test_by_the_name_that_an_index_has(self):
+        for entry, words in (
+                ('{ name = "one" }', "--with one"),
+                ('{ name = "one", specifier = "==1.2" }', "--with one==1.2"),
+                ('{ name = "one", specifier = ">=1.2,<2" }', '--with "one>=1.2,<2"'),
+                ('{ name = "one", extras = ["a", "b"] }', '--with "one[a,b]"'),
+                ('{ name = "one", extras = [] }', "--with one"),
+                ('{ name = "one", extras = ["a"], specifier = "~=1.0" }', '--with "one[a]~=1.0"')):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.named(entry), words)
+
+    def test_by_a_place_on_this_computer(self):
+        for entry, words in (
+                ('{ name = "one", directory = "/opt/one" }', "--with /opt/one"),
+                ('{ name = "one", directory = "/opt/my one" }', '--with "/opt/my one"'),
+                ("{ name = \"one\", directory = 'C:\\opt\\one' }", "--with C:\\opt\\one"),
+                ('{ name = "one", path = "/opt/one-1-py3-none-any.whl" }',
+                 "--with /opt/one-1-py3-none-any.whl"),
+                ('{ name = "one", editable = "/opt/one" }', "--with-editable /opt/one")):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.named(entry), words)
+
+    def test_by_an_address(self):
+        archive = "https://example.com/user/one.tar.gz"
+        for entry, words in (
+                (f'{{ name = "one", url = "{archive}" }}', f"--with {archive}"),
+                (f'{{ name = "one", url = "{archive}?of=1" }}', f'--with "{archive}?of=1"'),
+                (f'{{ name = "one", url = "{archive}", subdirectory = "examples/one" }}',
+                 f'--with "{archive}#subdirectory=examples/one"')):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.named(entry), words)
+
+    def test_by_a_git_repository(self):
+        """uv notes what was asked for as the address's query, and the commit it took behind
+        that. The commit is not named, because nobody asked for that one."""
+        commit = "0123456789abcdef0123456789abcdef01234567"
+        for noted, words in (
+                (f"https://example.com/one.git#{commit}", "git+https://example.com/one.git"),
+                (f"https://example.com/one.git?rev=v1#{commit}",
+                 "git+https://example.com/one.git@v1"),
+                ("https://example.com/one.git?tag=v2", "git+https://example.com/one.git@v2"),
+                ("https://example.com/one.git?branch=feat%2Fone",
+                 "git+https://example.com/one.git@feat/one"),
+                (f"https://example.com/all.git?subdirectory=examples%2Fone&rev=v1#{commit}",
+                 '"git+https://example.com/all.git@v1#subdirectory=examples/one"'),
+                ("ssh://git@example.com/user/one.git", "git+ssh://git@example.com/user/one.git"),
+                ("file:///opt/one.git", "git+file:///opt/one.git")):
+            with self.subTest(noted=noted):
+                self.assertEqual(self.named(f'{{ name = "one", git = "{noted}" }}'),
+                                 f"--with {words}")
+
+    def test_an_account_in_an_address_is_not_printed(self):
+        """uv keeps it in the receipt, and the line is shown in more places than a terminal."""
+        for account in ("someone:secret@", "secret@", "some@one:secret@"):
+            for kind, shown in (("url", "--with https://example.com/one.tar.gz"),
+                                ("git", "--with git+https://example.com/one.tar.gz")):
+                with self.subTest(account=account, kind=kind):
+                    noted = f"https://{account}example.com/one.tar.gz"
+                    self.assertEqual(self.named(f'{{ name = "one", {kind} = "{noted}" }}'), shown)
+
+
+class AnyPackage(Line):
+    def test_the_line_for_another_package_keeps_the_recognizer(self):
+        self.keep(receipt(JOBOS, RECOGNIZER))
+        self.assertEqual(engines.line_for("jobos-pass-minutes"),
+                         f"{UV}--with faster-whisper --with jobos-pass-minutes {SOURCE}")
+
+    def test_a_package_that_is_there_is_named_once_and_as_uv_has_it(self):
+        self.keep(receipt(JOBOS, '{ name = "faster-whisper", specifier = "==1.2" }',
+                          '{ name = "one" }'))
+        self.assertEqual(engines.install_line(),
+                         f"{UV}--with faster-whisper==1.2 --with one {SOURCE}")
+
+    def test_a_place_with_a_space_in_it_is_one_word_for_uv_and_for_pip(self):
+        self.keep(receipt(JOBOS))
+        self.assertEqual(engines.line_for("./my engine"), f'{UV}--with "./my engine" {SOURCE}')
+        self.pip = True
+        with mock.patch.object(sys, "executable", "/opt/python"):
+            self.assertEqual(engines.line_for("./my engine"),
+                             '/opt/python -m pip install "./my engine"')
+
+    def test_the_line_for_pip_names_the_package_alone(self):
+        """pip adds a package to what is there, so nothing is left out and nothing is said."""
+        self.pip = True
+        for held in (None, receipt(JOBOS, '{ name = "one" }')):
+            with self.subTest(held=held), mock.patch.object(sys, "executable", "/opt/python"):
+                self.keep(held)
+                self.assertPrints("/opt/python -m pip install faster-whisper")
+
+
+class TheExamples(unittest.TestCase):
+    def test_each_readme_says_what_a_line_of_uv_keeps_and_how_to_see_what_is_there(self):
+        for name in ("jobos-engine-fixed", "jobos-pass-minutes"):
+            with self.subTest(name=name):
+                text = (ROOT / "examples" / name / "README.md").read_text(encoding="utf-8")
+                [sentence] = [one for one in " ".join(text.split()).split(". ")
+                              if "removes the rest" in one]
+                self.assertTrue(sentence.startswith("uv keeps beside JobOS what this line names"))
+                for said in ("needs a `--with` of its own", "`uv tool list --show-with`"):
+                    self.assertIn(said, sentence)
+
+
+if __name__ == "__main__":
+    unittest.main()

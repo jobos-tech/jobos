@@ -108,8 +108,10 @@ def on_python(version):
 def nothing_before(sentence=None):
     """As where nothing has to be done before the line that installs the recognizer is run,
     which is so on the Python that the line names and on a system other than Windows; or
-    as where `sentence` says what has to be done. For the length of a `with`."""
-    return mock.patch.object(engines, "before_install", lambda system=None: sentence)
+    as where `sentence` says what has to be done. uv holds nothing beside JobOS there. For
+    the length of a `with`."""
+    return mock.patch.multiple(engines, before_install=lambda system=None: sentence,
+                               _beside=lambda: {})
 
 
 def stand_in_package(calls, hears=()):
@@ -374,8 +376,10 @@ class BeforeTheLine(unittest.TestCase):
         line = f"No speech recognition is installed. Install it with: {UV}{REPOSITORY}"
 
         def lacks(system, python):
-            """What the engine says on that system, for a JobOS on that Python."""
+            """What the engine says on that system, for a JobOS on that Python that uv
+            holds nothing beside."""
             with mock.patch.object(engines, "_importable", lambda name: False), \
+                    mock.patch.object(engines, "_beside", lambda: {}), \
                     installed(None), on_python(python), \
                     mock.patch.object(sys, "platform", system):
                 return engines.FasterWhisper({}).missing()

@@ -57,6 +57,7 @@ import importlib.util
 import json
 import logging
 import math
+import re
 import subprocess
 import sys
 import threading
@@ -243,18 +244,106 @@ def _source() -> str:
     return REPOSITORY
 
 
-def install_line() -> str:
-    """The one line that installs the recognizer for the Python that runs JobOS: with pip
-    where that Python has pip, else with uv, whose environments for tools have none. uv
-    installs the tool anew with the recognizer beside it, so it is told what JobOS was
-    installed from, and to install on `PYTHON`, for which the recognizer's packages are
-    built."""
+def _quoted(word: str) -> str:
+    """`word` as one word of a line for a shell: in double quotes where it has a character
+    that a shell may read as more than itself, as the `>` in the version of a package."""
+    return word if re.fullmatch(r"[\w./:\\@+=~-]+", word) else f'"{word}"'
+
+
+def _named(entry: dict) -> str:
+    """How a line of `uv tool install` names the package that `entry` is about, one of the
+    requirements in uv's receipt of a tool. An entry of a form that is not known here raises
+    an error.
+
+    uv notes a package by the name that it has in an index, or with the place that it was
+    installed from: a directory or a packed archive of this computer, an address, or a Git
+    repository. An address can hold an account with its password, which uv keeps in the
+    receipt. It is left out here, because the line is shown to more than the person who gave
+    it: the job's agent, for one, is told why a meeting has no transcript.
+    """
+    said = {key: value for key, value in entry.items() if key != "name"}
+    if said.keys() <= {"specifier", "extras"}:
+        extras = f"[{','.join(said['extras'])}]" if said.get("extras") else ""
+        return f"--with {_quoted(entry['name'] + extras + said.get('specifier', ''))}"
+    if said.keys() == {"editable"}:
+        return f"--with-editable {_quoted(said['editable'])}"
+    if said.keys() in ({"directory"}, {"path"}):
+        return f"--with {_quoted(*said.values())}"
+    if said.keys() not in ({"git"}, {"url"}, {"url", "subdirectory"}):
+        raise ValueError(f"a requirement of a form that is not known: {sorted(said)}")
+
+    # Nothing else here needs these.
+    from urllib.parse import parse_qsl, urlsplit, urlunsplit
+    address = urlsplit(said.get("git") or said["url"])
+    if address.scheme in ("http", "https"):
+        address = address._replace(netloc=address.netloc.rpartition("@")[2])
+    if "git" in said:
+        # What was asked for is the address's query. The fragment is the commit that uv took
+        # for it, which nobody asked for.
+        said = dict(parse_qsl(address.query))
+        asked = said.get("rev") or said.get("tag") or said.get("branch")
+        place = ("git+" + urlunsplit(address._replace(query="", fragment=""))
+                 + (f"@{asked}" if asked else ""))
+    else:
+        place = urlunsplit(address)
+    part = said.get("subdirectory")
+    return f"--with {_quoted(f'{place}#subdirectory={part}' if part else place)}"
+
+
+def _beside() -> dict[str, str] | None:
+    """What uv holds as installed beside JobOS: for each package, by its name, how a line of
+    `uv tool install` names it. None where that cannot be told.
+
+    uv keeps a receipt of a tool in the directory of the tool's environment, which is that of
+    the Python that runs the tool. The receipt's requirements are what uv was last told to
+    install there: the tool, and every package that was named beside it. There is none where
+    JobOS is no tool of uv's, as when it runs from a directory of its source. One entry that
+    is not understood makes the answer None as well: a line that left that package out, and
+    did not say so, would remove it.
+    """
+    try:
+        import tomllib      # which nothing else here needs
+        with open(Path(sys.prefix) / "uv-receipt.toml", "rb") as file:
+            requirements = tomllib.load(file)["tool"]["requirements"]
+        return {entry["name"]: _named(entry) for entry in requirements
+                if entry["name"] != "jobos"}
+    except Exception:
+        # No receipt, one that is damaged, or one that another uv writes in another form.
+        return None
+
+
+def line_for(package: str) -> str:
+    """The one line that installs `package`, as pip and uv are given one, into the
+    environment that JobOS runs in: with pip where the Python that runs JobOS has pip, else
+    with uv, whose environments for tools have none.
+
+    pip adds the package to what is there. uv installs the tool anew with what the line
+    names and removes everything else. So the line names what JobOS was installed from, and
+    every package that uv holds as installed beside it (`_beside`); where that cannot be
+    told, `_left_out` says so. It names `PYTHON` as well, for which the packages of the
+    recognizer are built.
+    """
     if _importable("pip"):
         python = f'"{sys.executable}"' if " " in sys.executable else sys.executable
-        return f"{python} -m pip install {PACKAGE}"
-    source = _source()
-    return (f"uv tool install --python {PYTHON} --with {PACKAGE} "
-            + (f'"{source}"' if " " in source else source))
+        return f"{python} -m pip install {_quoted(package)}"
+    named = _beside() or {}
+    named.setdefault(package, f"--with {_quoted(package)}")
+    return " ".join([f"uv tool install --python {PYTHON}", *named.values(),
+                     _quoted(_source())])
+
+
+def install_line() -> str:
+    """The one line that installs the recognizer (`line_for`)."""
+    return line_for(PACKAGE)
+
+
+def _left_out() -> str | None:
+    """The sentence that follows the line of `line_for` where the line may lack a package
+    that is there, because what uv holds beside JobOS cannot be told. None elsewhere."""
+    if _importable("pip") or _beside() is not None:
+        return None
+    return ("uv installs what that line names and nothing else: a package that was installed "
+            "beside JobOS before needs a `--with` of its own in it.")
 
 
 def _python() -> str:
@@ -382,8 +471,7 @@ class FasterWhisper:
         if _importable("faster_whisper"):
             return None
         lacks = f"No speech recognition is installed. Install it with: {install_line()}"
-        before = before_install()
-        return f"{lacks} {before}" if before else lacks
+        return " ".join(filter(None, [lacks, _left_out(), before_install()]))
 
     @classmethod
     def unloaded(cls, error: BaseException, platform: str | None = None) -> str:
