@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -128,4 +129,14 @@ def main(argv: list[str] | None = None) -> int:
         if refused is None:
             raise
         print(f"jobos: {refused}", file=sys.stderr)
+        return 1
+    except sqlite3.Error as error:
+        # So it is with the server's records, the one thing that JobOS keeps in SQLite, where
+        # they cannot be written or reached now. Any other error of SQLite keeps its
+        # traceback.
+        from jobos.server import run as server, store
+        if not store.out_of_reach(error):
+            raise
+        print(f"jobos: {store.unusable(server.store_path(paths.dirs()), error)}",
+              file=sys.stderr)
         return 1

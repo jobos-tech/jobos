@@ -172,6 +172,31 @@ def unusable(path: Path | str, error: sqlite3.Error) -> StoreError:
     return StoreError("records", f"the server's records in {path} cannot be used: {error}")
 
 
+_OUT_OF_REACH = frozenset((
+    sqlite3.SQLITE_FULL,        # the disk is full
+    sqlite3.SQLITE_IOERR,       # the disk failed
+    sqlite3.SQLITE_READONLY,    # the account or the volume does not let the file be written
+    sqlite3.SQLITE_CANTOPEN,    # the file, or one that SQLite keeps beside it, does not open
+    sqlite3.SQLITE_BUSY,        # another program holds the records
+    sqlite3.SQLITE_LOCKED,      # another statement of this one does
+))
+
+
+def out_of_reach(error: BaseException) -> bool:
+    """Whether `error` says that the records cannot be written, or cannot be reached, now.
+
+    That is no fault of JobOS, and SQLite's words say all there is to say of it. SQLite
+    raises an error of the same class for a statement that names a table or a column which
+    is not there, and only the traceback says where such a fault is. The two are told apart
+    by the code that SQLite gives with an error. Damaged records do not count either, nor
+    does an error that is not SQLite's.
+    """
+    code = getattr(error, "sqlite_errorcode", None)
+    # An extended code, as that of a write that the disk failed, has its primary one in its
+    # lowest eight bits.
+    return code is not None and (code & 0xFF) in _OUT_OF_REACH
+
+
 def digest(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 

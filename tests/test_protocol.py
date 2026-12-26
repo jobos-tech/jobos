@@ -326,6 +326,10 @@ class Refusals(Case):
         with mock.patch.object(self.service, "status", side_effect=RuntimeError("a fault")), \
                 self.assertLogs("jobos.server", "ERROR"):
             had.add(self.error("POST", "/v1/status", {}, token))
+        # SQLite is told that the records may not be written.
+        self.store._connection.execute("PRAGMA query_only = 1")
+        with self.assertLogs("jobos.server", "ERROR"):
+            had.add(self.error("POST", "/v1/status", {}, token))
         self.assertEqual(had, refusals(sections()["What every request has in common"]))
 
     def test_of_health(self):

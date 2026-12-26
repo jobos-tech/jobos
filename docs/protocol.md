@@ -66,6 +66,7 @@ be refused for besides.
 | 404 | `not_found` | nothing is served at this address, or not with this method |
 | 411 | `length_required` | the request carries `Transfer-Encoding` |
 | 500 | `server` | the server failed on the request; this is a fault of the server, and the request can be sent again later |
+| 507 | `storage` | the server could not write: its disk is full, or its records cannot be written; the request can be sent again later |
 
 A request with another method than `GET`, `POST` and `PUT` is answered with status 501 by the
 HTTP library, and that answer is not JSON.

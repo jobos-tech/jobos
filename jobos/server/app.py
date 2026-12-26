@@ -81,7 +81,6 @@ import os
 import re
 import socket
 import socketserver
-import sqlite3
 import sys
 import threading
 import time
@@ -97,7 +96,7 @@ from jobos.server import notes
 from jobos.server import page
 from jobos.server import tasks, tasks_api
 from jobos.server.archive import Archive, ArchiveError
-from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError
+from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
 
 log = logging.getLogger("jobos.server")
 
@@ -217,13 +216,7 @@ class Service:
                 "server": {"version": jobos.__version__}}
 
     def status(self, client: Client, body: dict) -> dict:
-        """Keep a client's report. Raises `OSError` where the records cannot be written, as
-        `upload` does for the archive: the two are then answered and logged in one way."""
-        try:
-            self.store.report(client.id, body)
-        except sqlite3.OperationalError as error:
-            # SQLite has an error of its own for a full disk, which is no `OSError`.
-            raise OSError(str(error)) from error
+        self.store.report(client.id, body)
         return {"ok": True, "job": self._job(client.job), "time": self.clock()}
 
     def leave(self, client: Client) -> dict:
@@ -441,14 +434,18 @@ class Handler(BaseHTTPRequestHandler):
             body = {"error": error.code, "message": str(error), **getattr(error, "more", {})}
             if getattr(error, "received", None) is not None:
                 body["received"] = error.received
-        except OSError as error:
-            # The disk is full or the archive cannot be written. The client keeps the segment
-            # and tries again later.
-            log.error("%s %s failed: %s", method, self.path, error)
-            status, body = 507, {"error": "storage", "message": "the server could not store this"}
-        except Exception:
-            log.exception("%s %s failed", method, self.path)
-            status, body = 500, {"error": "server", "message": "the server failed on this request"}
+        except Exception as error:
+            if isinstance(error, OSError) or (method != "GET" and out_of_reach(error)):
+                # The disk is full, or the archive or the records cannot be written. A client
+                # keeps what it sent and tries again later. Of the records this is said to a
+                # request that writes: one that reads had nothing to store.
+                log.error("%s %s failed: %s", method, self.path, error)
+                status, body = 507, {"error": "storage",
+                                     "message": "the server could not store this"}
+            else:
+                log.exception("%s %s failed", method, self.path)
+                status, body = 500, {"error": "server",
+                                     "message": "the server failed on this request"}
         if self._unread:
             # Part of the request was never read, so this connection cannot carry another.
             self.close_connection = True
