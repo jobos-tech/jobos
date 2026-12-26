@@ -79,8 +79,6 @@
       "pair a computer with jobos server invite NAME.",
     nothing: "Nothing was recorded for this job on this day.",
     no_picture: "Nothing was recorded at this moment.",
-    not_kept: "The recording of this time is no longer kept. The server's setting " +
-      "keep_video_days says for how many days video stays.",
     no_ffmpeg: "The server found no ffmpeg, which it needs to show a picture and to " +
       "play a recording.",
     timeout: "The server took too long over this. Try it once more.",

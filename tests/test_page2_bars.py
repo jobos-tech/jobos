@@ -30,7 +30,7 @@ from unittest import mock
 from urllib.parse import parse_qsl, urlsplit
 
 from jobos import ring
-from jobos.server import page, timeline, transcribe
+from jobos.server import deletion, meetings, page, timeline, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -744,6 +744,53 @@ class SeveralBars(Driven):
     def test_the_page_and_the_server_have_one_measure_of_it(self):
         self.assertEqual(re.findall(r"const LATE = (\d+);", page.file("page.js").decode()),
                          [str(timeline.LATE_SECONDS)])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class NotKept(Driven):
+    """A laptop that recorded from 08:00 to 12:00. The server deleted the pictures of the first
+    hour for their age, and its owner had half an hour from 10:00 on deleted. It answers a moment
+    of either with the same error, and only the message says which it was."""
+
+    @classmethod
+    def records(cls):
+        cls.paired("laptop", "laptop", "e00000")
+        cls.recorded("laptop", "08:00", "12:00")
+        for segment in cls.store.kept(ring.VIDEO, DAY + clock("09:00")):
+            cls.store.mark_pruned(segment)
+        archive = Archive(cls.root)
+        deletions = deletion.Deletions(cls.store, archive, meetings.Pass(cls.store, archive),
+                                       cls.root, clock=lambda: DAY + clock("16:15"))
+        # A deletion looks for pictures in the temporary directory, which here is the test's.
+        with mock.patch.object(tempfile, "tempdir", str(cls.root)):
+            deletions.by_owner("acme", {
+                "from": DAY + clock("10:00"), "to": DAY + clock("10:30"),
+                "within": {"from": DAY, "to": DAY + 86400}})
+
+    STEPS = """
+    for (const at of ["08:30", "10:15"]) {
+      seen["click " + at] = await after(function () { click(0, at); });
+      seen["play " + at] = await after(function () { one("#play").click(); });
+    }
+    """
+
+    def told(self, at, reason):
+        """Whether the page shows the server's sentence `reason`, and nothing else, for the
+        picture of that moment and for the recording that is played from it."""
+        for step, kind in (("click ", "frame"), ("play ", "play")):
+            with self.subTest(asked=kind):
+                found = self.step(step + at)
+                self.assertEqual([asked[0] for asked in found["asked"]], [kind])
+                self.assertEqual((found["trouble"], found["color"]),
+                                 (f"The server answered: {reason}.", None))
+
+    def test_a_moment_that_was_deleted_is_shown_with_the_servers_sentence(self):
+        self.told("10:15", "what was recorded at that time was deleted at a person's word on "
+                           "2026-03-14 at 16:15 UTC")
+
+    def test_a_moment_whose_picture_was_too_old_is_shown_with_the_servers_sentence(self):
+        self.told("08:30", "the picture of that time is no longer kept; the server's setting "
+                           "keep_video_days says for how many days video stays")
 
 
 if __name__ == "__main__":

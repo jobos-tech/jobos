@@ -380,11 +380,15 @@ class Files(unittest.TestCase):
         for name in ("signin", "used", "unauthorized"):
             self.assertIn("jobos server page", says[name], name)
         self.assertIn("jobos server run", says["unreachable"])
-        self.assertIn("no longer kept", says["not_kept"])
         self.assertIn("Nothing was recorded", says["nothing"])
         for name, text in says.items():
             with self.subTest(sentence=name):
                 self.assertRegex(text, r"^[A-Z].*\.$")
+
+    def test_the_page_has_no_sentence_of_its_own_for_a_recording_that_is_not_kept(self):
+        """It was deleted for its age or at a person's word. The error is the same for both, and
+        only the server's message says which it was."""
+        self.assertNotIn("not_kept", self.script)
 
     def test_text_stands_out_from_its_ground_in_light_and_in_dark(self):
         def colors(sheet):
