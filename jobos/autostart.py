@@ -40,6 +40,11 @@ status file does. `on` starts no second copy of a role that runs by hand: it ins
 which takes over at the next login. `off` ends what the entry started and leaves alone what a
 person started.
 
+A role that does not run is started by `on`, whatever systemd says of its unit. systemd calls a
+unit active from the start of its process until that process has ended, and a role answers for a
+shorter time than that. So a role that is still ending is started once it has ended, and one that
+was started a moment ago and does not say yet that it runs is started anew.
+
 `on` does not say that a role was started which cannot start. Before it starts one, it reads
 the role's settings as the role's program reads them when it starts. Where the program would
 refuse them, the entry is installed all the same, nothing is started, and `on` says the
@@ -225,6 +230,12 @@ def on(role: str, asks: bool = False) -> str:
                                       if off else ""))
         active = way.active()
         by_hand = there and not active
+        if isinstance(way, _Systemd):
+            # systemd calls a unit active until its process has ended, and a server that was
+            # told to end has ceased to answer before that. A unit that is left alone at
+            # that moment ends well, and nothing starts it again. So only a role that runs
+            # makes its unit one to leave alone.
+            active = active and there
         if not by_hand:
             refused = _refusal(role)
         if _lacks_ffmpeg(role, way, start=not by_hand and not refused):
@@ -607,10 +618,13 @@ class _Systemd:
                 and self.installed())
 
     def active(self) -> bool:
-        """Whether the role runs as this unit."""
+        """Whether systemd calls the unit active, as it does until the unit's process has
+        ended."""
         return _yes("systemctl", "--user", "is-active", self.unit)
 
     def install(self, start: bool, active: bool) -> None:
+        """Write the unit, enable it and, with `start`, have it run the role. `active` is
+        whether the role runs as this unit already."""
         text = self.text()
         changed = not self.exists() or self.path.read_text(encoding="utf-8") != text
         if changed:
@@ -626,7 +640,9 @@ class _Systemd:
             # restarts as it is, which was seen with systemd 257. The wait of the server's
             # unit grows with that count, so a server that later failed once would be
             # started again after five minutes and not after ten seconds. `restart` sets
-            # the count back, and starts a unit that is stopped as `start` does.
+            # the count back, and starts a unit that is stopped as `start` does. It may also
+            # be a unit whose process is still ending. A start does nothing for one that
+            # systemd calls active, and `restart` waits for the end of that process first.
             _do("systemctl", "--user", "restart", self.unit)
 
     def alive(self) -> bool | None:

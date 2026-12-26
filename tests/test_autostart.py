@@ -373,14 +373,16 @@ class Systemd(Fixture):
         self.assertIn("jobos-client.service is already installed", said)
         self.assertIn("Nothing was changed", said)
 
-    def test_on_again_before_the_recorder_says_that_it_runs_does_not_start_it_anew(self):
-        """A recorder takes a moment to write its first status. Until then systemd's word that
-        the unit is active keeps a second `on` from starting the recorder again."""
+    def test_on_again_before_the_recorder_says_that_it_runs_starts_it_anew(self):
+        """A recorder takes a moment to say that it runs. systemd calls its unit active by
+        then, as it does a unit whose process is still ending, so that word does not keep a
+        second `on` from starting the recorder."""
         autostart.on("client")
         autostart.on("client")
         self.assertEqual(self.changes(), [RELOAD, systemctl("enable", CLIENT),
                                           systemctl("restart", CLIENT),
-                                          systemctl("enable", CLIENT)])
+                                          systemctl("enable", CLIENT),
+                                          systemctl("restart", CLIENT)])
 
     def test_the_unit_is_where_systemd_looks_for_the_accounts_units(self):
         elsewhere = self.tmp / "elsewhere"
