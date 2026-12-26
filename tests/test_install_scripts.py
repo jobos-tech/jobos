@@ -9,6 +9,7 @@ The stand-in for uv answers as uv 0.12 and uv 0.14 were seen to answer. That sho
 steps a script takes. What uv itself does at each step is not shown here.
 """
 
+import errno
 import http.server
 import os
 import re
@@ -769,12 +770,16 @@ class InstallPs1(SecondRun, Stage):
         changed everything would be right, and the test wrong. So away from Windows the
         copy has to answer, and the system has to name the copy as the file that the
         process runs, before a script is tried on it. Where no shell does both, the test is
-        skipped and says so."""
+        skipped and says so.
+
+        The copy takes the bytes of its program and the right to run them, and nothing else
+        that the file has: macOS keeps a mark on its own shells that no account may give to
+        another file."""
         scripts = self.kept / "jobos" / ("Scripts" if WINDOWS else "bin")
         scripts.mkdir(parents=True)
         program = scripts / ("pythonw.exe" if WINDOWS else "pythonw")
         if WINDOWS:
-            shutil.copy2(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe", program)
+            shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe", program)
             running = subprocess.Popen([str(program)], stdin=subprocess.PIPE,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.addCleanup(self.end, running)
@@ -782,7 +787,7 @@ class InstallPs1(SecondRun, Stage):
         # Not `sh`: on some systems that is a program which starts another shell in its own
         # place, and the process then runs a file outside the directory.
         for shell in filter(None, map(shutil.which, ("dash", "bash"))):
-            shutil.copy2(shell, program)
+            shutil.copy(shell, program)
             running = subprocess.Popen([str(program)], stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             self.addCleanup(self.end, running)
@@ -855,6 +860,15 @@ class InstallPs1(SecondRun, Stage):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
         self.assertTrue(out.endswith(UNKNOWN + OLDER), out)
+
+    def test_the_copy_of_a_program_needs_nothing_of_its_file_but_what_runs_it(self):
+        """macOS keeps a mark on its own shells that no account may give to another file,
+        so a copy that is to take over all that the file has is refused there. The copy is
+        run and nothing more: its bytes and the right to run them are all that is taken."""
+        refused = PermissionError(errno.EPERM, "Operation not permitted")
+        with mock.patch.object(shutil, "copy2", side_effect=refused):
+            running = self.program_of_the_tool()
+        self.assertIsNone(running.poll(), "the copy does not run")
 
     def test_with_uv_there_jobos_is_installed_and_the_way_on_is_named(self):
         self.stand_in("uv", self.bin)

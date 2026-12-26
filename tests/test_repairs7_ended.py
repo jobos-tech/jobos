@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import files, ring
+from jobos import files, programs, ring
 from jobos.client import pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.api import Refused
@@ -356,6 +356,17 @@ class WritersThatWereKilled(unittest.TestCase):
         return max((float(line.strip(",")) for line in said.split() if line[0].isdigit()),
                    default=0.0)
 
+    def cut_off(self, writer):
+        """End a writer outright, with all that it started. On Windows the ffmpeg that a
+        package manager installed can be a small program that starts the real one and waits
+        for it, as Chocolatey's is. Ending that alone leaves the real one with its file
+        open."""
+        if os.name == "nt":
+            subprocess.run([programs.of_windows("taskkill"), "/PID", str(writer.pid), "/T",
+                            "/F"], stdin=subprocess.DEVNULL, capture_output=True)
+        writer.kill()       # `terminate` on Windows, SIGKILL elsewhere
+        writer.wait()
+
     def test_their_recordings_end_within_two_seconds_of_them(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -401,8 +412,7 @@ class WritersThatWereKilled(unittest.TestCase):
                 self.assertLess(time.monotonic(), patience, f"{path.name} did not fill")
                 time.sleep(0.1)
         for writer in writers:
-            writer.kill()       # `terminate` on Windows, SIGKILL elsewhere
-            writer.wait()
+            self.cut_off(writer)
 
         for path in paths:
             os.utime(path, (int(began), int(began)))

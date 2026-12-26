@@ -116,6 +116,7 @@ class Sized(Driven):
             self.assertGreaterEqual((box[side] - frame[side]) * sign, 0, side)
 
 
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Clicked(Sized):
     """One click into the bar of a computer that is alone, and one into each of four."""
 

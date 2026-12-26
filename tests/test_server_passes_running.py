@@ -40,15 +40,19 @@ import json
 import socket
 import stat
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 here = Path(__file__).parent
+noting = threading.Lock()
 
 
 def note(name, *what):
-    with open(here / name, "a", encoding="utf-8") as notes:
+    # One line at a time. Two passes are made at the same moment, each in a thread of its
+    # own, and Windows can write two lines that are added to a file at once over each other.
+    with noting, open(here / name, "a", encoding="utf-8") as notes:
         notes.write(json.dumps(what) + "\\n")
 
 

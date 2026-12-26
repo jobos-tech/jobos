@@ -64,6 +64,8 @@ class OneChrome(unittest.TestCase):
                 self.assertIn(name, reader_chrome.MISSING, "the reason for a skip names it")
                 program.unlink()
 
+    @unittest.skipIf(os.name == "nt", "Windows finds no program whose name has no ending "
+                     "such as .exe, so the application of a Mac cannot stand there")
     def test_among_the_applications_of_a_mac(self):
         self.program(self.root / APPLICATION[1:])
         self.assertFinds(APPLICATION)
