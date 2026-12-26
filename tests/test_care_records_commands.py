@@ -1,0 +1,535 @@
+"""`jobos server delete` and `jobos server deletions`, with a server that runs beside them."""
+
+import contextlib
+import io
+import json
+import os
+import threading
+import unittest
+from datetime import datetime
+from unittest import mock
+
+from jobos import cli, files, paths, ring
+from jobos.server import app, deletion, run, running
+from jobos.server import cli as server_cli
+from tests.care_records_case import NOW, P, T0, Case, Doing
+
+STAYS = ("What an agent or an AI provider has kept of an answer, what a person has saved or "
+             "copied and what a package keeps for itself is out of reach. The facts, the documents "
+             "and the brief of the job, what was read of its chats and the server's log, which "
+             "names a meeting by its first minute, are kept.")
+LATER = "What a computer has not delivered yet of that time is turned away when it comes."
+
+
+def at(moment: float, form: str = "%Y-%m-%d %H:%M:%S") -> str:
+    """A moment as this computer's clock shows it."""
+    return datetime.fromtimestamp(moment).strftime(form)
+
+
+def span(first: float, last: float) -> str:
+    same = at(first, "%Y-%m-%d") == at(last, "%Y-%m-%d")
+    return f"{at(first)} to {at(last, '%H:%M:%S') if same else at(last)}"
+
+
+class Keyboard(io.StringIO):
+    """A person at a terminal. Each of the `lines` is typed when it is asked for, and one that is
+    a function is called then and gives the line."""
+
+    def __init__(self, *lines):
+        super().__init__()
+        self.lines = list(lines)
+        self.asked = 0
+
+    def isatty(self):
+        return True
+
+    def readline(self, *_):
+        self.asked += 1
+        if not self.lines:
+            return ""
+        line = self.lines.pop(0)
+        return f"{line() if callable(line) else line}\n"
+
+
+class CommandCase(Case):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.dirs = paths.prepare(paths.dirs())
+        self.service.owner_token = run.owner_token(self.dirs)
+        self.listening()
+        files.write_json(running.state_file(self.dirs),
+                         {"pid": os.getpid(), "host": "127.0.0.1", "port": self.port})
+        self.client = self.paired()
+
+    def command(self, *words, keyboard=None):
+        """Run a command of `jobos server` at the moment `NOW`. Without a keyboard nobody is
+        there. Its status, what it printed and what it printed as an error."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdin", keyboard or io.StringIO()), \
+                mock.patch.object(server_cli.time, "time", self.clock), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                status = cli.main(["server", *words])
+            except SystemExit as ended:
+                status = ended.code
+        return status, out.getvalue(), err.getvalue()
+
+    def deletes(self, *words, keyboard=None):
+        return self.command("delete", "acme", *words, keyboard=keyboard)
+
+    def stretch(self, first: int, last: int) -> list[str]:
+        return ["--from", at(first, "%Y-%m-%dT%H:%M:%S"), "--to", at(last, "%Y-%m-%dT%H:%M:%S")]
+
+
+class ThePlan(CommandCase):
+    def setUp(self):
+        super().setUp()
+        self.day(self.client, T0, "qqqqLLLLqqqqLLLqqqq")
+        self.watch.once()
+        self.longer, self.shorter = self.store.meetings("acme")
+        self.other = self.paired("tower", system="macos")
+        self.deliver(self.other, T0 + 8 * P + 3, None, size=2_000_000)
+        self.note = self.written("meeting", "The plan", meeting=self.shorter["id"],
+                                 input=self.shorter["sound"])
+        self.saturday = self.written("day", "Saturday", day=at(T0, "%Y-%m-%d"))
+        (self.data / "server.db.before-0.0.1").write_bytes(b"")
+        # The last period of the longer meeting, all of the shorter one, and what is between.
+        self.asked = (T0 + 8 * P + 60, T0 + 15 * P)
+        self.words = self.stretch(*self.asked)
+
+    def shown(self, *, records=(), days=(), wider="begins earlier") -> str:
+        """The plan as it is printed."""
+        gone = (T0 + 8 * P, T0 + 15 * P - 1)
+        lines = [
+            f"This deletes what was recorded for acme from {span(*gone)}: 8 recordings (2.0 MB).",
+            f"Whole recordings of five minutes are deleted, so it {wider} than you asked.",
+            *sorted([
+                f"  laptop ({self.client.id})  {span(*gone)}  7 recordings (0.0 MB)",
+                f"  tower ({self.other.id})   {span(T0 + 8 * P + 3, T0 + 9 * P)}  1 recording "
+                "(2.0 MB), 1 without a known end"],
+                key=lambda line: self.order.index(line.split("(")[1].split(")")[0])),
+            "A recording without a known end counts to the end of its five minutes.",
+            "The transcripts of these meetings are deleted:",
+            f"  {self.longer['id']}  {at(T0 + 3 * P, '%Y-%m-%d %H:%M')} to "
+            f"{at(T0 + 9 * P, '%H:%M')}  laptop  made again from the sound that is left",
+            f"  {self.shorter['id']}  {at(T0 + 11 * P, '%Y-%m-%d %H:%M')} to "
+            f"{at(T0 + 16 * P, '%H:%M')}  laptop  not made again: what is left is no meeting",
+            *records, *days,
+            "These copies of the server's records keep what they hold of that time:",
+            f"  {self.data / 'server.db.before-0.0.1'}",
+            STAYS, LATER]
+        return "".join(f"{line}\n" for line in lines)
+
+    @property
+    def order(self) -> list[str]:
+        """The computers in the order in which the server lists them. The two were paired in the
+        same second, so nothing else says which comes first."""
+        return [client.id for client in self.store.clients()]
+
+    def records(self) -> list[str]:
+        return ["These records of the meetings are deleted:", f"  {self.note['id']}  The plan"]
+
+    def days(self, said: str) -> list[str]:
+        return [said, f"  {self.saturday['id']}  {self.saturday['day']}  Saturday"]
+
+    KEPT = ("These records of days may mention that time and are kept. `--day-notes` deletes them "
+            "as well:")
+    GO = "These records of days are deleted:"
+
+    def everything(self):
+        return list(self.store._connection.iterdump()), sorted(self.data.rglob("*"))
+
+    def test_the_plan_is_shown_and_nothing_is_changed_at_n(self):
+        before = self.everything()
+        for typed in ("n", "", "yes please", "N"):
+            with self.subTest(typed=typed):
+                keyboard = Keyboard(typed)
+                self.assertEqual(self.deletes(*self.words, keyboard=keyboard), (
+                    1, self.shown(records=self.records(), days=self.days(self.KEPT))
+                    + "\nIt cannot be undone. Go on? [y/N] Nothing was deleted.\n", ""))
+                self.assertEqual(keyboard.asked, 1)
+                self.assertEqual(self.everything(), before)
+
+    def test_the_end_of_the_input_and_ctrl_c_are_no_yes(self):
+        def interrupted():
+            raise KeyboardInterrupt
+
+        before = self.everything()
+        for keyboard in (Keyboard(), Keyboard(interrupted)):
+            status, out, err = self.deletes(*self.words, keyboard=keyboard)
+            self.assertEqual((status, err), (1, ""))
+            self.assertTrue(out.endswith("Go on? [y/N] \nNothing was deleted.\n"), out[-60:])
+        self.assertEqual(self.everything(), before)
+
+    def test_at_y_the_stretch_is_deleted_and_counted(self):
+        for typed in ("y", "Yes"):
+            with self.subTest(typed=typed):
+                status, out, err = self.deletes(*self.words, keyboard=Keyboard(typed))
+                self.assertEqual((status, err), (0, ""))
+                if typed == "y":
+                    said = (f"Deleted: 8 recordings (2.0 MB) from "
+                            f"{span(T0 + 8 * P, T0 + 15 * P - 1)}; 2 meetings lose their "
+                            "transcripts; 1 record is deleted.\n")
+                else:
+                    said = ("Deleted: the server had no recording of that time, and turns away "
+                            "what comes of it later.\n")
+                self.assertTrue(out.endswith(f"Go on? [y/N] {said}"), out[-200:])
+        self.assertEqual((len(self.names(self.client)), self.names(self.other)), (12, []))
+        self.assertEqual([note["id"] for note in self.store.notes.listed("acme")[0]],
+                         [self.saturday["id"]])
+
+    def test_yes_shows_the_plan_and_asks_nothing(self):
+        status, out, err = self.deletes(*self.words, "--yes")
+        self.assertEqual((status, err), (0, ""))
+        self.assertTrue(out.startswith(
+            self.shown(records=self.records(), days=self.days(self.KEPT))
+            + "It cannot be undone.\nDeleted: 8 recordings"), out)
+
+    def test_without_a_terminal_and_without_yes_it_refuses_before_it_asks_the_server(self):
+        with mock.patch.object(self.deletions, "by_owner") as asked:
+            self.assertEqual(self.deletes(*self.words), (
+                1, "", "jobos: this deletes recordings, and nobody is there to be asked. `--yes` "
+                "deletes them without the question\n"))
+        asked.assert_not_called()
+
+    def test_the_records_of_days_go_with_day_notes(self):
+        status, out, _ = self.deletes(*self.words, "--day-notes", "--yes")
+        self.assertEqual(status, 0)
+        self.assertTrue(out.startswith(self.shown(records=self.records(),
+                                                  days=self.days(self.GO))), out)
+        self.assertIn("; 2 records are deleted.\n", out)
+        self.assertEqual(self.store.notes.listed("acme")[0], [])
+
+    def test_the_records_of_meetings_stay_with_keep_notes(self):
+        status, out, _ = self.deletes(*self.words, "--keep-notes", "--yes")
+        self.assertEqual(status, 0)
+        self.assertTrue(out.startswith(self.shown(
+            records=["What was written about these meetings is kept."],
+            days=self.days(self.KEPT))), out)
+        self.assertTrue(out.endswith("; 2 meetings lose their transcripts.\n"), out)
+        self.assertEqual(len(self.store.notes.listed("acme")[0]), 2)
+
+    def test_one_computer_is_named_by_its_name_or_its_identifier(self):
+        for named in ("tower", self.other.id):
+            with self.subTest(named=named):
+                status, out, _ = self.deletes(*self.words, "--client", named,
+                                              keyboard=Keyboard("n"))
+                self.assertEqual(status, 1)
+                gone = span(T0 + 8 * P + 3, T0 + 9 * P)
+                self.assertTrue(out.startswith(
+                    f"This deletes what tower recorded for acme from {gone}: 1 recording "
+                    "(2.0 MB).\nWhole recordings of five minutes are deleted, so it begins earlier "
+                    f"than you asked.\n  tower ({self.other.id})  {gone}  1 recording"), out)
+                self.assertNotIn("laptop", out)
+        status, out, err = self.deletes(*self.words, "--client", "tablet", "--yes")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("no computer of this job is named tablet; there are: laptop, tower", err)
+        self.assertEqual(self.store.deletions(), [])
+
+    def test_every_pairing_of_a_named_computer_is_meant(self):
+        self.store.leave(self.other.id)
+        anew = self.paired("tower", system="macos")
+        self.deliver(anew, T0 + 10 * P, T0 + 11 * P)
+        self.assertEqual(self.deletes(*self.words, "--client", "tower", "--yes")[0], 0)
+        self.assertEqual((self.names(self.other), self.names(anew)), ([], []))
+        [made] = self.store.deletions()
+        self.assertEqual(sorted(made["clients"]), sorted([self.other.id, anew.id]))
+
+    def test_a_plan_that_has_grown_is_shown_and_asked_again(self):
+        def later():
+            """While the person reads, a recording arrives that ends after what is shown."""
+            self.deliver(self.client, T0 + 14 * P + 10, T0 + 15 * P + 7)
+            return "y"
+
+        for second, status in (("n", 1), ("y", 0)):
+            with self.subTest(second=second):
+                keyboard = Keyboard(later if second == "n" else "y", second)
+                had, out, err = self.deletes(*self.words, keyboard=keyboard)
+                self.assertEqual((had, err), (status, ""))
+                if second == "n":
+                    self.assertEqual(keyboard.asked, 2)
+                    _, between, again = out.partition(
+                        "By now more would go than you were shown, so nothing was deleted. This is "
+                        "what goes now:\n")
+                    self.assertTrue(between, out)
+                    self.assertTrue(again.startswith(
+                        "This deletes what was recorded for acme from "
+                        f"{span(T0 + 8 * P, T0 + 15 * P + 7)}: 9 recordings (2.0 MB).\n"
+                        "Whole recordings of five minutes are deleted, so it begins earlier and "
+                        "ends later than you asked.\n"), again)
+                    self.assertTrue(again.endswith("Go on? [y/N] Nothing was deleted.\n"))
+                    self.assertEqual(self.store.deletions(), [])
+        self.assertEqual(len(self.names(self.client)), 12)
+
+    def test_with_yes_a_plan_that_has_grown_is_shown_and_carried_out(self):
+        real, grown = self.deletions.by_owner, []
+
+        def by_owner(job, body):
+            if "within" in body and not grown:
+                grown.append(self.deliver(self.client, T0 + 14 * P + 10, T0 + 15 * P + 7))
+            return real(job, body)
+
+        with mock.patch.object(self.deletions, "by_owner", by_owner):
+            status, out, err = self.deletes(*self.words, "--yes")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("This is what goes now:\n", out)
+        self.assertIn("Deleted: 9 recordings", out)
+        self.assertEqual(self.store.deletions()[0]["recordings"], 9)
+
+    def test_a_record_of_a_day_that_the_plan_did_not_show_stays(self):
+        added = []
+
+        def later():
+            added.append(self.written("day", "Sunday", day=at(T0 + 15 * P + 86400, "%Y-%m-%d")))
+            return "y"
+
+        first, last = self.asked[0], T0 + 15 * P + 86400
+        self.now = last + 60
+        self.assertEqual(self.deletes(*self.stretch(first, last), "--day-notes",
+                                      keyboard=Keyboard(later))[0], 0)
+        self.assertEqual([note["id"] for note in self.store.notes.listed("acme")[0]],
+                         [added[0]["id"]])
+
+
+class TheStretch(CommandCase):
+    def made(self, *words) -> tuple[int, int]:
+        """The stretch that a command had deleted."""
+        status, _, err = self.deletes(*words, "--yes")
+        self.assertEqual((status, err), (0, ""))
+        made = self.store.deletions()[0]
+        return made["first"], made["last"]
+
+    def refused(self, *words) -> str:
+        """The one line with which a command refuses, and nothing is deleted."""
+        status, out, err = self.deletes(*words, "--yes")
+        self.assertEqual((status, out, self.store.deletions()), (1, "", []))
+        self.assertTrue(err.startswith("jobos: ") and err.endswith("\n"), err)
+        return err.removeprefix("jobos: ").strip()
+
+    def test_the_last_seconds_minutes_or_hours(self):
+        for said, seconds in (("90s", 90), ("15m", 900), ("2h", 7200)):
+            with self.subTest(said=said):
+                self.assertEqual(self.made("--last", said), (NOW - seconds, NOW))
+        self.assertEqual(self.made("--last", "9999999h"), (0, NOW))
+
+    def test_a_moment_and_the_one_at_which_it_ends(self):
+        self.assertEqual(self.made(*self.stretch(T0, T0 + 60)), (T0, T0 + 60))
+        self.assertEqual(self.made("--from", str(T0), "--to", str(T0 + 61)), (T0, T0 + 61))
+        self.assertEqual(self.made("--from", str(T0)), (T0, NOW), "and otherwise to now")
+        self.assertEqual(self.made("--from", "-5", "--to", str(T0)), (0, T0))
+
+    def test_a_day_is_one_of_this_computers_own_calendar(self):
+        midnight = int(datetime(2026, 3, 13).timestamp())
+        self.assertEqual(self.made("--day", "2026-03-13"),
+                         (midnight, int(datetime(2026, 3, 14).timestamp())))
+
+    def test_a_stretch_that_is_none_is_refused_with_what_is_wrong(self):
+        for said in ("15", "m", "0m", "1.5h", "-5m", "15 m", "3d", ""):
+            with self.subTest(said=said):
+                self.assertEqual(self.refused(f"--last={said}"),
+                                 f"not a duration: {said} (try 15m, 90s or 2h)")
+        today = at(NOW, "%Y-%m-%d")
+        for words, said in (
+                (["--day", "yesterday"], "not a day: yesterday (try 2026-03-13)"),
+                (["--day", at(NOW + 86400, "%Y-%m-%d")],
+                 f"{at(NOW + 86400, '%Y-%m-%d')} is still to come"),
+                (["--day", today], f"{today} is not over. What was recorded on it so far is "
+                                   f"deleted with `--from {today}T00:00:00`"),
+                (["--from", "noon"], "not a moment: noon (try 2026-03-14T10:17:30)"),
+                (["--from", str(NOW)], f"a stretch begins in the past, and {NOW} is not"),
+                (["--from", str(T0), "--to", str(T0)], "--to has to be later than --from"),
+                (["--from", str(T0), "--to", str(NOW + 1)],
+                 f"{NOW + 1} is still to come. Without --to a stretch ends now")):
+            with self.subTest(words=words):
+                self.assertEqual(self.refused(*words), said)
+
+    def test_exactly_one_stretch_is_asked_for(self):
+        for words in ([], ["--last", "5m", "--day", "2026-03-13"],
+                      ["--last", "5m", "--to", str(T0)], ["--day", "2026-03-13", "--to", "5"]):
+            with self.subTest(words=words):
+                status, out, err = self.deletes(*words, "--yes")
+                self.assertEqual((status, out), (2, ""))
+                self.assertIn("usage: jobos server delete", err)
+        self.assertEqual(self.store.deletions(), [])
+
+    def test_a_time_of_which_nothing_was_recorded_can_be_deleted_as_well(self):
+        first, last = T0 + 5, T0 + 65
+        status, out, err = self.deletes(*self.stretch(first, last), keyboard=Keyboard("y"))
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(out, (
+            f"The server has no recording for acme from {span(first, last)}.\n{STAYS}\n{LATER}"
+            "\n\nIt cannot be undone. Go on? [y/N] Deleted: the server had no recording of that "
+            "time, and turns away what comes of it later.\n"))
+        self.assertEqual(len(self.store.deletions()), 1)
+
+    def test_a_named_computer_of_which_nothing_was_recorded(self):
+        _, out, _ = self.deletes(*self.stretch(T0, T0 + 60), "--client", "laptop",
+                                 keyboard=Keyboard("n"))
+        self.assertTrue(out.startswith(f"The server has no recording of laptop for acme from "
+                                       f"{span(T0, T0 + 60)}.\n"), out)
+
+    def test_a_whole_recording_that_lies_in_the_stretch_makes_it_no_wider(self):
+        self.deliver(self.client, T0 + 10, T0 + 20)
+        for first, last in ((T0, T0 + 60), (T0 + 10, T0 + 20)):
+            with self.subTest(first=first - T0):
+                _, out, _ = self.deletes(*self.stretch(first, last), keyboard=Keyboard("n"))
+                self.assertTrue(out.startswith(
+                    f"This deletes what was recorded for acme from {span(T0 + 10, T0 + 20)}: 1 "
+                    f"recording (0.0 MB).\n  laptop ({self.client.id})  "
+                    f"{span(T0 + 10, T0 + 20)}  1 recording (0.0 MB)\n"), out)
+
+    def test_a_stretch_over_midnight_is_shown_with_both_days(self):
+        _, out, _ = self.deletes("--day", "2026-03-13", keyboard=Keyboard("n"))
+        self.assertTrue(out.startswith("The server has no recording for acme from 2026-03-13 "
+                                       "00:00:00 to 2026-03-14 00:00:00.\n"), out)
+
+
+class TheServer(CommandCase):
+    """What the command does where the server cannot be asked, or does not do it."""
+
+    def setUp(self):
+        super().setUp()
+        self.deliver(self.client, T0, T0 + 299)
+        self.words = [*self.stretch(T0, T0 + 60), "--yes"]
+
+    def test_a_server_that_does_not_run(self):
+        running.state_file(self.dirs).unlink()
+        self.assertEqual(self.deletes(*self.words), (
+            1, "", "jobos: no server runs on this computer, and only a running server deletes: "
+            "start it with `jobos server run`\n"))
+
+    def test_a_server_of_an_older_jobos(self):
+        unknown = app.Refusal(404, "not_found", "there is nothing at this address")
+        with mock.patch.object(self.deletions, "by_owner", side_effect=unknown):
+            self.assertEqual(self.deletes(*self.words), (
+                1, "", "jobos: the server that runs was started from an older JobOS, which cannot "
+                "delete a stretch. Start it again: with `jobos server autostart on` where it "
+                "starts at login, and otherwise with `jobos server stop` and `jobos server run`"
+                "\n"))
+
+    def test_the_owner_token_goes_to_no_other_program(self):
+        self.service.owner_token = "that of another"
+        with mock.patch.object(self.deletions, "by_owner") as asked:
+            status, out, err = self.deletes(*self.words)
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("did not show that it holds this installation's owner token", err)
+        asked.assert_not_called()
+
+    def test_what_the_server_refuses_is_one_line(self):
+        refused = deletion.DeletionError("bad_stretch", "this stretch is none")
+        with mock.patch.object(self.deletions, "by_owner", side_effect=refused):
+            self.assertEqual(self.deletes(*self.words), (1, "", "jobos: this stretch is none\n"))
+        self.assertEqual(self.command("delete", "globex", *self.words),
+                         (1, "", "jobos: there is no job called globex\n"))
+
+    def test_a_server_that_gives_no_answer(self):
+        real, asked = self.deletions.by_owner, []
+
+        def by_owner(job, body):
+            asked.append(body)
+            if len(asked) > breaks:
+                raise ConnectionResetError      # the listener closes the connection
+            return real(job, body)
+
+        for breaks, more in ((0, "Nothing was deleted"),
+                             (1, "`jobos server deletions acme` says whether it has deleted "
+                                 "something")):
+            asked.clear()
+            with self.subTest(breaks=breaks), \
+                    mock.patch.object(self.deletions, "by_owner", by_owner):
+                status, _, err = self.deletes(*self.words)
+                self.assertEqual(status, 1)
+                self.assertRegex(err, r"^jobos: the server at 127\.0\.0\.1:\d+ gave no answer: ")
+                self.assertTrue(err.endswith(f". {more}\n"), err)
+
+    def test_a_server_that_fails_on_the_request(self):
+        """Its disk can be full before the deletion is written down, and after that."""
+        with mock.patch.object(self.deletions, "by_owner", side_effect=OSError(28, "no room")):
+            status, _, err = self.deletes(*self.words)
+        self.assertEqual((status, err), (
+            1, "jobos: the server could not store this. `jobos server deletions acme` says "
+            "whether it has deleted something, and the server's log says more\n"))
+
+    def test_a_command_that_is_ended_while_the_server_works(self):
+        real = self.deletions.by_owner
+
+        def by_owner(job, body):
+            answer = real(job, body)
+            if "within" in body:
+                raise KeyboardInterrupt
+            return answer
+
+        with mock.patch.object(server_cli, "_deletion", lambda dirs, job, body: (
+                200, by_owner(job, body))):
+            status, _, err = self.deletes(*self.words)
+        self.assertEqual((status, err), (
+            1, "\njobos: the command was ended before the server had answered. The server goes on: "
+            "`jobos server deletions acme` says where it stands\n"))
+
+    def test_what_could_not_be_removed_is_said_and_the_status_says_it_too(self):
+        with mock.patch.object(self.archive, "remove", side_effect=PermissionError):
+            status, out, err = self.deletes(*self.words)
+        self.assertEqual(status, 1)
+        self.assertIn("Deleted: 1 recording (0.0 MB)", out)
+        self.assertEqual(err, (
+            "jobos: 2 things could not be removed yet, such as a file that another program has "
+            "open. The server tries it again every hour and when it starts; `jobos server "
+            "deletions acme` says when it is done\n"))
+
+
+class TheList(CommandCase):
+    def test_each_deletion_with_who_asked_for_it_the_newest_first(self):
+        self.deliver(self.client, T0, T0 + 299)
+        self.day(self.client, T0 + P, "qqqqLLLLqqqq")
+        self.watch.once()
+        [meeting] = self.store.meetings("acme")
+        self.written("meeting", "The plan", meeting=meeting["id"], input=meeting["sound"])
+        self.delete(T0 + 10, T0 + 20)
+        self.now += 60
+        self.asks(self.client, T0 + 6 * P, T0 + 7 * P)
+        self.now += 60
+        with mock.patch.object(self.archive, "remove", side_effect=PermissionError):
+            self.delete(T0 + P, T0 + P + 1, clients=[self.client.id])
+        self.now += 60
+        self.delete(NOW - 60, NOW)
+        laptop = f"laptop ({self.client.id})"
+        self.assertEqual(self.command("deletions", "acme"), (0, (
+            f"4  {at(NOW + 180)}  the owner had all recordings from {span(NOW - 60, NOW)} deleted\n"
+            "   the server had none of that time\n"
+            f"3  {at(NOW + 120)}  the owner had the recordings of {laptop} from "
+            f"{span(T0 + P, T0 + P + 1)} deleted\n"
+            f"   1 recording (0.0 MB) from {span(T0 + P, T0 + 2 * P - 1)}\n"
+            "   not done: 2 things are left, which the running server tries again every hour\n"
+            f"2  {at(NOW + 60)}  {laptop} had its recordings from "
+            f"{span(T0 + 6 * P, T0 + 7 * P)} deleted\n"
+            f"   1 recording (0.0 MB) from {span(T0 + 6 * P, T0 + 7 * P - 1)}, 1 meeting, "
+            "1 record\n"
+            f"1  {at(NOW)}  the owner had all recordings from {span(T0 + 10, T0 + 20)} deleted\n"
+            f"   1 recording (0.0 MB) from {span(T0, T0 + 299)}\n"), ""))
+        status, out, _ = self.command("deletions", "acme", "--json")
+        self.assertEqual((status, json.loads(out)), (0, deletion.listed(self.store, "acme")))
+
+    def test_several_computers_of_one_name_are_listed_with_their_identifiers(self):
+        other = self.paired("tower")
+        self.delete(T0, T0 + 1, clients=[self.client.id, other.id])
+        self.assertIn(f"the recordings of laptop ({self.client.id}) and tower ({other.id}) from ",
+                      self.command("deletions", "acme")[1])
+
+    def test_the_list_needs_no_running_server(self):
+        self.delete(T0, T0 + 1)
+        running.state_file(self.dirs).unlink()
+        self.assertEqual(self.command("deletions", "acme")[0], 0)
+
+    def test_a_job_of_which_nothing_was_deleted_and_one_that_is_none(self):
+        self.assertEqual(self.command("deletions", "acme"),
+                         (0, "Nothing was deleted of acme.\n", ""))
+        self.assertEqual(self.command("deletions", "acme", "--json"), (0, "[]\n", ""))
+        self.assertEqual(self.command("deletions", "globex"),
+                         (1, "", "jobos: there is no job called globex\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

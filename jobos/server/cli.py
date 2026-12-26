@@ -1,24 +1,29 @@
 """`jobos server ...`: run the server and manage its jobs and clients.
 
 The managing commands work on the server's records directly, so they do not need the server to
-be running, and they are for the account that owns the server's files.
+be running, and they are for the account that owns the server's files. `jobos server delete` is
+the exception: a deletion has to end a transcript that is being made and to keep the search for
+meetings from its work, which only the running server can.
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import logging
 import os
+import re
 import sqlite3
 import sys
 import time
 import webbrowser
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from jobos import autostart, files, logfile, paths, ring
-from jobos.server import meetings_cli, page, run, running, timeline
+from jobos.server import deletion, meetings_cli, page, run, running, timeline
 from jobos.server import notes_cli
 from jobos.server import tasks_cli
 from jobos.server.archive import Archive
@@ -76,6 +81,35 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     frame.add_argument("--width", type=int, help="scale the picture to this many pixels across")
     frame.add_argument("-o", "--output", metavar="FILE", help="where to write the JPEG")
     frame.set_defaults(run=_frame)
+
+    delete = actions.add_parser(
+        "delete", help="delete what was recorded for a job in a stretch of time",
+        description="Delete what was recorded for a job in a stretch of time. It shows what "
+                    "goes and asks first.")
+    delete.add_argument("job")
+    stretch = delete.add_mutually_exclusive_group(required=True)
+    stretch.add_argument("--last", metavar="DURATION",
+                         help="the stretch from this long ago to now, such as 15m, 90s or 2h")
+    stretch.add_argument("--from", dest="begin", metavar="MOMENT",
+                         help="the stretch from this moment on, given as for "
+                              "`jobos server frame --at`")
+    stretch.add_argument("--day", help="a day that is over, such as 2026-03-14")
+    delete.add_argument("--to", dest="end", metavar="MOMENT",
+                        help="with --from: where the stretch ends (default: now)")
+    delete.add_argument("--client", metavar="COMPUTER",
+                        help="only what this computer recorded, by its name or its identifier")
+    delete.add_argument("--keep-notes", action="store_true",
+                        help="keep the records that were written of the meetings of that time")
+    delete.add_argument("--day-notes", action="store_true",
+                        help="also delete the records of the days that the stretch lies in")
+    delete.add_argument("--yes", action="store_true", help="delete without asking")
+    delete.set_defaults(run=_delete, refuse=delete.error)
+
+    listed = actions.add_parser("deletions", help="list what was deleted of a job, when and at "
+                                                  "whose word")
+    listed.add_argument("job")
+    listed.add_argument("--json", action="store_true")
+    listed.set_defaults(run=_deletions)
 
     meetings_cli.add_parsers(actions, _guarded)
     notes_cli.add_parsers(actions, _guarded)
@@ -384,3 +418,290 @@ def _page(args: argparse.Namespace) -> int:
     print()
     print(f"    {address}")
     return 0
+
+
+# Deleting a stretch, which the running server does (`jobos.server.deletion`)
+
+DELETE_SECONDS = 600
+"""How long the server has for its answer. A deletion takes well under a second for a day. One of
+years removes some hundred thousand files, and one can have to wait for a delivery that arrives
+slowly."""
+
+
+@_guarded
+def _delete(args: argparse.Namespace) -> int:
+    """Show what a deletion would remove, ask, and have the server carry out what was shown.
+    Where more would go by then, the server deletes nothing, and the person is shown and asked
+    again. The status is 0 where everything of the stretch is gone."""
+    from jobos.setup import Terminal
+
+    if args.end is not None and args.begin is None:
+        args.refuse("--to goes with --from")
+    first, last = _asked_stretch(args, int(time.time()))
+    terminal = Terminal()
+    if not args.yes and not terminal.interactive():
+        raise ValueError("this deletes recordings, and nobody is there to be asked. `--yes` "
+                         "deletes them without the question")
+    dirs = paths.prepare(paths.dirs())
+    store = Store(run.store_path(dirs))
+    try:
+        store.job(args.job)
+        paired = [client for client in store.clients() if client.job == args.job]
+    finally:
+        store.close()
+    asked = {"from": first, "to": last, "keep_notes": args.keep_notes}
+    if args.client:
+        asked["clients"] = _computer(args.client, paired)
+    status, answer = _deletion(dirs, args.job, {**asked, "dry": True})
+    while True:
+        for line in _planned(answer, args, first, last):
+            terminal.say(line)
+        if args.yes:
+            terminal.say("It cannot be undone.")
+        elif not _agreed(terminal):
+            terminal.say("Nothing was deleted.")
+            return 1
+        days = [note["id"] for note in answer["plan"]["day_notes"]] if args.day_notes else []
+        try:
+            status, answer = _deletion(dirs, args.job, {
+                **asked, "day_notes": days,
+                "within": answer["removed"] or {"from": first, "to": last}})
+        except KeyboardInterrupt:
+            print(file=sys.stderr)      # below the sign that the terminal wrote for the Ctrl-C
+            raise ValueError("the command was ended before the server had answered. The server "
+                             f"goes on: `jobos server deletions {args.job}` says where it "
+                             "stands") from None
+        if status == 200:
+            break
+        terminal.say("By now more would go than you were shown, so nothing was deleted. This is "
+                     "what goes now:")
+    terminal.say(_deleted(answer))
+    if answer["unfinished"]:
+        raise ValueError(f"{_counted(answer['unfinished'], 'thing')} could not be removed yet, "
+                         "such as a file that another program has open. The server tries it "
+                         f"again every hour and when it starts; `jobos server deletions "
+                         f"{args.job}` says when it is done")
+    return 0
+
+
+def _agreed(terminal) -> bool:
+    try:
+        answer = terminal.line("It cannot be undone. Go on? [y/N]")
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return False
+    return answer.lower() in ("y", "yes")
+
+
+def _asked_stretch(args: argparse.Namespace, now: int) -> tuple[int, int]:
+    """The stretch that the words of `jobos server delete` ask for, in seconds since 1970: its
+    first moment, and the one at which it ends. Raises `ValueError` for words that name none,
+    and for one that is not over at the moment `now`."""
+    if args.last is not None:
+        found = re.fullmatch("([0-9]+)([smh])", args.last)
+        if found is None or not int(found[1]):
+            raise ValueError(f"not a duration: {args.last} (try 15m, 90s or 2h)")
+        return max(0, now - int(found[1]) * {"s": 1, "m": 60, "h": 3600}[found[2]]), now
+    if args.day is not None:
+        today = date.fromtimestamp(now)
+        try:
+            day = date.fromisoformat(args.day)
+        except ValueError:
+            raise ValueError(f"not a day: {args.day} (try {today - timedelta(days=1)})") from None
+        if day > today:
+            raise ValueError(f"{day} is still to come")
+        if day == today:
+            raise ValueError(f"{day} is not over. What was recorded on it so far is deleted with "
+                             f"`--from {day}T00:00:00`")
+        first, last = (int(datetime(one.year, one.month, one.day).timestamp())
+                       for one in (day, day + timedelta(days=1)))
+        return first, last
+    first = max(0, _moment(args.begin))
+    if first >= now:
+        raise ValueError(f"a stretch begins in the past, and {args.begin} is not")
+    last = now if args.end is None else _moment(args.end)
+    if last > now:
+        raise ValueError(f"{args.end} is still to come. Without --to a stretch ends now")
+    if last <= first:
+        raise ValueError("--to has to be later than --from")
+    return first, last
+
+
+def _deletion(dirs: paths.Dirs, job: str, body: dict) -> tuple[int, dict]:
+    """The running server's answer to a request of the owner to delete, or with `dry` in `body`
+    to say what would go (`deletion.Deletions.by_owner`): the status 200, or 409 where more would
+    go than was confirmed. Whatever else it says, and that there is no server to ask, is raised as
+    `ValueError` with a sentence for the person."""
+    found = running.find(dirs)
+    if found is None:
+        raise ValueError("no server runs on this computer, and only a running server deletes: "
+                         "start it with `jobos server run`")
+    host, port, token = running.reach(found.get("host")), found["port"], run.owner_token(dirs)
+    if not running.holds_token(host, port, token):
+        raise ValueError(running.no_proof(host, port))
+    whether = f"`jobos server deletions {job}` says whether it has deleted something"
+    connection = http.client.HTTPConnection(host, port, timeout=DELETE_SECONDS)
+    try:
+        connection.request("POST", f"/v1/owner/jobs/{quote(job, safe='')}/deletions",
+                           json.dumps(body), {"Authorization": "Bearer " + token})
+        response = connection.getresponse()
+        status, answer = response.status, json.loads(response.read())
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        raise ValueError(f"the server at {host}:{port} gave no answer: "
+                         f"{str(error) or type(error).__name__}. "
+                         f"{'Nothing was deleted' if body.get('dry') else whether}") from None
+    finally:
+        connection.close()
+    refusal = answer.get("error")
+    if refusal == "not_found":
+        raise ValueError("the server that runs was started from an older JobOS, which cannot "
+                         "delete a stretch. Start it again: with `jobos server autostart on` "
+                         "where it starts at login, and otherwise with `jobos server stop` and "
+                         "`jobos server run`")
+    if status >= 500:
+        raise ValueError(f"{answer.get('message')}. {whether}, and the server's log says more")
+    if refusal is not None and refusal != "changed":
+        raise ValueError(answer.get("message"))
+    return status, answer
+
+
+def _planned(answer: dict, args: argparse.Namespace, first: int, last: int) -> list[str]:
+    """What the person is shown before a stretch from `first` to `last` is deleted, line by line:
+    the server's plan, what stays, and what is out of reach."""
+    plan, removed = answer["plan"], answer["removed"]
+    computer = plan["clients"][0]["name"] if args.client else None
+    if removed is None:
+        of = f"of {computer} " if computer else ""
+        lines = [f"The server has no recording {of}for {args.job} from {_span(first, last)}."]
+    else:
+        lines = [f"This deletes what {computer or 'was'} recorded for {args.job} from "
+                 f"{_span(removed['from'], removed['to'])}: "
+                 f"{_recordings(answer['recordings'], answer['bytes'])}."]
+        wider = ["begins earlier"] * (removed["from"] < first)
+        wider += ["ends later"] * (removed["to"] > last)
+        if wider:
+            lines.append("Whole recordings of five minutes are deleted, so it "
+                         f"{' and '.join(wider)} than you asked.")
+    lines += _of_each_computer(plan["clients"])
+    if plan["meetings"]:
+        names = {client["id"]: client["name"] for client in plan["clients"]}
+        lines.append("The transcripts of these meetings are deleted:")
+        lines += _columns([(meeting["id"], _span(meeting["start"], meeting["end"], "%H:%M"),
+                            names[meeting["client"]],
+                            "made again from the sound that is left"
+                            if meeting["becomes"] == "changed" else
+                            "not made again: what is left is no meeting")
+                           for meeting in plan["meetings"]])
+        if args.keep_notes:
+            lines.append("What was written about these meetings is kept.")
+    if plan["notes"]:
+        lines.append("These records of the meetings are deleted:")
+        lines += _columns([(note["id"], note["title"]) for note in plan["notes"]])
+    if plan["day_notes"]:
+        lines.append("These records of days are deleted:" if args.day_notes else
+                     "These records of days may mention that time and are kept. `--day-notes` "
+                     "deletes them as well:")
+        lines += _columns([(note["id"], note["day"], note["title"])
+                           for note in plan["day_notes"]])
+    if plan["copies"]:
+        lines.append("These copies of the server's records keep what they hold of that time:")
+        lines += _columns([(path,) for path in plan["copies"]])
+    return [*lines,
+            "What an agent or an AI provider has kept of an answer, what a person has saved or "
+            "copied and what a package keeps for itself is out of reach. The facts, the documents "
+            "and the brief of the job, what was read of its chats and the server's log, which "
+            "names a meeting by its first minute, are kept.",
+            "What a computer has not delivered yet of that time is turned away when it comes."]
+
+
+def _of_each_computer(clients: list[dict]) -> list[str]:
+    """What each pairing loses, a line for each that loses something."""
+    losing = [client for client in clients if client["removed"] is not None]
+    lines = _columns([(f"{client['name']} ({client['id']})",
+                       _span(client["removed"]["from"], client["removed"]["to"]),
+                       _recordings(client["recordings"], client["bytes"])
+                       + (f", {client['without_end']} without a known end"
+                          if client["without_end"] else "")) for client in losing])
+    if any(client["without_end"] for client in losing):
+        lines.append("A recording without a known end counts to the end of its five minutes.")
+    return lines
+
+
+def _deleted(answer: dict) -> str:
+    """What was deleted, as the server counted it."""
+    if answer["removed"] is None:
+        return ("Deleted: the server had no recording of that time, and turns away what comes of "
+                "it later.")
+    said = [f"Deleted: {_recordings(answer['recordings'], answer['bytes'])} from "
+            f"{_span(answer['removed']['from'], answer['removed']['to'])}"]
+    if answer["meetings"]:
+        said.append("1 meeting loses its transcript" if answer["meetings"] == 1 else
+                    f"{answer['meetings']} meetings lose their transcripts")
+    if answer["notes"]:
+        said.append(f"{_counted(answer['notes'], 'record')} "
+                    f"{'is' if answer['notes'] == 1 else 'are'} deleted")
+    return "; ".join(said) + "."
+
+
+@_guarded
+def _deletions(args: argparse.Namespace) -> int:
+    store = _store()
+    try:
+        made = deletion.listed(store, args.job)
+        names = {client.id: f"{client.name} ({client.id})" for client in store.clients()}
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(made, indent=2))
+        return 0
+    if not made:
+        print(f"Nothing was deleted of {args.job}.")
+        return 0
+    wide = len(str(made[0]["number"]))
+    for one in made:
+        if one["asked_by"] is not None:
+            whose = f"{names[one['asked_by']]} had its recordings"
+        elif one["clients"] is None:
+            whose = "the owner had all recordings"
+        else:
+            of = " and ".join(names[client] for client in one["clients"])
+            whose = f"the owner had the recordings of {of}"
+        print(f"{one['number']:<{wide}}  {_local(one['asked_at']):%Y-%m-%d %H:%M:%S}  {whose} "
+              f"from {_span(one['from'], one['to'])} deleted")
+        if one["removed"] is None:
+            said = "the server had none of that time"
+        else:
+            said = ", ".join([
+                f"{_recordings(one['recordings'], one['bytes'])} from "
+                f"{_span(one['removed']['from'], one['removed']['to'])}",
+                *([_counted(one["meetings"], "meeting")] if one["meetings"] else []),
+                *([_counted(one["notes"], "record")] if one["notes"] else [])])
+        print(f"{'':{wide}}  {said}")
+        if one["unfinished"]:
+            print(f"{'':{wide}}  not done: {_counted(one['unfinished'], 'thing')} "
+                  f"{'is' if one['unfinished'] == 1 else 'are'} left, which the running server "
+                  "tries again every hour")
+    return 0
+
+
+def _span(first: float, last: float, form: str = "%H:%M:%S") -> str:
+    """A stretch of time as this computer's clock shows it, with the day of its end where that
+    is another one."""
+    start, end = _local(first), _local(last)
+    until = form if start.date() == end.date() else f"%Y-%m-%d {form}"
+    return f"{start.strftime(f'%Y-%m-%d {form}')} to {end.strftime(until)}"
+
+
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _recordings(count: int, size: int) -> str:
+    return f"{_counted(count, 'recording')} ({_megabytes(size)})"
+
+
+def _columns(rows: list[tuple[str, ...]]) -> list[str]:
+    """Lines of a table, each column as wide as its widest text."""
+    wide = [max(map(len, column)) for column in zip(*rows)]
+    return ["  " + "  ".join(f"{text:{width}}" for text, width in zip(row, wide)).rstrip()
+            for row in rows]
