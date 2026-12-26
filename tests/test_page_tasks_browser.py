@@ -61,6 +61,7 @@ UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run
 DRIVER = """
 (function () {
   const seen = {};
+  /*UNTIL*/
   const wrote = [];
   const began = Date.now();
   let refuse = false;
@@ -73,7 +74,6 @@ DRIVER = """
       return Promise.resolve();
     }
   } });
-  /*UNTIL*/
   function at(ms) {
     return sleep(Math.max(0, ms - (Date.now() - began)));
   }
@@ -121,14 +121,7 @@ DRIVER = """
     await until("the first task", function () { return one("#open .task"); });
     /*STEPS*/
   }
-  drive().catch(function (fault) {
-    seen.fault = String(fault && fault.stack || fault);
-  }).then(function () {
-    const report = document.createElement("pre");
-    report.id = "driven";
-    report.textContent = JSON.stringify(seen);
-    document.body.appendChild(report);
-  });
+  run(drive);
 }());
 """
 

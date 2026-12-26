@@ -46,13 +46,13 @@ DRIVER = """
 (function () {
   const WHO = /*WHO*/;
   const seen = {};
+  /*UNTIL*/
   const asked = [];
   const real = window.fetch;
   window.fetch = function (address, more) {
     asked.push(String(address));
     return real.call(window, address, more);
   };
-  /*UNTIL*/
   function one(selector) {
     return document.querySelector(selector);
   }
@@ -143,14 +143,7 @@ DRIVER = """
     await until("the first bar", function () { return one(".bar"); });
     /*STEPS*/
   }
-  drive().catch(function (fault) {
-    seen.fault = String(fault && fault.stack || fault);
-  }).then(function () {
-    const report = document.createElement("pre");
-    report.id = "driven";
-    report.textContent = JSON.stringify(seen);
-    document.body.appendChild(report);
-  });
+  run(drive);
 }());
 """
 

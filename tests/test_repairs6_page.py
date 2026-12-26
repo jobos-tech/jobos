@@ -141,14 +141,7 @@ DRIVER = """
       return chosen();
     });
   }
-  drive().catch(function (fault) {
-    seen.fault = String(fault && fault.stack || fault);
-  }).then(function () {
-    const report = document.createElement("pre");
-    report.id = "driven";
-    report.textContent = JSON.stringify(seen);
-    document.body.appendChild(report);
-  });
+  run(drive);
 }());
 """
 

@@ -37,24 +37,54 @@ UNTIL = """
   function sleep(ms) {
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
+  /* Leave what was found in the page, where `driven` reads it. */
+  function leave() {
+    const left = document.getElementById("driven") || document.createElement("pre");
+    left.id = "driven";
+    left.textContent = JSON.stringify(seen);
+    document.body.appendChild(left);
+  }
+  /* Keep what went wrong as the fault that `driven` fails the test with, in its own words and
+     after what `how` says of it. The first one stands, because what goes wrong after it can
+     follow from it. What the page itself throws is no `Error` and has fields alone. */
+  function failed(thrown, how) {
+    const words = String(thrown && thrown.stack || thrown);
+    seen.fault = seen.fault || (how || "") +
+      (words === "[object Object]" ? JSON.stringify(thrown) : words);
+    leave();
+  }
+  /* Nothing on the page need show an error that its script does not catch, or a promise that
+     is rejected and that nothing handles. They are said as the browser's console says them. */
+  window.addEventListener("error", function (event) {
+    failed(event.error || event.message, "Uncaught ");
+  });
+  window.addEventListener("unhandledrejection", function (event) {
+    failed(event.reason, "Uncaught (in promise) ");
+  });
   /* Wait until `found` says yes, for ten seconds of the page's own time at most, which can
      be over in one of real time. What has not come by then ends the steps, and `driven`
-     fails the test with the name `what` and the last step that was noted. The first such
-     name is kept in `seen` besides, because the wait can be in a function that the page
-     calls, and the page catches what is thrown there. */
+     fails the test with the name `what` and the last step that was noted. The fault is kept
+     here, because the wait can be in a function that the page calls, and the page catches
+     what is thrown there. */
   async function until(what, found) {
     for (let tries = 0; !found(); tries += 1) {
       if (tries === 200) {
-        seen.fault = seen.fault || "waited in vain for " + what + " (last step: " +
-          Object.keys(seen).slice(-1) + ")";
-        throw new Error(seen.fault);
+        const vain = new Error("waited in vain for " + what + " (last step: " +
+          Object.keys(seen).slice(-1) + ")");
+        failed(vain);
+        throw vain;
       }
       await sleep(50);
     }
   }
+  /* Take the steps, and leave what they found. */
+  function run(steps) {
+    steps().catch(failed).then(leave);
+  }
 """
-"""What the lines that a test adds to the page's script wait with. They keep what they find
-in the object `seen` and leave it in the page as `driven` reads it."""
+"""What the lines that a test adds to the page's script have in common. They keep what they find
+in the object `seen`, wait with `until` and take their steps with `run`, which leaves `seen` in
+the page as `driven` reads it."""
 
 
 def chrome():
@@ -147,10 +177,14 @@ def printed(program, home, address, budget):
 
 def driven(elements):
     """What a test's own lines in the page's script found, as they left it in the page of
-    `elements`. Raises `AssertionError` with what went wrong where a step failed, or where a
-    wait of `UNTIL` ran out."""
-    (left,) = [element for element in elements if element.attrs.get("id") == "driven"]
-    seen = json.loads("".join(left.strings()))
+    `elements`. Raises `AssertionError` with what went wrong first where a step failed, a wait
+    of `UNTIL` ran out, or the page's script left an error uncaught or a rejected promise
+    unhandled, also after the last step. Raises it where the lines left nothing, too."""
+    left = [element for element in elements if element.attrs.get("id") == "driven"]
+    if not left:
+        raise AssertionError("the steps left nothing in the page: its script failed before them, "
+                             "or they had not ended when the page was read")
+    seen = json.loads("".join(left[0].strings()))
     if "fault" in seen:
         raise AssertionError(f"a step on the page failed: {seen['fault']}")
     return seen
