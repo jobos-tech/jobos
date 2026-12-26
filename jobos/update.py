@@ -24,7 +24,9 @@ an update by other means, such as the line that installs JobOS.
 
 Windows does not replace a program that runs. So there nothing may run from the directory of the
 tool but this command and the roles that it will end, and where something does, the command names
-it and changes nothing.
+it and changes nothing. The command itself is such a program too. It therefore opens a window in
+which a PowerShell waits for its end, asks uv and starts the installed `jobos update --finish`
+(`_in_a_window`). The roles are ended only once that window runs.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ import argparse
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -58,6 +61,22 @@ UPGRADE = ("tool", "upgrade", "jobos", "--reinstall-package", "jobos")
 """What uv is asked, in the words of the install scripts. It keeps the source, the Python and what
 was installed beside JobOS. Every commit of JobOS carries one version of the package, so without the
 last two words uv would take the installed JobOS for the newest."""
+
+NEW_CONSOLE = 0x00000010
+"""CREATE_NEW_CONSOLE: a program gets a window of its own."""
+
+BEGIN_SECONDS = 60
+"""How long the window has to run its first line. PowerShell takes some seconds to start, and more
+on a slow computer that looks at every program first."""
+
+LEFT_SECONDS = 60
+"""How long the window waits for what still runs from the directory of the tool. A role that was
+told to end has a minute for it."""
+
+FINISH = ("-P", "-m", "jobos", "update", "--finish")
+"""What the Python of the tool is given to go on as the installed JobOS. With -P, a clone of JobOS
+in the directory in which the person works is not taken for the installed one. The home of a second
+copy of JobOS goes on in JOBOS_HOME."""
 
 BY_OTHER_MEANS = ("After an update by other means, `jobos update --finish` brings everything that "
                   "runs or was copied from JobOS in line with it.")
@@ -212,6 +231,22 @@ def _programs() -> list[tuple[int, int, str | None]]:
     return found
 
 
+def _line(parents: dict[int, int], pid: int | None) -> list[int]:
+    """The process and those that it descends from. Windows gives a number out again, so the line
+    can come back to a process that is in it."""
+    found: list[int] = []
+    while pid in parents and pid not in found:
+        found.append(pid)
+        pid = parents[pid]
+    return found
+
+
+def _of_the_tool(path: str | None) -> bool:
+    """Whether the program at `path` lies in the directory of the tool."""
+    under = os.path.normcase(os.path.join(os.path.realpath(_environment()), ""))
+    return bool(path) and os.path.normcase(os.path.realpath(path)).startswith(under)
+
+
 def _others(roles: list[int | None]) -> list[str]:
     """The programs that run from the directory of the tool and belong neither to this command nor
     to a role that runs, whose processes are `roles`, each with its path and its number.
@@ -221,22 +256,24 @@ def _others(roles: list[int | None]) -> list[str]:
     two descends from the other, and to this command in the same way."""
     listed = _programs()
     parents = {pid: parent for pid, parent, _ in listed}
-
-    def line(pid: int | None) -> list[int]:
-        """The process and those that it descends from. Windows gives a number out again, so the
-        line can come back to a process that is in it."""
-        found: list[int] = []
-        while pid in parents and pid not in found:
-            found.append(pid)
-            pid = parents[pid]
-        return found
-
     known = [os.getpid(), *roles]
-    above = {pid for one in known for pid in line(one)}
-    under = os.path.normcase(os.path.join(os.path.realpath(_environment()), ""))
-    return [f"{path} (process {pid})" for pid, _, path in listed
-            if path and os.path.normcase(os.path.realpath(path)).startswith(under)
-            and pid not in above and not set(known) & set(line(pid))]
+    above = {pid for one in known for pid in _line(parents, one)}
+    return [f"{path} (process {pid})" for pid, _, path in listed if _of_the_tool(path)
+            and pid not in above and not set(known) & set(_line(parents, pid))]
+
+
+def _own_line() -> list[int]:
+    """This process and the programs of JobOS above it, which wait for its end and end after it: the
+    Python of the tool, and the `jobos.exe` that uv has put among its commands."""
+    listed = _programs()
+    program_of = {pid: path for pid, _, path in listed}
+    own = [os.getpid()]
+    for pid in _line({pid: parent for pid, parent, _ in listed}, os.getpid())[1:]:
+        path = program_of[pid]
+        if not _of_the_tool(path) and os.path.basename(path or "").lower() != "jobos.exe":
+            break
+        own.append(pid)
+    return own
 
 
 # -- the journal -----------------------------------------------------------------------------
@@ -469,8 +506,8 @@ class _Finish:
     and names each role that is still to be started.
     """
 
-    def __init__(self, dirs: paths.Dirs) -> None:
-        self.dirs, self.found = dirs, look(dirs)
+    def __init__(self, dirs: paths.Dirs, found: Found | None = None) -> None:
+        self.dirs, self.found = dirs, found or look(dirs)
         self.journal: dict = {}
         self.whole = True
         """Whether nothing has failed so far."""
@@ -486,7 +523,8 @@ class _Finish:
         if earlier is None:
             print(f"JobOS {installed} is installed.")
         elif _is(earlier.get("jobos"), installed):
-            print(f"JobOS was up to date already: {installed}.")
+            # It was the newest, or uv did not get so far, as in the window on Windows.
+            print(f"Installed as before: JobOS {installed}.")
         else:
             print(f"Installed: JobOS {installed}.")
         ends = [role for role in self.found.by_entry if self.is_behind(role)]
@@ -672,30 +710,141 @@ def _become(words: list[str]) -> None:
     os.execv(words[0], words)
 
 
-def _upgrade(dirs: paths.Dirs, found: Found) -> int:
-    """Have uv install the newest JobOS, and go on as the installed one. Returns only where one of
-    the two failed. No role has been ended by then."""
-    print("Asking uv for the newest ...", flush=True)
-    said = "uv did not bring JobOS up to date"
-    try:
-        if subprocess.run([*found.uv, *UPGRADE]).returncode == 0:
-            said = "the installed JobOS did not start"
-            # With -P, a clone of JobOS in the directory in which the person works is not taken
-            # for the installed one. The home of a second copy goes on in JOBOS_HOME.
-            _become([autostart._python(), "-P", "-m", "jobos", "update", "--finish"])
-            return 0
-        said += ". What it said stands above."
-    except OSError as error:
-        said += f": {_refused(error)}."
+def _not_done(dirs: paths.Dirs, found: Found, why: str) -> int:
+    """Say why an update came to nothing, and how JobOS is brought up to date without it. Returns
+    the status of the command."""
     # Of a role that an earlier update ended, the journal alone tells that it is to be started.
     ended = any(state.ended is not None for state in found.roles.values())
     if not ended:
         files.remove(journal_file(dirs))
-    print(f"jobos: {said} The update has ended nothing. The install line installs JobOS anew where "
-          f"uv cannot upgrade it:\n    {_install_line()}\n{BY_OTHER_MEANS}"
-          + (" `jobos update --finish` starts again what an earlier update had ended." if ended
-             else ""), file=sys.stderr)
+    print(f"jobos: {why} The update has ended nothing. The install line brings JobOS up to date as "
+          f"well, and installs it anew where uv cannot upgrade it:\n    {_install_line()}\n"
+          f"{BY_OTHER_MEANS}" + (" `jobos update --finish` starts again what an earlier update had "
+                                 "ended." if ended else ""), file=sys.stderr)
     return 1
+
+
+def _upgrade(dirs: paths.Dirs, found: Found) -> int:
+    """Have uv install the newest JobOS, and go on as the installed one. Returns only where one of
+    the two failed. No role has been ended by then."""
+    print("Asking uv for the newest ...", flush=True)
+    why = "uv did not bring JobOS up to date"
+    try:
+        if subprocess.run([*found.uv, *UPGRADE]).returncode == 0:
+            why = "the installed JobOS did not start"
+            _become([autostart._python(), *FINISH])
+            return 0
+        why += ". What it said stands above."
+    except OSError as error:
+        why += f": {_refused(error)}."
+    return _not_done(dirs, found, why)
+
+
+# -- the window, on Windows ------------------------------------------------------------------
+
+def _quoted(text: object) -> str:
+    """A text as one word of PowerShell, which reads everything between two of its single
+    quotation marks as it stands. Besides the plain mark it takes four typographic ones for such a
+    mark, and two of any in a row for one that belongs to the text."""
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(text)) + "'"
+
+
+def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], mark: Path,
+                  seconds: int = LEFT_SECONDS) -> str:
+    """What PowerShell does in the window. The first line writes `mark`. Then it waits for the
+    processes `waits_for` to end, and for `seconds` at most until nothing runs from the directory
+    `tool`. uv is asked only then: it would remove a part of an installation that runs, and leave
+    no `jobos` command. The installed JobOS finishes the update in every case, because the roles
+    have to run again.
+
+    Every word that is no plain one stands in single quotation marks, and nothing here needs a
+    double one, which a command line would carry in another form. The request for Enter is a
+    line that the window prints like the others, and not the words that `Read-Host` is given:
+    Windows PowerShell 5.1 leaves those out of an output that another program reads, so a
+    test there would not see what the window asks."""
+    install = _quoted(f"    {_install_line()}")
+    under = _quoted(os.path.join(tool, ""))
+    return f"""Set-Content -LiteralPath {_quoted(mark)} -Value $PID
+Write-Host 'JobOS is brought up to date in this window. Leave it open until it asks for Enter.'
+Wait-Process -Id {','.join(map(str, waits_for))} -ErrorAction SilentlyContinue
+foreach ($second in 0..{seconds}) {{
+    $left = @(Get-Process | Where-Object {{
+        $_.Path -and $_.Path.StartsWith({under}, 'OrdinalIgnoreCase') }})
+    if (-not $left) {{ break }}
+    Start-Sleep -Seconds 1
+}}
+if ($left) {{
+    Write-Host 'Windows cannot replace a program that runs, and from the directory of JobOS runs:'
+    foreach ($process in $left) {{
+        Write-Host ('    ' + $process.Path + ' (process ' + $process.Id + ')')
+    }}
+    Write-Host 'So uv was not asked. Run `jobos update` again once that has ended.'
+}} else {{
+    Write-Host 'Asking uv for the newest ...'
+    & {' '.join(map(_quoted, uv))} {' '.join(UPGRADE)}
+    if ($LASTEXITCODE -ne 0) {{
+        Write-Host 'uv did not bring JobOS up to date. What it said stands above. The install'
+        Write-Host 'line brings JobOS up to date as well, and installs it anew where uv cannot'
+        Write-Host 'upgrade it:'
+        Write-Host {install}
+        Write-Host {_quoted(BY_OTHER_MEANS)}
+    }}
+}}
+& {_quoted(python)} {' '.join(FINISH)}
+Write-Host 'Press Enter to close this window.'
+$null = Read-Host"""
+
+
+def _open_window(words: list[str]) -> subprocess.Popen:
+    """Start a program in a window of its own. It works in the home of the account: a directory in
+    which a program works cannot be removed on Windows, and this one can be the tool's."""
+    return subprocess.Popen(words, creationflags=NEW_CONSOLE, cwd=str(Path.home()))
+
+
+def _has_begun(window: subprocess.Popen, mark: Path) -> bool:
+    """Whether the window runs its lines, the first of which writes `mark`."""
+    deadline = time.monotonic() + BEGIN_SECONDS
+    while not mark.exists():
+        if window.poll() is not None or time.monotonic() >= deadline:
+            return False
+        time.sleep(autostart.POLL_SECONDS)
+    return window.poll() is None
+
+
+def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
+    """Have a window ask uv and finish the update, and end what the journal names and this command,
+    since uv can replace neither while it runs.
+
+    The window comes first. One that does not begin is closed, and every role runs on. After that
+    its lines decide: they go on whether the roles were ended or not, and ask uv only where nothing
+    is left that runs."""
+    why, shell = "the window in which the update goes on did not start", program("powershell")
+    mark = dirs.state / "update.window"
+    files.remove(mark)
+    if shell is None:
+        return _not_done(dirs, found, f"{why}: the program `powershell` was not found.")
+    lines = _window_lines(found.uv, autostart._python(), _environment(), _own_line(), mark)
+    try:
+        # As a command and not as a script file, which a policy of the computer can forbid. The
+        # profile of the person is such a file too.
+        window = _open_window([*shell, "-NoProfile", "-Command", lines])
+    except OSError as error:
+        return _not_done(dirs, found, f"{why}: {_refused(error)}.")
+    try:
+        if not _has_begun(window, mark):
+            window.kill()
+            return _not_done(dirs, found, f"{why}.")
+        files.remove(mark)
+        update = _Finish(dirs, found)
+        update.journal = journal
+        for role in found.by_entry:
+            update.end(role)
+    except BaseException:
+        window.kill()       # or it would go on after a command that says that it was broken off
+        raise
+    print("The update goes on in the window that has opened, and ends there. If that window is "
+          "closed before it asks for Enter, `jobos update --finish` goes on from there.")
+    return 0 if update.whole else 1
 
 
 def _update(dirs: paths.Dirs) -> int:
@@ -705,7 +854,9 @@ def _update(dirs: paths.Dirs) -> int:
         print(f"jobos: {hindrance}", file=sys.stderr)
         return 1
     print(_plan(found), flush=True)
-    _begin(paths.prepare(dirs), found, found.by_entry)
+    journal = _begin(paths.prepare(dirs), found, found.by_entry)
+    if autostart._system() == "win32":
+        return _in_a_window(dirs, found, journal)
     return _upgrade(dirs, found)
 
 

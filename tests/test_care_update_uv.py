@@ -86,9 +86,10 @@ class Uv(Computer):
         self.assertEqual((code, self.became), (1, []))
         self.assertEqual(err, (
             "jobos: uv did not bring JobOS up to date. What it said stands above. The update has "
-            "ended nothing. The install line installs JobOS anew where uv cannot upgrade it:\n"
-            f"    {INSTALL_LINE}\nAfter an update by other means, `jobos update --finish` brings "
-            "everything that runs or was copied from JobOS in line with it.\n"))
+            "ended nothing. The install line brings JobOS up to date as well, and installs it anew "
+            f"where uv cannot upgrade it:\n    {INSTALL_LINE}\nAfter an update by other means, "
+            "`jobos update --finish` brings everything that runs or was copied from JobOS in line "
+            "with it.\n"))
         self.assertEqual(self.standing(), before)
         self.assertIsNone(self.journal())
 
@@ -127,8 +128,8 @@ class Uv(Computer):
         self.assertEqual((code, self.events), (1, []))
         self.assertTrue(err.startswith(
             f"jobos: the installed JobOS did not start: {self.python} cannot be used: No such file "
-            "or directory. The update has ended nothing. The install line installs JobOS anew "
-            f"where uv cannot upgrade it:\n    {INSTALL_LINE}\n"), err)
+            "or directory. The update has ended nothing. "), err)
+        self.assertIn(f"\n    {INSTALL_LINE}\n", err)
 
 
 REPLACES = '''"""A stand-in for `uv` that replaces the package of JobOS in the tool's environment:
@@ -174,6 +175,12 @@ class TakingOver(unittest.TestCase):
         uv.write_text(f"#!/bin/sh\nexec '{sys.executable}' '{self.tmp / 'uv.py'}' \"$@\"\n",
                       encoding="utf-8")
         uv.chmod(0o755)
+        # The recorder of this copy of JobOS has a program named to work through. Without that, a
+        # Mac on which these tests run would have its own application in `/Applications` found.
+        self.copy = self.tmp / "account" / "a copy"
+        (self.copy / "config").mkdir(parents=True)
+        (self.copy / "config" / "recorder.json").write_text(
+            json.dumps({"app": str(self.command)}), encoding="utf-8")
         # The person works in a clone of JobOS, whose package is not the installed one.
         self.clone = self.tmp / "clone"
         (self.clone / "jobos").mkdir(parents=True)
@@ -187,11 +194,11 @@ class TakingOver(unittest.TestCase):
         (place / "commit.txt").write_text(f"{commit:0<40}\n", encoding="utf-8")
 
     def update(self, **changes):
-        home = self.tmp / "account"
         return subprocess.run(
             [str(self.python), str(self.command), "update"], cwd=self.clone, timeout=120,
             stdin=subprocess.DEVNULL, capture_output=True, text=True,
-            env={"HOME": str(home), "PATH": str(self.tmp / "bin"), "PYTHONDONTWRITEBYTECODE": "1",
+            env={"HOME": str(self.tmp / "account"), "JOBOS_HOME": str(self.copy),
+                 "PATH": str(self.tmp / "bin"), "PYTHONDONTWRITEBYTECODE": "1",
                  "INSTALLED": str(self.package), **changes})
 
     def journals(self):

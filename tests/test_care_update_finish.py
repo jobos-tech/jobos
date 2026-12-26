@@ -221,7 +221,7 @@ class EndsAndStarts(Finishing):
                 out = self.finish()
                 self.assertEqual(self.events, [])
                 self.assertEqual(out, (
-                    f"JobOS was up to date already: {OLD}.\nUp to date already: "
+                    f"Installed as before: JobOS {OLD}.\nUp to date already: "
                     f"{self.how('server')}, {self.how('client')}, the server and the recorder.\n"))
                 self.forget()
 
