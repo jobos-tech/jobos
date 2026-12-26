@@ -509,8 +509,8 @@ def _modules(args: argparse.Namespace) -> int:
     """List what the setting `capture` can name, each on a line of its own: its name, where it
     comes from, `chosen` on the one that the settings name, and why the recorder cannot use
     that one or why a name is not used. Only the settings file is read, and nothing is
-    written. Where the modules of packages could not be read, the two words of JobOS are
-    listed and the command fails."""
+    written. Where what a package registers could not be read, the others are listed and the
+    command fails."""
     from jobos.client.recorder import modules, supervisor
 
     settings = supervisor.settings_path()
@@ -532,7 +532,7 @@ def _modules(args: argparse.Namespace) -> int:
             # The settings name what is not registered.
             print(f"{modules.refused(cfg)}.")
     if modules.unread():
-        # The list is short of every module that a package registers.
+        # The list may be short of a module.
         print(f"jobos: {modules.unread()}.", file=sys.stderr)
         return 1
     return 0

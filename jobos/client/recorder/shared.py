@@ -249,6 +249,9 @@ class Capture:
 
         Returns the screen's name while recording may run. Otherwise it returns "" after
         stopping both writers, and `gate` names the first thing that stands against recording.
+
+        A module with a `signal` of its own need not look at the pairing or the pause: the
+        recorder does so after each answer.
         """
         self.present, locked = self.login()
         bound = self.cfg.get("bound_path")

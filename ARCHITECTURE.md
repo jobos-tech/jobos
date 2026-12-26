@@ -83,9 +83,9 @@ say who spoke without guessing.
 
 The recorder records only while all of these hold: the client is paired with a server, recording is
 not paused, and the capture module allows it. The modules of JobOS allow it only while the person is
-logged in at the screen and the screen is not locked. A method of the base class asks for the
-pairing and the pause, so the module of a package that replaces this method has to keep both itself
-([Extension points](#extension-points)).
+logged in at the screen and the screen is not locked. The recorder looks at the pairing and the
+pause itself in every pass, whatever the module has answered, so both hold beside the module of a
+package as well ([Extension points](#extension-points)).
 
 `jobos client pause` and `jobos client resume` are the person's switch. A person who ends the
 recording at the desktop's own sign for it, on Wayland or on macOS, has paused it too ([Capture per
