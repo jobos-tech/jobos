@@ -2,7 +2,8 @@
 
 One command takes a person from an installed JobOS to a computer that records: it says what
 JobOS does here, asks where the recordings go, pairs this computer, starts the recorder and,
-where the recordings stay on this computer, shows the first one as a picture of the screen.
+where the recordings stay on this computer, shows the first one as a picture of the screen. On a
+computer that is paired already it starts the recorder where none runs, and does nothing else.
 
 The steps are methods of `Setup`, in the order in which `run` takes them. `Setup` is handed
 everything it talks to: the terminal, what starts a role at login, the clock and the system's
@@ -349,7 +350,8 @@ class _Owner(Api):
 class Setup:
     """One first run. `run` takes the steps in order and returns the command's status: 0
     when this computer is paired at the end, also where the recorder does not record yet; 1
-    when something kept it from being paired; 2 for options that cannot be followed.
+    when something kept it from being paired; 2 for options that cannot be followed. On a
+    computer that was paired before, the status is the one that `paired` returns.
 
     `job` and `join` answer where the recordings go: on this computer for the job of that
     name, or with the server whose pairing line `join` holds. `terminal` asks and says,
@@ -375,7 +377,10 @@ class Setup:
 
     def run(self) -> int:
         self.began = self.clock()
-        if self.job is None and self.join is None and not self.asks:
+        self.dirs = paths.dirs()
+        # A computer that is paired already is not asked where its recordings go.
+        if self.job is None and self.join is None and not self.asks \
+                and pairing.load(self.dirs) is None:
             print(f"usage: {USAGE}", file=sys.stderr)
             print("jobos: the setup has to ask where the recordings go, and here nobody can "
                   "answer. Say it with --job NAME or with --join \"SERVER CODE\".",
@@ -392,7 +397,6 @@ class Setup:
                   "made of the letters a to z and of digits, and the name has none of them.",
                   file=sys.stderr)
             return 2
-        self.dirs = paths.dirs()
         if self.job is not None and not self.asks:
             # Nobody can be asked for another name, and the server, once it is started,
             # would refuse to add a job of this name. The rule is for a new job: a computer
@@ -406,8 +410,9 @@ class Setup:
 
         paths.prepare(self.dirs)
         self.explain()
-        if self.paired():
-            return 0
+        known = pairing.load(self.dirs)
+        if known is not None:
+            return self.paired(known)
         if self.job is None and remote is None:
             remote = self.where()
         if not self.check():
@@ -439,20 +444,29 @@ class Setup:
                           "login.")
         self.terminal.say()
 
-    def paired(self) -> bool:
-        """Step 2: a computer that is paired already is told so, and left as it is."""
-        known = pairing.load(self.dirs)
-        if known is None:
-            return False
-        self.terminal.say("This computer is already paired: it records for "
-                          f"{client_cli._job(known)}, and the recordings go to {known.server}.")
-        # Whoever named a server with --join wants this computer paired with it.
+    def paired(self, known: pairing.Pairing) -> int:
+        """Step 2, on a computer that is paired already. The pairing stays as it is. Where the
+        recorder does not run, the steps that start one in a first run are taken, and no other.
+        Returns the command's status, which is 1 where the recorder does not run after them.
+
+        Whoever named a server with --join wants this computer paired with it. They are told
+        how to end this pairing first, and no recorder is started for a pairing that they want
+        to leave."""
+        self.terminal.say("This computer is already paired: what it records is for "
+                          f"{client_cli._job(known)} and goes to {known.server}.")
+        if self.join is None and not self.recorder_runs():
+            self.terminal.say("The recorder does not run, and nothing is recorded until it does.")
+            if not self.check():
+                return 1
+            self.record()
+            self.recording()
+            return 0 if self.recorder_runs() else 1
         other = ("" if self.join is None else
                  ", and `jobos client leave` ends this pairing first where this computer is "
                  "to record for another server")
         self.terminal.say("There is nothing to set up. `jobos client status` says what the "
                           f"recorder is doing{other}.")
-        return True
+        return 0
 
     def where(self) -> tuple[str, str] | None:
         """Step 3: where the recordings go. Returns the address and the pairing code of a

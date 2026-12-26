@@ -1036,6 +1036,7 @@ class OnOneComputer(Computer):
         made = pairing.Pairing(server="http://192.0.2.10:8760", client="c_0123456789ab",
                                token="a token", job={"slug": "acme", "name": "Acme Ltd"})
         pairing.save(self.dirs, made)
+        self.recorder()
 
         def files_here():
             return {str(path): path.read_bytes() for path in self.home.rglob("*")
@@ -1047,7 +1048,7 @@ class OnOneComputer(Computer):
             with self.subTest(options):
                 code, out, err = self.first_run(**options)
                 self.assertEqual((code, err), (0, ""))
-                self.assertInOrder(out, ["records for Acme Ltd", "http://192.0.2.10:8760",
+                self.assertInOrder(out, ["is for Acme Ltd", "http://192.0.2.10:8760",
                                          "There is nothing to set up.",
                                          "`jobos client status`"])
                 self.assertEqual(self.person.questions, [])
