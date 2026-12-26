@@ -342,7 +342,9 @@ def refresh(role: str) -> bool | None:
         else:
             way.install(start=False, active=False)
     except OSError as error:
-        raise Failed(f"{way.how} could not be written anew: {error}") from None
+        # An error of the registry names no path.
+        raise Failed(f"{way.how} could not be written anew: "
+                     f"{paths.refused(error) or error.strerror or error}") from None
     return True
 
 

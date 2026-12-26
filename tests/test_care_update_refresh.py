@@ -86,13 +86,13 @@ class Systemd(test_autostart.Fixture):
     def test_a_file_that_cannot_be_written_is_said(self):
         autostart.on("client")
         self.older()
-        with mock.patch.object(files, "write_atomic",
-                               side_effect=PermissionError(13, "Permission denied")):
+        refused = PermissionError(13, "Permission denied", str(self.unit(CLIENT)))
+        with mock.patch.object(files, "write_atomic", side_effect=refused):
             with self.assertRaises(autostart.Failed) as failed:
                 autostart.refresh("client")
-        self.assertIn("the systemd user unit jobos-client.service could not be written anew: ",
-                      str(failed.exception))
-        self.assertIn("Permission denied", str(failed.exception))
+        self.assertEqual(str(failed.exception), (
+            "the systemd user unit jobos-client.service could not be written anew: "
+            f"{self.unit(CLIENT)} cannot be used: Permission denied"))
 
     def test_a_file_that_is_no_text_is_written_anew(self):
         autostart.on("client")
@@ -182,8 +182,8 @@ class RunKey(test_autostart.Fixture):
         self.registry.refuses = True
         with self.assertRaises(autostart.Failed) as failed:
             autostart.refresh("client")
-        self.assertIn('the value "JobOS client" of the registry key', str(failed.exception))
-        self.assertIn("Access is denied", str(failed.exception))
+        self.assertRegex(str(failed.exception), r'^the value "JobOS client" of the registry key '
+                                                r".* could not be written anew: Access is denied$")
 
 
 class Elsewhere(test_autostart.Fixture):
