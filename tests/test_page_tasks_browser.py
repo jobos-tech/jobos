@@ -16,7 +16,6 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 """
 
 import functools
-import json
 import re
 import shutil
 import tempfile
@@ -31,7 +30,7 @@ from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 from jobos.server.tasks import Tasks
-from tests.test_page_browser import chrome, loaded
+from tests.test_page_browser import UNTIL, chrome, driven, loaded
 from tests.test_server_tasks import Clock, delivery, read, said
 
 ROUND = "19:round@thread.v2"   # a conversation of several people, with a title of its own
@@ -74,9 +73,7 @@ DRIVER = """
       return Promise.resolve();
     }
   } });
-  function sleep(ms) {
-    return new Promise(function (resolve) { setTimeout(resolve, ms); });
-  }
+  /*UNTIL*/
   function at(ms) {
     return sleep(Math.max(0, ms - (Date.now() - began)));
   }
@@ -85,11 +82,6 @@ DRIVER = """
   }
   function all(selector) {
     return Array.from(document.querySelectorAll(selector));
-  }
-  async function until(found) {
-    for (let tries = 0; tries < 200 && !found(); tries += 1) {
-      await sleep(50);
-    }
   }
   function numbers() {
     return all("#open .task .number").map(function (number) { return number.textContent; });
@@ -126,7 +118,7 @@ DRIVER = """
     return String(window.getSelection());
   }
   async function drive() {
-    await until(function () { return one("#open .task"); });
+    await until("the first task", function () { return one("#open .task"); });
     /*STEPS*/
   }
   drive().catch(function (fault) {
@@ -195,12 +187,15 @@ class Tasked(unittest.TestCase):
         cls.home = Path(tempfile.mkdtemp(prefix="c"))
         cls.addClassCleanup(shutil.rmtree, cls.home, True)
         if cls.STEPS:
-            served, lines = page.file, DRIVER.replace("/*STEPS*/", cls.steps()).encode()
+            served, lines = page.file, DRIVER.replace("/*UNTIL*/", UNTIL).replace(
+                "/*STEPS*/", cls.steps()).encode()
             sent = mock.patch.object(page, "file", lambda name: served(name) + (
                 lines if name == "page.js" else b""))
             sent.start()
             cls.addClassCleanup(sent.stop)
         cls.load()
+        if cls.STEPS:
+            cls.seen = driven(cls.page)
 
     @classmethod
     def records(cls):
@@ -240,9 +235,7 @@ class Tasked(unittest.TestCase):
 
     def driven(self):
         """What the lines of the test's own found in the page."""
-        seen = json.loads(raw(self.one(self.page, id="driven")))
-        self.assertNotIn("fault", seen)
-        return seen
+        return self.seen
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

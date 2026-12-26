@@ -31,6 +31,29 @@ MARKUP = '<img src=x onerror="document.title=1">'
 SAID = 'It says <b>so</b> <script>document.title = 2</script> here.'
 SECONDS = 120
 
+UNTIL = """
+  function sleep(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+  /* Wait until `found` says yes, for ten seconds of the page's own time at most, which can
+     be over in one of real time. What has not come by then ends the steps, and `driven`
+     fails the test with the name `what` and the last step that was noted. The first such
+     name is kept in `seen` besides, because the wait can be in a function that the page
+     calls, and the page catches what is thrown there. */
+  async function until(what, found) {
+    for (let tries = 0; !found(); tries += 1) {
+      if (tries === 200) {
+        seen.fault = seen.fault || "waited in vain for " + what + " (last step: " +
+          Object.keys(seen).slice(-1) + ")";
+        throw new Error(seen.fault);
+      }
+      await sleep(50);
+    }
+  }
+"""
+"""What the lines that a test adds to the page's script wait with. They keep what they find
+in the object `seen` and leave it in the page as `driven` reads it."""
+
 
 def chrome():
     """The Chrome to run: the one the environment names, or one that is found."""
@@ -86,6 +109,17 @@ def loaded(program, home, address, budget=20000):
     reader.feed(markup)
     reader.close()
     return list(reader.root.walk())
+
+
+def driven(elements):
+    """What a test's own lines in the page's script found, as they left it in the page of
+    `elements`. Raises `AssertionError` with what went wrong where a step failed, or where a
+    wait of `UNTIL` ran out."""
+    (left,) = [element for element in elements if element.attrs.get("id") == "driven"]
+    seen = json.loads("".join(left.strings()))
+    if "fault" in seen:
+        raise AssertionError(f"a step on the page failed: {seen['fault']}")
+    return seen
 
 
 class Served(unittest.TestCase):

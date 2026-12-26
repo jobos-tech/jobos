@@ -34,7 +34,7 @@ from jobos.server import page, timeline, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
-from tests.test_page_browser import chrome, loaded
+from tests.test_page_browser import UNTIL, chrome, driven, loaded
 
 DAY = 1773446400  # 2026-03-14 00:00:00 UTC, the first second of the first day of the records
 
@@ -52,19 +52,12 @@ DRIVER = """
     asked.push(String(address));
     return real.call(window, address, more);
   };
-  function sleep(ms) {
-    return new Promise(function (resolve) { setTimeout(resolve, ms); });
-  }
+  /*UNTIL*/
   function one(selector) {
     return document.querySelector(selector);
   }
   function all(selector) {
     return Array.from(document.querySelectorAll(selector));
-  }
-  async function until(found) {
-    for (let tries = 0; tries < 200 && !found(); tries += 1) {
-      await sleep(50);
-    }
   }
   /* The seconds since midnight for a time of the day, written HH:MM or HH:MM:SS. */
   function clock(text) {
@@ -81,7 +74,9 @@ DRIVER = """
   async function go(address) {
     const before = one("#bars").firstChild;
     location.hash = address;
-    await until(function () { return one("#bars").firstChild !== before; });
+    await until("the bars of another day", function () {
+      return one("#bars").firstChild !== before;
+    });
   }
   function spans(row, kind) {
     return Array.from(row.querySelectorAll(kind)).map(function (drawn) {
@@ -131,7 +126,7 @@ DRIVER = """
     const before = picture.getAttribute("src");
     asked.length = 0;
     act();
-    await until(function () {
+    await until("the picture of a moment, or why there is none", function () {
       return asked.length && (trouble.textContent || (!picture.hidden && picture.complete &&
         picture.getAttribute("src") !== before));
     });
@@ -145,7 +140,7 @@ DRIVER = """
     };
   }
   async function drive() {
-    await until(function () { return one(".bar"); });
+    await until("the first bar", function () { return one(".bar"); });
     /*STEPS*/
   }
   drive().catch(function (fault) {
@@ -215,8 +210,8 @@ class Driven(unittest.TestCase):
         cls.home = Path(tempfile.mkdtemp(prefix="c"))
         cls.addClassCleanup(shutil.rmtree, cls.home, True)
         served = page.file
-        lines = (DRIVER.replace("/*STEPS*/", cls.steps()).replace("/*DAY*/", str(DAY))
-                 .replace("/*WHO*/", json.dumps(cls.who))).encode()
+        lines = (DRIVER.replace("/*UNTIL*/", UNTIL).replace("/*STEPS*/", cls.steps())
+                 .replace("/*DAY*/", str(DAY)).replace("/*WHO*/", json.dumps(cls.who))).encode()
         for stand_in in (
                 mock.patch.object(page, "file", lambda name: served(name) + (
                     lines if name == "page.js" else b"")),
@@ -241,11 +236,9 @@ class Driven(unittest.TestCase):
     @classmethod
     def opened(cls, load=loaded):
         """What the lines of the test's own found in the page of `START`."""
-        elements = load(chrome(), cls.home,
-                        f"http://127.0.0.1:{cls.port}/#ticket={cls.service.page.ticket()}"
-                        f"&{cls.START}", cls.BUDGET)
-        (driven,) = [element for element in elements if element.attrs.get("id") == "driven"]
-        return json.loads("".join(driven.strings()))
+        return driven(load(chrome(), cls.home,
+                           f"http://127.0.0.1:{cls.port}/#ticket={cls.service.page.ticket()}"
+                           f"&{cls.START}", cls.BUDGET))
 
     @staticmethod
     def cut(path, offset, width, ffmpeg):
@@ -296,7 +289,6 @@ class Driven(unittest.TestCase):
         """What a step showed, with the pairing and the moment that the address names then.
         The moment is in seconds since midnight, and `asked` lists the pictures and the
         recordings that the page asked for: the kind, the pairings and the moment."""
-        self.assertNotIn("fault", self.seen)
         found = dict(self.seen[name])
         address = dict(parse_qsl(found["address"]))
         found["client"], found["at"] = address.get("client"), int(address.get("at", DAY)) - DAY
@@ -309,6 +301,52 @@ class Driven(unittest.TestCase):
                     kind, [value for name, value in query if name == "client"],
                     [int(value) - DAY for name, value in query if name == "at"]))
         return found
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class InVain(Driven):
+    """Two waits for what does not come: one in a function that the page calls, and the page
+    catches what is thrown there, and one in the steps themselves."""
+
+    @classmethod
+    def records(cls):
+        cls.paired("laptop", "laptop", "e00000")
+        cls.recorded("laptop", "08:00", "09:00")
+
+    STEPS = """
+    seen.first = "a bar";
+    const asks = window.fetch;
+    window.fetch = async function () {
+      await until("an answer that nobody gives", function () { return false; });
+    };
+    one("#again").click();
+    await sleep(11000);
+    window.fetch = asks;
+    seen.second = "the page goes on";
+    await until("a second bar", function () { return all("#bars .bar").length > 1; });
+    seen.third = "the steps go on";
+    """
+
+    @classmethod
+    def load(cls):
+        def kept(*given):
+            cls.elements = loaded(*given)
+            return cls.elements
+        cls.raised = None
+        try:
+            cls.opened(kept)
+        except AssertionError as error:
+            cls.raised = str(error)
+
+    def test_a_wait_that_runs_out_ends_the_steps_and_fails_the_test_by_its_name(self):
+        """The first name stands: what goes wrong after it can follow from it."""
+        self.assertEqual((self.raised or "").splitlines()[:1],
+                         ["a step on the page failed: Error: waited in vain for an answer that "
+                          "nobody gives (last step: first)"])
+        (left,) = [element for element in self.elements if element.attrs.get("id") == "driven"]
+        seen = json.loads("".join(left.strings()))
+        self.assertEqual(seen.get("second"), "the page goes on")
+        self.assertNotIn("third", seen)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -346,7 +384,7 @@ class OneComputer(Driven):
     /* The meetings that are marked as the one shown, by their place in the list, and what
        is shown of one, once its transcript has come and the page has marked it again. */
     async function heard(step) {
-      await until(function () { return one("#turns .words"); });
+      await until("the words of a transcript", function () { return one("#turns .words"); });
       step.current = meetings().map(function (button, number) {
         return button.getAttribute("aria-current") === "true" ? number : null;
       }).filter(function (number) { return number !== null; });
@@ -426,7 +464,6 @@ class OneComputer(Driven):
 
     def test_a_computer_has_one_bar_with_what_all_its_pairings_recorded(self):
         """The bars are in the order of the names, whatever was recorded first."""
-        self.assertNotIn("fault", self.seen)
         desk, laptop = self.seen["bars"]
         self.assertEqual([(bar["name"], bar["which"]) for bar in (desk, laptop)],
                          [("desk", None), ("laptop", None)])
@@ -611,7 +648,6 @@ class SeveralBars(Driven):
     def drawn(self, day, name):
         """The bars of that name on a day: the identifier beside the name, and the
         stretches."""
-        self.assertNotIn("fault", self.seen)
         return [(bar["which"], bar["stretches"]) for bar in self.seen["bars"][day]
                 if bar["name"] == name]
 

@@ -166,7 +166,9 @@ class Named(Conversations):
     line of the test's own touches the page."""
 
     STEPS = """
-    await until(function () { return one("#open .whole .said h3"); });
+    await until("the task of the address", function () {
+      return one("#open .whole .said h3");
+    });
     seen.place = document.activeElement === item(REPORT).querySelector(".line");
     seen.address = location.hash;
     """
@@ -240,7 +242,9 @@ class Walked(Conversations):
     a line, and by an address that names a task."""
 
     STEPS = """
-    await until(function () { return one("#open .whole .said h3"); });
+    await until("the task of the address", function () {
+      return one("#open .whole .said h3");
+    });
     function line(number) {
       return item(number).querySelector(".line");
     }
@@ -514,7 +518,9 @@ class OpenWhileAskedAgain(Tasked):
     STEPS = """
     const task = item(REPORT);
     task.querySelector(".line").click();
-    await until(function () { return task.querySelector(".whole .said h3"); });
+    await until("the task that was clicked", function () {
+      return task.querySelector(".whole .said h3");
+    });
     const whole = task.querySelector(".whole");
     const words = whole.querySelector(".said .words");
     const command = whole.querySelector(".dismiss button");

@@ -29,7 +29,7 @@ from jobos.server import page, timeline
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
-from tests.test_page_browser import chrome, loaded
+from tests.test_page_browser import UNTIL, chrome, driven, loaded
 
 DAY = 1773446400  # 2026-03-14 00:00:00 UTC, the first second of the day that the page shows
 
@@ -87,19 +87,12 @@ which is a minute, and the moment that the click chooses."""
 DRIVER = """
 (function () {
   const seen = { chose: {} };
-  function sleep(ms) {
-    return new Promise(function (resolve) { setTimeout(resolve, ms); });
-  }
+  /*UNTIL*/
   function one(selector) {
     return document.querySelector(selector);
   }
-  async function until(found) {
-    for (let tries = 0; tries < 200 && !found(); tries += 1) {
-      await sleep(50);
-    }
-  }
   async function drive() {
-    await until(function () { return one(".bar"); });
+    await until("the bar", function () { return one(".bar"); });
     const bar = one(".bar");
     const drawing = bar.querySelector("svg");
     /* A day of 1440 minutes on 1440 pixels, which begin at whole pixels of the page. The
@@ -127,7 +120,9 @@ DRIVER = """
     }
     async function answered(pixels) {
       const chose = click(pixels);
-      await until(function () { return one("#trouble").textContent; });
+      await until("a sentence about the moment", function () {
+        return one("#trouble").textContent;
+      });
       return [chose, one("#trouble").textContent];
     }
     /*CLICKS*/.forEach(function (pixels) {
@@ -207,18 +202,17 @@ class Clicked(unittest.TestCase):
         home = Path(tempfile.mkdtemp(prefix="c"))
         cls.addClassCleanup(shutil.rmtree, home, True)
         served = page.file
-        lines = DRIVER.replace("/*CLICKS*/", json.dumps(list(CLICKS))).encode()
+        lines = DRIVER.replace("/*UNTIL*/", UNTIL).replace(
+            "/*CLICKS*/", json.dumps(list(CLICKS))).encode()
         sent = mock.patch.object(page, "file", lambda name: served(name) + (
             lines if name == "page.js" else b""))
         sent.start()
         cls.addClassCleanup(sent.stop)
-        found = loaded(chrome(), home, f"http://127.0.0.1:{server.server_address[1]}/"
-                                       f"#ticket={service.page.ticket()}&job=acme&day=2026-03-14")
-        (driven,) = [element for element in found if element.attrs.get("id") == "driven"]
-        cls.seen = json.loads("".join(driven.strings()))
+        cls.seen = driven(loaded(
+            chrome(), home, f"http://127.0.0.1:{server.server_address[1]}/"
+                            f"#ticket={service.page.ticket()}&job=acme&day=2026-03-14"))
 
     def test_the_stretches_are_those_that_the_clicks_are_made_for(self):
-        self.assertNotIn("fault", self.seen)
         self.assertEqual(self.stretches,
                          [(moment(first), moment(after)) for first, after in RECORDED])
         left, width = self.seen["box"]

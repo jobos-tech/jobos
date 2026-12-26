@@ -217,16 +217,20 @@ class Low(Clicked):
     window.fetch = async function (address, more) {
       const last = String(address).split("?")[0].split("/").pop();
       if (last === "tasks") {
-        await until(function () { return all("#bars .bar").length === 1; });
+        await until("the one bar of the task's job", function () {
+          return all("#bars .bar").length === 1;
+        });
         await sleep(300);
       } else if (last === "frame") {
-        await until(placed);
+        await until("the keyboard's place on the task", placed);
         await sleep(300);
       }
       return asks(address, more);
     };
     location.hash = "job=acme&day=2026-03-14&task=TASK&client=" + WHO.laptop + "&at=AT";
-    await until(function () { return placed() && !one("#picture").hidden; });
+    await until("the task and the picture that its address names", function () {
+      return placed() && !one("#picture").hidden;
+    });
     await sleep(1000);
     window.fetch = asks;
     const line = one("#open .line").getBoundingClientRect();
@@ -303,7 +307,9 @@ class Refitted(Sized):
     seen.before = await looked(function () { click(3, "10:00"); });
     seen.unready = one("#ready").hidden;
     release();
-    await until(function () { return !one("#ready").hidden; });
+    await until("the line that counts the drafts", function () {
+      return !one("#ready").hidden;
+    });
     await sleep(100);
     seen.ready = Object.assign({ address: "", asked: [] }, sight());
 
@@ -336,7 +342,7 @@ class Refitted(Sized):
     });
     asked.length = 0;
     one("#play").click();
-    await until(function () { return !player.hidden; });
+    await until("the player", function () { return !player.hidden; });
     await sleep(100);
     seen.pressed = Object.assign({ address: location.hash.slice(1), asked: asked.slice() },
                                  sight());
@@ -352,7 +358,9 @@ class Refitted(Sized):
     await sleep(100);
     const read = rect("tasks-head").top;
     player.dispatchEvent(new Event("ended"));
-    await until(function () { return one("#trouble").textContent; });
+    await until("the sentence at the end of the recording", function () {
+      return one("#trouble").textContent;
+    });
     await sleep(100);
     seen.ended = { moved: scrollY, said: one("#trouble").textContent,
                    read: [read, rect("tasks-head").top] };
