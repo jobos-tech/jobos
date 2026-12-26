@@ -183,8 +183,13 @@ def _install(args: argparse.Namespace) -> int:
         # Worked out before the agent is touched: where the server's settings name no
         # address that can be listened on, nothing has been copied or enabled.
         values = settings(dirs, job["slug"])
-    except (ValueError, OSError) as error:
+    except ValueError as error:
         print(f"jobos: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        # The file of the owner token, where it cannot be read or made. It is said as
+        # `cli.main` says a file that the system refuses: by its path as it is written.
+        print(f"jobos: {paths.refused(error) or error}", file=sys.stderr)
         return 1
     if evening is not None:
         # "Off" is the empty text: Hermes's command would keep the word as no text.

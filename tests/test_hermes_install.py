@@ -497,9 +497,13 @@ class Install(unittest.TestCase):
         self.assertEqual(len(self.asked_to_change()), 5)
 
     def test_an_owner_token_that_cannot_be_read_is_said_before_the_agent_is_touched(self):
-        (self.dirs.config / "owner-token").mkdir()      # where the file with the token belongs
+        token = self.dirs.config / "owner-token"
+        token.mkdir()       # where the file with the token belongs
         err = self.one_line("hermes", "install", "acme")
-        self.assertIn(str(self.dirs.config / "owner-token"), err)
+        # The file is named as it is written. Python's own words for an error of the system
+        # begin with its number and have the path in quotes, on Windows with every backslash
+        # twice.
+        self.assertTrue(err.startswith(f"jobos: {token} cannot be used: "), err)
         self.assertEqual(self.asked_to_change(), [])
         self.assertFalse((self.root / "plugins").exists(), "the plugin was copied")
 
