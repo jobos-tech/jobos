@@ -114,9 +114,15 @@ main() {
     [ -x "$jobos" ] || fail "uv installed JobOS, but there is no jobos command in $bin"
     version=$("$jobos" --version) ||
         fail "the installed JobOS does not run: $jobos --version failed"
+    # The version after an install from a directory or from a clone names no commit, and two
+    # states of such a source have the same one: whether they differ is not known then.
+    same=
+    case $version in
+        *" ("*")") [ "$version" != "$before" ] || same=yes ;;
+    esac
 
     echo
-    if [ "$version" = "$before" ]; then
+    if [ -n "$same" ]; then
         echo "JobOS was up to date already: $version"
     else
         echo "Installed: $version"
@@ -125,7 +131,7 @@ main() {
         echo "What was installed beside JobOS, such as the speech recognizer, has to be"
         echo "installed again."
     fi
-    if [ -n "$had" ] && [ "$version" != "$before" ]; then
+    if [ -n "$had" ] && [ -z "$same" ]; then
         echo "A server or a recorder that is running goes on with the older version until"
         echo "it is started again: by \`jobos client stop\` and \`jobos server stop\`, and"
         echo "then by whatever started them, which for a start at login is"

@@ -141,10 +141,9 @@
             Write-Host "Installing JobOS from $from"
         }
         if (-not $upgraded) {
-            # uv does not install over an environment that is damaged, as one is that it
-            # could remove in part only. So a JobOS that is installed and does not run is
-            # replaced whole. One that runs is not: were the source not to build, nothing
-            # would be left.
+            # uv does not install over an environment that is damaged, as one is that it could
+            # remove in part only. So a JobOS that is installed and does not run is replaced
+            # whole. One that runs is not: were the source not to build, nothing would be left.
             $force = @()
             if ($had -and -not (Read-Version $bin)) { $force = @("--force") }
             & $uv tool install --python $python --upgrade --reinstall-package jobos @force $from
@@ -159,7 +158,8 @@
         }
 
         Write-Host ""
-        $same = $version -ceq $before
+        # A version that names no commit is that of every state of a directory or a clone.
+        $same = $version -ceq $before -and $version -clike "* (*)"
         if ($same) { Write-Host "JobOS was up to date already: $version" }
         else { Write-Host "Installed: $version" }
         if ($had -and -not $upgraded) {

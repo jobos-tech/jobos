@@ -80,9 +80,15 @@ OLDER = ("A server or a recorder that is running goes on with the older version 
 """The last words of a run that changed a JobOS which was installed, in the place of the
 command that sets a computer up."""
 
-SAME = "\nJobOS was up to date already: jobos 0.0.1\n"
-"""What a run says in the place of the version it installed where the installed JobOS had that
-version before. Nothing is said of an older version then."""
+COMMIT = "0123abc"
+"""The commit that a source holds, for a test that needs no other."""
+
+SAME = f"\nJobOS was up to date already: jobos 0.0.1 ({COMMIT})\n"
+"""What a run says in the place of the version it installed where the installed JobOS was of that
+commit before. Nothing is said of an older version then."""
+
+UNKNOWN = "\nInstalled: jobos 0.0.1\n"
+"""What a run says of a version that names no commit, whatever was installed before."""
 
 STAND_IN = '''"""A stand-in for the programs an install script runs: `uv`, the `jobos` that uv has
 installed, what fetches uv's installer, and that installer. Each is a small script of the
@@ -301,14 +307,40 @@ class SecondRun:
             self.assertTrue(
                 out.endswith(f"\nInstalled: jobos 0.0.1 (89abcde)\n{BESIDE}{OLDER}"), out)
 
+    def test_only_a_version_with_its_commit_tells_that_nothing_was_changed(self):
+        """An install from a directory or from a clone has no commit in its version, so two
+        states of the source give the same one. Whether the older of them still runs is not
+        known then, and the commands that bring the new one into use are named."""
+        self.stand_in("uv", self.bin)
+        for source, beside in ((None, ""), (str(self.source), BESIDE)):
+            for commit, said in ((COMMIT, SAME + beside), ("", UNKNOWN + beside + OLDER)):
+                with self.subTest(source=source, commit=commit):
+                    self.forget()
+                    self.install_before(holds=commit)
+                    code, out, err = self.run_script(JOBOS_SOURCE=source,
+                                                     STAND_IN_SOURCE_HOLDS=commit)
+                    self.assertEqual(code, 0, err)
+                    self.assertTrue(out.endswith(said), out)
+
+    def test_a_commit_that_only_one_of_the_two_versions_names_is_a_change(self):
+        self.stand_in("uv", self.bin)
+        for before, after in ((COMMIT, ""), ("", COMMIT)):
+            with self.subTest(before=before, after=after):
+                self.forget()
+                self.install_before(holds=before)
+                code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=after)
+                self.assertEqual(code, 0, err)
+                version = f"jobos 0.0.1 ({after})" if after else "jobos 0.0.1"
+                self.assertTrue(out.endswith(f"\nInstalled: {version}\n{OLDER}"), out)
+
     def test_a_second_run_asks_for_the_upgrade_and_installs_nothing(self):
         self.stand_in("uv", self.bin)
-        code, out, err = self.run_script(JOBOS_SOURCE=None)
+        code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=COMMIT)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), ASKED + [
             INSTALL + REPOSITORY, "jobos --version"])
         self.assertIn("Set this computer up with:\n", out)
-        code, out, err = self.run_script(JOBOS_SOURCE=None)
+        code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=COMMIT)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
         self.assertTrue(out.startswith(UP_TO_DATE), out)
@@ -325,14 +357,15 @@ class SecondRun:
         self.assertEqual(self.calls(), HAD + ["jobos --version", self.install,
                                               "jobos --version"])
         self.assertTrue(out.startswith(f"Installing JobOS from {self.source}\n"), out)
-        self.assertTrue(out.endswith(SAME + BESIDE), out)
+        self.assertTrue(out.endswith(UNKNOWN + BESIDE + OLDER), out)
         for words in ("Set this computer up", UP_TO_DATE, "anew"):
             self.assertNotIn(words, out)
 
     def test_an_upgrade_that_fails_is_said_in_one_line_and_jobos_is_installed_anew(self):
         self.stand_in("uv", self.bin)
-        self.install_before()
-        code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_FAILS=UPGRADE)
+        self.install_before(holds=COMMIT)
+        code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_FAILS=UPGRADE,
+                                         STAND_IN_SOURCE_HOLDS=COMMIT)
         self.assertEqual(code, 0, err)
         self.assertNotIn("jobos: ", err)
         self.assertEqual(self.calls(), HAD + [
@@ -595,14 +628,16 @@ class InstallSh(SecondRun, Stage):
         forced = INSTALL + f"--force {self.source}"
         for name, shell in SHELLS:
             for piped in (False, True):
-                with self.subTest(name, piped=piped):
-                    self.forget()
-                    self.install_before()
-                    code, out, err = self.run_script(shell, piped=piped, JOBOS_SOURCE=None,
-                                                     STAND_IN_READS_INPUT="1")
-                    self.assertEqual((code, err), (0, ""))
-                    self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
-                    self.assertTrue(out.endswith(SAME), out)
+                for commit, said in ((COMMIT, SAME), ("", UNKNOWN + OLDER)):
+                    with self.subTest(name, piped=piped, commit=commit):
+                        self.forget()
+                        self.install_before(holds=commit)
+                        code, out, err = self.run_script(
+                            shell, piped=piped, JOBOS_SOURCE=None, STAND_IN_READS_INPUT="1",
+                            STAND_IN_SOURCE_HOLDS=commit)
+                        self.assertEqual((code, err), (0, ""))
+                        self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
+                        self.assertTrue(out.endswith(said), out)
                 with self.subTest(name, piped=piped, jobos="does not run"):
                     self.forget()
                     self.install_before(damaged=True)
@@ -819,7 +854,7 @@ class InstallPs1(SecondRun, Stage):
         code, out, err = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
-        self.assertTrue(out.endswith(SAME), out)
+        self.assertTrue(out.endswith(UNKNOWN + OLDER), out)
 
     def test_with_uv_there_jobos_is_installed_and_the_way_on_is_named(self):
         self.stand_in("uv", self.bin)
