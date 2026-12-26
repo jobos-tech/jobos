@@ -377,7 +377,9 @@ def _moment(text: str) -> int:
         pass
     try:
         return int(datetime.fromisoformat(text).astimezone().timestamp())
-    except ValueError:
+    except (ValueError, OSError, OverflowError):
+        # The last two are for a time that the system cannot reckon with, as one before the
+        # second day of 1970 on Windows.
         raise ValueError(f"not a moment: {text} (try 2026-03-14T10:17:30)") from None
 
 
@@ -687,7 +689,8 @@ def _deletions(args: argparse.Namespace) -> int:
 def _span(first: float, last: float, form: str = "%H:%M:%S") -> str:
     """A stretch of time as this computer's clock shows it, with the day of its end where that
     is another one."""
-    start, end = _local(first), _local(last)
+    # Not by `_local`: a stretch can begin with 1970, and Windows has no such time with a zone.
+    start, end = datetime.fromtimestamp(first), datetime.fromtimestamp(last)
     until = form if start.date() == end.date() else f"%Y-%m-%d {form}"
     return f"{start.strftime(f'%Y-%m-%d {form}')} to {end.strftime(until)}"
 

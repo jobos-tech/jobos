@@ -350,6 +350,23 @@ class TheStretch(CommandCase):
             with self.subTest(words=words):
                 self.assertEqual(self.refused(*words), said)
 
+    def test_everything_up_to_a_moment_where_the_system_has_no_local_time_before_1970(self):
+        """So it is on Windows, also for the first day of 1970."""
+        class There(datetime):
+            def astimezone(self, *given):
+                if self.year <= 1970:
+                    raise OSError(22, "Invalid argument")
+                return super().astimezone(*given)
+
+        with mock.patch.object(server_cli, "datetime", There):
+            for words in (["--last", "9999999h"], ["--from", "0", "--to", str(T0)]):
+                self.assertEqual(self.made(*words)[0], 0)
+                status, out, err = self.command("deletions", "acme")
+                self.assertEqual((status, err), (0, ""))
+                self.assertIn(f"from {span(0, self.store.deletions()[0]['last'])} deleted", out)
+            self.assertEqual(self.deletes("--from", "1970-01-01", "--yes"), (
+                1, "", "jobos: not a moment: 1970-01-01 (try 2026-03-14T10:17:30)\n"))
+
     def test_exactly_one_stretch_is_asked_for(self):
         for words in ([], ["--last", "5m", "--day", "2026-03-13"],
                       ["--last", "5m", "--to", str(T0)], ["--day", "2026-03-13", "--to", "5"]):
