@@ -13,7 +13,7 @@ from unittest import mock
 from jobos import ring
 from jobos.server import deletion, meetings, transcribe
 from jobos.server.notes import NotesError
-from tests.care_records_case import NOW, P, T0, WAIT, Case, Doing, content
+from tests.care_records_case import NOW, P, SIZES, T0, WAIT, Case, Doing, content
 
 MIDNIGHT = T0 - 36900  # 2026-03-14 00:00:00 UTC
 DAY = 86400
@@ -321,6 +321,18 @@ class Meetings(Case):
         self.delete(T0 + 14 * P, T0 + 15 * P)
         self.assertIsNone(child.poll())
         self.assertIs(self.maker.child, child)
+        self.assertTrue(self.maker.output.exists(), "what this child prints is of its meeting")
+
+    def test_what_the_last_child_printed_goes_with_a_transcript(self):
+        """A recognizer of a package can print there what it makes out."""
+        self.heard("qqqqLLLLqqqq")
+        self.maker.output.write_text("what was said")
+        self.delete(T0, T0 + 10)
+        self.assertTrue(self.maker.output.exists(), "no meeting was in that stretch")
+        with mock.patch.object(transcribe.files, "remove", side_effect=PermissionError):
+            self.assertFalse(self.maker.give_up("acme", "20260314T1030-c001"))
+        self.delete(T0 + 4 * P, T0 + 5 * P)
+        self.assertFalse(self.maker.output.exists())
 
     def test_a_transcript_is_made_again_from_the_sound_that_is_left(self):
         [meeting] = self.heard("qqqqLLLLqqqq")
@@ -415,11 +427,121 @@ class Records(Case):
         self.assertEqual((answer["meetings"], answer["notes"]), (1, 1))
         self.assertEqual(self.kept(), [self.of_day["id"]])
 
+    def test_a_meeting_over_midnight_stands_in_the_record_of_the_day_on_which_it_began(self):
+        midnight = int(datetime(2026, 3, 14).timestamp())
+        before = self.written("day", "Friday", day="2026-03-13")
+        self.day(self.client, midnight - 8 * P, "qqqqLLLLLLLLqqqq")
+        self.watch.once()
+        for first, days in ((midnight + 2 * P, [before["id"], self.of_day["id"]]),
+                            (midnight + 6 * P, [self.of_day["id"]])):
+            with self.subTest(periods=(first - midnight) // P):
+                plan = self.plan(first, first + 10)["plan"]
+                self.assertEqual([note["id"] for note in plan["day_notes"]], days)
+
     def test_a_stretch_that_ends_at_midnight_is_not_of_the_next_day(self):
         midnight = int(datetime(2026, 3, 14).timestamp())
         self.assertEqual(self.date(midnight), self.of_day["day"])
         self.assertEqual(self.plan(midnight - 3600, midnight)["plan"]["day_notes"], [])
         self.assertEqual(len(self.plan(midnight - 3600, midnight + 1)["plan"]["day_notes"]), 1)
+
+
+class OlderRecords(Case):
+    """The record of a meeting names the sound that it was written from, and its meeting by the
+    identifier that it had then. The meeting can have another beginning or another end since."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.paired()
+
+    def record(self, meeting: dict) -> dict:
+        return self.written("meeting", "What was said", meeting=meeting["id"],
+                            input=meeting["sound"])
+
+    def longer(self, *loud: int) -> tuple[dict, dict]:
+        """The meeting of the periods 5 to 7 once was longer, because these periods counted as
+        loud as well: what silence holds is judged by a week that goes on. The record was written
+        then. The meeting as it is now, with its transcript, and the record."""
+        self.day(self.client, T0, "qqqqqLLLqqqqqq")
+        rows = self.store.sound(self.client.id, T0)
+        then, _ = meetings.found([{**row, "far": max(one["far"] for one in rows)}
+                                  if (row["start"] - T0) // P in loud else row for row in rows],
+                                 self.now)
+        self.store.set_meetings("acme", self.client.id, T0, then)
+        note = self.record(self.store.meetings("acme")[0])
+        self.watch.judge("acme", self.client.id, T0)
+        [now] = self.store.meetings("acme")
+        self.assertNotEqual(now["sound"], then[0]["sound"])
+        self.transcribed(now)
+        return now, note
+
+    def silent(self, client) -> None:
+        """The recordings of the periods 4 to 7 are delivered again with other bytes, in which
+        nobody talks."""
+        for start in range(T0 + 4 * P, T0 + 8 * P, P):
+            name = self.deliver(client, start, start + P - 1, ring.AUDIO, size=101)
+            self.store.note_sound(client.id, "acme", name, start,
+                                  self.store.segment(client.id, name)["sha256"],
+                                  {"far": SIZES["q"], "near": SIZES["q"], "seconds": float(P)})
+        self.watch.once()
+
+    def goes(self, note: dict, first: int, last: int) -> bool:
+        """Have the stretch deleted. Whether the record went, as the plan had said it would."""
+        shown = [one["id"] for one in self.plan(first, last)["plan"]["notes"]]
+        self.delete(first, last)
+        left = [one["id"] for one in self.store.notes.listed("acme")[0]]
+        self.assertEqual(shown, [] if note["id"] in left else [note["id"]])
+        return note["id"] not in left
+
+    def test_one_of_a_meeting_that_began_later_then_goes_with_the_meeting(self):
+        self.day(self.client, T0 - 8 * P, "qqqqqqqq")
+        self.day(self.client, T0 + 4 * P, "LLLLqqqq")
+        self.watch.once()
+        [then] = self.store.meetings("acme")
+        note = self.record(then)
+        self.day(self.client, T0, "qLLL")       # it comes late
+        self.watch.once()
+        [now] = self.store.meetings("acme")
+        self.assertNotEqual(now["id"], then["id"])
+        self.assertTrue(self.goes(note, T0 + P, T0 + P + 10))
+
+    def test_one_of_a_meeting_that_is_none_any_more_goes_where_it_began_in_the_stretch(self):
+        self.day(self.client, T0, "qqqqLLLLqqqqqqqqLLLLqqqq")
+        self.watch.once()
+        note = self.record(self.store.meetings("acme")[0])
+        self.silent(self.client)
+        self.assertEqual(self.meetings(), [(15, 21, "waiting")])
+        for period, goes in ((1, False), (9, False), (17, False), (3, True)):
+            with self.subTest(period=period):
+                start = T0 + period * P
+                self.assertEqual(self.goes(note, start, start + 10), goes)
+
+    def test_one_of_a_meeting_that_began_earlier_then_goes_by_the_sound_of_then(self):
+        now, note = self.longer(4)
+        self.assertTrue(self.goes(note, T0 + 6 * P, T0 + 6 * P + 10), "from the middle of both")
+        self.assertNotEqual(note["meeting"], now["id"])
+
+    def test_one_of_a_meeting_that_ended_later_then_goes_by_the_sound_of_then(self):
+        now, note = self.longer(8)
+        self.assertEqual(note["meeting"], now["id"])
+        self.assertFalse(self.goes(note, T0 + 10 * P, T0 + 10 * P + 10), "of neither")
+        self.assertTrue(self.goes(note, T0 + 9 * P, T0 + 9 * P + 10), "of the longer one alone")
+        self.assertEqual(self.store.meeting("acme", now["id"])["state"], "ready")
+
+    def test_one_of_another_computer_stays(self):
+        other = self.paired("tower")
+        self.day(self.client, T0, "qqqqLLLLqqqq")
+        self.day(other, T0, "qqqqLLLLqqqq")
+        self.watch.once()
+        [note] = [self.record(meeting) for meeting in self.store.meetings("acme")
+                  if meeting["client"] == other.id]
+        self.silent(other)
+        self.delete(T0, T0 + 12 * P, clients=[self.client.id])
+        self.assertEqual([one["id"] for one in self.store.notes.listed("acme")[0]], [note["id"]])
+
+    def test_one_that_the_owner_keeps_stays(self):
+        now, note = self.longer(4)
+        self.delete(T0 + 6 * P, T0 + 6 * P + 10, keep_notes=True)
+        self.assertEqual([one["id"] for one in self.store.notes.listed("acme")[0]], [note["id"]])
 
 
 class ThePlan(Case):

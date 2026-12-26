@@ -255,9 +255,27 @@ def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
         digest = hashlib.sha256()
         for row in rows:
             if start <= row["start"] < end:
-                digest.update(f"{row['name']} {row['sha256']}\n".encode())
+                digest.update(_line(row))
         meetings.append({"start": start, "end": end, "sound": digest.hexdigest()})
     return meetings, None
+
+
+def _line(row: dict) -> bytes:
+    """What the digest of a meeting's sound takes from one of its segments."""
+    return f"{row['name']} {row['sha256']}\n".encode()
+
+
+def made_of(sound: str, rows: list[dict]) -> list[dict] | None:
+    """The segments of which `sound` is the digest, as `found` gave it for a meeting at some
+    time. `rows` are the measurements of its client from the start of that meeting on, oldest
+    first. None where another segment came between them since, or one of them was replaced or
+    is gone: nothing says then where that meeting ended."""
+    digest = hashlib.sha256()
+    for count, row in enumerate(rows, 1):
+        digest.update(_line(row))
+        if digest.hexdigest() == sound:
+            return rows[:count]
+    return None
 
 
 def shown(meeting: dict, missing: str | None = None) -> dict:

@@ -7,6 +7,7 @@ digests, so the file does not give anyone a token or a code.
 
 from __future__ import annotations
 
+import calendar
 import contextlib
 import hashlib
 import json
@@ -729,6 +730,13 @@ class Store:
                           (job, identifier)).fetchone() is None:
                 return identifier
         return f"{stamp}-{digits}"
+
+    @staticmethod
+    def meeting_began(identifier: str) -> tuple[int, str]:
+        """What the identifier of a meeting says of it, also of one that is no longer there: the
+        minute in which it began, and how the identifier of its client begins."""
+        stamp, _, digits = identifier.partition("-")
+        return calendar.timegm(time.strptime(stamp, "%Y%m%dT%H%M")), f"c_{digits}"
 
     def meetings(self, job: str, start: int | None = None, end: int | None = None) -> list[dict]:
         """The job's meetings that begin in `[start, end)`, oldest first."""

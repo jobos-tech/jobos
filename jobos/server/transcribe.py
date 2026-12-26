@@ -515,13 +515,24 @@ class Maker:
 
     def give_up(self, job: str, identifier: str) -> bool:
         """End the child that makes the transcript of this meeting, where one does, and remove
-        the directory that it worked in. Returns whether the directory is gone."""
+        the directory that it worked in. Returns whether the directory is gone.
+
+        What the last child printed goes as well. It can have been the one of this meeting, and
+        a recognizer that a package brings may print what it makes out. While the child of
+        another meeting runs, the file holds what that one prints, and stays."""
         meeting = {"job": job, "id": identifier}
         if self.child is not None and meeting == {key: self.meeting[key] for key in meeting}:
             self._stop()
             self._say(GIVEN_UP)
             self._clear()
-        return self._remove_work(meeting)
+        gone = self._remove_work(meeting)
+        if self.child is None:
+            try:
+                files.remove(self.output)
+            except OSError as error:
+                log.warning("%s stays for now: it could not be removed (%s)", self.output, error)
+                gone = False
+        return gone
 
     def _remove_work(self, meeting: dict) -> bool:
         """Remove the directory in which the transcript of a meeting was made. Returns whether
