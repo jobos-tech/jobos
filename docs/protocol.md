@@ -272,6 +272,7 @@ A deletion of a whole job covers every client of the job, also one that is paire
 | 422 | `checksum` | the last byte arrived, and the digest of what arrived is not the one announced. Said to the piece that brings the last byte, and to a question about a delivery whose last byte arrived earlier. The server has dropped all of it: the answer holds `received` with 0, and the delivery begins again at the first byte. |
 | 409 | `incomplete` | two requests for the same delivery crossed, and this one found it changed under it. A question says where it stands now. |
 | 507 | `storage` | the server could not write: its disk is full, or its archive cannot be written. The client keeps the file and tries again later. |
+| 507 | `reserve` | the server keeps some of its disk free, and this piece would leave less than that. Nothing of the piece is written, and what arrived of the delivery before it stays. The client keeps the file and tries again later. |
 
 ## `POST /v1/delete`
 

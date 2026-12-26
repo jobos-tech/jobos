@@ -7,6 +7,10 @@ A segment arrives in pieces. The pieces are appended to a file under `incoming` 
 moved into place only when it is complete and its SHA-256 is the one the client announced, so
 the archive never holds a file that is half there or damaged on the way. An upload that stopped
 is continued from the size of its part file; nothing else has to be remembered about it.
+
+The disk has other files than these on it, so the archive can be told to keep room free there
+(`min_free_gb` in the settings). A piece that would leave less is refused before any of it is
+written. What had arrived of its recording stays, and nothing is removed to make room.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import contextlib
 import hashlib
 import os
 import re
+import shutil
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -56,6 +61,10 @@ class Archive:
         # it or wait for it. `_table` is held for a look at this alone.
         self._locks: dict[tuple[str, str], list] = {}
         self._table = threading.Lock()
+        # The bytes of the pieces that are being written now. `_looking` is held for a look at
+        # this and at the free room.
+        self._arriving = 0
+        self._looking = threading.Lock()
 
     def path(self, job: str, client: str, name: str) -> Path:
         """Where the complete segment `name` of `client` is kept for `job`."""
@@ -107,7 +116,8 @@ class Archive:
 
         Returns the bytes now held. The piece must start exactly where the upload stands;
         otherwise nothing is written and the error carries where it stands, so that the client
-        can go on from there.
+        can go on from there. Nothing is written either of a piece that would leave less of the
+        disk free than the reserve (`_room`).
         """
         _check(None, client, name, sha256)
         if not 0 < total <= MAX_SEGMENT_BYTES:
@@ -120,7 +130,7 @@ class Archive:
             if offset != held:
                 raise ArchiveError("out_of_step", f"the upload stands at {held}", received=held)
             part.parent.mkdir(parents=True, exist_ok=True)
-            with open(part, "ab") as out:
+            with self._room(length), open(part, "ab") as out:
                 left = length
                 while left:
                     block = source.read(min(_BLOCK, left))
@@ -136,6 +146,30 @@ class Archive:
             # A connection that broke mid-piece leaves a shorter part, which is still a valid
             # place to continue from.
             return held
+
+    @contextlib.contextmanager
+    def _room(self, length: int):
+        """Have room for a piece of `length` bytes while the block writes it. Raises
+        `ArchiveError` where less than the reserve would be free after it.
+
+        A piece that is being written for somebody else at that moment counts with all of its
+        bytes: some are still to come, and a disk need not show at once what was written to it.
+        So two pieces that each fit and do not fit together are not both taken.
+        """
+        with self._looking:
+            if self.reserve:
+                free = free_room(self.root / "incoming")
+                if free - self._arriving - length < self.reserve:
+                    raise ArchiveError(
+                        "reserve", "the server takes this recording when there is more room: "
+                        f"{free / GIGABYTE:.1f} GB are free on its disk, and it keeps "
+                        f"{self.reserve // GIGABYTE} GB free")
+            self._arriving += length
+        try:
+            yield
+        finally:
+            with self._looking:
+                self._arriving -= length
 
     def finish(self, client: str, job: str, name: str, sha256: str, total: int) -> Path:
         """Check the complete upload and move it into the archive. Returns its path.
@@ -219,6 +253,12 @@ class Archive:
             if first <= day.name <= last:
                 found.update(file.name for file in _listed(day))
         return sorted(name for name in found if ring.parse_name(name) is not None)
+
+
+def free_room(directory: Path) -> int:
+    """The bytes that are free on the file system which holds `directory`. The archive asks for
+    them here and nowhere else."""
+    return shutil.disk_usage(directory).free
 
 
 def _day(moment: int) -> str:

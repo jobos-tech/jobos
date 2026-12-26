@@ -392,6 +392,10 @@ class Refusals(Case):
         # Another request has taken the delivery away between this one's two steps.
         with mock.patch.object(self.archive, "append", return_value=size):
             had.add(self.refused(token, f"bytes 0-{size - 1}/{size}", data, digest))
+        # The server keeps a gigabyte free, and no more than that is.
+        with mock.patch.object(self.archive, "reserve", archive.GIGABYTE), \
+                mock.patch.object(archive, "free_room", return_value=archive.GIGABYTE):
+            had.add(self.refused(token, f"bytes 0-{size - 1}/{size}", data, digest))
         # The place for what arrives cannot be written.
         (self.root / "incoming").rename(self.root / "aside")
         (self.root / "incoming").write_text("a file where a directory has to be")

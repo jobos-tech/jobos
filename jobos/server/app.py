@@ -130,7 +130,7 @@ _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
 # How refusals of the records and of the archive are answered.
 _STATUS = {
     "bad_code": 403, "no_job": 404, "no_client": 404, "job_exists": 409,
-    "out_of_step": 409, "checksum": 422, "incomplete": 409,
+    "out_of_step": 409, "checksum": 422, "incomplete": 409, "reserve": 507,
     "no_picture": 404, "several_clients": 409, "no_ffmpeg": 503, "timeout": 504,
     "not_kept": 410, "no_meeting": 404, "no_ffprobe": 503,
     "bad_note": 400, "bad_query": 400, "no_note": 404, "other_kind": 409,
