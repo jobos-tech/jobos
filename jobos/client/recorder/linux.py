@@ -110,6 +110,10 @@ DARK_TRIES = 3
 """How often one holder has its opening from the saved token refused by a desktop whose screen
 has just gone dark, before it answers as for any other refusal."""
 
+UNFINISHED_TOKEN = re.compile(r"portal-token\.[a-z0-9_]{8}\.tmp")
+"""The name under which `files.write_atomic` writes the restore token before it moves the file
+into the token's place."""
+
 SYSTEM_PYTHON = "/usr/bin/python3"
 """The distribution's interpreter, which can import the distribution's `dbus` and `gi`."""
 
@@ -298,6 +302,7 @@ class Capture:
         self.status = state / "capture.json"
         self.token = state / "portal-token"
         self.request = state / "allow-screen.request"
+        self._remove_unfinished()
         self.pause = Path(cfg["pause_path"])
         self.session = None     # (id, type) of the session being recorded
         self.locked = False
@@ -328,6 +333,26 @@ class Capture:
         # failure, and with a fault that stays the gate keeps its word through all of them.
         self.open_failed = False
         self.gate = "no_session"
+
+    def _remove_unfinished(self) -> None:
+        """Remove the restore tokens that were written and not moved into place, as at a loss
+        of power. Nothing uses such a file again. One that cannot be removed is left.
+
+        A recorder of another ring with the same state directory can be saving its token at
+        this moment. That opening of its share then fails, and the next one starts from the
+        token that was there before. A portal that gives the same token back with every opening
+        opens the share then, and GNOME's does; another one would show its dialog.
+        """
+        try:
+            names = os.listdir(self.token.parent)
+        except OSError:
+            return
+        for name in names:
+            if UNFINISHED_TOKEN.fullmatch(name):
+                try:
+                    os.unlink(self.token.with_name(name))
+                except OSError:
+                    pass
 
     @property
     def wayland(self) -> bool:
