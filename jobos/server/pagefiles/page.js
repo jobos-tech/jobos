@@ -45,7 +45,8 @@
   /* A recorder goes on with a file until the next one is open, and the server believes an
      end of up to this many seconds after the file's period (`LATE_SECONDS` of its timeline).
      Where the next pairing of a computer sent a file that the one before had left, the
-     recordings of the two can overlap by as much. */
+     recordings of the two can overlap by as much. A file that begins up to this many seconds
+     after another one's end is the one that follows it. */
   const LATE = 10;
 
   /* The tasks of the job are asked for again by themselves after this many milliseconds,
@@ -621,6 +622,20 @@
     return found;
   }
 
+  /* The pairings to ask, in turn, for what follows a recording of the pairing `client` that
+     ended at the moment `at`: those of its bar whose stretch holds the moment, or begins no
+     more than LATE seconds after it, the earliest first. The first of them need not have a
+     picture after the moment. A stretch lasts as long as its sound does, and to the end of a
+     period where nobody said when its last file ended. Where the bar has none, it is
+     `client`, and the server says that nothing follows. */
+  function askedAfter(client, at) {
+    const row = rowOf(client);
+    const next = (row ? row.own : []).filter(function (stretch) {
+      return stretch.start <= at + LATE && at < stretch.end;
+    });
+    return next.length ? next.map(function (stretch) { return stretch.client; }) : [client];
+  }
+
   /* A stretch or a meeting as it lies within the day: where it begins, counted from the
      day's start, and how long it is. */
   function within(from, to) {
@@ -1009,11 +1024,13 @@
     pictured(blob);
   }
 
-  /* Play the recording that holds the moment, from the moment on. `after` is the
-     recording that was played to its end, when this one is to follow it. */
-  async function play(client, at, after) {
+  /* Play the recording that holds the moment, from the moment on. It is asked of the first of
+     the pairings `clients`. `after` is the recording that was played to its end, when this one
+     is to follow it. The next pairing is asked then where one has nothing that follows. */
+  async function play(clients, at, after) {
     const turn = turned();
     const signal = underWay.signal;
+    const client = clients[0];
     trouble.textContent = "";
     playButton.disabled = true;
     let response;
@@ -1023,9 +1040,13 @@
       blob = await response.blob();
     } catch (found) {
       if (turn === turnOf.screen) {
+        const over = after && found instanceof Trouble && found.error === "no_picture";
+        if (over && clients.length > 1) {
+          play(clients.slice(1), at, after);
+          return;
+        }
         playButton.disabled = false;
-        trouble.textContent = after && found instanceof Trouble && found.error === "no_picture"
-          ? SAYS.ends : sentence(found);
+        trouble.textContent = over ? SAYS.ends : sentence(found);
         /* A recording that ends while the person reads something else on the page does not
            take the page away from it. */
         if (!after) {
@@ -1070,7 +1091,7 @@
       state.at = at;
       playButton.disabled = false;
       marked();
-      play(client, at, null);
+      play([client], at, null);
     }
   }
 
@@ -1113,7 +1134,8 @@
 
   player.addEventListener("ended", function () {
     if (state.playing) {
-      play(state.playing.client, Math.ceil(state.playing.end), state.playing);
+      const at = Math.ceil(state.playing.end);
+      play(askedAfter(state.playing.client, at), at, state.playing);
     }
   });
 
@@ -1125,7 +1147,7 @@
 
   playButton.addEventListener("click", function () {
     if (state.client && state.at !== null) {
-      play(state.client, state.at, null);
+      play([state.client], state.at, null);
     }
   });
 
