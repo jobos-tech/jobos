@@ -1251,11 +1251,9 @@ def cannot_start(cfg: dict) -> str | None:
         missing = [key for key in ("display", "far_source", "near_source") if not cfg.get(key)]
         if missing:
             return "without a capture module the settings must name: " + ", ".join(missing)
-    elif cfg.get("capture") != modules.AUTO:
-        try:
-            modules.load(cfg)
-        except modules.Unusable as unusable:
-            return str(unusable)
+    refused = modules.refused(cfg)
+    if refused:
+        return refused
     if programs.find(cfg["ffmpeg"]) is None:
         return f"cannot find ffmpeg ({cfg['ffmpeg']}): install it, or name it in the settings"
     return None

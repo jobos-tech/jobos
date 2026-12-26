@@ -55,6 +55,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     check = actions.add_parser("check", help="see whether this computer has what the recorder "
                                              "needs")
     check.set_defaults(run=_check)
+    listing = actions.add_parser("modules", help="list the capture modules, built in and from "
+                                                 "installed packages")
+    listing.add_argument("--json", action="store_true")
+    listing.set_defaults(run=_modules)
     macos_build.add_parser(actions)
 
     upload = actions.add_parser("upload", help="send finished recordings to the server")
@@ -464,7 +468,7 @@ def _stop(args: argparse.Namespace) -> int:
 
 
 def _check(args: argparse.Namespace) -> int:
-    from jobos.client.recorder import needs, supervisor
+    from jobos.client.recorder import modules, needs, supervisor
 
     settings = supervisor.settings_path()
     try:
@@ -474,14 +478,54 @@ def _check(args: argparse.Namespace) -> int:
         return 1
     found = needs.check(cfg, _system())
     for need in found:
-        print(f"{'ok      ' if need.found else 'missing '} {need.what}"
-              f"{': ' if need.detail else ''}{need.detail}")
-    missing = sum(not need.found for need in found)
+        mark = "unknown " if not need.checked else "ok      " if need.found else "missing "
+        print(f"{mark} {need.what}{': ' if need.detail else ''}{need.detail}")
+    missing = [need for need in found if not need.found]
     if missing:
-        print(f"{missing} of {len(found)} missing. The recorder starts all the same, and "
-              "records once they are there.")
+        if any(need.what == modules.MODULE for need in missing):
+            then = "does not start without its capture module"
+        elif cfg["capture"] in (modules.AUTO, modules.NONE):
+            then = "starts all the same, and records once they are there"
+        else:
+            # Whether the module of a package can be made without them is not known here.
+            then = "records once they are there"
+        print(f"{len(missing)} of {len(found)} missing. The recorder {then}.")
         return 1
-    print("This computer has what the recorder needs.")
+    print("This computer has what the recorder needs." if all(need.checked for need in found)
+          else "Nothing that JobOS can check is missing.")
+    return 0
+
+
+def _modules(args: argparse.Namespace) -> int:
+    """List what the setting `capture` can name, each on a line of its own: its name, where it
+    comes from, `chosen` on the one that the settings name, and why the recorder cannot use
+    that one or why a name is not used. Only the settings file is read, and nothing is
+    written. Where the modules of packages could not be read, the two words of JobOS are
+    listed and the command fails."""
+    from jobos.client.recorder import modules, supervisor
+
+    settings = supervisor.settings_path()
+    try:
+        cfg = supervisor.load_config(settings)
+    except (OSError, ValueError) as error:
+        print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
+        return 1
+    found = modules.listed(cfg)
+    if args.json:
+        print(json.dumps(found, indent=2))
+    else:
+        wide = {column: max(len(line[column]) for line in found)
+                for column in ("name", "source")}
+        for line in found:
+            print(f"{line['name']:{wide['name']}}   {line['source']:{wide['source']}}   "
+                  f"{'chosen' if line['chosen'] else '':6}   {line['says'] or ''}".rstrip())
+        if not any(line["chosen"] for line in found):
+            # The settings name what is not registered.
+            print(f"{modules.refused(cfg)}.")
+    if modules.unread():
+        # The list is short of every module that a package registers.
+        print(f"jobos: {modules.unread()}.", file=sys.stderr)
+        return 1
     return 0
 
 

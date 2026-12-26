@@ -19,6 +19,7 @@ import sys
 from dataclasses import dataclass
 
 from jobos import programs
+from jobos.client.recorder import modules
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,8 @@ class Need:
     found: bool
     detail: str = ""
     """Where it is, when found; what to do about it, when not."""
+    checked: bool = True
+    """False for what JobOS cannot look into. It counts as found, and `detail` says so."""
 
 
 HELPER = "the helper application"
@@ -35,9 +38,14 @@ JobOS can bring itself, with `jobos client helper build`."""
 
 
 def check(cfg: dict, system: str = sys.platform) -> list[Need]:
-    """What the recorder with the settings `cfg` needs on this computer, found or not."""
+    """What the recorder with the settings `cfg` needs on this computer, found or not. Where
+    they name the capture module of an installed package, that module says it, on any system."""
     ffmpeg = programs.find(cfg["ffmpeg"], system)
     needs = [Need("ffmpeg", bool(ffmpeg), ffmpeg or _install_ffmpeg(system))]
+    if cfg.get("capture", modules.AUTO) not in (modules.AUTO, modules.NONE):
+        # Asked with the ffmpeg that the recorder would start.
+        return needs + [Need(*need) for need in modules.needs(
+            dict(cfg, ffmpeg=ffmpeg or cfg["ffmpeg"]))]
     if system == "linux":
         return needs + _linux(cfg, ffmpeg)
     if system == "darwin":

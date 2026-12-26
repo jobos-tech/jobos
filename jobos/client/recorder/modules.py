@@ -53,6 +53,13 @@ NONE = "none"
 """What `capture` is set to where no capture module is used and the settings name the X display
 and the two sources of the sound."""
 
+BUILT_IN = "built in"
+"""Where the listing says that the two words of JobOS come from."""
+
+MODULE = "the capture module"
+"""What the need for a capture module is called where the settings name one that cannot be
+used. Without it the recorder does not start."""
+
 
 _PROFILE = re.compile("[a-z0-9-]{1,32}")
 """The form of the kind of source that a module states (`shared.Capture.profile`)."""
@@ -79,7 +86,11 @@ class Entry:
     unused: str | None = None
 
     def __str__(self) -> str:
-        return f"The capture module {self.name} of the package {self.source}"
+        return f"The {self.whose}"
+
+    @property
+    def whose(self) -> str:
+        return f"capture module {self.name} of the package {self.source}"
 
 
 def _said(error: BaseException) -> str:
@@ -234,3 +245,59 @@ def make(cfg: dict, writers: list, die_with_parent) -> shared.Capture:
         return capture(cfg, writers, die_with_parent)
     except Exception as error:
         raise Unusable(f"{entry} could not be made: {_said(error)}") from error
+
+
+def refused(cfg: dict) -> str | None:
+    """Why the recorder cannot use what the setting `capture` names, None where it can: the
+    text of `Unusable`. The module is loaded for it, and `auto` and `none` load nothing."""
+    if cfg.get("capture") in (AUTO, NONE):
+        return None
+    try:
+        load(cfg)
+    except Unusable as unusable:
+        return str(unusable)
+    return None
+
+
+def needs(cfg: dict) -> list[tuple]:
+    """What the capture module that the setting `capture` names needs on this computer, as the
+    arguments of `needs.Need`. The module's class is asked (`shared.Capture.needs`), and none
+    of its objects is made. A module that cannot be used and a check that fails are needs that
+    are not met."""
+    try:
+        entry, capture = _loaded(cfg)
+    except Unusable as unusable:
+        return [(MODULE, False, str(unusable))]
+    who = f"the {entry.whose}"
+    try:
+        said = capture.needs(cfg)
+        if said is None:
+            return [(who, True, "it records here, and JobOS cannot check what it needs", False)]
+        said = list(said)
+        for need in said:
+            what, found, detail = need
+            if not (isinstance(what, str) and isinstance(found, bool)
+                    and isinstance(detail, str)):
+                raise TypeError(f"{need!r} is not a text, whether it is there (True or False) "
+                                "and a text")
+        return said
+    except Exception as error:
+        return [(who, False, f"its check of what it needs failed: {_said(error)}")]
+
+
+def listed(cfg: dict) -> list[dict]:
+    """What the setting `capture` can name, as `jobos client modules` lists it, one object for
+    each name: `name`, `source` (`built in`, or the name and the version of the package),
+    whether the settings name it (`chosen`), whether it is `used`, and `says`. For the chosen
+    name `says` is why the recorder cannot use it, for a name that is not used it is the
+    reason, and for every other it is None. No module but the chosen one is loaded."""
+    name = cfg.get("capture")
+    found = [{"name": word, "source": BUILT_IN, "chosen": word == name, "used": True,
+              "says": None} for word in (AUTO, NONE)]
+    for entry in registered():
+        # The two words mean the built-in modules, also where a package registers them.
+        chosen = entry.name == name and name not in (AUTO, NONE)
+        says = entry.unused or (refused(cfg) if chosen else None)
+        found.append({"name": entry.name, "source": entry.source, "chosen": chosen,
+                      "used": entry.unused is None, "says": f"{says}." if says else None})
+    return found

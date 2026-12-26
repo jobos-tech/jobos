@@ -293,6 +293,17 @@ class Capture:
         """The supervisor has stopped its writers and is about to end. Programs that the module
         has started end here."""
 
+    # What `jobos client check` asks.
+
+    @classmethod
+    def needs(cls, cfg: dict) -> list[tuple[str, bool, str]] | None:
+        """What recording needs on this computer: for each thing its name, whether it is there,
+        and where it is or what to do about it. Asked of the class, for which no recorder has
+        to run, with the settings that a recorder would have. With None the command says that
+        JobOS cannot check what the module needs. The modules of JobOS are not asked:
+        `jobos.client.recorder.needs` knows what they need."""
+        return None
+
 
 # The sound feeder.
 
