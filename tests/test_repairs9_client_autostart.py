@@ -112,7 +112,7 @@ class WithSystemd(Settings, accounts.Account):
             for settings in ({}, {"capture": "none", **NAMED}, {"capture": "stand-in"}):
                 with self.subTest(settings):
                     self.configure(**settings)
-                    self.assertTrue(self.the_program_says("client").startswith(
+                    self.assertTrue(self.the_program_says("client", 1).startswith(
                         "cannot find ffmpeg (ffmpeg): "))
                     self.assertEqual(self.on(), (
                         0, [self.installed(), "The recorder was started now."], []))

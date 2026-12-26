@@ -1278,6 +1278,15 @@ class Ring:
 
 # -- entry ---------------------------------------------------------------------------------
 
+SETTINGS_REFUSED = 78
+"""The status with which `jobos client run` ends where the settings alone keep the recorder from
+starting: their file cannot be read, or `cannot_start` names a reason without looking for ffmpeg.
+The next start would end the same way until somebody corrects them. So the recorder's systemd unit
+names this status as that of the one failure after which it is not started again, and nothing else
+that ends the program may have it. 78 is what `sysexits.h` calls a configuration error. Python has
+that name on Unix only."""
+
+
 def cannot_start(cfg: dict, *, ffmpeg: bool = True) -> str | None:
     """Why a recorder with these settings cannot work, in one line; None when it can. With
     `ffmpeg` false the settings alone are judged and ffmpeg is not looked for, for a caller

@@ -371,7 +371,9 @@ def _run(args: argparse.Namespace) -> int:
     The recorder has the main thread, because it is the one that takes the signals. It records
     only while this computer is paired and not paused, so the program may be started before
     either and left running. When the recorder fails, the program ends with it: one line says
-    what failed, and the traceback is in the recorder's log.
+    what failed, and the traceback is in the recorder's log. Settings that alone keep the
+    recorder from starting end the program with a status of their own
+    (`supervisor.SETTINGS_REFUSED`), and whatever else keeps it from starting with 1.
     """
     from jobos.client.recorder import AlreadyRunning, modules, supervisor
 
@@ -383,11 +385,12 @@ def _run(args: argparse.Namespace) -> int:
         cfg = supervisor.load_config(settings)
     except (OSError, ValueError) as error:
         print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
-        return 1
+        return supervisor.SETTINGS_REFUSED
     reason = supervisor.cannot_start(cfg)
     if reason:
         print(f"jobos: {reason} ({settings})", file=sys.stderr)
-        return 1
+        # An ffmpeg that is not found may be there at the next start.
+        return supervisor.SETTINGS_REFUSED if supervisor.cannot_start(cfg, ffmpeg=False) else 1
 
     try:
         recorder = supervisor.Ring(cfg)

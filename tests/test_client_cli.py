@@ -1022,7 +1022,7 @@ class TwoComputers(unittest.TestCase):
             self.assertIn(str(settings), err)
             settings.write_text("[1, 2]", encoding="utf-8")
             code, _, err = self.client("run")
-            self.assertEqual(code, 1)
+            self.assertEqual(code, supervisor.SETTINGS_REFUSED)
             self.assertIn("cannot read", err)
         started.assert_not_called()
 

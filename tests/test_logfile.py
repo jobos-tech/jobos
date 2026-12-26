@@ -209,8 +209,10 @@ class CommandsWithoutATerminal(unittest.TestCase):
                       "what it logs")
 
     def test_what_keeps_the_recorder_from_starting_is_in_the_log(self):
+        from jobos.client.recorder import supervisor
+
         (self.dirs.config / "recorder.json").write_text("[1, 2]", encoding="utf-8")
-        self.assertEqual(cli.main(["client", "run"]), 1)
+        self.assertEqual(cli.main(["client", "run"]), supervisor.SETTINGS_REFUSED)
         self.assertIn("jobos: cannot read",
                       (self.dirs.state / "client.log").read_text(encoding="utf-8"))
 

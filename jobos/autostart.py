@@ -16,7 +16,7 @@ The three ways differ in what they do about a role that has ended. systemd and l
 again after a failure, and not after it ended well, so the commands that stop a role still end
 it. Windows starts a role at login and at no other time.
 
-systemd starts the recorder again ten seconds after every failure. The server's unit has
+systemd starts the recorder again ten seconds after a failure, every time. The server's unit has
 systemd wait longer after each failure, from ten seconds up to five minutes (`RestartSteps=`
 and `RestartMaxDelaySec=`): a server that cannot start as it is set up, with a wrong value in
 its settings or with its address taken by another server, fails at every start, and would be
@@ -25,8 +25,16 @@ the next start brings the server back, at most five minutes later. systemd knows
 since version 254; an older one passes over them and keeps the ten seconds. The recorder's unit
 has neither key: a recorder that failed has to come back at once, and systemd counts the
 failures until the unit is stopped, so a wait that has grown would stay long for the rest of a
-login. launchd has no such keys: its pause between two starts is always the same. Windows
-starts nothing again.
+login.
+
+One end of the recorder is no failure that passes: it refuses settings with which it cannot
+record, and would refuse them at every start. It has a status of its own for that, which its unit
+names (`RestartPreventExitStatus=`), so systemd leaves it ended. Once the settings are corrected,
+`on` starts it, and so does the next login. An account that lingers keeps its service manager
+through a logout, so there it is `on` or the next start of the computer.
+
+launchd has no such keys: its pause between two starts is always the same, whatever the status.
+Windows starts nothing again.
 
 A second, separate copy of JobOS on the account, which `JOBOS_HOME` sets apart, has entries of
 its own. Their names carry eight hexadecimal digits of the SHA-256 of that directory, and they
@@ -140,6 +148,11 @@ WantedBy=default.target
 _WAITS_LONGER = "RestartSteps=5\nRestartMaxDelaySec=300\n"
 """What the server's unit holds beside `RestartSec=`: systemd waits longer after each failure,
 in five steps from those ten seconds to five minutes, and five minutes from then on."""
+
+_NOT_AGAIN = ("# A recorder that refuses its settings ends with this status, and would refuse them "
+              "again.\nRestartPreventExitStatus={status}\n")
+"""What the recorder's unit holds there: the status of the one failure after which systemd does not
+start the recorder again."""
 
 
 class Unsupported(Exception):
@@ -594,9 +607,14 @@ class _Systemd:
         self.how = f"the systemd user unit {self.unit}"
 
     def text(self) -> str:
+        if self.role == "server":
+            more = _WAITS_LONGER
+        else:
+            from jobos.client.recorder import supervisor
+
+            more = _NOT_AGAIN.format(status=supervisor.SETTINGS_REFUSED)
         return _UNIT.format(
-            noun=_NOUN[self.role], stop=STOP_SECONDS,
-            more=_WAITS_LONGER if self.role == "server" else "",
+            noun=_NOUN[self.role], stop=STOP_SECONDS, more=more,
             command=" ".join(_systemd_word(word) for word in command(self.role)))
 
     def ready(self) -> None:

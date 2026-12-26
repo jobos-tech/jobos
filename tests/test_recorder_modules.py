@@ -437,8 +437,9 @@ class NotMade(Case):
 
 
 class Commands(Case):
-    """The two programs that start a recorder say each reason in one line and end with
-    status 1."""
+    """The two programs that start a recorder say each reason in one line. The recorder's own
+    ends with status 1, and `jobos client run` with that of settings that are refused, where the
+    settings alone are the reason."""
 
     def setUp(self):
         super().setUp()
@@ -456,20 +457,21 @@ class Commands(Case):
         self.ran = self.enterContext(mock.patch.object(
             S.Ring, "run", side_effect=AssertionError("the recorder was started")))
 
-    def run_with(self, command, **settings):
+    def run_with(self, command, status, **settings):
         self.settings.write_text(json.dumps(settings), encoding="utf-8")
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = command()
         self.ran.assert_not_called()
-        self.assertEqual((code, out.getvalue()), (1, ""), err.getvalue())
+        self.assertEqual((code, out.getvalue()), (status, ""), err.getvalue())
         return err.getvalue()
 
-    def refused(self, said, **settings):
+    def refused(self, said, status=S.SETTINGS_REFUSED, **settings):
         client = functools.partial(cli.main, ["client", "run"])
-        self.assertEqual(self.run_with(client, **settings), f"jobos: {said} ({self.settings})\n")
+        self.assertEqual(self.run_with(client, status, **settings),
+                         f"jobos: {said} ({self.settings})\n")
         self.packages.restart()
-        self.assertEqual(self.run_with(functools.partial(S.main, []), **settings), f"{said}\n")
+        self.assertEqual(self.run_with(functools.partial(S.main, []), 1, **settings), f"{said}\n")
 
     def test_an_unknown_word(self):
         self.refused("The setting `capture` is 'camera', and no capture module is registered "
@@ -482,7 +484,7 @@ class Commands(Case):
 
     def test_a_module_whose_object_cannot_be_made(self):
         self.packages.mode("making fails")
-        self.refused(NotMade.SAID, capture="stand-in")
+        self.refused(NotMade.SAID, status=1, capture="stand-in")
         self.assertFalse(Path(self.home, "data", "ring", "status.json").exists())
 
 

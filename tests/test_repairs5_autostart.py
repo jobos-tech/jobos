@@ -53,14 +53,18 @@ class Account(stand_ins.Fixture):
         name = "server.json" if role == "server" else "recorder.json"
         return paths.prepare(paths.dirs()).config / name
 
-    def the_program_says(self, role):
+    def the_program_says(self, role, status=None):
         """The one line with which `jobos ROLE run` refuses its settings, without the
-        `jobos: ` in front. A program that went on to start would fail the test."""
+        `jobos: ` in front. The recorder has a status of its own for that; a test names the
+        `status` where something else keeps it. A program that went on to start would fail the
+        test."""
+        if status is None:
+            status = supervisor.SETTINGS_REFUSED if role == "client" else 1
         went_on = AssertionError(f"`jobos {role} run` took the settings and went on to start")
         with mock.patch.object(run, "Store", side_effect=went_on), \
                 mock.patch.object(supervisor, "Ring", side_effect=went_on):
             code, out, err = self.run_command(role, "run")
-        self.assertEqual((code, out), (1, ""), err)
+        self.assertEqual((code, out), (status, ""), err)
         [line] = err.splitlines()
         self.assertTrue(line.startswith("jobos: "), line)
         return line.removeprefix("jobos: ")

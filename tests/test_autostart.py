@@ -298,6 +298,10 @@ LONGER = "RestartSteps=5\nRestartMaxDelaySec=300\n"
 """What the server's unit holds beside the two keys about a failed start, and the recorder's
 does not."""
 
+NOT_AGAIN = ("# A recorder that refuses its settings ends with this status, and would refuse them "
+             "again.\nRestartPreventExitStatus=78\n")
+"""What the recorder's unit holds there, and the server's does not."""
+
 SERVER, CLIENT = "jobos-server.service", "jobos-client.service"
 RELOAD = ["systemctl", "--user", "daemon-reload"]
 
@@ -320,7 +324,8 @@ class Systemd(Fixture):
     def test_on_writes_the_unit_reloads_and_enables_it_with_a_start(self):
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
-            noun="recorder", more="", command="/opt/py/bin/python3 -m jobos client run"))
+            noun="recorder", more=NOT_AGAIN,
+            command="/opt/py/bin/python3 -m jobos client run"))
         self.assertEqual(self.changes(), [RELOAD, systemctl("enable", CLIENT),
                                           systemctl("restart", CLIENT)])
         found = self.manager()
@@ -346,7 +351,8 @@ class Systemd(Fixture):
             autostart.on(role)
         self.assertEqual(self.starts_again(SERVER), [
             "Restart=on-failure", "RestartSec=10", "RestartSteps=5", "RestartMaxDelaySec=300"])
-        self.assertEqual(self.starts_again(CLIENT), ["Restart=on-failure", "RestartSec=10"])
+        self.assertEqual(self.starts_again(CLIENT), [
+            "Restart=on-failure", "RestartSec=10", "RestartPreventExitStatus=78"])
 
     def test_on_says_that_the_server_stops_at_logout_unless_the_account_lingers(self):
         said = autostart.on("server")
@@ -621,7 +627,8 @@ class Systemd(Fixture):
         self.unit(CLIENT).write_text("[Unit]\nDescription=an older text\n", encoding="utf-8")
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
-            noun="recorder", more="", command="/opt/py/bin/python3 -m jobos client run"))
+            noun="recorder", more=NOT_AGAIN,
+            command="/opt/py/bin/python3 -m jobos client run"))
         self.assertEqual(self.changes()[3:], [RELOAD, systemctl("enable", CLIENT),
                                               systemctl("restart", CLIENT)])
         self.assertIn("was started now", said)
