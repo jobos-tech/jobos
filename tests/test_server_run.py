@@ -56,7 +56,7 @@ MARK = b"\xef\xbb\xbf"
 
 RIGHT = {
     "listen": "127.0.0.1:0", "url": "http://192.0.2.10:8760", "ffmpeg": "/opt/ffmpeg/bin/ffmpeg",
-    "keep_video_days": 30, "client_delete_hours": 0,
+    "keep_video_days": 30, "client_delete_hours": 0, "min_free_gb": 0,
     "transcribe": {"engine": "command", "model": "small", "language": "en",
                    "words": ["Acme", "Globex"], "command": ["recognizer", "--fast"]},
     "passes": {"*": {"every": 60}},
@@ -72,6 +72,7 @@ WRITTEN = {
     "ffmpeg": f'{TEXT}, such as "/usr/local/bin/ffmpeg"',
     "client_delete_hours": "a whole number of hours, 0 to leave every deletion to the owner, "
                            "such as 24",
+    "min_free_gb": "a whole number of gigabytes, 0 to keep no room free, such as 5",
     "transcribe": 'an object between { and }, such as {"language": "en"}',
     "transcribe.engine": f'{TEXT}, such as "off"',
     "transcribe.model": f'{TEXT}, such as "small"',

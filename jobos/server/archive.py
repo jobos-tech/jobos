@@ -25,6 +25,13 @@ from jobos import files, ring
 MAX_SEGMENT_BYTES = 4 * 1024 ** 3
 """Larger than any segment a recorder writes; a bound on what one upload may claim."""
 
+GIGABYTE = 1000 ** 3
+"""A gigabyte as the settings count it, and as JobOS says a size."""
+
+MIN_FREE_GB = 5
+"""How many gigabytes the server keeps free on the disk of its recordings where the setting
+`min_free_gb` does not say it."""
+
 _BLOCK = 256 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _CLIENT = re.compile(r"^c_[0-9a-f]{6,32}$")
@@ -41,8 +48,10 @@ class ArchiveError(Exception):
 
 
 class Archive:
-    def __init__(self, root: Path | str):
+    def __init__(self, root: Path | str, min_free_gb: int = 0):
         self.root = Path(root)
+        # The bytes that the server keeps free on the disk of its recordings, 0 for none.
+        self.reserve = min_free_gb * GIGABYTE
         # The names that somebody has in hand now: the lock of each, and how many threads hold
         # it or wait for it. `_table` is held for a look at this alone.
         self._locks: dict[tuple[str, str], list] = {}

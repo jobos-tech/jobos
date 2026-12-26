@@ -19,7 +19,7 @@ import jobos
 from jobos import about, files, paths
 from jobos.server import deletion, engines, meetings, page, passes, play, retention, transcribe
 from jobos.server.app import Service, make_server
-from jobos.server.archive import Archive
+from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.store import Store
 
 DEFAULT_LISTEN = "127.0.0.1:8760"
@@ -64,12 +64,14 @@ _COMMAND = (_is_command, "a list of texts in double quotes, the recognizer's pro
                          "then the arguments it always gets")
 _OBJECT = (_is_object, "an object between { and }")
 _HOURS = (_is_count, "a whole number of hours, 0 to leave every deletion to the owner")
+_GIGABYTES = (_is_count, "a whole number of gigabytes, 0 to keep no room free")
 
 KINDS = {
     "listen": (_TEXT, '"127.0.0.1:8760"'),
     "url": (_TEXT, '"http://192.0.2.10:8760"'),
     "ffmpeg": (_TEXT, '"/usr/local/bin/ffmpeg"'),
     "client_delete_hours": (_HOURS, "24"),
+    "min_free_gb": (_GIGABYTES, "5"),
     "transcribe": (_OBJECT, '{"language": "en"}'),
     "transcribe.engine": (_TEXT, '"off"'),
     "transcribe.model": (_TEXT, '"small"'),
@@ -116,6 +118,9 @@ def settings(dirs: paths.Dirs) -> dict:
     `client_delete_hours`  how many hours back a recorded computer may have its own recordings
                            deleted here, a whole number; 24 without the setting, and 0 leaves
                            every deletion to the owner (`jobos.server.deletion`)
+    `min_free_gb`  how many gigabytes the server keeps free on the disk of its recordings, a
+                   whole number; 5 without the setting, and 0 keeps none
+                   (`jobos.server.archive`)
 
     `transcribe`  how the transcripts of meetings are made: an object, every key of which is
     optional as well. Sound is read with the `ffmpeg` above and the `ffprobe` beside it.
@@ -336,7 +341,8 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     keep_days = retention.keep_days(configured)
     store = Store(store_path(dirs))
     try:
-        service = Service(store, Archive(dirs.data), owner_token(dirs),
+        archive = Archive(dirs.data, configured.get("min_free_gb", MIN_FREE_GB))
+        service = Service(store, archive, owner_token(dirs),
                           ffmpeg=str(configured.get("ffmpeg") or "ffmpeg"))
         service.page_files = page.load()        # before an update can replace them
         server = listener(service, host, port)
