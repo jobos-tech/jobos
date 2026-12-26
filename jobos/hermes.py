@@ -14,11 +14,16 @@ are right for every way Hermes can be installed. This command therefore needs `h
 records of the job's meetings and of the day. The plugin makes the cron job for it when
 Hermes next loads the plugin: a job gets its toolsets where it is made, and Hermes's command
 line has no way to give a job the plugin's tools alone.
+
+JobOS keeps a list of the agents that it was installed for, `agents.json` beside its settings:
+the plugin's files are copies, and an update of JobOS finds through it the agents whose copies
+have to be made anew.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -54,6 +59,75 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                               "the day every day at this time, or `off` for no such daily "
                               "pass (default: as it was set before, and off at first)")
     install.set_defaults(run=_install)
+
+
+def agents_file(dirs: paths.Dirs) -> Path:
+    """The list of the agents that JobOS was installed for."""
+    return dirs.config / "agents.json"
+
+
+def known_agents(dirs: paths.Dirs) -> list[dict]:
+    """The agents that JobOS was installed for, the one that was installed last at the end.
+
+    Each has `home`, the directory that Hermes named as the agent's; `profile`, the name that
+    the agent was installed under, or None for the one that `hermes` uses when none is named;
+    and `job`, the short name of the job that it works for. A list that is missing or cannot be
+    read is an empty one, and an entry of it that is not of this form is left out.
+    """
+    try:
+        listed = files.read_json(agents_file(dirs))
+    except OSError:
+        return []
+    return [{key: entry[key] for key in ("home", "profile", "job")}
+            for entry in (listed if isinstance(listed, list) else []) if _is_agent(entry)]
+
+
+def _is_agent(entry: object) -> bool:
+    """Whether an entry of the list names an agent. One that says nothing of a profile does
+    not: the default agent is named by a None, and an entry that lost its name would be taken
+    for it. The plugin's files are written below `home`, so that is a whole path."""
+    return (isinstance(entry, dict) and {"home", "profile", "job"} <= entry.keys()
+            and isinstance(entry["home"], str) and Path(entry["home"]).is_absolute()
+            and isinstance(entry["job"], str)
+            and (entry["profile"] is None
+                 or isinstance(entry["profile"], str) and entry["profile"] != ""))
+
+
+def _same(one: Path | str, other: Path | str) -> bool:
+    """Whether two paths name one directory, which they can do in two spellings."""
+    try:
+        return os.path.samefile(one, other)
+    except OSError:         # one of them is gone, and only the spelling is left to compare
+        return Path(one) == Path(other)
+
+
+def _others(dirs: paths.Dirs, home: Path | str) -> list[dict]:
+    """The agents of the list but for the one with this home."""
+    return [agent for agent in known_agents(dirs) if not _same(agent["home"], home)]
+
+
+def _take_off(dirs: paths.Dirs, home: Path | str) -> None:
+    """Take the agent with this home off the list. Where it is not on it, nothing is written."""
+    others = _others(dirs, home)
+    if len(others) < len(known_agents(dirs)):
+        files.write_json(agents_file(dirs), others)
+
+
+def by_hand(profile: str | None, words: str) -> str:
+    """A command of Hermes for the agent of this profile, as a person writes it."""
+    return f"hermes {f'-p {profile} ' if profile else ''}{words}"
+
+
+def gateway_restart(agent: dict) -> str:
+    """The command after which a gateway has the plugin's files of this agent as they are now,
+    as the end of a sentence. Hermes runs one gateway for all agents, as the default one. A
+    restart in the name of another agent only connects that agent again, and the gateway keeps
+    the plugin that it loaded. An agent can have a gateway of its own, which its name restarts."""
+    command = f"`{by_hand('default', 'gateway restart')}`"
+    if agent["profile"] in (None, "default"):
+        return command
+    return (f"{command}, or, where this agent has a gateway of its own, after "
+            f"`{by_hand(agent['profile'], 'gateway restart')}`")
 
 
 class HermesFailed(Exception):
@@ -161,6 +235,23 @@ def copy_plugin(home: Path) -> Path:
     return target
 
 
+def refresh(dirs: paths.Dirs, agent: dict) -> str:
+    """Give an agent of the list the plugin's files that this JobOS has, and return the
+    sentence to print about it. No setting is written and `hermes` is not asked.
+
+    An agent whose home is gone is taken off the list, and the sentence names it. Raises
+    `OSError` where the files cannot be written, and the agent then stays on the list.
+    """
+    home = Path(agent["home"])
+    if not home.is_dir():
+        _take_off(dirs, home)
+        return (f"The Hermes agent at {home} is off JobOS's list of agents: there is no such "
+                "directory any more.")
+    copy_plugin(home)
+    return (f"The Hermes agent at {home} has the plugin of this JobOS. A gateway that is running "
+            f"has it after {gateway_restart(agent)}.")
+
+
 def _install(args: argparse.Namespace) -> int:
     # The daily pass is the one setting that is written on request. `jobos setup` installs
     # with a job and an agent alone, and so does a person who leaves the pass as it is.
@@ -217,6 +308,9 @@ def _install(args: argparse.Namespace) -> int:
             # other values are paths, an address and a time of day.
             hermes.ask("config", "set", f"plugins.entries.{PLUGIN}.settings.{key}",
                        as_text(value) if key == "job" else value)
+        # Last, so that an agent on the list is one that was set up to the end.
+        files.write_json(agents_file(dirs), _others(dirs, home) + [
+            {"home": str(home), "profile": args.profile or None, "job": job["slug"]}])
     except (HermesFailed, OSError) as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
@@ -231,7 +325,7 @@ def _install(args: argparse.Namespace) -> int:
     if evening == "off":
         print("The daily pass is off, from Hermes's next start.")
     elif evening is not None:
-        status = f"hermes {f'-p {args.profile} ' if args.profile else ''}cron status"
+        status = by_hand(args.profile, "cron status")
         print(f"Every day at {evening} the agent makes the records of the job's meetings and "
               f"of the day. Hermes makes the cron job `{hermes_plugin.evening.NAME}` for that "
               "when it next starts a chat or its gateway. Scheduled jobs run only while "
