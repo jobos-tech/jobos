@@ -137,7 +137,8 @@ class Install(unittest.TestCase):
         """`evening` turns the daily pass on. It is the person's to set, and an install that
         does not name it leaves it as it is."""
         self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
-        self.assertEqual(sorted(self.set_to()), sorted(set(hermes_plugin.SETTINGS) - {"evening"}))
+        self.assertEqual(sorted(self.set_to()),
+                         sorted(set(hermes_plugin.SETTINGS) - {"evening", "deliver"}))
         self.assertEqual(hermes_plugin.SETTINGS["evening"], "")
         self.assertEqual(self.set_to()["state_file"], str(running.state_file(self.dirs)))
 
@@ -147,13 +148,15 @@ class Install(unittest.TestCase):
         self.assertEqual(self.set_to()["evening"], "18:30")
         self.assertEqual(self.calls()[-1],
                          ["config", "set", "plugins.entries.jobos.settings.evening", "18:30"])
-        self.assertEqual(sorted(self.set_to()), sorted(hermes_plugin.SETTINGS))
+        self.assertEqual(sorted(self.set_to()),
+                         sorted(set(hermes_plugin.SETTINGS) - {"deliver"}))
         self.assertIn(
             "Every day at 18:30 the agent makes the records of the job's meetings and of the "
             "day. Hermes makes the cron job `jobos-evening` for that when it next starts a chat "
             "or its gateway. Scheduled jobs run only while Hermes's gateway runs: `hermes cron "
             "status` says whether it does.\n", out)
-        self.assertEqual(len(out.splitlines()), 3, "the two lines about the tools, and this one")
+        self.assertEqual(len(out.splitlines()), 4, "the two lines about the tools, this one, "
+                                                   "and the one about the answer of a run")
 
     def test_the_way_to_see_the_gateway_is_named_for_the_agent_that_was_named(self):
         code, out, _ = self.run_command("hermes", "install", "acme", "--evening", "07:05",

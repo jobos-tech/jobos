@@ -21,7 +21,7 @@ from . import evening, memory, schemas, section, tools
 log = logging.getLogger(__name__)
 
 SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "state_file": "",
-            "evening": ""}
+            "evening": "", "deliver": ""}
 """The settings and their defaults, as `plugin.yaml` declares them."""
 
 TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline),

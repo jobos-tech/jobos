@@ -13,7 +13,9 @@ are right for every way Hermes can be installed. This command therefore needs `h
 `--evening` sets one more setting, the time of the daily pass in which the agent makes the
 records of the job's meetings and of the day. The plugin makes the cron job for it when
 Hermes next loads the plugin: a job gets its toolsets where it is made, and Hermes's command
-line has no way to give a job the plugin's tools alone.
+line has no way to give a job the plugin's tools alone. `--deliver` sets where Hermes sends the
+message with which a pass ends. The target is Hermes's to read, and nothing here checks whether
+the agent can reach it.
 
 JobOS keeps a list of the agents that it was installed for, `agents.json` beside its settings:
 the plugin's files are copies, and an update of JobOS finds through it the agents whose copies
@@ -64,6 +66,11 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                          help="have the agent make the records of the job's meetings and of "
                               "the day every day at this time, or `off` for no such daily "
                               "pass (default: as it was set before, and off at first)")
+    install.add_argument("--deliver", metavar="TARGET|off",
+                         help="have the day's record sent as a message when a daily pass is "
+                              "done, to a target as `hermes cron create --deliver` takes it, "
+                              "such as telegram, telegram:123456 or inbox, or `off` to name "
+                              "none (default: as it was set before, and none at first)")
     install.set_defaults(run=_install)
 
     remove = actions.add_parser("remove", help="take JobOS out of a Hermes agent again")
@@ -505,12 +512,17 @@ def _remove(args: argparse.Namespace) -> int:
 
 
 def _install(args: argparse.Namespace) -> int:
-    # The daily pass is the one setting that is written on request. `jobos setup` installs
-    # with a job and an agent alone, and so does a person who leaves the pass as it is.
-    evening = getattr(args, "evening", None)
+    # The daily pass and its delivery are written on request. `jobos setup` installs with a
+    # job and an agent alone, and so does a person who leaves the pass as it is.
+    evening, deliver = getattr(args, "evening", None), getattr(args, "deliver", None)
     if evening not in (None, "off") and hermes_plugin.evening.schedule(evening) is None:
         print("jobos: --evening takes a time of day written HH:MM, such as 18:30, or the "
               f"word off. It was given {evening!r}.", file=sys.stderr)
+        return 2
+    if deliver is not None and deliver.split() != [deliver]:
+        print("jobos: --deliver takes one word without spaces, as `hermes cron create "
+              "--deliver` takes it, such as telegram, telegram:123456 or telegram,discord, or "
+              f"the word off. It was given {deliver!r}.", file=sys.stderr)
         return 2
     dirs = paths.prepare(paths.dirs())
     try:
@@ -537,6 +549,8 @@ def _install(args: argparse.Namespace) -> int:
     if evening is not None:
         # "Off" is the empty text: Hermes's command would keep the word as no text.
         values["evening"] = "" if evening == "off" else evening
+    if deliver is not None:
+        values["deliver"] = "" if deliver == "off" else deliver
 
     command = program()
     if command is None:
@@ -554,7 +568,8 @@ def _install(args: argparse.Namespace) -> int:
         hermes.ask("plugins", "enable", PLUGIN)
         for key, value in values.items():
             # Only the job can be a text that Hermes would store as something else: the
-            # other values are paths, an address and a time of day.
+            # other values are paths, an address, a time of day and a delivery, and none of
+            # the deliveries that Hermes knows is such a text.
             hermes.ask("config", "set", f"{ENTRY}.settings.{key}",
                        as_text(value) if key == "job" else value)
         # Last, so that an agent on the list is one that was set up to the end.
@@ -579,4 +594,21 @@ def _install(args: argparse.Namespace) -> int:
               f"of the day. Hermes makes the cron job `{hermes_plugin.evening.NAME}` for that "
               "when it next starts a chat or its gateway. Scheduled jobs run only while "
               f"Hermes's gateway runs: `{status}` says whether it does.")
+    is_on = evening not in (None, "off")
+    if deliver not in (None, "off"):
+        print(f"From Hermes's next start on, the day's record is sent to `{deliver}` when a "
+              "daily pass is done. A day that holds nothing to record brings no message."
+              + ("" if is_on else " A pass runs only where a time is set for it with "
+                                  "`--evening HH:MM`."))
+    elif is_on or deliver == "off":
+        # Of a delivery that was set before, or with Hermes's own command, nothing is asked
+        # here. So it is said what becomes of one.
+        print("The records are kept as notes on the JobOS server, and the answer of a run is "
+              "written to a file in the agent's home. " + (
+                  "`--deliver TARGET` has the day's record sent to you as a message, to "
+                  "`telegram` for example. A delivery that was set before is kept."
+                  if deliver is None else
+                  "The plugin's settings name no delivery any more. A cron job "
+                  f"`{hermes_plugin.evening.NAME}` that has one keeps it, and `--deliver local` "
+                  "takes it away."))
     return 0

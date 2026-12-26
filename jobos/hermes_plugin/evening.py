@@ -7,6 +7,10 @@ that skill and, each time Hermes loads the plugin, brings one cron job of Hermes
 with the setting: the job is made, given another time, paused or resumed, and where nothing
 differs nothing is written. More than one job of the name is brought back to one.
 
+A run ends with a message for the person, and Hermes sends it where the job has a delivery.
+The setting `deliver` names one. Where it is empty the job keeps what it has: a person can
+have named a delivery with Hermes's own command.
+
 The plugin makes the job, and not `jobos hermes install`, because a plugin can say which
 toolsets a job has. This job has the plugin's own and no other: a session that reads what
 other people said in meetings has no terminal and no files, and none of the tools that the
@@ -136,6 +140,10 @@ def arrange(ctx) -> None:
         ctx.register_skill(SKILL, Path(__file__).parent / "skills" / SKILL / "SKILL.md")
         if wanted is None:          # a run of a job, or a pass that is off
             return
+        doing = "read the setting `deliver`"
+        # As text and without spaces around it, which is how Hermes keeps a delivery. Any
+        # other value would differ from the job's at every load.
+        deliver = str(ctx.get_config("deliver", default="") or "").strip()
         doing = f"make the cron job {NAME}"
         # Two processes of Hermes that load the plugin for the first time at the same moment
         # can each find no job and each make one. Hermes then refuses to choose among jobs
@@ -152,15 +160,14 @@ def arrange(ctx) -> None:
                         len(named), NAME, len(named) - 1)
             doing = f"make the cron job {NAME}"
         anew = bool(named) and has_more_tools(named[0]) and is_between_runs(named[0])
-        # A person can have named with Hermes's own command where the answers are sent.
-        deliver = named[0]["deliver"] if anew else None
         if anew:
+            deliver = deliver or named[0]["deliver"]
             doing = f"make the cron job {NAME} anew"
             ctx.cron.remove(named[0]["id"])
             doing = f"make the cron job {NAME}"
         # This gives the job there is unchanged, also where its schedule is another.
-        job = ctx.cron.ensure_named(NAME, wanted, PROMPT, deliver=deliver, skills=SKILLS,
-                                    enabled_toolsets=TOOLSETS)
+        job = ctx.cron.ensure_named(NAME, wanted, PROMPT, deliver=deliver or None,
+                                    skills=SKILLS, enabled_toolsets=TOOLSETS)
         if anew:
             log.warning("The JobOS plugin made the cron job %s anew, because Hermes gave the "
                         "earlier one the tools of every MCP server as well. The answers that "
@@ -172,8 +179,11 @@ def arrange(ctx) -> None:
             differs["prompt"] = PROMPT
         if list(job["skills"]) != list(SKILLS):
             differs["skills"] = SKILLS
+        if deliver and job["deliver"] != deliver:
+            differs["deliver"] = deliver
         if differs:
-            doing = f"give the cron job {NAME} its {' and its '.join(differs)}"
+            told = ["delivery" if key == "deliver" else key for key in differs]
+            doing = f"give the cron job {NAME} its {' and its '.join(told)}"
             ctx.cron.update(job["id"], **differs)
         if job["state"] == "paused" and job["paused_reason"] == PAUSED:
             doing = f"resume the cron job {NAME}"

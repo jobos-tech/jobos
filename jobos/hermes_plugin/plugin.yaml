@@ -41,3 +41,8 @@ config_schema:
     default: ""
     label: Daily pass
     description: The time of day, written HH:MM, at which the agent makes the records of the job's meetings and of the day, in a cron job named jobos-evening that the plugin keeps in line with this setting. Empty for no daily pass. `jobos hermes install JOB --evening HH:MM` sets it and `--evening off` empties it.
+  deliver:
+    type: str
+    default: ""
+    label: Delivery of the daily pass
+    description: Where Hermes sends the day's record when a daily pass is done, in one word as `hermes cron create --deliver` takes it, such as telegram, telegram:123456 or inbox. The plugin gives it to the cron job jobos-evening. Where it is empty, that job keeps the delivery it has, and one that is made has none, so that its answers are only written to a file in the agent's home. `jobos hermes install JOB --deliver TARGET` sets it and `--deliver off` empties it.

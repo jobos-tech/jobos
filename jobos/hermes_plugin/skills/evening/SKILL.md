@@ -36,7 +36,11 @@ steps in this order.
 5. **Write nothing else.** In this pass write notes of the kinds `meeting` and `day` only.
    A fact is written in a chat with the person, and not here.
 
-6. **End with five lines for the person:** what was recorded today; which meetings got a
-   record; what stands out; what is open; and what could not be done and why, with a
-   tool's error in the tool's own words. Where there was nothing to do and nothing was
-   recorded, say that in one line instead.
+6. **End with a message for the person.** Hermes sends them your last answer as it stands, so
+   that answer is the message and nothing else. In a few lines it says what was recorded
+   today; names each meeting of today, and each earlier one that got its record now, with a
+   sentence on what came of it; says what is open, and what could not be done and why, with
+   a tool's error in the tool's own words; and says where the records are: in the notes of
+   this job on the JobOS server, which they can ask you for in a chat. Where nothing was
+   recorded, there was nothing to do and no tool failed, the answer of a scheduled run is
+   `[SILENT]` alone, and Hermes sends nothing. In a chat, say that in one line instead.
