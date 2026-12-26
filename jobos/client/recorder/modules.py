@@ -41,6 +41,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from jobos import entrypoints
 from jobos.client.recorder import shared
 
 GROUP = "jobos.capture"
@@ -119,14 +120,7 @@ def _package(point: Any) -> str:
 def _points() -> dict[str, list]:
     """The entry points of the group, by their names. This reads the metadata of the installed
     packages and imports none of them."""
-    # Imported here and not above: it takes longer to import than the rest of this module, and
-    # most recorders never read the group.
-    from importlib import metadata
-
-    found: dict[str, list] = {}
-    for point in metadata.entry_points(group=GROUP):
-        found.setdefault(point.name, []).append(point)
-    return found
+    return entrypoints.points(GROUP)
 
 
 def _once(named: list[tuple[str, Any]]) -> list[tuple[str, Any]]:
