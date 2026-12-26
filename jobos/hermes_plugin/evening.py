@@ -9,7 +9,9 @@ differs nothing is written. More than one job of the name is brought back to one
 
 The plugin makes the job, and not `jobos hermes install`, because a plugin can say which
 toolsets a job has. This job has the plugin's own and no other: a session that reads what
-other people said in meetings has no terminal and no files.
+other people said in meetings has no terminal and no files, and none of the tools that the
+person's MCP servers bring. A job that an earlier version of this module made has those too,
+and Hermes gives a plugin no call that changes a job's toolsets, so such a job is made anew.
 
 Nothing here keeps the plugin's tools from being registered. Whatever fails ends in one
 warning that says what could not be done.
@@ -17,8 +19,10 @@ warning that says what could not be done.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -32,7 +36,11 @@ SKILL = "evening"
 SKILLS = ("jobos:evening",)
 """The skills of the job. A run gets their whole text at the top of its prompt."""
 
-TOOLSETS = ("jobos",)
+NO_MCP = "no_mcp"
+"""The word among a job's toolsets that keeps the tools of MCP servers out. Hermes gives a job
+whose toolsets name no such server those of every one that the person has switched on."""
+
+TOOLSETS = ("jobos", NO_MCP)
 """The toolsets of the job: the plugin's own."""
 
 PROMPT = ("Make the records of this job as the skill above says: the records of the "
@@ -59,6 +67,40 @@ def schedule(setting: object) -> str | None:
         return None
     time = re.fullmatch(r"([01][0-9]|2[0-3]):([0-5][0-9])", setting)
     return f"{int(time[2])} {int(time[1])} * * *" if time else None
+
+
+def has_more_tools(job: dict) -> bool:
+    """Whether the job was made without `NO_MCP`, as an earlier version of this module made it.
+
+    Hermes gives a plugin its jobs without their toolsets. It keeps them all in the file
+    `cron/jobs.json` of the agent's home, and the answers of a job in `cron/output/ID`, which is
+    the `output_dir` of the job. Where that file does not tell, the answer is no, and the job
+    stays as it is."""
+    try:
+        kept = Path(job["output_dir"]).parents[1] / "jobs.json"
+        [stored] = [each for each in json.loads(kept.read_text(encoding="utf-8-sig"))["jobs"]
+                    if each["id"] == job["id"]]
+        return NO_MCP not in (stored["enabled_toolsets"] or ())
+    except (OSError, LookupError, TypeError, ValueError):
+        return False
+
+
+def is_between_runs(job: dict) -> bool:
+    """Whether no run of the job is due or under way. Hermes ends the run of a job that is
+    removed, and that day would have no record.
+
+    Hermes moves `next_run_at` on before it starts a run, and writes `last_run_at` when the run
+    has ended. So the run of the day before `next_run_at` is over where `last_run_at` is later
+    than that. `current_cron_execution` does not tell it: Hermes loads the plugin for a run
+    before it says that one is executing. A job that is paused is between no runs, and one that
+    has not run yet cannot be told from one that runs for the first time."""
+    try:
+        last, following = (datetime.fromisoformat(job[key])
+                           for key in ("last_run_at", "next_run_at"))
+        return (job["state"] == "scheduled" and following - timedelta(days=1) < last
+                and datetime.now(timezone.utc) < following)
+    except (LookupError, TypeError, ValueError):
+        return False
 
 
 def arrange(ctx) -> None:
@@ -109,9 +151,20 @@ def arrange(ctx) -> None:
                         "them, so that the daily pass runs once a day.",
                         len(named), NAME, len(named) - 1)
             doing = f"make the cron job {NAME}"
+        anew = bool(named) and has_more_tools(named[0]) and is_between_runs(named[0])
+        # A person can have named with Hermes's own command where the answers are sent.
+        deliver = named[0]["deliver"] if anew else None
+        if anew:
+            doing = f"make the cron job {NAME} anew"
+            ctx.cron.remove(named[0]["id"])
+            doing = f"make the cron job {NAME}"
         # This gives the job there is unchanged, also where its schedule is another.
-        job = ctx.cron.ensure_named(NAME, wanted, PROMPT, skills=SKILLS,
+        job = ctx.cron.ensure_named(NAME, wanted, PROMPT, deliver=deliver, skills=SKILLS,
                                     enabled_toolsets=TOOLSETS)
+        if anew:
+            log.warning("The JobOS plugin made the cron job %s anew, because Hermes gave the "
+                        "earlier one the tools of every MCP server as well. The answers that "
+                        "Hermes had saved of its runs are gone.", NAME)
         differs: dict = {}
         if job["schedule"] != wanted:
             differs["schedule"] = wanted

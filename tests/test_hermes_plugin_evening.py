@@ -169,7 +169,7 @@ class Job(unittest.TestCase):
 
     MADE = {"name": "jobos-evening", "schedule": "30 18 * * *", "prompt": evening.PROMPT,
             "deliver": None, "skills": ("jobos:evening",), "repeat": None,
-            "enabled_toolsets": ("jobos",)}
+            "enabled_toolsets": ("jobos", "no_mcp")}
 
     def setUp(self):
         self.cron = Cron()
@@ -200,8 +200,9 @@ class Job(unittest.TestCase):
                          {"name": "jobos-evening", "schedule": "30 18 * * *",
                           "prompt": evening.PROMPT, "skills": ["jobos:evening"],
                           "state": "scheduled"})
-        # A session that reads what other people said has no terminal and no files.
-        self.assertEqual(self.cron.toolsets[job["id"]], ("jobos",))
+        # A session that reads what other people said has no terminal and no files, and none of
+        # the tools that the person's MCP servers bring.
+        self.assertEqual(self.cron.toolsets[job["id"]], ("jobos", "no_mcp"))
         self.assertEqual({toolset for toolset, _, _ in loaded.tools.values()}, {"jobos"})
         # The skill that the job names is the plugin's own file.
         self.assertEqual(loaded.skills, {"jobos:evening": SKILL})
