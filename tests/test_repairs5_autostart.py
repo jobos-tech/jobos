@@ -252,9 +252,16 @@ class WithLaunchd(Refusals, Account):
         self.assertEqual(self.changes(), [], "launchd was told to load the agent")
 
 
+class Ended:
+    """A stand-in for a process that this program has started, and that has ended."""
+
+    def poll(self):
+        return 1
+
+
 class RunKeyAccount(Account):
     """An account on Windows: the registry is the stand-in, and what a value starts is
-    noted in `started`."""
+    noted in `started`. Nothing is started, so its process is one that has ended."""
 
     SYSTEM = "win32"
     TOOLS = ()
@@ -270,7 +277,8 @@ class RunKeyAccount(Account):
         self.pythonw = str(scripts / "pythonw.exe")
         self.started = []
         for patch in (mock.patch.object(autostart, "_winreg", lambda: self.registry),
-                      mock.patch.object(autostart, "_detached", self.started.append),
+                      mock.patch.object(autostart, "_detached",
+                                        lambda words: self.started.append(words) or Ended()),
                       mock.patch.object(autostart, "POLL_SECONDS", 0.01)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -337,10 +345,14 @@ class WhatKeepsARole(Account):
 
 
 class Way(stand_ins.Way):
-    """The stand-in for a system's way, which also says where a role's words are."""
+    """The stand-in for a system's way, which also says where a role's words are and that
+    its process has ended."""
 
     def printed(self):
         return "Its words are where the stand-in keeps them."
+
+    def alive(self):
+        return False
 
 
 class Clock:

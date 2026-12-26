@@ -43,9 +43,12 @@ person started.
 the role's settings as the role's program reads them when it starts. Where the program would
 refuse them, the entry is installed all the same, nothing is started, and `on` says the
 program's own sentence in the place of the start. After a start it looks for the role for up
-to five seconds, as `status` looks. A role that does not run by then is said to have ended
+to five seconds, as `status` looks. Where the role does not run by then, the system that
+started it is asked for its process. A role whose process has ended is said to have ended
 right after its start, with where what it printed can be read: the journal for a systemd
-unit, and on the other systems the log file that the entry gives the role.
+unit, and on the other systems the log file that the entry gives the role. One whose process
+is alive is slower than that, which is no failure: `on` says that it has not come up yet, and
+says the same where the system does not tell.
 
 An entry has to work whichever shell `on` was run in. A role looks for ffmpeg on the `PATH` it
 is started with, unless its settings name one by its path. A systemd unit has the `PATH` of the
@@ -97,8 +100,8 @@ POLL_SECONDS = 0.5
 """How often a role that was told to end, or one that was started, is looked at again."""
 
 STARTED_SECONDS = 5
-"""For how long `on` looks for a role that it has started, before it says that the role has
-ended."""
+"""For how long `on` looks for a role that it has started, before it asks the system whether
+the role has ended."""
 
 AGENT = "tech.jobos"
 """What the labels of the launchd agents begin with."""
@@ -148,7 +151,7 @@ class NotRunning(Exception):
 
     The text is what `on` says of the role in the place of its start, for the standard
     error. `installed` is the sentence about the entry, which holds all the same and is
-    printed first. `started` is whether the role was started and does not run since: it is
+    printed first. `started` is whether the role was started and has ended since: it is
     False where the role's settings kept `on` from starting it.
     """
 
@@ -204,8 +207,9 @@ def on(role: str) -> str:
     starts. Nothing is ended for it either. A role that still runs from an older entry took
     its settings when it started, and would not come back.
 
-    A role that was started and does not run within `STARTED_SECONDS` raises `NotRunning`
-    as well, with where what it printed can be read.
+    A role that was started and has ended by the time `STARTED_SECONDS` are over raises
+    `NotRunning` as well, with where what it printed can be read. One that is alive and has
+    not come up by then is no failure, and the sentences say so.
     """
     way, noun = _way(role), _NOUN[role]
     refused = None
@@ -246,9 +250,12 @@ def on(role: str) -> str:
                     f"and run `jobos {role} autostart on` again.")
     elif _came_up(role):
         said.append(f"The {noun} was started now.")
-    else:
+    elif way.alive() is False:
         raise NotRunning(said[0], f"the {noun} ended right after its start. {way.printed()}",
                          started=True)
+    else:
+        said.append(f"The {noun} was started and had not come up within {STARTED_SECONDS} "
+                    f"seconds. `jobos {role} autostart status` says later whether it runs.")
     # A way's notes are about a role that its entry started. The way is told when the role
     # that runs now is one that a person started, of which a note may not be true.
     return "\n".join(said + way.notes(by_hand))
@@ -593,6 +600,16 @@ class _Systemd:
             # the count back, and starts a unit that is stopped as `start` does.
             _do("systemctl", "--user", "restart", self.unit)
 
+    def alive(self) -> bool | None:
+        """Whether the process that the unit started is alive. systemd gives its number, and
+        0 where none is. None where systemd does not tell."""
+        try:
+            asked = _ask("systemctl", "--user", "show", "-p", "MainPID", "--value", self.unit)
+        except Failed:
+            return None
+        number = asked.stdout.strip()
+        return number != "0" if number.isdecimal() else None
+
     def remove(self) -> None:
         _do("systemctl", "--user", "disable", "--now", self.unit)
         files.remove(self.path)
@@ -741,6 +758,18 @@ class _Launchd:
         if start:
             _do("launchctl", "bootstrap", self.domain, str(self.path))
 
+    def alive(self) -> bool | None:
+        """Whether the process that launchd started is alive. launchd gives the agent's
+        state, and the number of its process while there is one. None where it gives no
+        state."""
+        try:
+            said = _ask("launchctl", "print", self.service).stdout
+        except Failed:
+            return None
+        if re.search(r"^\s*pid = \d", said, re.MULTILINE):
+            return True
+        return False if re.search(r"^\s*state = ", said, re.MULTILINE) else None
+
     def unload(self) -> None:
         """Have launchd end the agent's program and forget the agent, and wait until it has.
 
@@ -799,14 +828,16 @@ def _windows_line(words: list[str]) -> str:
     return subprocess.list2cmdline(words)
 
 
-def _detached(words: list[str]) -> None:
-    """Start a program that goes on when this one and its terminal are gone.
+def _detached(words: list[str]) -> subprocess.Popen:
+    """Start a program that goes on when this one and its terminal are gone. Returns its
+    process.
 
     It gets no console and none of this program's streams, as a program has none that
     Windows starts at login. So a role started here writes to its log file as it will then.
     """
     try:
-        subprocess.Popen(words, creationflags=DETACHED, close_fds=True, cwd=str(Path.home()))
+        return subprocess.Popen(words, creationflags=DETACHED, close_fds=True,
+                                cwd=str(Path.home()))
     except OSError as error:
         raise Failed(f"{words[0]} could not be started: {error}") from None
 
@@ -824,6 +855,7 @@ class _RunKey:
         suffix = _suffix()
         self.name = f"JobOS {role}{' ' + suffix if suffix else ''}"
         self.how = f'the value "{self.name}" of the registry key HKCU\\{RUN_KEY}'
+        self.process = None     # of the role, once `install` has started it
 
     def words(self) -> list[str]:
         """The role through `pythonw.exe`, the Python that opens no console window."""
@@ -883,7 +915,11 @@ class _RunKey:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
             winreg.SetValueEx(key, self.name, 0, winreg.REG_SZ, _windows_line(self.words()))
         if start:
-            _detached(self.words())
+            self.process = _detached(self.words())
+
+    def alive(self) -> bool | None:
+        """Whether the process that `install` started is alive. None where it started none."""
+        return None if self.process is None else self.process.poll() is None
 
     def remove(self) -> None:
         mine = self.active()

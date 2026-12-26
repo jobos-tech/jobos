@@ -38,7 +38,9 @@ FAKE_ROOT names: every call, the units that are enabled, those that are active, 
 files that were there at each reload, and the agents that are loaded. FAKE_FAILS names a verb
 that is refused, FAKE_NO_MANAGER makes `systemctl --user` fail as it does in a login without
 a user manager, FAKE_LINGER is what `loginctl` answers, and with FAKE_BOOTOUT at `slow` an
-agent is still loaded for a moment after `launchctl` was told to end it.
+agent is still loaded for a moment after `launchctl` was told to end it. FAKE_PROCESS is what
+became of the process of a role that was started: it is `alive`, the tool says `nothing` of it
+or gives `a refusal`, and otherwise it has ended, as nothing is started here.
 """
 import json
 import os
@@ -72,6 +74,7 @@ def put(names, name, there):
 
 
 fails = os.environ.get("FAKE_FAILS", "")
+process = os.environ.get("FAKE_PROCESS", "ended")
 if tool == "systemctl":
     if words[:1] != ["--user"]:
         done(1, complaint="the stand-in serves the user manager only")
@@ -104,6 +107,10 @@ if tool == "systemctl":
     if verb == "is-active":
         done(0 if unit in kept["active"] else 3,
              "active" if unit in kept["active"] else "inactive")
+    if verb == "show":
+        if process == "a refusal":
+            done(1, complaint="Failed to get properties: Transport endpoint is not connected")
+        done(0, {"alive": "4711", "nothing": ""}.get(process, "0"))
     done(2, complaint=f"Unknown command verb {verb}.")
 if tool == "loginctl":
     linger = os.environ.get("FAKE_LINGER", "no")
@@ -122,7 +129,11 @@ if tool == "launchctl":
             put(kept["loaded"], label, False)
             done(0, f"{words[1]} = running")
         if label in kept["loaded"]:
-            done(0, f"{words[1]} = running")
+            if process == "a refusal":
+                done(5, complaint="Print failed: 5: Input/output error")
+            said = {"alive": "\tstate = running\n\n\tpid = 4711\n", "nothing": ""}.get(
+                process, "\tstate = spawn scheduled\n\n\tlast exit code = 1\n")
+            done(0, f"{words[1]} = {{\n\tactive count = 1\n{said}}}")
         done(113, complaint=f"Could not find service \"{label}\" in domain for user gui")
     if verb == "bootstrap":
         label = plistlib.loads(Path(words[2]).read_bytes())["Label"]
@@ -142,7 +153,7 @@ if tool == "launchctl":
 done(2, complaint=f"no stand-in for {tool}")
 '''
 
-QUESTIONS = {"show-environment", "is-enabled", "is-active", "show-user", "print"}
+QUESTIONS = {"show-environment", "is-enabled", "is-active", "show", "show-user", "print"}
 """The words of a call that only asks. Every other call changes something."""
 
 
@@ -193,7 +204,8 @@ class Fixture(unittest.TestCase):
                       mock.patch.object(autostart, "_came_up", lambda role: True)):
             patch.start()
             self.addCleanup(patch.stop)
-        for name in ("JOBOS_HOME", "FAKE_FAILS", "FAKE_NO_MANAGER", "FAKE_LINGER", "FAKE_BOOTOUT"):
+        for name in ("JOBOS_HOME", "FAKE_FAILS", "FAKE_NO_MANAGER", "FAKE_LINGER", "FAKE_BOOTOUT",
+                     "FAKE_PROCESS"):
             os.environ.pop(name, None)
 
     def ffmpeg(self):
