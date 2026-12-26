@@ -11,6 +11,10 @@ unless the owner keeps them, the records that were written of them. Those meetin
 for again in the sound that is left, and one that is still found has its transcript made anew.
 Meetings of other times are not touched.
 
+Last go the pictures that were made of these recordings and lie outside of the archive: those
+that the job's agent looked at, where it runs under the server's account, the one that
+`jobos setup` showed, and what a server that was killed had made to be played.
+
 The records keep three things of a deletion:
 
 - **the entry** (`deletions`): what was asked for, by whom and when, what each pairing lost,
@@ -39,8 +43,10 @@ from __future__ import annotations
 import bisect
 import json
 import logging
+import os
 import re
 import sqlite3
+import stat
 import threading
 import time
 from dataclasses import dataclass
@@ -48,8 +54,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from jobos import ring
-from jobos.server import meetings, timeline
+from jobos import files, ring
+from jobos.hermes_plugin.tools import pictures_dir
+from jobos.server import meetings, play, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Client, Store, StoreError
 
@@ -70,6 +77,9 @@ GROUP = 100
 line that was done and is not struck when the server ends is done again, and finds nothing."""
 
 _REQUEST = re.compile(r"[0-9a-f]{32}")
+
+_PICTURE = re.compile(r"[A-Za-z0-9_-]+-([0-9]+)\.jpg")
+"""How the agent's plugin names a picture: the computer, and the moment that was asked for."""
 
 log = logging.getLogger("jobos.server")
 
@@ -207,6 +217,16 @@ class _Plan:
             found[row["client"]] = [min(first, row["start"]), max(last, end)]
         return found
 
+    @property
+    def reach(self) -> tuple[int, int] | None:
+        """From the start of the first recording that goes to the last moment that one of them
+        may hold; None where none goes."""
+        if not self.rows:
+            return None
+        return (min(row["start"] for row in self.rows),
+                max(ring.period_end(row["start"]) + ring.LATE_SECONDS if row["ended"] is None
+                    else row["ended"] for row in self.rows))
+
     def counted(self) -> dict:
         gone = [note for note in self.day_notes if note["goes"]]
         return {"recordings": len(self.rows), "bytes": _bytes(self.rows),
@@ -242,15 +262,17 @@ def _bytes(rows: list[dict]) -> int:
 class Deletions:
     """What the running server deletes at a person's word.
 
-    `watch` is the server's pass for meetings, with what makes the transcripts, and `hours` for
-    how long back a recorded computer may ask (0: not at all).
+    `watch` is the server's pass for meetings, with what makes the transcripts, `state` the
+    directory where `jobos setup` leaves its picture, and `hours` for how long back a recorded
+    computer may ask (0: not at all).
     """
 
-    def __init__(self, store: Store, archive: Archive, watch: meetings.Pass,
+    def __init__(self, store: Store, archive: Archive, watch: meetings.Pass, state: Path,
                  hours: int = CLIENT_HOURS, clock: Callable[[], float] = time.time):
         self.store = store
         self.archive = archive
         self.watch = watch
+        self.state = state
         self.hours = hours
         self.clock = clock
 
@@ -430,7 +452,8 @@ class Deletions:
                 *(("meetings", client, json.dumps(span)) for client, span in plan.judged.items()),
                 *(("transcript", meeting["client"], meeting["id"]) for meeting in plan.meetings),
                 *(("recording", row["client"], row["name"]) for row in plan.rows),
-                *(("rest", client, None) for client in covered)]
+                *(("rest", client, None) for client in covered),
+                *([("pictures", None, json.dumps(plan.reach))] if plan.rows else [])]
         db.executemany("INSERT INTO deletion_work (deletion, kind, client, what) "
                        "VALUES (?, ?, ?, ?)", [(number, *line) for line in work])
         gone = [(row["client"], row["name"]) for row in plan.rows]
@@ -556,12 +579,71 @@ class Deletions:
                         gone = self._recording(made, client, name) and gone
         return gone
 
+    def _pictures(self, made: dict, _: None, reach: str) -> bool:
+        """What was made of the removed recordings outside of the archive."""
+        first, last = json.loads(reach)
+        gone = play.left(first, last)
+        for path in (*_looked_at(made["job"], first, last),
+                     *_shown_by_setup(self.state, made["job"], first, last)):
+            try:
+                files.remove(path)
+            except OSError as error:
+                log.warning("the picture %s stays for now: it could not be removed (%s)", path,
+                            error)
+                gone = False
+        return gone
+
+
+def _looked_at(job: str, first: int, last: int) -> list[Path]:
+    """The pictures of the job that an agent of this account looked at and that may show what was
+    recorded between the two moments, whatever computer they are named after, with what a write
+    of one that was cut off left. The agent's plugin removes them itself a day later, when it
+    writes the next one.
+
+    A picture is named after the moment that was asked for, and is of a recording that began up to
+    `ring.LATE_SECONDS` later where none was being written then. Nothing is taken from a directory
+    that is not this account's: others can write to the temporary directory, and one that they
+    made first could lead to any place.
+    """
+    where = pictures_dir() / job
+    if os.name == "posix":
+        for directory in (where.parent, where):
+            try:
+                found = os.lstat(directory)
+            except OSError:
+                return []
+            if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+                return []
+    shown = []
+    for path in where.glob("*"):
+        named = _PICTURE.fullmatch(path.name)
+        if path.suffix == ".tmp" or (
+                named and first - ring.LATE_SECONDS <= int(named[1]) <= last):
+            shown.append(path)
+    return shown
+
+
+def _shown_by_setup(state: Path, job: str, first: int, last: int) -> list[Path]:
+    """The picture of the job's first recording that `jobos setup` left in the state directory,
+    where that recording began between the two moments. Its name has the moment as this computer's
+    clock showed it, and a clock that was set back shows some moments twice."""
+    shown = []
+    for path in state.glob(f"{job}-*.jpg"):
+        try:
+            named = datetime.strptime(path.stem.removeprefix(f"{job}-"), "%Y%m%dT%H%M%S")
+        except ValueError:
+            continue        # of another job, whose name begins as this one, or no such picture
+        if any(first <= named.replace(fold=fold).timestamp() <= last for fold in (0, 1)):
+            shown.append(path)
+    return shown
+
 
 _UNDER_THE_LOCK = {"child": Deletions._child, "meetings": Deletions._meetings,
                    "transcript": Deletions._transcript}
 """The kinds of work that are done under the lock of the pass for meetings."""
 
-_AFTER_IT = {"recording": Deletions._recording, "rest": Deletions._rest}
+_AFTER_IT = {"recording": Deletions._recording, "rest": Deletions._rest,
+             "pictures": Deletions._pictures}
 """Those that are done after it was given back."""
 
 

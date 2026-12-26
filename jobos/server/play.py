@@ -17,7 +17,8 @@ written to the system's temporary directory and belongs to whoever asked for it,
 removes it. Nothing that is made here is kept, so no copy of a recording can outlive the
 recording itself. A server that ends has `stop` end the programs that are still making a
 file and remove every file that was made and is still there; a server that is killed
-outright leaves the file that it was making.
+outright leaves the file that it was making. The name of a file says when its recording
+began, so that whoever deletes a recording can have such a file removed (`left`).
 
 A paired computer decides what bytes an archived file holds. Every file is therefore given
 to `ffmpeg` and to `ffprobe` as Matroska and as a local file (`archive.ffmpeg_input`), each
@@ -29,6 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import struct
 import subprocess
 import tempfile
@@ -86,6 +88,8 @@ _stops = 0
 it."""
 
 _UNWANTED = "nobody waits for the recording any more"
+
+_NAME = re.compile(r"jobos-play-([0-9]+)-.*\.mp4")
 
 
 @dataclass(frozen=True)
@@ -162,11 +166,13 @@ def _made(store: Store, archive: Archive, job: str, segment: dict, ffmpeg: str,
         streams = _streams(path, programs.ffprobe_for(ffmpeg))
         if streams:
             sounds.append((path, sound["start"] - segment["start"], streams))
-    handle, name = tempfile.mkstemp(prefix="jobos-play-", suffix=".mp4")
-    os.close(handle)
-    target = Path(name)
     with _lock:
+        # Made and noted in one step: `left` takes a file that is not noted for one that nobody
+        # here has made.
+        handle, name = tempfile.mkstemp(prefix=f"jobos-play-{segment['start']}-", suffix=".mp4")
+        target = Path(name)
         _files.add(target)
+    os.close(handle)
     try:
         status = run(command(program, picture, sounds, target), gone)
     except FileNotFoundError:
@@ -307,6 +313,29 @@ def remove(path: Path | str) -> None:
     files.remove(path)
     with _lock:
         _files.discard(Path(path))
+
+
+def left(first: int, last: int) -> bool:
+    """Remove the files that a server which was killed left, where they may hold something that
+    was recorded from the moment `first` up to and including `last`: the picture recording of
+    one began in time for that, or the sound that was laid under it did. What is being made or
+    sent here is not touched, and goes when it was sent. Returns whether all of them are
+    gone; one that cannot be removed now is said in the log."""
+    there = list(Path(tempfile.gettempdir()).glob("jobos-play-*.mp4"))
+    with _lock:
+        ours = set(_files)
+    gone = True
+    for path in there:
+        named = _NAME.fullmatch(path.name)
+        if (named is None or path in ours
+                or not ring.may_hold(int(named[1]), None, first, last + 1)):
+            continue
+        try:
+            files.remove(path)
+        except OSError as error:
+            log.warning("a recording that was made to be played stays at %s: %s", path, error)
+            gone = False
+    return gone
 
 
 def stop() -> None:

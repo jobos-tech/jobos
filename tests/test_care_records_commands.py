@@ -14,10 +14,11 @@ from jobos.server import app, deletion, run, running
 from jobos.server import cli as server_cli
 from tests.care_records_case import NOW, P, T0, Case, Doing
 
-STAYS = ("What an agent or an AI provider has kept of an answer, what a person has saved or "
-             "copied and what a package keeps for itself is out of reach. The facts, the documents "
-             "and the brief of the job, what was read of its chats and the server's log, which "
-             "names a meeting by its first minute, are kept.")
+STAYS = ("What an agent or an AI provider has kept of an answer, what a person has saved or copied "
+         "and what a package keeps for itself is out of reach. Pictures that an agent under "
+         "another account has looked at go when it next looks at one, a day later at the "
+         "earliest. The facts, the documents and the brief of the job, what was read of its chats "
+         "and the server's log, which names a meeting by its first minute, are kept.")
 LATER = "What a computer has not delivered yet of that time is turned away when it comes."
 
 

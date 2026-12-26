@@ -12,6 +12,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos import files, ring
 from jobos.server import deletion, meetings, transcribe
@@ -84,6 +85,12 @@ class Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
+        # A deletion looks for pictures in the temporary directory, which here is the test's.
+        self.temp = self.tmp / "temp"
+        self.temp.mkdir()
+        patch = mock.patch.object(tempfile, "tempdir", str(self.temp))
+        patch.start()
+        self.addCleanup(patch.stop)
         self.data = self.tmp / "data"
         self.now = NOW
         self.store = Store(self.data / "server.db", clock=self.clock)
@@ -106,7 +113,8 @@ class Case(unittest.TestCase):
     def another(self, **more) -> deletion.Deletions:
         """What deletes over these records and this archive, as a server that starts makes
         it."""
-        return deletion.Deletions(self.store, self.archive, self.watch, clock=self.clock, **more)
+        return deletion.Deletions(self.store, self.archive, self.watch, self.state,
+                                  clock=self.clock, **more)
 
     def clock(self) -> float:
         return self.now

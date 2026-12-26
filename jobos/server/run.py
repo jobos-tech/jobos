@@ -372,7 +372,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     maker = transcribe.Maker(store, service.archive, dirs.state, configured)
     finder = meetings.Pass(store, service.archive, configured, maker=maker)
     service.deletions = deletion.Deletions(
-        store, service.archive, finder,
+        store, service.archive, finder, dirs.state,
         configured.get("client_delete_hours", deletion.CLIENT_HOURS))
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted.

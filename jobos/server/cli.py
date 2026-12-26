@@ -608,9 +608,10 @@ def _planned(answer: dict, args: argparse.Namespace, first: int, last: int) -> l
         lines += _columns([(path,) for path in plan["copies"]])
     return [*lines,
             "What an agent or an AI provider has kept of an answer, what a person has saved or "
-            "copied and what a package keeps for itself is out of reach. The facts, the documents "
-            "and the brief of the job, what was read of its chats and the server's log, which "
-            "names a meeting by its first minute, are kept.",
+            "copied and what a package keeps for itself is out of reach. Pictures that an agent "
+            "under another account has looked at go when it next looks at one, a day later at the "
+            "earliest. The facts, the documents and the brief of the job, what was read of its "
+            "chats and the server's log, which names a meeting by its first minute, are kept.",
             "What a computer has not delivered yet of that time is turned away when it comes."]
 
 

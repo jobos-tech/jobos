@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS deletion_work (
     id       INTEGER PRIMARY KEY,
     deletion INTEGER NOT NULL REFERENCES deletions(number),
     kind     TEXT NOT NULL,
-    client   TEXT NOT NULL,
+    client   TEXT,
     what     TEXT
 );
 CREATE INDEX IF NOT EXISTS deletion_work_by_deletion ON deletion_work (deletion, id);

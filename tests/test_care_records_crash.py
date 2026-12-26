@@ -11,7 +11,8 @@ import unittest
 from unittest import mock
 
 from jobos import paths, ring
-from jobos.server import deletion, run
+from jobos.hermes_plugin import tools
+from jobos.server import deletion, play, run
 from tests.care_records_case import P, T0, WAIT, Case, Doing
 
 
@@ -38,6 +39,7 @@ class CutOff(Case):
         work.mkdir(parents=True)
         (work / "far.wav").write_bytes(b"what was said")
         self.work = work
+        self.looked = tools._keep(b"a picture", "acme", T0 + 5 * P, None)
         self.stretch = (T0 + 4 * P, T0 + 7 * P)
 
     def is_deleted(self):
@@ -49,6 +51,7 @@ class CutOff(Case):
         self.assertEqual(self.held(self.client), sorted(self.names(self.client)))
         self.assertEqual([path.exists() for path in self.papers], [False, False, True])
         self.assertFalse(self.work.exists())
+        self.assertFalse(self.looked.exists())
         # What is left of the meeting is one period of talk, and the other one is as it was.
         self.assertEqual(self.meetings(), [(6, 9, "waiting"), (12, 18, "ready")])
         self.assertEqual(self.store.notes.note("acme", self.note["id"])["title"], "The plan")
@@ -95,6 +98,15 @@ class CutOff(Case):
 
     def test_before_the_directories_are_looked_through(self):
         self.goes_on("archive", "names")
+
+    def test_before_the_pictures_outside_of_the_archive_go(self):
+        with mock.patch.object(play, "left", side_effect=Crash):
+            self.scene()
+            with self.assertRaises(Crash):
+                self.delete(*self.stretch, keep_notes=True)
+        self.assertTrue(self.looked.exists())
+        self.another().finish()
+        self.is_deleted()
 
     def test_before_the_end_is_written_down(self):
         self.goes_on("deletions", "_end")
