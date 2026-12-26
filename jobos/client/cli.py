@@ -13,9 +13,10 @@ import threading
 import time
 from pathlib import Path
 
-from jobos import about, autostart, files, logfile, paths, ring
-from jobos.client import describe, pairing, run
+from jobos import about, autostart, files, logfile, paths
+from jobos.client import describe, leaving, pairing, run
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
+from jobos.client.leaving import LEAVE_SECONDS
 from jobos.client.reader import cli as reader_cli
 from jobos.client.reader import run as reader_run
 from jobos.client.recorder import macos_build
@@ -163,100 +164,31 @@ def _was(segments: list) -> str:
     return "was" if len(segments) == 1 else "were"
 
 
-LEAVE_SECONDS = 30
-"""How long `jobos client leave` gives the last recordings to reach the server before it
-ends the pairing."""
-
-
 def _deliver_the_last(dirs: paths.Dirs) -> bool:
-    """Have what the ring holds delivered while this computer is still paired. Once the
-    pairing has ended nothing delivers it: the next pairing sets it aside.
-
-    A recorder that runs has its newest files open. It is made to close them as `jobos
-    client pause` makes it, and its own upload loop delivers them. That is waited for. The
-    loop may be in a wait of its own, which lasts for minutes after failures. So it is asked
-    for a pass at once, which sends what is finished, and for another when the recorder has
-    closed its files, some seconds later.
-    Where no recorder runs, one pass over the ring is made here, as after a recorder's end.
-    Either takes `LEAVE_SECONDS` at most. What is not delivered by then stays in the ring,
-    and the caller says so when it counts what was not sent.
-
-    Returns whether recording was paused here. The caller ends that pause once the pairing
-    has ended, so that the recorder does not record for it again in between. A pause that
-    the person made is left as it is.
-    """
-    if not run.unsent(dirs):
-        return False
+    """Say that the last recordings are delivered first, which can take a while, and have it done
+    (`leaving.deliver_the_last`)."""
     print(f"Delivering the last recordings first, for at most {LEAVE_SECONDS} seconds.",
           flush=True)
-    try:
-        recorder = autostart.runs("client")
-    except OSError:
-        recorder = False
-    if not recorder:
-        try:
-            run.deliver_the_rest(dirs, budget_seconds=LEAVE_SECONDS)
-        except (Unreachable, Refused, OSError):
-            pass
-        return False
-    flag = pairing.paused_flag(dirs)
-    paused_here = not flag.exists()
-    flag.touch()
-    try:
-        run.ask_for_a_pass(dirs)
-        closed = False
-        deadline = time.monotonic() + LEAVE_SECONDS
-        while run.unsent(dirs) and time.monotonic() < deadline:
-            if not closed and run.closed_for_a_pause(dirs):
-                closed = True
-                run.ask_for_a_pass(dirs)
-            time.sleep(0.5)
-    except BaseException:
-        if paused_here:
-            files.remove(flag)
-        raise
-    return paused_here
+    return leaving.deliver_the_last(dirs, time)
 
 
 def _leave(args: argparse.Namespace) -> int:
     dirs = paths.dirs()
-    known = pairing.load(dirs)
-    paused_here = (known is not None and not args.delete_recordings
-                   and _deliver_the_last(dirs))
-    try:
-        # The server is told while this computer still has the token to say it with.
-        # Leaving does not depend on the answer: the pairing is forgotten here either way.
-        server = "" if known is None else _SERVER[Api.leave(known.server, known.token)]
-        # Why recordings may stay behind is noted of this pairing, and is read before it goes.
-        still = None if known is None else run.standstill(dirs, known)
-        pairing.clear(dirs)
-        reader_run.forget(dirs)
-    finally:
-        if paused_here:
-            files.remove(pairing.paused_flag(dirs))
-    root = pairing.ring_dir(dirs)
-    # What the server has is of no use here any more. What it does not have is the person's
-    # to keep or to delete.
-    run.drop_delivered(dirs)
-    if args.delete_recordings:
-        for segment in ring.list_segments(root):
-            try:
-                files.remove(root / segment.name)
-            except OSError:
-                pass   # still being written; it is counted below as left
-    left = run.unsent(dirs)
-    if known is None:
+    left = leaving.leave(dirs, args.delete_recordings, _deliver_the_last)
+    if left.known is None:
         print("This computer was not paired.")
     else:
-        print(f"This computer no longer records for {_job(known)}.")
-    if server:
-        print(server)
-    if left:
-        if still is not None:
-            print(still.why(known.server))
-        print(f"{_recordings(left)} that {_was(left)} not sent {'is' if len(left) == 1 else 'are'} "
-              f"still in {root}. `jobos client leave --delete-recordings` deletes "
-              f"{'it' if len(left) == 1 else 'them'}.")
+        print(f"This computer no longer records for {_job(left.known)}.")
+        if _SERVER[left.server]:
+            print(_SERVER[left.server])
+    unsent = left.recordings
+    if unsent:
+        if left.still is not None:
+            print(left.still.why(left.known.server))
+        print(f"{_recordings(unsent)} that {_was(unsent)} not sent "
+              f"{'is' if len(unsent) == 1 else 'are'} still in {pairing.ring_dir(dirs)}. "
+              "`jobos client leave --delete-recordings` deletes "
+              f"{'it' if len(unsent) == 1 else 'them'}.")
     return 0
 
 
