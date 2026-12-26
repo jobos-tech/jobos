@@ -195,19 +195,109 @@ class BesideARecorder(Deletes):
         self.assertFalse(self.flag.exists())
         self.assertEqual((self.entry().here, self.entry().request), (True, deletions.WAITING))
 
-    def test_one_that_is_in_use_is_named_and_the_pause_stays(self):
+
+class InUse(Deletes):
+    """Two recordings of the stretch that another program has open, as a player or a scanner has
+    one, so that the system does not remove them: the newest of the sound, and one of the picture
+    that is not the newest."""
+
+    def setUp(self):
+        super().setUp()
         self.a_recorder_runs()
-        used = self.within[1]
-        with self.in_use(used):
-            status, out, err = self.delete("--last", "10m")
-        self.assertEqual((status, out),
-                         (1, "\n" + self.here(5, T0 + 300, NOW + 4) + self.there() + LOGS))
+        self.picture, self.sound = self.used = self.within[1], self.newest[0]
+
+    def deletes(self, *used):
+        with self.in_use(*(used or self.used)):
+            return self.delete("--last", "10m")
+
+    def a_minute_later(self, *in_use):
+        """A pass of the loop when the command has long ended, with these still in use."""
+        self.clock.now += deletions.AT_WORK_SECONDS
+        with self.in_use(*in_use), self.assertLogs("jobos.client"):
+            client_run.log.info("a pass")
+            self.loop().step()
+
+    def test_it_is_named_and_recording_goes_on(self):
+        """The recorder has closed its files, so it writes to none of them any more."""
+        status, out, err = self.deletes(self.picture)
+        self.assertEqual((status, out), (1, "\n" + self.here(5, T0 + 300, NOW + 4) + self.there()
+                                         + GOES_ON + LOGS))
         self.assertEqual(err, (
-            f"jobos: {self.root / used} (in use) could not be deleted. Nothing of it is sent, and "
-            "the recorder deletes it as soon as it can. Recording stays paused until `jobos "
-            "client resume`.\n"))
+            f"jobos: {self.root / self.picture} (in use) could not be deleted. Nothing of it is "
+            "sent, and the recorder deletes it as soon as it can.\n"))
+        self.assertFalse(self.flag.exists())
+        self.assertEqual((self.entry().here, self.entry().last), (True, NOW + 4),
+                         "what is recorded from now on is not of the stretch")
+
+    def test_the_loop_removes_it_while_recording_goes_on(self):
+        """Once it is free, and the recorder has begun the next file of its track."""
+        self.deletes()
+        self.assertEqual((self.in_the_ring(), self.flag.exists()),
+                         ([*self.before, *self.used], False))
+        following = [self.recording(track, NOW + 8) for track in "av"]
+        self.assertEqual(deletions.covered(self.dirs), set(self.used))
+        self.a_minute_later(*self.used)
+        self.assertEqual(self.in_the_ring(), [*self.used, *following])
+        self.assertEqual(sorted(self.server.kept), sorted([*self.before, *following]))
+        self.a_minute_later()
+        self.assertEqual(self.in_the_ring(), following)
+        self.assertEqual(sorted(self.server.kept), sorted([*self.before, *following]))
+        self.assertEqual(deletions.entries(self.dirs), [])
+
+    def test_it_goes_also_where_its_track_begins_no_other_file(self):
+        """As without a microphone, or behind a locked screen. It is the newest of its track then,
+        and its writer had closed it before the command tried to remove it."""
+        self.deletes()
+        picture = self.recording("v", NOW + 8)
+        self.a_minute_later(self.sound)
+        self.assertEqual(self.in_the_ring(), [self.sound, picture])
+        self.assertEqual(sorted(self.server.kept), sorted([*self.before, picture]))
+        self.a_minute_later()
+        self.assertEqual((self.in_the_ring(), deletions.entries(self.dirs)), ([picture], []))
+        self.assertNotIn(self.sound, self.server.kept)
+
+    def test_it_goes_also_after_the_computer_has_left(self):
+        """Which ends the recording, so no track begins another file."""
+        self.deletes()
+        with mock.patch("jobos.autostart.runs", return_value=False), self.in_use(*self.used):
+            self.assertEqual(self.command("leave")[0], 0)
+        self.assertEqual(self.in_the_ring(), [*self.used])
+        self.a_minute_later()
+        self.assertEqual((self.in_the_ring(), deletions.entries(self.dirs)), ([], []))
+        self.assertEqual(sorted(self.server.kept), self.before)
+
+    def test_a_pause_that_the_person_made_stays_and_the_loop_removes_it_in_the_pause(self):
+        self.paused_and_closed()
+        status, out, err = self.deletes()
+        self.assertEqual((status, out), (1, "\n" + self.here(4, T0 + 300, NOW - 1) + self.there()
+                                         + PAUSED + LOGS))
+        self.assertEqual(err, (
+            f"jobos: {self.root / self.picture} (in use), {self.root / self.sound} (in use) could "
+            "not be deleted. Nothing of them is sent, and the recorder deletes them as soon as it "
+            "can.\n"))
+        self.assertEqual(deletions.covered(self.dirs), set(self.used))
+        self.a_minute_later(*self.used)
+        self.assertEqual(self.in_the_ring(), [*self.used])
+        self.a_minute_later()
+        self.assertEqual((self.in_the_ring(), deletions.entries(self.dirs)), ([], []))
+        self.assertEqual(sorted(self.server.kept), self.before)
         self.assertTrue(self.flag.exists())
-        self.assertEqual((self.entry().here, self.entry().last), (True, NOW + 4))
+
+    def test_a_recorder_that_did_not_close_its_files_keeps_the_pause(self):
+        """Whatever else could not be removed."""
+        self.a_recorder_runs(closes_after=None)
+        status, out, err = self.deletes(self.picture)
+        self.assertEqual((status, out),
+                         (1, "\n" + self.here(3, T0 + 300, T0 + 899) + self.there() + LOGS))
+        kept, failed = err.splitlines()
+        self.assertIn(f"so {self.newest[0]} and {self.newest[1]} were not deleted: ", kept)
+        self.assertIn(" Nothing of them is sent, and recording stays paused. To go on: ", kept)
+        self.assertEqual(failed, (
+            f"jobos: {self.root / self.picture} (in use) could not be deleted. Nothing of it is "
+            "sent, and the recorder deletes it as soon as it can."))
+        self.assertTrue(self.flag.exists())
+        self.a_minute_later()
+        self.assertEqual(self.in_the_ring(), self.newest, "which it may still be writing")
 
 
 class WithoutARecorder(Deletes):

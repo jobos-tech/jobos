@@ -245,8 +245,18 @@ class WhatIsRemoved(support.Computer):
         self.assertEqual((done.entry.here, done.entry.last, self.in_the_ring()),
                          (True, NOW, [used]))
         done = deletions.clear(self.dirs, done.entry, closed=False)
-        self.assertEqual((done.failed, self.entry().here), ([], True),
-                         "it is the newest of its track now, and might be open")
+        self.assertEqual((self.in_the_ring(), done.entry.here), ([], False),
+                         "it is the newest of its track now, and its writer had closed it")
+
+    def test_one_in_use_goes_though_it_became_the_newest_of_its_track_since(self):
+        """It was known to be closed when it was tried. Another deletion took the later one."""
+        used, later = self.recording("v", T0), self.recording("v", T0 + 300)
+        with self.in_use(used):
+            done = deletions.clear(self.dirs, self.deletion(T0, T0 + 60), closed=False)
+        files.remove(self.root / later)
+        self.assertEqual(self.in_the_ring(), [used])
+        done = deletions.clear(self.dirs, done.entry, closed=False)
+        self.assertEqual((self.in_the_ring(), done.entry.here), ([], False))
 
     def test_the_two_lists_of_the_ring_name_nothing_that_is_gone(self):
         """Neither what is removed now nor what had left the ring before."""

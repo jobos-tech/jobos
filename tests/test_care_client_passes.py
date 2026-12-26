@@ -143,7 +143,7 @@ class TheLoopGoesOn(support.Computer):
         self.server.away = True
         with self.assertRaises(client_run.Unreachable):
             loop.step()
-        self.assertEqual(self.entry(), deletions.replace(entry, here=False))
+        self.assertEqual(self.entry(), deletions.replace(entry, here=False, shut=True))
         self.server.away = False
         self.step(loop)
         self.assertEqual(self.asked(), [entry.id])
@@ -167,7 +167,8 @@ class TheLoopGoesOn(support.Computer):
         self.server.loses = True
         with self.assertRaises(client_run.Unreachable):
             loop.step()
-        self.assertEqual(deletions.waiting(self.dirs), [deletions.replace(entry, here=False)])
+        self.assertEqual(deletions.waiting(self.dirs),
+                         [deletions.replace(entry, here=False, shut=True)])
         self.server.loses = False
         self.step(loop)
         self.assertEqual(self.asked(), [entry.id, entry.id])
@@ -183,7 +184,7 @@ class TheLoopGoesOn(support.Computer):
                 loop = self.loop()
                 said = self.step(loop)
                 self.assertEqual(self.entry(), deletions.replace(
-                    entry, here=False, request=deletions.CLOSED, reason=error,
+                    entry, here=False, shut=True, request=deletions.CLOSED, reason=error,
                     words="it does not do this", closed=NOW))
                 self.assertIn(f"the server refuses a deletion for good ({error})", said)
                 self.step(loop)
@@ -229,7 +230,7 @@ class TheLoopGoesOn(support.Computer):
         self.server.clock = support.Clock(AFTER - 1)
         loop = self.loop()
         self.step(loop)
-        self.assertEqual(self.entry(), deletions.replace(entry, here=False))
+        self.assertEqual(self.entry(), deletions.replace(entry, here=False, shut=True))
         self.server.clock.now = AFTER
         self.step(loop)
         self.assertEqual(self.server.stretches, [(WITHIN, AFTER)])

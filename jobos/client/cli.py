@@ -390,9 +390,7 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
         names = ", ".join(f"{one.path} ({error.strerror or error})" for one, error in done.failed)
         trouble.append(
             f"{names} could not be deleted. Nothing of {them} is sent, and the recorder deletes "
-            f"{them} as soon as it can." + (
-                " Recording stays paused until `jobos client resume`."
-                if done.paused and not done.kept else ""))
+            f"{them} as soon as it can.")
     if entry.request == deletions.DONE:
         print(_what_went_there(entry.answer or {}, now))
         left = (entry.answer or {}).get("unfinished")
@@ -412,7 +410,7 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
               "asks the server again by itself; `jobos client status` says as long as the "
               "deletion waits.")
     if done.paused:
-        if not done.kept and not done.failed:
+        if not done.kept:
             print("Recording goes on.")
     elif pairing.paused_flag(dirs).exists():
         print("Recording is paused, as it was before. `jobos client resume` allows it again.")

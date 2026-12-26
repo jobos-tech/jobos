@@ -81,6 +81,9 @@ class Deletion:
     and the job. None on a computer that was not paired."""
     here: bool = True
     """Whether something of the stretch may still be on this computer."""
+    shut: bool = False
+    """Whether every recording of the stretch was found to be closed by its writer. None begins in a
+    stretch that is over, so nobody writes to one any more, be it the newest of its track."""
     request: str | None = None
     """How the request to the server stands, None where there is no server to ask."""
     answer: dict | None = None
@@ -234,7 +237,8 @@ class Cleared:
     failed: list[tuple[Held, OSError]]
     """Those that the system did not remove, each with its error."""
     paused: bool = False
-    """Whether recording was paused for it. That pause has ended if nothing was kept or failed."""
+    """Whether recording was paused for it. That pause is in force as long as something is kept, and
+    has ended otherwise."""
 
 
 def held(dirs: paths.Dirs, first: int, last: int | None = None) -> list[Held]:
@@ -304,8 +308,12 @@ def delete(dirs: paths.Dirs, first: int, last: int | None,
 
     Where a recorder may be writing a recording of the stretch, recording is paused as `jobos
     client pause` pauses it, until the recorder has closed its files. A pause that is there
-    already is left as it is, and one that was made here ends when every recording of the stretch
-    is gone. The recording that begins then is named by a later second than the stretch ends.
+    already is left as it is, and one that was made here ends then. The recording that begins
+    after it is named by no earlier second than that in which the stretch ends.
+
+    A recording that the system does not remove, because another program has it open, does not
+    keep recording paused: no writer has it open any more. The entry notes that (`Deletion.shut`)
+    and covers the recording, and the upload loop removes it once it is free.
 
     A recorder that does not close its files within `CLOSE_SECONDS` keeps the newest of each
     track. The pause stays then, and so does the entry with the stretch as it was asked: nothing
@@ -328,7 +336,7 @@ def delete(dirs: paths.Dirs, first: int, last: int | None,
         if paused:
             files.remove(flag)
         raise
-    if paused and not cleared.kept and not cleared.failed:
+    if paused and not cleared.kept:
         files.remove(flag)
     return replace(cleared, paused=paused)
 
@@ -349,11 +357,12 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     left of it.
 
     `closed` says that no writer has a file open, because no recorder runs or because recording
-    is paused and the recorder has closed its files. Where it does not, the newest recording of
-    each track is kept: whoever writes it goes on writing, on some systems into a file that has
-    no name any more. It stays covered by the entry. A stretch that reached to the present ends
-    now, unless something was kept for that reason.
+    is paused and the recorder has closed its files. Where it does not, and was not so before
+    (`Deletion.shut`), the newest recording of each track is kept: whoever writes it goes on
+    writing, on some systems into a file that has no name any more. It stays covered by the entry.
+    A stretch that reached to the present ends now, unless something was kept for that reason.
     """
+    closed = closed or entry.shut
     found = held(dirs, entry.first, entry.last)
     kept = [one for one in found if one.ended is None and not closed]
     removed, failed = [], []
@@ -365,7 +374,7 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
             except OSError as error:
                 failed.append((one, error))
     _forget_the_gone(dirs)
-    changed: dict = {"here": bool(kept or failed)}
+    changed: dict = {"here": bool(kept or failed), "shut": not kept}
     if entry.last is None and not kept:
         changed["last"] = int(time.time())
     return Cleared(note(dirs, entry, **changed), removed, kept, failed)
