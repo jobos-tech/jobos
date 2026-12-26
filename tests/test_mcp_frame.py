@@ -176,7 +176,7 @@ class Opening(Case):
         self.assertEqual(os.listdir(program.where), [], "a file was left behind")
 
     def test_a_revision_that_it_knows_is_the_one_that_is_spoken(self):
-        self.assertEqual(sorted(mcp.REVISIONS), sorted(self.KNOWN))
+        self.assertEqual(sorted(mcp.LEGACY), sorted(self.KNOWN))
         program = self.program()
         for revision in self.KNOWN:
             with self.subTest(revision=revision):
@@ -295,7 +295,7 @@ class Messages(Case):
         self.assertEqual([program.answer()["id"] for _ in range(4)], [0, 1, 2, 3])
 
     def test_several_messages_in_an_array_are_answered_in_one(self):
-        """The revision of 2025-03-26 has a server take that, and no later one does."""
+        """The revision of 2025-03-26 has a server take that, and 2025-06-18 took it out."""
         program = self.program()
         program.say([self.PING, {"jsonrpc": "2.0", "method": "notifications/initialized"}, 7,
                      {"jsonrpc": "2.0", "id": 2, "method": "none"}], self.PING)

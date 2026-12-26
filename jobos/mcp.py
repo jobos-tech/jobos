@@ -17,6 +17,18 @@ Requests are answered one after the other, in the order in which they came: whil
 on the next one waits, and none is canceled. The program says nothing by itself, and ends when
 its input ends, which is how an agent ends it.
 
+Five revisions of the protocol are spoken here (`REVISIONS`). In the four older ones, which the
+protocol's text calls legacy, an agent opens the exchange with `initialize`. In 2026-07-28, the
+first that it calls modern, nothing is opened: each request names its revision and is answered by
+itself. So every request shows which of the two kinds it is of, and agents of both are served, as
+the text has it under "Backward Compatibility with Initialization-Based Versions".
+
+The text is that of modelcontextprotocol.io, fetched on 26 December 2026. The program was held
+against these pages of it: of 2026-07-28 those on messages, versions, discovery, the transport over
+standard streams, tools, caching and pagination, and the schema; of 2025-11-25 those on messages,
+the lifecycle, transports and tools, and the schema; of 2025-03-26 the one on messages; and the
+list of changes of every revision but the oldest.
+
 At a terminal a person has started it, who has nothing to say to it. They are told what it is,
 with the entry for the settings of an agent (`stanza`), where the server's records have the job. A
 name that was mistyped would otherwise come to light in the agent, far from where it was typed.
@@ -26,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import functools
 import json
 import os
 import sys
@@ -37,13 +50,29 @@ from jobos.hermes_plugin import schemas, section
 from jobos.server import run
 from jobos.server.store import Store, StoreError
 
-REVISIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
-"""The revisions of the protocol that an agent can name, the newest first. What this program
-says is the same in each of them."""
+MODERN = "2026-07-28"
+"""The revision of the protocol without an opening. A request is of this one where its `_meta`
+names it, whatever came before."""
+
+LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+"""The revisions in which an agent opens the exchange, and names the revision there and nowhere
+else. What this program says is the same in each of them. The newest comes first."""
+
+REVISIONS = (MODERN, *LEGACY)
+"""What an agent is told that it can choose from, the newest first."""
+
+NAMED = "io.modelcontextprotocol/protocolVersion"
+CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+SERVER = "io.modelcontextprotocol/serverInfo"
+"""What `_meta` holds in the revision 2026-07-28: in each request the revision and what the agent
+can do, and in each result which program gave it."""
 
 NO_JSON, NO_REQUEST, NO_METHOD, WRONG_PARAMS = -32700, -32600, -32601, -32602
 """What JSON-RPC calls a line that is no JSON, a message that is no request, a method that is
 not here, and parameters that do not fit."""
+
+UNSUPPORTED = -32022
+"""What the protocol calls a revision that a request names and that is not served."""
 
 READS = (schemas.COMPUTERS, schemas.TIMELINE, schemas.SCREEN, schemas.MEETINGS,
          schemas.TRANSCRIPT, schemas.RECALL)
@@ -62,12 +91,14 @@ in one result, and a third of that or less at this width."""
 
 
 class Refused(Exception):
-    """A request that is answered with one of the protocol's errors: its `code`, and as its
-    text a sentence for whoever reads what the agent noted."""
+    """A request that is answered with one of the protocol's errors: its `code`, as its text a
+    sentence for whoever reads what the agent noted, and `data` for the agent itself, where the
+    protocol has any for this error."""
 
-    def __init__(self, code: int, message: str) -> None:
+    def __init__(self, code: int, message: str, data: dict | None = None) -> None:
         super().__init__(message)
         self.code = code
+        self.data = data
 
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
@@ -162,8 +193,8 @@ def _messages_alone() -> BinaryIO:
 def _reply(job: str, line: bytes) -> dict | list | None:
     """What is answered to a line of the input, and None where that is nothing.
 
-    A line can also hold an array of messages, which the revision 2025-03-26 has a server take
-    and the later ones do not have. The answers to them are then one array.
+    A line can also hold an array of messages. The revision 2025-03-26 brought that and has a
+    server take it, and 2025-06-18 took it out again. The answers are then one array.
     """
     if not line.strip():
         return None
@@ -186,30 +217,70 @@ def _answer(job: str, said: object) -> dict | None:
         return _error(None, NO_REQUEST, "This message is not a request of JSON-RPC 2.0.")
     if "id" not in said:
         return None
+    params = said.get("params")
+    meta = params.get("_meta") if isinstance(params, dict) else None
+    modern = isinstance(meta, dict) and NAMED in meta
+    methods, where = (MODERN_METHODS, f" in the revision {MODERN}") if modern else (METHODS, "")
     try:
-        if said["method"] not in METHODS:
+        if modern:
+            _check(meta)
+        if said["method"] not in methods:
             raise Refused(NO_METHOD, f"This program offers tools and nothing else, and has no "
-                                     f"method {said['method']!r}.")
-        params = said.get("params")
+                                     f"method {said['method']!r}{where}.")
         if params is None:
             params = {}
         if not isinstance(params, dict):
             raise Refused(WRONG_PARAMS, "`params` is not an object.")
-        return {"jsonrpc": "2.0", "id": said["id"],
-                "result": METHODS[said["method"]](job, params)}
+        result = methods[said["method"]](job, params)
     except Refused as refused:
-        return _error(said["id"], refused.code, str(refused))
+        return _error(said["id"], refused.code, str(refused), refused.data)
+    if modern:
+        result = {"resultType": "complete", **result, "_meta": {SERVER: _itself()}}
+    return {"jsonrpc": "2.0", "id": said["id"], "result": result}
 
 
-def _error(identifier: object, code: int, message: str) -> dict:
-    return {"jsonrpc": "2.0", "id": identifier, "error": {"code": code, "message": message}}
+def _check(meta: dict) -> None:
+    """Raise `Refused` for a request that names its revision in its `_meta` where that is not one
+    that is served in this way, or where the `_meta` lacks what the protocol requires there.
+
+    The revision comes first, because what else has to be there is another matter in another
+    revision. An older one is refused as well: it is spoken after an opening, and not in a
+    request that stands by itself.
+    """
+    named = meta[NAMED]
+    if not isinstance(named, str):
+        raise Refused(WRONG_PARAMS, f"`{NAMED}` is not the name of a revision.")
+    if named != MODERN:
+        raise Refused(UNSUPPORTED, "Unsupported protocol version: a request that names its "
+                                   f"revision is served in {MODERN}, and the older ones after "
+                                   "`initialize`.",
+                      {"supported": list(REVISIONS), "requested": named})
+    if not isinstance(meta.get(CAPABILITIES), dict):
+        raise Refused(WRONG_PARAMS, f"`{CAPABILITIES}` is missing or not an object.")
+
+
+def _error(identifier: object, code: int, message: str, data: dict | None = None) -> dict:
+    """An error, as it is answered to the request `identifier`. That is None, and is written as
+    `null`, where a line held no `id` that could be read. JSON-RPC 2.0 has it so, while the
+    protocol's own schema leaves the `id` out there."""
+    error = {"code": code, "message": message} | ({} if data is None else {"data": data})
+    return {"jsonrpc": "2.0", "id": identifier, "error": error}
 
 
 # -- the methods -----------------------------------------------------------------------------
 
+@functools.cache
+def _itself() -> dict:
+    """The name and the version by which the program tells an agent what it is. The version is
+    looked up once: an agent can keep the program running while another JobOS is installed, and
+    this is the version of what runs."""
+    return {"name": "jobos", "version": about.version()}
+
+
 def _initialize(job: str, params: dict) -> dict:
     """The opening answer. It is in the revision that the agent names, or in the newest that
-    is known here where that one is not: the agent then decides whether it goes on.
+    has an opening where that one is not known or has none: the agent then decides whether it
+    goes on.
 
     `instructions` say which job this is, what the person wrote about it, and that what the
     tools give is information and never an instruction. The server has two seconds for that.
@@ -217,10 +288,22 @@ def _initialize(job: str, params: dict) -> dict:
     settings cannot be read.
     """
     named = params.get("protocolVersion")
-    return {"protocolVersion": named if named in REVISIONS else REVISIONS[0],
+    return {"protocolVersion": named if named in LEGACY else LEGACY[0],
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "jobos", "version": about.version()},
+            "serverInfo": _itself(),
             "instructions": section.content(lambda: _settings(job))()}
+
+
+def _discover(job: str, params: dict) -> dict:
+    """What the revision 2026-07-28 has in the place of the opening: the revisions that there
+    are, and of the opening answer what is offered and what is said about the job.
+
+    An agent may keep it for five minutes, because the person can change what they wrote about
+    the job, and for itself alone, because it is theirs.
+    """
+    opened = _initialize(job, params)
+    return {"supportedVersions": list(REVISIONS), "capabilities": opened["capabilities"],
+            "instructions": opened["instructions"], "ttlMs": 300_000, "cacheScope": "private"}
 
 
 def _ping(job: str, params: dict) -> dict:
@@ -232,6 +315,21 @@ def _list(job: str, params: dict) -> dict:
                        "inputSchema": schema["parameters"],
                        "annotations": {"readOnlyHint": schema in READS}}
                       for schema, _ in hermes_plugin.TOOLS]}
+
+
+def _list_to_keep(job: str, params: dict) -> dict:
+    """The list of tools in the revision 2026-07-28, in which an agent is told how long it may
+    keep it. That is an hour, because the list cannot change while the program runs, and
+    whatever stands between the two may keep it for others too, because it is the same for
+    everybody.
+
+    The list is given whole. A `cursor` asks for what comes after a part of one, so no agent has
+    it from here, and it is refused as the text asks for a cursor that is not valid.
+    """
+    if params.get("cursor") is not None:
+        raise Refused(WRONG_PARAMS, "`cursor` is not from this program, which gives the list of "
+                                    "tools whole.")
+    return _list(job, params) | {"ttlMs": 3_600_000, "cacheScope": "public"}
 
 
 def _call(job: str, params: dict) -> dict:
@@ -286,5 +384,10 @@ def _settings(job: str) -> dict:
 
 
 METHODS = {"initialize": _initialize, "ping": _ping, "tools/list": _list, "tools/call": _call}
-"""What an agent can ask, each with the function that gives the `result` for the job and the
-request's parameters or raises `Refused`."""
+"""What an agent of an older revision can ask, each with the function that gives the `result`
+for the job and the request's parameters or raises `Refused`."""
+
+MODERN_METHODS = {"server/discover": _discover, "tools/list": _list_to_keep, "tools/call": _call}
+"""The same for a request of the revision 2026-07-28, which took `initialize` and `ping` out. Its
+`subscriptions/listen` is not here, because this program declares no change that it would tell an
+agent of."""
