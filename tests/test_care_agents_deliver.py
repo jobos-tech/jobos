@@ -4,21 +4,23 @@ that it writes, the delivery of the daily job, and the answer with which a run o
 import argparse
 import contextlib
 import io
+import os
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
-from jobos import hermes, hermes_plugin
+from jobos import cli, hermes, hermes_plugin
 from jobos.hermes_plugin import evening
 from tests import test_care_agents_job as jobs
 from tests import test_hermes_install as their
 from tests.test_hermes_plugin_evening import SKILL, Context, Cron, InARun
 
 FORMS = ("telegram", "telegram:123456", "telegram:-100123:17585", "discord:#engineering", "inbox",
-         "bot-chat", "bot-chat:acme-agent", "origin", "all", "telegram,discord", "local")
-"""The forms in which `hermes cron create --deliver` takes a delivery."""
+         "bot-chat", "bot-chat:acme-agent", "origin", "all", "telegram,discord")
+"""The forms in which `hermes cron create --deliver` takes a delivery that sends something. It
+also takes `local`, with which the answer of a run is written to its file and sent to nobody."""
 
 
 class Option(their.Install):
@@ -48,11 +50,10 @@ class Command(Option):
             "pass is done. A day that holds nothing to record brings no message.")
     NO_TIME = " A pass runs only where a time is set for it with `--evening HH:MM`."
     KEPT = ("The records are kept as notes on the JobOS server, and the answer of a run is "
-            "written to a file in the agent's home. ")
-    NONE = KEPT + ("`--deliver TARGET` has the day's record sent to you as a message, to "
+            "written to a file in the agent's home.")
+    NONE = KEPT + (" `--deliver TARGET` has the day's record sent to you as a message, to "
                    "`telegram` for example. A delivery that was set before is kept.")
-    OFF = KEPT + ("The plugin's settings name no delivery any more. A cron job `jobos-evening` "
-                  "that has one keeps it, and `--deliver local` takes it away.")
+    OFF = "From Hermes's next start on, no message is sent when a daily pass is done. " + KEPT
 
     def test_a_target_is_set_as_it_is_written_and_named(self):
         for target in FORMS:
@@ -77,15 +78,30 @@ class Command(Option):
         self.assertEqual(self.said("--evening", "18:30"), [self.DAILY, self.NONE])
         self.assertNotIn("deliver", self.set_to())
 
-    def test_off_empties_the_setting_and_says_what_it_leaves(self):
-        """The plugin leaves the delivery that a job has where the setting is empty, since the
-        person can have named it with Hermes's own command."""
-        self.said("--evening", "18:30", "--deliver", "telegram")
-        self.assertEqual(self.said("--deliver", "off"), [self.OFF])
-        self.assertEqual(self.set_to()["deliver"], "")
-        self.assertEqual(self.calls()[-1], ["config", "set", self.KEY, ""])
-        self.assertEqual(self.said("--evening", "18:30", "--deliver", "off"),
-                         [self.DAILY, self.OFF])
+    def test_off_is_written_as_the_word_with_which_hermes_sends_nothing(self):
+        """An empty setting would leave the job the delivery that it has. A person who types
+        Hermes's own word means the same and reads the same."""
+        for word in ("off", "local"):
+            with self.subTest(word=word):
+                self.said("--evening", "18:30", "--deliver", "telegram")
+                self.assertEqual(self.said("--deliver", word), [self.OFF])
+                self.assertEqual(self.set_to()["deliver"], "local")
+                self.assertEqual(self.calls()[-1], ["config", "set", self.KEY, "local"])
+                self.assertEqual(self.said("--evening", "18:30", "--deliver", word),
+                                 [self.DAILY, self.OFF])
+                self.assertEqual(self.said("--evening", "off", "--deliver", word),
+                                 ["The daily pass is off, from Hermes's next start.", self.OFF])
+
+    def test_the_help_and_the_manifest_say_that_off_sends_none(self):
+        printed = io.StringIO()
+        # With colors, which the environment can ask for, Python 3.15 leaves the backquotes out.
+        with mock.patch.dict(os.environ, {"PYTHON_COLORS": "0"}), \
+                contextlib.redirect_stdout(printed), self.assertRaises(SystemExit):
+            cli.main(["hermes", "install", "--help"])
+        self.assertIn("or `off` to send none", " ".join(printed.getvalue().split()))
+        manifest = Path(hermes_plugin.__file__).parent / "plugin.yaml"
+        self.assertIn("With local, which `--deliver off` sets, it sends none.",
+                      manifest.read_text(encoding="utf-8"))
 
     def test_without_the_option_it_stays_as_it_was(self):
         """`jobos setup` installs with a job and an agent, and with nothing else."""
@@ -137,8 +153,24 @@ class Command(Option):
         self.assertEqual(start("--deliver", "telegram"), [], "there is no pass without a time")
         self.assertEqual(start("--evening", "18:30"), ["telegram"], "it was set before")
         self.assertEqual(start("--deliver", "telegram:123456"), ["telegram:123456"])
-        self.assertEqual(start("--deliver", "off"), ["telegram:123456"], "the job keeps it")
-        self.assertEqual(start("--deliver", "local"), ["local"], "this takes it away")
+        self.assertEqual(start("--deliver", "off"), ["local"], "the messages go on")
+        self.assertEqual(start("--evening", "18:30"), ["local"], "it was set before")
+        self.assertEqual(start("--deliver", "telegram"), ["telegram"])
+        self.assertEqual(start("--deliver", "local"), ["local"], "the messages go on")
+
+    def test_off_ends_the_messages_that_the_person_had_set_up_with_hermes_itself(self):
+        """Nobody has named a delivery to JobOS there, and a job keeps the one it has until
+        somebody says `off`."""
+        cron = Cron()
+        self.said("--evening", "18:30")
+        hermes_plugin.register(Context(self.set_to(), cron))
+        [job] = cron.jobs.values()
+        job["deliver"] = "telegram"             # `hermes cron edit ... --deliver telegram`
+        hermes_plugin.register(Context(self.set_to(), cron))
+        self.assertEqual(job["deliver"], "telegram")
+        self.said("--deliver", "off")
+        hermes_plugin.register(Context(self.set_to(), cron))
+        self.assertEqual((job["deliver"], list(cron.jobs.values())), ("local", [job]))
 
 
 class Delivery(unittest.TestCase):
@@ -171,7 +203,7 @@ class Delivery(unittest.TestCase):
         return given["deliver"]
 
     def test_a_new_job_is_made_with_the_delivery(self):
-        for target in FORMS:
+        for target in (*FORMS, "local"):
             with self.subTest(target=target):
                 self.cron = Cron()
                 self.assertEqual(self.load(target), [], "it was made and then changed")
@@ -179,15 +211,16 @@ class Delivery(unittest.TestCase):
                 self.assertEqual(self.load(target), [], "a second load changed it")
 
     def test_a_job_that_has_another_delivery_is_given_this_one_once(self):
-        for had in (..., "telegram", "discord:#engineering"):
-            with self.subTest(had=had):
+        for had, given in ((..., "telegram:123456"), ("telegram", "telegram:123456"),
+                           ("discord:#engineering", "telegram:123456"), ("telegram", "local")):
+            with self.subTest(had=had, given=given):
                 self.cron = Cron()
                 self.load(had)
                 job = self.job()
-                self.assertEqual(self.load("telegram:123456"), [
-                    ("update", {"job_id": job["id"], "deliver": "telegram:123456"})])
-                self.assertEqual(job["deliver"], "telegram:123456")
-                self.assertEqual(self.load("telegram:123456"), [], "a second load changed it")
+                self.assertEqual(self.load(given), [
+                    ("update", {"job_id": job["id"], "deliver": given})])
+                self.assertEqual(job["deliver"], given)
+                self.assertEqual(self.load(given), [], "a second load changed it")
 
     def test_with_an_empty_setting_a_job_has_none_or_keeps_the_one_it_has(self):
         """A person can have named a delivery with Hermes's own command. `hermes config set`
@@ -234,7 +267,8 @@ class Delivery(unittest.TestCase):
         """A job of an earlier version of the plugin has the tools of every MCP server as well,
         and is made anew. Where no delivery is set, the new one has the earlier one's."""
         for had, setting, has in (("telegram", "inbox", "inbox"), ("telegram", ..., "telegram"),
-                                  ("telegram", "", "telegram"), ("local", "inbox", "inbox")):
+                                  ("telegram", "", "telegram"), ("local", "inbox", "inbox"),
+                                  ("telegram", "local", "local")):
             with self.subTest(had=had, setting=setting), tempfile.TemporaryDirectory() as tmp:
                 self.cron = jobs.Kept(Path(tmp))
                 self.load(had)

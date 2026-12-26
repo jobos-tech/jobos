@@ -14,8 +14,8 @@ are right for every way Hermes can be installed. This command therefore needs `h
 records of the job's meetings and of the day. The plugin makes the cron job for it when
 Hermes next loads the plugin: a job gets its toolsets where it is made, and Hermes's command
 line has no way to give a job the plugin's tools alone. `--deliver` sets where Hermes sends the
-message with which a pass ends. The target is Hermes's to read, and nothing here checks whether
-the agent can reach it.
+message with which a pass ends, and `--deliver off` that it sends none. A target is Hermes's to
+read, and nothing here checks whether the agent can reach it.
 
 JobOS keeps a list of the agents that it was installed for, `agents.json` beside its settings:
 the plugin's files are copies, and an update of JobOS finds through it the agents whose copies
@@ -51,6 +51,11 @@ Agent 1.1.0 was seen to store `off` and `no` as false, `on` as true and `none` a
 The other words are of the same kind and are here to be safe: a name that is written in
 quotes is read rightly whether or not Hermes would have changed it."""
 
+SENDS_NONE = "local"
+"""The delivery with which Hermes writes the answer of a run to its file and sends it to nobody.
+`--deliver off` is kept as this word and not as the empty text: the setting is empty where nobody
+has said anything, and a job then keeps the delivery that it has."""
+
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
     hermes = commands.add_parser("hermes", help="connect a Hermes agent to a job")
@@ -69,7 +74,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     install.add_argument("--deliver", metavar="TARGET|off",
                          help="have the day's record sent as a message when a daily pass is "
                               "done, to a target as `hermes cron create --deliver` takes it, "
-                              "such as telegram, telegram:123456 or inbox, or `off` to name "
+                              "such as telegram, telegram:123456 or inbox, or `off` to send "
                               "none (default: as it was set before, and none at first)")
     install.set_defaults(run=_install)
 
@@ -549,8 +554,10 @@ def _install(args: argparse.Namespace) -> int:
     if evening is not None:
         # "Off" is the empty text: Hermes's command would keep the word as no text.
         values["evening"] = "" if evening == "off" else evening
+    if deliver == "off":
+        deliver = SENDS_NONE
     if deliver is not None:
-        values["deliver"] = "" if deliver == "off" else deliver
+        values["deliver"] = deliver
 
     command = program()
     if command is None:
@@ -595,20 +602,18 @@ def _install(args: argparse.Namespace) -> int:
               "when it next starts a chat or its gateway. Scheduled jobs run only while "
               f"Hermes's gateway runs: `{status}` says whether it does.")
     is_on = evening not in (None, "off")
-    if deliver not in (None, "off"):
+    kept = ("The records are kept as notes on the JobOS server, and the answer of a run is "
+            "written to a file in the agent's home.")
+    if deliver == SENDS_NONE:
+        print(f"From Hermes's next start on, no message is sent when a daily pass is done. {kept}")
+    elif deliver is not None:
         print(f"From Hermes's next start on, the day's record is sent to `{deliver}` when a "
               "daily pass is done. A day that holds nothing to record brings no message."
               + ("" if is_on else " A pass runs only where a time is set for it with "
                                   "`--evening HH:MM`."))
-    elif is_on or deliver == "off":
+    elif is_on:
         # Of a delivery that was set before, or with Hermes's own command, nothing is asked
         # here. So it is said what becomes of one.
-        print("The records are kept as notes on the JobOS server, and the answer of a run is "
-              "written to a file in the agent's home. " + (
-                  "`--deliver TARGET` has the day's record sent to you as a message, to "
-                  "`telegram` for example. A delivery that was set before is kept."
-                  if deliver is None else
-                  "The plugin's settings name no delivery any more. A cron job "
-                  f"`{hermes_plugin.evening.NAME}` that has one keeps it, and `--deliver local` "
-                  "takes it away."))
+        print(f"{kept} `--deliver TARGET` has the day's record sent to you as a message, to "
+              "`telegram` for example. A delivery that was set before is kept.")
     return 0
