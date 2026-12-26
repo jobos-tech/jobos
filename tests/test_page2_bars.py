@@ -711,12 +711,11 @@ class SeveralBars(Driven):
         that the earlier one had left. One second more is taken for two computers."""
         self.assertEqual([len(self.drawn(day, "kiosk")) for day in range(5)], [2, 1, 1, 2, 1])
 
-    def test_a_day_has_two_bars_where_the_server_refuses_to_choose_beyond_ten_seconds(self):
+    def test_a_day_has_two_bars_exactly_where_the_server_refuses_to_choose(self):
         """`timeline.holding` answers `several_clients` where two of the pairings that it is
-        asked for recorded around the moment. It does so for some seconds also where one
-        pairing closely follows the other, and such a day has one bar. A day has two bars
-        exactly where it does so for a moment more than ten seconds from the one at which the
-        later pairing began."""
+        asked for recorded at the same time. It goes by the files around one moment and the
+        page by the stretches of the day, and the two have one measure of it: where one
+        pairing closely follows the other, no moment is refused and the day has one bar."""
         pairings = [self.who["kiosk-left"], self.who["kiosk-force"]]
         farthest = []
         for day, times in enumerate(self.DAYS):
@@ -729,11 +728,10 @@ class SeveralBars(Driven):
                     if error.code == "several_clients":
                         refused.append(abs(at - began))
             farthest.append(max(refused))
-        self.assertEqual(farthest, [3600, 0, 10, 11, 10])
+        self.assertEqual(farthest, [3600, 0, 0, 11, 0])
         for day, seconds in enumerate(farthest):
             with self.subTest(day=day):
-                self.assertEqual(len(self.drawn(day, "kiosk")),
-                                 2 if seconds > timeline.LATE_SECONDS else 1)
+                self.assertEqual(len(self.drawn(day, "kiosk")), 2 if seconds else 1)
 
     def test_where_two_overlap_the_later_one_is_asked(self):
         for at, key in (("08:59:59", "kiosk-left"), ("09:00:00", "kiosk-force"),

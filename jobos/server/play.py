@@ -111,9 +111,11 @@ def recording(store: Store, archive: Archive, job: str, at: int,
     moment (`timeline.holding`): the one that was being written at the moment, or, where
     that one ended before it, the one that began within `LATE_SECONDS` after, which is
     then played from its start. So whoever played a file to its end asks for the moment at
-    which it ended and gets the file that follows. `clients` narrows the question to the
-    pairings with these identifiers. The errors are those of `frame` too: `no_picture`,
-    `several_clients`, and `not_kept` for a picture that the server has deleted.
+    which it ended and gets the file that follows, also where that is one of the computer's
+    next pairing. `clients` narrows the question to the pairings with these identifiers, and
+    where one pairing is named the file that follows is one of that pairing. The errors are
+    those of `frame` too: `no_picture`, `several_clients`, and `not_kept` for a picture that
+    the server has deleted.
 
     `gone` is asked while the file is made and says whether the asker is still there. Once
     it is not, the making is ended and `ConnectionAbortedError` is raised. A making that

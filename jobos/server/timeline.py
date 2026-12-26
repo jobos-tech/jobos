@@ -6,6 +6,8 @@ is nothing that could disagree with the recordings.
 
 from __future__ import annotations
 
+import itertools
+import math
 import subprocess
 from pathlib import Path
 from typing import Collection, Iterable
@@ -140,23 +142,50 @@ def stretches(store: Store, job: str, start: int | None = None,
     return found
 
 
+def _span(segment: dict) -> tuple[int, float]:
+    """When a file began and when the recording in it ended: never, where its client did not
+    say when."""
+    ended = segment["ended"]
+    return segment["start"], math.inf if ended is None else ended
+
+
+def _at_once(files: Iterable[dict]) -> bool:
+    """Whether two pairings recorded at the same time, by their `files`: the recording in a
+    file of the one ended more than `LATE_SECONDS` after a later file of the other began, or
+    nobody said when it ended. The files of one recorder overlap by no more than that. Of two
+    files that began in the same second, the one that ended first is the earlier."""
+    return any(earlier["client"] != later["client"]
+               and _span(earlier)[1] > later["start"] + LATE_SECONDS
+               for earlier, later in itertools.combinations(sorted(files, key=_span), 2))
+
+
 def holding(store: Store, job: str, at: int,
             clients: Collection[str] | None = None) -> list[dict]:
     """The picture segments of the job that may hold the moment `at`, the likelier first:
     the file that was being written then and, since that file may have ended just before,
-    the one that began within `LATE_SECONDS` after. Both are of one pairing.
+    the one that began within `LATE_SECONDS` after. All of them are one computer's.
+
+    A pairing whose recording ended before the moment, as far as its client said when that
+    was, and that began no file within `LATE_SECONDS` after the moment, did not record then
+    and is not asked about. The error is `no_picture` where no pairing did.
+
+    One computer (`computers`) can have files of several pairings around the moment: a pairing
+    also delivers what the one before it had left on the computer, so its first file can begin
+    where the last one of that pairing ends. They are taken together. Of the files that began
+    at or before the moment the one that began last comes first, then the earlier ones, and
+    then those that began after it, the earliest first. Pairings that recorded at the same
+    time (`_at_once`) are two computers that share a name, and each counts as one.
+
+    The error is `several_clients` where more than one computer recorded. Its `clients` has
+    one identifier for each of them, which finds a file when it is given back here: that of
+    the pairing that stands for the computer or, where that one did not record then, of the
+    pairing whose file comes first. A pairing that counts alone has its own.
 
     `clients` narrows the question to the pairings with these identifiers: one, to choose
     between computers when more than one recorded for the job around that time, or the
-    several that one computer has had. Of those, one alone must have recorded around the
-    moment: the error is `several_clients` where more than one did, and `no_picture` where
-    none did. A pairing whose file was last written before the moment, as far as its client
-    said when that was, and that began no file within `LATE_SECONDS` after the moment, did
-    not record then and is not one of them.
-
-    One identifier as a bare text is a fault of the calling code and raises `TypeError`: a
-    text is a collection too, and would choose every client whose identifier is a part of
-    it.
+    several that one computer has had. One identifier as a bare text is a fault of the
+    calling code and raises `TypeError`: a text is a collection too, and would choose every
+    client whose identifier is a part of it.
 
     The picture of a moment (`frame`) and the recording that is played from it
     (`play.recording`) are both taken from these segments, so the two agree on the computer
@@ -181,7 +210,7 @@ def holding(store: Store, job: str, at: int,
     recorded = sorted(set(written) | set(following))
     if not recorded:
         raise TimelineError("no_picture", "nothing was recorded for this job at that moment")
-    # A file that was last written before the moment holds no picture of it, so a client
+    # A file whose recording ended before the moment holds no picture of it, so a client
     # with such a file and none that follows is not asked about, and nothing is cut from
     # it. Only a client that reported the end says so. A file whose end is not known may
     # reach the moment, and the cut finds out.
@@ -189,11 +218,29 @@ def holding(store: Store, job: str, at: int,
                 or written[client]["ended"] is None or written[client]["ended"] >= at]
     if not recorded:
         raise TimelineError("no_picture", "the recording had stopped by that moment")
-    if len(recorded) > 1:
+    # The pairings that recorded then, under the one that stands for the computer of each.
+    stands = computers(store.clients())
+    together: dict[str, list[str]] = {}
+    for client in recorded:
+        together.setdefault(stands[client], []).append(client)
+    found: dict[str, list[dict]] = {}
+    for computer, pairings in together.items():
+        begun = [segment for segment in near
+                 if segment["client"] in pairings and segment["start"] <= at]
+        counted = [[client] for client in pairings] if _at_once(begun) else [pairings]
+        for those in counted:
+            files = [*sorted((written[client] for client in those if client in written),
+                             key=_span, reverse=True),
+                     *sorted((following[client] for client in those if client in following),
+                             key=_span)]
+            # Whoever is told of several computers gives one of these identifiers back as
+            # `clients`, and the pairing that stands for a computer may have begun later.
+            found[computer if computer in those else files[0]["client"]] = files
+    if len(found) > 1:
         raise TimelineError("several_clients", "more than one computer recorded then; name one",
-                            clients=recorded)
-    return [segment for segment in (written.get(recorded[0]), following.get(recorded[0]))
-            if segment is not None]
+                            clients=sorted(found))
+    [files] = found.values()
+    return files
 
 
 def frame(store: Store, archive: Archive, job: str, at: int,
@@ -203,8 +250,9 @@ def frame(store: Store, archive: Archive, job: str, at: int,
 
     It is the first picture recorded at or after the moment, from the first of the files
     that may hold the moment and has one (`holding`, which also says what `clients` is
-    for and which errors it answers with). A file that the server has deleted, because
-    video is kept for a limited time, is answered with the error `not_kept`.
+    for and which errors it answers with). Where the files of one pairing of the computer
+    follow those of another there, it can be of either. A file that the server has deleted,
+    because video is kept for a limited time, is answered with the error `not_kept`.
     """
     for segment in holding(store, job, at, clients):
         if segment["pruned_at"] is not None:
