@@ -81,6 +81,7 @@ import os
 import re
 import socket
 import socketserver
+import sqlite3
 import sys
 import threading
 import time
@@ -216,7 +217,13 @@ class Service:
                 "server": {"version": jobos.__version__}}
 
     def status(self, client: Client, body: dict) -> dict:
-        self.store.report(client.id, body)
+        """Keep a client's report. Raises `OSError` where the records cannot be written, as
+        `upload` does for the archive: the two are then answered and logged in one way."""
+        try:
+            self.store.report(client.id, body)
+        except sqlite3.OperationalError as error:
+            # SQLite has an error of its own for a full disk, which is no `OSError`.
+            raise OSError(str(error)) from error
         return {"ok": True, "job": self._job(client.job), "time": self.clock()}
 
     def leave(self, client: Client) -> dict:
