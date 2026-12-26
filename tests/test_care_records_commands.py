@@ -12,14 +12,15 @@ from unittest import mock
 from jobos import cli, files, paths, ring
 from jobos.server import app, deletion, run, running
 from jobos.server import cli as server_cli
-from tests.care_records_case import NOW, P, T0, Case, Doing
+from tests.care_records_case import NOW, P, T0, Case, content
 
 STAYS = ("What an agent or an AI provider has kept of an answer, what a person has saved or copied "
          "and what a package keeps for itself is out of reach. Pictures that an agent under "
          "another account has looked at go when it next looks at one, a day later at the "
          "earliest. The facts, the documents and the brief of the job, what was read of its chats "
          "and the server's log, which names a meeting by its first minute, are kept.")
-LATER = "What a computer has not delivered yet of that time is turned away when it comes."
+LATER = ("A recording of that time that a computer has not delivered yet is turned away when it "
+         "comes. It can hold up to five minutes before or after the time you asked for as well.")
 
 
 def at(moment: float, form: str = "%Y-%m-%d %H:%M:%S") -> str:
@@ -365,6 +366,16 @@ class TheStretch(CommandCase):
             "\n\nIt cannot be undone. Go on? [y/N] Deleted: the server had no recording of that "
             "time, and turns away what comes of it later.\n"))
         self.assertEqual(len(self.store.deletions()), 1)
+
+    def test_the_recording_that_is_being_made_is_turned_away_as_the_plan_says(self):
+        """The server does not know of it yet, so the plan cannot count it."""
+        self.now = T0 + P + 60
+        self.assertEqual(self.deletes("--last", "90s", "--yes")[0], 0)
+        for start, taken in ((T0 + P, False), (T0 + 2 * P, True)):
+            name = ring.segment_name(ring.VIDEO, start)
+            self.now = start + P + 1
+            answer = self.request(self.client, name, content(name), start + P - 1)[1]
+            self.assertEqual("deleted" not in answer, taken, name)
 
     def test_a_named_computer_of_which_nothing_was_recorded(self):
         _, out, _ = self.deletes(*self.stretch(T0, T0 + 60), "--client", "laptop",

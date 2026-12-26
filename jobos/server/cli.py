@@ -612,7 +612,8 @@ def _planned(answer: dict, args: argparse.Namespace, first: int, last: int) -> l
             "under another account has looked at go when it next looks at one, a day later at the "
             "earliest. The facts, the documents and the brief of the job, what was read of its "
             "chats and the server's log, which names a meeting by its first minute, are kept.",
-            "What a computer has not delivered yet of that time is turned away when it comes."]
+            "A recording of that time that a computer has not delivered yet is turned away when it "
+            "comes. It can hold up to five minutes before or after the time you asked for as well."]
 
 
 def _of_each_computer(clients: list[dict]) -> list[str]:
