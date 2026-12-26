@@ -23,9 +23,11 @@ with the entry for the settings of an agent (`stanza`).
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import sys
+from pathlib import Path
 from typing import BinaryIO
 
 from jobos import about, autostart, hermes, hermes_plugin, paths
@@ -37,6 +39,15 @@ says is the same in each of them."""
 NO_JSON, NO_REQUEST, NO_METHOD, WRONG_PARAMS = -32700, -32600, -32601, -32602
 """What JSON-RPC calls a line that is no JSON, a message that is no request, a method that is
 not here, and parameters that do not fit."""
+
+SCREEN = hermes_plugin.schemas.SCREEN["name"]
+"""The tool that answers with the path of a picture."""
+
+WIDTH = 1600
+"""How many pixels wide a picture of the screen is where the agent names no `width`. The
+result holds the picture as text, which is a third longer than the file. A page of small text on
+a screen of 3840 by 2160 pixels makes 1.2 megabytes of it in full size, which an agent can refuse
+in one result, and a third of that or less at this width."""
 
 
 class Refused(Exception):
@@ -186,7 +197,12 @@ def _list(job: str, params: dict) -> dict:
 
 
 def _call(job: str, params: dict) -> dict:
-    """What a tool answers: its JSON text, marked as an error where that holds `error`."""
+    """What a tool answers: its JSON text, marked as an error where that holds `error`.
+
+    `jobos_screen` answers with the path of a file, which an agent in a sandbox cannot open.
+    So the picture itself is beside the text, and the text says what became of its width
+    where the agent named none.
+    """
     name, args = params.get("name"), params.get("arguments")
     handler = next((handler for schema, handler in hermes_plugin.TOOLS
                     if schema["name"] == name), None)
@@ -196,11 +212,31 @@ def _call(job: str, params: dict) -> dict:
         args = {}
     if not isinstance(args, dict):
         raise Refused(WRONG_PARAMS, "`arguments` is not an object.")
+    unnamed = name == SCREEN and args.get("width") is None
+    if unnamed:
+        args = args | {"width": WIDTH}
+    pictures = []
     try:
         text = handler(_settings(job), args)
+        said = json.loads(text)
+        if name == SCREEN and "path" in said:
+            if unnamed:
+                said["note"] += (f" The picture is in this result too. It is {WIDTH} pixels "
+                                 "wide, because no `width` was given: where small text cannot "
+                                 "be read, ask again with a larger `width`, such as 1920 or "
+                                 "2560.")
+                text = json.dumps(said)
+            pictures.append(_picture(said["path"]))     # last, so that no failure has one
     except Exception as error:      # said as the plugin's tools say it, which never raise
-        text = json.dumps({"error": f"{type(error).__name__}: {error}"})
-    return {"content": [{"type": "text", "text": text}], "isError": "error" in json.loads(text)}
+        said = {"error": f"{type(error).__name__}: {error}"}
+        text = json.dumps(said)
+    return {"content": [{"type": "text", "text": text}, *pictures], "isError": "error" in said}
+
+
+def _picture(path: str) -> dict:
+    """The JPEG file at `path`, as a result holds a picture."""
+    return {"type": "image", "mimeType": "image/jpeg",
+            "data": base64.b64encode(Path(path).read_bytes()).decode("ascii")}
 
 
 def _settings(job: str) -> dict:
