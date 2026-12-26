@@ -664,7 +664,8 @@ class InstallPs1(SecondRun, Stage):
         super().setUp()
         # PowerShell needs the rest of its environment. The places in which a program or a
         # home is looked for are the test's, and no proxy stands before this computer.
-        ours = ("PATH", "XDG_BIN_HOME", "JOBOS_SOURCE", "JOBOS_UV_INSTALLER", "HTTP_PROXY",
+        ours = ("PATH", "XDG_BIN_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                "XDG_STATE_HOME", "JOBOS_SOURCE", "JOBOS_UV_INSTALLER", "HTTP_PROXY",
                 "HTTPS_PROXY", "ALL_PROXY")
         env = {key: value for key, value in os.environ.items() if key.upper() not in ours}
         env.update(self.env)
