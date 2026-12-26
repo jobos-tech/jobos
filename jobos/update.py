@@ -8,10 +8,15 @@ it will end and start again.
 
 It ends and starts what an entry for the login started, and nothing else (`jobos.autostart`). A
 role that a person started by hand is theirs: it has their terminal, and only they can start it
-there again. A role that does not run is not started.
+there again. A role that does not run is not started. One that runs from the installed JobOS
+already is left alone, so that an update that finds nothing new costs no recording.
 
 What was found, and which roles the update ends, is written into a journal in the state directory
 before anything is changed. An update that did not come to its end is gone on with from there.
+
+`jobos update --finish` is the second half (`_Finish`): what runs, and what was made or copied from
+an older JobOS, is brought in line with the one that is installed. It is also the command for after
+an update by other means, such as the line that installs JobOS.
 
 Windows does not replace a program that runs. So there nothing may run from the directory of the
 tool but this command and the roles that it will end, and where something does, the command names
@@ -21,15 +26,20 @@ it and changes nothing.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import hashlib
 import os
 import shutil
+import sqlite3
 import sys
+import time
 from pathlib import Path
 from typing import NamedTuple
 
-from jobos import about, autostart, files, paths
+from jobos import about, autostart, files, hermes, paths
 from jobos.client import pairing
-from jobos.server import running
+from jobos.server import cli as server_cli
+from jobos.server import run, running, store
 
 _NOUN = {"server": "server", "client": "recorder"}
 """What a person calls the program of each role."""
@@ -48,6 +58,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         "update", help="bring JobOS up to date, with everything that runs or was copied from it",
         description="Bring JobOS up to date with uv, and start again from it what the entries for "
                     "the login had started. It says first what it will end and start.")
+    update.add_argument("--finish", action="store_true",
+                        help="bring what runs or was copied from JobOS in line with the installed "
+                             "one, and fetch nothing: after an update by other means, or to go on "
+                             "with an update that did not come to its end")
     update.set_defaults(run=_command)
 
 
@@ -80,6 +94,11 @@ class Found(NamedTuple):
     of_uv: bool
     roles: dict[str, Role]
     others: list[str]
+
+    @property
+    def by_entry(self) -> list[str]:
+        """The roles that run and that their entries started."""
+        return [role for role, state in self.roles.items() if state.by_entry]
 
 
 def look(dirs: paths.Dirs) -> Found:
@@ -236,13 +255,14 @@ def _write_journal(dirs: paths.Dirs, journal: dict) -> None:
     files.write_json(journal_file(dirs), journal, private=True)
 
 
-def _begin(dirs: paths.Dirs, found: Found) -> dict:
-    """Write the journal of an update that begins now, and return it. A role that an earlier one
-    ended and did not start again is this one's to start."""
-    journal = {"jobos": found.installed,
+def _begin(dirs: paths.Dirs, found: Found, ends: list[str], jobos: str | None = None) -> dict:
+    """Write the journal of an update that ends the roles `ends`, and return it. A role that an
+    earlier update ended and did not start again is this one's to start. `jobos` is the JobOS before
+    the update, where that is not the one that was found."""
+    journal = {"jobos": jobos or found.installed,
                "roles": {role: state._asdict() for role, state in found.roles.items()},
                "ends": {role: state.ended for role, state in found.roles.items()
-                        if state.by_entry or state.ended is not None}}
+                        if role in ends or state.ended is not None}}
     _write_journal(dirs, journal)
     return journal
 
@@ -254,18 +274,21 @@ def _joined(words: list[str]) -> str:
     return " and ".join(filter(None, [", ".join(words[:-1]), *words[-1:]]))
 
 
+def _again(roles: list[str], when: str) -> str:
+    """That these roles will be ended and started again, one of them or both."""
+    if len(roles) == 2:
+        return ("The server and the recorder run and were started by their entries; both are "
+                f"started again {when}, and the recorder stops for a moment.")
+    return (f"The {_NOUN[roles[0]]} runs and was started by its entry; it is started again {when}"
+            + (", and stops for a moment." if roles == ["client"] else "."))
+
+
 def _plan(found: Found) -> str:
     """What is installed, which roles the update will end and start again, and which it leaves and
     why."""
     said = [f"JobOS {found.installed} is installed."]
-    restarted = [role for role in autostart.ROLES if found.roles[role].by_entry]
-    if len(restarted) == 2:
-        said.append("The server and the recorder run and were started by their entries; both are "
-                    "started again after the update, and the recorder stops for a moment.")
-    elif restarted:
-        said.append(f"The {_NOUN[restarted[0]]} runs and was started by its entry; it is started "
-                    "again after the update" + (", and stops for a moment."
-                                                if restarted == ["client"] else "."))
+    if found.by_entry:
+        said.append(_again(found.by_entry, "after the update"))
     for role, state in found.roles.items():
         noun = _NOUN[role]
         if state.runs and not state.by_entry:
@@ -310,15 +333,347 @@ def _install_line() -> str:
     return INSTALL_LINES.get(autostart._system(), INSTALL_LINES[""])
 
 
+# -- the second half -------------------------------------------------------------------------
+
+def _now() -> float:
+    return time.time()
+
+
+def _is(jobos: str | None, installed: str) -> bool:
+    """Whether `jobos` is known to be the installed one. A version that names no commit is that of
+    every state of a directory or of a clone, so it does not tell."""
+    return jobos == installed and installed.endswith(")")
+
+
+def _end(way) -> None:
+    """Have the system that started a role by its entry end it, and leave the entry as it is."""
+    if isinstance(way, autostart._Systemd):
+        autostart._do("systemctl", "--user", "stop", way.unit)
+    elif isinstance(way, autostart._Launchd):
+        way.unload()
+    else:
+        way.stop()
+
+
+def _start(way) -> None:
+    """Have an entry that is there start its role. One that is switched off stays so."""
+    if isinstance(way, autostart._Systemd):
+        # `install` would enable the unit as well. Why `restart` and not `start` is said there.
+        autostart._do("systemctl", "--user", "restart", way.unit)
+    else:
+        way.install(start=True, active=False)
+
+
+def _started(role: str, readable: bool) -> bool:
+    """Have the entry of a role start it. Returns whether the role has come up; False says that it
+    is slower than that. Raises `autostart.Failed` where it cannot start, or has ended again."""
+    way = autostart._way(role)
+    refused = autostart._refusal(role) if readable else "its records could not be opened"
+    if refused:
+        raise autostart.Failed(refused)
+    _start(way)
+    if autostart._came_up(role):
+        return True
+    if way.alive() is False:
+        raise autostart.Failed(f"it ended right after its start. {way.printed()}")
+    return False
+
+
+def _gone(role: str) -> bool:
+    """Whether the role that was told to end has ended, looked for as long as `autostart` looks
+    for one that it has started."""
+    deadline = time.monotonic() + autostart.STARTED_SECONDS
+    while autostart.runs(role):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(autostart.POLL_SECONDS)
+    return True
+
+
+def _form(path: Path) -> int | None:
+    """The number of the form that the server's records at `path` have. None where they do not tell
+    it: what is wrong with them is said by `store.Store`, which opens them next."""
+    try:
+        with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as records:
+            return int(records.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0])
+    except (sqlite3.Error, TypeError, ValueError):
+        return None
+
+
+def _helper() -> Path | None:
+    """The program of the helper application through which the recorder of this Mac works. None on
+    another system, where there is no application, and for one that `jobos client helper build`
+    does not make."""
+    if autostart._system() != "darwin":
+        return None
+    from jobos.client.recorder import macos
+
+    found = autostart._Launchd("client").helper()
+    app = macos.bundle(found)
+    return Path(found) if app and app.name == macos.BUNDLE and os.path.exists(found) else None
+
+
+def _built(program: Path) -> dict:
+    """What is noted of an application that was built: which build it is, and from which sources
+    it was made, those of the JobOS that runs."""
+    from jobos.client.recorder import macos_build
+
+    sources = b"".join(macos_build.source(name).read_bytes() for name in macos_build.SOURCES)
+    return {"program": hashlib.sha256(program.read_bytes()).hexdigest(),
+            "sources": hashlib.sha256(sources).hexdigest()}
+
+
+def _unlisted(dirs: paths.Dirs, known: list[dict]) -> dict | None:
+    """The agent that `hermes` uses when none is named, where it was given this JobOS before there
+    was a list of agents. Its settings say whose it is: another program can have a plugin of the
+    same name."""
+    command = hermes.program()
+    if command is None or any(agent["profile"] is None for agent in known):
+        return None
+    asked = hermes.Hermes(command)
+    try:
+        home = asked.home()
+        if (any(hermes._same(agent["home"], home) for agent in known)
+                or not (home / "plugins" / hermes.PLUGIN / "plugin.yaml").is_file()):
+            return None
+        told = asked.setting(f"{hermes.ENTRY}.settings")
+    except hermes.HermesFailed:
+        return None
+    if not isinstance(told, dict) or told.get("token_file") != hermes.own_files(dirs)["token_file"]:
+        return None
+    return {"home": str(home), "profile": None, "job": ""}
+
+
+class _Finish:
+    """The second half of an update, done by the JobOS that is installed.
+
+    Every step can be repeated. One that fails is said, and those after it are taken all the same,
+    because each role that was ended has to run again. The server alone waits for another step: it
+    is not started where its records could not be opened. The journal stays while something failed,
+    and names each role that is still to be started.
+    """
+
+    def __init__(self, dirs: paths.Dirs) -> None:
+        self.dirs, self.found = dirs, look(dirs)
+        self.journal: dict = {}
+        self.whole = True
+        """Whether nothing has failed so far."""
+        self.same: list[str] = []
+        """What was found to be of the installed JobOS already."""
+        self.helper = _helper()
+        self.helper_note = dirs.state / "helper.json"
+        self.helper_is_ours = self.helper is not None and (
+            files.read_json(self.helper_note) == _built(self.helper))
+
+    def run(self) -> int:
+        earlier, installed = read_journal(self.dirs), self.found.installed
+        if earlier is None:
+            print(f"JobOS {installed} is installed.")
+        elif _is(earlier.get("jobos"), installed):
+            print(f"JobOS was up to date already: {installed}.")
+        else:
+            print(f"Installed: JobOS {installed}.")
+        ends = [role for role in self.found.by_entry if self.is_behind(role)]
+        if ends and earlier is None:
+            print(_again(ends, "now"))
+        sys.stdout.flush()
+        self.journal = _begin(self.dirs, self.found, ends, (earlier or {}).get("jobos"))
+        for role in ends:
+            self.end(role)
+        readable = self.open_records()
+        self.build_helper()
+        for role in autostart.ROLES:
+            self.write_entry(role)
+        # The recorder first: nothing is recorded until it runs.
+        gaps = {role: self.start(role, readable or role == "client")
+                for role in reversed(autostart.ROLES)}
+        self.say_roles(gaps)
+        self.refresh_agents()
+        if self.same:
+            print(f"Up to date already: {_joined(self.same)}.")
+        if self.whole:
+            files.remove(journal_file(self.dirs))
+            return 0
+        _write_journal(self.dirs, self.journal)
+        self.fails("the update is not finished. Once that is put right, `jobos update --finish` "
+                   "goes on from here.")
+        return 1
+
+    def is_behind(self, role: str) -> bool:
+        """Whether a role has to be started again: it is not known to run from the installed
+        JobOS, or it is the recorder and the application that it works through is to be built."""
+        return (not _is(self.found.roles[role].jobos, self.found.installed)
+                or role == "client" and self.helper is not None and not self.helper_is_ours)
+
+    def fails(self, said: str) -> None:
+        self.whole = False
+        sys.stdout.flush()
+        print(f"jobos: {said}", file=sys.stderr, flush=True)
+
+    @contextlib.contextmanager
+    def trying(self, what: str, role: str | None = None):
+        """Take a step. Where it fails, say what could not be done and why, and go on. Of a `role`
+        that was to be started, say as well when its entry starts it."""
+        try:
+            yield
+        except (autostart.Failed, autostart.Unsupported, store.StoreError, OSError) as error:
+            why = (paths.refused(error) or error.strerror or error
+                   if isinstance(error, OSError) else error)
+            later = role and autostart.status(role)["installed"]
+            self.fails(f"{what}: {str(why).rstrip('.')}."
+                       + (" Its entry tries again at the next login." if later else ""))
+
+    # The steps, in their order.
+
+    def end(self, role: str) -> None:
+        with self.trying(f"the {_NOUN[role]} could not be ended"):
+            # Written down first: an update that breaks off after the end has then noted that the
+            # role is its own to start. It is also the moment at which the recording stops.
+            ends = {**self.journal["ends"], role: _now()}
+            _write_journal(self.dirs, {**self.journal, "ends": ends})
+            self.journal["ends"] = ends
+            _end(autostart._way(role))
+            if not _gone(role):
+                raise autostart.Failed("it was told to end, and still runs")
+
+    def open_records(self) -> bool:
+        """Open the server's records, which brings them to the form of this JobOS. Returns whether
+        a server can be started on them."""
+        path = run.store_path(self.dirs)
+        if not path.exists():
+            return True
+        form = _form(path)
+        if form is not None and form < store.SCHEMA:
+            print(f"The server's records in {path} are brought to the form of this JobOS now. A "
+                  "JobOS older than this one cannot open them afterward.", flush=True)
+        with self.trying("the server's records could not be opened"):
+            store.Store(path).close()
+            return True
+        return False
+
+    def build_helper(self) -> None:
+        """Build the Mac's helper application again, unless it is noted to be made from the sources
+        of this JobOS."""
+        if self.helper is None:
+            return
+        from jobos.client.recorder import macos, macos_build
+
+        app = macos.bundle(str(self.helper))
+        if self.helper_is_ours:
+            self.same.append(f"the helper application at {app}")
+            return
+        with self.trying(f"the helper application at {app} could not be built again"):
+            if autostart.runs("client"):
+                print(f"The helper application at {app} is not known to be made from this JobOS, "
+                      "and it is not replaced while a recorder runs. To have it built again, end "
+                      "the recorder with `jobos client stop`, run `jobos update --finish`, and "
+                      "start the recorder again.")
+                return
+            before = self.helper.read_bytes()
+            place = None if app.parent == macos.app_dirs()[0] else str(app.parent)
+            done = macos_build._command(argparse.Namespace(to=place)) == 0
+            # Where the person left macOS's question, which follows a build, the application is in
+            # place all the same, and the command has said what is left to do.
+            if done or self.helper.read_bytes() != before:
+                files.write_json(self.helper_note, _built(self.helper))
+            else:
+                self.whole = False
+
+    def write_entry(self, role: str) -> None:
+        """Write the entry of a role anew where it is not as this JobOS writes it."""
+        if not self.found.roles[role].entry:
+            return
+        how = autostart._way(role).how
+        with self.trying(f"{how} could not be brought up to date"):
+            if autostart.refresh(role):
+                print(f"{autostart._capital(how)} was not as this JobOS writes it, and was written "
+                      "anew.")
+            else:
+                self.same.append(how)
+
+    def start(self, role: str, readable: bool) -> float | None:
+        """Have the entry of a role start it, where the update has ended the role. `readable` is
+        whether the role has what it starts with. Returns for how many seconds the role had
+        stopped, and None where it was not started or has not come up."""
+        ended, noun, gap = self.journal["ends"].get(role), _NOUN[role], None
+        if ended is None:
+            return None
+        with self.trying(f"the {noun} was not started again", role):
+            if autostart.runs(role):
+                return None     # it could not be ended, or a person has started it since
+            if not self.found.roles[role].entry:
+                print(f"The {noun} was ended by the update, and nothing starts it at login any "
+                      f"more. So it was not started: `jobos {role} run` starts it.")
+            elif _started(role, readable):
+                gap = _now() - ended
+            else:
+                print(f"The {noun} was started again and had not come up within "
+                      f"{autostart.STARTED_SECONDS} seconds. `jobos {role} autostart status` says "
+                      "later whether it runs.")
+            del self.journal["ends"][role]
+        return gap
+
+    def say_roles(self, gaps: dict[str, float | None]) -> None:
+        """Say which roles were started again, and of each that a person started and that is not
+        known to run from the installed JobOS how it is started again."""
+        started = [role for role in autostart.ROLES if gaps[role] is not None]
+        if started:
+            who = autostart._capital(_joined([f"the {_NOUN[role]}" for role in started]))
+            gap = ("" if "client" not in started else
+                   f" ({'the recorder' if len(started) == 2 else 'it'} had stopped for "
+                   f"{server_cli._ago(gaps['client'])})")
+            print(f"{who} {'were' if len(started) == 2 else 'was'} started again from the "
+                  f"installed JobOS{gap}.")
+        for role, state in self.found.roles.items():
+            if not state.runs:
+                continue
+            if _is(state.jobos, self.found.installed):
+                if role not in started:
+                    self.same.append(f"the {_NOUN[role]}")
+            elif not state.by_entry:
+                which = f"JobOS {state.jobos}" if state.jobos else "an older JobOS"
+                print(f"The {_NOUN[role]} was started by hand and goes on with {which}. To start "
+                      f"it again from the installed one: `jobos {role} stop`, then `jobos {role} "
+                      "run`.")
+
+    def refresh_agents(self) -> None:
+        known = hermes.known_agents(self.dirs)
+        unlisted = _unlisted(self.dirs, known)
+        for agent in [*known, *([unlisted] if unlisted else [])]:
+            with self.trying(f"the plugin of the Hermes agent at {agent['home']} could not be "
+                             "brought up to date"):
+                print(hermes.refresh(self.dirs, agent))
+        if unlisted:
+            print("That agent was given JobOS before JobOS kept a list of its agents: `jobos "
+                  "hermes install JOB` puts it on the list. An agent of another profile from that "
+                  "time is not known here, and has the older plugin until `jobos hermes install "
+                  "JOB --profile NAME`.")
+
+
 # -- the command -----------------------------------------------------------------------------
+
+def _finish(dirs: paths.Dirs) -> int:
+    try:
+        return _Finish(paths.prepare(dirs)).run()
+    except KeyboardInterrupt:
+        ends = (read_journal(dirs) or {"ends": {}})["ends"]
+        ended = _joined([f"the {_NOUN[role]}" for role in autostart.ROLES
+                         if ends.get(role) is not None and not autostart.runs(role)])
+        print("\njobos: the update was broken off"
+              + (f", and {ended} did not start again" if ended else "")
+              + ". `jobos update --finish` goes on from there.", file=sys.stderr)
+        return 1
+
 
 def _command(args: argparse.Namespace) -> int:
     dirs = paths.dirs()
+    if args.finish:
+        return _finish(dirs)
     found = look(dirs)
     hindrance = _hindrance(found)
     if hindrance:
         print(f"jobos: {hindrance}", file=sys.stderr)
         return 1
     print(_plan(found), flush=True)
-    _begin(paths.prepare(dirs), found)
+    _begin(paths.prepare(dirs), found, found.by_entry)
     return 0

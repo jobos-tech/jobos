@@ -14,16 +14,17 @@ import contextlib
 import io
 import os
 import plistlib
+import sqlite3
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import about, autostart, cli, files, paths, update
+from jobos import about, autostart, cli, files, hermes, paths, update
 from jobos.client import pairing
-from jobos.client.recorder import macos, windows
-from jobos.server import running
+from jobos.client.recorder import macos, macos_build, windows
+from jobos.server import run, running, store
 from tests.test_autostart import RUN, Registry
 
 OLD, NEW = "0.0.1 (4b066ec)", "0.0.1 (a27b6a9)"
@@ -39,7 +40,10 @@ class Computer(unittest.TestCase):
     """The account, with JobOS installed as a tool of uv's and nothing running.
 
     `events` is what was done to the roles and their entries, in its order. `refuses` names what
-    the service manager refuses, a verb of its tool, with the words that it has for it.
+    the service manager refuses, a verb of its tool or a verb with a role, with the words that it
+    has for it. A role in `deaf` does not end when it is told to, one in `falls` ends right after
+    its start, and one in `slow` is started and does not say yet that it runs. `now` is the clock:
+    a role takes two seconds to end and three to start.
     """
 
     def setUp(self):
@@ -59,6 +63,9 @@ class Computer(unittest.TestCase):
         self.installed = OLD
         self.roles, self.loaded, self.enabled = {}, set(), set()
         self.events, self.refuses = [], {}
+        self.deaf, self.falls, self.slow = set(), set(), set()
+        self.now = 1_000_000.0
+        self.hermes = None
         self.registry = Registry()
         account = {
             "HOME": str(self.home), "USERPROFILE": str(self.home),
@@ -80,7 +87,10 @@ class Computer(unittest.TestCase):
                       mock.patch.object(windows, "request_stop", self.stop_recorder),
                       mock.patch.object(macos, "app_dirs", lambda: (
                           self.home / "Applications", self.tmp / "Applications")),
+                      mock.patch.object(macos_build, "_system", lambda: self.system),
+                      mock.patch.object(hermes, "program", lambda: self.hermes),
                       mock.patch.object(about, "version", lambda: self.installed),
+                      mock.patch.object(update, "_now", lambda: self.now),
                       mock.patch.object(update, "program", self.program),
                       mock.patch.object(update, "_environment", lambda: self.tool),
                       mock.patch.object(update, "_programs", self.programs)):
@@ -138,6 +148,32 @@ class Computer(unittest.TestCase):
     def ends(self, role):
         self.roles.pop(role, None)
 
+    def forget(self):
+        """The account again without a role, an entry and a journal."""
+        for role in autostart.ROLES:
+            self.ends(role)
+            if self.system != "win32":
+                files.remove(autostart._way(role).path)
+        self.registry.keys.clear()
+        for known in (self.loaded, self.enabled, self.events, self.refuses, self.deaf,
+                      self.falls, self.slow):
+            known.clear()
+        files.remove(update.journal_file(self.dirs))
+        self.installed = OLD
+
+    def records(self, form=store.SCHEMA):
+        """The server's records, in this form and with a job in them."""
+        path = run.store_path(self.dirs)
+        kept = store.Store(path)
+        kept.add_job("acme", "Acme Ltd")
+        kept.close()
+        with contextlib.closing(sqlite3.connect(path)) as raw, raw:
+            raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(form),))
+            if form < 4:
+                for table in ("deletion_work", "deleted", "deletions"):
+                    raw.execute(f"DROP TABLE {table}")
+        return path
+
     def told_by(self, role):
         """The file in which a role says what it is."""
         return (running.state_file(self.dirs) if role == "server"
@@ -187,9 +223,10 @@ class Computer(unittest.TestCase):
         role that its name holds."""
         verb = words[1] if name == "systemctl" else words[0]
         role = "server" if "server" in words[-1] else "client"
-        if verb in self.refuses:
-            return self.answer(1, complaint=self.refuses[verb])
-        mine = self.roles.get(role) == "entry"
+        refused = self.refuses.get((verb, role)) or self.refuses.get(verb)
+        if refused:
+            return self.answer(1, complaint=refused)
+        mine = self.roles.get(role) == "entry" or role in self.slow
         if name == "systemctl":
             if verb == "is-active":
                 return self.answer(0 if mine else 3)
@@ -222,32 +259,38 @@ class Computer(unittest.TestCase):
             self.start_by_entry(role)
         return self.answer(0)
 
+    def end(self, role):
+        self.events.append(f"end {role}")
+        self.now += 2
+        if role not in self.deaf:
+            self.ends(role)
+
     def end_by_entry(self, role):
         if self.roles.get(role) == "entry":
-            self.events.append(f"end {role}")
-            self.ends(role)
+            self.end(role)
 
     def start_by_entry(self, role):
         self.events.append(f"start {role}")
-        self.starts(role)
+        self.now += 3
+        self.loaded.add(role)
+        if role not in self.falls | self.slow:
+            self.starts(role)
 
     def detached(self, words):
         self.start_by_entry(words[-2])
-        return mock.Mock(poll=lambda: None)
+        return mock.Mock(poll=lambda: 1 if words[-2] in self.falls else None)
 
     def stop_server(self, dirs):
         if "server" not in self.roles:
             return None
-        self.events.append("end server")
-        self.ends("server")
-        return True
+        self.end("server")
+        return "server" not in self.roles
 
     def stop_recorder(self, ring):
         """As a recorder on Windows is asked to end, again and again until it has."""
         if "client" not in self.roles:
             return False
-        self.events.append("end client")
-        self.ends("client")
+        self.end("client")
         return True
 
     # Running the command.

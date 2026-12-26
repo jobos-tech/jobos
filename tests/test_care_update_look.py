@@ -28,16 +28,6 @@ class Look(Computer):
         self.assertEqual((found.installed, found.uv, found.of_uv), (self.installed, self.uv, True))
         return found.roles[role]
 
-    def forget(self):
-        """The account again without a role and without an entry."""
-        for role in autostart.ROLES:
-            self.ends(role)
-            if self.system != "win32":
-                files.remove(autostart._way(role).path)
-        self.registry.keys.clear()
-        self.loaded.clear()
-        self.enabled.clear()
-
     def test_a_role_that_its_entry_started(self):
         for system in SYSTEMS:
             for role in autostart.ROLES:
@@ -306,13 +296,13 @@ class Journal(Computer):
         self.set_up()
         self.starts("client", by="hand", jobos=OLD)
         found = update.look(self.dirs)
-        self.assertEqual(update._begin(self.dirs, found), self.journal())
+        self.assertEqual(update._begin(self.dirs, found, found.by_entry), self.journal())
         self.assertEqual(self.journal(), {
             "jobos": OLD, "ends": {"server": None},
             "roles": {role: state._asdict() for role, state in found.roles.items()}})
 
     def test_it_is_for_the_account_alone(self):
-        update._begin(self.dirs, update.look(self.dirs))
+        update._begin(self.dirs, update.look(self.dirs), [])
         if os.name == "posix":
             self.assertEqual(update.journal_file(self.dirs).stat().st_mode & 0o777, 0o600)
         self.assertEqual(update.journal_file(self.dirs), self.dirs.state / "update.json")
@@ -328,13 +318,14 @@ class Journal(Computer):
         self.assertEqual((found.roles["client"].ended, found.roles["server"].ended), (1000.5, None))
         self.assertIn("The recorder was ended by an update that did not come to its end; it is "
                       "started again after this one.", update._plan(found))
-        update._begin(self.dirs, found)
+        update._begin(self.dirs, found, found.by_entry)
         self.assertEqual(self.journal()["ends"], {"server": None, "client": 1000.5})
 
     def test_a_role_that_an_earlier_update_did_not_end_is_no_matter_of_the_next(self):
         self.entry("client")
         files.write_json(update.journal_file(self.dirs), {"jobos": OLD, "ends": {"client": None}})
-        update._begin(self.dirs, update.look(self.dirs))
+        found = update.look(self.dirs)
+        update._begin(self.dirs, found, found.by_entry)
         self.assertEqual(self.journal()["ends"], {})
 
     def test_a_file_that_is_no_journal_is_none(self):
