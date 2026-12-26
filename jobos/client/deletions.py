@@ -131,7 +131,14 @@ _FIELDS = [field.name for field in fields(Deletion)]
 def entries(dirs: paths.Dirs) -> list[Deletion]:
     """The deletions that are kept, in the order in which they were asked for. Raises `OSError`
     where their file cannot be read: nobody knows then what must not be delivered."""
-    found = files.read_json(deletions_file(dirs))
+    path = deletions_file(dirs)
+    try:
+        found = files.read_json(path)
+    except OSError as error:
+        # One that opens and then cannot be read, as on a disk that fails, is an error without a
+        # name. The command that ends with it says which file it was.
+        error.filename = error.filename or str(path)
+        raise
     kept = []
     for one in found if isinstance(found, list) else []:
         try:
@@ -139,6 +146,14 @@ def entries(dirs: paths.Dirs) -> list[Deletion]:
         except TypeError:
             continue   # no entry
     return kept
+
+
+def as_they_stand(dirs: paths.Dirs) -> list[Deletion]:
+    """`entries` for a person who asks now, with `here` as a look at the recordings answers it. The
+    entry says what was so when the deletion was last gone on with, and its recordings can have
+    gone since: `jobos client leave --delete-recordings` deletes every one in the ring."""
+    return [replace(entry, here=entry.here and bool(held(dirs, entry.first, entry.last)))
+            for entry in entries(dirs)]
 
 
 def waiting(dirs: paths.Dirs) -> list[Deletion]:

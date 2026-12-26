@@ -5,8 +5,7 @@ stop. Nothing here asks the recorder itself, so a status can be described while 
 runs and on a computer the status was copied from. Where the caller has asked the lock on the
 ring whether a recorder runs, it says what it was told (`held`).
 
-What a person is told of the deletions that the server has not carried out is here as well
-(`undeleted`).
+What a person is told of the deletions that are not finished is here as well (`undeleted`).
 """
 
 from __future__ import annotations
@@ -84,8 +83,9 @@ def moment(at: float, now: float) -> str:
 
 
 def undeleted(kept: list[Deletion], now: float) -> list[str]:
-    """A sentence for each deletion of `kept` that the server has not carried out: one whose
-    request waits, and one that it has refused for good, for as long as that is kept."""
+    """A sentence for each thing that is not done of the deletions in `kept`: the server has not
+    taken the request yet, it has refused it for good, for as long as that is kept, or something
+    of the stretch is still on this computer."""
     said = []
     for one in kept:
         what = (f"what this computer recorded from {moment(one.first, now)} to "
@@ -96,6 +96,10 @@ def undeleted(kept: list[Deletion], now: float) -> list[str]:
                         "itself.")
         elif one.request == CLOSED and not one.over(now):
             said.append(f"The server at {one.server} has not deleted {what}{one.refusal()}")
+        if one.here:
+            said.append(f"A deletion is not finished: something of {what} is still on this "
+                        "computer. Nothing of it is sent, and the recorder deletes it as soon as "
+                        "it can, while it runs.")
     return said
 
 

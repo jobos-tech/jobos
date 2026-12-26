@@ -8,6 +8,7 @@ status file that a recorder writes, and the flag that it looks at.
 """
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -29,6 +30,12 @@ T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the beginning of a period
 NOW = T0 + 1051  # 10:32:31
 TOKEN = "the-token-from-pairing"
 MINUTES = 600
+
+STILL_HERE = ("A deletion is not finished: something of what this computer recorded from {} to {} "
+              "is still on this computer. Nothing of it is sent, and the recorder deletes it as "
+              "soon as it can, while it runs.")
+"""What `jobos client status` and `jobos client leave` say of one whose recordings are not all gone,
+with the two ends of its stretch to be filled in."""
 
 
 class Clock:
@@ -196,6 +203,18 @@ class Computer(unittest.TestCase):
             return remove(path)
 
         return mock.patch.object(files, "remove", refused)
+
+    def unreadable(self):
+        """Let the file of the deletions be one that opens and cannot be read, as on a disk that
+        fails. The error of the system names no file then."""
+        read = files.read_json
+
+        def reads(path, default=None):
+            if Path(path) == deletions.deletions_file(self.dirs):
+                raise OSError(errno.EIO, "Input/output error")
+            return read(path, default)
+
+        return mock.patch.object(files, "read_json", reads)
 
     # The recorder
 

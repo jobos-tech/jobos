@@ -1,8 +1,10 @@
-"""What `jobos client status` says of the deletions that the server has not carried out."""
+"""What `jobos client status` says of the deletions that are not finished: what the server has not
+carried out, and what is still on this computer."""
 
 import unittest
 
-from jobos.client import deletions
+from jobos import files
+from jobos.client import deletions, pairing
 from tests import care_client_support as support
 
 T0, NOW = support.T0, support.NOW
@@ -30,7 +32,7 @@ class OfADeletion(support.Computer):
     def test_nothing_is_said_where_there_is_none(self):
         self.assertEqual(self.says(), [])
         self.deletion(FIRST, LAST, request=deletions.DONE)
-        self.assertEqual(self.says(), [], "what is still here is the recorder's to remove")
+        self.assertEqual(self.says(), [], "no recording of it is here, whatever was noted")
 
     def test_one_that_waits_for_the_server_with_its_stretch(self):
         said = (f"A deletion waits for the server at {self.known.server}: what this computer "
@@ -65,6 +67,47 @@ class OfADeletion(support.Computer):
         self.assertEqual(len(self.at(FIRST)), len("2026-03-14 10:20:00"), "with its date by then")
         self.clock.now += 1
         self.assertEqual(self.says(), [])
+
+    def test_one_of_which_something_is_still_on_this_computer(self):
+        said = support.STILL_HERE.format(self.at(FIRST), self.at(LAST))
+        for where in (None, self.aside()):
+            with self.subTest(where):
+                name = self.recording("v", FIRST, where=where)
+                self.deletion(FIRST, LAST, request=deletions.DONE)
+                self.assertEqual(self.says(), [said])
+                files.remove((where or self.root) / name)
+                self.assertEqual(self.says(), [], "it has gone since")
+                files.remove(deletions.deletions_file(self.dirs))
+
+    def test_both_sides_of_one_and_what_is_left_of_another(self):
+        """Also while the command is at work, which is less than a minute old."""
+        self.recording("v", FIRST)
+        self.deletion(FIRST, None, ago=0)
+        self.refused("not_allowed", "it does not")
+        waits, here, refused = self.says()
+        self.assertTrue(waits.startswith("A deletion waits for the server at "), waits)
+        self.assertEqual(here, support.STILL_HERE.format(self.at(FIRST), "now"))
+        self.assertTrue(refused.startswith("The server at "), refused)
+
+    def test_a_recording_that_no_deletion_will_remove_is_not_said_to_be_left_of_one(self):
+        """It began in the stretch when all of that was gone: the clock had been set back."""
+        self.recording("v", FIRST)
+        self.deletion(FIRST, LAST, here=False)
+        [waits] = self.says()
+        self.assertTrue(waits.startswith("A deletion waits for the server at "))
+
+    def test_what_is_still_here_is_said_of_a_computer_that_is_not_paired(self):
+        self.recording("v", FIRST)
+        self.deletion(FIRST, LAST, known=None)
+        pairing.clear(self.dirs)
+        self.assertIn("\n" + support.STILL_HERE.format(self.at(FIRST), self.at(LAST)) + "\n",
+                      self.command("status")[1])
+
+    def test_entries_that_cannot_be_read_are_named(self):
+        with self.unreadable():
+            status, _out, err = self.command("status")
+        self.assertEqual((status, err), (1, (f"jobos: {deletions.deletions_file(self.dirs)} cannot "
+                                             "be used: Input/output error\n")))
 
     def test_it_is_said_of_a_computer_that_is_no_longer_paired(self):
         self.refused("left")

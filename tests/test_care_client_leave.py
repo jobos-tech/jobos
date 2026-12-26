@@ -167,6 +167,42 @@ class TheCommand(Leaves):
         self.assertEqual(self.command("leave"),
                          (0, "This computer no longer records for Acme Ltd.\n", ""))
 
+    def test_it_says_what_is_still_on_this_computer(self):
+        """Behind what the server did not take. What it had refused before is for `jobos client
+        status` to say."""
+        used = [self.recording("v", FIRST), self.recording("v", T0)]
+        self.deletion(FIRST, LAST)
+        self.deletion(T0, FIRST, request=deletions.CLOSED, reason="too_old", closed=NOW)
+        self.server.away = True
+        with self.in_use(*used):
+            status, out, err = self.command("leave", "--delete-recordings")
+        self.assertEqual((status, err), (0, ""))
+        refused, *here = out.splitlines()[2:]
+        self.assertTrue(refused.startswith(f"The server at {self.known.server} has not deleted "
+                                           f"what this computer recorded from {self.at(FIRST)} "))
+        self.assertEqual(here, [support.STILL_HERE.format(self.at(FIRST), self.at(LAST)),
+                                support.STILL_HERE.format(self.at(T0), self.at(FIRST))])
+        self.assertEqual(self.command("leave")[1].splitlines(),
+                         ["This computer was not paired.", *here], "and as long as it is here")
+
+    def test_what_the_leaving_has_deleted_is_not_said_to_be_here(self):
+        self.recording("v", FIRST)
+        self.deletion(FIRST, LAST)
+        self.server.away = True
+        out = self.command("leave", "--delete-recordings")[1]
+        self.assertEqual(self.in_the_ring(), [])
+        self.assertIn("\nThe server at ", out)
+        self.assertNotIn("A deletion is not finished", out)
+
+    def test_entries_that_cannot_be_read_are_named_and_the_computer_stays_paired(self):
+        """What waits for the server could not be asked for later."""
+        for words in ((), ("--delete-recordings",)):
+            with self.subTest(words), self.unreadable():
+                self.assertEqual(self.command("leave", *words), (1, "", (
+                    f"jobos: {deletions.deletions_file(self.dirs)} cannot be used: Input/output "
+                    "error\n")))
+        self.assertEqual((pairing.load(self.dirs), self.server.requests), (self.known, []))
+
 
 if __name__ == "__main__":
     unittest.main()

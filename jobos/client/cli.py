@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -208,7 +209,10 @@ def _leave(args: argparse.Namespace) -> int:
         print(f"This computer no longer records for {_job(left.known)}.")
         if _SERVER[left.server]:
             print(_SERVER[left.server])
-    for line in describe.undeleted(left.deletions, time.time()):
+    # What the server did not take, and then what is still on this computer now that it has left.
+    there = [replace(one, here=False) for one in left.deletions]
+    here = [replace(one, request=None) for one in deletions.as_they_stand(dirs)]
+    for line in describe.undeleted([*there, *here], time.time()):
         print(line)
     unsent = left.recordings
     if unsent:
@@ -469,7 +473,7 @@ def _status(args: argparse.Namespace) -> int:
     still = None if known is None else run.standstill(dirs, known)
     if still is not None:
         print(still.why(known.server), still.waits(runs, time.time()))
-    for line in describe.undeleted(deletions.entries(dirs), now):
+    for line in describe.undeleted(deletions.as_they_stand(dirs), now):
         print(line)
     held = found["ring"]
     # The ring keeps the newest recording of each track, delivered or not.
