@@ -1,9 +1,10 @@
 """The worker of the client that makes a pass of the reader once a minute.
 
-Its steps are taken one at a time here, with a clock that the test moves. The last class lets
-it run in its thread, as `jobos client run` does.
+Its steps are taken one at a time here, with a clock that the test moves. The last two classes
+let it run in its thread, as `jobos client run` does, by the computer's own clock.
 """
 
+import contextlib
 import json
 import logging
 import threading
@@ -548,12 +549,52 @@ class WhatNobodyExpected(Case):
         self.assertEqual(len(self.starts), 1)
 
 
-class InItsThread(Case):
+UP_FOR = (60.0, 30 * 86400.0)
+"""How long ago the computer was started, in seconds: a minute, and a month."""
+
+
+@contextlib.contextmanager
+def up_for(seconds):
+    """A computer that was started `seconds` ago: `time.monotonic` reads that at first, and goes
+    on from there. Yields a function that lets as many seconds more go by at once as it is
+    given."""
+    real, gone = time.monotonic, [seconds]
+    began = real()
+    with mock.patch.object(time, "monotonic", lambda: real() - began + sum(gone)):
+        yield gone.append
+
+
+class ByTheRealClock(Case):
+    """The worker is the one that the client makes, so its clock is the `time` module. The
+    stand-in judges the worker's deadlines by that clock too, as the browser itself does.
+
+    `time.monotonic` counts from the start of the computer, and the clock of a test from a number
+    of its own. By that one, every deadline would have passed before it was set on a computer
+    that was started a few minutes ago, and none would ever pass on one that has run for days.
+    """
+
+    def shows(self, *chats, **how):
+        super().shows(*chats, **how)
+        # Looked up at each step, because `up_for` puts another function in its place.
+        self.chrome.clock = lambda: time.monotonic()
+
+    def on_a_computer_of_any_age(self, happens):
+        """Run the test `happens` on a computer that was started a minute ago and on one that
+        has run for a month, each with a job of its own."""
+        for seconds in UP_FOR:
+            with self.subTest(seconds=seconds), up_for(seconds):
+                self.fresh()
+                happens()
+                # The last deadline is that of the end. It says which clock the worker read.
+                self.assertGreater(self.chrome.deadline, seconds)
+                self.assertLess(self.chrome.deadline, seconds + 600)
+
+
+class InItsThread(ByTheRealClock):
     """The worker as `jobos client run` starts it."""
 
     def setUp(self):
         super().setUp()
-        self.delivered = threading.Semaphore(0)
         real = Api.reader_pass
 
         def sent(api, delivery):
@@ -566,6 +607,10 @@ class InItsThread(Case):
                       mock.patch.object(run, "ChromeUse", lambda job, dirs: self.browser(job))):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def fresh(self):
+        super().fresh()
+        self.delivered = threading.Semaphore(0)
 
     def running(self):
         thread = run.start(self.stop, self.dirs)
@@ -584,6 +629,26 @@ class InItsThread(Case):
         self.assertEqual(self.chrome.shown(), [])
         self.assertEqual(self.chrome.calls[-1], ("end",))
         self.assertEqual(len(self.filed()), 10)
+
+    def test_it_reads_and_ends_however_long_ago_the_computer_was_started(self):
+        self.on_a_computer_of_any_age(self.test_it_reads_until_the_client_ends)
+
+    def test_a_pass_whose_time_is_up_ends_and_a_later_one_reads(self):
+        """The second frame of the first pass, which is the first one in a chat, takes longer
+        than a pass has."""
+        with up_for(60.0) as goes_by:
+            self.chrome.when["frame", 2] = lambda: goes_by(100)
+            thread = self.running()
+            for _ in range(3):
+                self.assertTrue(self.delivered.acquire(timeout=20))
+            self.stop.set()
+            thread.join(20)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual([line for line in self.lines if line.startswith("the reader")], [
+            "the reader does not work: failed: 1 chat could not be read: 1 deadline.",
+            "the reader works again"])
+        self.assertEqual(len(self.filed()), 10)
+        self.assertEqual(self.chrome.shown(), [])
 
     def test_a_stop_ends_the_wait_for_the_next_pass(self):
         with mock.patch.object(run, "LOOK", 600), mock.patch.object(run, "EVERY", 600):
@@ -607,7 +672,7 @@ class InItsThread(Case):
         self.assertNotIn("Ada", "\n".join(self.lines))
 
 
-class InTheClient(Case):
+class InTheClient(ByTheRealClock):
     """`jobos client run`, with a recorder that records nothing and ends by itself."""
 
     def runs(self, ends):
@@ -632,9 +697,14 @@ class InTheClient(Case):
     def test_the_client_reads_while_it_records_and_closes_the_tab_at_its_end(self):
         self.runs(self.filed)
         self.assertEqual(len(self.filed()), 10)
+        self.assertEqual(self.chrome.shown(), [])
         self.assertEqual(self.chrome.calls[-1], ("end",))
         self.assertEqual([thread.name for thread in threading.enumerate()
                           if thread.name == "reader"], [])
+
+    def test_the_client_reads_and_ends_however_long_ago_the_computer_was_started(self):
+        self.on_a_computer_of_any_age(
+            self.test_the_client_reads_while_it_records_and_closes_the_tab_at_its_end)
 
     def test_the_end_of_the_client_waits_for_the_reader_some_seconds_and_no_longer(self):
         reader = mock.Mock()

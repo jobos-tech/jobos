@@ -155,6 +155,7 @@ class Chrome(StandIn):
     A tab that is loaded or closed while the person looks at it fails the test, as a click
     and a key there do.
 
+    `clock` is the one by which whoever works with the browser sets its deadlines.
     `directory` is where the lease on the browser is taken, as `ChromeUse` has it.
     """
 

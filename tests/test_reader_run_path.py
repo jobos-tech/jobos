@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest import mock
 
+from jobos.client.reader import browser as browsers
 from jobos.client.reader import cli as reader_cli
 from jobos.client.reader import run
 from jobos.client.reader.browser import ChromeUse
@@ -108,7 +109,11 @@ class FromTheSwitchToATask(Served):
             return ChromeUse(job, tool, dirs=self.home("laptop"), home=self.tmp / "person",
                              env={}, redraw=Redraw(env={}, platform="none"))
         self.begins(browser)
-        with mock.patch.object(subprocess, "Popen") as started, \
+        # The worker sets the deadline of the end by the test's clock, so the browser has to judge
+        # it by that one. By the computer's own, the time would be up on any that has run for a
+        # while, and the end would be given up before it could start anything.
+        with mock.patch.object(browsers, "time", self.site.clock), \
+                mock.patch.object(subprocess, "Popen") as started, \
                 self.assertLogs("jobos.client", "WARNING") as told:
             for _ in range(3):
                 self.assertEqual(self.passes()["error"], "not_connected")
