@@ -751,11 +751,11 @@ class Commands(Case):
                 + ["-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
                           "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
                           "out_color_primaries=bt709:out_color_transfer=bt709"]
-                + "-c:v h264_vaapi -rc_mode CQP -qp 26 -bf 0 -g 60".split() + out + ["v.mkv"])
+                + "-c:v h264_vaapi -rc_mode CQP -qp 26 -bf 0 -g 150".split() + out + ["v.mkv"])
         video.encoder = "libx264"
         self.assertEqual(
             video.video_command("v.mkv"),
-            base + grab + ("-c:v libx264 -preset veryfast -crf 28 -g 60 -keyint_min 60 "
+            base + grab + ("-c:v libx264 -preset veryfast -crf 28 -g 150 -keyint_min 150 "
                            "-pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2").split()
             + out + ["v.mkv"])
         self.assertEqual(
@@ -795,7 +795,7 @@ class Commands(Case):
         fps = float(command[command.index("-framerate") + 1])
         self.assertEqual(fps, 30)
         self.assertEqual(command[command.index("-c:v") + 1], "libx264")
-        self.assertEqual(int(command[command.index("-g") + 1]), fps * 2)
+        self.assertEqual(int(command[command.index("-g") + 1]), fps * 5)
         # One file, which the supervisor replaces on the clock, flushed with every packet so
         # that its growth shows.
         self.assertNotIn("-segment_atclocktime", command)
@@ -896,7 +896,7 @@ class Encoder(Case):
         self.assertEqual(command[command.index("-framerate") + 1], "30")
         self.assertEqual(command[command.index("-c:v") + 1], "h264_vaapi")
         self.assertEqual(command[command.index("-qp") + 1], "26")
-        self.assertEqual(command[command.index("-g") + 1], "60")
+        self.assertEqual(command[command.index("-g") + 1], "150")
         self.assertEqual(command[command.index("-bf") + 1], "0")
         filters = command[command.index("-vf") + 1]
         self.assertEqual(filters, S.VAAPI_FILTERS)

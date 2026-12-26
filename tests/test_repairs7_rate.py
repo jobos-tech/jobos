@@ -27,7 +27,8 @@ class PicturesASecond(shared.Case):
             return command[command.index(word) + 1]
 
         grab = S.Writer("video", "v", cfg, None).video_command("v.mkv")
-        capture, _ = their.recorder_of(their.settings(Path(self.tmp), fps=cfg["fps"]))
+        capture, _ = their.recorder_of(their.settings(
+            Path(self.tmp), fps=cfg["fps"], gop_seconds=cfg["gop_seconds"]))
         capture.session = ("5", "wayland")
         asked = capture.feeder_command()
         pipeline = " ".join(their.linux.pipeline(3, 5, *asked[asked.index("feed") + 2:]))
@@ -37,12 +38,12 @@ class PicturesASecond(shared.Case):
                 "encoded": (encoded, apart),
                 "dated": after(capture.video_arguments()[1], "-framerate")}
 
-    def test_ten_are_taken_and_a_key_frame_comes_every_two_seconds(self):
-        self.assertEqual(self.rates(), {"grab": ("10", "20"), "encoded": ("10", "20"),
+    def test_ten_are_taken_and_a_key_frame_comes_every_five_seconds(self):
+        self.assertEqual(self.rates(), {"grab": ("10", "50"), "encoded": ("10", "50"),
                                         "dated": "10"})
 
     def test_a_persons_own_number_is_taken(self):
-        self.assertEqual(self.rates(fps=30), {"grab": ("30", "60"), "encoded": ("30", "60"),
+        self.assertEqual(self.rates(fps=30), {"grab": ("30", "150"), "encoded": ("30", "150"),
                                               "dated": "30"})
 
 

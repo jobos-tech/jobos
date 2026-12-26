@@ -171,8 +171,16 @@ def defaults() -> dict:
         # processor on a Wayland desktop on which nothing moved but the clock; ten took 14
         # percent.
         "fps": 10,
-        # A keyframe this often keeps a seek close to the moment that was asked for.
-        "gop_seconds": 2,
+        # Seconds from one keyframe to the next. Keyframes are most of what a still screen
+        # takes. At the rate of ten minutes on Linux, with 1920 by 1080 pixels, eight hours of
+        # one take 0.68 GB with a keyframe every two seconds, 0.34 GB with one every five and
+        # 0.22 GB with one every ten; a desk at work takes 4.8, 2.8 and 2.2 GB. The picture of
+        # a moment is decoded from the keyframe before it: `jobos server frame` took 0.2
+        # seconds with one every five seconds, as with one every two. Where ffmpeg cuts the
+        # files, each begins with the first keyframe after its boundary, so a larger number
+        # has to stay well below `LATE_SECONDS` of `jobos.server.timeline`, or the server takes
+        # the files apart.
+        "gop_seconds": 5,
         # The encoder of the X11 grab. `auto` takes VA-API if a test encode on `vaapi_device`
         # succeeds at the first start, and libx264 otherwise; `vaapi` or `libx264` fixes one.
         "video_encoder": "auto",
