@@ -155,6 +155,18 @@ class ByAComputer(Case):
         self.assertEqual((deletion.CLIENT_HOURS, deletion.AHEAD_SECONDS), (24, 300))
         self.assertIn("more than 300 seconds ahead", said)
 
+    def test_the_document_gives_the_answer_to_a_delivery_that_is_turned_away(self):
+        section = protocol.requests()["PUT /v1/segments/<name>"]
+        said = [(int(cells[0]), cells[1].strip("`")) for cells in protocol.rows(section, "Status")
+                if "deleted" in cells[1]]
+        self.asks(self.client, T0 + 10, T0 + 20)
+        name = ring.segment_name(ring.VIDEO, T0)
+        status, answer = self.ask("PUT", f"/v1/segments/{name}", self.token, headers={
+            "Content-Range": "bytes */100", "X-JobOS-SHA256": "0" * 64})
+        self.assertEqual(said, [(status, protocol.json.dumps(answer).replace("100", "<total>"))])
+        self.assertIn(f"{ring.LATE_SECONDS} seconds after the end of its period",
+                      " ".join(section.split()))
+
 
 class ByTheOwner(Case):
     def setUp(self):

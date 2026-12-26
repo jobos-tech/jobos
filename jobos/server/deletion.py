@@ -76,6 +76,37 @@ GROUP = 100
 """How many lines of the work are struck in one transaction, each of which waits for the disk. A
 line that was done and is not struck when the server ends is done again, and finds nothing."""
 
+REMOVED = {
+    "segments": "the rows of the removed recordings go",
+    "sound": "what was measured of a removed recording of the sound goes with it",
+    "meetings": "those that were heard in a removed recording are looked for again in the sound "
+                "that is left",
+    "notes": "the records of those meetings go unless the owner keeps them, and the record of a "
+             "day where the owner names it; facts, documents and the brief are kept",
+}
+"""The tables of the records that lose what they hold of a deleted stretch, each with what goes."""
+
+KEPT = {
+    "meta": "the form of the records, and how many deliveries there were",
+    "jobs": "a job is not made of its recordings",
+    "clients": "who is paired; the last report of a computer counts what its ring holds, and the "
+               "next one replaces it",
+    "pairings": "digests of the codes that computers were paired with",
+    "conversations": "what was read of the person's chats, which is not made of recordings",
+    "messages": "as `conversations`",
+    "tasks": "as `conversations`, with what was done about it",
+    "drafts": "as `conversations`, with what an agent wrote for it",
+    "readers": "how the readers of the chats are doing",
+    "reader_events": "as `readers`",
+    "reader_since": "as `readers`",
+    "deletions": "what was deleted, when and at whose word",
+    "deletion_work": "what a deletion has left to do; none of it stays when it is done",
+    "deleted": "the names of the removed recordings, which turn a later delivery away",
+}
+"""The tables that a deletion leaves alone, each with why. A table that stands in neither list fails
+a test (`tests/test_care_records_tables.py`): whoever adds one that is filled from recordings has to
+have a deletion remove what it holds."""
+
 _REQUEST = re.compile(r"[0-9a-f]{32}")
 
 _PICTURE = re.compile(r"[A-Za-z0-9_-]+-([0-9]+)\.jpg")

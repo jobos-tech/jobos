@@ -220,18 +220,43 @@ out of the records, and the delivery is taken all the same.
 | Status | Body | When |
 |---|---|---|
 | 200 | `{"complete": true, "received": <total>}` | The server holds this file: one of this name, digest and size is in its archive. It says so to a question and to a piece alike, and reads nothing of a piece. |
+| 200 | `{"complete": true, "received": <total>, "deleted": true}` | The server takes no copy of this recording, because [a person had it deleted](#what-was-deleted-stays-deleted). It says so to a question and to a piece alike, and drops what a piece brings. |
 | 200 | `{"complete": false, "received": <n>}` | To a question: `<n>` bytes of this delivery have arrived, 0 where none has. |
 | 202 | `{"complete": false, "received": <n>}` | To a piece: it is added, and the server now has the first `<n>` bytes. |
 | 201 | `{"complete": true, "received": <total>}` | The last byte is there, the digest of what arrived is the one announced, and the file is in the archive. Said to the piece that brings the last byte, and to a question about a delivery whose last byte arrived earlier without the delivery being finished. |
 
-`complete: true` is the server's word that it has the file, byte for byte. Until a client has
-read it, the file is not delivered.
+`complete: true` says that the client has nothing more to send for this name. Until a client has
+read it, the file is not delivered. Where no `deleted` stands beside it, it is also the server's
+word that it has the file, byte for byte.
 
 The server says of a file that it holds it only while the file lies in its archive with the
 size that was noted for it. A file that is gone from there counts as one that was never
 delivered: a question about it is answered with `complete: false`, and the client sends it
 again. That is so as well for a picture file that the server deleted itself because it keeps
 video for a limited number of days.
+
+### What was deleted stays deleted
+
+A person can have a stretch of time deleted on the server: its owner there, or the client itself
+with [`POST /v1/delete`](#post-v1delete). From then on the server takes no recording that the
+deletion covers. It answers every request that delivers one with `deleted: true`, which says that
+it holds no copy, by a person's word. `complete` stands beside it, so a client that does not know
+`deleted` goes on with its next recording. One that knows it deletes its own copy at once.
+
+A deletion covers two kinds of recording:
+
+- One that it removed from the server. The server knows it by its name, whatever end is reported
+  for it now.
+- One that may hold a moment of the deleted stretch, as the request describes it: from the start
+  that its name gives to the end that `X-JobOS-Ended` reports. Without that header, or with a value
+  that is left out of the records, the recording is judged as if it went on until 10 seconds after
+  the end of its period. So one that had ended before the stretch is taken where its client says
+  when it ended, and may be turned away where it does not.
+
+A deletion holds for the computer and not for one pairing. A client that was paired anew for the
+same job under the same name is covered as its earlier pairing was; under another name it is
+another computer to the server. A deletion of a whole job covers every client of the job, also one
+that is paired later.
 
 | Status | `error` | When |
 |---|---|---|
@@ -264,7 +289,8 @@ recording holds every second from its start to its end, both included. Its end i
 its delivery reported, and a recording whose end the server does not know may reach 10 seconds
 past the end of its period. The transcripts of the meetings that were heard in these recordings
 go with them, and so do the records that were written of those meetings. What an earlier pairing
-of the same computer delivered stays: the server's owner can delete it.
+of the same computer delivered stays: the server's owner can delete it. What the client delivers
+of the stretch later [is turned away](#what-was-deleted-stays-deleted).
 
 | Status | Body | When |
 |---|---|---|

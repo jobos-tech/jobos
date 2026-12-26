@@ -117,6 +117,9 @@ An arrival says that a recording is new to the pass. It does not say these thing
   recording whose file it has deleted comes without a `path`. A deletion gives no new number,
   so nothing tells a pass that the file of a recording it has seen is gone. A file can also go
   between the answer and the moment at which the pass opens it.
+- **Whether a person had it deleted.** The owner, or the person at a recorded computer, can have
+  a stretch of time deleted. Its recordings are gone then with their numbers, and `arrived` gives
+  them to no pass that asks later. A pass that has seen one is not told.
 - **Which hours are covered.** A computer that was away delivers what it recorded meanwhile
   when it is back, so a later arrival can be an earlier recording. How far a pass has worked
   through the arrivals and which hours it has covered are two things, and a pass that speaks of
@@ -157,7 +160,7 @@ these words:
 | `code` | Why |
 |---|---|
 | `no_picture` | nothing was recorded at that moment |
-| `not_kept` | the server has deleted the video of that time |
+| `not_kept` | the server has deleted the video of that time, for its age or at a person's word |
 | `several_clients` | more than one computer recorded then, and `clients` has to name one |
 | `no_ffmpeg` | the server finds no ffmpeg |
 | `timeout` | ffmpeg took longer than half a minute |
@@ -169,9 +172,9 @@ and closed to other accounts where the system has such a mode. JobOS never reads
 deletes anything in it.
 
 So everything that becomes of the files there is the pass's business. When the server deletes
-old video, or when a person deletes the recordings of a job, what a pass derived from them
-stays until the pass removes it, and what it keeps outlives the package when that is
-uninstalled.
+old video, or when a person has a stretch of a job's recordings deleted, what a pass derived
+from them stays until the pass removes it, and what it keeps outlives the package when that is
+uninstalled. `jobos server delete` says so before it asks.
 
 The arrival that a pass keeps there is a number of the server's records, the file `server.db`
 in the data directory. Where a person puts an older copy of that file back, numbers that were

@@ -470,7 +470,7 @@ class Answers(Case):
         digest, size = listener.sha(data), len(data)
         said = {(int(cells[0]), cells[1].strip("`"))
                 for cells in rows(requests()["PUT /v1/segments/<name>"], "Status")
-                if cells[1].startswith("`{")}
+                if cells[1].startswith("`{") and "deleted" not in cells[1]}
         had = set()
 
         def answered(content_range, body=b"", used=digest, name=listener.NAME):
