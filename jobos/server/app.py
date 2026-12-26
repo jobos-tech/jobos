@@ -655,6 +655,12 @@ class Listener(ThreadingHTTPServer):
 
     allow_reuse_address = False     # `server_bind` sets what the system needs itself
 
+    # How many connections may wait until they are taken: 128 is the most that macOS allows
+    # where nobody has set it otherwise. Before Python 3.15 `socketserver` asks for five, and
+    # macOS refuses a connection that finds no place, where Linux lets it wait. A person who
+    # moved quickly along the bar of a day on a Mac was told that the server does not answer.
+    request_queue_size = 128
+
     def server_bind(self) -> None:
         for level, name, value in socket_options(os.name):
             self.socket.setsockopt(level, name, value)
