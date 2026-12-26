@@ -135,8 +135,8 @@ def settings(dirs: paths.Dirs) -> dict:
     setting whose value is not of its kind is left out, so that the command goes on with
     what the server does without that setting. A key that `KINDS` does not have is kept as
     it is. The server itself starts with `checked_settings`, which refuses such a file and
-    such a value. Nothing is said here of what was left out: a command of the server reads
-    through `command_settings`, which says it.
+    such a value. Nothing is said here of what was left out: the commands of the server and
+    `jobos hermes install` read through `command_settings`, which says it.
     """
     found = files.read_json(dirs.config / "server.json", default={})
     if not isinstance(found, dict):
