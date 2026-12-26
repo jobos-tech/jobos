@@ -1239,8 +1239,10 @@ class Ring:
 
 # -- entry ---------------------------------------------------------------------------------
 
-def cannot_start(cfg: dict) -> str | None:
-    """Why a recorder with these settings cannot work, in one line; None when it can.
+def cannot_start(cfg: dict, *, ffmpeg: bool = True) -> str | None:
+    """Why a recorder with these settings cannot work, in one line; None when it can. With
+    `ffmpeg` false the settings alone are judged and ffmpeg is not looked for, for a caller
+    whose `PATH` need not be the one that the recorder will have.
 
     Said before the start, and not by the first writer that fails once recording is allowed.
     The capture module of a package is loaded for it. Its object is made by `Ring`, once the
@@ -1253,7 +1255,7 @@ def cannot_start(cfg: dict) -> str | None:
     refused = modules.refused(cfg)
     if refused:
         return refused
-    if programs.find(cfg["ffmpeg"]) is None:
+    if ffmpeg and programs.find(cfg["ffmpeg"]) is None:
         return f"cannot find ffmpeg ({cfg['ffmpeg']}): install it, or name it in the settings"
     return None
 

@@ -394,6 +394,8 @@ def _came_up(role: str) -> bool:
 def _refusal(role: str) -> str | None:
     """The sentence with which the program of `role` would refuse its settings if it were
     started now, as that program prints it after `jobos: `. None where it would take them.
+    What the recorder's settings name to record with is looked at too, and an ffmpeg that is
+    not found is left out: that is no matter of the settings alone (`_lacks_ffmpeg`).
 
     The settings are read as the program reads them when it starts: the server's file, the
     address in it and the days in it as `jobos.server.run.serve` does, and the recorder's
@@ -414,10 +416,11 @@ def _refusal(role: str) -> str | None:
 
     settings = supervisor.settings_path()
     try:
-        supervisor.load_config(settings)
+        cfg = supervisor.load_config(settings)
     except (OSError, ValueError) as error:
         return f"cannot read {settings}: {error}"
-    return None
+    reason = supervisor.cannot_start(cfg, ffmpeg=False)
+    return f"{reason} ({settings})" if reason else None
 
 
 def _ffmpeg(role: str) -> str:
