@@ -34,11 +34,14 @@ from __future__ import annotations
 
 import copy
 import functools
+import http.client
+import json
 import logging
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Collection
+from urllib.parse import urlsplit
 
 from jobos import entrypoints, files, programs
 from jobos.server import engines, timeline
@@ -60,6 +63,18 @@ PAUSE_MOST = 300.0
 LASTED = 600.0
 """A run that lasted this many seconds was a good one: when it fails, the pauses begin anew."""
 
+REQUEST_SECONDS = 30.0
+"""How long the server has to answer a request of a pass, once it has shown that it holds the
+owner token."""
+
+
+class RequestError(Exception):
+    """A request of a pass that got no answer. `code` is a stable word for why."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
 
 class Context:
     """What a pass is given when it is made.
@@ -70,11 +85,13 @@ class Context:
     directory. It is made here, closed to other accounts where the system has such a mode,
     and JobOS never reads, writes or deletes anything in it.
 
+    `request` makes the requests of the server's owner, which the docstring of
+    `jobos.server.app` lists. With them a pass reads what the server derived itself, such as a
+    job's meetings, and writes a note where the owner's commands and the job's agent find it.
     `server` is the address at which the running server answers on this computer, such as
-    `http://127.0.0.1:8760`, and `owner_token` the token that it takes for the requests of its
-    owner, which the docstring of `jobos.server.app` lists. With the two a pass reads what the
-    server derived itself, such as a job's meetings, and writes a note where the owner's
-    commands and the job's agent find it.
+    `http://127.0.0.1:8760`, and `owner_token` the token that it takes for these requests.
+    The two are for a request that `request` cannot make, and code that sends the token itself
+    has to ask for the proof first, as `request` does.
     """
 
     def __init__(self, name: str, options: dict, store: Store, archive: Archive, ffmpeg: str,
@@ -138,6 +155,60 @@ class Context:
         word: `no_picture`, `not_kept`, `several_clients`, `no_ffmpeg` or `timeout`.
         """
         return timeline.frame(self._store, self._archive, job, at, clients, width, self._ffmpeg)
+
+    def request(self, method: str, path: str, body: dict | None = None) -> tuple[int, Any]:
+        """Make one of the owner's requests of the server. Returns the status of the answer,
+        which can be a refusal, and what the answer holds, read as JSON. `path` has the
+        request's query in it, and `body` is sent as JSON where there is one.
+
+        The owner's token goes with the request. So what listens at `server` first has to show
+        that it holds the token, each time, as it has to for JobOS's own commands
+        (`running.holds_token`). The server stops listening before it waits for the passes,
+        and another program can have its port from then on. The proof is what a late request
+        rests on, so whether the server is about to end is not looked at.
+
+        Where there is no answer, the error that is raised has a `code`, a stable word:
+        `no_proof` where what listens did not show that it holds the token, which it is then
+        not sent, and `no_answer` where nothing answers. A server that takes longer than
+        `REQUEST_SECONDS` counts as one that does not answer, and may have done what it was
+        asked. An answer that is not JSON, as a picture, raises the `ValueError` of its
+        reading.
+        """
+        # That module imports the one that starts the passes, so it is looked up here.
+        from jobos.server import running
+
+        address = urlsplit(self.server)
+        if not running.holds_token(address.hostname, address.port, self.owner_token):
+            # It is a no as well where nothing answers, which this question finds out without
+            # the token.
+            try:
+                self._ask(running.ANSWER_SECONDS, "GET", "/v1/health")
+            except http.client.HTTPException:
+                pass        # something answers that speaks no HTTP
+            raise RequestError("no_proof", f"what answers at {self.server} did not show that it "
+                                           "holds the owner's token, which was not sent to it")
+        headers = {"Authorization": f"Bearer {self.owner_token}"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        status, answer = self._ask(REQUEST_SECONDS, method, path,
+                                   None if body is None else json.dumps(body), headers)
+        return status, json.loads(answer)
+
+    def _ask(self, seconds: float, method: str, path: str, body: str | None = None,
+             headers: dict | None = None) -> tuple[int, bytes]:
+        """One request to whatever listens at `server`, over a connection of its own: the
+        status and the bytes of the answer. Nothing goes through a proxy. Raises `RequestError`
+        where no answer comes within `seconds`."""
+        connection = http.client.HTTPConnection(urlsplit(self.server).netloc, timeout=seconds)
+        try:
+            connection.request(method, path, body, headers or {})
+            response = connection.getresponse()
+            return response.status, response.read()
+        except OSError as error:
+            raise RequestError("no_answer", f"nothing answers at {self.server}: "
+                                            f"{error}") from error
+        finally:
+            connection.close()
 
 
 def options(settings: dict) -> dict[str, dict]:

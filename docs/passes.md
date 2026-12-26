@@ -65,8 +65,9 @@ everything that JobOS promises a pass.
 | `context.clients()` | `list` of objects | [the paired computers](#the-computers) of every job |
 | `context.arrived(after, limit=100, job=None)` | `list` of `dict` | [the recordings](#the-recordings) that arrived after a number |
 | `context.frame(job, at, clients=None, width=None)` | `bytes` | [the screen](#the-screen-at-a-moment) of a job at a moment |
+| `context.request(method, path, body=None)` | `int` and `dict` | [one of the owner's requests](#the-owners-requests), made of the server: the status of its answer and what the answer holds |
 | `context.server` | `str` | the address at which the server answers on this computer, such as `http://127.0.0.1:8760` |
-| `context.owner_token` | `str` | the owner's token, which opens [the owner's requests](#the-owners-requests) there |
+| `context.owner_token` | `str` | the owner's token, for a request that `request` cannot make; code that sends it [asks for the proof first](#the-owners-requests) |
 
 Every time is a number of seconds since 1970. The server's log shows the time and the text of
 a line and not the logger, so a line of a pass says itself which pass it is from.
@@ -181,48 +182,51 @@ begin again at 0.
 ### The owner's requests
 
 The server answers some requests for its owner alone: a job's meetings and their transcripts,
-its notes, its tasks. With `server` and `owner_token` a pass makes them, over HTTP as the Hermes
-plugin does:
+its notes, its tasks. With `request` a pass makes them of the server that it runs in. The call
+gives the status of the answer and what the answer holds, read as JSON:
 
 ```python
-import http.client
-import json
-from urllib.parse import urlsplit
-
-
-def ask(context, method, path, body=None):
-    connection = http.client.HTTPConnection(urlsplit(context.server).netloc, timeout=30)
-    try:
-        connection.request(method, path, body and json.dumps(body),
-                           {"Authorization": f"Bearer {context.owner_token}"})
-        response = connection.getresponse()
-        return response.status, json.loads(response.read())
-    finally:
-        connection.close()
+status, answer = context.request("GET", "/v1/owner/jobs/acme/meetings")
 ```
 
 A note is the way for a pass to put a result where the owner's commands and the job's agent
-find it:
+find it. What a request takes is a `dict`, which is sent as JSON:
 
 ```python
-ask(context, "POST", "/v1/owner/jobs/acme/notes",
-    {"kind": "fact", "title": "Hours in March", "text": "212 hours were recorded."})
+context.request("POST", "/v1/owner/jobs/acme/notes",
+                {"kind": "fact", "title": "Hours in March", "text": "212 hours were recorded."})
 ```
+
+A refusal is an answer too: for a job that does not exist the status is 404, and the answer has
+`error`, a stable word, and `message`, a sentence.
 
 The top of [`jobos/server/app.py`](../jobos/server/app.py) lists the requests.
 [`notes.py`](../jobos/server/notes.py) and [`tasks_api.py`](../jobos/server/tasks_api.py) beside
 it say what those for notes and for tasks take. No request adds a meeting or a task; a pass can
 store the draft of a reply to a task, and close one.
 
-The token opens every recording of every job, so it goes to that address and nowhere else:
+The owner's token goes with every request, and it opens every recording of every job. The server
+stops listening before it waits for the passes, and another program can have the port from then
+on. So before each request, `request` has what listens there show that it holds the token itself,
+as JobOS's own commands do. [Listener and tokens](../ARCHITECTURE.md#listener-and-tokens) says how
+it is shown and what that leaves open. A pass can therefore call `request` at any time, also once
+`stop` is set.
 
-- **Through no proxy.** `urllib.request` hands a request, with the token in it, to the proxy
-  that the environment names. `http.client` goes to the address itself.
-- **Not once `stop` is set.** The server stops listening before it waits for the passes, and
-  another program can have the port from then on. JobOS itself sends the token only to a
-  listener that has shown that it holds it
-  ([Listener and tokens](../ARCHITECTURE.md#listener-and-tokens)), and a pass can ask for the
-  same proof.
+Where there is no answer, the call raises an error whose attribute `code` is one of these words:
+
+| `code` | Why |
+|---|---|
+| `no_answer` | nothing answers there, or the answer took longer than half a minute; in that case the server may have done what was asked |
+| `no_proof` | what answers there did not show that it holds the token, and was not sent it |
+
+`server` and `owner_token` are for a request that `request` cannot make, such as one for a
+picture or a recording, whose answer is not JSON. Code of a pass's own that sends the token has
+to see to two things itself:
+
+- **The proof before each request.** Without it the token can go to the program that has the port
+  by then. The request for the proof is `GET /v1/owner/proof`, which takes no token.
+- **No proxy.** `urllib.request` hands a request, with the token in it, to the proxy that the
+  environment names. `http.client` goes to the address itself.
 
 ## What a pass has to do
 
@@ -287,8 +291,8 @@ end before `run` returns. A thread that goes on can keep the server's process fr
 - **What this document describes is what a pass can build on**, and it may change until JobOS
   has a first release, as the interface of the engines may. A recording and a computer can
   gain further keys and attributes at any time.
-- **The owner's requests change as JobOS needs.** A pass is promised the address and the token.
-  The requests themselves are promised to nobody
+- **The owner's requests change as JobOS needs.** A pass is promised `request`, the address and
+  the token. The requests themselves are promised to nobody
   ([what the protocol does not promise](protocol.md#what-is-not-promised)).
 - **The rest of JobOS is not promised to a pass at all.** A pass runs inside the server and can
   import everything in `jobos`, and whatever it takes from there can change or go with the
