@@ -18,7 +18,8 @@ on the next one waits, and none is canceled. The program says nothing by itself,
 its input ends, which is how an agent ends it.
 
 At a terminal a person has started it, who has nothing to say to it. They are told what it is,
-with the entry for the settings of an agent (`stanza`).
+with the entry for the settings of an agent (`stanza`), where the server's records have the job. A
+name that was mistyped would otherwise come to light in the agent, far from where it was typed.
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ from typing import BinaryIO
 
 from jobos import about, autostart, hermes, hermes_plugin, paths
 from jobos.hermes_plugin import schemas, section
+from jobos.server import run
+from jobos.server.store import Store, StoreError
 
 REVISIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 """The revisions of the protocol that an agent can name, the newest first. What this program
@@ -77,11 +80,30 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
 def _run(args: argparse.Namespace) -> int:
     if not sys.stdin.isatty():
         return _serve(args.job)
+    records = run.store_path(paths.dirs())
+    try:
+        # `Store` would make the file where there is none. Any other error, as that of a
+        # directory which is closed to this account, says no such thing and is `cli.main`'s.
+        records.stat()
+    except FileNotFoundError:
+        print(f"jobos: this account has no JobOS server on this computer, since {records} does "
+              "not exist; run this on the computer that runs the server, as the account that "
+              "owns it.", file=sys.stderr)
+        return 1
+    try:
+        store = Store(records)      # records that cannot be opened are refused
+        try:
+            job = store.job(args.job)["slug"]
+        finally:
+            store.close()
+    except StoreError as error:
+        print(f"jobos: {error}", file=sys.stderr)
+        return 1
     print("This program is for an AI agent, which starts it and speaks with it over its "
           "standard input and output, by the Model Context Protocol. It gives the agent the "
-          f"tools that look into what JobOS recorded for the job {args.job} and that keep the "
+          f"tools that look into what JobOS recorded for the job {job} and that keep the "
           "job's notes.\n\nAdd this to the settings of an agent on this computer. An agent whose "
-          f"settings have another form takes the same command and arguments.\n\n{stanza(args.job)}")
+          f"settings have another form takes the same command and arguments.\n\n{stanza(job)}")
     return 0
 
 

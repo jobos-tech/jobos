@@ -3,10 +3,12 @@ JobOS: the exchange of messages itself, whatever the tools are. The program is t
 started with pipes for its standard input and output as an agent starts it."""
 
 import contextlib
+import errno
 import io
 import json
 import os
 import queue
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -16,7 +18,9 @@ from pathlib import Path
 from unittest import mock
 
 import jobos
-from jobos import about, cli, mcp
+from jobos import about, cli, mcp, paths
+from jobos.server import run
+from jobos.server.store import Store, StoreError
 
 PACKAGE = str(Path(jobos.__file__).resolve().parent.parent)
 """The directory from which the program that a test starts imports JobOS."""
@@ -359,18 +363,52 @@ class Streams(Case):
 
 
 class AtATerminal(Case):
-    """A person who starts the program has nothing to say to it, and is told what it is for."""
+    """A person who starts the program has nothing to say to it, and is told what it is for.
+    The server's records are asked for the job first, so that a name that was mistyped is
+    refused here and does not get into the settings of an agent."""
 
-    def told(self, *words):
-        """What `jobos WORDS` prints at a terminal, from which nothing can be read here."""
+    def setUp(self):
+        super().setUp()
+        # An account of its own on each system, so that no test looks into the records of the
+        # account that runs it.
+        account = str(self.tmp / "account")
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": account, "USERPROFILE": account}))
+        for name in ("JOBOS_HOME", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                     "XDG_STATE_HOME"):
+            os.environ.pop(name, None)
+
+    def records(self, job, home=None):
+        """Make the records of a server that has the job, for this account or for a second
+        copy of JobOS under `home`. Their file."""
+        store = Store(self.place(home))
+        try:
+            store.add_job(job, "Acme Corp")
+        finally:
+            store.close()
+        return store.path
+
+    def place(self, home=None):
+        """Where the server of this account keeps its records, or that of a second copy."""
+        return run.store_path(paths.dirs({"JOBOS_HOME": str(home)} if home else None))
+
+    def said(self, *words):
+        """What `jobos WORDS` does at a terminal, from which nothing can be read here: its
+        status, what it prints and what it says of an error. It makes no file whatever it
+        says."""
         out, err = io.StringIO(), io.StringIO()
+        before = sorted(self.tmp.rglob("*"))
         with mock.patch.dict(os.environ), contextlib.redirect_stdout(out), \
                 mock.patch.object(sys, "stdin", mock.Mock(spec=["isatty"])), \
                 contextlib.redirect_stderr(err):
-            os.environ.pop("JOBOS_HOME", None)
             status = cli.main(list(words))
-        self.assertEqual((status, err.getvalue()), (0, ""))
-        return out.getvalue()
+        self.assertEqual(sorted(self.tmp.rglob("*")), before, "a file was made or removed")
+        return status, out.getvalue(), err.getvalue()
+
+    def told(self, *words):
+        """What it prints there for a job that the server has."""
+        status, out, err = self.said(*words)
+        self.assertEqual((status, err), (0, ""))
+        return out
 
     def stanza(self, *words):
         """The entry for an agent's settings that is printed there."""
@@ -378,6 +416,7 @@ class AtATerminal(Case):
         return json.loads(said[said.index("{"):])
 
     def test_it_says_what_it_is_and_prints_what_to_paste(self):
+        self.records("acme")
         said, what_to_do, stanza = self.told("mcp", "acme").split("\n\n")
         self.assertEqual(said, (
             "This program is for an AI agent, which starts it and speaks with it over its "
@@ -391,10 +430,10 @@ class AtATerminal(Case):
             "command": sys.executable, "args": ["-P", "-m", "jobos", "mcp", "acme"]}}})
 
     def test_the_entry_carries_the_home_of_a_second_copy(self):
+        self.records("globex", self.home)
         [entry] = self.stanza("--home", str(self.home), "mcp", "globex")["mcpServers"].items()
         self.assertEqual(entry, ("jobos-globex", {"command": sys.executable, "args": [
             "-P", "-m", "jobos", "--home", str(self.home), "mcp", "globex"]}))
-        self.assertFalse(self.home.exists(), "printing an entry made files")
 
     def test_what_the_entry_names_runs_in_the_directory_of_any_project(self):
         """An agent can start the program where the person works. Python looks for modules in
@@ -404,12 +443,74 @@ class AtATerminal(Case):
         project.mkdir()
         for name in ("jobos.py", "json.py", "argparse.py"):
             (project / name).write_text("raise SystemExit('a file of the project was run')\n")
+        self.records("acme", self.home)
         [entry] = self.stanza("--home", str(self.home), "mcp", "acme")["mcpServers"].values()
         done = subprocess.run(
             [entry["command"], *entry["args"]], cwd=project, env=environment("", self.tmp),
             input=json.dumps(Messages.PING).encode() + b"\n", capture_output=True, timeout=120)
         self.assertEqual((done.returncode, done.stderr), (0, b""))
         self.assertEqual(json.loads(done.stdout), Messages.PONG)
+
+    def test_the_job_is_named_by_the_short_name_that_the_records_have(self):
+        """That is the name by which the tools ask for the job. The records take no other form
+        of it today, so one that they would take is stood in for."""
+        self.records("acme")
+        with mock.patch.object(Store, "job", return_value={"slug": "acme", "name": "Acme Corp"}):
+            said, _, stanza = self.told("mcp", "Acme Corp").split("\n\n")
+        self.assertIn(" for the job acme and ", said)
+        [(name, entry)] = json.loads(stanza)["mcpServers"].items()
+        self.assertEqual((name, entry["args"][-2:]), ("jobos-acme", ["mcp", "acme"]))
+
+    def test_a_job_that_the_server_does_not_have_is_refused(self):
+        self.records("acme")
+        for job in ("globex", "acm", "acme-2", "ACME", " acme", "Acme Corp", ""):
+            with self.subTest(job=job):
+                self.assertEqual(self.said("mcp", job),
+                                 (1, "", f"jobos: there is no job called {job}\n"))
+
+    def test_where_there_are_no_records_it_names_the_computer_that_has_them(self):
+        for home in (None, self.home):
+            with self.subTest(home=home):
+                self.assertEqual(
+                    self.said(*(["--home", str(home)] if home else []), "mcp", "acme"),
+                    (1, "", "jobos: this account has no JobOS server on this computer, since "
+                            f"{self.place(home)} does not exist; run this on the computer that "
+                            "runs the server, as the account that owns it.\n"))
+
+    def test_records_that_cannot_be_opened_are_refused_in_their_words(self):
+        file = self.records("acme")
+        connection = sqlite3.connect(file)
+        connection.execute("UPDATE meta SET value = '99' WHERE key = 'schema'")
+        connection.commit()
+        connection.close()
+        for kind in ("the records of a later JobOS", "no records at all"):
+            with self.subTest(kind):
+                with self.assertRaises(StoreError) as refused:
+                    Store(file)
+                self.assertIn(str(file), str(refused.exception))
+                self.assertEqual(self.said("mcp", "acme"),
+                                 (1, "", f"jobos: {refused.exception}\n"))
+            file.write_bytes(b"These are the words of a person. " * 200)
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0,
+                         "no directory is closed to this account, or not in this way")
+    def test_records_in_a_directory_that_is_closed_are_not_taken_for_none(self):
+        file = self.records("acme")
+        file.parent.chmod(0)
+        self.addCleanup(file.parent.chmod, 0o700)
+        self.assertEqual(self.said("mcp", "acme"), (
+            1, "", f"jobos: {file} cannot be used: {os.strerror(errno.EACCES)}\n"))
+
+    def test_the_program_that_an_agent_starts_does_not_look_into_the_records(self):
+        """It starts whatever the job is, also where the records cannot be opened. The tools
+        say what is missing when they are called."""
+        file = self.records("acme", self.home)
+        for text in (file.read_bytes(), b"These are the words of a person. " * 200):
+            with self.subTest(text=text[:16]):
+                file.write_bytes(text)
+                program = self.program(job="globex")
+                self.assertEqual(program.ask("ping"), {"result": {}})
+                self.assertEqual(program.end(), (0, b"", ""))
 
 
 if __name__ == "__main__":
