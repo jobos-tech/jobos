@@ -7,17 +7,23 @@ Nothing that was read is kept on this computer.
 The reader works in one tab of the person's own browser, in the background. `Page` finds that
 tab or makes it, and says when the page in it can be read. It never starts a browser, and it
 does nothing in a tab that the person is looking at.
+
+`make_pass` is one pass: it asks the server what is known, reads what is new, and delivers it.
+What a page says goes into the delivery and nowhere else. An error says what is wrong in words
+of this module's or the browser's, and never in a page's.
 """
 
 from __future__ import annotations
 
 import contextlib
 import time
+from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Iterator
 
 from jobos import files, paths
+from jobos.client.api import PASS_BYTES, Api, encoded
 from jobos.client.reader import browser as browsers
 from jobos.client.reader import teams
 from jobos.client.reader import teams_scripts as scripts
@@ -37,6 +43,20 @@ RELOAD_AFTER = 8.0
 
 READY_SECONDS = 40.0
 """Seconds without rows after which a pass gives the page up."""
+
+LEASE_SECONDS = 20.0
+"""How long a pass waits for another program that works with the same job's browser session."""
+
+LEASE_EVERY = 0.5
+"""Seconds between two tries for the lease."""
+
+MARK_SECONDS = 15.0
+"""Seconds that the browser is given beyond those of the reads. A read that began in time may
+have an unread mark to give back at its end."""
+
+ERRORS = ("not_installed", "too_old", "not_connected", "signed_out", "not_ready", "busy",
+          "shown", "deadline", "refused", "script", "failed")
+"""The words for why a pass failed that are delivered. Any other is delivered as `failed`."""
 
 PAGE_FAULTS = ("script", "failed", "deadline")
 """The codes of a script that did not run in the page, where the page may be the reason. The
@@ -268,3 +288,119 @@ def _signed_out() -> BrowserError:
 def _shown() -> BrowserError:
     return BrowserError("shown", "The reader's tab in Chrome was in front, and the reader does "
                                  "nothing in a tab that somebody may be looking at.")
+
+
+# -- one pass ------------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def lease(directory: Path, clock=time) -> Iterator[None]:
+    """Hold the lease on a job's session in the browser. `directory` is the reader's directory
+    for the job, `ChromeUse.directory`.
+
+    The session has one caller at a time: the first tab of a new one ends the session, and
+    with it the tabs of any other. The lease is the lock that a recorder takes on its ring,
+    taken on this directory instead. The system gives it up when the process ends, however it
+    ends. Raises a `BrowserError` with the code `busy` where another program keeps it for
+    `LEASE_SECONDS`.
+    """
+    from jobos.client.recorder import AlreadyRunning, supervisor
+
+    began = clock.monotonic()
+    while True:
+        try:
+            held = supervisor.claim(str(files.private_dir(directory)))
+            break
+        except AlreadyRunning:
+            if clock.monotonic() - began >= LEASE_SECONDS:
+                raise BrowserError("busy", "Another program of JobOS worked with the reader's "
+                                   f"tab in Chrome, also after {LEASE_SECONDS:.0f} seconds of "
+                                   "waiting.") from None
+        except OSError as error:
+            raise BrowserError("failed", f"The reader's directory {directory} could not be "
+                               f"locked: {error.strerror or type(error).__name__}.") from None
+        clock.sleep(LEASE_EVERY)
+    with held:
+        yield
+
+
+def make_pass(browser: browsers.ChromeUse, api: Api, switched: Switch,
+              clock=time) -> tuple[dict, dict]:
+    """Make one pass of the reader: read what is new in the person's chats and deliver it.
+
+    Returns the delivery, as `Api.reader_pass` takes it, and what the server answered to it. A
+    pass that read nothing is delivered as well, with `ok` false, a word for the reason in
+    `error` and a sentence for a person in `detail`.
+
+    Raises `Unreachable` or `Refused` where the server gives no plan, and nothing is asked of
+    the browser then, or where it does not take the delivery. What was read is dropped then:
+    the server holds what it held before, so a later pass reads the same messages again.
+
+    `clock` is the `time` module, or anything else with its `monotonic` and `sleep`.
+    """
+    began = clock.monotonic()
+    found, error, detail = {"list": [], "reads": []}, "", ""
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(lease(browser.directory, clock))
+            began = clock.monotonic()
+            plan = api.reader_plan(switched.source)
+            found = _read(browser, plan, switched, clock)
+            error, detail = _outcome(found)
+        except BrowserError as fault:
+            error, detail = _told(fault)
+        delivery = {"source": switched.source, "since": switched.since,
+                    "self": list(switched.names), "ok": not error, "error": error,
+                    "detail": detail, "seconds": round(clock.monotonic() - began, 3),
+                    "frames": dict(browser.frames), "list": found["list"],
+                    "reads": list(found["reads"])}
+        while delivery["reads"] and len(encoded(delivery)) > PASS_BYTES:
+            delivery["reads"].pop()     # it is not filed, so a later pass reads it again
+        return delivery, api.reader_pass(delivery)
+
+
+def _read(browser: Browser, plan: dict, switched: Switch, clock) -> dict:
+    """The list and the reads of a pass, as `teams.read` gives them. `closed` is true where
+    the person closed the reader's tab meanwhile.
+
+    The pass ends with its tab. The reads that were made before are kept. The chats after them
+    were not reached and did not fail, so they are left out, and so is the one at hand, unless
+    it has a mark to tell of.
+    """
+    page = Page(browser, clock)
+    rows = page.ready()
+    browser.deadline = clock.monotonic() + plan["limits"]["seconds"] + MARK_SECONDS
+    try:
+        found = teams.read(browser, page.tab, rows, plan, max(plan["since"], switched.since),
+                           clock)
+    finally:
+        browser.deadline = None
+    for number, read in enumerate(found["reads"]):
+        if read.get("error") == "closed":
+            return {**found, "closed": True,
+                    "reads": found["reads"][:number] + ([read] if read.get("mark") else [])}
+    return {**found, "closed": False}
+
+
+def _outcome(found: dict) -> tuple[str, str]:
+    """The word and the sentence for why a pass that had the list failed. Both are empty where
+    it did not: it read a chat, or had none to open."""
+    tried = [read for read in found["reads"] if not read.get("skipped")]
+    if any(read["ok"] for read in tried):
+        return "", ""
+    if found["shown"]:
+        return _told(_shown())
+    if found["closed"]:
+        return _told(browsers.closed())
+    if not tried:
+        return "", ""
+    counts = Counter(read["error"] for read in tried).most_common()
+    return "failed", (f"{len(tried)} chat{'' if len(tried) == 1 else 's'} could not be read: "
+                      + ", ".join(f"{count} {word}" for word, count in counts) + ".")
+
+
+def _told(fault: BrowserError) -> tuple[str, str]:
+    """The word and the sentence with which a fault that ended a pass is delivered."""
+    if fault.code == "closed":
+        return "failed", ("The reader's tab was closed in Chrome, and the pass ended there. The "
+                          "next pass opens a new one.")
+    return fault.code if fault.code in ERRORS else "failed", fault.message

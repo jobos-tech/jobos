@@ -139,11 +139,14 @@ class Chrome(StandIn):
 
     A tab that is loaded or closed while the person looks at it fails the test, as a click
     and a key there do.
+
+    `directory` is where the lease on the browser is taken, as `ChromeUse` has it.
     """
 
-    def __init__(self, leads=None, clock: Clock | None = None):
+    def __init__(self, leads=None, clock: Clock | None = None, directory: Path | None = None):
         self.passing = clock or Clock()
         super().__init__(clock=self.passing.monotonic)
+        self.directory = directory
         self.leads: Callable = leads if callable(leads) else lambda url: leads
         self.pages: dict[str, object] = {}
         self.when: dict[tuple[str, int], Callable] = {}
