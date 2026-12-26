@@ -4,16 +4,20 @@ An example of a capture module for JobOS that is a Python package of its own. It
 screen and no microphone: the picture is ffmpeg's test picture with the time since the start of
 its file in the upper left corner, and the sound is a tone on the far side and silence on the
 near one. It is there to be copied by whoever wants the recorder to record from a source that
-JobOS does not know, and its two files say what each of their parts is for. It also lets you
-try JobOS on a computer without a desktop. All it needs is `ffmpeg`.
+JobOS does not know, and its two files say what each of their parts is for.
+[`docs/capture.md`](../../docs/capture.md) describes everything that the recorder asks of a
+module. The package also lets you try JobOS on a computer without a desktop. All it needs is
+`ffmpeg`.
 
 A capture module is installed into the environment that JobOS is installed in. With uv, from
 the directory that holds a clone of JobOS:
 
     uv tool install --with ./jobos/examples/jobos-capture-pattern ./jobos
 
-Where JobOS was installed from somewhere else, name that in place of the last `./jobos`. With
-pip, for the Python that runs JobOS:
+Where JobOS was installed from somewhere else, name that in place of the last `./jobos`. uv
+keeps beside JobOS what this line names and removes the rest: a package that was installed there
+before, such as a speech recognizer, needs a `--with` of its own in the line. With pip, for the
+Python that runs JobOS:
 
     python -m pip install ./jobos/examples/jobos-capture-pattern
 
@@ -60,8 +64,10 @@ unit.
 
 The tests of JobOS record with this module on Linux for a few seconds, in a process that finds
 it by its entry point, and have a server on the same computer cut a picture from the recording.
-The two install lines, the start through the unit and with the computer, a recording of some
-hours, and macOS and Windows have not been tried yet.
+The two install lines, the page over such a recording, the start through the unit and with the
+computer, a recording of some hours, and macOS and Windows have not been tried yet. On Windows
+the files would lack their last seconds, because [the recorder cannot end an ffmpeg without a
+feeder there](../../docs/capture.md#on-windows).
 
 The interface between the recorder and a capture module may change until JobOS has a first
 release.

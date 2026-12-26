@@ -118,6 +118,13 @@ class Capture:
     The supervisor makes one object, once the recorder has claimed its ring, and calls it from
     one thread, one method after the other. A pass waits for each answer, so none of them may
     take long, and an exception from one ends the recorder.
+
+    On Windows the supervisor leaves four things to the module of that system, and this class
+    does none of them: the recorder's programs end with it however it ends, `jobos client stop`
+    reaches it, it closes its files when the login session ends, and it runs at a lower
+    priority than the person's own programs. `windows.Capture` does them when it is made.
+    `docs/capture.md` in the repository says what that means for a module that derives from
+    this class.
     """
 
     kind = "none"

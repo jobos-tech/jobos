@@ -1,0 +1,393 @@
+# Capture modules
+
+The recorder is two things. One is the same on every computer: the ring of short segments, its
+limits, the two writers that are started again when they stall, the status file, the lock and
+the delivery. The other is what a source needs to be seen and heard, and that is a capture
+module. JobOS has three, for the screens of Linux, macOS and Windows, and a Python package can
+add another.
+
+A capture module is for whoever wants the same ring from another source: a camera, a second
+screen behind a capture card, a display server that the three modules do not know, or a made-up
+picture on a computer without a desktop. A program that records by itself and only delivers to
+a JobOS server needs none. It speaks the protocol of the client, which
+[`docs/protocol.md`](protocol.md) describes.
+
+This document says how a package adds a capture module, what the recorder asks of the module and
+what it does with the answers. The package
+[`examples/jobos-capture-pattern`](../examples/jobos-capture-pattern) is a whole module in one
+short file, made to be copied, and its README has the commands that install it.
+
+## Adding a capture module
+
+A package names its module in the entry-point group `jobos.capture`, in its `pyproject.toml` for
+one:
+
+```toml
+[project.entry-points."jobos.capture"]
+pattern = "jobos_capture_pattern:Pattern"
+```
+
+The name on the left is the word by which the settings choose the module. The object on the right
+is a class that derives from `jobos.client.recorder.shared.Capture`. That class is the
+interface, and its docstrings say the same as this document.
+
+The package is installed into the environment that JobOS is installed in. That alone changes
+nothing: the recorder imports nothing of the package until the setting `capture` in
+`recorder.json` names the module. The file is in the configuration directory that `jobos paths`
+prints. A person writes it by hand, because `jobos setup` does not ask for a module.
+
+```json
+{"capture": "pattern", "pattern": {"size": "640x360"}}
+```
+
+| `capture` | What is recorded |
+|---|---|
+| `auto` | the screen and the sound of this computer, with the module of JobOS for its system; this is what a recorder without the setting does |
+| `none` | what the settings name by hand, without a module: the X display `display`, with its access cookie `xauthority` where it needs one, and the PulseAudio sources `far_source` and `near_source` |
+| any other word | what the module records that an installed package registers under this word |
+
+The recorder leaves every key that it does not know to the module, so a module's options lie in
+the same file, best under one key of its own.
+
+The recorder reads the setting and the group once, when it starts. It does not start with a word
+that no package registers, with a module that cannot be loaded or made, or with a class that
+lacks something that every module has, and it says which of these it is in one sentence. A name
+that two packages register is used from neither of them, and no package can take the words `auto`
+and `none`. `jobos client modules` lists what the setting can name, each with its package, with
+`chosen` on the one that the settings name and with the reason where one cannot be used.
+
+The code of a module runs with the rights of the account that records. It can read, change and
+send whatever that account can, and JobOS does not look into it.
+
+## What the recorder asks
+
+The recorder makes one object of the class. It does so once it has made sure that no other
+recorder runs for the same ring, so the object may open its source when it is made. An exception
+there keeps the recorder from starting, and its text is what the person reads.
+
+### When it asks
+
+The recorder works in passes, five seconds apart, and calls the object from one thread, one
+method after the other. One pass asks in this order:
+
+1. `signal`, which asks `login`, then `ready` where nothing else stands against recording, and
+   then `screen` where nothing stands against it at all.
+2. For the picture, where its writer has to be started: `video_arguments`, `feeder_command`, and
+   `set_environment` once for each program that is started. `feeder_exit` comes before them where
+   the writer had a feeder and has ended by itself.
+3. For the sound, where its writer has to be started: `audio_inputs`, and then the same.
+4. `report`, and then `write_status` with what it answered.
+
+A writer has to be started when recording begins, for a new file after each full five minutes of
+the clock, and after it has ended by itself or stalled. When the recorder ends, it ends its
+writers, calls `close`, and asks for `report` and `write_status` once more, for the status that
+says that it has stopped.
+
+A pass waits for every answer, so no method may take long. An exception from any of them ends the
+recorder.
+
+### The methods
+
+A class that lacks one of the methods without a default is refused before the recorder starts.
+
+| Method | Default | What it answers, and what becomes of it |
+|---|---|---|
+| `login()` | none | Two truth values: whether somebody is logged in at this computer's screen, and whether that screen is locked. The recorder records with the first and without the second. A source that needs nobody at a screen answers `True, False` |
+| `ready()` | `"recording"` | `"recording"`, or the word for what the source still lacks ([The gate](#the-gate)) |
+| `screen()` | none | What is recorded, in a few words, for the log and the status. It is never an empty text, which would say that recording is not allowed |
+| `signal(desktop_signal)` | [the gate](#the-gate) | The answer of `screen()` while recording is allowed, and an empty text while it is not. The argument is for the module for Linux |
+| `video_arguments()` | none | The name of the encoder, for the status, and the arguments of the ffmpeg that writes [the picture](#the-picture), as a list |
+| `audio_inputs()` | the samples of a feeder | The arguments of the ffmpeg that writes [the sound](#the-sound), as a list |
+| `feeder_command(writer)` | none | The command of the program that feeds the ffmpeg of the writer `"video"` or `"audio"`, as a list, or `None` where ffmpeg reads the source itself |
+| `feeder_exit(code, writer)` | does nothing | Nothing. `code` is the exit status of the feeder, and `None` where the feeder still ran and only its ffmpeg had ended. The recorder starts both again at once, or not before the moment that the module gives the writer as `next_start_at` |
+| `set_environment(env)` | does nothing | Nothing. It may change `env`, the environment of the program that is started next |
+| `report(segments)` | what the attributes below hold | The part `capture` of the status file, as an object. `segments` lists the files of the picture, oldest first, each with its path, its size and when it was last written |
+| `write_status(report)` | writes `capture.json` | Nothing. The next object finds there when a picture was last recorded |
+| `close()` | does nothing | Nothing. The writers have ended, and what the module started itself ends here |
+| `needs(cfg)` | `None` | What the source needs on this computer ([The check](#the-check)). It is a class method |
+
+### The attributes of the class
+
+| Attribute | Default | What it says |
+|---|---|---|
+| `kind` | `"none"` | the name of the session, which the status has as `session_type` |
+| `profile` | `"desktop"` | [the kind of source](#the-kind-of-source) |
+| `sentences` | `{}` | what `jobos client status` says for the module's own words ([The gate](#the-gate)) |
+| `lasting` | `()` | `("video",)` where the writer of the picture goes on from one file to the next ([Where a file begins](#where-a-file-begins)) |
+| `audio_maps` | `("[far]", "[near]")` | where [the two sides of the sound](#the-sound) are in what `audio_inputs` names |
+
+`profile` and `sentences` are read from the class and not from the object, because the recorder
+checks their form before it starts.
+
+### What a module has
+
+`__init__(cfg, writers, die_with_parent)` of the base class gives the object its attributes. A
+module that has an `__init__` of its own calls it first.
+
+| | What it is |
+|---|---|
+| `self.cfg` | the settings that the recorder works with: its defaults with the keys of `recorder.json` over them, among them those that follow |
+| `fps`, `gop_seconds` | how many pictures a second are wanted, and how many seconds may lie between two key frames |
+| `video_preset`, `video_crf` | the effort and the quality for the encoder x264 |
+| `ffmpeg` | the path of the ffmpeg that the recorder found |
+| `python` | the Python that runs JobOS, for a feeder that is a Python program |
+| `state_dir` | a directory for small files, which outlives the recorder |
+| `self.video`, `self.audio` | the two writers. `stop()` ends the programs of one, `alive()` says whether they run, `started_at` is when they were started, and `next_start_at` is the moment before which they are not started again, both in seconds since 1970 |
+| `self.error` | a sentence about something that is wrong and does not keep the source from being recorded, which `jobos client status` says as well; an empty text where nothing is |
+
+`die_with_parent` is for [programs of the module's own](#programs-of-the-modules-own).
+
+## The picture
+
+An ffmpeg writes the picture. The recorder starts the program and puts the place of the file
+behind the arguments that `video_arguments` answers with. In between lie the input and the
+encoder, and they are the module's. What they have to come to is one stream of H.264 with the
+color format `yuv420p`, because the server hands the pictures to a browser as they were recorded,
+and a key frame every `gop_seconds`, because a picture of a moment and the playing are found from
+one.
+
+ffmpeg's own messages are kept nowhere, so arguments are best tried in a terminal first. A file
+can stay without content for some seconds after the start, while ffmpeg studies its input and the
+encoder looks ahead. Nothing is lost by that.
+
+There are two ways to bring the picture.
+
+**ffmpeg reads the source itself.** `feeder_command("video")` answers `None`, and the arguments
+begin with the source. A source that is made and not recorded needs `-re` in front of it, which
+holds it to the speed of the clock.
+
+**A feeder writes to ffmpeg's input.** Where ffmpeg cannot read the source, `feeder_command`
+names a program that can. Its standard output is the input of ffmpeg, which the arguments name as
+`-i -`. What it writes to its standard error is in the recorder's log. The recorder starts it
+just before its ffmpeg, ends the two together and starts both again when one of them has ended.
+What it writes has one of two forms:
+
+- **Raw pictures**, one after the other, with nothing between them. The arguments say what one
+  is: `-f rawvideo -pix_fmt nv12 -video_size 1280x720`. ffmpeg counts bytes, so every picture
+  has to be whole. With `-use_wallclock_as_timestamps 1` a picture gets the time at which it
+  arrives, and then the feeder need not keep a rate. It writes the last picture again after a
+  second in which nothing has changed: no picture means no key frame, and a file that does not
+  grow for `stall_seconds` counts as a writer that hangs.
+- **Pictures that are encoded already**, as a bare stream of H.264:
+  `-f h264 -framerate 10 -i - -c copy`. The stream holds no times, and ffmpeg counts the pictures
+  instead, so the feeder writes exactly as many a second as the arguments say. It has no
+  B-frames, with which ffmpeg cannot count so and ends. It begins with a key frame, and the
+  others are where the feeder makes them.
+
+This is a whole module of the first form, whose feeder is the module's file itself:
+
+```python
+"""Records a picture that gets slowly brighter, and silence."""
+
+import sys
+import time
+
+from jobos.client.recorder import shared
+
+WIDTH, HEIGHT = 640, 360
+
+
+class Gray(shared.Capture):
+    kind = profile = "gray"
+    audio_maps = ("0:a", "1:a")
+
+    def login(self):
+        return True, False
+
+    def screen(self):
+        return f"gray {WIDTH}x{HEIGHT}"
+
+    def feeder_command(self, writer):
+        return [self.cfg["python"], "-m", __name__] if writer == "video" else None
+
+    def video_arguments(self):
+        return "libx264", [
+            "-f", "rawvideo", "-pix_fmt", "gray", "-video_size", f"{WIDTH}x{HEIGHT}",
+            "-use_wallclock_as_timestamps", "1", "-i", "-", "-fps_mode", "passthrough",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-force_key_frames", f"expr:gte(t,n_forced*{self.cfg['gop_seconds']})"]
+
+    def audio_inputs(self):
+        silence = ["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
+        return silence + silence
+
+
+def feed(out):
+    shade = 0
+    while True:
+        try:
+            out.write(bytes([shade % 256]) * (WIDTH * HEIGHT))
+            out.flush()
+        except OSError:
+            return              # nobody reads any more
+        shade += 1
+        time.sleep(0.1)
+
+
+if __name__ == "__main__":
+    feed(sys.stdout.buffer)
+```
+
+### Where a file begins
+
+A file is named by the second in which it was begun, and that is what every later question about
+a moment is answered from. In the first pass after each full five minutes of the clock the
+recorder starts a new writer, with a feeder of its own, and then ends the one before it. So two
+programs read the source for a moment. The new file begins with the first picture that the new
+feeder writes. That picture has to be a key frame, and what passes before it comes is in no file:
+a feeder that needs a second for it costs that second at every change of files.
+
+A source that only one program can read, or that takes longer to open than can be missed, has
+`lasting = ("video",)`. Its writer is started once, with its feeder if it has one, and ffmpeg cuts
+the files itself. It can cut only at a key frame: a file begins with the first one after the full
+five minutes. So a key frame comes every `gop_seconds` here too, whoever encodes. Two of them are
+at least one second apart, because two files that begin in one second would have one name. The
+sound has no such way, and two programs read it for a moment at every change of files.
+
+### The size
+
+The size of the picture does not change within a file. With raw pictures it is in the arguments,
+and pictures of another size would be cut apart in the wrong places. With encoded ones it is in
+the head of the file. So a feeder ends when its source gets another size. The recorder then
+starts both programs again on a new file and asks for `video_arguments` anew. A feeder that finds
+that the computer was asleep ends as well: its file would go on under the time at which it began.
+
+## The sound
+
+Another ffmpeg writes the sound. It takes two sides and encodes each as a stream of its own with
+one channel: `far` is what the source plays, and `near` is the microphone. A conversation is
+found by the far side alone, and a transcript tells by the side who spoke.
+
+`audio_inputs` answers with the inputs, and `audio_maps` says where the far and the near side are
+in them, in the words of ffmpeg's `-map`. The defaults of both are for a feeder: its program
+writes raw samples to its standard output, 48000 a second for each side, 16 bits each in the byte
+order `s16le`, far on the left and near on the right channel. It writes as many as time has
+passed, and silence where a side has none.
+
+Where ffmpeg can read the sound itself, `feeder_command("audio")` answers `None`,
+`audio_inputs` names an input for each side, and `audio_maps` is `("0:a", "1:a")`. Both inputs
+keep to one clock. Two devices do with `-use_wallclock_as_timestamps 1` in front of each.
+
+Both sides are always there. For a side that the source does not have, the module gives silence:
+
+    -re -f lavfi -i anullsrc=r=48000:cl=mono
+
+An input can also be what [a program of the module's own](#programs-of-the-modules-own) writes,
+such as a pipe with a name.
+
+## The gate
+
+`signal` decides in every pass whether recording is allowed, and there is one answer for the
+picture and the sound together. The method of the base class goes through what can stand against
+it and keeps the first that does as `self.gate`:
+
+1. the computer is not paired with a server;
+2. `login` says that nobody is logged in at the screen;
+3. the person has paused the recording;
+4. `login` says that the screen is locked;
+5. `ready` answers with another word than `recording`.
+
+Where one does, it ends both writers. A module says what it knows in `login` and `ready` and
+leaves the rest to this method. One that has a `signal` of its own has to keep the pairing and
+the pause itself: that nothing is recorded without the one and during the other is what JobOS
+promises to the person.
+
+JobOS knows these words, and `jobos client status` has a sentence for each:
+
+| Word | What it means |
+|---|---|
+| `recording` | recording is allowed |
+| `unbound` | the computer is not paired |
+| `no_session` | nobody is logged in at the screen |
+| `paused` | the person has paused the recording |
+| `locked` | the screen is locked |
+| `dark` | the screen is off |
+| `consent_needed` | the desktop has not been allowed to share the screen yet |
+| `opening` | the share of the screen is being opened |
+| `share_ended` | the desktop has just ended the share |
+
+The last four are words of the built-in modules. Their sentences speak of a screen and a desktop,
+and that of `consent_needed` tells the person to run `jobos client allow`, which asks for nothing
+that another module needs. A module that waits for something else has a word of its own for it,
+and a whole sentence for the word in `sentences`:
+
+```python
+sentences = {
+    "no_signal": "The recorder runs. The camera gives no picture, so nothing is recorded.",
+}
+```
+
+The recorder writes the sentences into its status file, and `jobos client status` says them from
+there. A word without a sentence is said as `The recorder runs and records nothing (no_signal).`
+A sentence for a word that JobOS knows is not used. The server's page shows what was recorded and
+no word of the gate. An agent that asks for the computers of its job is given the word as it is.
+
+## The kind of source
+
+`profile` says what kind of source a recording comes from, in one word of 1 to 32 lower-case
+letters, digits and hyphens. The base class says `desktop`: a person's screen, as the three
+built-in modules record one. The recorder writes the word into its status file, whatever the
+settings hold under `profile`, and the client reports it to the server with the rest of the
+status. Nothing in JobOS acts on it so far.
+
+## The check
+
+`jobos client check` looks for ffmpeg and then asks the module what else it needs on this
+computer. `needs` is a method of the class, so no recorder runs for it, and `cfg` holds the
+settings that a recorder would have. It answers with a list. Each entry is a name, whether the
+thing is there, and where it is or what to do about it:
+
+```python
+@classmethod
+def needs(cls, cfg):
+    there = os.path.exists("/dev/video0")
+    return [("a camera", there, "/dev/video0" if there else "connect one to this computer")]
+```
+
+A module without the method is named in the command's answer with the remark that JobOS cannot
+check what it needs. An exception from the method is said as a need that is not met.
+
+## Programs of the module's own
+
+A module can start programs itself and name what they write as an input: a side of the sound, or
+a source that has to stay open from one file to the next. They are the module's to look after.
+It ends them in `close`.
+
+A recorder that is killed calls no `close`. On Linux the module starts its programs with
+`subprocess.Popen(command, preexec_fn=die_with_parent)`, and the system ends them with the
+recorder, however that ends. On macOS the function does nothing, and Windows takes no
+`preexec_fn`. A program there has to find out by itself that the recorder is gone, for one from
+the end of a pipe that it reads.
+
+## On Windows
+
+Four things are the work of the module for Windows and not of the recorder, so a module that
+derives from the base class alone does without them:
+
+- **Being asked to stop.** `jobos client stop` finds no recorder there, and `jobos client
+  autostart off` leaves it running. Ctrl-C in its terminal ends it.
+- **Ending with the recorder.** The programs of a recorder that is killed go on.
+- **The end of the session.** The recorder is not told that the person signs out or that the
+  computer shuts down, and its last files stay without their end.
+- **Giving way.** The recorder and its programs run at the normal priority, as they do on Linux
+  and macOS. The module for Windows lowers it, so that the person's own programs come first.
+
+Windows also has no signal by which the recorder could ask an ffmpeg to end. It ends the feeder,
+and ffmpeg completes the file because its input is over. An ffmpeg that reads the source itself
+is killed after five seconds: its file lacks its last seconds, its length and its index. So a
+feeder is the better way there. How the built-in module does the four things is in
+`jobos/client/recorder/windows.py`.
+
+All of this is said from how the recorder is written. A module of a package has recorded on
+Linux, in the tests of JobOS, and has not been tried on Windows or macOS yet.
+
+## What is promised
+
+The interface is the class `jobos.client.recorder.shared.Capture` with the methods, the
+attributes and the settings that this document names. It may change until JobOS has a first
+release, as the interfaces of the other packages that can be added to JobOS may. Everything else
+in `jobos.client.recorder`, the feeders of the built-in modules among it, is JobOS's own and
+changes without notice.
+
+What a module cannot change is what is recorded into: two writers, one for the picture and one
+for the sound, H.264 and Opus, and files that end with each full five minutes of the clock.
