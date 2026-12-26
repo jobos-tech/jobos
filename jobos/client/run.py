@@ -228,9 +228,12 @@ def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
 
 
 def unsent(dirs: paths.Dirs) -> list[ring.Segment]:
-    """The segments in the ring that hold a recording and that no server has confirmed."""
+    """The segments in the ring that hold a recording, that no server has confirmed and that no
+    deletion is about to remove."""
+    from jobos.client import deletions      # which uses this module itself
+
     root = pairing.ring_dir(dirs)
-    have = delivered(root, uploaded_file(dirs))
+    have = delivered(root, uploaded_file(dirs)) | deletions.covered(dirs)
     return [segment for segment in ring.list_segments(root)
             if segment.name not in have and not ring.holds_nothing(root / segment.name)]
 
@@ -320,8 +323,24 @@ def closed_for_a_pause(dirs: paths.Dirs) -> bool:
 
 
 def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
-    """What delivers this computer's ring to the server behind `api`."""
-    return Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs), ffprobe=_ffprobe)
+    """What delivers this computer's ring to the server behind `api`: every pass is one of its,
+    and none sends what a deletion covers."""
+    from jobos.client import deletions      # which uses this module itself
+
+    return Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs), ffprobe=_ffprobe,
+                    covered=lambda: deletions.covered(dirs))
+
+
+def go_on_with_deletions(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
+                         closed: bool) -> None:
+    """What a pass begins with (`deletions.go_on`). A file of this computer that cannot be written
+    keeps a deletion unfinished and no recording from being delivered that it does not cover."""
+    from jobos.client import deletions      # which uses this module itself
+
+    try:
+        deletions.go_on(dirs, current, api, closed)
+    except OSError as error:
+        log.warning("a deletion could not go on: %s", error)
 
 
 def _ffprobe() -> str:
@@ -363,7 +382,7 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
         except Refused as refused:
             note_refusal(dirs, current, refused)
             raise
-        heard = bool(last.sent)
+        heard = bool(last.sent or last.deleted)
         try:
             api.status(report(dirs, last))
             heard = True
@@ -457,19 +476,21 @@ class _Loop:
             self.close()
             self.api = Api(current.server, current.token) if current else None
             self.known, self.reported, self.last = current, float("-inf"), None
+        closed = closed_for_a_pause(dirs)
+        go_on_with_deletions(dirs, current, self.api, closed)
         if self.api is None:
             return self.interval
         try:
             uploader = uploader_for(dirs, self.api)
             # What a paused recorder was recording is sent at once: `jobos client leave`
             # waits for it.
-            quiet = 0.0 if closed_for_a_pause(dirs) else ring.QUIET
+            quiet = 0.0 if closed else ring.QUIET
             budget = TRY_BUDGET if self.failures else PASS_BUDGET
             self.last = uploader.run_once(budget_seconds=budget, quiet=quiet)
             if self.last.sent:
                 log.info("%s", sent(self.last))
             # A pass with nothing to send and no report to make has asked the server nothing.
-            heard = bool(self.last.sent)
+            heard = bool(self.last.sent or self.last.deleted)
             if time.monotonic() - self.reported >= self.report_every:
                 self.api.status(report(dirs, self.last))
                 self.reported = time.monotonic()

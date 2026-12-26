@@ -294,6 +294,11 @@ def _upload(args: argparse.Namespace) -> int:
         api.close()
     print(f"Sent {_counted(len(done.sent), done.sent_bytes)}; "
           f"{done.waiting} {'is' if done.waiting == 1 else 'are'} waiting.")
+    if done.deleted:
+        one = len(done.deleted) == 1
+        print(f"The server had deleted the stretch of {len(done.deleted)} "
+              f"recording{'' if one else 's'}, {'which is' if one else 'which are'} deleted here "
+              "as well.")
     return 0
 
 

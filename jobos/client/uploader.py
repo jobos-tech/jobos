@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import subprocess
@@ -27,13 +28,19 @@ PIECE = 4 * 1024 * 1024
 
 UNCLOSED_SECONDS = 1
 """A file that was last written no more than this many seconds after the second in its name
-does not tell when the recording in it ended (`Uploader._ended`)."""
+does not tell when the recording in it ended (`recording_end`)."""
 
 PROBE_SECONDS = 20
 """How long ffprobe may take to read how much recording a file holds."""
 
 _BLOCK = 1024 * 1024
 _CHECKSUM_TRIES = 2
+
+log = logging.getLogger("jobos.client")
+
+
+class _DeletedThere(Exception):
+    """The server keeps nothing of a segment, because its stretch was deleted there."""
 
 
 @dataclass
@@ -43,14 +50,18 @@ class Pass:
     sent: list[str] = field(default_factory=list)
     sent_bytes: int = 0
     removed: list[str] = field(default_factory=list)
+    deleted: list[str] = field(default_factory=list)
+    """Segments that the server did not take, because their stretch had been deleted there. They
+    are deleted here too, and are in none of the other counts."""
     waiting: int = 0
-    """Finished segments the server does not have yet."""
+    """Finished segments the server does not have yet and is to get."""
 
 
 class Uploader:
     def __init__(self, api: Api, ring_dir: Path | str, state_file: Path | str,
                  clock: Callable[[], float] = time.time, piece: int = PIECE,
-                 keep_seconds: float = 0.0, ffprobe: Callable[[], str] | None = None):
+                 keep_seconds: float = 0.0, ffprobe: Callable[[], str] | None = None,
+                 covered: Callable[[], set[str]] | None = None):
         self.api = api
         self.ring_dir = Path(ring_dir)
         self.state_file = Path(state_file)
@@ -61,6 +72,9 @@ class Uploader:
         self.ffprobe = ffprobe
         """Names the `ffprobe` that reads how much a file holds, and is asked when a file has
         to be read. Without it every recording ends where its file was last written."""
+        self.covered = covered if covered is not None else set
+        """Names the segments that a person is deleting at this computer. None of them is
+        sent."""
 
     def run_once(self, budget_seconds: float | None = None,
                  quiet: float = ring.QUIET) -> Pass:
@@ -88,13 +102,25 @@ class Uploader:
         finished = ring.closed(segments, self.clock(), quiet)
         # Sound first: it is small, and the server can work on it before the pictures arrive.
         finished.sort(key=lambda s: (s.track != ring.AUDIO, s.start, s.track))
+        covered = self.covered()
         pending = [s for s in finished
-                   if delivered.get(s.name) != _mark(s) and not self._holds_nothing(s)]
+                   if delivered.get(s.name) != _mark(s) and s.name not in covered
+                   and not self._holds_nothing(s)]
         done.waiting = len(pending)
         for segment in pending:
             if budget_seconds is not None and time.monotonic() - started >= budget_seconds:
                 break
-            if self._send(segment):
+            if segment.name in self.covered():      # since this pass began
+                done.waiting -= 1
+                continue
+            try:
+                sent = self._send(segment)
+            except _DeletedThere:
+                self._delete(segment)
+                done.deleted.append(segment.name)
+                done.waiting -= 1
+                continue
+            if sent:
                 delivered[segment.name] = _mark(segment)
                 done.sent.append(segment.name)
                 done.sent_bytes += segment.size
@@ -110,7 +136,8 @@ class Uploader:
 
     def _send(self, segment: ring.Segment) -> bool:
         """Deliver one segment. False when it changed under the upload or the bytes that
-        arrived were not the bytes that were read here; the next pass takes it up again."""
+        arrived were not the bytes that were read here; the next pass takes it up again. Raises
+        `_DeletedThere` where the server says so in the place of taking it."""
         path = self.ring_dir / segment.name
         try:
             before = os.stat(path)
@@ -155,6 +182,10 @@ class Uploader:
                         stands = {"complete": False, "received": 0}
                     else:
                         raise
+        # Such an answer says `complete` too, for a client that does not know the other word:
+        # there is nothing more to send.
+        if stands.get("deleted"):
+            raise _DeletedThere
         try:
             after = os.stat(path)
         except FileNotFoundError:
@@ -162,22 +193,20 @@ class Uploader:
         return (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
 
     def _ended(self, segment: ring.Segment, written: float) -> int:
-        """When the recording in `segment` ended, in whole seconds since 1970. `written` is
-        when its file was last written.
+        """When the recording in `segment` ended (`recording_end`). `written` is when its file
+        was last written."""
+        return recording_end(self.ring_dir / segment.name, segment.start, written, self.ffprobe)
 
-        A writer closes a file when it ends or when the next file begins, so the last write
-        is where the recording in the file ends. A file that was never closed need not have
-        been given that time. Windows writes it when the file is closed, so after a loss of
-        power the file has the time at which it was made. A last write that is no later than
-        a second after the second in the file's name is therefore not taken for the end: the
-        file is read, and the recording ends where its packets do. Where they cannot be
-        read, the last write is all there is to go by.
-        """
-        if self.ffprobe is not None and written <= segment.start + UNCLOSED_SECONDS:
-            seconds = recorded_seconds(self.ring_dir / segment.name, self.ffprobe())
-            if seconds is not None:
-                return segment.start + math.ceil(seconds)
-        return int(written)
+    def _delete(self, segment: ring.Segment) -> None:
+        """Delete a segment whose stretch was deleted on the server, the newest of its track as
+        well. It is not noted as delivered. The log does not name it, because a name says when
+        this computer recorded."""
+        log.info("the server had deleted the stretch of a recording, which is deleted here as "
+                 "well")
+        try:
+            files.remove(self.ring_dir / segment.name)
+        except OSError:
+            pass   # in use, on Windows; the next pass asks again and gets the same answer
 
     def _remove(self, segments: list[ring.Segment], delivered: dict) -> list[str]:
         """Delete delivered segments, and those that hold nothing to deliver: a file without
@@ -215,7 +244,10 @@ class Uploader:
         return found if isinstance(found, dict) else {}
 
     def _remember(self, delivered: dict) -> None:
-        files.write_json(self.state_file, delivered)
+        """Note what is delivered, for the segments that are still there. One can have been
+        deleted by a person since this pass read the note, and is not to be named again."""
+        files.write_json(self.state_file, {name: mark for name, mark in delivered.items()
+                                           if os.path.exists(self.ring_dir / name)})
 
 
 def delivered(ring_dir: Path | str, state_file: Path | str) -> set[str]:
@@ -225,6 +257,27 @@ def delivered(ring_dir: Path | str, state_file: Path | str) -> set[str]:
         return set()
     return {segment.name for segment in ring.list_segments(ring_dir)
             if marks.get(segment.name) == _mark(segment)}
+
+
+def recording_end(path: Path | str, start: int, written: float,
+                  ffprobe: Callable[[], str] | None = None) -> int:
+    """When the recording in the segment at `path` ended, in whole seconds since 1970. It began
+    at `start`, its file was last written at `written`, and `ffprobe` is what `Uploader.ffprobe`
+    is.
+
+    A writer closes a file when it ends or when the next file begins, so the last write
+    is where the recording in the file ends. A file that was never closed need not have
+    been given that time. Windows writes it when the file is closed, so after a loss of
+    power the file has the time at which it was made. A last write that is no later than
+    a second after the second in the file's name is therefore not taken for the end: the
+    file is read, and the recording ends where its packets do. Where they cannot be
+    read, the last write is all there is to go by.
+    """
+    if ffprobe is not None and written <= start + UNCLOSED_SECONDS:
+        seconds = recorded_seconds(path, ffprobe())
+        if seconds is not None:
+            return start + math.ceil(seconds)
+    return int(written)
 
 
 def recorded_seconds(path: Path | str, ffprobe: str) -> float | None:

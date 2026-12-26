@@ -131,6 +131,15 @@ class Api:
         return self._ask("PUT", f"/v1/segments/{name}", data, _delivery(
             f"bytes {first}-{first + len(data) - 1}/{total}", sha256, ended))
 
+    def delete(self, identifier: str, first: int, last: int) -> dict:
+        """Have the server delete what this computer delivered from the second `first` up to and
+        not including `last`, in seconds since 1970. The answer counts what was removed.
+
+        `identifier`, 32 hexadecimal digits, is the request's own. A request that is made again
+        under it gets the first one's answer and deletes nothing more.
+        """
+        return self._ask("POST", "/v1/delete", {"id": identifier, "from": first, "to": last})
+
     def reader_plan(self, source: str) -> dict:
         """What the server knows of the person's chats in the application `source`, for the
         pass of a reader that is about to read them."""
@@ -155,7 +164,8 @@ class Api:
         # A connection the server closed while it was idle fails on its next use. One more try
         # on a new connection tells that apart from a server that is not there. Sending a piece
         # twice is harmless: the server refuses the second and says where the upload stands.
-        # So is the delivery of a reader's pass: the second files nothing.
+        # So is the delivery of a reader's pass: the second files nothing. And a deletion that
+        # is asked for twice is known by its identifier.
         for attempt in (1, 2):
             reused = self._connection is not None
             try:

@@ -1,0 +1,368 @@
+"""Deleting what this computer recorded in a stretch of time, here and on its server.
+
+A deletion is an entry of `deletions.json` in the state directory. It is written before anything
+is removed and kept until nothing is left to do of it. So neither a command that is broken off nor
+a server that is away leaves a deletion half done, and in between no pass of the uploader delivers
+a recording that holds a moment of the stretch (`covered`).
+
+Two things are to do, and neither waits for the other. What is still on this computer is removed
+(`clear`), and the server of the pairing that the deletion was made for is asked to delete the
+same stretch (`ask`). The command that a person gives does both at once. The upload loop goes on
+with what is left, at the start of each of its passes (`go_on`).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import errno
+import math
+import secrets
+import time
+from dataclasses import asdict, dataclass, fields, replace
+from pathlib import Path
+from typing import Iterator
+
+from jobos import files, paths, ring
+from jobos.client import pairing, run
+from jobos.client.api import Api, Refused, Unreachable
+from jobos.client.uploader import recording_end
+
+WAITING, DONE, CLOSED = "waiting", "done", "closed"
+"""How the request to the server stands: it was not answered so far, or not now; the server has
+carried it out; or the server refused it for good."""
+
+FOR_GOOD = ("not_allowed", "too_old", "bad_stretch", *run.ENDED)
+"""The server's words for a refusal that no later try changes: it lets no computer delete, or no
+stretch that begins so early; the stretch is none; or the pairing has ended."""
+
+NOT_SERVED = "not_served"
+"""The reason noted for a server that does not know the request, as that of an older JobOS."""
+
+SAID_SECONDS = 7 * 86400
+"""How long a deletion that the server refused for good is kept, to be said to the person."""
+
+AT_WORK_SECONDS = 60
+"""How long the upload loop leaves a deletion to the command that asked for it. That one waits for
+the recorder and for the server in this time. One that is older and not finished was broken off,
+or has to be repeated."""
+
+LOCK_SECONDS = 5.0
+"""How long a program waits for another one that writes the entries, which takes it a moment."""
+
+
+def deletions_file(dirs: paths.Dirs) -> Path:
+    return dirs.state / "deletions.json"
+
+
+@dataclass(frozen=True)
+class Deletion:
+    """One deletion, and what is left to do of it."""
+
+    id: str
+    """32 hexadecimal digits. The server knows a request that is repeated by them."""
+    first: int
+    last: int | None
+    """The stretch that was asked for, in seconds since 1970: from the second `first` up to and
+    not including `last`. None for one that reaches to the present, until its end is known."""
+    asked: int
+    """When it was asked for, by this computer's clock."""
+    server: str | None = None
+    client: str | None = None
+    job: dict | None = None
+    """The pairing that it was made for: the server's address, this computer's identifier there
+    and the job. None on a computer that was not paired."""
+    here: bool = True
+    """Whether something of the stretch may still be on this computer."""
+    request: str | None = None
+    """How the request to the server stands, None where there is no server to ask."""
+    answer: dict | None = None
+    """What the server answered to a request that is `DONE`."""
+    reason: str | None = None
+    words: str | None = None
+    """Why a request is `CLOSED`: the server's word for it (`FOR_GOOD`) or `NOT_SERVED`, and the
+    server's sentence for a person."""
+    closed: int | None = None
+    """When it was closed, by this computer's clock."""
+
+    def unfinished(self) -> bool:
+        """Whether something is left to do. Only then does it keep recordings from delivery."""
+        return self.here or self.request == WAITING
+
+    def over(self, now: float) -> bool:
+        """Whether nothing is left to do and nothing to say of it."""
+        return not self.unfinished() and (self.request != CLOSED
+                                          or now - (self.closed or 0) >= SAID_SECONDS)
+
+    def of(self, current: pairing.Pairing | None) -> bool:
+        """Whether it was made for the pairing `current`."""
+        return current is not None and (self.server, self.client) == (current.server,
+                                                                      current.client)
+
+
+_FIELDS = [field.name for field in fields(Deletion)]
+
+
+# -- the entries ---------------------------------------------------------------------------
+
+def entries(dirs: paths.Dirs) -> list[Deletion]:
+    """The deletions that are kept, in the order in which they were asked for. Raises `OSError`
+    where their file cannot be read: nobody knows then what must not be delivered."""
+    found = files.read_json(deletions_file(dirs))
+    kept = []
+    for one in found if isinstance(found, list) else []:
+        try:
+            kept.append(Deletion(**{name: one[name] for name in _FIELDS if name in one}))
+        except TypeError:
+            continue   # no entry
+    return kept
+
+
+def waiting(dirs: paths.Dirs) -> list[Deletion]:
+    """The deletions whose request to the server waits."""
+    return [entry for entry in entries(dirs) if entry.request == WAITING]
+
+
+def add(dirs: paths.Dirs, first: int, last: int | None,
+        current: pairing.Pairing | None) -> Deletion:
+    """Write down that the stretch from `first` to `last` is to be deleted here and on the server
+    of `current`, the pairing that is in force. From now on nothing of it is delivered."""
+    whose = {} if current is None else {"server": current.server, "client": current.client,
+                                        "job": current.job, "request": WAITING}
+    made = Deletion(secrets.token_hex(16), first, last, int(time.time()), **whose)
+    with _alone(dirs):
+        _write(dirs, [*entries(dirs), made])
+    return made
+
+
+def note(dirs: paths.Dirs, entry: Deletion, **changed) -> Deletion:
+    """Change these fields of `entry`, and return it as it is now. What another program has
+    changed of it since it was read stays. An entry that is kept no longer is not brought back,
+    and one of which nothing is left to do or to say is dropped."""
+    with _alone(dirs):
+        known = entries(dirs)
+        now = replace(next((one for one in known if one.id == entry.id), entry), **changed)
+        kept = [now if one.id == entry.id else one for one in known]
+        if kept != known:
+            _write(dirs, kept)
+    return now
+
+
+def _write(dirs: paths.Dirs, kept: list[Deletion]) -> None:
+    now = time.time()
+    files.write_json(deletions_file(dirs), [asdict(one) for one in kept if not one.over(now)])
+
+
+@contextlib.contextmanager
+def _alone(dirs: paths.Dirs) -> Iterator[None]:
+    """Let no other program write the entries while the block runs. The command and the upload
+    loop are two programs, and a deletion that one of them wrote must not be lost under what the
+    other had read before.
+
+    The lock is the one that a recorder takes on its ring, taken on a directory of its own. The
+    system gives it up when the process ends, however it ends.
+    """
+    from jobos.client.recorder import AlreadyRunning, supervisor
+
+    directory = files.private_dir(dirs.state / "deletions")
+    until = time.monotonic() + LOCK_SECONDS
+    while True:
+        try:
+            held = supervisor.claim(str(directory))
+            break
+        except AlreadyRunning:
+            if time.monotonic() >= until:
+                raise OSError(errno.ETIMEDOUT, "another program holds it",
+                              str(deletions_file(dirs))) from None
+        time.sleep(0.25)
+    with held:
+        yield
+
+
+# -- the recordings on this computer -------------------------------------------------------
+
+@dataclass(frozen=True)
+class Held:
+    """A recording on this computer that holds a moment of a stretch."""
+
+    path: Path
+    start: int
+    ended: int | None
+    """The second in which it ended. None for the newest of its track in the ring: its writer may
+    have it open."""
+    size: int
+    job: str | None = None
+    """The job that it was made for, where it was set aside when this computer was paired anew."""
+
+
+def held(dirs: paths.Dirs, first: int, last: int | None = None) -> list[Held]:
+    """The recordings that hold a moment from `first` up to `last`, or from `first` on where
+    `last` is None, in the order in which they begin: those of the ring and those that were set
+    aside.
+
+    A recording ends where the server would be told that it does. One that may still be open has
+    no known end (`ring.may_hold`).
+    """
+    found = _in_the_ring(dirs, first, last)
+    try:
+        aside = sorted(path for path in run.set_aside_dir(dirs).iterdir() if path.is_dir())
+    except (FileNotFoundError, NotADirectoryError):
+        aside = []
+    for directory in aside:
+        # The name is the moment at which it was made and the job, with a hyphen between them.
+        job = directory.name.partition("-")[2]
+        found += _of(directory, ring.list_segments(directory), set(), first, last, job)
+    return sorted(found, key=lambda one: (one.start, one.path.name))
+
+
+def covered(dirs: paths.Dirs) -> set[str]:
+    """The names of the recordings in the ring that a deletion holds which is not finished. No
+    pass delivers one of them, whichever pairing the deletion was made for."""
+    return {one.path.name for entry in entries(dirs) if entry.unfinished()
+            for one in _in_the_ring(dirs, entry.first, entry.last)}
+
+
+def _in_the_ring(dirs: paths.Dirs, first: int, last: int | None) -> list[Held]:
+    root = pairing.ring_dir(dirs)
+    segments = ring.list_segments(root)
+    # They come oldest first, so the last of each track stands.
+    newest = {segment.track: segment.name for segment in segments}
+    return _of(root, segments, set(newest.values()), first, last)
+
+
+def _of(directory: Path, segments: list[ring.Segment], maybe_open: set[str], first: int,
+        last: int | None, job: str | None = None) -> list[Held]:
+    """Those of `segments`, which lie in `directory`, that hold a moment of the stretch."""
+    found = []
+    for segment in segments:
+        path = directory / segment.name
+        ended = None if segment.name in maybe_open else recording_end(
+            path, segment.start, segment.mtime, run._ffprobe)
+        if ring.may_hold(segment.start, ended, first, math.inf if last is None else last):
+            found.append(Held(path, segment.start, ended, segment.size, job))
+    return found
+
+
+def clear(dirs: paths.Dirs, entry: Deletion, closed: bool,
+          ) -> tuple[Deletion, list[Held], list[tuple[Held, OSError]]]:
+    """Remove from this computer what holds a moment of the stretch of `entry`.
+
+    `closed` says that no writer has a file open, because no recorder runs or because recording
+    is paused and the recorder has closed its files. Where it does not, the newest recording of
+    each track is kept: whoever writes it goes on writing, on some systems into a file that has
+    no name any more. It stays covered by the entry.
+
+    Returns the entry as it stands then, what was kept for that reason, and what could not be
+    removed, each with the system's error. A stretch that reached to the present ends now, unless
+    something was kept.
+    """
+    found = held(dirs, entry.first, entry.last)
+    kept = [one for one in found if one.ended is None and not closed]
+    failed = []
+    for one in found:
+        if one not in kept:
+            try:
+                files.remove(one.path)
+            except OSError as error:
+                failed.append((one, error))
+    _forget_the_gone(dirs)
+    changed: dict = {"here": bool(kept or failed)}
+    if entry.last is None and not kept:
+        changed["last"] = int(time.time())
+    return note(dirs, entry, **changed), kept, failed
+
+
+def _forget_the_gone(dirs: paths.Dirs) -> None:
+    """Have the two lists that name recordings of the ring name only those that it holds: what was
+    delivered, and how much sound each side of a recording has. A name says when this computer
+    recorded. The uploader drops the names from its list at its next pass. The other list is
+    written only when somebody asks for the sizes, which may be never again."""
+    from jobos.client.recorder import supervisor
+
+    root = pairing.ring_dir(dirs)
+    there = {segment.name for segment in ring.list_segments(root)}
+    for path in (run.uploaded_file(dirs), root / supervisor.TRACKS_CACHE):
+        named = files.read_json(path)
+        if isinstance(named, dict) and not named.keys() <= there:
+            files.write_json(path, {name: noted for name, noted in named.items()
+                                    if name in there})
+
+
+# -- the server ----------------------------------------------------------------------------
+
+def ask(dirs: paths.Dirs, entry: Deletion, api: Api) -> Deletion:
+    """Ask the server behind `api` to delete the stretch of `entry`, and note what it decides.
+    Returns the entry with its request `DONE` or `CLOSED`.
+
+    Raises `Unreachable`, or `Refused` for a refusal that is not for good. The request waits then
+    and is repeated with the same identifier, by which a server that has done it already, and
+    whose answer was lost, knows it. A stretch that reaches to the present is asked for up to now:
+    what is recorded later is not delivered as long as it has no end.
+    """
+    last = int(time.time()) if entry.last is None else entry.last
+    try:
+        answer = api.delete(entry.id, entry.first, last)
+    except Refused as refused:
+        if refused.status == 404:
+            return _close(dirs, entry, NOT_SERVED)
+        if (refused.error not in FOR_GOOD
+                or refused.error == "bad_stretch" and _ends_later_there(dirs, api, last)):
+            raise
+        return _close(dirs, entry, refused.error, " ".join(str(refused).split()).rstrip("."))
+    return note(dirs, entry, request=DONE, answer=answer)
+
+
+def _close(dirs: paths.Dirs, entry: Deletion, reason: str, words: str | None = None) -> Deletion:
+    return note(dirs, entry, request=CLOSED, reason=reason, words=words, closed=int(time.time()))
+
+
+def _ends_later_there(dirs: paths.Dirs, api: Api, last: int) -> bool:
+    """Whether by the server's clock the moment `last` is still to come. A server takes no stretch
+    that ends in the future, and its clock can be some seconds behind this computer's. Such a
+    refusal is over once the server's clock has passed the moment."""
+    try:
+        return float(api.status(run.report(dirs))["time"]) < last
+    except (Refused, KeyError, TypeError, ValueError):
+        return False
+
+
+# -- the upload loop -----------------------------------------------------------------------
+
+def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
+          closed: bool) -> None:
+    """Go on with each deletion that is not finished: remove again what is still here, and send
+    each request that waits, once. For the start of a pass of the upload loop, which then delivers
+    whatever no deletion covers.
+
+    `current` is the pairing in force and `api` its server, both None on a computer that is not
+    paired. `closed` is what `clear` takes. A request that the server does not take now raises
+    nothing and is not logged, because the next pass repeats it. That one waits is for
+    `jobos client status` to say.
+    """
+    away = False
+    for entry in entries(dirs):
+        if 0 <= time.time() - entry.asked < AT_WORK_SECONDS:
+            continue
+        if entry.here:
+            if entry.last is None and not closed and not pairing.paused_flag(dirs).exists():
+                # The command was ended before it had paused the recording, or the person has
+                # ended the pause. What is recorded since then was not asked to be deleted.
+                entry = note(dirs, entry, last=entry.asked)
+            entry = clear(dirs, entry, closed)[0]
+        if entry.request != WAITING:
+            continue
+        if not entry.of(current):
+            _close(dirs, entry, "left")     # and with it went the token to ask with
+        elif not away:
+            try:
+                entry = ask(dirs, entry, api)
+            except Unreachable:
+                away = True     # it is not asked for the others in this pass
+            except Refused:
+                pass
+            else:
+                run.log.info("the server has carried out a deletion that had waited"
+                             if entry.request == DONE else
+                             f"the server refuses a deletion for good ({entry.reason})")
+    if any(entry.over(time.time()) for entry in entries(dirs)):
+        with _alone(dirs):
+            _write(dirs, entries(dirs))
