@@ -1675,6 +1675,19 @@
     byId("reported").hidden = !events.length;
   }
 
+  /* While the server takes no recordings for want of room, the page says so above the bars of
+     the computers. It is no matter of the day that is shown, so it is asked for with the
+     tasks, and the sentence goes by itself once there is room. */
+  const full = make("p", "trouble");
+  full.setAttribute("role", "status");
+  byId("bars").before(full);
+
+  function lacking(room) {
+    return room ? "The server takes no recordings now: " + (room.free / 1e9).toFixed(1) +
+      " GB are free on its disk, and it keeps " + room.reserve / 1e9 + " GB free. It goes on " +
+      "by itself when there is more room." : "";
+  }
+
   /* Ask for what awaits the person, and for the task that is open, and show it: when a
      job is chosen, when a task is opened, when the person asks for it, and by itself. What
      the page shows stays until the answer is there, and where none comes the page says so
@@ -1749,7 +1762,8 @@
     reported(answers[1].events, name);
     put(byId("ready-count"), ready + (ready === 1 ? " draft" : " drafts") + " ready to send");
     byId("ready").hidden = !ready;
-    /* The line of the count stands above the picture, which gives way to it. */
+    put(full, lacking(answers[2].no_room));
+    /* Both of these lines stand above the picture, which gives way to them. */
     fit();
     put(awaited, shown.length ? ""
       : (answers[1].readers.length ? SAYS.nothing_open : SAYS.nothing_read));

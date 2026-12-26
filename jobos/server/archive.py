@@ -37,6 +37,9 @@ MIN_FREE_GB = 5
 """How many gigabytes the server keeps free on the disk of its recordings where the setting
 `min_free_gb` does not say it."""
 
+PIECE = 4 * 1024 ** 2
+"""How many bytes of a recording the recorder that JobOS ships sends at a time."""
+
 _BLOCK = 256 * 1024
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _CLIENT = re.compile(r"^c_[0-9a-f]{6,32}$")
@@ -160,16 +163,28 @@ class Archive:
             if self.reserve:
                 free = free_room(self.root / "incoming")
                 if free - self._arriving - length < self.reserve:
-                    raise ArchiveError(
-                        "reserve", "the server takes this recording when there is more room: "
-                        f"{free / GIGABYTE:.1f} GB are free on its disk, and it keeps "
-                        f"{self.reserve // GIGABYTE} GB free")
+                    raise ArchiveError("reserve", "the server takes this recording when there is "
+                                       f"more room: {numbers(free, self.reserve)}")
             self._arriving += length
         try:
             yield
         finally:
             with self._looking:
                 self._arriving -= length
+
+    def no_room(self) -> dict | None:
+        """The free room and the reserve in bytes, `{"free": ..., "reserve": ...}`, while the
+        server takes no recordings because of the reserve, and None while it takes them.
+
+        The room is looked at anew each time. A recorder is refused from the moment on at which
+        its next `PIECE` does not fit, and the server says so from then on: what is left over the
+        reserve is seldom nothing at all. A smaller recording may still find room in it.
+        """
+        if not self.reserve:
+            return None
+        incoming = self.root / "incoming"       # made for the first piece that arrives
+        free = free_room(incoming if incoming.is_dir() else self.root)
+        return {"free": free, "reserve": self.reserve} if free - PIECE < self.reserve else None
 
     def finish(self, client: str, job: str, name: str, sha256: str, total: int) -> Path:
         """Check the complete upload and move it into the archive. Returns its path.
@@ -253,6 +268,12 @@ class Archive:
             if first <= day.name <= last:
                 found.update(file.name for file in _listed(day))
         return sorted(name for name in found if ring.parse_name(name) is not None)
+
+
+def numbers(free: int, reserve: int) -> str:
+    """The free room and the reserve, as the sentences of the server give the two."""
+    return (f"{free / GIGABYTE:.1f} GB are free on its disk, and it keeps "
+            f"{reserve // GIGABYTE} GB free")
 
 
 def free_room(directory: Path) -> int:

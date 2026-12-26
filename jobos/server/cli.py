@@ -26,7 +26,7 @@ from jobos import autostart, files, logfile, paths, ring
 from jobos.server import deletion, meetings_cli, page, run, running, timeline
 from jobos.server import notes_cli
 from jobos.server import tasks_cli
-from jobos.server.archive import Archive
+from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import Store, StoreError, unusable
 
 
@@ -225,7 +225,6 @@ def _clients(args: argparse.Namespace) -> int:
         return 0
     if not clients:
         print("No computer is paired. Make a pairing code with: jobos server invite JOB")
-        return 0
     now = time.time()
     for client in clients:
         if client.ended_at is not None:
@@ -236,6 +235,11 @@ def _clients(args: argparse.Namespace) -> int:
         else:
             seen = f"reported {_ago(now - client.seen_at)} ago"
         print(f"{client.id}  {client.job:16} {client.system:8} {client.name:24} {seen}")
+    dirs = paths.dirs()
+    reserve = run.command_settings(dirs).get("min_free_gb", MIN_FREE_GB)
+    if lack := Archive(dirs.data, reserve).no_room():
+        print(f"The server takes no recordings now: {numbers(**lack)}. It goes on by itself when "
+              "there is more room.")
     return 0
 
 

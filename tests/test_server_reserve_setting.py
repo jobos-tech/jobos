@@ -61,6 +61,11 @@ class Setting(server.Case):
         for value, held in OTHER_KINDS:
             with self.subTest(value=value):
                 self.write(min_free_gb=value)
+                # The read comes first: a server that took a list for a number of gigabytes
+                # would fill the memory of this computer with a billion copies of it.
+                with self.assertRaises(ValueError) as refused:
+                    run.checked_settings(self.dirs)
+                self.assertEqual(str(refused.exception), self.sentence(held))
                 self.assertEqual(self.command("server", "run", "--listen", "127.0.0.1:0"),
                                  (1, "", f"jobos: {self.sentence(held)}\n"))
                 self.assertEqual(self.left(), [], "the records were opened")

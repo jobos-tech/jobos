@@ -101,6 +101,7 @@ class Home(unittest.TestCase):
         it cannot use, by its name."""
         return {
             "invite": ("server", "invite", "acme"),
+            "clients": ("server", "clients"),
             "frame": ("server", "frame", "acme", "-o", str(self.out / "picture.jpg")),
             "meetings": ("server", "meetings", "acme"),
             "transcript": ("server", "transcript", "acme", self.meeting),
@@ -201,7 +202,7 @@ class Commands(Home):
 
     def test_a_command_that_reads_no_setting_says_nothing_of_the_file(self):
         self.write(REFUSED["a list"])
-        for words in (("server", "job", "list"), ("server", "clients"),
+        for words in (("server", "job", "list"), ("server", "clients", "--json"),
                       ("server", "timeline", "acme"), ("server", "note", "list", "acme")):
             with self.subTest(words=words):
                 self.assertEqual(self.run_command(*words)[1], "")
