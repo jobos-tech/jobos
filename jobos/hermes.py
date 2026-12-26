@@ -17,17 +17,20 @@ line has no way to give a job the plugin's tools alone.
 
 JobOS keeps a list of the agents that it was installed for, `agents.json` beside its settings:
 the plugin's files are copies, and an update of JobOS finds through it the agents whose copies
-have to be made anew.
+have to be made anew. `jobos hermes remove` takes JobOS out of an agent again, and the agent off
+the list.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from jobos import files, hermes_plugin, paths
 from jobos.server import run, running
@@ -35,6 +38,9 @@ from jobos.server.store import Store, StoreError
 
 PLUGIN = "jobos"
 """The plugin's name in Hermes, as its manifest gives it."""
+
+ENTRY = f"plugins.entries.{PLUGIN}"
+"""Where an agent's settings hold what belongs to the plugin."""
 
 NOT_KEPT = frozenset({"true", "false", "yes", "no", "on", "off", "null", "none", "nil", "nan",
                       "inf", "infinity"})
@@ -59,6 +65,12 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                               "the day every day at this time, or `off` for no such daily "
                               "pass (default: as it was set before, and off at first)")
     install.set_defaults(run=_install)
+
+    remove = actions.add_parser("remove", help="take JobOS out of a Hermes agent again")
+    remove.add_argument("--profile", metavar="NAME",
+                        help="the agent, as `hermes -p NAME` selects it (default: the agent "
+                             "that `hermes` uses when none is named)")
+    remove.set_defaults(run=_remove)
 
 
 def agents_file(dirs: paths.Dirs) -> Path:
@@ -131,8 +143,12 @@ def gateway_restart(agent: dict) -> str:
 
 
 class HermesFailed(Exception):
-    def __init__(self, words: tuple[str, ...], said: str):
+    """A call of `hermes` that did not end well. `output` is all that it printed: the words that
+    tell one failure from another need not stand in the last line, which is what is said."""
+
+    def __init__(self, words: tuple[str, ...], said: str, output: str = ""):
         super().__init__(f"`hermes {' '.join(words)}` failed: {said or 'it said nothing'}")
+        self.output = output
 
 
 def program() -> list[str] | None:
@@ -150,13 +166,16 @@ class Hermes:
     def ask(self, *words: str) -> str:
         """What the command prints. Raises `HermesFailed` when it ends with an error."""
         try:
-            done = subprocess.run(self.command + list(words), capture_output=True, text=True,
+            # Hermes writes UTF-8 on every system. Python would read a pipe on Windows in a code
+            # page, which has not every letter that the name of a home can have.
+            done = subprocess.run(self.command + list(words), capture_output=True,
+                                  encoding="utf-8", errors="replace",
                                   stdin=subprocess.DEVNULL, timeout=180)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise HermesFailed(words, str(error)) from None
         if done.returncode != 0:
             said = (done.stderr.strip() or done.stdout.strip()).splitlines()
-            raise HermesFailed(words, said[-1] if said else "")
+            raise HermesFailed(words, said[-1] if said else "", done.stdout + done.stderr)
         return done.stdout
 
     def home(self) -> Path:
@@ -174,6 +193,36 @@ class Hermes:
                                f"it named no config.yaml: {said[-1] if said else 'nothing'}")
         return named[-1].parent
 
+    def setting(self, key: str) -> object:
+        """A setting of the agent, or None where it is not set."""
+        words = ("config", "get", key, "--json")
+        try:
+            said = self.ask(*words)
+        except HermesFailed as error:
+            if NOT_SET in error.output:
+                return None
+            raise
+        last = said.strip().split("\n")[-1]     # a notice can stand before the answer
+        try:
+            return json.loads(last)
+        except ValueError:
+            raise HermesFailed(words, f"it did not answer with JSON: {last}") from None
+
+    def take_away(self, *words: str, none: str) -> bool:
+        """Have the command take something away. False where there is nothing of the kind,
+        which Hermes calls an error: `none` is what it says then."""
+        try:
+            self.ask(*words)
+        except HermesFailed as error:
+            if none in error.output:
+                return False
+            raise
+        return True
+
+
+NOT_SET = "Config key not set"
+"""What `hermes config get` and `hermes config unset` say of a setting that is not there."""
+
 
 def settings(dirs: paths.Dirs, job: str) -> dict[str, str]:
     """What the plugin is told: the job, where the server answers on this computer, the
@@ -187,7 +236,13 @@ def settings(dirs: paths.Dirs, job: str) -> dict[str, str]:
     run.owner_token(dirs)       # made on first use, so that the file is there to be read
     listen = run.command_settings(dirs).get("listen") or run.DEFAULT_LISTEN
     return {"job": job, "server": f"http://127.0.0.1:{run.parse_listen(listen)[1]}",
-            "token_file": str(dirs.config / "owner-token"),
+            **own_files(dirs)}
+
+
+def own_files(dirs: paths.Dirs) -> dict[str, str]:
+    """The two settings of the plugin that name files of this JobOS. They tell its agents from
+    those of a second JobOS on the same account."""
+    return {"token_file": str(dirs.config / "owner-token"),
             "state_file": str(running.state_file(dirs))}
 
 
@@ -245,11 +300,208 @@ def refresh(dirs: paths.Dirs, agent: dict) -> str:
     home = Path(agent["home"])
     if not home.is_dir():
         _take_off(dirs, home)
-        return (f"The Hermes agent at {home} is off JobOS's list of agents: there is no such "
-                "directory any more.")
+        return _gone(home)
     copy_plugin(home)
     return (f"The Hermes agent at {home} has the plugin of this JobOS. A gateway that is running "
             f"has it after {gateway_restart(agent)}.")
+
+
+class Removed(NamedTuple):
+    """What `remove` did and what it left to do, each as sentences for a person. An agent of
+    which something is left stays on the list, and the next `remove` goes on with it."""
+    done: list[str]
+    left: list[str]
+
+
+def remove(dirs: paths.Dirs, agent: dict) -> Removed:
+    """Take JobOS out of an agent: its plugin is switched off, the plugin's lines go out of the
+    agent's settings, the daily job is removed, and then the plugin's files. An agent that has
+    nothing left of it is taken off the list. Prints nothing, and what fails is told in `left`.
+
+    First it looks whose agent this is. One whose settings name the files of another JobOS keeps
+    everything and is taken off this JobOS's list. Where that cannot be told, nothing is removed.
+
+    Hermes switches off only a plugin that it finds, so the files stay while the plugin is on.
+    Without the `hermes` command they go, and what only Hermes can take out is left.
+    """
+    home = Path(agent["home"])
+    if not home.is_dir():
+        return _ended(dirs, home, [_gone(home)], [])
+    target = home / "plugins" / PLUGIN
+    command = program()
+    if command is None:
+        done, is_off = [], True
+        left = ["The `hermes` command was not found. So the plugin's lines are still in "
+                f"{home / 'config.yaml'}, and the daily job `{hermes_plugin.evening.NAME}` is "
+                "still there if the agent had one."]
+    else:
+        hermes, nothing = Hermes(command, _name(agent)), "Nothing was removed from"
+        try:
+            speaks_for = hermes.home()
+            if not _same(speaks_for, home):
+                return Removed([], [f"{nothing} the Hermes agent at {home}: `hermes -p "
+                                    f"{_name(agent)}` speaks for the one at {speaks_for}."])
+            other = _file_of_another(dirs, hermes.setting(f"{ENTRY}.settings"))
+            if other:
+                return _ended(dirs, home, [
+                    f"The Hermes agent at {home} works for another JobOS: its settings name "
+                    f"{other}. {nothing} it."], [])
+            if not (target / "plugin.yaml").is_file() \
+                    and PLUGIN in (hermes.setting("plugins.enabled") or ()):
+                copy_plugin(home)       # the files went before, when `hermes` was not found
+        except (HermesFailed, OSError) as error:
+            return Removed([], [f"{nothing} the Hermes agent at {home}: {error}"])
+        done, left, is_off = _out_of_hermes(hermes, agent)
+    if is_off:
+        try:
+            removed, stays = _remove_files(target)
+        except OSError as error:
+            left.append(f"Files of the plugin are still in {target}: {error}")
+        else:
+            if removed:
+                done.append(f"The plugin's files are removed from {target}.")
+            if stays:
+                done.append("What JobOS did not put there stays: "
+                            f"{', '.join(str(path) for path in stays)}.")
+    return _ended(dirs, home, done, left)
+
+
+def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], bool]:
+    """Take out what only Hermes can: the plugin's switch, its lines in the settings and its
+    daily job. Returns what was done, what is left, and whether the plugin is off. Each step is
+    taken whatever came of the one before it.
+
+    The plugin is switched off before its job is removed. Hermes can load a plugin once more
+    while it switches it off, and this one makes the daily job where a time is set and the job is
+    missing. A gateway that is running can have the plugin loaded still.
+    """
+    home, job = Path(agent["home"]), hermes_plugin.evening.NAME
+    settings_file = home / "config.yaml"
+    steps = (
+        (("plugins", "disable", PLUGIN), "No plugin named",
+         f"The JobOS plugin is switched off in the Hermes agent at {home}, which Hermes notes "
+         f"under `plugins.disabled` in {settings_file}. A session that is started from now on has "
+         f"no JobOS tools, and a gateway that is running has none after {gateway_restart(agent)}.",
+         f"The JobOS plugin is still switched on in the Hermes agent at {home}, and its files "
+         "stay until it is off"),
+        (("config", "unset", ENTRY), NOT_SET,
+         f"The plugin's settings are out of {settings_file}.",
+         f"The plugin's settings are still in {settings_file}"),
+        (("cron", "remove", job), f"'{job}' not found",
+         f"The daily job `{job}` of the Hermes agent at {home} is removed, and with it the "
+         "answers that Hermes had saved of its runs. This changes none of the records that it "
+         "made.",
+         f"The daily job `{job}` of the Hermes agent at {home} is still there"))
+    done, left, is_off = [], [], True
+    for words, none, gone, still in steps:
+        try:
+            if hermes.take_away(*words, none=none):
+                done.append(gone)
+        except HermesFailed as error:
+            left.append(f"{still}: {error}")
+            is_off = is_off and words[0] != "plugins"
+    return done, left, is_off
+
+
+def _gone(home: Path) -> str:
+    return (f"The Hermes agent at {home} is off JobOS's list of agents: there is no such "
+            "directory any more.")
+
+
+def _ended(dirs: paths.Dirs, home: Path, done: list[str], left: list[str]) -> Removed:
+    """What `remove` returns. The agent is taken off the list where nothing is left to do."""
+    if not left:
+        try:
+            _take_off(dirs, home)
+        except OSError as error:
+            left = [f"The Hermes agent at {home} is still on JobOS's list of agents: {error}"]
+    return Removed(done or ([] if left else [
+        f"There was nothing of JobOS in the Hermes agent at {home}."]), left)
+
+
+def _name(agent: dict) -> str:
+    """The name under which `hermes` speaks for this agent, whichever it uses when none is
+    named: `hermes profile use` changes that one. An agent with a name has its home in a
+    directory `profiles`, and Hermes calls the one without `default`."""
+    home = Path(agent["home"])
+    return agent["profile"] or (home.name if home.parent.name == "profiles" else "default")
+
+
+def _file_of_another(dirs: paths.Dirs, told: object) -> str | None:
+    """The file of another JobOS that the plugin's settings `told` name, if they name one."""
+    told = told if isinstance(told, dict) else {}
+    return next((told[key] for key, own in own_files(dirs).items()
+                 if told.get(key) and told[key] != own), None)
+
+
+def _remove_files(target: Path) -> tuple[bool, list[Path]]:
+    """Remove the plugin's files from an agent's copy of it, as `plugin_files` tells them, what
+    Python keeps beside them, and each directory that is empty then. Returns whether there were
+    any, and what stays because JobOS did not put it there.
+
+    Where the copy is a link, a person made it, and what it leads to is not JobOS's to remove.
+    """
+    if target.is_symlink():
+        return False, [target]
+    if not target.is_dir():
+        return False, []
+    own = plugin_files(target)
+    for path in own.values():
+        files.remove(path)
+    if (target / "__pycache__").is_dir():
+        shutil.rmtree(target / "__pycache__")
+    for top, _, _ in os.walk(target, topdown=False):
+        if not os.listdir(top):
+            files.patiently(os.rmdir, top)
+    return bool(own), sorted(path for path in target.rglob("*")
+                             if path.is_symlink() or not path.is_dir())
+
+
+def _no_home(home: Path, profile: str | None) -> str:
+    who = f"the agent {profile}" if profile else "an agent"
+    return (f"Hermes names {home} as the home of {who}, and there is no such directory. `hermes "
+            "profile list` shows the agents there are.")
+
+
+def _remove(args: argparse.Namespace) -> int:
+    dirs, profile = paths.dirs(), args.profile or None
+    known = known_agents(dirs)
+    named = [agent for agent in known if agent["profile"] == profile]
+    agent = named[0] if len(named) == 1 else None
+    if agent is None:
+        # The list has none of this name, or more than one agent without a name: each was the
+        # one that `hermes` used on its day. Hermes says which one is meant.
+        command = program()
+        if command is None:
+            who = f"the agent {profile}" if profile else "the default agent"
+            print("jobos: the `hermes` command was not found, and JobOS's list of agents does not "
+                  f"say where {who} is. Put `hermes` on the PATH, then run this again.",
+                  file=sys.stderr)
+            return 1
+        try:
+            home = Hermes(command, profile).home()
+        except HermesFailed as error:
+            print(f"jobos: {error}", file=sys.stderr)
+            return 1
+        agent = next((each for each in known if _same(each["home"], home)), None)
+    if agent is None:
+        if not home.is_dir():
+            print(f"jobos: {_no_home(home, profile)}", file=sys.stderr)
+            return 1
+        print(f"The Hermes agent at {home} was not on JobOS's list of agents. One that was "
+              "installed before there was a list is not on it.")
+        agent = {"home": str(home), "profile": profile, "job": ""}
+    removed = remove(dirs, agent)
+    for sentence in removed.done:
+        print(sentence)
+    for sentence in removed.left:
+        print(f"jobos: {sentence}", file=sys.stderr)
+    if removed.left:
+        again = f"jobos hermes remove{f' --profile {profile}' if profile else ''}"
+        print(f"jobos: Run `{again}` again when that is put right. It goes on from there.",
+              file=sys.stderr)
+        return 1
+    return 0
 
 
 def _install(args: argparse.Namespace) -> int:
@@ -296,17 +548,14 @@ def _install(args: argparse.Namespace) -> int:
     try:
         home = hermes.home()
         if not home.is_dir():
-            who = f"the agent {args.profile}" if args.profile else "an agent"
-            print(f"jobos: Hermes names {home} as the home of {who}, and there is no such "
-                  "directory. `hermes profile list` shows the agents there are.",
-                  file=sys.stderr)
+            print(f"jobos: {_no_home(home, args.profile)}", file=sys.stderr)
             return 1
         target = copy_plugin(home)
         hermes.ask("plugins", "enable", PLUGIN)
         for key, value in values.items():
             # Only the job can be a text that Hermes would store as something else: the
             # other values are paths, an address and a time of day.
-            hermes.ask("config", "set", f"plugins.entries.{PLUGIN}.settings.{key}",
+            hermes.ask("config", "set", f"{ENTRY}.settings.{key}",
                        as_text(value) if key == "job" else value)
         # Last, so that an agent on the list is one that was set up to the end.
         files.write_json(agents_file(dirs), _others(dirs, home) + [

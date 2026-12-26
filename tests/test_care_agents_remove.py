@@ -1,0 +1,614 @@
+"""`jobos hermes remove`, with a stand-in for the `hermes` command that has what a removal asks."""
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import files, hermes
+from tests import test_hermes_install as their
+
+STOCK = '''"""A stand-in for `hermes` that answers `jobos hermes` in the words that the source of
+Hermes Agent 1.1.1 has.
+
+Its agents live under the directory in FAKE_HERMES_ROOT: the one that Hermes calls `default`
+there, a named one in `profiles/NAME`. Where no agent is named, it speaks for the one in the
+file `active_profile`, which `hermes profile use` writes. An agent's settings are in
+`settings.json` and its scheduled jobs in `cron.json`. Every call is appended to `calls.json`.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+root = Path(os.environ["FAKE_HERMES_ROOT"])
+words = sys.argv[1:]
+log = root / "calls.json"
+calls = json.loads(log.read_text()) if log.exists() else []
+log.write_text(json.dumps(calls + [words]))
+
+
+def end(said, where=sys.stderr):
+    print(said, file=where)
+    sys.exit(1)
+
+
+name = "default"
+if (root / "active_profile").exists():
+    name = (root / "active_profile").read_text()
+if words[:1] == ["-p"]:
+    name, words = words[1], words[2:]
+home = root if name == "default" else root / "profiles" / name
+if not home.is_dir():
+    end(f"Error: Profile '{name}' does not exist.")
+if os.environ.get("FAKE_HERMES_FAILS") == " ".join(words[:2]):
+    print("a line of noise")
+    end("hermes: that did not work")
+
+
+def read(name, otherwise):
+    path = home / name
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else otherwise
+
+
+def write(name, value):
+    (home / name).write_text(json.dumps(value), encoding="utf-8")
+
+
+settings, jobs = read("settings.json", {}), read("cron.json", [])
+plugins = settings.setdefault("plugins", {})
+enabled, disabled = plugins.setdefault("enabled", []), plugins.setdefault("disabled", [])
+
+
+def way(key):
+    """The mappings on the way to a setting, the outermost first, and the last word of its
+    name. No mapping at all where the way is not there."""
+    *between, last = key.split(".")
+    found = [settings]
+    for word in between:
+        if word not in found[-1]:
+            return [], last
+        found.append(found[-1][word])
+    return (found if last in found[-1] else []), last
+
+
+def plugin(name):
+    if not (home / "plugins" / name / "plugin.yaml").is_file():
+        # Hermes breaks its lines at eighty characters where nobody watches.
+        end(f"No plugin named '{name}'. Run `hermes plugins list` to see the exact names (nested\\n"
+            "plugins use their full key, e.g. web/firecrawl).", sys.stdout)
+    return name
+
+
+if words == ["config", "path"]:
+    print("a notice that Hermes prints first")
+    print(home / "config.yaml")
+elif words[:2] == ["config", "set"]:
+    *between, last = words[2].split(".")
+    at = settings
+    for word in between:
+        at = at.setdefault(word, {})
+    at[last] = words[3]
+    write("settings.json", settings)
+elif words[:2] == ["config", "get"] and words[3:] == ["--json"]:
+    found, last = way(words[2])
+    if not found:
+        end(f"Config key not set: {words[2]}")
+    print("a notice that Hermes prints first")
+    print(os.environ.get("FAKE_HERMES_SAYS") or json.dumps(found[-1][last], ensure_ascii=False))
+elif words[:2] == ["config", "unset"]:
+    found, last = way(words[2])
+    if not found:
+        end(f"Config key not set: {words[2]}")
+    del found[-1][last]
+    write("settings.json", settings)
+    print(f"Unset {words[2]} from {home / 'config.yaml'}")
+elif words[:2] == ["plugins", "enable"]:
+    enabled.append(plugin(words[2]))
+    disabled[:] = [each for each in disabled if each != words[2]]
+    write("settings.json", settings)
+elif words[:2] == ["plugins", "disable"]:
+    if plugin(words[2]) in disabled and words[2] not in enabled:
+        print(f"Plugin '{words[2]}' is already disabled.")
+    else:
+        # Before Hermes writes that a plugin is off, it can load it once more. JobOS's then
+        # makes its daily job where a time is set for it and there is none.
+        found, last = way("plugins.entries.jobos.settings.evening")
+        if found and found[-1][last] and "jobos-evening" not in [job["name"] for job in jobs]:
+            write("cron.json", jobs + [{"id": "0123456789ff", "name": "jobos-evening"}])
+        enabled[:] = [each for each in enabled if each != words[2]]
+        disabled[:] = [each for each in disabled if each != words[2]] + [words[2]]
+        write("settings.json", settings)
+        print(f"Plugin {words[2]} disabled.")
+elif words[:2] == ["cron", "remove"]:
+    found = [job["id"] for job in jobs if words[2] in (job["id"], job["name"])]
+    if not found:
+        end(f"Failed to remove job: Job with ID or name '{words[2]}' not found. Use "
+            "cronjob(action='list') to inspect jobs.", sys.stdout)
+    if len(found) > 1:
+        end(f"Failed to remove job: Job name '{words[2]}' is ambiguous - matches {len(found)} "
+            f"jobs: {', '.join(found)}. Use the job ID instead.", sys.stdout)
+    write("cron.json", [job for job in jobs if job["id"] not in found])
+    print(f"Removed job: {words[2]} ({words[2]})")
+else:
+    print(f"hermes: unknown command {words}", file=sys.stderr)
+    sys.exit(2)
+'''
+
+EVENING = {"id": "0123456789ab", "name": "jobos-evening"}
+MINE = {"id": "ba9876543210", "name": "backup"}
+
+
+class Stock(their.Install):
+    """The computer of `tests/test_hermes_install.py` with the stand-in above. The tests of
+    that module are run there and not here a second time."""
+
+    def setUp(self):
+        super().setUp()
+        (self.tmp / "fake_hermes.py").write_text(STOCK, encoding="utf-8")
+        self.named = self.root / "profiles" / "acme-agent"
+
+    def install(self, *words):
+        """Set an agent up with a daily pass, as a person does, and have it the daily job that
+        the plugin makes. One of the person's own is beside it."""
+        code, _, err = self.run_command("hermes", "install", "acme", "--evening", "18:30", *words)
+        self.assertEqual((code, err), (0, ""))
+        home = self.named if "--profile" in words else self.root
+        self.write(home, "cron.json", [EVENING, MINE])
+        (self.root / "calls.json").unlink()
+        return home
+
+    def remove(self, *words):
+        return self.run_command("hermes", "remove", *words)
+
+    def read(self, home, name):
+        return json.loads((home / name).read_text(encoding="utf-8"))
+
+    def write(self, home, name, value):
+        (home / name).write_text(json.dumps(value), encoding="utf-8")
+
+    def change(self, home, key, value):
+        """Give one of the plugin's settings another value, or take it out with a None."""
+        settings = self.read(home, "settings.json")
+        kept = settings["plugins"]["entries"]["jobos"]["settings"]
+        kept[key] = value
+        if value is None:
+            del kept[key]
+        self.write(home, "settings.json", settings)
+
+    def known(self):
+        return [agent["home"] for agent in hermes.known_agents(self.dirs)]
+
+    def state(self, home):
+        """What of JobOS an agent has: whether its plugin is on, whether it has settings, the
+        names of its scheduled jobs, and the files of its plugin."""
+        plugins = self.read(home, "settings.json")["plugins"]
+        return ("jobos" in plugins["enabled"], "jobos" in plugins.get("entries", {}),
+                [job["name"] for job in self.read(home, "cron.json")],
+                self.tree(home / "plugins" / "jobos"))
+
+    GONE = (False, False, ["backup"], [])
+
+
+for _name in dir(their.Install):
+    if _name.startswith("test_"):
+        setattr(Stock, _name, None)
+
+
+class Remove(Stock):
+    def said(self, home):
+        """What the command prints of an agent that it took everything out of. A gateway that
+        runs can have the plugin loaded, and Hermes keeps the name of what was switched off."""
+        own = (", or, where this agent has a gateway of its own, after `hermes -p acme-agent "
+               "gateway restart`" if home == self.named else "")
+        return (f"The JobOS plugin is switched off in the Hermes agent at {home}, which Hermes "
+                f"notes under `plugins.disabled` in {home / 'config.yaml'}. A session that is "
+                "started from now on has no JobOS tools, and a gateway that is running has none "
+                f"after `hermes -p default gateway restart`{own}.\n"
+                f"The plugin's settings are out of {home / 'config.yaml'}.\n"
+                f"The daily job `jobos-evening` of the Hermes agent at {home} is removed, and "
+                "with it the answers that Hermes had saved of its runs. This changes none of the "
+                "records that it made.\n"
+                f"The plugin's files are removed from {home / 'plugins' / 'jobos'}.\n")
+
+    def test_everything_of_jobos_is_taken_out_of_the_agent_and_nothing_else(self):
+        home = self.install()
+        settings = self.read(home, "settings.json")
+        settings["plugins"]["enabled"].insert(0, "another")
+        settings["plugins"]["entries"]["another"] = {"settings": {"job": "mine"}}
+        self.write(home, "settings.json", settings)
+        other = home / "plugins" / "another" / "plugin.yaml"
+        other.parent.mkdir()
+        other.write_text("name: another\n")
+        self.assertEqual(self.remove(), (0, self.said(home), ""))
+        self.assertEqual(self.state(home), self.GONE)
+        self.assertFalse((home / "plugins" / "jobos").exists())
+        self.assertTrue(other.is_file())
+        self.assertEqual(self.read(home, "settings.json")["plugins"], {
+            "enabled": ["another"], "disabled": ["jobos"],
+            "entries": {"another": {"settings": {"job": "mine"}}}})
+        self.assertEqual(self.known(), [])
+
+    def test_the_plugin_is_off_before_its_job_is_removed(self):
+        """Hermes can load a plugin once more while it switches it off, and this one makes its
+        daily job where a time is set and the job is missing."""
+        home = self.install()
+        self.assertEqual(self.remove()[0], 0)
+        self.assertEqual([call[2:4] for call in self.calls()], [
+            ["config", "path"], ["config", "get"], ["plugins", "disable"], ["config", "unset"],
+            ["cron", "remove"]])
+        # The agent is named in every call, also the one that has no name of its own.
+        self.assertEqual({tuple(call[:2]) for call in self.calls()}, {("-p", "default")})
+        self.assertEqual(self.read(home, "cron.json"), [MINE])
+
+    def test_a_named_agent_is_the_only_one_that_is_touched(self):
+        home, default = self.install("--profile", "acme-agent"), self.install()
+        before = self.state(default)
+        self.assertEqual(self.remove("--profile", "acme-agent"), (0, self.said(home), ""))
+        self.assertEqual((self.state(home), self.state(default)), (self.GONE, before))
+        self.assertEqual(self.known(), [str(default)])
+
+    def test_an_agent_without_a_daily_job_has_the_rest_taken_out(self):
+        home = self.install()
+        self.write(home, "cron.json", [MINE])
+        self.change(home, "evening", "")
+        code, out, err = self.remove()
+        self.assertEqual((code, err, self.state(home)), (0, "", self.GONE))
+        self.assertNotIn("daily job", out)
+
+    def test_removed_twice_there_is_nothing_left_to_remove(self):
+        home = self.install()
+        self.assertEqual(self.remove()[0], 0)
+        before = self.read(home, "settings.json")
+        self.assertEqual(self.remove(), (0, (
+            f"The Hermes agent at {home} was not on JobOS's list of agents. One that was "
+            "installed before there was a list is not on it.\n"
+            f"There was nothing of JobOS in the Hermes agent at {home}.\n"), ""))
+        self.assertEqual((self.read(home, "settings.json"), self.known()), (before, []))
+
+    def test_an_agent_that_is_not_on_the_list_is_told_of_and_removed_all_the_same(self):
+        for words in ((), ("--profile", "acme-agent")):
+            with self.subTest(words=words):
+                home = self.install(*words)
+                (self.dirs.config / "agents.json").unlink()
+                self.assertEqual(self.remove(*words), (0, (
+                    f"The Hermes agent at {home} was not on JobOS's list of agents. One that was "
+                    f"installed before there was a list is not on it.\n{self.said(home)}"), ""))
+                self.assertEqual(self.state(home), self.GONE)
+
+    def test_a_file_that_jobos_did_not_put_there_stays_and_is_named(self):
+        home = self.install()
+        target = home / "plugins" / "jobos"
+        mine = ("notes.txt", "skills/evening/mine.md", "sub/module.py")
+        # An older version's files, and what Python keeps beside the plugin's.
+        others = ("old_module.py", "skills/morning/SKILL.md", "__pycache__/tools.cpython-311.pyc",
+                  "__pycache__/gone.cpython-315.opt-1.pyc")
+        for name in mine + others:
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            (target / name).write_text("not of this version\n")
+        code, out, err = self.remove()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.tree(target), sorted(mine))
+        self.assertEqual(sorted(path.name for path in (target / "skills").iterdir()), ["evening"],
+                         "a directory of the plugin's that is empty stays")
+        self.assertEqual(out.splitlines()[-2:], [
+            f"The plugin's files are removed from {target}.",
+            f"What JobOS did not put there stays: {target / 'notes.txt'}, "
+            f"{target / 'skills' / 'evening' / 'mine.md'}, {target / 'sub' / 'module.py'}."])
+        self.assertEqual(self.known(), [], "a file of the person's is nothing that is left to do")
+
+    def test_a_directory_that_is_a_link_is_the_persons_and_what_it_leads_to_is_kept(self):
+        home = self.install()
+        target, elsewhere = home / "plugins" / "jobos", self.tmp / "checkout"
+        shutil.move(target, elsewhere)
+        try:
+            target.symlink_to(elsewhere, target_is_directory=True)
+        except OSError as error:        # Windows lets only some accounts make one
+            self.skipTest(f"no link can be made here: {error}")
+        kept = self.tree(elsewhere)
+        code, out, err = self.remove()
+        self.assertEqual((code, err, self.tree(elsewhere)), (0, "", kept))
+        self.assertTrue(target.is_symlink())
+        self.assertEqual(out.splitlines()[-1], f"What JobOS did not put there stays: {target}.")
+        self.assertNotIn("The plugin's files are removed", out)
+
+    def test_the_function_returns_what_the_command_says_and_prints_nothing(self):
+        home = self.install()
+        [agent] = hermes.known_agents(self.dirs)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed), \
+                mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "cron remove"}):
+            removed = hermes.remove(self.dirs, agent)
+        self.assertEqual(printed.getvalue(), "")
+        done, left = removed
+        self.assertEqual((done, left), (removed.done, removed.left))
+        lines = self.said(home).splitlines()
+        self.assertEqual(done, lines[:2] + lines[3:])
+        self.assertEqual(left, [
+            f"The daily job `jobos-evening` of the Hermes agent at {home} is still there: `hermes "
+            "cron remove jobos-evening` failed: hermes: that did not work"])
+
+
+class WhoseAgent(Stock):
+    """Which agent is meant, and whose it is. Nothing is removed before both are clear."""
+
+    ASKED = [["config", "path"], ["config", "get"]]
+
+    def test_an_agent_of_another_jobos_keeps_everything_and_leaves_the_list(self):
+        for key in ("token_file", "state_file"):
+            with self.subTest(key=key):
+                home = self.install()
+                other = str(self.tmp / "other" / key)
+                self.change(home, key, other)
+                before = self.state(home)
+                code, out, err = self.remove()
+                self.assertEqual((code, out, err), (0, (
+                    f"The Hermes agent at {home} works for another JobOS: its settings name "
+                    f"{other}. Nothing was removed from it.\n"), ""))
+                self.assertEqual((self.state(home), self.known()), (before, []))
+                self.assertEqual([call[2:4] for call in self.calls()], self.ASKED)
+
+    def test_settings_that_name_no_file_of_another_jobos_are_this_ones(self):
+        """An agent that was installed before the plugin read the server's state file has no
+        such setting. One that lost its settings has none."""
+        for left_out in (("state_file",), ("token_file",), ("state_file", "token_file")):
+            for value in (None, ""):
+                with self.subTest(left_out=left_out, value=value):
+                    home = self.install()
+                    for key in left_out:
+                        self.change(home, key, value)
+                    self.assertEqual(self.remove()[0], 0)
+                    self.assertEqual(self.state(home), self.GONE)
+        home = self.install()
+        settings = self.read(home, "settings.json")
+        settings["plugins"]["entries"]["jobos"]["settings"] = "none that can be read"
+        self.write(home, "settings.json", settings)
+        self.assertEqual(self.remove()[0], 0)
+        self.assertEqual(self.state(home), self.GONE)
+
+    def test_nothing_but_the_two_files_decides_whose_agent_it_is(self):
+        """A server that was given another port, and one whose settings name an address that
+        cannot be used. The owner token is not made for the question."""
+        home = self.install()
+        (self.dirs.config / "owner-token").unlink()
+        (self.dirs.config / "server.json").write_text(json.dumps({"listen": "nowhere"}))
+        self.change(home, "server", "http://127.0.0.1:9999")
+        code, _, err = self.remove()
+        self.assertEqual((code, err, self.state(home)), (0, "", self.GONE))
+        self.assertFalse((self.dirs.config / "owner-token").exists())
+
+    def test_another_default_agent_is_not_taken_for_the_one_that_was_installed(self):
+        """`hermes profile use` names the agent that `hermes` uses when none is named. The
+        agent of the list is still the one that JobOS was installed for."""
+        home = self.install()
+        (self.root / "active_profile").write_text("acme-agent")
+        self.assertEqual(self.remove()[0], 0)
+        self.assertEqual((self.state(home), self.known()), (self.GONE, []))
+        self.assertFalse((self.named / "settings.json").exists(), "the other agent was asked")
+
+    def test_an_agent_that_was_the_default_when_it_was_installed_is_found_again(self):
+        (self.root / "active_profile").write_text("acme-agent")
+        code, _, err = self.run_command("hermes", "install", "acme")
+        self.assertEqual((code, err, self.known()), (0, "", [str(self.named)]))
+        self.write(self.named, "cron.json", [EVENING, MINE])
+        (self.root / "active_profile").unlink()
+        self.assertEqual(self.remove()[0], 0)
+        self.assertEqual((self.state(self.named), self.known()), (self.GONE, []))
+        self.assertFalse((self.root / "settings.json").exists(), "the other agent was asked")
+
+    def test_of_two_agents_without_a_name_the_one_that_hermes_uses_now_is_meant(self):
+        home = self.install()
+        (self.root / "active_profile").write_text("acme-agent")
+        self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
+        self.write(self.named, "cron.json", [EVENING, MINE])
+        self.assertEqual(self.known(), [str(home), str(self.named)])
+        code, out, _ = self.remove()
+        self.assertEqual((code, self.known()), (0, [str(home)]))
+        self.assertNotIn("was not on JobOS's list", out)
+        self.assertEqual((self.state(self.named), self.state(home)[0]), (self.GONE, True))
+
+    def test_an_agent_is_found_under_another_name_than_it_was_installed_under(self):
+        home = self.install()
+        code, out, _ = self.remove("--profile", "default")
+        self.assertEqual((code, self.known(), self.state(home)), (0, [], self.GONE))
+        self.assertNotIn("was not on JobOS's list", out)
+
+    def test_nothing_is_removed_where_hermes_speaks_for_another_home(self):
+        home = self.install()
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        before = self.state(home)
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_ROOT": str(elsewhere)}):
+            code, out, err = self.remove()
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.splitlines()[0], (
+            f"jobos: Nothing was removed from the Hermes agent at {home}: `hermes -p default` "
+            f"speaks for the one at {elsewhere}."))
+        self.assertEqual((self.state(home), self.known()), (before, [str(home)]))
+        self.assertEqual([call[2:4] for call in json.loads(
+            (elsewhere / "calls.json").read_text())], self.ASKED[:1])
+
+    def test_an_agent_whose_home_is_gone_leaves_the_list_and_hermes_is_not_asked(self):
+        home = self.install("--profile", "acme-agent")
+        shutil.rmtree(home)
+        self.assertEqual(self.remove("--profile", "acme-agent"), (0, (
+            f"The Hermes agent at {home} is off JobOS's list of agents: there is no such "
+            "directory any more.\n"), ""))
+        self.assertEqual(self.known(), [])
+        self.assertFalse((self.root / "calls.json").exists())
+
+    def test_an_agent_that_neither_the_list_nor_hermes_knows_is_an_error(self):
+        code, out, err = self.remove("--profile", "nobody")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "jobos: `hermes config path` failed: Error: Profile 'nobody' does "
+                              "not exist.\n")
+        # A Hermes that names a home for it all the same.
+        (self.tmp / "fake_hermes.py").write_text(their.FAKE, encoding="utf-8")
+        code, out, err = self.remove("--profile", "nobody")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, (
+            f"jobos: Hermes names {self.root / 'profiles' / 'nobody'} as the home of the agent "
+            "nobody, and there is no such directory. `hermes profile list` shows the agents "
+            "there are.\n"))
+
+    def test_without_hermes_an_agent_that_is_not_on_the_list_cannot_be_found(self):
+        home = self.install()
+        for words, who in ((("--profile", "acme-agent"), "the agent acme-agent"),
+                           ((), "the default agent")):
+            (self.dirs.config / "agents.json").unlink(missing_ok=True)
+            with self.subTest(words=words), mock.patch.object(hermes, "program", lambda: None):
+                code, out, err = self.remove(*words)
+                self.assertEqual((code, out), (1, ""))
+                self.assertEqual(err, (
+                    "jobos: the `hermes` command was not found, and JobOS's list of agents does "
+                    f"not say where {who} is. Put `hermes` on the PATH, then run this again.\n"))
+        self.assertTrue(self.state(home)[3], "the plugin's files went")
+
+
+class LeftToDo(Stock):
+    """A step that fails leaves the agent on the list, and the next removal goes on."""
+
+    AGAIN = ("jobos: Run `jobos hermes remove` again when that is put right. It goes on from "
+             "there.\n")
+
+    def failed(self, step, home):
+        """What the command prints to its standard error where this call of Hermes fails."""
+        words = {"config path": "config path",
+                 "config get": "config get plugins.entries.jobos.settings --json",
+                 "plugins disable": "plugins disable jobos",
+                 "config unset": "config unset plugins.entries.jobos",
+                 "cron remove": "cron remove jobos-evening"}[step]
+        nothing = f"Nothing was removed from the Hermes agent at {home}: "
+        told = {"config path": nothing, "config get": nothing,
+                "plugins disable": "The JobOS plugin is still switched on in the Hermes agent at "
+                                   f"{home}, and its files stay until it is off: ",
+                "config unset": f"The plugin's settings are still in {home / 'config.yaml'}: ",
+                "cron remove": f"The daily job `jobos-evening` of the Hermes agent at {home} is "
+                               "still there: "}[step]
+        return f"jobos: {told}`hermes {words}` failed: hermes: that did not work\n"
+
+    def test_each_call_of_hermes_failing_in_turn_and_a_second_removal_after_it(self):
+        all_of_it = self.tree(Path(hermes.hermes_plugin.__file__).parent)
+        files_of_it = [name for name in all_of_it if "__pycache__" not in name]
+        untouched = (True, True, ["jobos-evening", "backup"], files_of_it)
+        for step, state in (
+                ("config path", untouched), ("config get", untouched),
+                # Hermes switches off a plugin that it finds, so the files wait for that.
+                ("plugins disable", (True, False, ["backup"], files_of_it)),
+                ("config unset", (False, True, ["backup"], [])),
+                ("cron remove", (False, False, ["jobos-evening", "backup"], []))):
+            with self.subTest(step=step):
+                home = self.install()
+                with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": step}):
+                    code, _, err = self.remove()
+                self.assertEqual((code, err), (1, self.failed(step, home) + self.AGAIN))
+                self.assertEqual((self.state(home), self.known()), (state, [str(home)]))
+                code, out, err = self.remove()
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual((self.state(home), self.known()), (self.GONE, []))
+                self.assertNotIn("nothing of JobOS", out)
+
+    def test_the_line_that_goes_on_names_the_agent(self):
+        self.install("--profile", "acme-agent")
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "cron remove"}):
+            _, _, err = self.remove("--profile", "acme-agent")
+        self.assertEqual(err.splitlines()[-1], (
+            "jobos: Run `jobos hermes remove --profile acme-agent` again when that is put right. "
+            "It goes on from there."))
+
+    def test_without_hermes_the_files_go_and_the_rest_is_named(self):
+        home = self.install()
+        with mock.patch.object(hermes, "program", lambda: None):
+            code, out, err = self.remove()
+        target = home / "plugins" / "jobos"
+        self.assertEqual((code, out), (1, f"The plugin's files are removed from {target}.\n"))
+        self.assertEqual(err, (
+            "jobos: The `hermes` command was not found. So the plugin's lines are still in "
+            f"{home / 'config.yaml'}, and the daily job `jobos-evening` is still there if the "
+            f"agent had one.\n{self.AGAIN}"))
+        self.assertEqual((self.state(home), self.known()),
+                         ((True, True, ["jobos-evening", "backup"], []), [str(home)]))
+        # Hermes switches off only a plugin that it finds, and its files are gone.
+        code, out, err = self.remove()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual((self.state(home), self.known()), (self.GONE, []))
+        self.assertFalse(target.exists())
+
+    def test_more_than_one_job_of_the_name_is_named_with_what_hermes_says(self):
+        home = self.install()
+        twin = EVENING | {"id": "0123456789cd"}
+        self.write(home, "cron.json", [EVENING, twin, MINE])
+        code, _, err = self.remove()
+        self.assertEqual(code, 1)
+        self.assertIn("matches 2 jobs: 0123456789ab, 0123456789cd. Use the job ID instead.", err)
+        self.assertEqual(self.known(), [str(home)])
+
+    def test_settings_that_cannot_be_read_from_the_answer_remove_nothing(self):
+        for says in ("Welcome to Hermes", '{"token_file":'):
+            with self.subTest(says=says):
+                home = self.install()
+                before = self.state(home)
+                with mock.patch.dict(os.environ, {"FAKE_HERMES_SAYS": says}):
+                    code, out, err = self.remove()
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("`hermes config get plugins.entries.jobos.settings --json` failed: "
+                              f"it did not answer with JSON: {says}\n", err)
+                self.assertEqual((self.state(home), self.known()), (before, [str(home)]))
+
+    def test_what_hermes_says_is_read_as_utf_8_whatever_the_system_reads(self):
+        """Hermes writes UTF-8 on every system, and a home can have any letter in its name.
+        Python reads a pipe on Windows in a code page, and here, where it is told to, in ASCII.
+        A byte that is no UTF-8 ends no removal either."""
+        says = self.tmp / "says.py"
+        says.write_text("import sys\nsys.stdout.buffer.write("
+                        "'\\u2713 /\\u00c1cme\\n'.encode('utf-8') + b'\\xff\\n')\n",
+                        encoding="utf-8")
+        done = subprocess.run(
+            [sys.executable, "-B", "-c", "import sys; from jobos import hermes; "
+             "print(ascii(hermes.Hermes([sys.executable, sys.argv[1]]).ask()))", str(says)],
+            env=dict(os.environ, PYTHONPATH=str(Path(hermes.__file__).resolve().parent.parent),
+                     LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0"),
+            cwd=self.tmp, capture_output=True, text=True, timeout=120)
+        self.assertEqual((done.returncode, done.stdout),
+                         (0, ascii("\u2713 /\u00c1cme\n\ufffd\n") + "\n"), done.stderr)
+
+    def test_a_file_that_the_system_does_not_let_go_is_left_to_do(self):
+        home = self.install()
+        target = home / "plugins" / "jobos"
+        gone = files.remove
+
+        def refuses(path):
+            if Path(path).name == "tools.py":
+                raise PermissionError(13, "Permission denied", str(path))
+            return gone(path)
+
+        with mock.patch.object(files, "remove", refuses):
+            code, out, err = self.remove()
+        self.assertEqual(code, 1)
+        self.assertIn(f"jobos: Files of the plugin are still in {target}: ", err)
+        self.assertIn("Permission denied", err)
+        self.assertNotIn("The plugin's files are removed", out)
+        self.assertEqual(self.known(), [str(home)])
+        self.assertEqual(self.remove()[0], 0)
+        self.assertEqual((self.state(home), self.known()), (self.GONE, []))
+
+    def test_a_list_that_cannot_be_written_is_left_to_do(self):
+        home = self.install()
+        refused = PermissionError(13, "Permission denied", "agents.json")
+        with mock.patch.object(files, "write_json", side_effect=refused):
+            code, _, err = self.remove()
+        self.assertEqual((code, self.state(home)), (1, self.GONE))
+        self.assertIn(f"jobos: The Hermes agent at {home} is still on JobOS's list of agents: ",
+                      err)
+        self.assertEqual(self.remove()[0], 0)
+        self.assertEqual(self.known(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
