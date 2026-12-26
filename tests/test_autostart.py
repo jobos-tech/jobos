@@ -162,6 +162,7 @@ class Fixture(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
+        self.ffmpeg()
         self.fake = self.bin / "fake.py"
         self.fake.write_text(FAKE, encoding="utf-8")
         self.tools = set(self.TOOLS)
@@ -194,6 +195,14 @@ class Fixture(unittest.TestCase):
             self.addCleanup(patch.stop)
         for name in ("JOBOS_HOME", "FAKE_FAILS", "FAKE_NO_MANAGER", "FAKE_LINGER", "FAKE_BOOTOUT"):
             os.environ.pop(name, None)
+
+    def ffmpeg(self):
+        """Put a program called ffmpeg on this test's `PATH`, without which `on` starts no
+        role that would have to find it there."""
+        program = self.bin / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        program.write_text("", encoding="utf-8")
+        program.chmod(0o755)
+        return program
 
     def program(self, name):
         """The stand-in for a system tool, where this test's `PATH` has that tool."""
@@ -788,14 +797,7 @@ class Launchd(Fixture):
     def bootout(self, label):
         return ["launchctl", "bootout", f"gui/4242/{label}"]
 
-    def ffmpeg(self):
-        """Put a program called ffmpeg on this test's `PATH`."""
-        program = self.bin / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
-        program.write_text("", encoding="utf-8")
-        program.chmod(0o755)
-
     def test_on_writes_the_agent_and_has_launchd_load_it(self):
-        self.ffmpeg()
         said = autostart.on("server")
         log = str(paths.dirs().state / "server.log")
         self.assertEqual(plistlib.loads(self.plist(f"{AGENT}.server").read_bytes()), {
@@ -821,6 +823,9 @@ class Launchd(Fixture):
             self.assertTrue(paths.dirs().state.is_dir())
 
     def test_without_ffmpeg_the_path_is_the_systems_own(self):
+        """An ffmpeg that the settings name by its path is not looked for in a directory."""
+        elsewhere = self.ffmpeg().rename(self.tmp / "ffmpeg.exe")
+        files.write_json(paths.dirs().config / "server.json", {"ffmpeg": str(elsewhere)})
         autostart.on("server")
         agent = plistlib.loads(self.plist(f"{AGENT}.server").read_bytes())
         self.assertEqual(agent["EnvironmentVariables"], {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin"})

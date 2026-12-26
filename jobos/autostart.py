@@ -47,6 +47,14 @@ to five seconds, as `status` looks. A role that does not run by then is said to 
 right after its start, with where what it printed can be read: the journal for a systemd
 unit, and on the other systems the log file that the entry gives the role.
 
+An entry has to work whichever shell `on` was run in. A role looks for ffmpeg on the `PATH` it
+is started with, unless its settings name one by its path. A systemd unit has the `PATH` of the
+account's service manager and nothing of the shell's. A launchd agent has a short one of its
+own, so its file names the directory in which the shell of `on` finds ffmpeg or, where that
+shell finds none, the directory that the installed agent names, as long as an ffmpeg is in it.
+On Windows a role has the account's `PATH` after a login, and the shell's where `on` starts it.
+Where the role would lack ffmpeg because the shell does, `on` changes nothing and says so.
+
 On a Mac a person can switch off under Login Items in System Settings what launchd starts. macOS
 then ends the program and does not start it at the next login, and leaves the agent's file as it
 is. `status` and `on` therefore ask macOS, through the helper application where it is there, and
@@ -71,7 +79,7 @@ import sys
 import time
 from pathlib import Path
 
-from jobos import files, logfile, paths
+from jobos import files, logfile, paths, programs
 
 ROLES = ("server", "client")
 
@@ -188,7 +196,8 @@ def on(role: str) -> str:
     With the entry in place and the role running, nothing is changed. A role that runs
     already, started by hand, is not started a second time: the entry is installed and takes
     over at the next login. Raises `Unsupported` where there is no way to start a program at
-    login, and `Failed` with what the system's tool answered when it refused.
+    login and where the role would lack ffmpeg because this shell finds none, and `Failed`
+    with what the system's tool answered when it refused.
 
     A role whose program would refuse its settings is not started: the entry is installed,
     and `NotRunning` is raised with the program's own sentence and with when the role
@@ -212,6 +221,11 @@ def on(role: str) -> str:
         by_hand = there and not active
         if not by_hand:
             refused = _refusal(role)
+        if _lacks_ffmpeg(role, way, start=not by_hand and not refused):
+            raise Unsupported(
+                f"This shell finds no ffmpeg, which the {noun} needs, so nothing was changed: "
+                f"run `jobos {role} autostart on` in a terminal in which `ffmpeg -version` "
+                "answers.")
         if refused:
             way.install(start=False, active=False)
         else:
@@ -373,14 +387,39 @@ def _refusal(role: str) -> str | None:
     return None
 
 
+def _ffmpeg(role: str) -> str:
+    """The ffmpeg that the settings of `role` name, a path or a name to look up on the `PATH`,
+    and `ffmpeg` where they name none. Whether the settings are taken is not judged here
+    (`_refusal`)."""
+    name = "server.json" if role == "server" else "recorder.json"
+    named = _wrote(paths.dirs().config / name).get("ffmpeg")
+    return named if isinstance(named, str) else "ffmpeg"
+
+
+def _lacks_ffmpeg(role: str, way, start: bool) -> bool:
+    """Whether `role` would not find ffmpeg because this shell, in which `on` runs, finds
+    none. `start` is whether `on` is about to start the role.
+
+    A setting that names a program which is not there does not count. Beside an ffmpeg that
+    the shell finds, it is left to the role, which refuses it when it starts."""
+    if isinstance(way, _Launchd):
+        found = way.ffmpeg()
+    elif isinstance(way, _RunKey) and start:
+        found = programs.find("ffmpeg", _system())
+    else:
+        # Nothing of this shell reaches the role.
+        return False
+    return not found and not programs.find(_ffmpeg(role), _system())
+
+
 def _starts_are_told() -> bool:
     """Whether the system tells when a process started. Windows does not."""
     return sys.platform != "win32"
 
 
 def _wrote(path: Path) -> dict:
-    """What a role wrote about itself in the file at `path`; nothing when the file is missing
-    or cannot be read."""
+    """The JSON object in the file at `path`, a role's settings or what the role wrote about
+    itself; nothing when the file is missing or cannot be read."""
     try:
         found = files.read_json(path)
     except (OSError, ValueError):
@@ -614,8 +653,7 @@ class _Launchd:
         """The agent's file: the role is started when the agent is loaded and again after a
         failure, has a minute to end, and writes to a log in the state directory."""
         log = str(paths.dirs().state / f"{self.role}.log")
-        # launchd's `PATH` lacks the directories of package managers, where ffmpeg is.
-        ffmpeg = shutil.which("ffmpeg")
+        ffmpeg = self.ffmpeg()
         return plistlib.dumps({
             "Label": self.label,
             "ProgramArguments": self.words(),
@@ -625,8 +663,29 @@ class _Launchd:
             "StandardOutPath": log,
             "StandardErrorPath": log,
             "EnvironmentVariables": {"PATH": ":".join(
-                ([os.path.dirname(ffmpeg)] if ffmpeg else []) + [SYSTEM_PATH])},
+                ([ffmpeg] if ffmpeg else []) + [SYSTEM_PATH])},
         })
+
+    def ffmpeg(self) -> str:
+        """The directory of ffmpeg for the agent's `PATH`, because launchd's own lacks the
+        directories of package managers: the one in which this shell finds it, else the one
+        that the installed agent names, as long as an ffmpeg is in it. Empty without either.
+
+        The program is the one that the settings name. Where they name it by a path, which
+        needs no directory, or name one that is not found, it is `ffmpeg`, as for a role
+        without that setting."""
+        try:
+            agent = plistlib.loads(self.path.read_bytes())
+            kept = agent["EnvironmentVariables"]["PATH"].removesuffix(SYSTEM_PATH)
+        except Exception:
+            # No file, one that is no agent's, or an agent without a `PATH`.
+            kept = ""
+        for name in (_ffmpeg(self.role), "ffmpeg"):
+            found = None if os.path.dirname(name) else (
+                shutil.which(name) or shutil.which(name, path=kept.removesuffix(":")))
+            if found:
+                return os.path.dirname(found)
+        return ""
 
     def ready(self) -> None:
         noun = _NOUN[self.role]
