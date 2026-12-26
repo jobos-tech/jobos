@@ -63,14 +63,17 @@ UNTIL = """
   });
   /* Wait until `found` says yes, for ten seconds of the page's own time at most, which can
      be over in one of real time. What has not come by then ends the steps, and `driven`
-     fails the test with the name `what` and the last step that was noted. The fault is kept
-     here, because the wait can be in a function that the page calls, and the page catches
-     what is thrown there. */
+     fails the test with the name `what` and the last step that was noted. The sentence that
+     the page shows then can be the reason: it says above the day that its ticket was too old,
+     and under the screen why there is no picture. The fault is kept here, because the wait
+     can be in a function that the page calls, and the page catches what is thrown there. */
   async function until(what, found) {
     for (let tries = 0; !found(); tries += 1) {
       if (tries === 200) {
+        const says = document.getElementById("said").textContent ||
+          document.getElementById("trouble").textContent;
         const vain = new Error("waited in vain for " + what + " (last step: " +
-          Object.keys(seen).slice(-1) + ")");
+          Object.keys(seen).slice(-1) + ")" + (says && "; the page says: " + says));
         failed(vain);
         throw vain;
       }

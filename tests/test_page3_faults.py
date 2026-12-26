@@ -3,7 +3,8 @@
 An error that the page's script does not catch, and a promise that is rejected and that nothing
 handles, stand in the browser's console and need not change anything on the page. The lines that
 a test adds to the page's script listen for both (`UNTIL` in `tests/test_page_browser.py`), and
-`driven` fails the test with what went wrong first. These tests hold that with faults of their
+`driven` fails the test with what went wrong first. A wait that runs out is a fault of the steps,
+and is said with the sentence that the page shows then. These tests hold that with faults of their
 own, which they put into the page's script or into the steps.
 
 The server, the Chrome and the lines that drive the page are those of
@@ -19,6 +20,11 @@ from tests.test_page2_bars import Driven
 from tests.test_page_browser import chrome, loaded
 
 THROWS = 'setTimeout(function () { throw new TypeError("no such moment"); }, 0);'
+WAITS = 'await until("a bar too many", function () { return all(".bar").length > 1; });'
+
+NOT_RECORDED = "Nothing was recorded at this moment."
+USED = ("This address was used already, or is older than two minutes. Run jobos server page "
+        "again and use the address that it prints.")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -38,11 +44,15 @@ class Faults(Driven):
                      'set: function () { throw new TypeError("no stand-in"); } });', ""),
         "step": ("", 'throw new RangeError("no such step");'),
         "thrown, then a step": (THROWS, 'throw new RangeError("no such step");'),
-        "thrown, then a wait": (THROWS, 'await until("a bar too many", function () { '
-                                        'return all(".bar").length > 1; });'),
+        "thrown, then a wait": (THROWS, WAITS),
         "after the steps": ("", 'setTimeout(function () { throw new TypeError("too late"); }, '
                                 '60000);'),
         "at once": ('throw new TypeError("no script");', ""),
+        "wait": ("", 'seen.first = "a bar"; ' + WAITS),
+        "wait for a picture": ("", 'location.hash = link("acme", 0, WHO.laptop, "12:00"); '
+                                   'await until("a picture of noon", function () { '
+                                   'return !one("#picture").hidden; });'),
+        "wait with a bad ticket": ('history.replaceState(null, "", "#ticket=none");', ""),
     }
 
     STEPS = "/*FAULT*/"
@@ -119,6 +129,20 @@ class Faults(Driven):
     def test_an_error_after_the_last_step_fails_the_test(self):
         """The page is read some time after its steps have ended."""
         self.fails("after the steps", "a step on the page failed: Uncaught TypeError: too late")
+
+    def test_a_wait_that_runs_out_says_what_the_page_says(self):
+        """The page has a place for a sentence under the screen, and one above the day, where it
+        says why it is not signed in: then the wait for the first bar runs out."""
+        self.fails("wait for a picture", "a step on the page failed: Error: waited in vain for a "
+                                         "picture of noon (last step: ); the page says: "
+                                         + NOT_RECORDED)
+        self.fails("wait with a bad ticket", "a step on the page failed: Error: waited in vain "
+                                             "for the first bar (last step: ); the page says: "
+                                             + USED)
+
+    def test_a_wait_that_runs_out_on_a_page_that_says_nothing_has_its_name_alone(self):
+        self.fails("wait", "a step on the page failed: Error: waited in vain for a bar too many "
+                           "(last step: first)")
 
     def test_a_page_whose_script_ends_before_the_steps_fails_the_test_by_a_name(self):
         """Nothing listens yet when it fails, so its words are not known."""
