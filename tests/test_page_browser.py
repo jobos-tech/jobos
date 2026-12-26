@@ -5,7 +5,8 @@ at all. Here a Chrome loads the page with a ticket in its address, and the test 
 page as the script left it: signed in, with a day of a job on it. The Chrome has no window,
 a profile and a home in a temporary directory, and no name resolves for it; it is asked for
 loopback only. Where no Chrome is found, or the one found does not start, the tests are
-skipped. `JOBOS_TEST_CHROME` names the Chrome to use.
+skipped. Where it does and the page keeps it from printing the page, they fail.
+`JOBOS_TEST_CHROME` names the Chrome to use.
 """
 
 import json
@@ -30,6 +31,7 @@ T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
 MARKUP = '<img src=x onerror="document.title=1">'
 SAID = 'It says <b>so</b> <script>document.title = 2</script> here.'
 SECONDS = 120
+EMPTY = "about:blank"   # a page that needs nothing of JobOS and no network
 
 UNTIL = """
   function sleep(ms) {
@@ -68,13 +70,40 @@ def chrome():
     return mac if os.path.exists(mac) else None
 
 
+class NotPrinted(Exception):
+    """A Chrome did not print a page. The text says what it did instead, and the last line that
+    it wrote about that, where there is one."""
+
+
 def loaded(program, home, address, budget=20000):
     """The page at `address` as a Chrome leaves it once its script has run: its markup.
-    Raises `unittest.SkipTest` where the Chrome does not run.
+
+    Where the Chrome does not print it, the same Chrome is started in the same way for an
+    empty page. Raises `AssertionError` where it prints that one: it runs on this computer, and
+    the page kept it from ending or brought it down. Raises `unittest.SkipTest` where it prints
+    neither.
 
     The Chrome reads the page when `budget` milliseconds of the page's own time have
     passed. That time stands still while the page waits for the server and runs on at once
     while it waits for nothing, so a minute of it takes no minute."""
+    try:
+        markup = printed(program, home, address, budget)
+    except NotPrinted as fault:
+        try:
+            printed(program, home, EMPTY, budget)
+        except NotPrinted:
+            raise unittest.SkipTest(str(fault)) from None
+        raise AssertionError("the page was not printed, although the same Chrome prints an "
+                             f"empty one: {fault}") from None
+    reader = Reader()
+    reader.feed(markup)
+    reader.close()
+    return list(reader.root.walk())
+
+
+def printed(program, home, address, budget):
+    """What a Chrome prints of the page at `address`. Raises `NotPrinted` where it does not end
+    within `SECONDS`, ends with an error or prints no page."""
     environment = {**os.environ, "HOME": str(home), "TMPDIR": str(home), "TZ": "UTC",
                    "XDG_CONFIG_HOME": str(home / "config"),
                    "XDG_CACHE_HOME": str(home / "cache")}
@@ -89,10 +118,11 @@ def loaded(program, home, address, budget=20000):
     started = subprocess.Popen(words, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, env=environment,
                                start_new_session=sys.platform != "win32")
+    late = False
     try:
-        out, err = started.communicate(timeout=SECONDS)
+        started.communicate(timeout=SECONDS)
     except subprocess.TimeoutExpired:
-        raise unittest.SkipTest(f"{program} did not end within {SECONDS} seconds") from None
+        late = True
     finally:
         if sys.platform != "win32":
             try:
@@ -100,15 +130,19 @@ def loaded(program, home, address, budget=20000):
             except OSError:
                 pass
         started.kill()
-        started.communicate()
+        out, err = started.communicate()    # all that it wrote, also until it was given up
     markup = out.decode("utf-8", "replace")
-    if started.returncode != 0 or "<html" not in markup:
-        said = err.decode("utf-8", "replace").strip().splitlines()[-1:]
-        raise unittest.SkipTest(f"{program} did not show the page: {said}")
-    reader = Reader()
-    reader.feed(markup)
-    reader.close()
-    return list(reader.root.walk())
+    if late:
+        fault = f"{program} did not end within {SECONDS} seconds"
+    elif started.returncode != 0:
+        fault = f"{program} ended with status {started.returncode}"
+    elif "<html" not in markup:
+        fault = f"{program} ended with status 0 and printed no page"
+    else:
+        return markup
+    for line in err.decode("utf-8", "replace").strip().splitlines()[-1:]:
+        fault += f"; its last line: {line}"
+    raise NotPrinted(fault)
 
 
 def driven(elements):
