@@ -522,9 +522,10 @@ class TheStretch(Deletes):
         self.enterContext(mock.patch.object(deletions, "delete", notes))
 
     def reads(self, *words):
-        """The stretch that these words ask for."""
+        """The stretch that these words ask for. What the command says is kept in `said`."""
         self.asked.clear()
-        self.assertEqual(self.delete(*words)[2], "")
+        status, self.said, err = self.delete(*words)
+        self.assertEqual((status, err), (0, ""))
         [stretch] = self.asked
         return stretch
 
@@ -554,6 +555,35 @@ class TheStretch(Deletes):
                     for some in (day, day + timedelta(days=1))]
         self.assertEqual(self.reads("--day", day.isoformat()), tuple(midnight))
 
+    def test_today_is_what_was_recorded_on_it_so_far(self):
+        """The stretch from its first second to now, as `--from` asks for it without `--to`: the
+        same is shown, deleted here and asked of the server."""
+        today = date.fromtimestamp(NOW)
+        ring_before, there_before = self.in_the_ring(), dict(self.server.kept)
+        outcomes = []
+        for words in (("--from", f"{today}T00:00:00"), ("--day", str(today))):
+            for name in ring_before:
+                track, start = ring.parse_name(name)
+                self.recording(track, start, ended=NOW - 1 if name in self.newest else start + 299)
+            self.server.kept = dict(there_before)
+            self.assertEqual(self.reads(*words), (
+                int(datetime(today.year, today.month, today.day).timestamp()), None))
+            [asked] = self.server.asked
+            self.server.asked.clear()
+            outcomes.append((self.question, self.said, asked["from"], asked["to"],
+                             self.in_the_ring(), self.server.kept))
+        self.assertEqual(*outcomes)
+        self.assertIn(" to now: ", self.question)
+        self.assertNotIn(self.newest[0], self.in_the_ring())
+
+    def test_in_its_first_second_nothing_was_recorded_on_a_day(self):
+        today = date.fromtimestamp(NOW)
+        self.clock.now = int(datetime(today.year, today.month, today.day).timestamp())
+        for words in (("--from", f"{today}T00:00:00"), ("--day", str(today))):
+            with self.subTest(words):
+                self.assertEqual(self.delete(*words), (1, "", (
+                    f"jobos: the stretch has to begin in the past, not at {today}T00:00:00\n")))
+
     def test_what_is_no_stretch_is_refused(self):
         today = date.fromtimestamp(NOW)
         later = datetime.fromtimestamp(NOW + 60).isoformat()
@@ -571,10 +601,7 @@ class TheStretch(Deletes):
                 (("--from", str(T0), "--to", str(T0)), "--to has to be later than --from"),
                 (("--day", "today"), "not a day: today (try 2026-03-14)"),
                 (("--day", (today + timedelta(days=1)).isoformat()),
-                 f"{today + timedelta(days=1)} is still to come"),
-                (("--day", today.isoformat()),
-                 f"{today} is not over. This deletes what was recorded on it so far: jobos client "
-                 f"delete --from {today}T00:00:00")):
+                 f"{today + timedelta(days=1)} is still to come")):
             with self.subTest(words):
                 option = words[0] + "=" + words[1]      # a value may begin with a hyphen
                 self.assertEqual(self.delete(option, *words[2:]), (1, "", f"jobos: {said}\n"))

@@ -49,7 +49,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                          help="the stretch from this long ago to now, such as 15m, 90s or 2h")
     stretch.add_argument("--from", dest="begin", metavar="MOMENT",
                          help="the stretch from this moment on, such as 2026-03-14T10:17:30")
-    stretch.add_argument("--day", help="a day that is over, such as 2026-03-14")
+    stretch.add_argument("--day", help="a day such as 2026-03-14; of today, what was recorded "
+                                       "so far")
     delete.add_argument("--to", dest="end", metavar="MOMENT",
                         help="with --from: where the stretch ends (default: now)")
     delete.add_argument("--yes", action="store_true", help="delete without asking")
@@ -262,9 +263,10 @@ def _delete(args: argparse.Namespace) -> int:
 def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
     """The stretch that the words of `jobos client delete` ask for, in seconds since 1970: its
     first moment, and the moment at which it ends, None for now. Raises `ValueError` for words
-    that name none, or one that is not over."""
+    that name none, or one that reaches past now."""
     from jobos.server.cli import _moment
 
+    begin = args.begin
     if args.last is not None:
         found = re.fullmatch("([0-9]*[1-9][0-9]*)([smh])", args.last)
         if found is None:
@@ -278,15 +280,14 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
         today = date.fromtimestamp(now)
         if day > today:
             raise ValueError(f"{day} is still to come")
-        if day == today:
-            raise ValueError(f"{day} is not over. This deletes what was recorded on it so far: "
-                             f"jobos client delete --from {day}T00:00:00")
-        first, last = (int(datetime(one.year, one.month, one.day).timestamp())
-                       for one in (day, day + timedelta(days=1)))
-        return first, last
-    first = max(0, _moment(args.begin))
+        if day < today:
+            first, last = (int(datetime(one.year, one.month, one.day).timestamp())
+                           for one in (day, day + timedelta(days=1)))
+            return first, last
+        begin = f"{day}T00:00:00"       # and what was recorded on it so far
+    first = max(0, _moment(begin))
     if first >= now:
-        raise ValueError(f"the stretch has to begin in the past, not at {args.begin}")
+        raise ValueError(f"the stretch has to begin in the past, not at {begin}")
     if args.end is None:
         return first, None
     last = _moment(args.end)
