@@ -55,7 +55,7 @@ request and no others:
 | `Content-Length` | every request that has a body | the length of the body in bytes |
 | `Content-Range` | `PUT /v1/segments/<name>` | which bytes of the file the body holds, or a question; see there |
 | `X-JobOS-SHA256` | `PUT /v1/segments/<name>` | the SHA-256 of the whole file, as 64 hexadecimal digits |
-| `X-JobOS-Ended` | `PUT /v1/segments/<name>`, if the client knows it | when the file was last written, in whole seconds since 1970 |
+| `X-JobOS-Ended` | `PUT /v1/segments/<name>`, if the client knows it | when the recording in the file ended, in whole seconds since 1970 |
 | `Transfer-Encoding` | no request | a request that carries it is refused |
 
 Any request can be refused in these ways. The tables further down add what each request can
@@ -206,12 +206,14 @@ file that the server had under the name.
 The pieces of a delivery are sent in order. Each has to begin at the byte where the delivery
 stands, which is the `received` of the answer before it.
 
-`X-JobOS-Ended` says when the file was last written, which is where the recording in it ends,
-in whole seconds since 1970, in digits alone and in at most twelve of them. The server takes
-it from the request that completes the delivery, so a client that knows it sends it with every
-request. It is kept as the end of the recording when it lies between the start that the name
-gives and 10 seconds after the end of that period. Any other value is left out of the records,
-and the delivery is taken all the same.
+`X-JobOS-Ended` says when the recording in the file ended, in whole seconds since 1970, in
+digits alone and in at most twelve of them. For a file that its writer closed, that is when it
+was last written. For a file that was never closed, as after a loss of power, it is where its
+content ends: Windows, for one, gives a file the time of its last write only when it is closed.
+The server takes the value from the request that completes the delivery, so a client that knows
+it sends it with every request. It is kept as the end of the recording when it lies between the
+start that the name gives and 10 seconds after the end of that period. Any other value is left
+out of the records, and the delivery is taken all the same.
 
 | Status | Body | When |
 |---|---|---|
