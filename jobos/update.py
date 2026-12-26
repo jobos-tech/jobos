@@ -14,6 +14,10 @@ already is left alone, so that an update that finds nothing new costs no recordi
 What was found, and which roles the update ends, is written into a journal in the state directory
 before anything is changed. An update that did not come to its end is gone on with from there.
 
+Then uv is asked for the newest JobOS, and the installed one goes on in the place of the command
+that ran, so that no step is done by a mix of two versions. For the same reason the older one reads
+nothing of its package any more once uv has begun: whatever it still says it has loaded before.
+
 `jobos update --finish` is the second half (`_Finish`): what runs, and what was made or copied from
 an older JobOS, is brought in line with the one that is installed. It is also the command for after
 an update by other means, such as the line that installs JobOS.
@@ -31,6 +35,7 @@ import hashlib
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -48,6 +53,11 @@ INSTALL_LINES = {
     "win32": "irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex",
     "": "curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh"}
 """The line of the README that installs JobOS, on Windows and on every other system."""
+
+UPGRADE = ("tool", "upgrade", "jobos", "--reinstall-package", "jobos")
+"""What uv is asked, in the words of the install scripts. It keeps the source, the Python and what
+was installed beside JobOS. Every commit of JobOS carries one version of the package, so without the
+last two words uv would take the installed JobOS for the newest."""
 
 BY_OTHER_MEANS = ("After an update by other means, `jobos update --finish` brings everything that "
                   "runs or was copied from JobOS in line with it.")
@@ -268,6 +278,12 @@ def _begin(dirs: paths.Dirs, found: Found, ends: list[str], jobos: str | None = 
 
 
 # -- what is said ----------------------------------------------------------------------------
+
+def _refused(error: OSError) -> str:
+    """What the system refused, by the path as it is written and in the system's own words. Not
+    every error names a path."""
+    return paths.refused(error) or error.strerror or str(error)
+
 
 def _joined(words: list[str]) -> str:
     """`a`, `a and b` or `a, b and c`."""
@@ -517,8 +533,7 @@ class _Finish:
         try:
             yield
         except (autostart.Failed, autostart.Unsupported, store.StoreError, OSError) as error:
-            why = (paths.refused(error) or error.strerror or error
-                   if isinstance(error, OSError) else error)
+            why = _refused(error) if isinstance(error, OSError) else error
             later = role and autostart.status(role)["installed"]
             self.fails(f"{what}: {str(why).rstrip('.')}."
                        + (" Its entry tries again at the next login." if later else ""))
@@ -650,11 +665,54 @@ class _Finish:
                   "JOB --profile NAME`.")
 
 
-# -- the command -----------------------------------------------------------------------------
+# -- uv's part, and the command ---------------------------------------------------------------
 
-def _finish(dirs: paths.Dirs) -> int:
+def _become(words: list[str]) -> None:
+    """Go on as another program, in the place of this one."""
+    os.execv(words[0], words)
+
+
+def _upgrade(dirs: paths.Dirs, found: Found) -> int:
+    """Have uv install the newest JobOS, and go on as the installed one. Returns only where one of
+    the two failed. No role has been ended by then."""
+    print("Asking uv for the newest ...", flush=True)
+    said = "uv did not bring JobOS up to date"
     try:
-        return _Finish(paths.prepare(dirs)).run()
+        if subprocess.run([*found.uv, *UPGRADE]).returncode == 0:
+            said = "the installed JobOS did not start"
+            # With -P, a clone of JobOS in the directory in which the person works is not taken
+            # for the installed one. The home of a second copy goes on in JOBOS_HOME.
+            _become([autostart._python(), "-P", "-m", "jobos", "update", "--finish"])
+            return 0
+        said += ". What it said stands above."
+    except OSError as error:
+        said += f": {_refused(error)}."
+    # Of a role that an earlier update ended, the journal alone tells that it is to be started.
+    ended = any(state.ended is not None for state in found.roles.values())
+    if not ended:
+        files.remove(journal_file(dirs))
+    print(f"jobos: {said} The update has ended nothing. The install line installs JobOS anew where "
+          f"uv cannot upgrade it:\n    {_install_line()}\n{BY_OTHER_MEANS}"
+          + (" `jobos update --finish` starts again what an earlier update had ended." if ended
+             else ""), file=sys.stderr)
+    return 1
+
+
+def _update(dirs: paths.Dirs) -> int:
+    found = look(dirs)
+    hindrance = _hindrance(found)
+    if hindrance:
+        print(f"jobos: {hindrance}", file=sys.stderr)
+        return 1
+    print(_plan(found), flush=True)
+    _begin(paths.prepare(dirs), found, found.by_entry)
+    return _upgrade(dirs, found)
+
+
+def _command(args: argparse.Namespace) -> int:
+    dirs = paths.dirs()
+    try:
+        return _Finish(paths.prepare(dirs)).run() if args.finish else _update(dirs)
     except KeyboardInterrupt:
         ends = (read_journal(dirs) or {"ends": {}})["ends"]
         ended = _joined([f"the {_NOUN[role]}" for role in autostart.ROLES
@@ -663,17 +721,3 @@ def _finish(dirs: paths.Dirs) -> int:
               + (f", and {ended} did not start again" if ended else "")
               + ". `jobos update --finish` goes on from there.", file=sys.stderr)
         return 1
-
-
-def _command(args: argparse.Namespace) -> int:
-    dirs = paths.dirs()
-    if args.finish:
-        return _finish(dirs)
-    found = look(dirs)
-    hindrance = _hindrance(found)
-    if hindrance:
-        print(f"jobos: {hindrance}", file=sys.stderr)
-        return 1
-    print(_plan(found), flush=True)
-    _begin(paths.prepare(dirs), found, found.by_entry)
-    return 0
