@@ -1,11 +1,11 @@
 /* The JobOS page: one job and one day.
 
-   The colors and the type are those of the project's landing page, so that the two belong
-   together: two inks on paper, a near-black for what is said and one red for what was
-   recorded, in the reader's own system type. A narrow screen is the default; the screen
-   and the transcript stand side by side from 62rem, and everything stands closer together
-   where such a window is not high. The tasks of the job stand under the day. Nothing here
-   moves. */
+   The colors are two inks on paper, a near-black for what is said and one red for what was
+   recorded. The type is what the reader's system has: its own for the text, a serif for the
+   headings, and one of fixed width for times, identifiers and commands. A narrow screen is
+   the default; the screen and the transcript stand side by side from 62rem, and everything
+   stands closer together where such a window is not high. The tasks of the job stand under
+   the day. Nothing here moves. */
 
 :root {
   color-scheme: light dark;

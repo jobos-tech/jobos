@@ -119,8 +119,8 @@ class Api:
                       ended: int | None = None) -> dict:
         """Where the upload of this segment stands: `{"complete": ..., "received": ...}`.
 
-        `ended`, here and with a piece, is when the file was last written, in whole seconds
-        since 1970. The server keeps it as the end of the recording. It goes with every
+        `ended`, here and with a piece, is when the recording in the file ended, in whole
+        seconds since 1970. The server keeps it as the end of the recording. It goes with every
         request, because any of them may be the one that completes the segment.
         """
         return self._ask("PUT", f"/v1/segments/{name}", b"", _delivery(
