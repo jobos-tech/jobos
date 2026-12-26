@@ -100,7 +100,8 @@ class Stretches(TimelineCase):
 
     def test_a_file_opened_a_few_seconds_into_its_period_continues_the_stretch(self):
         """A writer opens the next file at the first key frame after the clock passed the
-        period, so real segments are named two or three seconds late."""
+        period, so real segments are named some seconds late: up to five and a moment with
+        the recorder's default distance of key frames."""
         for start in (T0, T0 + 303, T0 + 602):
             self.index(self.one, "v", start)
             self.index(self.one, "a", start)

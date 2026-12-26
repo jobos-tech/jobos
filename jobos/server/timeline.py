@@ -19,10 +19,13 @@ FRAME_SECONDS = 30
 
 LATE_SECONDS = 10
 """A writer opens the file of a new period a few seconds after the period began: it waits for
-the next key frame, and what it writes has been on its way for a moment. Two or three seconds
-were seen. The file of the period before goes on until then. So a segment that begins up to
-this long after the one before it ended still continues it, and the picture of a moment may be
-in a file that began in the period before, or in one whose name is this much later."""
+the next key frame, and what it writes has been on its way for a moment. With a key frame
+every five seconds, which is the recorder's default, that is up to five seconds and a moment;
+up to three were seen. The file of the period before goes on until then. So a segment that
+begins up to this long after the one before it ended still continues it, and the picture of a
+moment may be in a file that began in the period before, or in one whose name is this much
+later. A recorder whose settings put its key frames ten seconds apart or more can name a file
+later than this, and its recordings then read as stretches that end and begin anew."""
 
 END_DIGITS = 12
 """The longest text that is read as the end of a recording. The last second that a segment's
