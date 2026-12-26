@@ -16,10 +16,10 @@ is there: it keeps its identifier and the moment it was created, and gets the ne
 text. A fact or a document is replaced only where its identifier is given.
 
 Search is plain. Every word asked for must occur in the title or in the text, compared
-without regard to case, and nothing is ranked. The notes of one job are read row by row in
-the order of an index, the newest change first, and the words are compared as the rows are
-read, so that the memory used does not grow with the number of notes. That is meant for a
-few thousand short texts per job.
+without regard to case and to how an accented letter is written (`_compared`), and nothing is
+ranked. The notes of one job are read row by row in the order of an index, the newest change
+first, and the words are compared as the rows are read, so that the memory used does not grow
+with the number of notes. That is meant for a few thousand short texts per job.
 
 Every row carries the job's short name and every question is asked for one job, so that two
 jobs on one server never see each other's notes, also where both have a meeting of the same
@@ -38,6 +38,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import unicodedata
 from typing import Any, Callable, Iterable
 
 KINDS = ("brief", "meeting", "day", "fact", "document")
@@ -213,6 +214,17 @@ def _given(row: sqlite3.Row, whole: bool = True) -> dict:
             "day": row["day"], "created": row["created"], "changed": row["changed"]}
 
 
+def _compared(text: str) -> str:
+    """`text` as the search compares it: without case, and with every accented letter as the
+    one character that stands for it, where there is one.
+
+    A keyboard types that character, and the name of a file that a Mac application saved has
+    the letter and its accent as two. The case goes first, because for some letters only one
+    of the two cases has such a character.
+    """
+    return unicodedata.normalize("NFC", text.casefold())
+
+
 class Notes:
     """The notes of one server, asked for one job at a time.
 
@@ -353,9 +365,10 @@ class Notes:
         text, and whether more of them matched than are given.
 
         A note is given if every one of `words` occurs in its title or in its text, without
-        regard to case. `kind`, `meeting` and `day` narrow the list to the notes of that
-        kind, of that meeting and of that day, and `since` to those changed at that moment
-        or later. `limit` is how many are given at most; without one all are.
+        regard to case and to how an accented letter is written. `kind`, `meeting` and `day`
+        narrow the list to the notes of that kind, of that meeting and of that day, and
+        `since` to those changed at that moment or later. `limit` is how many are given at
+        most; without one all are.
         """
         query, values = "SELECT * FROM notes WHERE job = ?", [job]
         for condition, value in (("kind = ?", kind), ("changed >= ?", since),
@@ -363,7 +376,7 @@ class Notes:
             if value is not None:
                 query += f" AND {condition}"
                 values.append(value)
-        words = [word.casefold() for word in words]
+        words = [_compared(word) for word in words]
         found: list[dict] = []
         more = False
         with self._lock:
@@ -374,7 +387,7 @@ class Notes:
             rows = self._connection.execute(query + " ORDER BY changed DESC, id DESC", values)
             try:
                 for row in rows:
-                    held = f"{row['title']}\n{row['text']}".casefold()
+                    held = _compared(f"{row['title']}\n{row['text']}")
                     if not all(word in held for word in words):
                         continue
                     if limit is not None and len(found) == limit:
