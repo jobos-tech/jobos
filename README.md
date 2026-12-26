@@ -38,10 +38,12 @@ exist so far.
 
 | System | Besides ffmpeg | Tried on |
 |---|---|---|
-| Linux with X11 | `pactl`, `xdpyinfo` | Debian 13 with Xfce |
-| Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48 |
-| Windows | nothing | Windows 11 |
-| macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](helpers/macos/README.md)) | macOS 27.2 on Apple silicon, in a virtual machine |
+| Linux with X11 | `pactl`, `xdpyinfo` | Debian 13 with Xfce, before the recorder took ten pictures a second |
+| Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, and no other Wayland desktop |
+| Windows | nothing | Windows 11, without a graphics chip |
+| macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](helpers/macos/README.md)) | macOS 27.2 on Apple silicon |
+
+Each was tried in a virtual machine with one screen and without a real microphone.
 
 `jobos client check` lists each of these as found or missing on the computer it runs on. For a
 missing one it names the Debian and Ubuntu package that brings it, for ffmpeg the command that
@@ -74,8 +76,9 @@ installs uv first, with that installer. Then it has uv put JobOS into its direct
 asks the installed `jobos` for its version and says what to run next. uv installs JobOS from the
 packed archive of this repository's main branch,
 `https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz`, which it fetches itself:
-the computer needs no Git for it. Nothing else is changed: no package manager is run, nothing is
-started, and nothing needs elevated rights. Both scripts are short and begin with a comment that
+the computer needs no Git for it. Where uv is installed first, its installer also changes the `PATH`
+of terminals that are opened afterward. Nothing else is changed: no package manager is run, nothing
+is started, and nothing needs elevated rights. Both scripts are short and begin with a comment that
 says what they do, to be read before they are piped into a shell.
 
 The scripts install JobOS on Python 3.13, which uv fetches where the computer lacks it: the
@@ -87,9 +90,10 @@ installed JobOS up to date ([Bringing JobOS up to date](#bringing-jobos-up-to-da
 Where the shell does not find `jobos` yet, the script names the command with its full path. A
 terminal in which the script has just installed uv finds neither `jobos` nor `uv` by its name.
 The script then says to open a new terminal, because uv's installer has put both on the `PATH`
-of terminals opened afterward. Where the shell finds `uv` and not `jobos`, the script names
-`uv tool update-shell`, which puts uv's directory for tools on the `PATH` of terminals opened
-afterward.
+of terminals opened afterward: on Linux and macOS with a line in the files that shells read, such
+as `~/.profile`, `~/.bashrc` and `~/.zshrc`, and on Windows in the `PATH` of your account. Where
+the shell finds `uv` and not `jobos`, the script names `uv tool update-shell`, which puts uv's
+directory for tools on the `PATH` of terminals opened afterward.
 
 The same by hand, from a clone:
 
@@ -107,11 +111,12 @@ Neither way installs the programs the recorder works through. Those come from th
 - **Windows:** `winget install Gyan.FFmpeg --source winget`. The option names winget's own
   source: without it a winget that cannot reach another of its sources installs nothing. Then
   run `jobos client check`: where it still misses ffmpeg, open a new terminal.
-- **macOS:** an ffmpeg with VideoToolbox and Opus, which `brew install ffmpeg` brings, and the
-  helper application. `jobos client helper build` compiles it with Xcode's command line tools
-  (`xcode-select --install`) and puts it into the Applications directory of your account;
-  `jobos setup` offers the same build. Its [README](helpers/macos/README.md) says what macOS
-  asks for.
+- **macOS:** an ffmpeg with VideoToolbox and Opus, which `brew install ffmpeg` brings where
+  [Homebrew](https://brew.sh) is installed, and the helper application. `jobos client helper
+  build` compiles it with Xcode's command line tools and puts it into the Applications directory
+  of your account; `jobos setup` offers the same build. `xcode-select --install` brings the tools,
+  and the dialog that it opens can lie behind the terminal's window. The application's
+  [README](helpers/macos/README.md) says what macOS asks for.
 
 ## Setting a computer up
 
@@ -150,13 +155,21 @@ check` does, and installs none of it; on a Mac without the helper application it
 that. It offers to start the server and the recorder now and at every login ([Starting at
 login](#starting-at-login)), and asks neither about a server that answers already nor about a
 recorder that runs and starts at login already. Where you decline, or the system has no way to do
-that, it names the command to run in another terminal and waits five minutes for it. Where the
-system has to be asked before a program may see the screen, on Wayland and on macOS, it says what
-will appear and has the system asked, as `jobos client allow` does. It says what the recorder is
-doing, as `jobos client status` does, and ends with what runs now and what starts at login, and
-with the commands you may need afterward, among them `jobos server timeline` and `jobos server
-page` for the server's computer. A computer that is paired already is told so and left as it is;
-with `--join` the setup adds that `jobos client leave` ends that pairing first.
+that, it names the command to run in another terminal and waits five minutes for it.
+
+Where the system has to be asked before a program may see the screen, on Wayland and on macOS, the
+setup says what will appear and has the system asked, as `jobos client allow` does. GNOME's dialog
+says that an app wants to share your screen, without naming JobOS. With one screen that is chosen
+in it already, and Share is all it takes. After Cancel nothing is recorded until `jobos client
+allow` has brought the dialog up again. macOS is asked about the helper application, which it calls
+JobOS. Where you start the recorder yourself there, the setup names the line that has macOS ask
+about your terminal instead.
+
+Then the setup says what the recorder is doing, as `jobos client status` does, and ends with what
+runs now and what starts at login, and with the commands you may need afterward, among them `jobos
+server timeline` and `jobos server page` for the server's computer. A computer that is paired
+already is told so and left as it is; with `--join` the setup adds that `jobos client leave` ends
+that pairing first.
 
 A settings file that is refused ([What is recorded, and where it
 goes](#what-is-recorded-and-where-it-goes)) ends the setup with status 1 and a sentence that says
@@ -210,8 +223,10 @@ Each step of the setup is a command of its own. With the server and the recorder
 
 2. Run that line. Then `jobos client run` starts the recorder; leave it running too. On Wayland
    the desktop has to be asked for the screen once: while the recorder runs, run `jobos client
-   allow` in another terminal and share the whole screen in the dialog the desktop shows. It is
-   not asked again unless the share is ended.
+   allow` in another terminal and share the whole screen in the dialog the desktop shows. The
+   desktop remembers the answer, and the recorder opens the share by itself from then on. On macOS
+   a recorder that is started this way has the permissions of its terminal, and the helper
+   application's [README](helpers/macos/README.md#permissions) says how macOS is asked for them.
 
 3. `jobos client status` says what the recorder is doing, or why it is not recording:
 
@@ -223,11 +238,13 @@ Each step of the setup is a command of its own. With the server and the recorder
 
    While the ring holds no picture yet, as right after a recorder's first start, the second line
    reads `The recorder has started, and no picture of the screen has been written yet.` Where the
-   recorder does not run, the line ends with the command that starts it: `jobos client run`, or
-   `jobos client autostart on` where the entry of [Starting at login](#starting-at-login) is
-   installed. Where a recorder was ended from outside, as with the Task Manager, the status says
-   at once on Windows that it is not running, and on Linux and macOS once its last report is a
-   minute old.
+   system does not let the recorder see the screen, the line says so and names `jobos client
+   allow`. Where the recorder does not run, it ends with the command that starts it: `jobos client
+   run`, or `jobos client autostart on` where the entry of [Starting at login](#starting-at-login)
+   is installed. The status notices at once that a recorder was ended from outside, as with the Task
+   Manager. Where the ring lies on a file system that cannot lock a file, it notices once the
+   recorder's last report is a minute old. The last line counts the newest recording of the picture
+   and of the sound also when the server has them.
 
    Where the server has not answered this computer, one more line says since when, on this
    computer's clock: `The server at http://192.0.2.10:8760 has not answered since 2026-03-14
@@ -244,7 +261,7 @@ Each step of the setup is a command of its own. With the server and the recorder
    ```
 
    The timeline lists each stretch of unbroken recording, from the second it began to the second
-   its files were last written, so a recorder that was stopped and started again shows as two
+   the recording in its files ended, so a recorder that was stopped and started again shows as two
    stretches. A picture is written for your account alone.
 
 5. `jobos client stop`, or Ctrl-C in the recorder's terminal, ends the recorder; it delivers
@@ -265,8 +282,9 @@ install an entry that starts the server or the recorder whenever you log in, and
 `jobos server autostart off` and `jobos client autostart off` stop what the entry started and
 remove the entry. With `status` in the place of `off`, the command says whether the entry is
 there and whether the server or the recorder runs, and names the entry, so that the system's own
-tools find it. The entry is the system's own way of starting a program for one account, and
-nothing here asks for elevated rights:
+tools find it. On macOS it also says where you have switched the entry off in System Settings, as
+long as the helper application is there. The entry is the system's own way of starting a program
+for one account, and nothing here asks for elevated rights:
 
 | System | The entry |
 |---|---|
@@ -294,10 +312,10 @@ after a longer wait each time, from ten seconds up to five minutes, so that a se
 start as it is set up, with a wrong value in its settings or with its address taken by another
 server, is not started every ten seconds. Once that is corrected, the next start brings the
 server back, at most five minutes later. `jobos server autostart on` starts it without that
-wait, which was seen with systemd 257 and not with an older one. It restarts the unit for that,
-so that systemd counts the failures anew and a server that fails later is started again after
-ten seconds. The longer wait needs systemd 254 or later; an older systemd goes on starting the
-server every ten seconds. On Windows the entry starts it at login and at no other time.
+wait, and a server that fails later is then started again after ten seconds as at first. This was
+tried on Debian 13, whose systemd is 257, and with no older one. The longer wait needs systemd 254
+or later; an older systemd goes on starting the server every ten seconds, as macOS does. On
+Windows the entry starts it at login and at no other time.
 
 An entry that an earlier JobOS installed keeps the text it was written with. `jobos server
 autostart on` or `jobos client autostart on` writes it anew, and starts the server or the
@@ -307,9 +325,11 @@ recorder again if the entry had started it.
   lingers. `jobos server autostart on` says so where it does not, and `loginctl enable-linger`
   changes it.
 - **macOS:** the recorder's entry starts the helper application, which runs the recorder, so that
-  macOS asks its questions about recording about that application and not about a terminal.
-  Without the helper application `jobos client autostart on` installs nothing and names the
-  command that builds it.
+  the permissions of that application count and not those of a terminal. Without the helper
+  application `jobos client autostart on` installs nothing and names the command that builds it.
+  macOS shows a notice for each entry and lists both in System Settings, under General, Login
+  Items: the recorder as JobOS, and the server under the name of its Python. What you switch off
+  there ends at once and does not start at the next login.
 - **Windows:** both are run through `pythonw.exe`, so that no window opens. Where the Python that
   runs JobOS has no `pythonw.exe` beside it, `autostart on` installs nothing and says so. When an
   entry is installed, Windows shows a notification that Python, and not JobOS, is set to run when
@@ -361,34 +381,45 @@ instead. On Linux, stay logged out for more than ten seconds: by default systemd
 that long after the logout, and whoever logs in again sooner finds the older version still running.
 On a Linux account that lingers, logging out ends neither of them, and the four lines are the way.
 
-A server that still runs an early JobOS cannot show that it holds the owner token ([What is
-recorded, and where it goes](#what-is-recorded-and-where-it-goes)), so `jobos server stop`, `jobos
-server page`, `jobos setup` and the agent's tools say so and send it nothing. End it with Ctrl-C
-in the terminal it runs in, or, where it starts at login, with `jobos server autostart off` and
+A newer JobOS can keep the server's records in a newer form. It brings them to that form when it
+first opens them. An older JobOS does not open them afterward, and ends with a line such as
+
+```
+jobos: /home/you/.local/share/jobos/server.db has schema 3, and this JobOS reads up to 2: a newer JobOS wrote it, and that is the one to run
+```
+
+Copy the records before you bring JobOS up to date if you may want to go back ([What is recorded,
+and where it goes](#what-is-recorded-and-where-it-goes) says how).
+
+A server that still runs an early JobOS cannot show that it holds the owner token, so `jobos server
+stop`, `jobos server page`, `jobos setup` and the agent's tools say so and send it nothing. End it
+with Ctrl-C in its terminal or, where it starts at login, with `jobos server autostart off` and
 `jobos server autostart on`, and on Windows by logging out and in again.
 
-On macOS nothing builds the helper application anew when JobOS is brought up to date; `jobos client
-helper build` does. Run it while the recorder is ended, as after the second of the four lines
-above: a recorder that its entry started records nothing more once the application is replaced
-under it, until it is started again. The application's [README](helpers/macos/README.md) says when
-macOS then has to be asked again.
+Two things are not brought up to date with JobOS. An agent keeps the copy of the plugin that it was
+given, until `jobos hermes install` is run again for it ([Giving a Hermes agent the
+recordings](#giving-a-hermes-agent-the-recordings)). And on macOS `jobos client helper build` builds
+the helper application anew. It does not replace the application while a recorder runs, so run it
+after the second of the four lines above. Where the new application differs from the one that was
+there, macOS asks for the screen and the microphone again, and the command waits for your answers.
 
 `jobos --version` says which JobOS is installed. After an install from the archive, which is what
 the install scripts make, and after one from a Git repository, it names the commit after the
 version, as in `jobos 0.0.1 (7f424b4)`. After an install from a clone it gives the version
-alone. The first line that a server logs names the commit of the server that runs, so the two
-tell whether the server has been started again since.
+alone. A server names the JobOS that it runs in the first line of its log, and a recorder in what
+`jobos client status --json` prints, as `jobos` under `recorder`. So you can tell whether they have
+been started again since.
 
 On Windows the install line changes nothing while the server or the recorder runs, because
 Windows cannot replace a program that runs. It says so and names the steps: end both with
 `jobos client stop` and `jobos server stop`, run the install line again, and start both again.
 
-Do not run a command that makes uv build the installation anew while the server or the recorder
-runs: `uv tool install --force`, `uv tool install --reinstall`, or an install that names another
-Python than JobOS runs on. On Windows uv then removes the installation in part and stops. No
-`jobos` command is left, and a recorder that still runs records nothing. The way out is to end
-both, as the `pythonw.exe` tasks in Task Manager where the `jobos` command no longer answers, and
-to run the install line again, which then installs JobOS anew.
+On Windows, do not run a command that makes uv build the installation anew while the server or the
+recorder runs: `uv tool install --force`, `uv tool install --reinstall`, or an install that names
+another Python than JobOS runs on. uv then removes the installation in part and stops. No `jobos`
+command is left, and a recorder that still runs records nothing. The way out is to end both, as the
+`pythonw.exe` tasks in Task Manager where the `jobos` command no longer answers, and to run the
+install line again, which then installs JobOS anew.
 
 ## Looking at a day
 
