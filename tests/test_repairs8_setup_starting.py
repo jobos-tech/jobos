@@ -36,7 +36,7 @@ def started(ago, **more):
 
 class WhatTheStatusSays(unittest.TestCase):
     def line(self, found, now=NOW):
-        [line] = describe.lines(found, now)
+        [line] = describe.lines(found, now, "linux")
         return line
 
     def test_for_ten_seconds_after_the_start_the_recorder_is_starting_to_record(self):
