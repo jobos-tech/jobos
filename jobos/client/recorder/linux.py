@@ -136,6 +136,22 @@ def has_bindings(python: str) -> bool:
     return tried.returncode == 0
 
 
+def holder_python(cfg: dict) -> str:
+    """The interpreter that runs the holder, the one program that needs `dbus` and `gi`.
+
+    Those bindings are packages of the distribution, which the system's interpreter can import
+    and one in a virtual environment usually cannot. The setting `holder_python` names an
+    interpreter, and that one is taken whether it has the bindings or not. Without the setting
+    the recorder's own is taken if it has them, and the system's otherwise. Where neither has
+    them it is the recorder's own.
+    """
+    named = cfg.get("holder_python")
+    if named:
+        return named
+    own = cfg.get("python") or sys.executable
+    return next((python for python in (own, SYSTEM_PYTHON) if has_bindings(python)), own)
+
+
 def _read(path: Path) -> dict:
     """The JSON object in `path`; an empty one when the file is missing, unreadable or holds
     anything else. These files are written by other programs and by earlier runs."""
@@ -424,20 +440,10 @@ class Capture:
         return helper("linux", verb, *arguments, python=python)
 
     def holder_python(self) -> str:
-        """The interpreter that runs the holder, the one program that needs `dbus` and `gi`.
-
-        Those bindings are packages of the distribution, which the system's interpreter can
-        import and one in a virtual environment usually cannot. The setting `holder_python`
-        names an interpreter. Without it the recorder's own is taken if it has the bindings,
-        and the system's otherwise; that is looked into once.
-        """
-        named = self.cfg.get("holder_python")
-        if named:
-            return named
+        """What the function `holder_python` answers for this recorder, which looks for it
+        once."""
         if self._holder_python is None:
-            own = self.cfg.get("python") or sys.executable
-            self._holder_python = next(
-                (python for python in (own, SYSTEM_PYTHON) if has_bindings(python)), own)
+            self._holder_python = holder_python(self.cfg)
         return self._holder_python
 
     @property

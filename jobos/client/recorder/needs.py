@@ -110,22 +110,37 @@ def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
         needs.append(_program("gst-launch-1.0", "it reads the screen that the desktop shares",
                               "gstreamer1.0-tools"))
         inspect = shutil.which("gst-inspect-1.0")
-        for element, package in (("pipewiresrc", "gstreamer1.0-pipewire"),
-                                 ("videorate", "gstreamer1.0-plugins-base"),
-                                 ("videoconvert", "gstreamer1.0-plugins-base"),
-                                 ("x264enc", "gstreamer1.0-plugins-ugly"),
-                                 ("h264parse", "gstreamer1.0-plugins-bad")):
-            found = bool(inspect) and subprocess.run(
-                [inspect, "--exists", element], stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-            needs.append(Need(f"GStreamer's {element}", found,
-                              "" if found else f"Debian and Ubuntu: apt install {package}"))
-        python = next((python for python in (cfg.get("holder_python"), cfg.get("python"),
-                                             linux.SYSTEM_PYTHON)
-                       if python and linux.has_bindings(python)), None)
-        needs.append(Need("a Python with the D-Bus and GLib bindings", bool(python),
-                          python or "it asks the desktop to share the screen. Debian and "
-                                    "Ubuntu: apt install python3-dbus python3-gi"))
+        if inspect:
+            for element, package in (("pipewiresrc", "gstreamer1.0-pipewire"),
+                                     ("videorate", "gstreamer1.0-plugins-base"),
+                                     ("videoconvert", "gstreamer1.0-plugins-base"),
+                                     ("x264enc", "gstreamer1.0-plugins-ugly"),
+                                     ("h264parse", "gstreamer1.0-plugins-bad")):
+                found = subprocess.run(
+                    [inspect, "--exists", element], stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+                needs.append(Need(f"GStreamer's {element}", found,
+                                  "" if found else f"Debian and Ubuntu: apt install {package}"))
+        else:
+            # Nothing is known about the elements then. Their packages may all be installed, so
+            # none of them is said to be missing.
+            needs.append(Need("gst-inspect-1.0", False,
+                              "without it GStreamer's elements, which read and encode the "
+                              "screen, could not be checked. Debian and Ubuntu: apt install "
+                              "gstreamer1.0-tools, then run this check again"))
+        # The one that the recorder takes, and no other that has them.
+        python = linux.holder_python(cfg)
+        found = linux.has_bindings(python)
+        if found:
+            detail = python
+        elif cfg.get("holder_python"):
+            detail = (f"{python} cannot import them. \"holder_python\" in the recorder's "
+                      "settings names it, and the recorder takes no other: name one that can, "
+                      "or remove the setting")
+        else:
+            detail = ("it asks the desktop to share the screen. Debian and Ubuntu: apt install "
+                      "python3-dbus python3-gi")
+        needs.append(Need("a Python with the D-Bus and GLib bindings", found, detail))
     else:
         needs.append(Need("a login at this computer's screen", False,
                           "run this in a terminal of the desktop that is to be recorded; "
