@@ -781,8 +781,12 @@
      (`landed`), and where there is none in its direction the moment stays. Home and End
      lead to where the computer's recording of the day begins and ends, and Enter and the
      space bar show the screen of the moment anew. Every other key is the browser's, the
-     page keys among them, which scroll the page. */
+     page keys among them, which scroll the page. So is every key that is pressed with Alt,
+     Ctrl or the command key: Alt with an arrow key is a browser's way back and forward. */
   function stepped(event, client, own) {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
     const ways = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
     const way = ways[event.key];
     const first = own.length ? Math.max(state.start, own[0].start) : state.start;
