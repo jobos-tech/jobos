@@ -433,9 +433,18 @@ bar for each computer with the stretches that were recorded and a mark for each 
 screen at any moment, the recording played from there with its sound, and the transcript of a
 meeting beside the player ([Meetings and transcripts](#meetings-and-transcripts)).
 
+A computer that ended its pairing and was paired again has one bar, with what it recorded under each
+pairing. Only its name says that it is the same computer. So two computers that are paired under one
+name have a bar each, with an identifier beside the name, and so has each pairing of a name on a day
+on which two of them recorded at the same time.
+
 A click on a bar chooses the moment under the pointer. On the bar of a whole day one pixel is
 about a minute, so where that moment was not recorded and the pixel shows a recorded one, the
 click chooses the nearest recorded moment of that pixel.
+
+After a click the bar has the focus, and its keys move the moment: an arrow key by a minute, or with
+Shift by ten, passing over what was not recorded. Home and End lead to where the recording of the
+day begins and ends. Page Up and Page Down scroll the page.
 
 On a recorded computer the sound that the page plays is recorded like any other sound, so about a
 minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
@@ -459,9 +468,13 @@ on yours:
 ssh -L 8760:127.0.0.1:8760 SERVER
 ```
 
-The page has run in Chrome without a window, against recordings that were made for the test. It
-has not been tried in another browser, with the recordings of a real recorder or through a
-forwarded port.
+The page was tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME, in
+Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a
+moment that was clicked, the recording played from there, and a meeting with its transcript beside
+the player. In Chrome on macOS all of this but the meeting was tried. What the page has gained
+since, such as one bar for a computer that was paired again and the step of ten minutes with Shift,
+has run in Chrome and Firefox without a window, against recordings that were made for the test. The
+page has not been tried through a forwarded port.
 
 ## Meetings and transcripts
 
@@ -469,7 +482,7 @@ Nothing is started for a meeting. A recorded computer delivers its sound as two 
 plays and its microphone, and the running server takes a stretch in which the computer played
 sound for a meeting, whatever the microphone heard. It works in the five-minute periods of the
 recordings: a meeting begins and ends with a period, has one period added at each end, and is
-listed some ten minutes after its sound ended.
+listed some ten minutes after the last period with sound has ended.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
 computer and is not found. And any sound that the computer plays for about a minute, a video for
@@ -514,11 +527,10 @@ that Python. For a JobOS that uv installed, uv installs JobOS again with the rec
 it, so the line names what JobOS was installed from. It also names the Python to install on,
 3.13, for which the recognizer's packages are built on every system and on which the install
 scripts install JobOS. Where JobOS runs on another Python, as after an install by hand, uv then
-installs JobOS anew on Python 3.13, and a sentence after the line says so: end the recorder and
-the server before you run the line, with `jobos client stop` and `jobos server stop`, and start
-them again afterward. On Windows a sentence follows the line whatever Python JobOS runs on: end
-both before you run the line, because Windows cannot replace a program that runs, and start them
-again afterward. After an install script the line is
+installs JobOS anew on Python 3.13. There, and always on Windows, which cannot replace a program
+that runs, a sentence follows the line: end the recorder and the server before you run it, with
+`jobos client stop` and `jobos server stop`, and start them again afterward. After an install
+script the line is
 
 ```
 uv tool install --python 3.13 --with faster-whisper https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz
@@ -530,9 +542,10 @@ install from a clone, the path of the clone; and after an install from a Git rep
 and its address, with `@` and the revision where one was asked for. A path that has a space
 stands in double quotes. Where JobOS cannot tell what it was installed from, the line ends as
 above, with the archive of this repository. The first transcript downloads the recognizer's
-model. Transcripts are made one at a time, the oldest meeting first, in a process of their own at
-the lowest priority. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings`
-says so where it is missing.
+model, about 460 MB for `small`. Transcripts are made one at a time, the oldest meeting first, in a
+process of their own at the lowest priority. The server's log says when one is begun and what
+became of it. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so
+where it is missing.
 
 On Windows `faster-whisper` also needs Microsoft's Visual C++ runtime, which a new Windows may
 lack. Install it once, in a terminal, and answer the question that Windows then asks with Yes:
@@ -573,8 +586,28 @@ server make transcripts with it when it is started again. JobOS loads only the e
 settings name: the code of an installed package runs with the server's rights, so it is your
 setting that makes it run and not its presence.
 [`examples/jobos-engine-fixed`](examples/jobos-engine-fixed) is a whole package in two files to
-copy from. The interface between JobOS and an engine may change until JobOS has a first release,
-and no engine of a package has been installed beside a real JobOS yet.
+copy from. It was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server
+made transcripts with it. They are empty: the example puts its words into the first second, which is
+silent in the meetings that the server finds. The interface between JobOS and an engine may change
+until JobOS has a first release.
+
+A package can also add a pass: work that the server does with the recordings as they arrive, beside
+finding meetings and making transcripts. The package names it in the entry-point group
+`jobos.passes`, and `passes` in `server.json` names the passes that run, each with an object of
+options of its own, which is empty where it takes none:
+
+```
+{"passes": {"minutes": {}}}
+```
+
+`jobos server passes` lists the passes that installed packages register and says which of them the
+settings name. A pass runs with the server's rights, sees every recording of every job and is given
+the owner token, so install one as you would install any program that you give those rights.
+[`docs/passes.md`](docs/passes.md) says how a pass is written, and
+[`examples/jobos-pass-minutes`](examples/jobos-pass-minutes) is a whole package to copy from: it
+keeps how many minutes were recorded for each job on each day. The interface between JobOS and a
+pass may change until JobOS has a first release, and no pass of a package has been installed beside
+a real JobOS yet.
 
 ## Notes: what is known about a job
 
@@ -738,8 +771,9 @@ With a proxy on the server's computer the server goes on listening on that compu
 
 Recordings can also come from a program that is not the JobOS client. Whatever pairs as a client
 does and delivers as a client does is a client to the server, and
-[`docs/protocol.md`](docs/protocol.md) describes every request. No such program has been
-written from the document yet.
+[`docs/protocol.md`](docs/protocol.md) describes every request. A short script with `wget`, written
+from the document, was tried on Debian 13: it paired, reported, delivered a file in two pieces and
+left.
 
 ## Giving a Hermes agent the recordings
 
@@ -794,11 +828,12 @@ hermes install` again for each agent, and restart a Hermes gateway that is runni
 
 Tried with Hermes Agent 1.1.0 on Debian 13, when the plugin had the first three tools: `hermes
 plugins doctor` and `hermes plugins validate` accepted it, and Hermes loaded it and called the
-three. What the plugin asks of Hermes for the rest, a section of the system prompt, a skill and
-a cron job that is made, changed, paused and resumed, was tried on that Hermes with a plugin
-written for the trial. The plugin itself has not been tried with Hermes since: not the tools for
-meetings and notes, the way it finds the server, what a chat starts with, or the daily pass. No
-tool has been used in a chat with a model yet.
+three. What the plugin asks of Hermes for the rest, a section of the system prompt, a skill and a
+cron job that is made, changed, paused and resumed, was tried on that Hermes with a plugin written
+for the trial. Two calls that the plugin makes by now were not part of it: the one that removes a
+cron job, and the one that asks whether a scheduled job runs. The plugin itself has not been tried
+with Hermes since: not the tools for meetings and notes, the way it finds the server, what a chat
+starts with, or the daily pass. No tool has been used in a chat with a model yet.
 
 ### What the agent knows and remembers
 
@@ -866,9 +901,21 @@ agent, with the provider of the account that you set up in Hermes.
 A recorded computer records its screen, the sound it plays and its microphone, while somebody
 is logged in, the screen is not locked and recording is not paused. With more than one monitor,
 Windows and macOS record the main one, Wayland the one that is shared in the dialog, and X11
-the whole display; only computers with one monitor have been tried. The recordings go to the
-server the computer is paired with and to nowhere else: JobOS has no service of its own, and
-nothing in it sends data to anyone but that server.
+the whole display; only computers with one monitor have been tried. On macOS a display that sleeps
+counts as a locked screen. The recordings go to the server the computer is paired with and to
+nowhere else: JobOS has no service of its own, and nothing in it sends data to anyone but that
+server.
+
+On Wayland the desktop shows a sign while the screen is shared, and it can end the share. GNOME does
+so by itself when the screen goes dark or is locked, and when its resolution or its scale changes.
+The recorder then opens the share again without asking: after a change within about twenty seconds,
+which are missing from the recording, and after a dark or a locked screen once it is back. A share
+that you end yourself, at the desktop's sign, is a pause: nothing is recorded until `jobos client
+resume`, which opens the share again without the dialog. Where you end it within two seconds after
+the arrangement of the screens changed, as when a monitor is plugged in, the recorder takes the
+change for the reason and opens the share once more; end it again, or run `jobos client pause`.
+Where another desktop ends a share and does not say why, the recorder takes it for your stop, and
+`jobos client status` says that recording is paused.
 
 The server's page is served to a browser on the server's own computer and loads nothing from
 anywhere else. To play a recording, the server makes a file of it in the system's temporary
@@ -887,27 +934,25 @@ fetches its model once, and a recognizer of your own does what its program does.
 `jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings
 and credentials, `data` for the recordings and the records, and `state` for logs and for what
 JobOS notes about what runs. On the server, `jobs/<job>/recordings` under `data` holds the
-recordings of a job, `jobs/<job>/meetings` the transcripts, and the file `server.db` the records:
-the jobs, the pairings, the index of the recordings, the meetings and the notes. What to back up
-is `data`, which is the archive and the records file, and `config`, which is small. Copy
-`server.db` while no server runs (`jobos server stop`): a running server keeps its newest entries
-in two more files beside it. A newer JobOS brings the records up to date when it first opens
-them, and an older JobOS does not open them afterward: keep a copy from before if you may want
-to go back.
+recordings of a job, `jobs/<job>/meetings` the transcripts, `passes/<pass>` what a pass of a
+package keeps, and the file `server.db` the records: the jobs, the pairings, the index of the
+recordings, the meetings and the notes. What to back up is `data`, which is the archive and the
+records file, and `config`, which is small. Copy `server.db` while no server runs (`jobos server
+stop`): a running server keeps its newest entries in two more files beside it.
 
-The owner token is the key to everything the server keeps: whoever holds it can ask the server
-for the recordings, the pictures of the screen, the transcripts and the notes of every job.
-JobOS makes it the first time it is needed and keeps it in the file `owner-token` in the
-`config` directory, which only your account can read. The commands of JobOS and the Hermes
-plugin read it there, and the server takes it only from a program on its own computer. Another
-account on the same computer cannot read the file. It can run a program that listens where the
-server is expected, so before JobOS sends the token anywhere it asks the listener to show that
-it already holds the token, and sends nothing to one that cannot. What such a program can still
-do is stand in the server's way: no server can start on a port that it holds, and where a
-command or a tool finds it in the server's place, it says that what answers there did not show
-that it holds the owner token. A program that runs under your own account can read the file as
-JobOS does, and so can an administrator of the computer. Keep that in mind on a computer that
-you share.
+The owner token is the key to everything the server keeps: whoever holds it can ask the server for
+the recordings, the pictures of the screen, the transcripts and the notes of every job. JobOS makes
+it the first time it is needed and keeps it in the file `owner-token` in the `config` directory,
+which only your account can read. The commands of JobOS and the Hermes plugin read it there, the
+server gives it to the passes of packages that its settings name, and the server takes it only from
+a program on its own computer. Another account on the same computer cannot read the file. It can run
+a program that listens where the server is expected, so before JobOS sends the token anywhere it
+asks the listener to show that it already holds the token, and sends nothing to one that cannot.
+What such a program can still do is stand in the server's way: no server can start on a port that it
+holds, and where a command or a tool finds it in the server's place, it says that what answers there
+did not show that it holds the owner token. A program that runs under your own account can read the
+file as JobOS does, and so can an administrator of the computer. Keep that in mind on a computer
+that you share.
 
 Where the records cannot be used, a command of `jobos server` ends with one line that names the
 file and says why: that a newer JobOS wrote it, that it has no schema number that this JobOS can
@@ -939,12 +984,12 @@ is not JSON, for which the line names the file and the line and column at which 
 a file that is JSON and not an object, and a file that is not text in UTF-8. The line says to
 correct the file or to remove it; without the file the server runs with no settings.
 
-A setting whose value is not of its kind keeps the server from starting as well. `listen`, `url`
-and `ffmpeg`, which names the ffmpeg program where it is not on the `PATH`, are text in double
-quotes. `transcribe` is an object, and in it `engine`, `model` and `language` are text, `words`
-is a list of texts, and `command` is a list of texts that begins with the program. The line
-names the setting and shows how it is written. For a port that was written as a number,
-`{"listen": 8760}`, it reads:
+A setting whose value is not of its kind keeps the server from starting as well. `listen`, `url` and
+`ffmpeg`, which names the ffmpeg program where it is not on the `PATH`, are text in double quotes.
+`transcribe` is an object, and in it `engine`, `model` and `language` are text, `words` is a list of
+texts, and `command` is a list of texts that begins with the program. `passes` is an object, and so
+is the value of every key in it. The line names the setting and shows how it is written. For a port
+that was written as a number, `{"listen": 8760}`, it reads:
 
 ```
 jobos: the settings file /home/you/.config/jobos/server.json holds 8760 as the setting listen, which is written as text in double quotes, such as "127.0.0.1:8760"; correct the file or remove the setting
@@ -956,10 +1001,10 @@ JobOS wrote is still read.
 
 The other commands read `server.json` more loosely. To them a file of the three kinds above is no
 settings, and a setting whose value is not of its kind is not there. A command of `jobos server`
-that goes on that way says so in one line on its standard error: the sentence with which the
-server refuses to start, and `This command went on without it.` So `jobos server invite` beside
-`{"listen": 8760}` prints that line, and its pairing line with the address that a server without
-settings listens on.
+that goes on that way, and `jobos hermes install`, says so in one line on its standard error: the
+sentence with which the server refuses to start, and `This command went on without it.` So `jobos
+server invite` beside `{"listen": 8760}` prints that line, and its pairing line with the address
+that a server without settings listens on.
 
 The recorder has a settings file of its own, `recorder.json` in the same directory. One that is
 not a JSON object, or not text in UTF-8, keeps the recorder from starting: `jobos client run` says
@@ -967,10 +1012,15 @@ that the file cannot be read, and why, and `jobos client check` says it beforeha
 mark in front of the text, as PowerShell 5.1 and some editors on Windows write one, is read past
 in both files.
 
+`fps` in that file, a whole number as in `{"fps": 5}`, is how many pictures the recorder takes in a
+second, 10 without it. More pictures cost more of the processor, on Linux also while the screen
+stands still. The recorder reads the file when it starts.
+
 `jobos --home DIR` before any command, like the variable `JOBOS_HOME`, puts the three directories
 under `DIR`. That is how a second, separate copy of JobOS runs on one account. It has a pairing,
 a ring and a recorder of its own, and entries of its own for the start at login. Its server needs
-a port of its own, as `listen` in its `server.json`.
+a port of its own, as `listen` in its `server.json`. The commands that JobOS names in what it prints
+are without `--home DIR`: add it to each that is meant for the second copy.
 
 ## License
 
