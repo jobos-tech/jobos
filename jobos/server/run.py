@@ -337,11 +337,14 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
 
     bound_host, bound_port = server.server_address[:2]
     running = dirs.state / "server.json"
-    files.write_json(running, {"pid": os.getpid(), "host": bound_host, "port": bound_port,
-                               "started_at": time.time(), "version": jobos.__version__})
     # With the commit of the install, as `jobos --version` gives it: the server goes on with
-    # the code that it loaded when a newer JobOS is installed under it.
-    log.info("JobOS server %s listening on %s:%s, data in %s", about.version(), bound_host,
+    # the code that it loaded when a newer JobOS is installed under it. Its file and its log
+    # say which one that is.
+    started_from = about.version()
+    files.write_json(running, {"pid": os.getpid(), "host": bound_host, "port": bound_port,
+                               "started_at": time.time(), "version": jobos.__version__,
+                               "jobos": started_from})
+    log.info("JobOS server %s listening on %s:%s, data in %s", started_from, bound_host,
              bound_port, dirs.data)
 
     if threading.current_thread() is threading.main_thread():

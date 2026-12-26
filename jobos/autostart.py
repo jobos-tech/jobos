@@ -292,7 +292,8 @@ def status(role: str) -> dict:
     `installed`  whether the entry is in place
     `running`    whether the role runs now, however it was started; None if that cannot be told
     `how`        the entry by its name in the system's own tools; empty where there is no way
-    `detail`     the same in sentences, as `jobos ROLE autostart status` prints them
+    `detail`     the same in sentences, as `jobos ROLE autostart status` prints them, and
+                 whether a server that runs was started from another JobOS than this one
     """
     noun = _NOUN[role]
     try:
@@ -301,6 +302,8 @@ def status(role: str) -> dict:
         there = None
     now = {True: f"The {noun} runs now.", False: f"The {noun} does not run now.",
            None: f"Whether the {noun} runs now cannot be told."}[there]
+    if there and role == "server":
+        now += _of_another_jobos()
     try:
         way = _way(role)
     except Unsupported as none:
@@ -319,6 +322,28 @@ def status(role: str) -> dict:
                  f"`jobos {role} autostart on` installs it.")
     return {"installed": installed, "running": there, "how": way.how,
             "detail": f"{entry}\n{now}"}
+
+
+def _of_another_jobos() -> str:
+    """The line about a server that runs and was started from another JobOS than the one that
+    this command belongs to, which is the installed one. Empty where it was not.
+
+    The server's state file names the JobOS that it was started from, as `jobos --version`
+    gives it. A file without that name was written by a server that is older than the key.
+    """
+    from jobos import about
+    from jobos.server import running
+
+    wrote = _wrote(running.state_file(paths.dirs()))
+    was, installed = wrote.get("jobos"), about.version()
+    if not wrote or was == installed:
+        # Without a file the server has ended since it was looked for.
+        return ""
+    which = (f"JobOS {was}, and JobOS {installed} is installed." if was else
+             f"a JobOS that is older than the installed one, {installed}.")
+    return (f"\nThe server was started from {which} To start it again from the installed one: "
+            "`jobos server stop`, then whatever started it, which for a start at login is "
+            "`jobos server autostart on`.")
 
 
 def _switched_off(way) -> str:
