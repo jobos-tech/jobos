@@ -19,7 +19,7 @@ from jobos.server.store import Client, Store
 FRAME_SECONDS = 30
 """How long cutting one picture may take before it is given up."""
 
-LATE_SECONDS = 10
+LATE_SECONDS = ring.LATE_SECONDS
 """A writer opens the file of a new period a few seconds after the period began: it waits for
 the next key frame, and what it writes has been on its way for a moment. With a key frame
 every five seconds, which is the recorder's default, that is up to five seconds and a moment;
