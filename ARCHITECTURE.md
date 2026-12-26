@@ -69,19 +69,24 @@ The recorder writes a **ring**: a directory of segments that is pruned from the 
 |---|---|
 | Segment name | `<track>-YYYYMMDDTHHMMSS.mkv`, the start time in UTC |
 | Tracks | `v` video (H.264), `a` audio (two mono Opus streams: `far`, what the computer plays, and `near`, the microphone) |
-| Length | 300 seconds, cut on the wall clock, so the two tracks line up; on Wayland, where ffmpeg cuts the picture's files itself, 0.05 seconds behind the boundary, because the clock by which it names a file is some milliseconds late |
-| `status.json` | what the recorder is doing: state of each writer, the encoder in use, last growth, free disk, why it is not recording if it is not, and which JobOS records, as `jobos --version` names it |
+| Length | 300 seconds, cut on the wall clock, so the two tracks line up; a file begins up to five seconds after its boundary ([Capture per system](#capture-per-system)) |
+| `status.json` | what the recorder is doing: state of each writer and when it was started, the encoder in use, last growth, free disk, why it is not recording if it is not, and which JobOS records, as `jobos --version` names it |
 | `recorder.lock` | the claim of the one recorder that writes the ring, and what tells whether a recorder runs |
 
-The status is written beside its place and then moved into it, so nobody reads half of one. A
-recorder that starts removes what an earlier run left when it was cut off between the two.
+The status is written beside its place and then moved into it, so nobody reads half of one. The
+permission that the portal of a Wayland desktop gives for the next time is saved in the same way. A
+recorder that starts removes what an earlier run left of either when it was cut off between the two.
 
 Video and sound are separate files so that sound, which is small and needed first, never waits for
 video. Keeping the two sides of a conversation as separate streams is what later lets a transcript
 say who spoke without guessing.
 
-The recorder records only while all of these hold: the client is paired with a server, the person
-is logged in at the screen, the screen is not locked, and recording is not paused.
+The recorder records only while all of these hold: the client is paired with a server, recording is
+not paused, and the capture module allows it. The modules of JobOS allow it only while the person is
+logged in at the screen and the screen is not locked. A method of the base class asks for the
+pairing and the pause, so the module of a package that replaces this method has to keep both itself
+([Extension points](#extension-points)).
+
 `jobos client pause` and `jobos client resume` are the person's switch. A person who ends the
 recording at the desktop's own sign for it, on Wayland or on macOS, has paused it too ([Capture per
 system](#capture-per-system)). The server has no way to start a recording that the client has
@@ -94,12 +99,12 @@ lock on Linux and macOS, and on Windows a lock on the file's first byte, taken t
 without waiting.
 
 The lock also tells whether a recorder runs, and one that was ended from outside is known at once.
-`jobos client status`, `jobos client leave`, `jobos client autostart`, `jobos client helper build`
-and `jobos setup` take the lock for the moment of the question, so a refusal is tried again, three
-times in all and a twentieth of a second apart, before the lock is taken for a recorder's. A ring
-without the file tells nothing, because a recorder of an older JobOS, which takes no lock, may run
-for it, and neither does a file system that cannot lock. Then the recorder's status file is what
-tells.
+`jobos client status`, `jobos client leave`, `jobos client allow`, `jobos client autostart`,
+`jobos client helper build` and `jobos setup` take the lock for the moment of the question, so a
+refusal is tried again, three times in all and a twentieth of a second apart, before the lock is
+taken for a recorder's. A ring without the file tells nothing, because a recorder of an older JobOS,
+which takes no lock, may run for it, and neither does a file system that cannot lock. Then the
+recorder's status file is what tells.
 
 A Windows recorder also holds a mutex of the login session, `Local\JobOS-recorder-` and the
 first eight hexadecimal digits of the SHA-256 of the ring's directory, which keeps it from
@@ -160,20 +165,37 @@ say that the entry is switched off in the place of saying that it starts the rol
 application is not there, or is one of an older JobOS, they say of such an entry that it starts the
 role.
 
-`on` also says what became of the start. Before it starts a role, it reads the role's settings as
-the role's program reads them. Where the program would refuse them, `on` starts nothing and says the
-program's own sentence about the file; a role that still runs from an older entry goes on running.
-After a start it looks for the role for five seconds. Of a role that does not run by then, such as a
-recorder that finds no ffmpeg, it says that it ended right after its start and where what it printed
-can be read: in the journal for a systemd unit, in the role's log on the other systems. A role that
-takes longer than that to come up is reported in the same words. In all these cases the entry is
-installed, and the command ends with status 1.
+`on` also says what became of the start. Before it starts a role, it reads the role's settings file
+as the role's program reads it. Where the file holds no settings or, for the server, a value that
+the server does not take, `on` installs the entry, starts nothing and says the program's own
+sentence about the file; a role that still runs from an older entry goes on running. After a start
+it looks for the role for five seconds. Where the role does not run by then, the system that started
+it is asked for its process: systemd for the unit's main process, launchd for the agent's, and on
+Windows the process that `on` started itself. Of a role whose process has ended, such as a recorder
+whose settings name an ffmpeg or a capture module that is not there, `on` says that it ended right
+after its start and where what it printed can be read: in the journal for a systemd unit, in the
+role's log on the other systems. The entry stays installed then, and in both cases the command ends
+with status 1. Of a role that is alive, and of one of which the system does not tell, `on` says that
+it has not come up yet. That is no failure, and `status` says later whether the role runs.
+
+An entry has to work whichever shell `on` was run in, and a role looks for ffmpeg on the `PATH` that
+it is started with, unless its settings name one by a path. A systemd unit has the `PATH` of the
+account's service manager and takes nothing from the shell. A launchd agent has a short one of its
+own, so its file names the directory in which the shell of `on` finds ffmpeg or, where that shell
+finds none, the directory that the installed agent names, as long as an ffmpeg is in it. On Windows
+a role has the account's `PATH` after a login, and the shell's where `on` starts it. Where a role
+would lack ffmpeg because the shell does, `on` changes nothing, says so and ends with status 1. That
+holds for the server too, which cuts its pictures with ffmpeg.
 
 `jobos setup` starts the two roles in the same way. It reads `recorder.json` before it starts
-anything, and ends with status 1 where that file is refused. Where the server's settings kept `on`
-from starting the server, the setup ends with status 1 as well and waits for no server. A person who
-starts the server in another terminal instead reads the refusal there, and the setup waits for the
-server until its five minutes are over.
+anything, and ends with status 1 where that file holds no settings. Before it starts the server it
+looks at the server's address. The server of this installation is the one that shows that it holds
+the owner token ([Listener and tokens](#listener-and-tokens)). Another program that answers there
+ends the setup with status 1 and a line that names the setting `listen`, because no server could
+listen at that address. Where the server's settings kept `on` from starting the server, the setup
+ends with status 1 as well and waits for no server. A person who starts the server in another
+terminal instead reads the refusal there, and the setup waits for the server until its five minutes
+are over.
 
 A second copy of JobOS on the account, set apart by `JOBOS_HOME` or by `jobos --home DIR`, has
 entries of its own. Their names carry the first eight hexadecimal digits of the SHA-256 of that
@@ -228,6 +250,10 @@ ring, to a directory where nothing sends them.
 
 ### Capture per system
 
+The recorder gets its pictures and its sound through a capture module. JobOS has one for each
+system, and the setting `capture` in `recorder.json` can name another that a package brings
+([Extension points](#extension-points)). These are the modules of JobOS:
+
 | System | Screen | Sound | What the person grants |
 |---|---|---|---|
 | Linux, X11 | `ffmpeg` `x11grab` | PulseAudio or PipeWire: the default output's monitor and the default input | nothing |
@@ -245,11 +271,25 @@ screen stands still, because every picture is encoded there. ScreenCaptureKit an
 Duplication hand over only what has changed, and while nothing changes the last picture is written
 again once a second, so that the file keeps growing.
 
+A recording has a key frame every five seconds. Key frames are most of what a still screen takes on
+the disk, so they are not closer together. They are not farther apart either: the picture of a
+moment is decoded from the key frame before it, and where ffmpeg cuts the files itself, as it does
+on Wayland, a file can begin only with one.
+
+A file begins up to five seconds after its boundary. On X11, macOS and Windows, and for the sound on
+every system, the recorder starts a writer for each file. It does so in its first pass after the
+boundary, and its passes are five seconds apart; then it ends the writer of the file before. For the
+picture on Wayland ffmpeg begins the next file with the first key frame that comes 0.05 seconds or
+more after the boundary, and the file before goes on until then. The 0.05 seconds are there because
+the clock by which ffmpeg names a file is some milliseconds late.
+
 On Wayland a process of its own, the holder, keeps the share open, because it alone needs the
 desktop's D-Bus and GLib bindings. One feeder reads the share from the first file of a session to
 the last, and ffmpeg cuts what the feeder writes into the files. A desktop sends a picture when a
 share is opened and when the screen changes, so a new reader for every file, as the other systems
-have one, would see nothing for as long as the screen stands still.
+have one, would see nothing for as long as the screen stands still. An opening that fails is tried
+again, and until one succeeds `jobos client status` says that the desktop has not allowed the share,
+and why.
 
 The portal says that a share has ended and not why. A person who ends it at the desktop's sign wants
 the recording paused. GNOME also ends a share by itself, when the screen goes dark or is locked and
@@ -291,11 +331,13 @@ again until the screen is back, so that another desktop in front, such as a prom
 administrator's approval, does not move a run to GDI. Where no picture comes in time from two
 feeders in a row, the recorder changes the way as well.
 
-What each of these needs to be installed is listed, found or missing, by `jobos client check`. A
-program is started by the path at which it was found. On Windows a name that is not on the `PATH`
-is also looked for in the directory in which winget links what it installs, because a program that
-was started before the installation may lack that directory on its `PATH`. Where winget makes no
-link and puts the package's own directory on the `PATH`, only the `PATH` leads to it.
+What each of these needs to be installed is listed, found or missing, by `jobos client check`. With
+the module of a package in the settings the command looks for `ffmpeg` and asks that module for the
+rest, and it says so where the module does not tell. A program is started by the path at which it
+was found. On Windows a name that is not on the `PATH` is also looked for in the directory in which
+winget links what it installs, because a program that was started before the installation may lack
+that directory on its `PATH`. Where winget makes no link and puts the package's own directory on the
+`PATH`, only the `PATH` leads to it.
 
 ## The server
 
@@ -533,7 +575,8 @@ three kinds is no settings to them, and a setting of the wrong kind is left out.
 `jobos server` that goes on that way, and `jobos hermes install`, says once on its standard error
 what it left out, in the sentence with which the server refuses to start. `jobos setup` reads the
 file in the same way and does not say so. The recorder refuses a `recorder.json` that is not a JSON
-object in UTF-8, and does not check what kind of value each of its settings takes.
+object in UTF-8, and one whose `capture` names nothing that can be used ([Extension
+points](#extension-points)). It does not check what kind of value each of its settings takes.
 
 The index has a schema number. Opening the file is one transaction, which begins by reading that
 number. A file of an older schema is brought up to date there, by the statements that lead from
@@ -575,7 +618,15 @@ Where the ends of its segments are known, a stretch of the timeline ends where t
 files ended, the later of the picture's and the sound's, and a segment continues the stretch before
 it only if it begins within ten seconds of that end. So a recorder that was stopped and started
 again shows as two stretches, also within one period. Where no end is known, the stretch reaches the
-end of the period.
+end of the period. The ten seconds have room for the five by which a file can begin after its
+boundary ([Capture per system](#capture-per-system)). They would have none for key frames ten
+seconds apart or more: a file on Wayland could then begin too late, and its recording would show as
+a stretch of its own.
+
+The picture of a moment is the first that was recorded at or after it. To find it, ffmpeg decodes
+from the key frame before it, which is at most five seconds of the recording. The server looks in
+the file that was being written at the moment and then, because that file may have ended just
+before, in one that began within ten seconds after.
 
 ### Meetings and transcripts
 
@@ -850,27 +901,32 @@ uv's directory for tools and not from a `jobos` on the `PATH`, which can be anot
 
 Nothing restarts by itself. A server and a recorder that run go on with the code they loaded,
 although the files under them are the newer version's by then, and a program that they start
-afterward, such as the one that makes a transcript, already runs from those files. A script's last
-sentence says that the older version goes on, and names the two ways onto the newer one: to log out
-and in, or to end both and start them again. On Linux the first leads there only once systemd has
-ended the account's units: never for an account that lingers, and for any other by default ten
-seconds after the last logout, so whoever logs in again sooner goes on with the older version. The
-helper application for macOS ([Capture per system](#capture-per-system)) is not built anew by an
-upgrade either, and nothing says that it is older than the JobOS that is installed.
-`jobos client helper build` builds it anew once the recorder has been ended, and refuses while one
-runs.
+afterward, such as the one that makes a transcript, already runs from those files. A script asks the
+installed `jobos` for its version before it changes anything and again at its end. Where the two are
+the same, it says that JobOS was up to date already. Where they differ, its last sentences say that
+the older version goes on, and name the commands that end the two and start them again. An install
+from a directory or a clone has no commit in its version, so a script takes two states of such a
+source for the same. No script names a logout, because on Linux logging out and in leads to the
+newer version only once systemd has ended the account's units: never for an account that lingers,
+and for any other by default ten seconds after the last logout, so whoever logs in again sooner goes
+on with the older version. The helper application for macOS ([Capture per
+system](#capture-per-system)) is not built anew by an upgrade either, and nothing says that it is
+older than the JobOS that is installed. `jobos client helper build` builds it anew once the recorder
+has been ended, and refuses while one runs.
 
 `jobos --version` and the first line of a server's log name the first seven characters of the commit
 after the version, and a recorder writes the same into its status (`jobos` in `status.json`), which
 `jobos client status --json` prints. So the installed JobOS can be compared with the server and the
-recorder that run (`jobos/about.py`). After an install from a Git repository the metadata of the
-installed package holds the commit. After an install from an archive the metadata holds an address
-alone, and the archive carries its commit itself: `jobos/commit.txt` holds the placeholder
-`$Format:%H$`, `.gitattributes` gives it the attribute `export-subst`, and `git archive` and the
-code host put the commit in the placeholder's place when they pack the tree. An install from a clone
-has neither and shows the version alone, and an archive that a person unpacked and changed still
-names the commit that it was packed from. The version that a server gives to a client, and the one
-that a client reports of itself, stay the version of the package.
+recorder that run (`jobos/about.py`), and `jobos client status` does it for the recorder: where the
+two differ, it names both and the commands that start the recorder again from the installed one.
+After an install from a Git repository the metadata of the installed package holds the commit. After
+an install from an archive the metadata holds an address alone, and the archive carries its commit
+itself: `jobos/commit.txt` holds the placeholder `$Format:%H$`, `.gitattributes` gives it the
+attribute `export-subst`, and `git archive` and the code host put the commit in the placeholder's
+place when they pack the tree. An install from a clone has neither and shows the version alone, and
+an archive that a person unpacked and changed still names the commit that it was packed from. The
+version that a server gives to a client, and the one that a client reports of itself, stay the
+version of the package.
 
 On Windows a program that runs cannot be replaced. Where uv has to make the environment anew under a
 running server or recorder, it removes it in part and stops, no `jobos` command is left, and a
@@ -987,12 +1043,31 @@ not built.
 
 ## Extension points
 
-Three things are added without changing JobOS:
+Four things are added without changing JobOS:
 
 - **Sources.** A source is anything that delivers segments in the ring format for a job. The
   built-in source is the desktop recorder. Another capture path pairs as a client does and speaks
   the same upload protocol, which [`docs/protocol.md`](docs/protocol.md) describes request by
-  request. The server has no other interface for sources.
+  request. The server has no other interface for sources. A source that the recorder of JobOS can
+  record with a capture module needs none of this.
+- **Capture modules.** What the recorder needs to see and hear a source is a capture module. A
+  Python package names one in the entry-point group `jobos.capture`, and the setting `capture` in
+  `recorder.json` chooses it by the entry's name. The setting has two words of its own beside such
+  names: `auto`, the default, for the built-in module of the system, and `none` for an X display and
+  two PulseAudio sources that the settings name by hand. The module is a class that derives from
+  `shared.Capture`, the base class of the modules for macOS and Windows. It says when recording is
+  allowed and where the picture and the sound come from. The ring, its limits, the restarts, the
+  status and the delivery stay the recorder's. The group is read when a recorder starts whose
+  setting is neither word, and only the module that the setting names is loaded. Where it cannot be
+  used, the recorder does not start and says why; otherwise the recorder makes one object of it once
+  the ring is claimed, and asks it in every pass. Of the source the recorder knows what the module
+  answers and nothing else. So it is the module that says what kind of source it is, what its own
+  words for not recording mean, and what it needs on this computer, or that nothing is known of
+  that. On Windows the recorder then lacks four things that the built-in module does for it, one of
+  them that `jobos client stop` ends it. The code of a module runs with the rights of the account
+  that records. `jobos client modules` lists what is registered,
+  [`docs/capture.md`](docs/capture.md) describes the interface, and
+  [`examples/jobos-capture-pattern`](examples/jobos-capture-pattern) is a package to copy from.
 - **Engines.** Speech recognition is an interface with more than one implementation. A Python
   package names an engine in the entry-point group `jobos.engines`, and the setting
   `transcribe.engine` chooses one by the entry's name. The two built-in engines stand in the same
@@ -1007,8 +1082,8 @@ Three things are added without changing JobOS:
   is registered. A pass that fails is run again after a pause and stops nothing else.
   [`docs/passes.md`](docs/passes.md) describes the interface.
 
-The interfaces of the engines and the passes and the client's protocol may change until a first
-release.
+The interfaces of the engines, the passes and the capture modules and the client's protocol may
+change until a first release.
 
 ## Decisions
 
@@ -1017,9 +1092,15 @@ client and fetches what it needs. That needs a reachable address and a remote lo
 recorded computer, which means a tunnel and a privileged service there. Pushing needs neither, works
 from behind any router, and reduces what a stolen client credential can do to delivering, and to
 asking for the plan of a reader ([Listener and tokens](#listener-and-tokens)), which says how the
-reading of the job's chats stands. Its cost is that everything is transferred: roughly a gigabyte of
-video per client for a working day at a mostly still screen, more when the screen moves a lot. The
-protocol leaves room for a server that asks for video only when it wants it.
+reading of the job's chats stands. Its cost is that everything is transferred. With the defaults, at
+1920 by 1080 pixels and ten pictures a second at most, eight hours of video come to a third of a
+gigabyte for a still screen, and to about three gigabytes for a desk at work, on Debian 13 with
+GNOME on Wayland, where x264 encodes. On macOS 27.2, where VideoToolbox does, a still screen with a
+photograph as its background comes to three quarters of a gigabyte. These were two machines, both
+virtual, and each figure is worked out from ten minutes of recording or more. The desk was made for
+the measurement: a terminal that prints, a text that is scrolled and a window that changes. No desk
+at work was measured on the Mac, and nothing on Windows. The protocol leaves room for a server that
+asks for video only when it wants it.
 
 **A server of its own beside the Hermes gateway, not routes inside it.** Capture, storage and
 transcription are long-running and heavy, and Hermes does not supervise a plugin's processes. A
@@ -1028,17 +1109,17 @@ terminal on the server.
 
 **No third-party Python packages in the server and the uploader.** A recorder is installed on
 computers that have nothing else of ours; the fewer parts, the fewer ways for an install to fail.
-`ffmpeg` is the one program JobOS expects to find everywhere. Capture adds what the system
-makes necessary: GStreamer and the desktop's bindings on Wayland, a helper application on macOS.
-Speech recognition is the one thing JobOS does that takes a package, and it stays outside this
-rule: the package is optional, it is imported only when a transcript is made, and a program can
-take its place. A pass comes in a package that the person adds for work of its own
-([Extension points](#extension-points)), and nothing in JobOS needs one.
+`ffmpeg` is the one program JobOS expects to find everywhere. Capture adds what the system makes
+necessary: GStreamer and the desktop's bindings on Wayland, a helper application on macOS. Speech
+recognition is the one thing JobOS does that takes a package, and it stays outside this rule: the
+package is optional, it is imported only when a transcript is made, and a program can take its
+place. A pass and a capture module come in packages that the person adds, for work or for a source
+of their own ([Extension points](#extension-points)), and nothing in JobOS needs one.
 
 **Sound is kept, video for as long as the server is set to, and everything else is derived.**
-Recognition and models improve; a transcript made today can be made again better next year only
-if the sound is still there. Video is nearly all that an archive holds, so the limit that keeps a
-disk from filling is on video alone.
+Recognition and models improve; a transcript made today can be made again better next year only if
+the sound is still there. Video is most of what an archive holds, so the limit that keeps a disk
+from filling is on video alone.
 
 **Meetings are found from the size of the sound, not from what is in it.** Finding them has to
 look at every recorded minute, and reading sizes decodes nothing. The price is the two limits
