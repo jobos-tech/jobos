@@ -56,13 +56,15 @@ def prune(store: Store, archive: Archive, days: int, now: float,
 
     Returns how many files were deleted and how many bytes that freed, and logs one line if
     it deleted any. The records are asked once for the segments and told of each deleted
-    file as it goes; they are not held while a file is deleted. A file that cannot be
-    deleted now, as one that is open on Windows, stays kept in the records and is tried by
-    the next pass, and a file that is gone already is noted as no longer kept. A row whose
-    job, client or name the archive refuses names no file that could be deleted: it is
-    logged and left as it is, and the pass goes on with the next row, because every pass
-    begins with the oldest rows and would otherwise end at that one each time. The pass
-    ends early once `stop` is set.
+    file as it goes; they are not held while a file is deleted. They are asked again for each
+    segment once the pass has its name for itself (`Archive.locked`), and a row that is not
+    the one that was read stays with its file: the segment was delivered anew meanwhile. A
+    file that cannot be deleted now, as one that is open on Windows, stays kept in the
+    records and is tried by the next pass, and a file that is gone already is noted as no
+    longer kept. A row whose job, client or name the archive refuses names no file that could
+    be deleted: it is logged and left as it is, and the pass goes on with the next row,
+    because every pass begins with the oldest rows and would otherwise end at that one each
+    time. The pass ends early once `stop` is set.
     """
     if days <= 0:
         return 0, 0
@@ -73,18 +75,21 @@ def prune(store: Store, archive: Archive, days: int, now: float,
     for segment in store.kept(ring.VIDEO, before):
         if stop is not None and stop.is_set():
             break
-        try:
-            size = archive.remove(segment["job"], segment["client"], segment["name"])
-        except ArchiveError as error:
-            log.warning("old video stays: the archive does not know how to name %r of %r "
-                        "for the job %r (%s)", segment["name"], segment["client"],
-                        segment["job"], error)
-            continue
-        except OSError as error:
-            log.warning("old video stays for now: %s of %s could not be deleted (%s)",
-                        segment["name"], segment["client"], error)
-            continue
-        store.mark_pruned(segment)
+        with archive.locked(segment["client"], segment["name"]):
+            if store.segment(segment["client"], segment["name"]) != segment:
+                continue
+            try:
+                size = archive.remove(segment["job"], segment["client"], segment["name"])
+            except ArchiveError as error:
+                log.warning("old video stays: the archive does not know how to name %r of %r "
+                            "for the job %r (%s)", segment["name"], segment["client"],
+                            segment["job"], error)
+                continue
+            except OSError as error:
+                log.warning("old video stays for now: %s of %s could not be deleted (%s)",
+                            segment["name"], segment["client"], error)
+                continue
+            store.mark_pruned(segment)
         if size is not None:
             count += 1
             freed += size

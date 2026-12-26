@@ -11,6 +11,7 @@ is continued from the size of its part file; nothing else has to be remembered a
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -42,9 +43,10 @@ class ArchiveError(Exception):
 class Archive:
     def __init__(self, root: Path | str):
         self.root = Path(root)
-        # Two requests for one upload must not write at once. A fixed set of locks, picked by
-        # the upload's name, does that without a table that grows with every segment received.
-        self._locks = [threading.Lock() for _ in range(64)]
+        # The names that somebody has in hand now: the lock of each, and how many threads hold
+        # it or wait for it. `_table` is held for a look at this alone.
+        self._locks: dict[tuple[str, str], list] = {}
+        self._table = threading.Lock()
 
     def path(self, job: str, client: str, name: str) -> Path:
         """Where the complete segment `name` of `client` is kept for `job`."""
@@ -56,8 +58,32 @@ class Archive:
     def _part(self, client: str, name: str, sha256: str) -> Path:
         return self.root / "incoming" / client / f"{name}.{sha256[:16]}.part"
 
-    def _lock(self, client: str, name: str) -> threading.Lock:
-        return self._locks[hash((client, name)) % len(self._locks)]
+    @contextlib.contextmanager
+    def locked(self, client: str, name: str):
+        """Have the segment `name` of `client` for this thread alone while the block runs.
+
+        Every change of what the archive holds of a name is made under the lock of that name.
+        Whoever decides by what the records or the archive say of the segment takes the lock
+        before looking and keeps it until the change is made and written down, so that nobody
+        changes the one between the look and the other. The thread that holds the lock may
+        take it again.
+
+        Every name has a lock of its own. A piece that arrives over a slow connection holds
+        its lock for as long as it takes, and nobody who has another name in hand waits for
+        it. A lock is forgotten with the last thread that holds it or waits for it.
+        """
+        key = (client, name)
+        with self._table:
+            entry = self._locks.setdefault(key, [threading.RLock(), 0])
+            entry[1] += 1
+        try:
+            with entry[0]:
+                yield
+        finally:
+            with self._table:
+                entry[1] -= 1
+                if not entry[1]:
+                    del self._locks[key]
 
     def received(self, client: str, name: str, sha256: str) -> int:
         """How many bytes of this upload have arrived."""
@@ -81,7 +107,7 @@ class Archive:
         if length < 0 or offset < 0 or offset + length > total:
             raise ArchiveError("bad_range", "the piece does not lie within the segment")
         part = self._part(client, name, sha256)
-        with self._lock(client, name):
+        with self.locked(client, name):
             held = self.received(client, name, sha256)
             if offset != held:
                 raise ArchiveError("out_of_step", f"the upload stands at {held}", received=held)
@@ -111,7 +137,7 @@ class Archive:
         """
         _check(job, client, name, sha256)
         part = self._part(client, name, sha256)
-        with self._lock(client, name):
+        with self.locked(client, name):
             if self.received(client, name, sha256) != total:
                 raise ArchiveError("incomplete", "the upload is not complete")
             found = hashlib.sha256()
@@ -144,11 +170,12 @@ class Archive:
         cannot be deleted, as one that is open on Windows.
         """
         path = self.path(job, client, name)
-        try:
-            size = path.stat().st_size
-            files.remove(path)
-        except FileNotFoundError:
-            size = None
+        with self.locked(client, name):
+            try:
+                size = path.stat().st_size
+                files.remove(path)
+            except FileNotFoundError:
+                size = None
         try:
             path.parent.rmdir()
         except OSError:

@@ -253,28 +253,31 @@ class Service:
         if length > MAX_PIECE_BYTES:
             raise Refusal(413, "too_large", "one piece is at most 64 MiB")
 
-        known = self.store.segment(client.id, name)
-        # A segment whose file was deleted here is not held, and is taken again if sent. So
-        # is one whose file the archive does not hold whole, whatever the records say: on
-        # this answer the client deletes its copy, which would then be the only one.
-        if (known and known["pruned_at"] is None and known["sha256"] == sha256
-                and known["bytes"] == total
-                and self.archive.size(client.job, client.id, name) == total):
-            return 200, {"complete": True, "received": total}
-        if first is None:
-            held = self.archive.received(client.id, name, sha256)
-            # An upload that holds every byte and is asked about was left unfinished, and
-            # its client has nothing more to send: this request is the one that finishes it.
-            if not held or held != total:
-                return 200, {"complete": False, "received": held}
-        else:
-            held = self.archive.append(client.id, name, sha256, first, total, source, length)
-            if held < total:
-                return 202, {"complete": False, "received": held}
-        self.archive.finish(client.id, client.job, name, sha256, total)
-        self.store.record_segment(client.id, client.job, name, parsed[0], parsed[1], total, sha256,
-                                  timeline.reported_end(parsed[1], ended))
-        return 201, {"complete": True, "received": total}
+        # From the first look to the row, the name is this request's alone. Another request for
+        # it, or a removal of its file, comes before all of this or after all of it.
+        with self.archive.locked(client.id, name):
+            known = self.store.segment(client.id, name)
+            # A segment whose file was deleted here is not held, and is taken again if sent. So
+            # is one whose file the archive does not hold whole, whatever the records say: on
+            # this answer the client deletes its copy, which would then be the only one.
+            if (known and known["pruned_at"] is None and known["sha256"] == sha256
+                    and known["bytes"] == total
+                    and self.archive.size(client.job, client.id, name) == total):
+                return 200, {"complete": True, "received": total}
+            if first is None:
+                held = self.archive.received(client.id, name, sha256)
+                # An upload that holds every byte and is asked about was left unfinished, and
+                # its client has nothing more to send: this request is the one that finishes it.
+                if not held or held != total:
+                    return 200, {"complete": False, "received": held}
+            else:
+                held = self.archive.append(client.id, name, sha256, first, total, source, length)
+                if held < total:
+                    return 202, {"complete": False, "received": held}
+            self.archive.finish(client.id, client.job, name, sha256, total)
+            self.store.record_segment(client.id, client.job, name, parsed[0], parsed[1], total,
+                                      sha256, timeline.reported_end(parsed[1], ended))
+            return 201, {"complete": True, "received": total}
 
     # What the owner asks
 
