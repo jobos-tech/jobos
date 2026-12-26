@@ -33,9 +33,10 @@ its own. Their names carry eight hexadecimal digits of the SHA-256 of that direc
 pass the directory on with `--home`, so neither copy's `off` touches the other's entry.
 
 Whether a role runs is read from what the role writes about itself and not from the entry,
-because a person may have started it by hand in a terminal. On Windows the recorder is asked
-for of the lock that it holds on its ring, which is given up at once when the recorder is ended
-from outside. `on` starts no second copy of a role that runs by hand: it installs the entry,
+because a person may have started it by hand in a terminal. The recorder is asked for of the
+lock that it holds on its ring, which is given up at once when the recorder is ended from
+outside. Where the lock does not tell, as for a recorder of an older JobOS, the recorder's
+status file does. `on` starts no second copy of a role that runs by hand: it installs the entry,
 which takes over at the next login. `off` ends what the entry started and leaves alone what a
 person started.
 
@@ -329,8 +330,8 @@ def _switched_off(way) -> str:
 def runs(role: str) -> bool:
     """Whether the role runs now for this installation, however it was started. The server
     is looked for by its state file, as the command that stops it looks. The recorder is
-    asked for of the lock on its ring where that lock tells, which is on Windows, and
-    elsewhere it is looked for by the process that its status file names."""
+    asked for of the lock on its ring. Where that lock does not tell, it is looked for by the
+    process that its status file names or, on Windows, by the age of that file's status."""
     dirs = paths.dirs()
     if role == "server":
         from jobos.server import running
