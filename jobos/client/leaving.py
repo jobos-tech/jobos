@@ -1,5 +1,5 @@
-"""Ending the pairing of this computer: the last recordings are delivered, the server is told, and
-this computer forgets it.
+"""Ending the pairing of this computer: the last recordings are delivered, the server is asked for
+the deletions that wait and told of the end, and this computer forgets it.
 
 `jobos client leave` does this, and whoever removes JobOS from the computer does it as well.
 Nothing here prints anything. `leave` returns what became of each step, and its caller says it.
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from jobos import autostart, files, paths, ring
-from jobos.client import pairing, run
+from jobos.client import deletions, pairing, run
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.client.reader import run as reader_run
 
@@ -30,8 +30,9 @@ class Left:
     server: str | None
     """What became of telling the server, in a word of `Api.leave`. None where there was none to
     tell."""
-    deletions: list
-    """The deletions that waited for the server and that it did not take."""
+    deletions: list[deletions.Deletion]
+    """The deletions that waited for the server and that it did not take, each with the reason.
+    Nobody can ask for them any more: what it has of those stretches is its owner's to delete."""
     recordings: list[ring.Segment]
     """What is still in the ring and no server has."""
     still: run.Standstill | None
@@ -47,7 +48,8 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
     What the ring holds is delivered first, unless `delete_recordings` says that it is deleted
     instead. What the server has by then leaves the ring, and what it does not have is the
     person's to keep or to delete. A computer that is not paired has nothing to end, and its ring
-    is treated in the same way.
+    is treated in the same way. A recording that a deletion has still to remove is neither
+    delivered nor counted as left (`deletions.covered`), under this pairing or a later one.
 
     `deliver` makes that delivery in the place of `deliver_the_last` and returns what that does.
     It is for a caller that has something to say first, and is called only where something waits
@@ -61,8 +63,9 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
     paused = (known is not None and not delete_recordings and bool(run.unsent(dirs))
               and deliver(dirs))
     try:
-        # The server is told while this computer still has the token to say it with.
-        # The pairing is forgotten here whatever the answer is.
+        # The server is asked and told while this computer still has the token to do it with.
+        # The pairing is forgotten here whatever the answers are.
+        undeleted = deletions.ask_before_leaving(dirs, known)
         server = None if known is None else Api.leave(known.server, known.token)
         # Why recordings may stay behind is noted of this pairing, and is read before it goes.
         still = None if known is None else run.standstill(dirs, known)
@@ -71,6 +74,7 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
     finally:
         if paused:
             files.remove(pairing.paused_flag(dirs))
+    undeleted = deletions.give_up(dirs, undeleted)
     run.drop_delivered(dirs)
     if delete_recordings:
         root = pairing.ring_dir(dirs)
@@ -79,7 +83,7 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
                 files.remove(root / segment.name)
             except OSError:
                 pass   # still being written; it is counted below as left
-    return Left(known, server, [], run.unsent(dirs), still, paused)
+    return Left(known, server, undeleted, run.unsent(dirs), still, paused)
 
 
 def deliver_the_last(dirs: paths.Dirs, clock=time) -> bool:

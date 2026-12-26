@@ -207,6 +207,8 @@ def _leave(args: argparse.Namespace) -> int:
         print(f"This computer no longer records for {_job(left.known)}.")
         if _SERVER[left.server]:
             print(_SERVER[left.server])
+    for line in describe.undeleted(left.deletions, time.time()):
+        print(line)
     unsent = left.recordings
     if unsent:
         if left.still is not None:

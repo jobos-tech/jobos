@@ -38,6 +38,10 @@ stretch that begins so early; the stretch is none; or the pairing has ended."""
 NOT_SERVED = "not_served"
 """The reason noted for a server that does not know the request, as that of an older JobOS."""
 
+UNPAIRED = "unpaired"
+"""The reason noted where the pairing that a deletion was made for is no longer in force here. The
+token to ask with went with it, whether or not the server knows that it has ended."""
+
 SAID_SECONDS = 7 * 86400
 """How long a deletion that the server refused for good is kept, to be said to the person."""
 
@@ -83,8 +87,8 @@ class Deletion:
     """What the server answered to a request that is `DONE`."""
     reason: str | None = None
     words: str | None = None
-    """Why a request is `CLOSED`: the server's word for it (`FOR_GOOD`) or `NOT_SERVED`, and the
-    server's sentence for a person."""
+    """Why a request is `CLOSED`: the server's word for it (`FOR_GOOD`), `NOT_SERVED` or
+    `UNPAIRED`, and the server's sentence for a person."""
     closed: int | None = None
     """When it was closed, by this computer's clock."""
 
@@ -102,6 +106,8 @@ class Deletion:
         does not delete the stretch, and what that means for its recordings."""
         if self.reason == NOT_SERVED:
             why = ": its JobOS is an older one, which cannot delete a stretch"
+        elif self.reason == UNPAIRED:
+            why = ": this computer is no longer paired with it"
         elif self.reason in run.ENDED:
             why = f": {run.ENDED[self.reason]}"
         else:
@@ -419,6 +425,36 @@ def _ends_later_there(dirs: paths.Dirs, api: Api, last: int) -> bool:
         return False
 
 
+def ask_before_leaving(dirs: paths.Dirs, current: pairing.Pairing | None) -> list[Deletion]:
+    """Send every request that waits once more, while this computer still has the token of
+    `current`, the pairing that is about to end. Returns those that the server did not take, and
+    those that were made for another pairing: `give_up` then closes what still waits of them."""
+    left, away = [], False
+    api = None if current is None else Api(current.server, current.token)
+    try:
+        for entry in waiting(dirs):
+            if not away and entry.of(current):
+                try:
+                    entry = ask(dirs, entry, api)
+                except Unreachable:
+                    away = True     # it is not asked for the others
+                except Refused:
+                    pass
+            if entry.request != DONE:
+                left.append(entry)
+    finally:
+        if api is not None:
+            api.close()
+    return left
+
+
+def give_up(dirs: paths.Dirs, left: list[Deletion]) -> list[Deletion]:
+    """Close the requests of `left` that wait, because the pairing has ended here. What is still
+    to be removed from this computer stays to be removed, and no later pairing delivers it."""
+    return [_close(dirs, entry, UNPAIRED) if entry.request == WAITING else entry
+            for entry in left]
+
+
 # -- the upload loop -----------------------------------------------------------------------
 
 def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
@@ -445,7 +481,7 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
         if entry.request != WAITING:
             continue
         if not entry.of(current):
-            _close(dirs, entry, "left")     # and with it went the token to ask with
+            _close(dirs, entry, UNPAIRED)
         elif not away:
             try:
                 entry = ask(dirs, entry, api)

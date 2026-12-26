@@ -1,0 +1,172 @@
+"""Ending the pairing of a computer with a deletion that is not finished."""
+
+import dataclasses
+import unittest
+from unittest import mock
+
+from jobos import files, ring
+from jobos.client import api, deletions, leaving, pairing
+from jobos.client import run as client_run
+from tests import care_client_support as support
+
+T0, NOW = support.T0, support.NOW
+
+FIRST, LAST = T0 + 300, T0 + 600
+
+
+class Leaves(support.Computer):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch("jobos.autostart.runs", return_value=False))
+        self.there = ring.segment_name("v", FIRST)
+        self.server.kept[self.there] = (FIRST, LAST - 1)
+
+    def pairs_anew(self):
+        """Pair the computer for another job, as `jobos client join` does it."""
+        new = dataclasses.replace(self.known, client="c_another",
+                                  job={"slug": "globex", "name": "Globex"})
+        moved = client_run.set_aside(self.dirs, new)
+        pairing.save(self.dirs, new)
+        self.server.ended = None
+        return [segment.name for segment in moved[0]]
+
+
+class TheRequest(Leaves):
+    def test_one_that_waits_is_sent_before_the_server_is_told(self):
+        self.deletion(FIRST, LAST, here=False)
+        left = leaving.leave(self.dirs)
+        self.assertEqual([path for _method, path in self.server.requests],
+                         ["/v1/delete", "/v1/leave"])
+        self.assertEqual((left.server, left.deletions), (api.TOLD, []))
+        self.assertEqual((self.server.kept, deletions.entries(self.dirs)), ({}, []))
+
+    def test_it_is_sent_as_well_where_the_recordings_are_deleted(self):
+        self.recording("v", T0 + 900)
+        self.deletion(FIRST, LAST, here=False)
+        left = leaving.leave(self.dirs, delete_recordings=True)
+        self.assertEqual((left.deletions, left.recordings, self.server.kept), ([], [], {}))
+
+    def test_it_is_sent_though_its_command_may_be_at_work(self):
+        """There is no later pass for it. A server knows it by its identifier."""
+        self.deletion(FIRST, LAST, ago=0, here=False)
+        self.assertEqual(leaving.leave(self.dirs).deletions, [])
+        self.assertEqual(len(self.server.asked), 1)
+
+    def test_a_server_that_is_away_is_asked_once_and_each_is_returned(self):
+        """Nobody can ask for them later: the token goes with the pairing."""
+        waits = [self.deletion(FIRST, LAST, here=False), self.deletion(T0, FIRST, here=False)]
+        self.server.away = True
+        with mock.patch.object(api.Api, "delete", side_effect=api.Unreachable) as asks:
+            left = leaving.leave(self.dirs)
+        self.assertEqual((left.server, asks.call_count), (api.NOT_TOLD, 1))
+        closed = [dataclasses.replace(one, request=deletions.CLOSED, reason=deletions.UNPAIRED,
+                                      closed=NOW) for one in waits]
+        self.assertEqual(left.deletions, closed)
+        self.assertEqual(deletions.entries(self.dirs), closed, "for `jobos client status` to say")
+        self.assertEqual(deletions.waiting(self.dirs), [])
+
+    def test_one_that_the_server_refuses_now_or_for_good_is_returned_with_the_reason(self):
+        for status, error, reason in ((503, "busy", deletions.UNPAIRED),
+                                      (403, "too_old", "too_old")):
+            with self.subTest(error):
+                pairing.save(self.dirs, self.known)
+                files.remove(deletions.deletions_file(self.dirs))
+                self.server.ended, self.server.refuses = None, (status, error, "it is not done")
+                self.deletion(FIRST, LAST, here=False)
+                self.deletion(T0, FIRST, here=False)
+                left = leaving.leave(self.dirs)
+                self.assertEqual([one.reason for one in left.deletions], [reason, reason])
+                self.assertEqual(left.server, api.TOLD)
+                self.assertIsNone(pairing.load(self.dirs))
+
+    def test_what_had_been_decided_before_is_not_returned(self):
+        """The person was told of it at the command, and `jobos client status` says it."""
+        self.deletion(FIRST, LAST, here=False, request=deletions.CLOSED, reason="too_old",
+                      closed=NOW)
+        self.assertEqual(leaving.leave(self.dirs).deletions, [])
+        self.assertEqual((len(self.server.asked), self.entry().reason), (0, "too_old"))
+
+    def test_one_of_an_earlier_pairing_is_not_asked_for(self):
+        earlier = dataclasses.replace(self.known, client="c_before")
+        self.deletion(FIRST, LAST, known=earlier, here=False)
+        [closed] = leaving.leave(self.dirs).deletions
+        self.assertEqual((closed.client, closed.reason), ("c_before", deletions.UNPAIRED))
+        self.assertEqual(self.server.asked, [])
+
+    def test_a_computer_that_is_not_paired_has_nobody_to_ask(self):
+        self.deletion(FIRST, LAST)
+        pairing.clear(self.dirs)
+        left = leaving.leave(self.dirs)
+        self.assertEqual((left.known, len(left.deletions), self.server.requests), (None, 1, []))
+
+    def test_the_loop_closes_one_of_another_pairing_for_the_same_reason(self):
+        self.deletion(FIRST, LAST, known=dataclasses.replace(self.known, client="c_before"))
+        self.loop().step()
+        self.assertEqual(self.entry().reason, deletions.UNPAIRED)
+
+
+class WhatIsStillHere(Leaves):
+    """The recorder had not closed its files, or another program holds one."""
+
+    def setUp(self):
+        super().setUp()
+        self.kept = self.recording("v", FIRST)
+
+    def test_it_stays_and_no_later_pairing_delivers_it(self):
+        self.deletion(FIRST, None, request=deletions.DONE)
+        left = leaving.leave(self.dirs)
+        self.assertEqual((left.recordings, self.in_the_ring()), ([], [self.kept]),
+                         "it is not among what waits to be sent")
+        self.assertEqual((self.entry().here, self.entry().last), (True, None))
+        self.server.kept.clear()
+        self.assertEqual(self.pairs_anew(), [self.kept], "as every recording of the ring")
+        new = self.recording("v", T0 + 900)
+        loop = self.loop()
+        with self.assertLogs("jobos.client"):
+            client_run.log.info("a pass")
+            loop.step()
+        self.assertEqual(list(self.server.kept), [new])
+        self.assertEqual(list(client_run.set_aside_dir(self.dirs).glob("*/*.mkv")), [])
+        self.assertEqual(deletions.entries(self.dirs), [])
+
+    def test_a_pass_of_the_new_pairing_does_not_deliver_it_from_the_ring_either(self):
+        """It is moved out of the ring at the pairing. This is for a ring that was recorded for
+        the same server and job, whose recordings stay in it."""
+        self.recording("v", T0 + 900)
+        self.deletion(FIRST, LAST)
+        leaving.leave(self.dirs)
+        pairing.save(self.dirs, dataclasses.replace(self.known, client="c_another"))
+        self.server.ended = None
+        self.server.kept.clear()
+        with self.in_use(self.kept), self.assertLogs("jobos.client"):
+            client_run.log.info("a pass")
+            self.loop().step()
+        self.assertNotIn(self.kept, self.server.kept)
+        self.assertIn(self.kept, self.in_the_ring())
+
+
+class TheCommand(Leaves):
+    def test_it_names_each_stretch_and_who_can_delete_it(self):
+        self.deletion(FIRST, LAST, here=False)
+        self.deletion(T0, FIRST, here=False)
+        self.server.away = True
+        status, out, err = self.command("leave")
+        self.assertEqual((status, err), (0, ""))
+        said = (f"The server at {self.known.server} has not deleted what this computer recorded "
+                "from {} to {}: this computer is no longer paired with it. What it has of that "
+                "time stays there until its owner deletes it.")
+        self.assertEqual(out.splitlines(), [
+            "This computer no longer records for Acme Ltd.",
+            "The server could not be told, so it still lists this computer as paired; `jobos "
+            "server revoke` ends the pairing there.",
+            said.format(self.at(FIRST), self.at(LAST)), said.format(self.at(T0), self.at(FIRST))])
+        self.assertIn(said.format(self.at(FIRST), self.at(LAST)), self.command("status")[1])
+
+    def test_nothing_is_said_where_the_server_took_them(self):
+        self.deletion(FIRST, LAST, here=False)
+        self.assertEqual(self.command("leave"),
+                         (0, "This computer no longer records for Acme Ltd.\n", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

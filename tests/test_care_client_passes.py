@@ -255,7 +255,7 @@ class TheLoopGoesOn(support.Computer):
             said = self.step()
         self.assertEqual(self.server.asked, [])
         self.assertEqual((self.entry().here, self.entry().request, self.entry().reason),
-                         (True, deletions.CLOSED, "left"))
+                         (True, deletions.CLOSED, deletions.UNPAIRED))
         self.assertEqual(list(self.server.kept), [newest])
         self.assertNotIn("carried out", "".join(said))
         self.step()
@@ -268,7 +268,8 @@ class TheLoopGoesOn(support.Computer):
         pairing.clear(self.dirs)
         self.step()
         self.assertEqual((self.in_the_ring(), self.server.requests), ([newest], []))
-        self.assertEqual((self.entry().here, self.entry().reason), (False, "left"))
+        self.assertEqual((self.entry().here, self.entry().reason),
+                         (False, deletions.UNPAIRED))
 
     def test_what_was_in_use_is_removed_by_a_later_pass(self):
         used = self.recording("v", WITHIN)
