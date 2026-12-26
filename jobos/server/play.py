@@ -41,7 +41,7 @@ from typing import BinaryIO, Callable, Collection
 from jobos import files, programs, ring
 from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store
-from jobos.server.timeline import LATE_SECONDS, TimelineError, holding
+from jobos.server.timeline import LATE_SECONDS, TimelineError, absent, holding
 
 log = logging.getLogger("jobos.server")
 
@@ -115,7 +115,7 @@ def recording(store: Store, archive: Archive, job: str, at: int,
     next pairing. `clients` narrows the question to the pairings with these identifiers, and
     where one pairing is named the file that follows is one of that pairing. The errors are
     those of `frame` too: `no_picture`, `several_clients`, and `not_kept` for a picture that
-    the server has deleted.
+    the server has deleted, for its age or at a person's word.
 
     `gone` is asked while the file is made and says whether the asker is still there. Once
     it is not, the making is ended and `ConnectionAbortedError` is raised. A making that
@@ -146,7 +146,7 @@ def recording(store: Store, archive: Archive, job: str, at: int,
         if seconds and offset < seconds:
             return Recording(path, segment["start"], seconds, offset)
         remove(path)        # the file ended before the moment
-    raise TimelineError("no_picture", "the recording had stopped by that moment")
+    raise absent(store, job, at, clients, "the recording had stopped by that moment")
 
 
 def _made(store: Store, archive: Archive, job: str, segment: dict, ffmpeg: str,

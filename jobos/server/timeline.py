@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 import math
 import subprocess
+import time
 from pathlib import Path
 from typing import Collection, Iterable
 
@@ -159,6 +160,35 @@ def _at_once(files: Iterable[dict]) -> bool:
                for earlier, later in itertools.combinations(sorted(files, key=_span), 2))
 
 
+def _deleted(store: Store, job: str, at: int, stands: dict[str, str]) -> dict[str, float]:
+    """Of which computers a person had deleted what was recorded at the moment `at`
+    (`jobos.server.deletion`): for each when that was, the last time where it was more than
+    once. `stands` is what `computers` gives for the job's pairings."""
+    found: dict[str, float] = {}
+    for made in store.deletions(job):       # the newest first
+        for client, (first, last) in made["removed"].items():
+            if first <= at <= last:
+                found.setdefault(stands[client], made["asked_at"])
+    return found
+
+
+def absent(store: Store, job: str, at: int, clients: Collection[str] | None,
+           said: str) -> TimelineError:
+    """The error for a moment of which there is no picture, for the pairings `clients` or
+    without them for every one: `not_kept` with the time of the deletion where a person had
+    deleted what one of these computers recorded then, and otherwise `no_picture` with the
+    sentence `said`."""
+    stands = computers(store.clients())
+    asked = None if clients is None else {stands.get(client) for client in clients}
+    deleted = [when for computer, when in _deleted(store, job, at, stands).items()
+               if asked is None or computer in asked]
+    if not deleted:
+        return TimelineError("no_picture", said)
+    return TimelineError("not_kept", "what was recorded at that time was deleted at a person's "
+                         f"word on {time.strftime('%Y-%m-%d at %H:%M', time.gmtime(max(deleted)))}"
+                         " UTC")
+
+
 def holding(store: Store, job: str, at: int,
             clients: Collection[str] | None = None) -> list[dict]:
     """The picture segments of the job that may hold the moment `at`, the likelier first:
@@ -168,6 +198,10 @@ def holding(store: Store, job: str, at: int,
     A pairing whose recording ended before the moment, as far as its client said when that
     was, and that began no file within `LATE_SECONDS` after the moment, did not record then
     and is not asked about. The error is `no_picture` where no pairing did.
+
+    Where a person had deleted what a computer recorded at the moment, a file of that computer
+    that began after the moment is not taken for it. The error is `not_kept` then, unless
+    another computer recorded, and says when that was (`absent`).
 
     One computer (`computers`) can have files of several pairings around the moment: a pairing
     also delivers what the one before it had left on the computer, so its first file can begin
@@ -200,16 +234,18 @@ def holding(store: Store, job: str, at: int,
     near = [s for s in store.segments(job, at - ring.PERIOD - LATE_SECONDS,
                                       at + LATE_SECONDS + 1, ring.VIDEO)
             if clients is None or s["client"] in clients]
+    stands = computers(store.clients())
+    deleted = _deleted(store, job, at, stands)
     written: dict[str, dict] = {}
     following: dict[str, dict] = {}
     for segment in near:
         if segment["start"] <= at:
             written[segment["client"]] = segment
-        else:
+        elif stands[segment["client"]] not in deleted:
             following.setdefault(segment["client"], segment)
     recorded = sorted(set(written) | set(following))
     if not recorded:
-        raise TimelineError("no_picture", "nothing was recorded for this job at that moment")
+        raise absent(store, job, at, clients, "nothing was recorded for this job at that moment")
     # A file whose recording ended before the moment holds no picture of it, so a client
     # with such a file and none that follows is not asked about, and nothing is cut from
     # it. Only a client that reported the end says so. A file whose end is not known may
@@ -217,9 +253,8 @@ def holding(store: Store, job: str, at: int,
     recorded = [client for client in recorded if client in following
                 or written[client]["ended"] is None or written[client]["ended"] >= at]
     if not recorded:
-        raise TimelineError("no_picture", "the recording had stopped by that moment")
+        raise absent(store, job, at, clients, "the recording had stopped by that moment")
     # The pairings that recorded then, under the one that stands for the computer of each.
-    stands = computers(store.clients())
     together: dict[str, list[str]] = {}
     for client in recorded:
         together.setdefault(stands[client], []).append(client)
@@ -252,7 +287,8 @@ def frame(store: Store, archive: Archive, job: str, at: int,
     that may hold the moment and has one (`holding`, which also says what `clients` is
     for and which errors it answers with). Where the files of one pairing of the computer
     follow those of another there, it can be of either. A file that the server has deleted,
-    because video is kept for a limited time, is answered with the error `not_kept`.
+    because video is kept for a limited time, is answered with the error `not_kept`, and so
+    is a moment of a stretch that a person had deleted (`absent`).
     """
     for segment in holding(store, job, at, clients):
         if segment["pruned_at"] is not None:
@@ -263,7 +299,7 @@ def frame(store: Store, archive: Archive, job: str, at: int,
         picture = cut_frame(path, at - segment["start"], width, ffmpeg)
         if picture:
             return picture
-    raise TimelineError("no_picture", "the recording had stopped by that moment")
+    raise absent(store, job, at, clients, "the recording had stopped by that moment")
 
 
 def cut_frame(path: Path, offset: float, width: int | None, ffmpeg: str) -> bytes:
