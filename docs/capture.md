@@ -288,9 +288,11 @@ it and keeps the first that does as `self.gate`:
 5. `ready` answers with another word than `recording`.
 
 Where one does, it ends both writers. A module says what it knows in `login` and `ready` and
-leaves the rest to this method. One that has a `signal` of its own has to keep the pairing and
-the pause itself: that nothing is recorded without the one and during the other is what JobOS
-promises to the person.
+leaves the rest to this method. One that has a `signal` of its own need not look at the pairing
+or the pause. That nothing is recorded without the one and during the other is what JobOS
+promises to the person, and it keeps both itself, whatever `signal` answers: the recorder looks
+at them after each answer, and ends both writers where one of them stands against recording. If
+the answer had allowed it, the word in the status is then `unbound` or `paused`.
 
 JobOS knows these words, and `jobos client status` has a sentence for each:
 

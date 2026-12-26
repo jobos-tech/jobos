@@ -1290,6 +1290,7 @@ class CaptureSeam(Case):
 
     def test_each_pass_asks_the_capture_and_the_end_closes_it(self):
         children = self.launcher()
+        Path(self.cfg["bound_path"]).touch()
         newest = put(self.root, "v", T0, 7)
         made = self.capturing_ring()
         status = self.run_one_pass(made)

@@ -21,6 +21,8 @@ itself. Every few seconds the supervisor makes a pass, in which it
 Where pictures and samples come from, and whether recording is allowed now, is what the
 capture module of this system knows (see the package's docstring). Its answer on each pass is
 called the signal: the screen's name while recording may run, an empty string while it may not.
+While this computer is not paired or recording is paused there is no signal, whatever the module
+has answered.
 
 With the setting `capture` at `none`, no capture module is loaded. The settings then name an X
 display and two PulseAudio sources, and the signal is that display for as long as it answers,
@@ -1098,6 +1100,9 @@ class Ring:
         cfg["profile"] = getattr(type(self.capture), "profile", PROFILE)
         self.stop_flag = False
         self.signal_text: str | None = None
+        # The word for the gate where the last pass recorded nothing although the capture
+        # module allowed it (`allowed`), "" where the module's own word stands.
+        self.overruled = ""
         self.started_at = now()
         # With the process's number in the status, what `jobos client stop` knows it by.
         self.started = process_start(os.getpid())
@@ -1148,7 +1153,8 @@ class Ring:
     def status(self, per_writer: list[dict], listing: Listing | None = None) -> dict:
         """What the status file says: the JobOS that records, the signal, each writer's
         state, what the ring holds, what was pruned and, with a capture module, that module's
-        own report. Where the module has sentences for words of its own, they are in it for
+        own report, in which the word for the gate is the recorder's where it has overruled the
+        module. Where the module has sentences for words of its own, they are in it for
         `jobos client status`, which loads no module. `version` is the number of the file's
         form."""
         cfg = self.cfg
@@ -1179,7 +1185,10 @@ class Ring:
             "started": self.started,
         }
         if self.capture:
-            status["capture"] = self.capture.report(video)
+            report = self.capture.report(video)
+            if self.overruled:
+                report = dict(report if isinstance(report, dict) else {}, gate=self.overruled)
+            status["capture"] = report
         sentences = getattr(type(self.capture), "sentences", None)
         if sentences:
             status["sentences"] = sentences
@@ -1195,6 +1204,34 @@ class Ring:
         except OSError:
             pass
 
+    def allowed(self, answer: str) -> str:
+        """The signal of this pass: what the capture module has answered, or "" while this
+        computer is not paired or recording is paused.
+
+        That nothing is recorded in either state is promised to the person, so it does not rest
+        on the module's `signal`. This is for a module that is written wrong, and no guard
+        against one that means harm, which records with the rights of the account whatever is
+        answered here.
+
+        Both writers are ended here, because `tick` takes a writer that has lost one of its two
+        processes for one that has ended. Where the module has allowed recording, the word for
+        the gate in the status becomes `unbound` or `paused`. Where it has not, its own word
+        stays.
+        """
+        bound, pause = self.cfg.get("bound_path"), self.cfg.get("pause_path")
+        if bound and not os.path.exists(bound):
+            against = "unbound"
+        elif pause and os.path.exists(pause):
+            against = "paused"
+        else:
+            against = ""
+        self.overruled = against if answer else ""
+        if not against:
+            return answer
+        for writer in self.writers:
+            writer.stop()
+        return ""
+
     def run(self) -> int:
         """Make passes until the process is told to end, then close the files and say so in
         the status file."""
@@ -1206,7 +1243,9 @@ class Ring:
         try:
             while not self.stop_flag:
                 if self.capture:
-                    sig = self.capture.signal(desktop_signal)
+                    # Also during a pause, so that what the module reports of the login stays
+                    # current.
+                    sig = self.allowed(self.capture.signal(desktop_signal))
                 else:
                     sig = desktop_signal(self.cfg)
                 have = bool(sig)
