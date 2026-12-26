@@ -254,9 +254,9 @@ A deletion covers two kinds of recording:
   when it ended, and may be turned away where it does not.
 
 A deletion holds for the computer and not for one pairing. A client that was paired anew for the
-same job under the same name is covered as its earlier pairing was; under another name it is
-another computer to the server. A deletion of a whole job covers every client of the job, also one
-that is paired later.
+same job under the same name is covered as its earlier pairing was, once that one has ended: two
+pairings in force under one name are two computers to the server. So is a client with another name.
+A deletion of a whole job covers every client of the job, also one that is paired later.
 
 | Status | `error` | When |
 |---|---|---|
