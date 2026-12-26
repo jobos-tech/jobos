@@ -325,10 +325,10 @@ class Pass:
     it of meetings that changed or are gone, looks after it every `TICK` seconds, and ends
     it when the pass ends.
 
-    `lock` is held while the pass writes a measurement down, while it works the meetings out
-    and while it looks after the maker. All of that is short, and measuring, which is not, is
-    done without it. Whoever takes recordings out of the records holds the lock for as long
-    as that lasts: nothing that was found in them is then written down in between.
+    `lock` is held while the pass writes a measurement down, while it works the meetings of a
+    computer out and while it looks after the maker. All of that is short, and measuring, which
+    is not, is done without it. Whoever takes recordings out of the records holds the lock for
+    as long as that lasts: nothing that was found in them is then written down in between.
     """
 
     def __init__(self, store: Store, archive: Archive, settings: dict | None = None,
@@ -344,9 +344,7 @@ class Pass:
     def once(self, stop: threading.Event | None = None) -> dict:
         """One pass. Returns how many segments were `measured` and the identifiers of the
         meetings `added`, `changed` and `removed`."""
-        measured = self._measure(stop)
-        with self.lock:
-            return {"measured": measured, **self._work_out()}
+        return {"measured": self._measure(stop), **self._work_out()}
 
     def _measure(self, stop: threading.Event | None) -> int:
         deadline = time.monotonic() + MEASURE_SECONDS
