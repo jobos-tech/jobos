@@ -325,11 +325,21 @@ class Refitted(Sized):
     seen["far too low"] = await lower("#screen", 700);
 
     /* The player stands where the picture stood, in its size, until the recording says what
-       it is itself. */
+       it is itself. What the server sends here is no recording. A browser that reads it
+       says so at a moment of its own: the page's time stands still only while the page
+       waits for the server, and runs on while the browser reads. So the player is kept
+       from reading it, and these lines say what the recording is and when it ends. */
     const player = one("#player");
-    seen.pressed = await looked(function () {
-      one("#play").click();
+    Object.defineProperty(player, "src", {
+      get: function () { return ""; },
+      set: function () {}
     });
+    asked.length = 0;
+    one("#play").click();
+    await until(function () { return !player.hidden; });
+    await sleep(100);
+    seen.pressed = Object.assign({ address: location.hash.slice(1), asked: asked.slice() },
+                                 sight());
     Object.defineProperty(player, "videoWidth", { value: 1024 });
     Object.defineProperty(player, "videoHeight", { value: 768 });
     player.dispatchEvent(new Event("loadedmetadata"));
