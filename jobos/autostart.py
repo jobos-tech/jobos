@@ -372,9 +372,7 @@ def _refusal(role: str) -> str | None:
 
     The settings are read as the program reads them when it starts: the server's file, the
     address in it and the days in it as `jobos.server.run.serve` does, and the recorder's
-    file as `jobos client run` does. The server has no sentence for a file that it cannot
-    open and fails on the system's error, so such a file is no refusal here: the start
-    shows what comes of it.
+    file as `jobos client run` does.
     """
     dirs = paths.dirs()
     if role == "server":
@@ -386,8 +384,6 @@ def _refusal(role: str) -> str | None:
             retention.keep_days(configured)
         except ValueError as error:
             return str(error)
-        except OSError:
-            return None
         return None
     from jobos.client.recorder import supervisor
 

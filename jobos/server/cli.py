@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sqlite3
 import sys
 import time
@@ -283,10 +284,18 @@ def _frame(args: argparse.Namespace) -> int:
             raise ValueError(_several(error.more["clients"], paired)) from None
     finally:
         store.close()
-    target = Path(args.output or f"{args.job}-{_local(at):%Y%m%dT%H%M%S}.jpg")
-    # A picture of the screen is recorded content, and may be written anywhere: it is for
-    # the account that asked for it, as the recordings are.
-    files.write_atomic(target, picture, private=True)
+    name = f"{args.job}-{_local(at):%Y%m%dT%H%M%S}.jpg"
+    target = Path(args.output or name)
+    try:
+        # A picture of the screen is recorded content, and may be written anywhere: it is
+        # for the account that asked for it, as the recordings are.
+        files.write_atomic(target, picture, private=True)
+    except OSError as error:
+        if os.path.isdir(target):
+            raise ValueError(f"{target} is a directory, and -o wants the name of a file, such "
+                             f"as {target / name}") from None
+        raise ValueError(f"the picture cannot be written to {target}: "
+                         f"{error.strerror or error}") from None
     print(f"{target}  ({_local(at):%Y-%m-%d %H:%M:%S})")
     return 0
 

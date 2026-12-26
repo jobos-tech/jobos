@@ -156,6 +156,9 @@ def checked_settings(dirs: paths.Dirs) -> dict:
     that started that way would run without the limit and the engine that its owner chose,
     and say nothing.
 
+    Raises `ValueError` for a file that the system does not let this account read, too, with
+    the system's words. `settings` passes on the system's error.
+
     Raises `ValueError` as well for a setting whose value is not of its kind, such as a
     port that is written as a number for `listen`: for the first such setting in the order
     of `KINDS`, in a sentence that names the file and the setting, and says what the file
@@ -172,6 +175,9 @@ def checked_settings(dirs: paths.Dirs) -> dict:
         found = json.loads(files.patiently(path.read_text, "utf-8-sig"))
     except FileNotFoundError:
         return {}
+    except OSError as error:
+        raise ValueError(f"the settings file {path} cannot be read: "
+                         f"{error.strerror or error}") from error
     except json.JSONDecodeError as error:
         wrong = f"is not JSON (line {error.lineno}, column {error.colno}: {error.msg})"
     except UnicodeDecodeError:

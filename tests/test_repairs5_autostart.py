@@ -163,11 +163,14 @@ class Refusals:
                 self.assertIn(f"The {NOUN[role]} was started now.",
                               autostart.on(role).splitlines())
 
-    def test_a_file_that_cannot_be_opened_is_left_to_the_servers_start(self):
-        """The server has no sentence for a settings file that it cannot open: it fails on
-        the system's error. So nothing is said of the file here, and the server is started."""
+    def test_a_file_that_cannot_be_opened_keeps_the_server_from_being_started(self):
+        """The server refuses it in a sentence, as it refuses one that holds no settings."""
         self.settings("server").mkdir()
-        self.assertIn("The server was started now.", autostart.on("server").splitlines())
+        first, second = str(self.kept_from_starting("server")).splitlines()
+        self.assertTrue(first.startswith(
+            f"the settings file {self.settings('server')} cannot be read: "), first)
+        self.assertEqual(second, LATER.format(noun="server", role="server"))
+        self.left_installed("server")
 
     def test_a_copy_of_its_own_is_held_against_its_own_settings(self):
         self.settings("server").write_bytes(b"[1]")

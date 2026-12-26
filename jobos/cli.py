@@ -119,4 +119,13 @@ def main(argv: list[str] | None = None) -> int:
     if run is None:
         parser.print_help()
         return 2
-    return run(args)
+    try:
+        return run(args)
+    except OSError as error:
+        # Every command comes through here, so one that has nothing of its own to say of a
+        # file or a directory that the system refuses need not catch it.
+        refused = paths.refused(error)
+        if refused is None:
+            raise
+        print(f"jobos: {refused}", file=sys.stderr)
+        return 1

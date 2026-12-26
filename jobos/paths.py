@@ -12,7 +12,9 @@ JobOS runs on one account, and how the tests keep away from a real installation.
 
 from __future__ import annotations
 
+import errno
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,12 +62,47 @@ def dirs(
 
 
 def prepare(found: Dirs) -> Dirs:
-    """Create the three directories, each for its owner alone, and return them."""
+    """Create the three directories, each for its owner alone, and return them.
+
+    Raises `OSError` for one that cannot be made or is no directory. The error names that
+    one, also where the system refused a directory above it: a person can tell it from the
+    place that they gave.
+    """
     from jobos import files
 
     for directory in (found.config, found.data, found.state):
-        files.private_dir(directory)
+        try:
+            if not os.path.exists(directory.anchor):
+                # A drive that Windows does not have. `private_dir` looks upward for a
+                # directory that exists, and above the root of a drive is that root again.
+                raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
+            files.private_dir(directory)
+        except OSError as error:
+            # What is there and is no directory is refused by `private_dir` and not by the
+            # system, so that error has no number and no words of the system.
+            number = error.errno or errno.ENOTDIR
+            raise OSError(number, error.strerror or os.strerror(number),
+                          str(directory)) from error
     return found
+
+
+_TEMPORARY = re.compile(r"\.[a-z0-9_]{8}\.tmp\Z")
+"""What follows a file's name in that of the file which `files.write_atomic` writes first and
+then moves into its place."""
+
+
+def refused(error: OSError) -> str | None:
+    """What a person is told of a file or a directory that the system has refused with
+    `error`: its path and the system's words. None for an error that names no path, as that of
+    a connection does, which says too little without its traceback.
+
+    A file that was to be replaced is named, and not the temporary one beside it.
+    """
+    try:
+        path = os.fsdecode(error.filename)
+    except TypeError:
+        return None
+    return f"{_TEMPORARY.sub('', path)} cannot be used: {error.strerror}"
 
 
 def _under(root: Path) -> Dirs:
