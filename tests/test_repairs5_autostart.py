@@ -14,8 +14,8 @@ from jobos.client.recorder import macos, supervisor, windows
 from jobos.server import run
 from tests import test_autostart as stand_ins
 
-LATER = ("The {noun} starts once the file is corrected, at the next login or with `jobos "
-         "{role} autostart on` again.")
+LATER = ("The {noun} starts once that is corrected, at the next login or with `jobos {role} "
+         "autostart on` again.")
 LOOKS = autostart._came_up      # how `on` looks for the role it has started, unreplaced
 NOUN = {"server": "server", "client": "recorder"}
 

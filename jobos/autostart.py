@@ -267,8 +267,9 @@ def on(role: str, asks: bool = False) -> str:
         f", but the {noun} does not start when you log in: {off}" if off else
         f": the {noun} starts when you log in.")]
     if refused:
-        raise NotRunning(said[0], f"{refused}\nThe {noun} starts once the file is corrected, "
-                                  f"at the next login or with `jobos {role} autostart on` again.",
+        # What is wrong is not always the file: it can be the package of a capture module.
+        raise NotRunning(said[0], f"{refused}\nThe {noun} starts once that is corrected, at the "
+                                  f"next login or with `jobos {role} autostart on` again.",
                          started=False)
     if by_hand:
         said.append(f"The {noun} runs already, started by hand, and was left alone. The entry "
@@ -859,18 +860,24 @@ class _Launchd:
         return f"What it printed is in {paths.dirs().state / f'{self.role}.log'}."
 
     def notes(self, by_hand: bool) -> list[str]:
-        """For the recorder: what macOS will ask, about which program, and the command that
-        has it ask. That concerns the recorder as the agent starts it, now or at the next
-        login, so it is said with `by_hand` too."""
+        """For the recorder: about which program macOS asks and, where the recorder uses the
+        capture module of JobOS, the command that has it ask. With the module of a package, or
+        with none, that command asks for nothing. All of it concerns the recorder as the agent
+        starts it, now or at the next login, so it is said with `by_hand` too."""
         if self.role != "client":
             return []
-        return [
-            "Started this way the recorder runs as the application JobOS, and macOS asks its "
-            "questions about recording about that application, not about the terminal.",
-            "`jobos client allow` has macOS ask them: for the microphone (choose Allow), then "
-            "for the screen (choose Open System Settings and turn JobOS on in the list "
-            "there), and once more when the first recording starts (choose Allow).",
-        ]
+        from jobos.client.recorder import modules
+
+        said = ["Started this way the recorder runs as the application JobOS, and macOS asks its "
+                "questions about recording about that application, not about the terminal."]
+        # Settings that cannot be read count as settings without the key.
+        settings = _wrote(paths.dirs().config / "recorder.json")
+        if settings.get("capture", modules.AUTO) == modules.AUTO:
+            said.append("`jobos client allow` has macOS ask them: for the microphone (choose "
+                        "Allow), then for the screen (choose Open System Settings and turn JobOS "
+                        "on in the list there), and once more when the first recording starts "
+                        "(choose Allow).")
+        return said
 
 
 # -- Windows ---------------------------------------------------------------------------------
