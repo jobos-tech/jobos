@@ -4,7 +4,9 @@ browser signs in.
 The page is three files in `pagefiles`, written by hand and shipped with the package: one
 HTML file at `/`, and its style sheet and its script under `/page/`. They hold nothing
 of anybody's recordings and are served without a key. What the page shows it asks the
-server for, as the script of a signed-in browser.
+server for, as the script of a signed-in browser. The page and the server that answers it
+belong together, so a server reads the three files when it starts and shows that page until
+it ends (`load`).
 
 The owner token is for programs of the owner's account and never reaches a browser. A
 browser gets less, in two steps:
@@ -102,10 +104,29 @@ _BLOCK = 256 * 1024
 
 
 def file(name: str) -> bytes:
-    """One of the page's files. It is read as a resource of the package and not by a path
-    beside this module, so that it is found however the package is installed."""
+    """One of the page's files, as it is installed now. It is read as a resource of the
+    package and not by a path beside this module, so that it is found however the package is
+    installed."""
     held = importlib.resources.files("jobos.server").joinpath("pagefiles")
     return held.joinpath(name).read_bytes()
+
+
+def load() -> dict[str, bytes]:
+    """The page's files by their names, all read now. `run.serve` calls this when the server
+    starts, and the server answers with what it gives from then on (`route`). An update
+    replaces the installed files under a server that runs, and the newer page expects answers
+    that the older server does not give: it can then show every recorded day as empty.
+
+    A file that cannot be read is left out, and a request for it looks for it again. A server
+    is there to take recordings, and a damaged page does not keep it from starting.
+    """
+    found = {}
+    for name, _ in FILES.values():
+        try:
+            found[name] = file(name)
+        except OSError:
+            pass        # a request that cannot read it either says why in the log
+    return found
 
 
 class Access:
@@ -272,7 +293,8 @@ def route(handler, method: str, path: str) -> tuple[int, Any] | None:
         handler.of_page = True
         _local(handler)
         name, kind = FILES[path]
-        return 200, Answer(kind, file(name))
+        held = handler.service.page_files.get(name)
+        return 200, Answer(kind, file(name) if held is None else held)
     return None
 
 

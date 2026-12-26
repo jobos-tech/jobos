@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, paths
-from jobos.server import engines, meetings, passes, play, retention, transcribe
+from jobos.server import engines, meetings, page, passes, play, retention, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -328,6 +328,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     try:
         service = Service(store, Archive(dirs.data), owner_token(dirs),
                           ffmpeg=str(configured.get("ffmpeg") or "ffmpeg"))
+        service.page_files = page.load()        # before an update can replace them
         server = listener(service, host, port)
     except BaseException:
         store.close()

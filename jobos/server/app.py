@@ -147,6 +147,9 @@ class Service:
         self.stopping = threading.Event()
         # Who may read through the page: its tickets and keys, which live as long as this.
         self.page = page.Access(clock)
+        # The page's own files as they were when the server started, which `run.serve` gives
+        # the service (`page.load`). One that is not here is read when it is asked for.
+        self.page_files: dict[str, bytes] = {}
 
     # Who is asking
 
