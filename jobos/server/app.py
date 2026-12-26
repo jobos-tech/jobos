@@ -6,6 +6,7 @@ For a client, with the token it got when it was paired:
     POST /v1/status                report what the recorder is doing
     POST /v1/leave                 end the pairing; the token is refused from then on
     PUT  /v1/segments/<name>       deliver a segment, whole or in pieces
+    POST /v1/delete                delete what this pairing delivered of a stretch
     GET  /v1/reader/plan           what the server knows of the person's chats, for a
                                    reader that is about to read those of `source`
     POST /v1/reader/pass           deliver what one pass of a reader read
@@ -48,6 +49,9 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/stop                       end the server
     GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its
                                               sound, as an MP4 file
+    GET  /v1/owner/jobs/<job>/deletions       what was deleted of a job, when and at whose word
+    POST /v1/owner/jobs/<job>/deletions       delete a stretch of a job, or with `dry` say what
+                                              that would remove
     POST /v1/owner/page-ticket                a ticket that signs a browser in to the page
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
@@ -69,6 +73,10 @@ The answer says how much is `received` and whether the segment is `complete`. A 
 also carry `X-JobOS-Ended`, the moment the recording in the file ended, in whole seconds since
 1970: it is kept as the end of the recording when it can be true of a segment of that name,
 and left out of the records otherwise. The delivery succeeds either way.
+
+A segment that a person had deleted here is not taken again (`jobos.server.deletion`). Every
+request that delivers it is answered as if the segment were complete, with `deleted` beside it:
+its client has nothing more to send for that name.
 """
 
 from __future__ import annotations
@@ -90,6 +98,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import jobos
 from jobos import ring
+from jobos.server import deletion
 from jobos.server import timeline
 from jobos.server import meetings, transcribe
 from jobos.server import notes
@@ -109,6 +118,9 @@ number."""
 
 ARRIVALS_MOST = 1000
 """The most recordings one question with `after` can ask for."""
+
+DROPPED_BYTES = 256 * 1024
+"""How much is read at a time of a piece that is read to be dropped."""
 
 LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
@@ -264,6 +276,14 @@ class Service:
                     and known["bytes"] == total
                     and self.archive.size(client.job, client.id, name) == total):
                 return 200, {"complete": True, "received": total}
+            # A recording that the records do not hold as it is sent can be one that a person
+            # had deleted. One that they do hold is none: a deletion takes out every row of a
+            # recording that it covers.
+            end = timeline.reported_end(parsed[1], ended)
+            if deletion.turned_away(self.store, client.job, client.id, name, parsed[1], end):
+                while length > 0 and (block := source.read(min(DROPPED_BYTES, length))):
+                    length -= len(block)
+                return self._turn_away(client, name, total)
             if first is None:
                 held = self.archive.received(client.id, name, sha256)
                 # An upload that holds every byte and is asked about was left unfinished, and
@@ -275,9 +295,21 @@ class Service:
                 if held < total:
                     return 202, {"complete": False, "received": held}
             self.archive.finish(client.id, client.job, name, sha256, total)
-            self.store.record_segment(client.id, client.job, name, parsed[0], parsed[1], total,
-                                      sha256, timeline.reported_end(parsed[1], ended))
+            if not self.store.record_segment(client.id, client.job, name, parsed[0], parsed[1],
+                                             total, sha256, end):
+                # The deletion was made while the last piece arrived.
+                return self._turn_away(client, name, total)
             return 201, {"complete": True, "received": total}
+
+    def _turn_away(self, client: Client, name: str, total: int) -> tuple[int, dict]:
+        """The answer to a delivery that a deletion turns away. What the archive holds of the
+        recording goes first: the uploads that were not finished, and a file that no row names.
+        A row that is there is of an earlier upload that ended before the deleted stretch
+        began, and keeps its file."""
+        self.archive.drop(client.id, name)
+        if self.store.segment(client.id, name) is None:
+            self.archive.remove(client.job, client.id, name)
+        return 200, {"complete": True, "received": total, "deleted": True}
 
     # What the owner asks
 
@@ -344,6 +376,9 @@ class Service:
     settings: dict = {}
     """The server's settings, which `run.serve` gives the service: whether a transcript can
     be made here is read from them."""
+
+    deletions: deletion.Deletions
+    """What deletes a stretch at a person's word, which `run.serve` gives the service."""
 
     def meetings(self, job: str, query: dict[str, list[str]],
                  identifier: str | None = None) -> dict:
@@ -434,6 +469,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         except Refusal as refusal:
             status, body = refusal.status, refusal.body
+        except deletion.DeletionError as refused:
+            status = refused.status
+            body = {"error": refused.code, "message": str(refused), **refused.more}
         except (StoreError, ArchiveError, timeline.TimelineError,
                 meetings.MeetingsError, notes.NotesError, tasks.TasksError) as error:
             status = _STATUS.get(error.code, 400)
@@ -502,6 +540,9 @@ class Handler(BaseHTTPRequestHandler):
             client = service.client(authorization)
             self._json()
             return 200, service.leave(client)
+        if (method, path) == ("POST", "/v1/delete"):
+            client = service.client(authorization)
+            return 200, service.deletions.by_client(client, self._json())
         if method == "PUT" and path.startswith("/v1/segments/"):
             client = service.client(authorization)
             status, body = service.upload(
@@ -559,6 +600,11 @@ class Handler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/brief", path)
             if method == "GET" and match:
                 return 200, service.brief(match.group(1))
+            match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/deletions", path)
+            if method == "GET" and match:
+                return 200, {"deletions": deletion.listed(service.store, match.group(1))}
+            if method == "POST" and match:
+                return 200, service.deletions.by_owner(match.group(1), self._json())
             # A job's tasks and its readers: `jobos.server.tasks_api` answers all of it.
             answer = tasks_api.owner(self, method, path, url.query)
             if answer is not None:

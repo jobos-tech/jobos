@@ -52,8 +52,7 @@ class Archive:
         """Where the complete segment `name` of `client` is kept for `job`."""
         _check(job, client, name)
         _, start = ring.parse_name(name)
-        day = datetime.fromtimestamp(start, timezone.utc).strftime("%Y%m%d")
-        return self.root / "jobs" / job / "recordings" / client / day / name
+        return self.root / "jobs" / job / "recordings" / client / _day(start) / name
 
     def _part(self, client: str, name: str, sha256: str) -> Path:
         return self.root / "incoming" / client / f"{name}.{sha256[:16]}.part"
@@ -182,6 +181,49 @@ class Archive:
             pass   # the day has other segments, or its directory went before
         return size
 
+    def drop(self, client: str, name: str) -> None:
+        """Remove every upload of the segment `name` of `client` that was not finished. Raises
+        `OSError` as `remove` does."""
+        _check(None, client, name)
+        with self.locked(client, name):
+            for part in _listed(self.root / "incoming" / client):
+                if part.name.startswith(f"{name}."):
+                    files.remove(part)
+
+    def names(self, job: str, client: str, since: int, until: int) -> list[str]:
+        """The segments of `client` of which there is something here, whatever the records say:
+        a file in the directory of a day from the one of the moment `since` to the one of the
+        moment `until`, an upload that was not finished, or a request that has the name in
+        hand now.
+
+        What such a request leaves here is there when it has ended, and whoever takes the
+        lock of the name waits for that. The names in hand are read first: a request that ends
+        before the directories are read has left its file by then.
+        """
+        _check(job, client)
+        with self._table:
+            found = {name for holder, name in self._locks if holder == client}
+        found.update(part.name.rsplit(".", 2)[0]
+                     for part in _listed(self.root / "incoming" / client))
+        first, last = _day(since), _day(until)
+        for day in _listed(self.root / "jobs" / job / "recordings" / client):
+            if first <= day.name <= last:
+                found.update(file.name for file in _listed(day))
+        return sorted(name for name in found if ring.parse_name(name) is not None)
+
+
+def _day(moment: int) -> str:
+    """The name of the directory for the segments that began on the day of `moment`, in UTC."""
+    return datetime.fromtimestamp(moment, timezone.utc).strftime("%Y%m%d")
+
+
+def _listed(directory: Path) -> list[Path]:
+    """What is in a directory, nothing where there is no such directory."""
+    try:
+        return list(directory.iterdir())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
 
 def ffmpeg_input(path: Path | str) -> list[str]:
     """The arguments that give `ffprobe` or `ffmpeg` one archived segment as its input.
@@ -194,13 +236,14 @@ def ffmpeg_input(path: Path | str) -> list[str]:
     return ["-f", "matroska", "-protocol_whitelist", "file", "-i", str(path)]
 
 
-def _check(job: str | None, client: str, name: str, sha256: str | None = None) -> None:
+def _check(job: str | None, client: str, name: str | None = None,
+           sha256: str | None = None) -> None:
     """Refuse anything that could name a place outside the archive.
 
     Each value is matched whole: the `$` of a pattern also stands before a line feed that
     ends the text, and a value with one after it is not the value.
     """
-    if ring.parse_name(name) is None:
+    if name is not None and ring.parse_name(name) is None:
         raise ArchiveError("bad_name", "not a segment name")
     if not _CLIENT.fullmatch(client):
         raise ArchiveError("bad_client", "not a client identifier")

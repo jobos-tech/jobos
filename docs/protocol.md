@@ -17,6 +17,7 @@ client.
 | [`POST /v1/pair`](#post-v1pair) | using a pairing code, which gives the client its token |
 | [`POST /v1/status`](#post-v1status) | reporting what the client is doing |
 | [`PUT /v1/segments/<name>`](#put-v1segmentsname) | delivering a recording, whole or in pieces, and asking where its delivery stands |
+| [`POST /v1/delete`](#post-v1delete) | having the server delete what this client delivered of a stretch of time |
 | [`POST /v1/leave`](#post-v1leave) | ending the pairing |
 
 [A delivery in two pieces](#a-delivery-in-two-pieces) shows two requests and their answers in
@@ -32,9 +33,9 @@ adds the addresses below to it. A server that was not told otherwise listens on
 `127.0.0.1:8760`.
 
 - **Bodies.** A request that has a body says how long it is in `Content-Length`. A body that
-  is sent in chunks is refused. The body of `pair`, `status` and `leave` is one JSON object in
-  UTF-8 of at most 64 KiB, and `Content-Type` is not read. The body of a piece of a recording
-  is the bytes themselves.
+  is sent in chunks is refused. The body of `pair`, `status`, `delete` and `leave` is one JSON
+  object in UTF-8 of at most 64 KiB, and `Content-Type` is not read. The body of a piece of a
+  recording is the bytes themselves.
 - **The token.** Every request but `health` and `pair` carries `Authorization: Bearer <token>`
   with the token that `pair` gave.
 - **Answers.** An answer is one JSON object, sent with `Content-Type: application/json` and a
@@ -246,6 +247,56 @@ video for a limited number of days.
 | 422 | `checksum` | the last byte arrived, and the digest of what arrived is not the one announced. Said to the piece that brings the last byte, and to a question about a delivery whose last byte arrived earlier. The server has dropped all of it: the answer holds `received` with 0, and the delivery begins again at the first byte. |
 | 409 | `incomplete` | two requests for the same delivery crossed, and this one found it changed under it. A question says where it stands now. |
 | 507 | `storage` | the server could not write: its disk is full, or its archive cannot be written. The client keeps the file and tries again later. |
+
+## `POST /v1/delete`
+
+Has the server delete what this client delivered of a stretch of time. The body is a JSON object
+with these three fields and no others:
+
+| Field | Value |
+|---|---|
+| `id` | 32 hexadecimal digits in lower case that the client makes up, new ones for each deletion |
+| `from` | the first moment of the stretch, in whole seconds since 1970 |
+| `to` | the moment at which it ends, which is no part of it any more |
+
+Whole recordings are deleted: every one of this pairing that may hold a moment of the stretch. A
+recording holds every second from its start to its end, both included. Its end is the one that
+its delivery reported, and a recording whose end the server does not know may reach 10 seconds
+past the end of its period. The transcripts of the meetings that were heard in these recordings
+go with them, and so do the records that were written of those meetings. What an earlier pairing
+of the same computer delivered stays: the server's owner can delete it.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | the deletion, as below | the recordings are deleted, now or by an earlier request with this `id` |
+
+```json
+{"number": 7, "removed": {"from": 1773483300, "to": 1773484199}, "recordings": 6,
+ "bytes": 5347812, "meetings": 1, "notes": 1, "unfinished": 0}
+```
+
+`removed` reaches from the start of the first recording that went to the end of the last, which is
+usually more than was asked for. It is `null` where the server had no such recording. `recordings`,
+`bytes`, `meetings` and `notes` count the recordings, what they took on the server's disk, the
+meetings that lost their transcript and the records of meetings that went. `unfinished` counts
+the things that the server could not remove yet, such as a file that another program has open. It
+goes on trying by itself. `number` is what the server's owner finds the deletion under.
+
+A client that got no answer sends the request again with the same `id`. Where the server has
+carried it out, it answers with that deletion, says how much of it is unfinished now, and deletes
+nothing more.
+
+| Status | `error` | When |
+|---|---|---|
+| 401 | `unauthorized` | there is no token, or the server knows no client by it |
+| 410 | `revoked` | the owner has ended this client's pairing |
+| 410 | `left` | the client has ended its pairing itself |
+| 400 | `bad_json` | the body is not JSON, or is JSON and not an object |
+| 413 | `too_large` | the body is longer than 64 KiB |
+| 400 | `bad_request` | `id` is missing or has another form, or the body has a field that is none of the three |
+| 400 | `bad_stretch` | `from` or `to` is missing or is no whole number from 0 on, `from` is not before `to`, or `to` is more than 300 seconds ahead of the server's clock |
+| 403 | `not_allowed` | the server's owner lets no client delete anything |
+| 403 | `too_old` | the stretch begins further back than the owner lets a client delete, which is 24 hours unless the owner has set another number. The server counts them by its own clock from the moment at which the request arrives. |
 
 ## A delivery in two pieces
 

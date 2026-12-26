@@ -495,14 +495,48 @@ class Maker:
             self._note("waiting", "ended with the server; it waits again")
             self._clear()
 
-    def forget(self, job: str, identifier: str) -> None:
-        """Remove the kept transcript of a meeting that changed or is no longer one."""
-        for path in kept(self.archive.root, job, identifier):
-            files.remove(path)
+    def forget(self, job: str, identifier: str) -> bool:
+        """Remove the kept transcript of a meeting that changed or is no longer one, with what
+        a write of it that was cut off left beside it. Returns whether all of that is gone.
+        What cannot be removed now, as a file that is open on Windows, is said in the log."""
+        document, words = kept(self.archive.root, job, identifier)
+        # `files.write_atomic` writes into such a file first and then gives it its name.
+        beside = [path for whole in (document, words)
+                  for path in whole.parent.glob(f"{whole.name}.*.tmp")]
+        gone = True
+        for path in (document, words, *beside):
+            try:
+                files.remove(path)
+            except OSError as error:
+                log.warning("the transcript %s stays for now: it could not be removed (%s)",
+                            path, error)
+                gone = False
+        return gone
+
+    def give_up(self, job: str, identifier: str) -> bool:
+        """End the child that makes the transcript of this meeting, where one does, and remove
+        the directory that it worked in. Returns whether the directory is gone."""
+        meeting = {"job": job, "id": identifier}
+        if self.child is not None and meeting == {key: self.meeting[key] for key in meeting}:
+            self._stop()
+            self._say(GIVEN_UP)
+            self._clear()
+        return self._remove_work(meeting)
+
+    def _remove_work(self, meeting: dict) -> bool:
+        """Remove the directory in which the transcript of a meeting was made. Returns whether
+        it is gone."""
+        work = self._work(meeting)
+        shutil.rmtree(work, ignore_errors=True)
+        if work.exists():
+            log.warning("%s, in which a transcript was made, stays for now: it could not be "
+                        "removed", work)
+            return False
+        return True
 
     def _start(self, meeting: dict) -> None:
         work = self._work(meeting)
-        shutil.rmtree(work, ignore_errors=True)
+        self._remove_work(meeting)
         work.mkdir(parents=True)
         segments = [{"path": str(self.archive.path(meeting["job"], meeting["client"],
                                                    row["name"])), "start": row["start"]}
@@ -622,7 +656,7 @@ class Maker:
                 pass
         if self._output is not None:
             self._output.close()
-        shutil.rmtree(self._work(self.meeting), ignore_errors=True)
+        self._remove_work(self.meeting)
         self.child = self.meeting = self._output = None
 
 

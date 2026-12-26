@@ -1,0 +1,586 @@
+"""Deleting a stretch: a person's word takes back what was recorded in it.
+
+A deletion is of one job. It names pairings of the job, or the whole of it, and a stretch in
+whole seconds: its first moment, and its last, which is no part of it any more. Whole recordings
+go, of the picture and of the sound: every one of those pairings that may hold a moment of the
+stretch (`jobos.ring.may_hold`). So what is removed usually begins earlier and ends later than
+what was asked for. The owner is shown it first and confirms it, and nothing outside it goes.
+
+With the recordings go the meetings in whose sound one of them was: their transcripts and,
+unless the owner keeps them, the records that were written of them. Those meetings are looked
+for again in the sound that is left, and one that is still found has its transcript made anew.
+Meetings of other times are not touched.
+
+The records keep three things of a deletion:
+
+- **the entry** (`deletions`): what was asked for, by whom and when, what each pairing lost,
+  what was counted, and whether the deletion is done;
+- **the work that is left** (`deletion_work`): a line for each thing that has to be removed or
+  done. The lines are written in the transaction that takes the rows of the recordings out of
+  the records, and a line goes when its thing is seen to be gone. A server that was ended in
+  the middle goes on by them. It could not go by the rows, which are gone by then;
+- **the names of the removed recordings** (`deleted`), for good. A name says a track and a
+  second, and nothing else of a recording stays.
+
+A delivery is turned away (`turned_away`) where it brings one of those names again, and where the
+recording that it describes may hold a moment of a stretch that was deleted. So a computer that
+was away and delivers later brings nothing back, and neither does one that sends everything
+again.
+
+Three locks keep other work from writing down something of the stretch meanwhile. The rows go in
+one transaction, and `Store.record_segment` asks in its own whether the delivery is turned away.
+The lock of the pass for meetings (`meetings.Pass.lock`) is held from before the rows go until
+the transcripts are gone. And the files of a name go under the archive's lock for that name
+(`Archive.locked`), which a request that delivers it holds from its first look to its row.
+"""
+
+from __future__ import annotations
+
+import bisect
+import json
+import logging
+import re
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable
+
+from jobos import ring
+from jobos.server import meetings, timeline
+from jobos.server.archive import Archive
+from jobos.server.store import Client, Store, StoreError
+
+CLIENT_HOURS = 24
+"""How many hours back a recorded computer may have its recordings deleted where the setting
+`client_delete_hours` does not say it."""
+
+AHEAD_SECONDS = 300
+"""How far past the server's clock a stretch may end. A recorded computer names its recordings by
+its own clock and asks by it for the time up to now, and that clock can be ahead of the
+server's."""
+
+EVERY = 3600.0
+"""Seconds from one attempt to finish what is not finished to the next."""
+
+GROUP = 100
+"""How many lines of the work are struck in one transaction, each of which waits for the disk. A
+line that was done and is not struck when the server ends is done again, and finds nothing."""
+
+_REQUEST = re.compile(r"[0-9a-f]{32}")
+
+log = logging.getLogger("jobos.server")
+
+
+class DeletionError(Exception):
+    """A deletion that is refused. `code` is a stable word for the caller, `status` the status
+    of the answer, and `more` what the answer holds beside the two."""
+
+    def __init__(self, code: str, message: str, status: int = 400, **more: Any):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.more = more
+
+
+def turned_away(store: Store, job: str, client: str, name: str, start: int,
+                ended: int | None) -> bool:
+    """Whether a deletion of the job turns away the delivery of the segment `name`, which began
+    at `start`, by the pairing `client`. `ended` is the end that the delivery reports, None where
+    it reports none that can be true.
+
+    It does where a deletion removed the segment of that name, whatever end is reported for it
+    now, and where one that covers the pairing was asked for a stretch of which the segment, as
+    it is described, may hold a moment. A segment that ended before the stretch is taken.
+
+    Pairings are judged by their computer, as `timeline.computers` groups them at this moment. A
+    computer that was paired anew is covered by a deletion that names its earlier pairing, and a
+    deletion of the whole job covers every computer, also one that was paired afterward.
+    """
+    made = store.deletions(job)
+    if not made:
+        return False
+    stands = timeline.computers(store.clients())
+    same = {pairing for pairing, computer in stands.items() if computer == stands[client]}
+    if store.deleted(same, name):
+        return True
+    return any((one["clients"] is None or not same.isdisjoint(one["clients"]))
+               and ring.may_hold(start, ended, one["first"], one["last"]) for one in made)
+
+
+def listed(store: Store, job: str) -> list[dict]:
+    """Every deletion of the job, the newest first, as the owner is given it: what was asked for,
+    by whom (`asked_by` is a pairing, or None for the owner) and when, what was removed, and
+    `left`, what still has to be done of one that is not `done`."""
+    store.job(job)
+    return [{"number": made["number"], "state": made["state"], "from": made["first"],
+             "to": made["last"], "clients": made["clients"], "keep_notes": made["keep_notes"],
+             "day_notes": made["day_notes"], "asked_by": made["asked_by"],
+             "asked_at": made["asked_at"], "done_at": made["done_at"], **_answer(made),
+             "left": [{key: line[key] for key in ("kind", "client", "what")}
+                      for line in store.deletion_work(made["number"])]}
+            for made in store.deletions(job)]
+
+
+def copies(records: Path) -> list[str]:
+    """The files beside the records that are named after them and are not SQLite's own: copies
+    that somebody made. A deletion does not reach them, and they hold the rows of all that was
+    there when they were made."""
+    own = {records.name + end for end in ("", "-wal", "-shm", "-journal")}
+    return sorted(str(path) for path in records.parent.glob(f"{records.name}*")
+                  if path.name not in own and path.is_file())
+
+
+def _answer(made: dict) -> dict:
+    """What the one who asked is told of a deletion, from its entry: numbers and times alone."""
+    return {"number": made["number"], "removed": _whole(made["removed"]),
+            **{key: made[key] for key in ("recordings", "bytes", "meetings", "notes",
+                                          "unfinished")}}
+
+
+def _whole(removed: dict[str, list[int]]) -> dict | None:
+    """From the start of the first recording that went, of whichever pairing, to the end of the
+    last; None where none did."""
+    if not removed:
+        return None
+    return {"from": min(first for first, _ in removed.values()),
+            "to": max(last for _, last in removed.values())}
+
+
+def _is_moment(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _are_texts(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _bad(message: str) -> DeletionError:
+    return DeletionError("bad_request", message)
+
+
+def _takes(body: dict, keys: tuple[str, ...]) -> None:
+    """Refuse a request with a key that is none of `keys`. A key that is spelled wrong could
+    otherwise widen what is deleted, as one that was to name a computer."""
+    for key in body:
+        if key not in keys:
+            raise _bad(f"a request to delete has no key {key}: it takes {', '.join(keys)}")
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """What a deletion removes, by the records as they are."""
+
+    clients: list[Client]
+    """The pairings that it names, or of the whole job those that lose a recording."""
+
+    rows: list[dict]
+    """The recordings that go, as rows of `segments`, the oldest first."""
+
+    meetings: list[dict]
+    """The meetings in whose sound one of them is, as the records have them, each with what
+    `becomes` of it: `changed`, or `removed` where the sound that is left shows none."""
+
+    judged: dict[str, tuple[int, int]]
+    """For each pairing with such a meeting the two moments between which its meetings are
+    looked for again (`meetings.Pass.judge`)."""
+
+    notes: list[dict]
+    """The records of those meetings that go."""
+
+    day_notes: list[dict]
+    """The records of the days that the stretch lies in, each with whether it `goes`."""
+
+    copies: list[str]
+
+    @property
+    def removed(self) -> dict[str, list[int]]:
+        """What each pairing loses: from the start of its first recording that goes to the end of
+        the last. One whose end is not known counts to the end of its period, as it does in the
+        timeline."""
+        found: dict[str, list[int]] = {}
+        for row in self.rows:
+            end = ring.period_end(row["start"]) if row["ended"] is None else row["ended"]
+            first, last = found.get(row["client"], (row["start"], end))
+            found[row["client"]] = [min(first, row["start"]), max(last, end)]
+        return found
+
+    def counted(self) -> dict:
+        gone = [note for note in self.day_notes if note["goes"]]
+        return {"recordings": len(self.rows), "bytes": _bytes(self.rows),
+                "meetings": len(self.meetings), "notes": len(self.notes) + len(gone)}
+
+    def shown(self) -> dict:
+        """The plan as the owner is given it."""
+        removed, clients = self.removed, []
+        for client in self.clients:
+            rows = [row for row in self.rows if row["client"] == client.id]
+            clients.append({
+                "id": client.id, "name": client.name,
+                "removed": _whole({client.id: removed[client.id]} if rows else {}),
+                "recordings": len(rows), "bytes": _bytes(rows),
+                "without_end": sum(row["ended"] is None for row in rows)})
+        return {"clients": clients,
+                "meetings": [{key: meeting[key] for key in ("id", "client", "start", "end",
+                                                            "becomes")}
+                             for meeting in self.meetings],
+                "notes": [{key: note[key] for key in ("id", "title", "meeting")}
+                          for note in self.notes],
+                "day_notes": [{key: note[key] for key in ("id", "title", "day", "goes")}
+                              for note in self.day_notes],
+                "copies": self.copies}
+
+
+def _bytes(rows: list[dict]) -> int:
+    """What the archive holds of these recordings. A picture recording whose file went because of
+    its age holds nothing any more."""
+    return sum(row["bytes"] for row in rows if row["pruned_at"] is None)
+
+
+class Deletions:
+    """What the running server deletes at a person's word.
+
+    `watch` is the server's pass for meetings, with what makes the transcripts, and `hours` for
+    how long back a recorded computer may ask (0: not at all).
+    """
+
+    def __init__(self, store: Store, archive: Archive, watch: meetings.Pass,
+                 hours: int = CLIENT_HOURS, clock: Callable[[], float] = time.time):
+        self.store = store
+        self.archive = archive
+        self.watch = watch
+        self.hours = hours
+        self.clock = clock
+
+    # What is asked
+
+    def by_client(self, client: Client, body: dict) -> dict:
+        """`POST /v1/delete`: a recorded computer has what its own pairing delivered of a stretch
+        deleted. The records of its meetings go as well, and the record of a day never does: that
+        one is of the whole job.
+
+        `id` is the request's own. One that this pairing has used gets the answer of that
+        deletion and deletes nothing: the first answer can have been lost on its way.
+        """
+        _takes(body, ("id", "from", "to"))
+        request = body.get("id")
+        if not isinstance(request, str) or not _REQUEST.fullmatch(request):
+            raise _bad("id is 32 hexadecimal digits in lower case, new ones for each deletion")
+        made = self._asked_before(client, request)
+        if made is None:
+            if not self.hours:
+                raise DeletionError("not_allowed", "on this server only the owner deletes "
+                                                   "recordings", 403)
+            first, last = self._stretch(body)
+            if first < int(self.clock()) - self.hours * 3600:
+                raise DeletionError(
+                    "too_old", f"this stretch begins more than {self.hours} "
+                    f"hour{'' if self.hours == 1 else 's'} ago by the server's clock, and what "
+                    "is older is deleted by the server's owner, with `jobos server delete`", 403)
+            made, _ = self._delete(client.job, first, last, [client.id], asked_by=client,
+                                   request=request)
+        return _answer(made)
+
+    def by_owner(self, job: str, body: dict) -> dict:
+        """`POST /v1/owner/jobs/<job>/deletions`: the owner has a stretch of the job deleted, or
+        with `dry` is told what that would remove.
+
+        `clients` names pairings of the job; without it the whole job is meant. The records of
+        meetings stay with `keep_notes`, and of the records of days those go that `day_notes`
+        names and the plan does too. `within` is the stretch that the owner was shown and
+        confirmed: where a recording outside it would go now, nothing is deleted and the answer
+        is the error `changed` with the new plan.
+        """
+        self.store.job(job)
+        _takes(body, ("from", "to", "clients", "keep_notes", "day_notes", "dry", "within"))
+        first, last = self._stretch(body)
+        clients = body.get("clients")
+        if "clients" in body and (not _are_texts(clients) or not clients):
+            raise _bad("clients is a list of identifiers of the job's clients, and is left out "
+                       "for the whole job")
+        keep_notes, dry = body.get("keep_notes", False), body.get("dry", False)
+        if not isinstance(keep_notes, bool) or not isinstance(dry, bool):
+            raise _bad("keep_notes and dry are true or false")
+        day_notes, within = body.get("day_notes", []), body.get("within")
+        if not _are_texts(day_notes):
+            raise _bad("day_notes is a list of identifiers of notes")
+        if not dry and not (isinstance(within, dict) and _is_moment(within.get("from"))
+                            and _is_moment(within.get("to"))):
+            raise _bad("within is the stretch that was confirmed, with from and to in whole "
+                       "seconds since 1970; dry gives it")
+        made, plan = self._delete(
+            job, first, last, clients and list(dict.fromkeys(clients)), keep_notes, day_notes,
+            dry=dry, within=None if dry else (within["from"], within["to"]))
+        return _planned(plan) if dry else {**_answer(made), "plan": plan.shown()}
+
+    def _stretch(self, body: dict) -> tuple[int, int]:
+        first, last = body.get("from"), body.get("to")
+        if not _is_moment(first) or not _is_moment(last) or first >= last:
+            raise DeletionError("bad_stretch", "a stretch is from and to, each in whole seconds "
+                                               "since 1970, and from is before to")
+        if last > self.clock() + AHEAD_SECONDS:
+            raise DeletionError("bad_stretch", "only what was recorded is deleted, and this "
+                                               "stretch ends in the future by the server's clock")
+        return first, last
+
+    def _asked_before(self, client: Client, request: str) -> dict | None:
+        """The deletion that this pairing asked for with the identifier `request`."""
+        return next((made for made in self.store.deletions(client.job)
+                     if (made["asked_by"], made["request"]) == (client.id, request)), None)
+
+    # What is done
+
+    def _delete(self, job: str, first: int, last: int, clients: list[str] | None,
+                keep_notes: bool = False, day_notes: list[str] | None = None,
+                asked_by: Client | None = None, request: str | None = None, dry: bool = False,
+                within: tuple[int, int] | None = None) -> tuple[dict | None, _Plan | None]:
+        """Delete a stretch, or with `dry` look only at what that would remove. Returns the
+        entry, None for a look, and the plan, None for a request that was made before."""
+        with self.watch.lock:
+            with self.store.transaction() as db:
+                made = self._asked_before(asked_by, request) if asked_by is not None else None
+                if made is not None:
+                    return made, None       # its first request came at the same moment
+                plan = self._plan(db, job, first, last, clients, keep_notes, day_notes or [])
+                if dry:
+                    return None, plan
+                goes = _whole(plan.removed)
+                if within is not None and goes is not None and not (
+                        within[0] <= goes["from"] and goes["to"] <= within[1]):
+                    raise DeletionError("changed", "more would go now than the stretch that was "
+                                        "confirmed; nothing is deleted", 409, **_planned(plan))
+                number = self._write_down(db, plan, job, first, last, clients, keep_notes,
+                                          asked_by, request)
+            made = self._entry(number)
+            log.info("deletion %d of %s, asked for by %s: %d recordings, %d bytes, %d meetings, "
+                     "%d notes", number, job, asked_by.id if asked_by else "the owner",
+                     made["recordings"], made["bytes"], made["meetings"], made["notes"])
+            self._do(made, _UNDER_THE_LOCK)
+        self._do(made, _AFTER_IT)
+        self._end(made)
+        return self._entry(number), plan
+
+    def _plan(self, db: sqlite3.Connection, job: str, first: int, last: int,
+              named: list[str] | None, keep_notes: bool, day_notes: list[str]) -> _Plan:
+        paired = {client.id: client for client in self.store.clients() if client.job == job}
+        for one in named or ():
+            if one not in paired:
+                raise StoreError("no_client", f"the job {job} has no client {one}")
+        # No segment reaches further from its start than the end of its period and those seconds.
+        rows = [row for row in self.store.segments(
+                    job, first - ring.PERIOD - ring.LATE_SECONDS, last)
+                if (named is None or row["client"] in named)
+                and ring.may_hold(row["start"], row["ended"], first, last)]
+        sound: dict[str, list[dict]] = {}
+        for row in rows:
+            if row["track"] == ring.AUDIO:
+                sound.setdefault(row["client"], []).append(row)
+        every, noted, judged = self.store.meetings(job), [], {}
+        for client, gone in sound.items():
+            starts = [row["start"] for row in gone]
+            held = [meeting for meeting in every if meeting["client"] == client
+                    and _begins_in(starts, meeting["start"], meeting["end"])]
+            if not held:
+                continue
+            # Every one of them ends after the first of these recordings began and begins before
+            # the last of them ends. What becomes of one is found in the same span: it can fall
+            # into two, and the second then begins after the last recording that went.
+            span = starts[0] + 1, max(meeting["end"] for meeting in held)
+            left, _ = self.watch.look(client, *span, without={row["name"] for row in gone})
+            still = {meeting["start"] for meeting in left}
+            noted += [{**meeting, "becomes": "changed" if meeting["start"] in still else "removed"}
+                      for meeting in held]
+            judged[client] = span
+        notes, days, theirs = [], [], {meeting["id"] for meeting in noted}
+        # The day of a note is one of this computer's own calendar.
+        began, ended = (f"{datetime.fromtimestamp(at):%Y-%m-%d}" for at in (first, last - 1))
+        for note in db.execute("SELECT id, title, meeting, day FROM notes WHERE job = ? "
+                               "AND kind IN ('meeting', 'day') ORDER BY day, meeting", (job,)):
+            if note["meeting"] in theirs and not keep_notes:
+                notes.append(dict(note))
+            elif note["day"] is not None and began <= note["day"] <= ended:
+                days.append({**dict(note), "goes": note["id"] in day_notes})
+        losing = {row["client"] for row in rows}
+        return _Plan([client for client in paired.values()
+                      if client.id in (losing if named is None else named)],
+                     rows, noted, judged, notes, days, copies(self.store.path))
+
+    def _write_down(self, db: sqlite3.Connection, plan: _Plan, job: str, first: int, last: int,
+                    clients: list[str] | None, keep_notes: bool, asked_by: Client | None,
+                    request: str | None) -> int:
+        """Write the entry, the work and the names, and take the rows out. Returns the number of
+        the deletion."""
+        now, counted = self.clock(), plan.counted()
+        days = [note["id"] for note in plan.day_notes if note["goes"]]
+        number = db.execute(
+            "INSERT INTO deletions (job, clients, first, last, keep_notes, day_notes, asked_by, "
+            "request, asked_at, state, removed, recordings, bytes, meetings, notes) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'started', ?, ?, ?, ?, ?)",
+            (job, json.dumps(clients) if clients is not None else None, first, last, keep_notes,
+             json.dumps(days), asked_by.id if asked_by else None, request, now,
+             json.dumps(plan.removed), counted["recordings"], counted["bytes"],
+             counted["meetings"], counted["notes"])).lastrowid
+        # Every pairing that the deletion covers has its directories looked through, also one
+        # that had delivered nothing of the stretch that the records name.
+        covered = clients if clients is not None else [
+            client.id for client in self.store.clients() if client.job == job]
+        work = [*(("child", meeting["client"], meeting["id"]) for meeting in plan.meetings),
+                *(("meetings", client, json.dumps(span)) for client, span in plan.judged.items()),
+                *(("transcript", meeting["client"], meeting["id"]) for meeting in plan.meetings),
+                *(("recording", row["client"], row["name"]) for row in plan.rows),
+                *(("rest", client, None) for client in covered)]
+        db.executemany("INSERT INTO deletion_work (deletion, kind, client, what) "
+                       "VALUES (?, ?, ?, ?)", [(number, *line) for line in work])
+        gone = [(row["client"], row["name"]) for row in plan.rows]
+        db.executemany("INSERT OR IGNORE INTO deleted (client, name, deletion) VALUES (?, ?, ?)",
+                       [(*one, number) for one in gone])
+        for table in ("segments", "sound"):
+            db.executemany(f"DELETE FROM {table} WHERE client = ? AND name = ?", gone)
+        db.executemany("DELETE FROM notes WHERE job = ? AND id = ?",
+                       [(job, note) for note in (*(one["id"] for one in plan.notes), *days)])
+        # From here on no transcript of these meetings is given to anybody, and each that is
+        # still a meeting has its transcript made again, also where its sound reads as before: a
+        # recording that was not measured yet is no part of the digest.
+        db.executemany("UPDATE meetings SET state = 'waiting', reason = NULL, changed_at = ? "
+                       "WHERE job = ? AND id = ?",
+                       [(now, job, meeting["id"]) for meeting in plan.meetings])
+        return number
+
+    def _entry(self, number: int) -> dict:
+        return next(made for made in self.store.deletions() if made["number"] == number)
+
+    def _do(self, made: dict, kinds: dict[str, Callable],
+            stop: threading.Event | None = None) -> None:
+        """Do what is left of a deletion of these `kinds`, line by line. A line whose thing is
+        gone is struck; one whose thing could not be removed stays for the next attempt."""
+        done = []
+        for line in self.store.deletion_work(made["number"]):
+            if stop is not None and stop.is_set():
+                break
+            if line["kind"] in kinds and kinds[line["kind"]](
+                    self, made, line["client"], line["what"]):
+                done.append((line["id"],))
+            if len(done) == GROUP:
+                self._strike(done)
+                done = []
+        self._strike(done)
+
+    def _strike(self, lines: list[tuple[int]]) -> None:
+        if lines:
+            with self.store.transaction() as db:
+                db.executemany("DELETE FROM deletion_work WHERE id = ?", lines)
+
+    def _end(self, made: dict) -> None:
+        """Note that a deletion is done, once nothing is left of its work."""
+        with self.store.transaction() as db:
+            db.execute("UPDATE deletions SET state = 'done', done_at = ? WHERE number = ? "
+                       "AND state = 'started' AND NOT EXISTS "
+                       "(SELECT 1 FROM deletion_work WHERE deletion = number)",
+                       (self.clock(), made["number"]))
+        self.store.settle()     # the text of a record that went is in no file any more
+        now = self._entry(made["number"])
+        if now["state"] == "done":
+            log.info("deletion %d of %s is done", now["number"], now["job"])
+        else:
+            log.warning("deletion %d of %s is not done: %d things are left, which the server "
+                        "tries again within the hour", now["number"], now["job"],
+                        now["unfinished"])
+
+    def finish(self, stop: threading.Event | None = None) -> None:
+        """Go on with every deletion that is not done, the oldest first. One that fails is
+        logged and does not keep the others from it. Nothing more is begun once `stop` is
+        set."""
+        for made in reversed(self.store.deletions()):
+            if made["state"] == "done" or (stop is not None and stop.is_set()):
+                continue
+            try:
+                with self.watch.lock:
+                    self._do(made, _UNDER_THE_LOCK, stop)
+                self._do(made, _AFTER_IT, stop)
+                self._end(made)
+            except Exception:
+                log.exception("deletion %d of %s could not be finished; the server tries it "
+                              "again", made["number"], made["job"])
+
+    def run(self, stop: threading.Event, every: float = EVERY) -> None:
+        """Try again every `every` seconds what is not finished, until `stop` is set."""
+        while not stop.wait(every):
+            try:
+                self.finish(stop)
+            except Exception:
+                log.exception("the deletions that are not finished could not be looked at; the "
+                              "server tries it again")
+
+    # The kinds of work. Each says whether its thing is gone, and is safe to do again.
+
+    def _child(self, made: dict, client: str, meeting: str) -> bool:
+        return self.watch.maker.give_up(made["job"], meeting)
+
+    def _meetings(self, made: dict, client: str, span: str) -> bool:
+        self.watch.judge(made["job"], client, *json.loads(span))
+        return True
+
+    def _transcript(self, made: dict, client: str, meeting: str) -> bool:
+        try:
+            if self.store.meeting(made["job"], meeting)["state"] == "ready":
+                return True     # it was made anew from what is left, in the place of the old one
+        except StoreError:
+            pass                # what is left is no meeting
+        return self.watch.maker.forget(made["job"], meeting)
+
+    def _recording(self, made: dict, client: str, name: str) -> bool:
+        try:
+            with self.archive.locked(client, name):
+                self.archive.remove(made["job"], client, name)
+                self.archive.drop(client, name)
+        except OSError as error:
+            log.warning("%s of %s stays for now: it could not be deleted (%s)", name, client,
+                        error)
+            return False
+        return True
+
+    def _rest(self, made: dict, client: str, _: None) -> bool:
+        """What the records do not name: the uploads that were not finished, a file that was
+        moved into the archive before the server ended, and what a request brings that had begun
+        before the deletion. Nobody knows when a recording of these ended, so each goes that may
+        reach the stretch, and its computer, which had no answer for it, sends it again."""
+        first, last = made["first"], made["last"]
+        gone = True
+        for name in self.archive.names(made["job"], client,
+                                       max(0, first - ring.PERIOD - ring.LATE_SECONDS), last):
+            if ring.may_hold(ring.parse_name(name)[1], None, first, last):
+                with self.archive.locked(client, name):
+                    if self.store.segment(client, name) is None:
+                        gone = self._recording(made, client, name) and gone
+        return gone
+
+
+_UNDER_THE_LOCK = {"child": Deletions._child, "meetings": Deletions._meetings,
+                   "transcript": Deletions._transcript}
+"""The kinds of work that are done under the lock of the pass for meetings."""
+
+_AFTER_IT = {"recording": Deletions._recording, "rest": Deletions._rest}
+"""Those that are done after it was given back."""
+
+
+def _planned(plan: _Plan) -> dict:
+    """The answer to a request that only looks: that of a deletion, with no number."""
+    return {"number": None, "removed": _whole(plan.removed), **plan.counted(), "unfinished": 0,
+            "plan": plan.shown()}
+
+
+def _begins_in(starts: list[int], first: int, last: int) -> bool:
+    """Whether one of `starts`, which are in order, is from `first` on and before `last`."""
+    at = bisect.bisect_left(starts, first)
+    return at < len(starts) and starts[at] < last
+
+
+def start(deletions: Deletions, stop: threading.Event, every: float = EVERY) -> threading.Thread:
+    """Run `Deletions.run` in a thread of its own. Returns the thread, which ends soon after
+    `stop` is set and which the caller joins before it closes the records."""
+    thread = threading.Thread(target=deletions.run, args=(stop, every), name="jobos-deletions",
+                              daemon=True)
+    thread.start()
+    return thread

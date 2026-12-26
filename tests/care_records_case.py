@@ -3,14 +3,19 @@ a temporary directory, computers that deliver to them, and a clock that stands s
 test moves it."""
 
 import hashlib
+import http.client
 import io
+import json
+import logging
+import secrets
 import tempfile
 import threading
 import unittest
 from pathlib import Path
 
-from jobos import ring
-from jobos.server.app import Service
+from jobos import files, ring
+from jobos.server import deletion, meetings, transcribe
+from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
@@ -21,8 +26,9 @@ NOW = T0 + 6 * 3600
 WAIT = 10
 """Seconds after which a thread that should have ended is given up."""
 
-SIZES = {"q": 60_000, "L": 900_000}
-"""The bytes of a side in a period: of a quiet one, and of one in which somebody talked."""
+SIZES = {"q": 60_000, "L": 900_000, "Q": 200_000}
+"""The bytes of a side in a period: of a quiet one, of one in which somebody talked, and of a
+quiet one that another recorder wrote."""
 
 MOMENT = 0.2
 """Seconds that a thread is given to do what it must not do."""
@@ -84,14 +90,30 @@ class Case(unittest.TestCase):
         self.addCleanup(self.store.close)
         self.archive = Archive(self.data)
         self.service = Service(self.store, self.archive, "the owner's token", clock=self.clock)
+        self.state = self.tmp / "state"
+        self.state.mkdir()
+        self.maker = transcribe.Maker(self.store, self.archive, self.state, {})
+        self.addCleanup(self.maker.end)
+        self.watch = meetings.Pass(self.store, self.archive, clock=self.clock, maker=self.maker)
+        self.deletions = self.service.deletions = self.another()
         self.store.add_job("acme", "Acme Ltd")
+        self.tokens = {}
+        # What cannot be removed is a warning, and Python prints one that no handler takes.
+        handler = logging.NullHandler()
+        logging.getLogger("jobos.server").addHandler(handler)
+        self.addCleanup(logging.getLogger("jobos.server").removeHandler, handler)
+
+    def another(self, **more) -> deletion.Deletions:
+        """What deletes over these records and this archive, as a server that starts makes
+        it."""
+        return deletion.Deletions(self.store, self.archive, self.watch, clock=self.clock, **more)
 
     def clock(self) -> float:
         return self.now
 
     def paired(self, name: str = "laptop", system: str = "linux", job: str = "acme"):
         """A computer that is paired with the job."""
-        client, _ = self.store.pair(self.store.invite(job), name, system)
+        client, self.tokens[name] = self.store.pair(self.store.invite(job), name, system)
         return client
 
     def request(self, client, name: str, data: bytes, ended: int | None = None, source=None):
@@ -137,3 +159,78 @@ class Case(unittest.TestCase):
                                        "seconds": float(P)})
             names.append(name)
         return names
+
+    # Meetings and what is written of them
+
+    def meetings(self, job: str = "acme") -> list[tuple[int, int, str]]:
+        """The job's meetings: when each begins and ends, in periods from `T0`, and where its
+        transcript stands."""
+        return [((found["start"] - T0) // P, (found["end"] - T0) // P, found["state"])
+                for found in self.store.meetings(job)]
+
+    def transcribed(self, meeting: dict, said: str = "what was said") -> tuple[Path, Path]:
+        """Have the transcript of a meeting kept and noted as ready. Its two files."""
+        document, words = transcribe.kept(self.data, meeting["job"], meeting["id"])
+        files.write_json(document, {"input": meeting["sound"], "turns": [], "said": said})
+        files.write_atomic(words, said)
+        self.assertTrue(self.store.mark_meeting(meeting["job"], meeting["id"], "ready"))
+        return document, words
+
+    def written(self, kind: str, title: str, job: str = "acme", **more) -> dict:
+        """A note of the job."""
+        return self.store.notes.write(job, {"kind": kind, "title": title, "text": "What was "
+                                            "said.", **more})[0]
+
+    # Deleting
+
+    def plan(self, first: int, last: int, job: str = "acme", **more) -> dict:
+        """What the owner is told that a deletion would remove."""
+        return self.deletions.by_owner(job, {"from": first, "to": last, "dry": True, **more})
+
+    def delete(self, first: int, last: int, job: str = "acme", **more) -> dict:
+        """The owner looks at the plan, confirms it and has the stretch deleted."""
+        shown = self.plan(first, last, job, **more)["removed"]
+        return self.deletions.by_owner(job, {
+            "from": first, "to": last, "within": shown or {"from": first, "to": last}, **more})
+
+    def asks(self, client, first: int, last: int, request: str | None = None) -> dict:
+        """A recorded computer has a stretch of its own recordings deleted."""
+        return self.deletions.by_client(client, {"id": request or secrets.token_hex(16),
+                                                 "from": first, "to": last})
+
+    def names(self, client) -> list[str]:
+        """The recordings of a computer that the records hold."""
+        return [row["name"] for row in self.store.segments(client.job)
+                if row["client"] == client.id]
+
+    def held(self, client) -> list[str]:
+        """The files of a computer that are under the data directory, finished or not."""
+        return sorted(path.name for path in self.data.rglob("*")
+                      if path.is_file() and client.id in path.parts)
+
+    # The listener
+
+    def listening(self) -> None:
+        """Serve the service on this computer until the test ends."""
+        server = make_server(self.service)
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, WAIT)
+        self.addCleanup(server.shutdown)
+        self.port = server.server_address[1]
+
+    def ask(self, method: str, path: str, token: str | None, body=None, headers=None):
+        """One request to the listener. Its status and its answer."""
+        headers = dict(headers or {})
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode() if body is not None else b""
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT)
+        try:
+            connection.request(method, path, body, headers)
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            connection.close()

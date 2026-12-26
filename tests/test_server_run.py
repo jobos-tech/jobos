@@ -56,7 +56,7 @@ MARK = b"\xef\xbb\xbf"
 
 RIGHT = {
     "listen": "127.0.0.1:0", "url": "http://192.0.2.10:8760", "ffmpeg": "/opt/ffmpeg/bin/ffmpeg",
-    "keep_video_days": 30,
+    "keep_video_days": 30, "client_delete_hours": 0,
     "transcribe": {"engine": "command", "model": "small", "language": "en",
                    "words": ["Acme", "Globex"], "command": ["recognizer", "--fast"]},
     "passes": {"*": {"every": 60}},
@@ -70,6 +70,8 @@ WRITTEN = {
     "listen": f'{TEXT}, such as "127.0.0.1:8760"',
     "url": f'{TEXT}, such as "http://192.0.2.10:8760"',
     "ffmpeg": f'{TEXT}, such as "/usr/local/bin/ffmpeg"',
+    "client_delete_hours": "a whole number of hours, 0 to leave every deletion to the owner, "
+                           "such as 24",
     "transcribe": 'an object between { and }, such as {"language": "en"}',
     "transcribe.engine": f'{TEXT}, such as "off"',
     "transcribe.model": f'{TEXT}, such as "small"',
@@ -92,6 +94,11 @@ OTHER_KINDS = (
     ("url", {"host": "example.com"}, '{"host": "example.com"}'),
     ("ffmpeg", 5, "5"),
     ("ffmpeg", False, "false"),
+    ("client_delete_hours", "24", '"24"'),
+    ("client_delete_hours", 1.5, "1.5"),
+    ("client_delete_hours", -1, "-1"),
+    ("client_delete_hours", True, "true"),
+    ("client_delete_hours", None, "null"),
     ("transcribe", [], "[]"),
     ("transcribe", 5, "5"),
     ("transcribe", "off", '"off"'),

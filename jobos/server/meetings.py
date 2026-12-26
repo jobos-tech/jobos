@@ -35,7 +35,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Collection
 
 from jobos import programs, ring
 from jobos.server import engines
@@ -369,18 +369,41 @@ class Pass:
             # where a measurement is new. A segment can change the meeting next to it and
             # no other, so what ended before `since` stays as it is.
             since = min(int(now - WINDOW), due["fresh"])
-            meetings, hold = found(self.store.sound(due["client"], since - WINDOW), now)
-            changes = self.store.set_meetings(
-                due["job"], due["client"], since,
-                [meeting for meeting in meetings if meeting["end"] >= since], hold)
-            for what, identifiers in changes.items():
+            for what, identifiers in self.judge(due["job"], due["client"], since).items():
                 done[what] += identifiers
+        return done
+
+    def look(self, client: str, since: int, until: int | None = None,
+             without: Collection[str] = ()) -> tuple[list[dict], int | None]:
+        """The client's meetings that end at or after `since` as `found` finds them now, and
+        where the first run begins that may still be going.
+
+        With `until`, those alone that begin before that moment. What silence holds is then
+        found in the week before `since` and the week after `until`, as it is for a meeting
+        whose time that is: a computer's silence holds more or less once its recorder has
+        changed. The measurements of the segments named in `without` are left out.
+        """
+        rows = [row for row in self.store.sound(client, since - WINDOW)
+                if row["name"] not in without
+                and (until is None or row["start"] < until + WINDOW)]
+        meetings, hold = found(rows, self.clock())
+        return [meeting for meeting in meetings if meeting["end"] >= since
+                and (until is None or meeting["start"] < until)], hold
+
+    def judge(self, job: str, client: str, since: int, until: int | None = None) -> dict:
+        """Bring the client's meetings that end at or after `since`, and with `until` those
+        alone that begin before it, in line with the measurements that the records hold now.
+        Returns the identifiers `added`, `changed` and `removed`."""
+        with self.lock:
+            meetings, hold = self.look(client, since, until)
+            changes = self.store.set_meetings(job, client, since, meetings, hold, until)
+            for what, identifiers in changes.items():
                 for identifier in identifiers:
-                    log.info("meeting %s of %s: %s", identifier, due["job"], what)
+                    log.info("meeting %s of %s: %s", identifier, job, what)
                     if self.maker is not None and what != "added":
                         # Its transcript was made from other sound, or for no meeting.
-                        self.maker.forget(due["job"], identifier)
-        return done
+                        self.maker.forget(job, identifier)
+        return changes
 
     def run(self, stop: threading.Event, every: float = EVERY, tick: float | None = None) -> None:
         """Pass after pass until `stop` is set, with a look at the transcripts in between.

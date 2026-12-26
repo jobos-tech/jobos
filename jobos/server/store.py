@@ -17,11 +17,11 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Collection
 
 from jobos.server import matching, notes, tasks
 
-SCHEMA = 3
+SCHEMA = 4
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -111,6 +111,41 @@ CREATE TABLE IF NOT EXISTS meetings (
     PRIMARY KEY (job, id)
 );
 CREATE INDEX IF NOT EXISTS meetings_by_client_start ON meetings (client, start);
+CREATE TABLE IF NOT EXISTS deletions (
+    number     INTEGER PRIMARY KEY,
+    job        TEXT NOT NULL REFERENCES jobs(slug),
+    clients    TEXT,
+    first      INTEGER NOT NULL,
+    last       INTEGER NOT NULL,
+    keep_notes INTEGER NOT NULL,
+    day_notes  TEXT NOT NULL,
+    asked_by   TEXT REFERENCES clients(id),
+    request    TEXT,
+    asked_at   REAL NOT NULL,
+    state      TEXT NOT NULL,
+    removed    TEXT NOT NULL,
+    recordings INTEGER NOT NULL,
+    bytes      INTEGER NOT NULL,
+    meetings   INTEGER NOT NULL,
+    notes      INTEGER NOT NULL,
+    done_at    REAL
+);
+CREATE INDEX IF NOT EXISTS deletions_by_job ON deletions (job, number);
+CREATE UNIQUE INDEX IF NOT EXISTS deletions_by_request ON deletions (asked_by, request);
+CREATE TABLE IF NOT EXISTS deletion_work (
+    id       INTEGER PRIMARY KEY,
+    deletion INTEGER NOT NULL REFERENCES deletions(number),
+    kind     TEXT NOT NULL,
+    client   TEXT NOT NULL,
+    what     TEXT
+);
+CREATE INDEX IF NOT EXISTS deletion_work_by_deletion ON deletion_work (deletion, id);
+CREATE TABLE IF NOT EXISTS deleted (
+    client   TEXT NOT NULL REFERENCES clients(id),
+    name     TEXT NOT NULL,
+    deletion INTEGER NOT NULL REFERENCES deletions(number),
+    PRIMARY KEY (client, name)
+);
 """
 
 _STEPS = {
@@ -127,6 +162,10 @@ _STEPS = {
         # are there get theirs from `Store._number`.
         "ALTER TABLE segments ADD COLUMN arrival INTEGER",
     ],
+    # The tables of the deletions, which are new and need no statement. A JobOS that does not
+    # know them would take recordings into a stretch that was deleted, so it is to refuse the
+    # file, as it does one of any newer schema.
+    4: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -252,6 +291,10 @@ class Store:
         try:
             self._connection.execute("PRAGMA journal_mode = WAL")
             self._connection.execute("PRAGMA foreign_keys = ON")
+            # What is deleted from the records is overwritten in their file. SQLite otherwise
+            # leaves it to be read there until something else is written in its place, unless
+            # it was built to do this by itself.
+            self._connection.execute("PRAGMA secure_delete = ON")
             self._prepare()
         except BaseException as error:
             self.close()
@@ -367,6 +410,14 @@ class Store:
         with self._lock:
             return self._connection.execute(query, values).fetchone()
 
+    def settle(self) -> None:
+        """Have everything that was written reach the records' own file, and empty the log that
+        SQLite writes beside it first, in which what was deleted since can still be read. Where
+        another program reads the records for so long that SQLite gives up waiting for it, or
+        the disk has no room, SQLite does this by itself later."""
+        with self._lock, contextlib.suppress(sqlite3.Error):
+            self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+
     def close(self) -> None:
         with self._lock:
             self._connection.close()
@@ -476,7 +527,7 @@ class Store:
         return dict(row) if row is not None else None
 
     def record_segment(self, client: str, job: str, name: str, track: str, start: int,
-                       size: int, sha256: str, ended: int | None = None) -> None:
+                       size: int, sha256: str, ended: int | None = None) -> bool:
         """Note that the archive holds this segment, replacing an earlier upload of its name.
 
         `ended` is when the recording in its file ended, where the client said so. A segment
@@ -485,8 +536,22 @@ class Store:
         The row gets the next arrival of the records, also where it replaces one: a number
         that is larger than every one given out before. It is given in the transaction that
         writes the row, so that no row appears below an arrival that was there to be seen.
+
+        Returns whether the segment was noted. It is not where a deletion turns it away
+        (`jobos.server.deletion.turned_away`). That is asked in the same transaction: a
+        deletion either is there by then, or finds the row and removes it.
         """
+        # That module imports this one, so it is looked up when it is needed.
+        from jobos.server import deletion
+
         with self._write() as db:
+            if deletion.turned_away(self, job, client, name, start, ended):
+                # The file of an earlier upload of the name, if there was one, was replaced by
+                # the one that is refused here. What the records say of it goes as well.
+                for table in ("segments", "sound"):
+                    db.execute(f"DELETE FROM {table} WHERE client = ? AND name = ?",
+                               (client, name))
+                return False
             arrival = self._arrivals(db, 1)
             db.execute(
                 "INSERT INTO segments "
@@ -497,6 +562,7 @@ class Store:
                 "received_at = excluded.received_at, ended = excluded.ended, "
                 "pruned_at = NULL, arrival = excluded.arrival",
                 (client, name, job, track, start, size, sha256, self.clock(), ended, arrival))
+        return True
 
     def segments(self, job: str, start: int | None = None, end: int | None = None,
                  track: str | None = None) -> list[dict]:
@@ -603,7 +669,7 @@ class Store:
         return [dict(row) for row in rows]
 
     def set_meetings(self, job: str, client: str, since: int, found: list[dict],
-                     hold: int | None = None) -> dict:
+                     hold: int | None = None, until: int | None = None) -> dict:
         """Bring the client's meetings that end at or after `since` in line with `found`.
 
         `found` is what the measurements say now: `start`, `end` and `sound`, a digest of the
@@ -613,12 +679,17 @@ class Store:
         The measurements of segments that begin before `hold`, or all of them without one,
         count as taken into account from then on. Returns the identifiers `added`, `changed`
         and `removed`.
+
+        With `until`, only the meetings that begin before that moment are brought in line, and
+        `found` holds no others. No measurement counts as taken into account then, because
+        those of other times were not looked at.
         """
         done: dict[str, list[str]] = {"added": [], "changed": [], "removed": []}
         now = self.clock()
         with self._write() as db:
             known = {row["start"]: row for row in db.execute(
-                'SELECT * FROM meetings WHERE client = ? AND "end" >= ?', (client, since))}
+                'SELECT * FROM meetings WHERE client = ? AND "end" >= ? '
+                "AND (? IS NULL OR start < ?)", (client, since, until, until))}
             for meeting in found:
                 row = known.pop(meeting["start"], None) or db.execute(
                     "SELECT * FROM meetings WHERE client = ? AND start = ?",
@@ -641,8 +712,9 @@ class Store:
                 db.execute("DELETE FROM meetings WHERE job = ? AND id = ?",
                            (row["job"], row["id"]))
                 done["removed"].append(row["id"])
-            db.execute("UPDATE sound SET taken = 1 WHERE client = ? AND taken = 0 "
-                       "AND (? IS NULL OR start < ?)", (client, hold, hold))
+            if until is None:
+                db.execute("UPDATE sound SET taken = 1 WHERE client = ? AND taken = 0 "
+                           "AND (? IS NULL OR start < ?)", (client, hold, hold))
         return done
 
     @staticmethod
@@ -699,6 +771,47 @@ class Store:
         whatever made them ended with the server before it."""
         with self._write() as db:
             db.execute("UPDATE meetings SET state = 'waiting' WHERE state = 'running'")
+
+    # Deletions
+    #
+    # `deletions` has an entry for every deletion of a stretch, `deletion_work` a line for each
+    # thing that one of them still has to remove or to do, and `deleted` the name of every
+    # segment that one removed. `jobos.server.deletion` writes them and says what they are for.
+
+    @contextlib.contextmanager
+    def transaction(self):
+        """One transaction for a change that reaches over several tables, as `_write` makes it.
+        What else of this object is called in the block is part of it."""
+        with self._write() as db:
+            yield db
+
+    def deletions(self, job: str | None = None) -> list[dict]:
+        """Every deletion, or every one of `job`, the newest first.
+
+        `clients` is the pairings that it names, or None for the whole job, `removed` the
+        first and the last moment of what each pairing lost, by its identifier, `day_notes`
+        the notes of days that went with it, and `unfinished` how many lines of its work are
+        left.
+        """
+        query = ("SELECT d.*, (SELECT COUNT(*) FROM deletion_work w WHERE w.deletion = d.number) "
+                 "AS unfinished FROM deletions d")
+        rows = self._all(query + (" WHERE d.job = ?" if job is not None else "")
+                         + " ORDER BY d.number DESC", () if job is None else (job,))
+        return [{**dict(row), "keep_notes": bool(row["keep_notes"]),
+                 **{key: json.loads(row[key]) if row[key] is not None else None
+                    for key in ("clients", "day_notes", "removed")}} for row in rows]
+
+    def deletion_work(self, number: int) -> list[dict]:
+        """What is left of the work of a deletion, in the order in which it is done."""
+        rows = self._all("SELECT id, kind, client, what FROM deletion_work WHERE deletion = ? "
+                         "ORDER BY id", (number,))
+        return [dict(row) for row in rows]
+
+    def deleted(self, clients: Collection[str], name: str) -> bool:
+        """Whether a deletion removed the segment `name` of one of these clients."""
+        marks = ", ".join("?" * len(clients))
+        return self._one(f"SELECT 1 FROM deleted WHERE name = ? AND client IN ({marks})",
+                         (name, *clients)) is not None
 
 
 def _client(row: sqlite3.Row) -> Client:

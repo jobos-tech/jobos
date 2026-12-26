@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, paths
-from jobos.server import engines, meetings, page, passes, play, retention, transcribe
+from jobos.server import deletion, engines, meetings, page, passes, play, retention, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -25,8 +25,9 @@ from jobos.server.store import Store
 DEFAULT_LISTEN = "127.0.0.1:8760"
 
 ENDING = 30.0
-"""Seconds that a server which ends waits for the deletion of old video and for the passes of
-packages, for all of them together. What starts the server at login gives it a minute."""
+"""Seconds that a server which ends waits for the deletion of old video, for the deletions that
+are not finished and for the passes of packages, for all of them together. What starts the
+server at login gives it a minute."""
 
 log = logging.getLogger("jobos.server")
 
@@ -51,6 +52,10 @@ def _is_object(value: object) -> bool:
     return isinstance(value, dict)
 
 
+def _is_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 # The kinds of value that a setting takes: for each, what tells whether a value is of it and
 # how a person writes one. `True` and `False` are of none of them, and neither is a number.
 _TEXT = (_is_text, "text in double quotes")
@@ -58,11 +63,13 @@ _TEXTS = (_are_texts, "a list of texts in double quotes")
 _COMMAND = (_is_command, "a list of texts in double quotes, the recognizer's program first and "
                          "then the arguments it always gets")
 _OBJECT = (_is_object, "an object between { and }")
+_HOURS = (_is_count, "a whole number of hours, 0 to leave every deletion to the owner")
 
 KINDS = {
     "listen": (_TEXT, '"127.0.0.1:8760"'),
     "url": (_TEXT, '"http://192.0.2.10:8760"'),
     "ffmpeg": (_TEXT, '"/usr/local/bin/ffmpeg"'),
+    "client_delete_hours": (_HOURS, "24"),
     "transcribe": (_OBJECT, '{"language": "en"}'),
     "transcribe.engine": (_TEXT, '"off"'),
     "transcribe.model": (_TEXT, '"small"'),
@@ -106,6 +113,9 @@ def settings(dirs: paths.Dirs) -> dict:
     `keep_video_days`  for how many days the archive keeps video, a whole number; 0 or no
                        setting keeps it for good. Older picture segments are deleted while
                        the server runs. Sound is kept whatever this says.
+    `client_delete_hours`  how many hours back a recorded computer may have its own recordings
+                           deleted here, a whole number; 24 without the setting, and 0 leaves
+                           every deletion to the owner (`jobos.server.deletion`)
 
     `transcribe`  how the transcripts of meetings are made: an object, every key of which is
     optional as well. Sound is read with the `ffmpeg` above and the `ffprobe` beside it.
@@ -353,9 +363,6 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), lambda *_: stop.set())
 
-    thread = threading.Thread(target=server.serve_forever, args=(0.2,), daemon=True)
-    thread.start()
-    keeper = retention.start(store, service.archive, keep_days, stop)
     # Meetings are found by a pass of its own, about once a minute. It also has their
     # transcripts made, one at a time in a child process, and ends both with `stop`.
     service.settings = configured
@@ -363,10 +370,19 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # stands in the log from the start and not from the first meeting on.
     engines.choose(configured)
     maker = transcribe.Maker(store, service.archive, dirs.state, configured)
-    watch = threading.Thread(
-        target=meetings.Pass(store, service.archive, configured, maker=maker).run,
-        args=(stop,), name="jobos-meetings")
+    finder = meetings.Pass(store, service.archive, configured, maker=maker)
+    service.deletions = deletion.Deletions(
+        store, service.archive, finder,
+        configured.get("client_delete_hours", deletion.CLIENT_HOURS))
+    # What a server that was ended in the middle of a deletion left of it goes before anybody
+    # is answered: until then a reader could be given what a person had deleted.
+    service.deletions.finish(stop)
+    thread = threading.Thread(target=server.serve_forever, args=(0.2,), daemon=True)
+    thread.start()
+    keeper = retention.start(store, service.archive, keep_days, stop)
+    watch = threading.Thread(target=finder.run, args=(stop,), name="jobos-meetings")
     watch.start()
+    unfinished = deletion.start(service.deletions, stop)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
                          f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)
@@ -387,6 +403,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         play.stop()
         until = time.monotonic() + ENDING
         keeper.join(ENDING)
+        unfinished.join(max(0.0, until - time.monotonic()))
         passes.join(added, until - time.monotonic())
         store.close()
         files.remove(running)
