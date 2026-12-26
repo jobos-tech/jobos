@@ -12,6 +12,10 @@ own; every other page is a `Page`, which says what it is and has nothing to read
 
 from __future__ import annotations
 
+import contextlib
+import io
+import logging
+import os
 import tempfile
 import threading
 import time
@@ -19,8 +23,9 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
+from unittest import mock
 
-from jobos import paths
+from jobos import cli, paths
 from jobos.client.api import Api
 from jobos.client.reader import browser, teams
 from jobos.client.reader import teams_scripts as scripts
@@ -71,6 +76,16 @@ class Served(unittest.TestCase):
     def computer(self, name: str = "laptop", job: str = "acme"):
         """A computer that is paired with the server: the client and its token."""
         return self.store.pair(self.store.invite(job), name, "linux")
+
+    def command(self, *words: str, home: str) -> tuple[int, str, str]:
+        """`jobos` with `words`, as a person runs it with `home` as the `JOBOS_HOME`: its
+        status, and what it printed on its two outputs."""
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp / home)}), \
+                mock.patch.object(logging, "basicConfig"), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(list(words))
+        return code, out.getvalue(), err.getvalue()
 
     def api(self, token: str | None = None, **more) -> Api:
         api = Api(self.url, token, timeout=20, **more)

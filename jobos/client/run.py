@@ -257,7 +257,7 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
 def forget_ended(dirs: paths.Dirs, current: pairing.Pairing, refused: Refused) -> str | None:
     """Forget `current`, the pairing that a request was refused for, if the refusal says
     that the pairing has ended on the server. With the pairing goes the flag that the
-    recorder watches, so recording stops too.
+    recorder watches, so recording stops too, and the switch of the reader.
 
     Returns how the pairing ended, as the beginning of a sentence, or None when nothing was
     forgotten: the refusal says something else, or `current` is no longer the pairing of
@@ -265,10 +265,13 @@ def forget_ended(dirs: paths.Dirs, current: pairing.Pairing, refused: Refused) -
     computer has left and been paired anew since the request was made, another pairing is
     on disk by now, and that one is not this refusal's to remove.
     """
+    from jobos.client.reader.run import forget      # which uses this module itself
+
     how = ENDED.get(refused.error)
     if how is None or pairing.load(dirs) != current:
         return None
     pairing.clear(dirs)
+    forget(dirs)
     return how
 
 

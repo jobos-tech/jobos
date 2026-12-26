@@ -16,6 +16,7 @@ from pathlib import Path
 from jobos import about, autostart, files, logfile, paths, ring
 from jobos.client import describe, pairing, run
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
+from jobos.client.reader import run as reader_run
 from jobos.client.recorder import macos_build
 
 
@@ -350,7 +351,7 @@ def _upload(args: argparse.Namespace) -> int:
 
 
 def _run(args: argparse.Namespace) -> int:
-    """The recorder and the upload loop in one program, until it is told to end.
+    """The recorder, the upload loop and the reader in one program, until it is told to end.
 
     The recorder has the main thread, because it is the one that takes the signals. It records
     only while this computer is paired and not paused, so the program may be started before
@@ -399,6 +400,7 @@ def _run(args: argparse.Namespace) -> int:
 
     uploader = threading.Thread(target=deliver, name="uploader", daemon=True)
     uploader.start()
+    reader = reader_run.start(stop, dirs)
     try:
         # The recorder writes to its log, so without this a terminal shows nothing at all.
         print("The recorder runs until it is stopped: with `jobos client stop`, or with Ctrl-C "
@@ -412,6 +414,7 @@ def _run(args: argparse.Namespace) -> int:
     finally:
         stop.set()
         uploader.join(30)
+        reader.join(reader_run.END_SECONDS)
     if broken:
         return 1
     if code:

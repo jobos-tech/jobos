@@ -11,23 +11,34 @@ does nothing in a tab that the person is looking at.
 `make_pass` is one pass: it asks the server what is known, reads what is new, and delivers it.
 What a page says goes into the delivery and nowhere else. An error says what is wrong in words
 of this module's or the browser's, and never in a page's.
+
+`Worker` makes a pass every minute while the reader is switched on and the computer is paired
+and not paused. `jobos client run` runs it in a thread of its own (`start`). What the last pass
+was is kept in one file of the state directory (`last_pass`), in numbers and in the words for
+what went wrong. The switch and that file belong to the pairing and are removed with it.
 """
 
 from __future__ import annotations
 
 import contextlib
+import logging
+import threading
 import time
+import traceback
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
+import jobos
 from jobos import files, paths
-from jobos.client.api import PASS_BYTES, Api, encoded
+from jobos.client import pairing
+from jobos.client.api import PASS_BYTES, Api, Refused, Unreachable, encoded
 from jobos.client.reader import browser as browsers
 from jobos.client.reader import teams
 from jobos.client.reader import teams_scripts as scripts
-from jobos.client.reader.browser import Browser, BrowserError, Tab
+from jobos.client.reader.browser import Browser, BrowserError, ChromeUse, Tab
+from jobos.client.run import ENDED, forget_ended
 
 SOURCE = "teams"
 """The application whose chats are read, as the server names it."""
@@ -58,9 +69,29 @@ ERRORS = ("not_installed", "too_old", "not_connected", "signed_out", "not_ready"
           "shown", "deadline", "refused", "script", "failed")
 """The words for why a pass failed that are delivered. Any other is delivered as `failed`."""
 
+NO_FAULT = ("busy", "shown")
+"""Those of them that are nobody's fault: another program had the browser, or the person was
+looking at the reader's tab. The server counts them apart as well."""
+
 PAGE_FAULTS = ("script", "failed", "deadline")
 """The codes of a script that did not run in the page, where the page may be the reason. The
 browser unloads pages and lets them crash, and loading the page again brings it back."""
+
+EVERY = 60.0
+"""Seconds from the start of one pass to the start of the next."""
+
+PAUSE = 5.0
+"""Seconds after a pass that took longer than that."""
+
+LOOK = 3.0
+"""Seconds between two looks at the switch, the pairing and the pause. What the person changes
+takes effect within ten seconds, in which the chat at hand is brought to its end as well."""
+
+END_SECONDS = 10.0
+"""How long the end of the browser's session may take, and how long a client that ends waits
+for the reader."""
+
+log = logging.getLogger("jobos.client")
 
 
 # -- the switch ----------------------------------------------------------------------------
@@ -292,8 +323,44 @@ def _shown() -> BrowserError:
 
 # -- one pass ------------------------------------------------------------------------------
 
+class Ended(Exception):
+    """The reader is not to go on, so a pass was left. Nothing of it is delivered."""
+
+
+class _Left:
+    """The clock of a pass that is left as soon as `goes_on` says no: the next pause in it
+    raises `Ended`."""
+
+    def __init__(self, clock, goes_on: Callable[[], bool]):
+        self.clock, self.goes_on = clock, goes_on
+
+    def monotonic(self) -> float:
+        return self.clock.monotonic()
+
+    def sleep(self, seconds: float) -> None:
+        if not self.goes_on():
+            raise Ended()
+        self.clock.sleep(seconds)
+
+
+class _Up(_Left):
+    """The same for the reads of a pass, which are not left in the middle: the one at hand may
+    have taken an unread mark of the person's, and gives it back at its end. For them the time
+    is up instead. No further chat is opened then, and none is waited for."""
+
+    passed = 0.0
+
+    def monotonic(self) -> float:
+        if not self.goes_on():
+            self.passed += 1e6      # at every question, so that any two lie far apart
+        return self.clock.monotonic() + self.passed
+
+    def sleep(self, seconds: float) -> None:
+        self.clock.sleep(seconds)
+
+
 @contextlib.contextmanager
-def lease(directory: Path, clock=time) -> Iterator[None]:
+def lease(directory: Path, clock=time, seconds: float = LEASE_SECONDS) -> Iterator[None]:
     """Hold the lease on a job's session in the browser. `directory` is the reader's directory
     for the job, `ChromeUse.directory`.
 
@@ -301,7 +368,7 @@ def lease(directory: Path, clock=time) -> Iterator[None]:
     with it the tabs of any other. The lease is the lock that a recorder takes on its ring,
     taken on this directory instead. The system gives it up when the process ends, however it
     ends. Raises a `BrowserError` with the code `busy` where another program keeps it for
-    `LEASE_SECONDS`.
+    `seconds`.
     """
     from jobos.client.recorder import AlreadyRunning, supervisor
 
@@ -311,9 +378,9 @@ def lease(directory: Path, clock=time) -> Iterator[None]:
             held = supervisor.claim(str(files.private_dir(directory)))
             break
         except AlreadyRunning:
-            if clock.monotonic() - began >= LEASE_SECONDS:
+            if clock.monotonic() - began >= seconds:
                 raise BrowserError("busy", "Another program of JobOS worked with the reader's "
-                                   f"tab in Chrome, also after {LEASE_SECONDS:.0f} seconds of "
+                                   f"tab in Chrome, also after {seconds:.0f} seconds of "
                                    "waiting.") from None
         except OSError as error:
             raise BrowserError("failed", f"The reader's directory {directory} could not be "
@@ -323,8 +390,8 @@ def lease(directory: Path, clock=time) -> Iterator[None]:
         yield
 
 
-def make_pass(browser: browsers.ChromeUse, api: Api, switched: Switch,
-              clock=time) -> tuple[dict, dict]:
+def make_pass(browser: ChromeUse, api: Api, switched: Switch, clock=time,
+              goes_on: Callable[[], bool] = lambda: True) -> tuple[dict, dict]:
     """Make one pass of the reader: read what is new in the person's chats and deliver it.
 
     Returns the delivery, as `Api.reader_pass` takes it, and what the server answered to it. A
@@ -334,9 +401,12 @@ def make_pass(browser: browsers.ChromeUse, api: Api, switched: Switch,
     Raises `Unreachable` or `Refused` where the server gives no plan, and nothing is asked of
     the browser then, or where it does not take the delivery. What was read is dropped then:
     the server holds what it held before, so a later pass reads the same messages again.
+    Raises `Ended` where `goes_on` says at some time that the reader is not to go on: the chat
+    at hand is brought to its end then, and nothing is delivered.
 
     `clock` is the `time` module, or anything else with its `monotonic` and `sleep`.
     """
+    clock = _Left(clock, goes_on)
     began = clock.monotonic()
     found, error, detail = {"list": [], "reads": []}, "", ""
     with contextlib.ExitStack() as held:
@@ -355,10 +425,12 @@ def make_pass(browser: browsers.ChromeUse, api: Api, switched: Switch,
                     "reads": list(found["reads"])}
         while delivery["reads"] and len(encoded(delivery)) > PASS_BYTES:
             delivery["reads"].pop()     # it is not filed, so a later pass reads it again
+        if not goes_on():
+            raise Ended()
         return delivery, api.reader_pass(delivery)
 
 
-def _read(browser: Browser, plan: dict, switched: Switch, clock) -> dict:
+def _read(browser: Browser, plan: dict, switched: Switch, clock: _Left) -> dict:
     """The list and the reads of a pass, as `teams.read` gives them. `closed` is true where
     the person closed the reader's tab meanwhile.
 
@@ -371,7 +443,7 @@ def _read(browser: Browser, plan: dict, switched: Switch, clock) -> dict:
     browser.deadline = clock.monotonic() + plan["limits"]["seconds"] + MARK_SECONDS
     try:
         found = teams.read(browser, page.tab, rows, plan, max(plan["since"], switched.since),
-                           clock)
+                           _Up(clock.clock, clock.goes_on))
     finally:
         browser.deadline = None
     for number, read in enumerate(found["reads"]):
@@ -404,3 +476,208 @@ def _told(fault: BrowserError) -> tuple[str, str]:
         return "failed", ("The reader's tab was closed in Chrome, and the pass ended there. The "
                           "next pass opens a new one.")
     return fault.code if fault.code in ERRORS else "failed", fault.message
+
+
+# -- the worker ----------------------------------------------------------------------------
+
+def start(stop: threading.Event, dirs: paths.Dirs) -> threading.Thread:
+    """Have the reader work in a thread of its own until `stop` is set. Returns the thread,
+    which a program that ends need not wait for."""
+    thread = threading.Thread(target=read_until, args=(stop, dirs), name="reader", daemon=True)
+    thread.start()
+    return thread
+
+
+def read_until(stop: threading.Event, dirs: paths.Dirs) -> None:
+    """Make the passes of the reader until `stop` is set, and close its tab then."""
+    worker = Worker(stop, dirs)
+    try:
+        while not stop.is_set():
+            stop.wait(worker.step())
+    finally:
+        worker.end()
+
+
+class Worker:
+    """What makes a pass every `EVERY` seconds while the reader is switched on and the computer
+    is paired and not paused.
+
+    It looks at these every few seconds, so that none of them needs a restart. One browser is
+    kept for as long as the reader works, because the first tab of a new one costs some
+    seconds. When the reader is not to work any more, its session in the browser is ended, so
+    that no tab of the reader is left while nothing reads.
+
+    `browser_for` makes the browser for a job's short name, and `clock` is the `time` module.
+    Tests give others.
+    """
+
+    def __init__(self, stop: threading.Event, dirs: paths.Dirs,
+                 browser_for: Callable[[str], ChromeUse] | None = None, clock=time):
+        self.stop, self.dirs, self.clock = stop, dirs, clock
+        self.browser_for = browser_for or (lambda job: ChromeUse(job, dirs=dirs))
+        self.browser: ChromeUse | None = None
+        self.api: Api | None = None
+        self.state: tuple[pairing.Pairing, Switch] | None = None    # as the last look found it
+        self.due = float("-inf")            # when the next pass is to begin
+        self.working: bool | None = None    # None until a pass has told
+        self.unexpected = ""                # the last error that nobody expected
+
+    def step(self) -> float:
+        """Look at what the reader is to do, and make a pass where one is due. Returns the
+        seconds until the next look. Raises nothing."""
+        try:
+            return self._step()
+        except Exception as error:
+            self._surprised(error)
+            return LOOK
+
+    def end(self) -> None:
+        """End the reader's session in the browser, which closes its tab. A failure is neither
+        waited for nor told: another program that has the browser now has ended the session
+        by itself, and a browser that is closed has no tab of the reader's."""
+        browser, api = self.browser, self.api
+        self.browser = self.api = self.working = None
+        if browser is None:
+            return
+        api.close()
+        with contextlib.suppress(BrowserError), lease(browser.directory, self.clock, 0):
+            browser.deadline = self.clock.monotonic() + END_SECONDS
+            browser.end()
+
+    def _wanted(self) -> tuple[pairing.Pairing, Switch] | None:
+        """The pairing and the switch by which a pass is made now, or None where none is."""
+        switched = switch(self.dirs)
+        if self.stop.is_set() or not switched.on or pairing.paused_flag(self.dirs).exists():
+            return None
+        current = pairing.load(self.dirs)
+        return None if current is None else (current, switched)
+
+    def _step(self) -> float:
+        state = self._wanted()
+        if state != self.state:
+            if state is None or self.state is None or state[0] != self.state[0]:
+                self.end()
+            self.state, self.due = state, float("-inf")
+        if state is None:
+            return LOOK
+        began = self.clock.monotonic()
+        if began >= self.due:
+            try:
+                self._pass(*state)
+            finally:
+                ended = self.clock.monotonic()
+                self.due = began + EVERY if ended - began < EVERY else ended + PAUSE
+        return max(0.0, min(LOOK, self.due - self.clock.monotonic()))
+
+    def _pass(self, current: pairing.Pairing, switched: Switch) -> None:
+        """Make one pass, keep what it was, and tell the log what is new."""
+        if self.browser is None:
+            self.api = Api(current.server, current.token)
+            self.browser = self.browser_for(str(current.job.get("slug", "")))
+        began = self.clock.monotonic()
+        try:
+            delivery, answer = make_pass(self.browser, self.api, switched, self.clock,
+                                         lambda: self._wanted() == self.state)
+        except Ended:
+            return
+        except Unreachable as away:
+            # The loop for the recordings tells the log and the person of it.
+            self._keep(*self._nothing("unreachable", str(away), began))
+            return
+        except Refused as refused:
+            if refused.error in ENDED:
+                how = forget_ended(self.dirs, current, refused)
+                if how:
+                    log.warning("%s; recording stops", how)
+                return
+            delivery, answer = self._nothing(refused.error, str(refused), began)
+        self._keep(delivery, answer)
+        if delivery["error"] not in NO_FAULT:
+            self._tell(delivery["error"], delivery["detail"])
+        if answer["filed"] or answer["closed"]:
+            log.info("tasks from the reader: %d filed, %d closed", answer["filed"],
+                     answer["closed"])
+
+    def _nothing(self, error: str, detail: str, began: float) -> tuple[dict, dict]:
+        """A pass of which the server has taken nothing, in the form of one that it took."""
+        return ({"ok": False, "error": error, "detail": detail, "list": [], "reads": [],
+                 "seconds": round(self.clock.monotonic() - began, 3),
+                 "frames": dict(self.browser.frames) if self.browser else {}},
+                {"filed": 0, "closed": 0})
+
+    def _tell(self, error: str, detail: str) -> None:
+        """Write one line where the reader begins to work, stops working or works again."""
+        if error:
+            if self.working is not False:
+                log.warning("the reader does not work: %s: %s", error, detail)
+        elif self.working is None:
+            log.info("the reader works: it looks for new messages once a minute")
+        elif not self.working:
+            log.info("the reader works again")
+        self.working = not error
+        if self.working:
+            self.unexpected = ""
+
+    def _surprised(self, error: Exception) -> None:
+        """Write a line about an error that nobody expected, and keep it as what the last pass
+        was. It is told by its kind and its place, because what it says can be a word of a
+        page. The same error is told again only once the reader has worked."""
+        said = f"{type(error).__name__} in {_place(error)}"
+        if said != self.unexpected:
+            log.error("the reader met an error that nobody expected: %s", said)
+        self.unexpected, self.working = said, False
+        self._keep(*self._nothing("failed", "The pass ended with an error that nobody expected: "
+                                            f"{said}.", self.clock.monotonic()))
+
+    def _keep(self, delivery: dict, answer: dict) -> None:
+        """Keep what a pass was for `jobos client reader status`: numbers, and the word and the
+        sentence of its error. What cannot be written is done without."""
+        reads = delivery["reads"]
+        marks = Counter(read.get("mark") for read in reads)
+        with contextlib.suppress(OSError):
+            files.write_json(status_file(self.dirs), {
+                "at": int(time.time()), "ok": delivery["ok"], "error": delivery["error"],
+                "detail": delivery["detail"], "seconds": delivery["seconds"],
+                "rows": len(delivery["list"]),
+                "read": sum(read.get("ok") is True for read in reads),
+                "failed": sum(read.get("ok") is False for read in reads),
+                "skipped": sum(read.get("skipped") is True for read in reads),
+                "messages": sum(len(read.get("messages", ())) for read in reads),
+                "restored": marks["restored"], "lost": marks["lost"],
+                "filed": answer["filed"], "closed": answer["closed"],
+                "frames": delivery["frames"]})
+
+
+def _place(error: Exception) -> str:
+    """The file and the line of JobOS in which `error` came up."""
+    package = Path(jobos.__file__).parent
+    passed = [(Path(frame.f_code.co_filename), line)
+              for frame, line in traceback.walk_tb(error.__traceback__)]
+    file, line = [place for place in passed if place[0].is_relative_to(package)][-1]
+    return f"{file.relative_to(package.parent).as_posix()}, line {line}"
+
+
+KEPT = {"at", "ok", "error", "detail", "seconds", "rows", "read", "failed", "skipped", "messages",
+        "restored", "lost", "filed", "closed", "frames"}
+"""What is kept of a pass (`Worker._keep`)."""
+
+
+def status_file(dirs: paths.Dirs) -> Path:
+    return dirs.state / "reader-status.json"
+
+
+def last_pass(dirs: paths.Dirs) -> dict | None:
+    """What the last pass of the reader was: `KEPT`. None where there was none, and where that
+    cannot be read or is not whole."""
+    try:
+        found = files.read_json(status_file(dirs))
+    except OSError:
+        return None
+    return found if isinstance(found, dict) and found.keys() >= KEPT else None
+
+
+def forget(dirs: paths.Dirs) -> None:
+    """Remove the switch and what the last pass was. Both belong to a pairing that has ended:
+    whoever pairs the computer anew, maybe for another job, has switched no reader on for it."""
+    for file in (switch_file(dirs), status_file(dirs)):
+        files.remove(file)
