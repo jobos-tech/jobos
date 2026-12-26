@@ -77,9 +77,10 @@ then ends the program and does not start it at the next login, and leaves the ag
 is. `status` and `on` therefore ask macOS, through the helper application where it is there, and
 say that the entry is switched off in the place of saying that it starts the role.
 
-Other code calls `on`, `off` and `status`. The first two raise `Unsupported` or `Failed` when
-they cannot do what was asked, and `on` raises `NotRunning` where it has installed the entry
-and the role does not run.
+Other code calls `on`, `off`, `refresh` and `status`. The first three raise `Unsupported` or
+`Failed` when they cannot do what was asked, and `on` raises `NotRunning` where it has installed
+the entry and the role does not run. `refresh` gives an entry the text that this JobOS writes, and
+changes nothing else.
 """
 
 from __future__ import annotations
@@ -309,6 +310,40 @@ def off(role: str) -> str:
         return (f"{removed}\nThe {noun} that runs now was started by hand and was left alone. "
                 f"`jobos {role} stop` ends it.")
     return f"{removed} What the entry had started is stopped."
+
+
+def refresh(role: str) -> bool | None:
+    """Write the entry of `role` anew where it is not as `on` would write it now, as after an
+    update of JobOS. Returns whether it was written, and None where no entry is installed. Raises
+    as `on` does.
+
+    No role is started or ended for it, and the entry is neither enabled nor disabled: one that
+    the person has switched off stays off, and where there is none, none is made. A role that
+    runs goes on as it was started, and the entry counts from its next start on.
+    """
+    way = _way(role)
+    try:
+        if not way.exists():
+            return None
+        if isinstance(way, _Systemd):
+            # What `current` and `install` know of a unit is one that is enabled.
+            before, text = way.path.read_bytes(), way.text().encode("utf-8")
+            if before == text:
+                return False
+            files.write_atomic(way.path, text)
+            try:
+                _do("systemctl", "--user", "daemon-reload")
+            except Failed:
+                # So that the next call finds something to do. systemd goes by what it has read.
+                files.write_atomic(way.path, before)
+                raise
+        elif way.current():
+            return False
+        else:
+            way.install(start=False, active=False)
+    except OSError as error:
+        raise Failed(f"{way.how} could not be written anew: {error}") from None
+    return True
 
 
 def status(role: str) -> dict:
