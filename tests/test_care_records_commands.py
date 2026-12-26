@@ -328,18 +328,20 @@ class TheStretch(CommandCase):
         self.assertEqual(self.made("--day", "2026-03-13"),
                          (midnight, int(datetime(2026, 3, 14).timestamp())))
 
+    def test_today_is_the_day_so_far(self):
+        today = datetime.fromtimestamp(NOW)
+        midnight = int(datetime(today.year, today.month, today.day).timestamp())
+        self.assertEqual(self.made("--day", f"{today:%Y-%m-%d}"), (midnight, NOW))
+
     def test_a_stretch_that_is_none_is_refused_with_what_is_wrong(self):
         for said in ("15", "m", "0m", "1.5h", "-5m", "15 m", "3d", ""):
             with self.subTest(said=said):
                 self.assertEqual(self.refused(f"--last={said}"),
                                  f"not a duration: {said} (try 15m, 90s or 2h)")
-        today = at(NOW, "%Y-%m-%d")
         for words, said in (
                 (["--day", "yesterday"], "not a day: yesterday (try 2026-03-13)"),
                 (["--day", at(NOW + 86400, "%Y-%m-%d")],
                  f"{at(NOW + 86400, '%Y-%m-%d')} is still to come"),
-                (["--day", today], f"{today} is not over. What was recorded on it so far is "
-                                   f"deleted with `--from {today}T00:00:00`"),
                 (["--from", "noon"], "not a moment: noon (try 2026-03-14T10:17:30)"),
                 (["--from", str(NOW)], f"a stretch begins in the past, and {NOW} is not"),
                 (["--from", str(T0), "--to", str(T0)], "--to has to be later than --from"),

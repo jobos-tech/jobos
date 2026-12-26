@@ -93,7 +93,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     stretch.add_argument("--from", dest="begin", metavar="MOMENT",
                          help="the stretch from this moment on, given as for "
                               "`jobos server frame --at`")
-    stretch.add_argument("--day", help="a day that is over, such as 2026-03-14")
+    stretch.add_argument("--day", help="a day such as 2026-03-14; of today, what was recorded "
+                                       "so far")
     delete.add_argument("--to", dest="end", metavar="MOMENT",
                         help="with --from: where the stretch ends (default: now)")
     delete.add_argument("--client", metavar="COMPUTER",
@@ -510,12 +511,9 @@ def _asked_stretch(args: argparse.Namespace, now: int) -> tuple[int, int]:
             raise ValueError(f"not a day: {args.day} (try {today - timedelta(days=1)})") from None
         if day > today:
             raise ValueError(f"{day} is still to come")
-        if day == today:
-            raise ValueError(f"{day} is not over. What was recorded on it so far is deleted with "
-                             f"`--from {day}T00:00:00`")
         first, last = (int(datetime(one.year, one.month, one.day).timestamp())
                        for one in (day, day + timedelta(days=1)))
-        return first, last
+        return first, min(last, now)        # of today, what was recorded so far
     first = max(0, _moment(args.begin))
     if first >= now:
         raise ValueError(f"a stretch begins in the past, and {args.begin} is not")
