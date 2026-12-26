@@ -59,23 +59,31 @@ def uploaded_file(dirs: paths.Dirs):
 
 
 def unanswered_file(dirs: paths.Dirs) -> Path:
+    """The note about a server that does not answer or refuses. There is one note for both,
+    because one of them holds at a time."""
     return dirs.state / "unanswered.json"
 
 
 @dataclass(frozen=True)
 class Standstill:
-    """What the note about a server that does not answer says, and how a person is told."""
+    """What the note about a server that takes nothing says, and how a person is told."""
 
     since: int
-    """When the first of the passes in a row was not answered, in seconds since 1970 on this
-    computer's clock."""
+    """When the first of the passes in a row was not answered or, with a `refusal`, refused, in
+    seconds since 1970 on this computer's clock."""
     again: int | None = None
     """When the recorder makes its next pass. None where the note does not tell: an older JobOS
     wrote it, or a pass that no other follows by itself."""
+    refusal: str | None = None
+    """The server's own words for why it refuses, None for a server that does not answer."""
 
     def why(self, server: str) -> str:
         """The sentence that says why nothing is delivered to `server`, and since when."""
-        return f"The server at {server} has not answered since {_moment(self.since)}."
+        since = _moment(self.since)
+        if self.refusal is None:
+            return f"The server at {server} has not answered since {since}."
+        return (f"The server at {server} has refused the recordings since {since} and says: "
+                f"{self.refusal}.")
 
     def waits(self, runs: bool, now: float) -> str:
         """The sentence after it: until when what is recorded waits, and when the recorder
@@ -85,14 +93,19 @@ class Standstill:
         or the computer has slept through the moment and some of the wait is left. The next
         try is no more than the longest wait away in either case.
         """
-        if self.again is None:
+        silent = self.refusal is None
+        if silent and self.again is None:
             return "What is recorded waits in the ring until it does."
         if not runs:
             return ("What is recorded waits in the ring until the recorder runs and the server "
-                    "answers.")
-        when = f"at {_moment(self.again)}" if self.again > now else "within a minute"
-        return ("What is recorded waits in the ring until it does, and the recorder tries again "
-                f"{when}.")
+                    f"{'answers' if silent else 'takes them'}.")
+        until = "does" if silent else "takes them"
+        if self.again is not None and self.again > now:
+            when = f"at {_moment(self.again)}"
+        else:
+            when = "within a minute" if silent else "within five minutes"
+        return (f"What is recorded waits in the ring until it {until}, and the recorder tries "
+                f"again {when}.")
 
 
 def _moment(seconds: float) -> str:
@@ -112,10 +125,10 @@ def standstill(dirs: paths.Dirs, current: pairing.Pairing) -> Standstill | None:
         return None
     if (note.get("server"), note.get("client")) != (current.server, current.client):
         return None
-    since, again = note.get("since"), note.get("again")
-    if type(since) is not int:
+    since, again, refusal = note.get("since"), note.get("again"), note.get("refusal")
+    if type(since) is not int or not isinstance(refusal, str | None):
         return None
-    return Standstill(since, again if type(again) is int else None)
+    return Standstill(since, again if type(again) is int else None, refusal)
 
 
 def _keep(dirs: paths.Dirs, current: pairing.Pairing, still: Standstill) -> None:
@@ -131,11 +144,26 @@ def _keep(dirs: paths.Dirs, current: pairing.Pairing, still: Standstill) -> None
 
 def unanswered(dirs: paths.Dirs, current: pairing.Pairing) -> None:
     """Note that the server of the pairing `current` did not answer a pass over the ring
-    just now, for `jobos client status` to say. A note of that pairing is left as it is: it
-    tells when the first of the passes in a row was not answered, and when the recorder
-    tries next."""
+    just now, for `jobos client status` to say. A note that says so already is left as it is:
+    it tells when the first of the passes in a row was not answered, and when the recorder
+    tries next. The note of a refusal is written over."""
     if unanswered_since(dirs, current) is None:
         _keep(dirs, current, Standstill(int(time.time())))
+
+
+def note_refusal(dirs: paths.Dirs, current: pairing.Pairing, refused: Refused) -> None:
+    """Note that the server of the pairing `current` refused a pass over the ring just now,
+    and its words for why. Refusals in a row count from the first of them, and the words are
+    those of the last. A refusal that ends the pairing is not noted (`ENDED`)."""
+    if refused.error in ENDED:
+        return
+    still = standstill(dirs, current)
+    if still is None or still.refusal is None:
+        still = Standstill(int(time.time()))
+    # For the middle of a sentence. An answer in JSON can come from another program in front
+    # of the server as well, in more lines than one.
+    words = " ".join(str(refused).split()).rstrip(".")
+    _keep(dirs, current, replace(still, refusal=words))
 
 
 def note_next_try(dirs: paths.Dirs, current: pairing.Pairing, at: float) -> None:
@@ -147,8 +175,8 @@ def note_next_try(dirs: paths.Dirs, current: pairing.Pairing, at: float) -> None
 
 
 def answered(dirs: paths.Dirs) -> None:
-    """Remove the note of a server that did not answer: it has taken a recording or this
-    computer's report. A note that cannot be removed now goes with the next one."""
+    """Remove the note of a server that did not answer or refused: it has taken a recording
+    or this computer's report. A note that cannot be removed now goes with the next one."""
     try:
         files.remove(unanswered_file(dirs))
     except OSError:
@@ -157,9 +185,10 @@ def answered(dirs: paths.Dirs) -> None:
 
 def unanswered_since(dirs: paths.Dirs, current: pairing.Pairing) -> int | None:
     """Since when the server of the pairing `current` has not answered, in seconds since
-    1970 on this computer's clock. None where nothing is noted of it (`standstill`)."""
+    1970 on this computer's clock. None where that is not what is noted of it
+    (`standstill`)."""
     still = standstill(dirs, current)
-    return still.since if still is not None else None
+    return still.since if still is not None and still.refusal is None else None
 
 
 def request_file(dirs: paths.Dirs) -> Path:
@@ -331,6 +360,9 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
         except Unreachable:
             unanswered(dirs, current)
             raise
+        except Refused as refused:
+            note_refusal(dirs, current, refused)
+            raise
         heard = bool(last.sent)
         try:
             api.status(report(dirs, last))
@@ -348,7 +380,8 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
 def forget_ended(dirs: paths.Dirs, current: pairing.Pairing, refused: Refused) -> str | None:
     """Forget `current`, the pairing that a request was refused for, if the refusal says
     that the pairing has ended on the server. With the pairing goes the flag that the
-    recorder watches, so recording stops too, and the switch of the reader.
+    recorder watches, so recording stops too, and the switch of the reader. A refusal that
+    says something else is noted for `jobos client status` (`note_refusal`).
 
     Returns how the pairing ended, as the beginning of a sentence, or None when nothing was
     forgotten: the refusal says something else, or `current` is no longer the pairing of
@@ -359,7 +392,10 @@ def forget_ended(dirs: paths.Dirs, current: pairing.Pairing, refused: Refused) -
     from jobos.client.reader.run import forget      # which uses this module itself
 
     how = ENDED.get(refused.error)
-    if how is None or pairing.load(dirs) != current:
+    if how is None:
+        note_refusal(dirs, current, refused)
+        return None
+    if pairing.load(dirs) != current:
         return None
     pairing.clear(dirs)
     forget(dirs)
@@ -375,9 +411,9 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
     leaving, the computer forgets the server, which also stops the recorder. A pass that
     fails, because the server is away or a file of this computer cannot be read or written,
     is tried again later; nothing ends the loop but `stop`. A request for a pass ends any
-    wait of the loop (`ask_for_a_pass`). Since when the server has not answered, and when it
-    is tried next, is noted for `jobos client status` (`standstill`), until it takes a
-    recording or a report again.
+    wait of the loop (`ask_for_a_pass`). Since when the server has not answered or has
+    refused, with its words, and when it is tried next, is noted for `jobos client status`
+    (`standstill`), until it takes a recording or a report again.
     """
     loop = _Loop(dirs, interval, report_every)
     try:
@@ -444,9 +480,9 @@ class _Loop:
             unanswered(dirs, current)
             raise
         except Refused as refused:
+            how = forget_ended(dirs, current, refused)
             if refused.error not in ENDED:
                 raise
-            how = forget_ended(dirs, current, refused)
             if how:
                 log.warning("%s; recording stops", how)
             return 0.0

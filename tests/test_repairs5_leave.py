@@ -139,8 +139,11 @@ class WithoutARecorder(Leaving):
         name = self.being_recorded("v", T0)
         with self.away():
             said = self.leave()
+        since = time.localtime(client_run.unanswered_since(self.client_dirs, self.known))
         self.assertEqual(said, [
             FIRST, LEFT, their.NOT_TOLD,
+            f"The server at {self.url} has not answered since "
+            f"{time.strftime('%Y-%m-%d %H:%M', since)}.",
             f"1 recording (2.0 KB) that was not sent is still in {self.root}. `jobos client "
             "leave --delete-recordings` deletes it."])
         self.assertTrue((self.root / name).exists())

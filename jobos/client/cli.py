@@ -227,6 +227,8 @@ def _leave(args: argparse.Namespace) -> int:
         # The server is told while this computer still has the token to say it with.
         # Leaving does not depend on the answer: the pairing is forgotten here either way.
         server = "" if known is None else _SERVER[Api.leave(known.server, known.token)]
+        # Why recordings may stay behind is noted of this pairing, and is read before it goes.
+        still = None if known is None else run.standstill(dirs, known)
         pairing.clear(dirs)
         reader_run.forget(dirs)
     finally:
@@ -250,6 +252,8 @@ def _leave(args: argparse.Namespace) -> int:
     if server:
         print(server)
     if left:
+        if still is not None:
+            print(still.why(known.server))
         print(f"{_recordings(left)} that {_was(left)} not sent {'is' if len(left) == 1 else 'are'} "
               f"still in {root}. `jobos client leave --delete-recordings` deletes "
               f"{'it' if len(left) == 1 else 'them'}.")

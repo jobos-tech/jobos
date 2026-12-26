@@ -1,0 +1,257 @@
+"""What is said of a server that answers and refuses the recordings, as one whose disk is full.
+
+The two computers are those of `tests/test_client_cli.py`. The server is the real one, whose
+archive finds no room: it answers every piece of a recording with status 507 and its own words,
+and takes the recordings again once it has room.
+"""
+
+import errno
+import re
+import time
+import unittest
+from unittest import mock
+
+from jobos import files
+from jobos.client import pairing
+from jobos.client import run as client_run
+from jobos.client.api import Refused
+from jobos.server.archive import Archive
+from tests import test_repairs5_leave as leaving
+from tests import test_repairs10_uploader_away as away
+
+T0, SILENT = away.T0, away.SILENT
+WORDS = "the server could not store this"
+NOT_TOLD = leaving.their.NOT_TOLD
+
+
+class Case(away.Case):
+    def full(self):
+        """Let the server's archive have no room for as long as the block runs."""
+        return mock.patch.object(Archive, "append",
+                                 side_effect=OSError(errno.ENOSPC, "No space left on device"))
+
+    def refused(self, words=WORDS, error="storage", status=507):
+        return Refused(status, {"error": error, "message": words})
+
+    def moment(self, seconds):
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(seconds))
+
+    def status(self):
+        """The lines of `jobos client status`."""
+        code, out, err = self.client("status")
+        self.assertEqual((code, err), (0, ""))
+        return out.splitlines()
+
+    def server_line(self):
+        found = [line for line in self.status() if line.startswith("The server at ")]
+        self.assertLessEqual(len(found), 1)
+        return found[0] if found else None
+
+
+class TheNote(Case):
+    def test_it_holds_the_servers_words_since_when_and_the_next_try(self):
+        self.record("v", T0)
+        with self.full(), self.assertLogs("jobos.server"):
+            waits, notes, _ = self.loop_makes(None, None, None, None, None)
+        self.assertEqual(waits, [15, 30, 60, 120, 300])
+        whose = {"server": self.url, "client": self.known.client, "since": T0,
+                 "refusal": WORDS}
+        self.assertEqual(notes, [dict(whose, again=T0 + seconds)
+                                 for seconds in (15, 45, 105, 225, 525)])
+
+    def test_it_is_gone_once_the_server_takes_a_recording(self):
+        self.record("v", T0)
+        with self.full(), self.assertLogs("jobos.server"):
+            self.loop_makes(None)
+        self.assertIn(WORDS, self.server_line())
+        _, [note], _ = self.loop_makes(None)
+        self.assertEqual(client_run.unsent(self.client_dirs), [])
+        self.assertIsNone(note)
+        self.assertIsNone(self.server_line())
+
+    def test_the_words_are_the_last_ones_and_the_beginning_is_the_first(self):
+        _, notes, _ = self.loop_makes(self.refused("no room"), self.refused("no key", "server"))
+        self.assertEqual([(note["since"], note["refusal"]) for note in notes],
+                         [(T0, "no room"), (T0, "no key")])
+
+    def test_the_words_are_kept_in_one_line_and_without_the_stop_at_their_end(self):
+        """They stand in the middle of a sentence. Those of JobOS need nothing done to them,
+        and an answer in JSON may come from another program in front of the server."""
+        _, [note], _ = self.loop_makes(self.refused("No route\n  matched. Try again.\n", ""))
+        self.assertEqual(note["refusal"], "No route matched. Try again")
+
+    def test_a_note_whose_words_are_no_text_says_nothing(self):
+        note = {"server": self.url, "client": self.known.client, "since": T0}
+        for words in (7, True, [WORDS], {}):
+            with self.subTest(words):
+                files.write_json(self.note, dict(note, refusal=words))
+                self.assertIsNone(self.server_line())
+
+    def test_a_silence_and_a_refusal_follow_each_other_each_from_its_own_beginning(self):
+        _, notes, _ = self.loop_makes(SILENT, SILENT, self.refused(), self.refused(), SILENT)
+        self.assertEqual(
+            [(note["since"] - T0, note.get("refusal"), note["again"] - T0) for note in notes],
+            [(0, None, 15), (0, None, 45), (45, WORDS, 105), (45, WORDS, 225),
+             (225, None, 285)])
+
+    def test_a_refusal_that_ends_the_pairing_is_not_noted(self):
+        for word in client_run.ENDED:
+            with self.subTest(word):
+                pairing.save(self.client_dirs, self.known)
+                _, notes, _ = self.loop_makes(self.refused("it has ended", word, 410))
+                self.assertEqual(notes, [None])
+                self.assertIsNone(pairing.load(self.client_dirs))
+
+    def test_a_refused_report_is_noted_as_well(self):
+        """Nothing waits to be sent here, and the server cannot write its records."""
+        with mock.patch.object(client_run.Api, "status", side_effect=self.refused()):
+            _, [note], _ = self.loop_makes(None)
+        self.assertEqual(note["refusal"], WORDS)
+
+    def test_the_pass_after_the_recorders_end_notes_it(self):
+        self.record("v", T0)
+        with self.full(), self.assertLogs("jobos.server"), self.assertRaises(Refused):
+            client_run.deliver_the_rest(self.client_dirs)
+        self.assertEqual(sorted(self.noted()), ["client", "refusal", "server", "since"])
+
+    def test_the_pass_after_the_recorders_end_notes_no_end_of_the_pairing(self):
+        self.record("v", T0)
+        with mock.patch.object(client_run.Uploader, "run_once",
+                               side_effect=self.refused("it has ended", "revoked", 410)), \
+                self.assertRaises(Refused):
+            client_run.deliver_the_rest(self.client_dirs)
+        self.assertIsNone(self.noted())
+        self.assertEqual(pairing.load(self.client_dirs), self.known, "as before")
+
+    def test_a_pass_by_hand_notes_it_and_leaves_the_next_try_of_the_loop(self):
+        self.record("v", T0)
+        self.loop_makes(SILENT)
+        with self.full(), self.assertLogs("jobos.server"):
+            code, out, err = self.client("upload", "--once")
+            self.assertEqual((code, out, err), (1, "", f"jobos: {WORDS}\n"))
+            self.assertEqual(sorted(self.noted()), ["client", "refusal", "server", "since"],
+                             "the silence is over")
+            self.loop_makes(None)
+            noted = self.noted()
+            self.assertEqual(self.client("upload", "--once")[0], 1)
+        self.assertEqual(self.noted(), noted)
+        self.assertIn("again", noted)
+
+
+class TheStatus(Case):
+    """The line about the server. Whether a recorder runs is told by its status file here."""
+
+    def line(self, runs=True, words=WORDS, **note):
+        state = {"state": "running" if runs else "stopped"}
+        self.recorder_status(video=state, audio=state)
+        files.write_json(self.note, {"server": self.url, "client": self.known.client,
+                                     "since": T0, "refusal": words, **note})
+        return self.server_line()
+
+    def refuses(self, words=WORDS):
+        return (f"The server at {self.url} has refused the recordings since {self.moment(T0)} "
+                f"and says: {words}. ")
+
+    def test_it_says_the_servers_words_and_when_the_recorder_tries_again(self):
+        again = int(time.time()) + 200
+        self.assertEqual(self.line(again=again), self.refuses()
+                         + "What is recorded waits in the ring until it takes them, and the "
+                           f"recorder tries again at {self.moment(again)}.")
+
+    def test_a_moment_that_has_come_is_not_named(self):
+        self.assertEqual(client_run._WAITS[-1], 300)
+        for more in ({"again": int(time.time()) - 1}, {}):
+            with self.subTest(more):
+                self.assertEqual(self.line(**more), self.refuses()
+                                 + "What is recorded waits in the ring until it takes them, and "
+                                   "the recorder tries again within five minutes.")
+
+    def test_nobody_is_said_to_try_again_where_no_recorder_runs(self):
+        for more in ({"again": int(time.time()) + 200}, {}):
+            with self.subTest(more):
+                self.assertEqual(self.line(runs=False, **more), self.refuses()
+                                 + "What is recorded waits in the ring until the recorder runs "
+                                   "and the server takes them.")
+
+    def test_a_silence_that_follows_is_said_in_its_place(self):
+        self.record("v", T0)
+        self.recorder_status()
+        with self.full(), self.assertLogs("jobos.server"):
+            self.loop_makes(None)
+        self.assertIn(" has refused the recordings since ", self.server_line())
+        self.loop_makes(SILENT)
+        self.assertIn(" has not answered since ", self.server_line())
+
+    def test_it_stands_where_the_line_about_a_silence_does(self):
+        self.line()
+        lines = self.status()
+        [at] = [number for number, line in enumerate(lines) if line.startswith("The server at ")]
+        self.assertEqual(lines[at - 1][:13], "The recorder ")
+        self.assertIn(" in the ring at ", lines[at + 1])
+
+
+class TheLeave(Case, leaving.Leaving):
+    """`jobos client leave` says why recordings stay behind, where that is known."""
+
+    def left_behind(self, count=1):
+        """The sentence that counts what was not sent."""
+        size = f"{2.0 * count:.1f} KB"
+        what = (f"{count} recording ({size}) that was not sent is" if count == 1
+                else f"{count} recordings ({size}) that were not sent are")
+        return (f"{what} still in {self.root}. `jobos client leave --delete-recordings` deletes "
+                f"{'it' if count == 1 else 'them'}.")
+
+    def test_a_refusal_of_its_own_pass_is_the_reason(self):
+        self.being_recorded("v", T0)
+        with self.full(), self.assertLogs("jobos.server"):
+            said = self.leave()
+        self.assertEqual(said, [leaving.FIRST, leaving.LEFT, said[2], self.left_behind()])
+        self.assertRegex(said[2], rf"\AThe server at {re.escape(self.url)} has refused the "
+                                  r"recordings since \d{4}-\d\d-\d\d \d\d:\d\d and says: "
+                                  rf"{WORDS}\.\Z")
+        self.assertIsNone(pairing.load(self.client_dirs))
+
+    def test_a_refusal_that_the_recorders_loop_has_noted_is_the_reason(self):
+        self.record("v", T0)
+        self.record("v", T0 + 300)
+        with self.full(), self.assertLogs("jobos.server"):
+            self.loop_makes(None)
+        self.a_recorder_runs(delivers=False)
+        self.clock.real = 0
+        self.assertEqual(self.leave(), [
+            leaving.FIRST, leaving.LEFT,
+            f"The server at {self.url} has refused the recordings since {self.moment(T0)} and "
+            f"says: {WORDS}.", self.left_behind(2)])
+
+    def test_a_silence_is_the_reason_as_well(self):
+        self.being_recorded("v", T0)
+        self.loop_makes(SILENT)
+        with self.away():
+            said = self.leave()
+        self.assertEqual(said, [
+            leaving.FIRST, leaving.LEFT, NOT_TOLD,
+            f"The server at {self.url} has not answered since {self.moment(T0)}.",
+            self.left_behind()])
+
+    def test_no_reason_is_given_where_nothing_stays_behind(self):
+        """Nothing had to be sent here, so nothing has asked the server since."""
+        self.loop_makes(SILENT)
+        self.assertEqual(self.leave(), [leaving.LEFT])
+        self.assertIsNotNone(self.noted())
+
+    def test_a_note_of_another_pairing_is_no_reason(self):
+        self.being_recorded("v", T0)
+        self.a_recorder_runs(delivers=False)
+        self.clock.real = 0
+        files.write_json(self.note, {"server": self.url, "client": "another", "since": T0})
+        self.assertEqual(self.leave(), [leaving.FIRST, leaving.LEFT, self.left_behind()])
+
+    def test_a_computer_that_is_not_paired_is_told_of_no_server(self):
+        self.being_recorded("v", T0)
+        self.loop_makes(SILENT)
+        pairing.clear(self.client_dirs)
+        self.assertEqual(self.leave(), ["This computer was not paired.", self.left_behind()])
+
+
+if __name__ == "__main__":
+    unittest.main()
