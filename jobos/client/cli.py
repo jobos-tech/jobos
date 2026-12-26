@@ -549,9 +549,10 @@ def _allow(args: argparse.Namespace) -> int:
     On Wayland that is the desktop's dialog for sharing a screen, which the recorder opens
     when it is asked to through a file in its state directory; it answers in `capture.json`.
     macOS asks about the helper application, which runs the recorder that starts at login. X11
-    and Windows let a program record without asking.
+    and Windows let a program record without asking. What the capture module of a package needs
+    is not known here, so nothing is asked where the settings name one.
     """
-    from jobos.client.recorder import supervisor
+    from jobos.client.recorder import needs, supervisor
 
     dirs = paths.prepare(paths.dirs())
     system = _system()
@@ -564,6 +565,11 @@ def _allow(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         print(f"jobos: cannot read {supervisor.settings_path()}: {error}", file=sys.stderr)
         return 1
+    if needs.of_a_package(cfg):
+        print(f"Nothing is asked: the recorder's settings name {cfg['capture']!r}, a capture "
+              "module of a package, and `jobos client allow` asks only for what the modules of "
+              "JobOS need.")
+        return 0
     if system == "darwin":
         return _allow_macos(cfg)
 
