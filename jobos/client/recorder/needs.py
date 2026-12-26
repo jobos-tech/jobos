@@ -186,11 +186,12 @@ def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
                                   "" if found else f"Debian and Ubuntu: apt install {package}"))
         else:
             # Nothing is known about the elements then. Their packages may all be installed, so
-            # none of them is said to be missing.
-            needs.append(Need("gst-inspect-1.0", False,
-                              "without it GStreamer's elements, which read and encode the "
-                              "screen, could not be checked. Debian and Ubuntu: apt install "
-                              "gstreamer1.0-tools, then run this check again"))
+            # none of them is said to be missing. Nor is the program, because the recorder never
+            # starts it: only this check does.
+            needs.append(Need("GStreamer's elements", True,
+                              "they read and encode the screen, and could not be checked without "
+                              "`gst-inspect-1.0`. Debian and Ubuntu: apt install "
+                              "gstreamer1.0-tools, then run this check again", checked=False))
         # The one that the recorder takes, and no other that has them.
         python = linux.holder_python(cfg)
         found = linux.has_bindings(python)

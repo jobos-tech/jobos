@@ -12,6 +12,7 @@ from tests import test_recorder_linux as stand_ins
 from tests import test_recorder_needs as shared
 
 INSPECT = "gst-inspect-1.0"
+ELEMENTS = "GStreamer's elements"
 BINDINGS = "a Python with the D-Bus and GLib bindings"
 SETTING = '"holder_python"'
 
@@ -61,12 +62,13 @@ class OnWayland(stand_ins.Desktop):
     def test_without_the_program_that_tells_one_line_says_what_could_not_be_checked(self):
         (self.bin / INSPECT).unlink()
         found = self.check()
-        self.assertEqual(self.missing(), [INSPECT])
-        self.assertEqual([what for what in found if what.startswith("GStreamer")], [])
-        self.assertEqual(found[INSPECT].detail,
-                         "without it GStreamer's elements, which read and encode the screen, "
-                         "could not be checked. Debian and Ubuntu: apt install "
-                         "gstreamer1.0-tools, then run this check again")
+        self.assertEqual(self.missing(), [])
+        self.assertEqual([what for what in found if what.startswith("GStreamer")], [ELEMENTS])
+        self.assertEqual(found[ELEMENTS], needs.Need(
+            ELEMENTS, True, "they read and encode the screen, and could not be checked without "
+                            "`gst-inspect-1.0`. Debian and Ubuntu: apt install "
+                            "gstreamer1.0-tools, then run this check again", checked=False))
+        self.assertNotIn(INSPECT, found, "it is of use to the check alone")
 
     def test_where_it_tells_each_missing_element_is_named_with_its_package(self):
         self.fact("elements", "videorate\nvideoconvert\nh264parse\n")
