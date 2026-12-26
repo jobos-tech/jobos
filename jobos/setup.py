@@ -21,6 +21,7 @@ import re
 import shlex
 import shutil
 import sys
+import textwrap
 import time
 import unicodedata
 from typing import Callable
@@ -63,6 +64,12 @@ recording of that period is on its way to the server. After that it counts down 
 end."""
 
 _ROLES = {"server": "the JobOS server", "client": "the recorder"}
+
+_WHOLE = re.compile(r"`[^`]*`|(?:(?<=: )jobos|(?:apt|brew|winget) install) [^),]*"
+                    r"|(?<=: )(?:/|[A-Z]:\\).*")
+"""What a person copies from a sentence, and what is therefore printed in one row: what stands
+between backticks, a command that JobOS names without them after a colon or that installs a
+program, and a path after a colon at the end of the sentence."""
 
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
@@ -175,15 +182,35 @@ class Terminal:
         """Whether somebody can be asked: the input is a terminal."""
         return sys.stdin is not None and sys.stdin.isatty()
 
+    def _rows(self, text: str) -> list[str]:
+        """`text` as it is printed, row by row. A terminal goes on in a new row wherever a
+        line reaches its edge, in the middle of a word too. So a line is broken here, at
+        blanks, into rows that end before the terminal's last column. What is to be copied
+        (`_WHOLE`) is not broken, and neither is a word, however long. A line that begins
+        with two blanks belongs to a table and stays as it is. Where the output is no
+        terminal, nothing is broken."""
+        if not sys.stdout.isatty():
+            return [text]
+        room = max(1, shutil.get_terminal_size().columns - 1)
+        rows = []
+        for line in text.split("\n"):
+            # A blank at which no row may end is a character that no text here holds.
+            whole = _WHOLE.sub(lambda found: found[0].replace(" ", "\0"), line)
+            broken = [] if line.startswith("  ") else textwrap.wrap(
+                whole, room, break_long_words=False, break_on_hyphens=False)
+            rows += [row.replace("\0", " ") for row in broken] or [line]
+        return rows
+
     def say(self, text: str = "") -> None:
-        """Print `text` as a line. A progress line told of a wait that is over by now, so
-        the line takes its row: blanks cover the row first, as far as a line may reach
-        (`progress`), and with it what the terminal echoed of a Ctrl-C behind the line."""
+        """Print `text`, in a terminal broken between words (`_rows`). A progress line told of
+        a wait that is over by now, so the text takes its row: blanks cover the row first, as
+        far as a line may reach (`progress`), and with it what the terminal echoed of a
+        Ctrl-C behind the line."""
         if self._progress:
             room = shutil.get_terminal_size().columns - 1
             sys.stdout.write("\r" + " " * room + "\r")
             self._progress = 0
-        print(text, flush=True)
+        print("\n".join(self._rows(text)), flush=True)
 
     def progress(self, text: str) -> None:
         """Show `text` in place of the progress line before it. Only a terminal can replace a
@@ -221,9 +248,13 @@ class Terminal:
                      f"{default + 1}.")
 
     def line(self, question: str) -> str:
-        """Ask `question` and return the line that is typed, without the blanks around it."""
+        """Ask `question` and return the line that is typed behind it, without the blanks
+        around it."""
         self.say()
-        return input(f"{question} ").strip()
+        *above, last = self._rows(question)
+        for row in above:
+            print(row, flush=True)
+        return input(f"{last} ").strip()
 
 
 def short_name(name: str) -> str:

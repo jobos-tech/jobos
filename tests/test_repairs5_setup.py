@@ -224,7 +224,7 @@ class TheRowOfTheWait(unittest.TestCase):
     """The terminal, with a window whose width the test says."""
 
     WAITS = "If this computer closed a recording at 10:20, it is on its way to the server."
-    PICTURE = "This is your screen as it was recorded at 10:15:02: /tmp/acme-20260314T101502.jpg"
+    PICTURE = "This is your screen as it was recorded at 10:15:02: /tmp/acme-20260314.jpg"
 
     def setUp(self):
         self.columns = 80
