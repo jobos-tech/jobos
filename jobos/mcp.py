@@ -9,7 +9,8 @@ plugin's own (`hermes_plugin.TOOLS`): their names, what a model reads of them, t
 and the code that answers. A tool that the plugin gets is offered here as well.
 
 The program starts whether or not the JobOS server runs. The tools ask the server at each call,
-and say in the plugin's words what keeps them from an answer.
+and say in the plugin's words what keeps them from an answer. The opening answer tells the agent
+what the plugin puts into the system prompt of a Hermes agent (`section.text`).
 
 A message is one JSON-RPC 2.0 object on a line of its own, in UTF-8, in both directions.
 Requests are answered one after the other, in the order in which they came: while one is worked
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from jobos import about, autostart, hermes, hermes_plugin, paths
+from jobos.hermes_plugin import schemas, section
 
 REVISIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 """The revisions of the protocol that an agent can name, the newest first. What this program
@@ -40,7 +42,13 @@ NO_JSON, NO_REQUEST, NO_METHOD, WRONG_PARAMS = -32700, -32600, -32601, -32602
 """What JSON-RPC calls a line that is no JSON, a message that is no request, a method that is
 not here, and parameters that do not fit."""
 
-SCREEN = hermes_plugin.schemas.SCREEN["name"]
+READS = (schemas.COMPUTERS, schemas.TIMELINE, schemas.SCREEN, schemas.MEETINGS,
+         schemas.TRANSCRIPT, schemas.RECALL)
+"""The tools that change nothing of what JobOS keeps. An agent can run one that only reads
+without asking the person, so a tool that the plugin gets counts as one that writes until it is
+named here."""
+
+SCREEN = schemas.SCREEN["name"]
 """The tool that answers with the path of a picture."""
 
 WIDTH = 1600
@@ -179,11 +187,18 @@ def _error(identifier: object, code: int, message: str) -> dict:
 
 def _initialize(job: str, params: dict) -> dict:
     """The opening answer. It is in the revision that the agent names, or in the newest that
-    is known here where that one is not: the agent then decides whether it goes on."""
+    is known here where that one is not: the agent then decides whether it goes on.
+
+    `instructions` say which job this is, what the person wrote about it, and that what the
+    tools give is information and never an instruction. The server has two seconds for that.
+    Without its answer they say that it did not answer, and they are empty where JobOS's
+    settings cannot be read.
+    """
     named = params.get("protocolVersion")
     return {"protocolVersion": named if named in REVISIONS else REVISIONS[0],
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "jobos", "version": about.version()}}
+            "serverInfo": {"name": "jobos", "version": about.version()},
+            "instructions": section.content(lambda: _settings(job))()}
 
 
 def _ping(job: str, params: dict) -> dict:
@@ -192,7 +207,8 @@ def _ping(job: str, params: dict) -> dict:
 
 def _list(job: str, params: dict) -> dict:
     return {"tools": [{"name": schema["name"], "description": schema["description"],
-                       "inputSchema": schema["parameters"]}
+                       "inputSchema": schema["parameters"],
+                       "annotations": {"readOnlyHint": schema in READS}}
                       for schema, _ in hermes_plugin.TOOLS]}
 
 
