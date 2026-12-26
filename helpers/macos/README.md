@@ -12,10 +12,12 @@ part of the JobOS package, in
 [`jobos/client/recorder/macos_app`](../../jobos/client/recorder/macos_app), so that an installed
 JobOS can build the application on the Mac it runs on.
 
-Tried on macOS 27.2 on Apple silicon, with the application built by its script as that was
-before `jobos client helper build` existed: the permissions for a recorder started in Terminal,
-and recordings. The command, the offer of `jobos setup` to run it, and the start at login
-through launchd have not been tried on a Mac.
+Tried on macOS 27.2 on Apple silicon, in a virtual machine: `jobos client helper build` and the
+offer of `jobos setup` to run it, the questions of macOS about JobOS and about a terminal,
+recordings by a recorder that starts at login and by one that was started in a terminal, Stop
+Sharing in the menu bar, and builds that differ from the one before them, signed ad hoc and signed
+with one certificate. The microphone heard nothing there. A Mac that is not a virtual machine has
+not been tried, and neither has a second screen.
 
 ## Building
 
@@ -37,6 +39,11 @@ application is missing, and `jobos client check` says whether it is there.
 The command builds the sources of the JobOS that is installed. Nothing builds the application
 anew when JobOS is updated: run the command again for that. It replaces the application as a
 whole, and an application that is there stays as it was when the build fails.
+
+It replaces no application while a recorder runs, because a running recorder loses the screen once
+another application is in the place of the one it works through. `jobos client stop` ends the
+recorder first, and `jobos client autostart on` starts it again if it is the one that starts at
+login.
 
 The recorder takes the first application that is there: the one its settings name, the one in
 `~/Applications`, the one in `/Applications`. To keep it somewhere else,
@@ -62,8 +69,11 @@ and with a directory as its argument it writes `JobOS.app` into that directory.
 macOS ties what a person has allowed to the signature of the application.
 
 - Without further settings the build signs ad hoc (`codesign -s -`), which needs no certificate.
-  An ad hoc signature stands for one exact build. After a rebuild that differs, macOS no longer
-  applies what was allowed before, and the permissions have to be given again.
+  An ad hoc signature stands for one exact build, and what was allowed to one build does not hold
+  for another. macOS does not even ask about the new one while it has its entry for the old one,
+  whose switch in System Settings stands at on and has no effect. So where a build differs from
+  the application that was there, the command has macOS forget that entry and ask about the new
+  one. After a build that changes nothing, what was allowed stays.
 - With `JOBOS_SIGN_IDENTITY` the build signs with that identity from your keychain, given by its
   name or its SHA-1 fingerprint (`security find-identity -p codesigning` lists them):
 
@@ -72,7 +82,9 @@ macOS ties what a person has allowed to the signature of the application.
   ```
 
   A self-signed code-signing certificate is enough. As long as every build is signed with the
-  same certificate, the permissions stay.
+  same certificate, the permissions stay, and the command leaves macOS's entries alone. The first
+  build with the certificate is the exception where an ad hoc one was allowed before it: run
+  `tccutil reset ScreenCapture tech.jobos.recorder` once, then `jobos client allow`.
 
 The application is not notarized. Gatekeeper refuses such an application when a browser has
 downloaded it, which is one more reason to build it where it runs.
@@ -90,20 +102,25 @@ macOS gives a permission to the application that is responsible for a process, a
 one that started the chain of programs. So there are two cases:
 
 - **The recorder is started through the application** (`JobOS run`, below), as the launchd agent
-  of `jobos client autostart on` does it. Then JobOS itself needs the permissions. Open it once
-  to be asked for them:
-
-  ```
-  open -n -W ~/Applications/JobOS.app
-  ```
-
-- **The recorder is started by hand in a terminal.** Then everything it starts counts as part of
-  the terminal application, and that one needs the permissions. To be asked in its name, run
-  this in that terminal; it runs the program inside the bundle, which asks:
+  of `jobos client autostart on` does it. Then JobOS itself needs the permissions. To be asked for
+  them, run
 
   ```
   jobos client allow
   ```
+
+  It has macOS open the application, waits until the screen is allowed, and ends with what macOS
+  allows the application.
+
+- **The recorder is started by hand in a terminal.** Then everything it starts counts as part of
+  the terminal application, and that one needs the permissions. To be asked in its name, run the
+  program inside the bundle in that terminal:
+
+  ```
+  ~/Applications/JobOS.app/Contents/MacOS/JobOS
+  ```
+
+  What you allow then holds for every program that is started in that terminal.
 
 In both cases:
 
@@ -115,10 +132,15 @@ In both cases:
    bypass the system private window picker and directly access your screen and audio". Choose
    Allow. The recording runs while this question is open.
 
-The program waits for up to five minutes and ends as soon as the screen is allowed. macOS shows
-its question for the screen only once. Run the command again if the screen is still not allowed:
-from the second time on the program opens that page of System Settings itself. A microphone that
-was refused can only be turned on in System Settings, under Microphone.
+The program waits for up to five minutes and ends as soon as the screen is allowed. Run the command
+again if it still is not. macOS shows its question for the screen only once, so from the second time
+on the program opens that page of System Settings itself. Where the switch there is on and JobOS
+still may not record, the entry belongs to another build: select it, press the minus sign under the
+list, and run the command again. macOS then asks once more.
+
+A question that nobody answers stays on the screen, and an answer that is given after the program
+has ended counts too. A microphone that was refused can only be turned on in System Settings, under
+Microphone.
 
 Without the microphone the recorder records the screen and what the Mac plays, and its status says
 that your voice is missing. Without the screen it records nothing.
@@ -137,6 +159,8 @@ The program is `JobOS.app/Contents/MacOS/JobOS`.
 | Command | What it does |
 |---|---|
 | `JobOS` | asks for the permissions that are missing, as described above |
+| `JobOS --for PID` | the same, for as long as the process with that number runs |
+| `JobOS agent PLIST` | prints whether macOS starts the launchd agent of that file at login: `on`, `off` where it is switched off under Login Items in System Settings, or `unknown` |
 | `JobOS state` | prints what macOS allows, for example `{"microphone":"granted","screen":true}` |
 | `JobOS screen WIDTH HEIGHT FPS` | writes each changed picture of the main screen as raw NV12 |
 | `JobOS sound` | writes what the Mac plays and the microphone, as packets of 16-bit samples |
@@ -167,16 +191,17 @@ ffmpeg -hide_banner -encoders | grep -E 'h264_videotoolbox|libopus'
 - The application is not notarized, whatever signs it, so it cannot be passed on to another Mac
   through a download.
 - Nothing says that the application is older than the sources of the JobOS that is installed.
-- The start at login, `jobos client autostart on`, has not been tried on a Mac. A recorder that
-  is started from a terminal runs with the terminal's permissions.
+- A recorder that is started from a terminal runs with the terminal's permissions.
 - The application has no icon.
 
 ## Removing it
 
-Delete the application, `~/Applications/JobOS.app`. Two commands remove what macOS keeps for it,
-the permissions and the note that the application has asked before:
+Two commands remove what macOS keeps for the application, the permissions and the note that it has
+asked before. Run them while the application is still there, because macOS looks it up:
 
 ```
 tccutil reset All tech.jobos.recorder
 defaults delete tech.jobos.recorder
 ```
+
+Then delete the application, `~/Applications/JobOS.app`.
