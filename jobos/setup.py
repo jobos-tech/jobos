@@ -489,10 +489,12 @@ class Setup:
     def check(self) -> bool:
         """Step 4: what the recorder needs on this computer, as `jobos client check` lists
         it, without what is there. Nothing is installed here: what is missing is shown with
-        what brings it, and the person has it checked again or goes on without. What could not
-        be looked into is shown too, and nothing is offered for it. The one thing that is
-        built here, if the person wants it, is the helper application for macOS, as `jobos
-        client helper build` builds it. False when the recorder's settings cannot be read."""
+        what brings it, and the person has it checked again or goes on without. Where only a
+        value in the recorder's settings is missing, they are told where the settings are. What
+        could not be looked into is shown too, and nothing is offered for it. The one thing
+        that is built here, if the person wants it, is the helper application for macOS, as
+        `jobos client helper build` builds it. False when the recorder's settings cannot be
+        read."""
         from jobos.client.recorder import macos_build, needs, supervisor
 
         settings = supervisor.settings_path()
@@ -519,8 +521,13 @@ class Setup:
                     built = macos_build.build(None, self.system) == 0
                     if built:
                         continue
-            again = self.offer("JobOS installs nothing itself. What now?", [
-                "I have installed it: check again.", "Go on without it."], 1) == 0
+            if all(need.found for need in found):
+                # What the recorder lacks is a value in its settings, which nobody installs.
+                question, choice = f"The recorder's settings are in {settings}.", "Check again."
+            else:
+                question = "JobOS installs nothing itself."
+                choice = "I have installed it: check again."
+            again = self.offer(f"{question} What now?", [choice, "Go on without it."], 1) == 0
             if not again:
                 return True
 
@@ -668,7 +675,12 @@ class Setup:
 
         Nothing is waited for once the person has not allowed the recording: the recorder
         waits for the person then. Where they have allowed it, the recorder has a minute
-        from the answer on, and the seconds that are left of it are shown."""
+        from the answer on, and the seconds that are left of it are shown.
+
+        A recorder that its settings kept from being started is neither waited for nor
+        described. What keeps it has been said in the place of its start."""
+        if "client" in self.kept:
+            return False
         by_hand = self.started.get("client") == "hand"
         if not records(self.status(), self.clock(), self.held(), self.paused()):
             self.terminal.say("Waiting for the recorder to record.")
