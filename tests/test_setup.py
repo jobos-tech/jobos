@@ -44,6 +44,7 @@ NOW = T0 + 107    # when the tests begin: 193 seconds before the period ends
 CODE = re.compile(r"[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}")
 LEAVE = "Ctrl-C ends the waiting, and the recorder goes on."
 ASKS = setup.Setup.answers      # how the setup asks whether a server answers, unreplaced
+OTHER = setup.Setup.other       # how it asks what else answers at the port, unreplaced
 
 HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names its agent's home."""
 import os
@@ -201,6 +202,8 @@ class Computer(unittest.TestCase):
                 # what a refusal would tell it. One test below does the asking.
                 mock.patch.object(setup.Setup, "answers",
                                   lambda flow: self.served and ASKS(flow)),
+                mock.patch.object(setup.Setup, "other",
+                                  lambda flow: OTHER(flow) if self.served else ""),
                 mock.patch.object(hermes, "program", lambda: None),
                 mock.patch.object(needs, "check", self.check),
                 mock.patch.object(client_cli, "_allow", self.allow)):
@@ -732,7 +735,7 @@ class OnOneComputer(Computer):
 
     def test_a_port_where_nothing_listens_is_asked_and_does_not_answer(self):
         flow = setup.Setup(Person([], True), self.starts)
-        flow.url = self.url
+        flow.dirs, flow.url = self.dirs, self.url
         self.assertIs(ASKS(flow), False)
 
     def test_a_server_that_nobody_starts_ends_the_setup(self):
@@ -787,7 +790,8 @@ class OnOneComputer(Computer):
         code, _, err = self.first_run(job="Acme Ltd", yes=True)
         self.assertEqual(code, 1)
         # It holds a token of its own and not this account's, so it is sent nothing.
-        self.assertEqual(err, f"jobos: {running.no_proof('127.0.0.1', self.port)}\n")
+        self.assertTrue(err.startswith(f"jobos: {running.no_proof('127.0.0.1', self.port)} "),
+                        err)
         self.assertIsNone(pairing.load(self.dirs))
         self.assertEqual(self.records(theirs).jobs(), [], "nothing was added there")
 
@@ -802,9 +806,10 @@ class OnOneComputer(Computer):
                     json.dumps({"listen": f"127.0.0.1:{self.port}"}), encoding="utf-8")
                 self.served = True      # something listens, and the setup asks it itself
                 code, out, err = self.first_run(job="Acme Ltd", yes=True)
-                self.assertEqual((code, err),
-                                 (1, f"jobos: {running.no_proof('127.0.0.1', self.port)}\n"))
-                self.assertIn(f"The JobOS server answers at {self.url}.", out)
+                self.assertEqual(code, 1)
+                self.assertTrue(err.startswith(
+                    f"jobos: {running.no_proof('127.0.0.1', self.port)} "), err)
+                self.assertNotIn(f"The JobOS server answers at {self.url}.", out)
                 self.assertEqual(stand_in.credentials(), [])
                 self.assertEqual(stand_in.requests(),
                                  [("GET", "/v1/health"), ("GET", "/v1/owner/proof")])

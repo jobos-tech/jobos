@@ -63,6 +63,10 @@ ON_ITS_WAY_SECONDS = 30
 recording of that period is on its way to the server. After that it counts down to the next
 end."""
 
+ASKED_EVERY_SECONDS = 10
+"""How often the wait for the first recording asks the server whether it still answers. The wait
+reads the server's records itself, and would not notice that the server has ended."""
+
 _ROLES = {"server": "the JobOS server", "client": "the recorder"}
 
 _WHOLE = re.compile(r"`[^`]*`|(?:(?<=: )jobos|(?:apt|brew|winget) install) [^),]*"
@@ -282,13 +286,15 @@ def pairing_line(text: str) -> tuple[str, str] | None:
     return words[0], words[1]
 
 
-def records(status: object, now: float, held: bool | None = None) -> bool:
+def records(status: object, now: float, held: bool | None = None,
+            paused: bool = False) -> bool:
     """Whether the recorder that wrote `status` is writing the picture and the sound at the
     moment `now`. These are the conditions under which `describe.lines` says that it is
     recording: a recorder whose writers run and which has written no picture yet does not
     record so far. `held` is what the lock on the ring told about a running recorder, as
-    `describe.runs` takes it."""
-    return (describe.runs(status, now, held) and _gate(status) == "recording"
+    `describe.runs` takes it. `paused` is whether recording is paused, which a recorder that
+    records takes up within seconds."""
+    return (not paused and describe.runs(status, now, held) and _gate(status) == "recording"
             and all((status.get(track) or {}).get("state") == "running"
                     for track in ("video", "audio"))
             and not describe.no_picture_yet(status))
@@ -547,17 +553,23 @@ class Setup:
 
     def serve(self) -> bool:
         """Step 5, the server: make sure that one answers on this computer, started here or
-        by the person. False when none does."""
+        by the person. False when none does, and where another program answers in its place."""
         try:
             listen = run.settings(self.dirs).get("listen") or run.DEFAULT_LISTEN
             self.url = f"http://127.0.0.1:{run.parse_listen(listen)[1]}"
         except ValueError as error:
             print(f"jobos: {error}", file=sys.stderr)
             return False
+        # What else answers there is asked first. A server that comes up between the two
+        # questions, as at login, is found by the second and is no other program.
+        other = self.other()
         if self.answers():
             self.started["server"] = "before"
             self.terminal.say(f"The JobOS server answers at {self.url}.")
             return True
+        if other:
+            print(f"jobos: {other}", file=sys.stderr)
+            return False
         by_login = self.start("server")
         if "server" in self.kept:
             # Its entry is installed, and it was not started. Nothing is waited for, and
@@ -645,14 +657,14 @@ class Setup:
         waits for the person then. Where they have allowed it, the recorder has a minute
         from the answer on, and the seconds that are left of it are shown."""
         by_hand = self.started.get("client") == "hand"
-        if not records(self.status(), self.clock(), self.held()):
+        if not records(self.status(), self.clock(), self.held(), self.paused()):
             self.terminal.say("Waiting for the recorder to record.")
         if self.wait_for(self.recorder_runs, BY_HAND_SECONDS if by_hand else WAIT_SECONDS):
             asked = False
             deadline = self.clock() + WAIT_SECONDS
             while True:
                 status, now = self.status(), self.clock()
-                if records(status, now, self.held()):
+                if records(status, now, self.held(), self.paused()):
                     break
                 if not asked and _gate(status) == "consent_needed":
                     asked = True
@@ -683,11 +695,11 @@ class Setup:
         Where this setup has installed the entry that starts the recorder at login, that
         entry is how a recorder that does not run is started. The setup knows what it did,
         and the system is not asked."""
-        status, now, held = self.status(), self.clock(), self.held()
+        status, now, held, paused = self.status(), self.clock(), self.held(), self.paused()
         entry = self.started.get("client") == "login"
-        return (records(status, now, held),
+        return (records(status, now, held, paused),
                 describe.lines(status, now, self.system, entry=entry, held=held,
-                               installed=about.version()))
+                               installed=about.version(), paused=paused))
 
     def allow(self) -> bool:
         """Step 8: say what the system is about to show, and have it asked as `jobos client
@@ -741,7 +753,10 @@ class Setup:
         (`DELIVERY_SECONDS`), and the sentence that ends a wait in which none arrived names
         that moment. The wait itself says what `_waiting` gives for the moment. How the
         waiting is ended is said once before it begins, in a line of its own: the line that
-        is replaced every second has to fit into a row of the terminal."""
+        is replaced every second has to fit into a row of the terminal.
+
+        No recording arrives at a server that has ended. So the wait ends too once the server
+        does not answer (`gone`)."""
         closes = ring.period_end(int(self.clock()))
         second = closes + ring.PERIOD
         until = second + DELIVERY_SECONDS
@@ -755,6 +770,7 @@ class Setup:
             return
         self.terminal.say("Ctrl-C ends the waiting, and the recorder goes on.")
         store = Store(run.store_path(self.dirs))
+        asked = self.clock()
         try:
             try:
                 while True:
@@ -763,6 +779,11 @@ class Setup:
                             and segment["start"] >= self.began]
                     if mine or self.clock() >= until:
                         break
+                    if self.clock() - asked >= ASKED_EVERY_SECONDS:
+                        asked = self.clock()
+                        if not self.answers():
+                            self.gone()
+                            return
                     self.terminal.progress(_waiting(self.clock()))
                     self.sleep(1)
             except KeyboardInterrupt:
@@ -792,6 +813,18 @@ class Setup:
         files.write_atomic(target, picture, private=True)
         self.terminal.say("This is your screen as it was recorded at "
                           f"{_shown(start, '%H:%M:%S')}: {target}")
+
+    def gone(self) -> None:
+        """Say that the server has ended while the first recording was waited for, and what
+        starts it again. Of a server that ran before this setup, the system is asked whether
+        an entry starts it."""
+        by_login = (self.started["server"] == "login"
+                    or self.started["server"] == "before" and self.starter.installed("server"))
+        command = ("`jobos server autostart on`" if by_login else
+                   "`jobos server run` in a terminal")
+        self.terminal.say(f"The JobOS server does not answer at {self.url} any more, so the "
+                          f"waiting has ended: {command} starts it again, and what is recorded "
+                          "until then is kept on this computer.")
 
     def agent(self, local: bool) -> None:
         """Step 11: offer the recordings of the job to the Hermes agent of this computer, as
@@ -917,14 +950,43 @@ class Setup:
         return True
 
     def answers(self) -> bool:
-        """Whether a JobOS server answers on this computer."""
-        api = Api(self.url, timeout=5.0)
+        """Whether the JobOS server of this installation answers on this computer. It alone
+        can show that it holds the owner token. Another program may listen at the address,
+        and answer as a JobOS server does when it is asked whether one runs."""
+        return running.holds_token("127.0.0.1", urlsplit(self.url).port,
+                                   run.owner_token(self.dirs))
+
+    def other(self) -> str:
+        """What there is to say of a program that answers at the server's address and does
+        not turn out to be the server (`answers`). Empty where nothing answers there.
+
+        One that answers as a JobOS server does may be one: this installation's, from before
+        an upgrade, or another account's. What ends such a server is said of it as everywhere
+        (`running.no_proof`)."""
+        port = urlsplit(self.url).port
+        api = Api(self.url, timeout=running.ANSWER_SECONDS)
         try:
-            return bool(api.health().get("ok"))
-        except (Unreachable, Refused):
-            return False
+            jobos_like = bool(api.health().get("ok"))
+        except Refused:
+            jobos_like = False
+        except Unreachable as error:
+            # Where the request failed, the cause says how. A program has the port that closes
+            # the connection or answers without HTTP. Nothing listens at a port that refuses
+            # the connection, and a listener that is only slow may be the server.
+            cause = error.__cause__
+            if isinstance(cause, OSError) and (isinstance(cause, ConnectionRefusedError)
+                                               or not isinstance(cause, ConnectionError)):
+                return ""
+            jobos_like = False
         finally:
             api.close()
+        elsewhere = (f"with the setting listen in {self.dirs.config / 'server.json'}, as in "
+                     "{\"listen\": \"127.0.0.1:8770\"}, and run `jobos setup` again.")
+        if jobos_like:
+            return (f"{running.no_proof('127.0.0.1', port)} Where another program has the port, "
+                    f"give the server another one {elsewhere}")
+        return (f"another program answers at 127.0.0.1:{port}, where the JobOS server would. End "
+                f"that program, or give the server another port {elsewhere}")
 
     def jobs(self) -> list[dict]:
         """The jobs in the server's records of this computer. They are read as the managing
@@ -950,6 +1012,10 @@ class Setup:
         """What the lock on the ring tells about a running recorder, as `jobos client
         status` asks it; None where it does not tell."""
         return client_cli._held(self.dirs)
+
+    def paused(self) -> bool:
+        """Whether recording is paused, by the person or by a share that the person ended."""
+        return pairing.paused_flag(self.dirs).exists()
 
     def recorder_runs(self) -> bool:
         return describe.runs(self.status(), self.clock(), self.held())

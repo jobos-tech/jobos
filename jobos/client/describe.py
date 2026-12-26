@@ -43,6 +43,11 @@ _NOT_RECORDING = {
     "share_ended": "The recorder runs. The desktop has just ended the sharing of the screen.",
 }
 
+_TAKES_A_PAUSE = ("recording", "consent_needed", "locked", "dark", "opening", "share_ended")
+"""The gates that become `paused` once the recorder has looked again after a pause. A computer
+that is not paired, and one at whose screen nobody is logged in, keep their gate through a
+pause. What becomes of a gate that JobOS does not know is not known either."""
+
 
 def size(count: float) -> str:
     """A number of bytes as a person reads it, in steps of a thousand."""
@@ -119,7 +124,8 @@ def from_another(status: dict, installed: str | None) -> bool:
 
 
 def lines(status: object, now: float, system: str = sys.platform, entry: bool = False,
-          held: bool | None = None, installed: str | None = None) -> list[str]:
+          held: bool | None = None, installed: str | None = None,
+          paused: bool | None = None) -> list[str]:
     """The state of the recorder in sentences: whether it runs, whether it records and why
     not, what it reports as wrong, what it had to delete, and whether it was started from
     another JobOS than the installed one.
@@ -127,8 +133,11 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     `entry` is whether the entry that starts the recorder at login is installed, which
     decides the command that the recorder is said to start with. `held` is what the lock on
     the ring told about a running recorder, as `runs` takes it. `installed` is the version
-    of the installed JobOS, as `from_another` takes it. The caller says all three, and
-    nothing is asked here.
+    of the installed JobOS, as `from_another` takes it. `paused` is whether recording is
+    paused at this moment. The recorder writes its status once in a pass, so for some seconds
+    after a pause was made or ended the status tells of the state before; it is not repeated
+    then. With None the caller does not know. The caller says all four, and nothing is asked
+    here.
     """
     start = START_AT_LOGIN if entry else START
     if not isinstance(status, dict) or not status:
@@ -148,7 +157,11 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     else:
         # Without a capture module the signal is the display, and empty while none answers.
         capture, gate = {}, "recording" if status.get("signal") else "no_session"
-    if gate == "recording":
+    if paused and gate in _TAKES_A_PAUSE or paused is False and gate == "paused":
+        change = "pause" if paused else "end of the pause"
+        said = [f"The recorder runs and has not taken up the {change} yet. That takes it a few "
+                "seconds."]
+    elif gate == "recording":
         writers = {"picture": status.get("video") or {}, "sound": status.get("audio") or {}}
         idle = [name for name, writer in writers.items() if writer.get("state") != "running"]
         if idle and all(_starting(writers[name], now) for name in idle):

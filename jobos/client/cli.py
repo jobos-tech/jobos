@@ -264,7 +264,7 @@ def _status(args: argparse.Namespace) -> int:
     entry = ((not runs or describe.from_another(found["recorder"], installed))
              and _starts_at_login())
     for line in describe.lines(found["recorder"], now, entry=entry, held=held,
-                               installed=installed):
+                               installed=installed, paused=found["paused"]):
         print(line)
     if found["paused"]:
         print("Recording is paused. `jobos client resume` allows it again.")
@@ -274,8 +274,11 @@ def _status(args: argparse.Namespace) -> int:
               f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(since))}. What is recorded "
               "waits in the ring until it does.")
     held = found["ring"]
+    # The ring keeps the newest recording of each track, delivered or not.
+    waiting = (f", {len(run.unsent(dirs)) or 'none'} still to be delivered" if held["segments"]
+               else "")
     print(f"{_counted(held['segments'], held['bytes'])} in the ring at "
-          f"{pairing.ring_dir(dirs)}.")
+          f"{pairing.ring_dir(dirs)}{waiting}.")
     return 0
 
 
