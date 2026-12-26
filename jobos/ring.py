@@ -79,6 +79,25 @@ def period_end(start: int) -> int:
     return (start // PERIOD + 1) * PERIOD
 
 
+LATE_SECONDS = 10
+"""How far past the end of its period a segment can reach: the file of the next period is
+opened some seconds after the period began, and the one before goes on until then. The
+server's timeline has the measurements behind the number
+(`jobos.server.timeline.LATE_SECONDS`)."""
+
+
+def may_hold(start: int, ended: int | None, first: int, last: int) -> bool:
+    """Whether the segment that began at `start` may hold a moment from `first` up to,
+    and not including, `last`.
+
+    `ended` is the second in which its recording ended, where that is known: the segment
+    then holds every moment from its start to that second, both included. Where it is not
+    known, the segment may reach the end of its period and `LATE_SECONDS` beyond.
+    """
+    end = period_end(start) + LATE_SECONDS if ended is None else ended
+    return start < last and end >= first
+
+
 @dataclass(frozen=True)
 class Segment:
     name: str
