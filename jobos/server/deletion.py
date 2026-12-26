@@ -70,6 +70,12 @@ AHEAD_SECONDS = 300
 its own clock and asks by it for the time up to now, and that clock can be ahead of the
 server's."""
 
+GRACE_SECONDS = 600
+"""How much further back than the hours a stretch of a recorded computer may begin. The computer
+reckons it from the moment at which a person asks, and by the server's clock more time has passed
+when the request arrives: the command can have waited for the recorder, the request was on its way,
+and the computer's clock can be behind. So a person who asks for exactly the hours gets them."""
+
 EVERY = 3600.0
 """Seconds from one attempt to finish what is not finished to the next."""
 
@@ -330,7 +336,7 @@ class Deletions:
                 raise DeletionError("not_allowed", "on this server only the owner deletes "
                                                    "recordings", 403)
             first, last = self._stretch(body)
-            if first < int(self.clock()) - self.hours * 3600:
+            if first < int(self.clock()) - self.hours * 3600 - GRACE_SECONDS:
                 raise DeletionError(
                     "too_old", f"this stretch begins more than {self.hours} "
                     f"hour{'' if self.hours == 1 else 's'} ago by the server's clock, and what "

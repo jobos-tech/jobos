@@ -347,7 +347,7 @@ class AServerThatStarts(Case):
                 now = int(time.time())
                 had = [self.ask("POST", "/v1/delete", token, {
                     "id": f"{hours:016x}{back:016x}", "from": now - back, "to": now})
-                    for back in (3600 * max(hours, 1) - 60, 3600 * hours + 60)]
+                    for back in (3600 * max(hours, 1) - 60, 3600 * hours + 600 + 60)]
                 self.assertEqual([answer.get("error") for _, answer in had],
                                  [None, "too_old"] if hours else ["not_allowed"] * 2)
                 stop.set()

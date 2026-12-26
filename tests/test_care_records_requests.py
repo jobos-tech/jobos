@@ -101,9 +101,20 @@ class ByAComputer(Case):
                          (400, "bad_request"))
         self.assertEqual(len(self.held(self.client)), 1)
 
-    def test_a_stretch_begins_no_further_back_than_the_setting_says(self):
-        for hours, back, status in ((24, 24 * 3600, 200), (24, 24 * 3600 + 1, 403),
-                                    (1, 3600, 200), (1, 3601, 403), (10 ** 400, NOW, 200)):
+    def test_a_stretch_of_exactly_the_hours_is_taken_when_the_request_was_on_its_way(self):
+        """`--last 24h` is reckoned back from the moment at which a person asks for it. The
+        command can wait for the recorder then, and the request takes its time."""
+        self.deliver(self.client, NOW - 24 * 3600, NOW - 24 * 3600 + 60)
+        self.now = NOW + 30
+        status, answer = self.post({"id": ID, "from": NOW - 24 * 3600, "to": NOW})
+        self.assertEqual((status, answer.get("recordings")), (200, 1))
+        self.assertEqual(self.held(self.client), [])
+
+    def test_a_stretch_begins_up_to_600_seconds_further_back_than_the_setting_says(self):
+        self.now = NOW + 0.9        # a second that has only begun does not count
+        for hours, back, status in ((24, 24 * 3600 + 600, 200), (24, 24 * 3600 + 601, 403),
+                                    (1, 3600 + 600, 200), (1, 3600 + 601, 403),
+                                    (10 ** 400, NOW, 200)):
             with self.subTest(hours=hours, back=back):
                 self.deletions.hours = hours
                 had, answer = self.post({"id": secrets.token_hex(16), "from": NOW - back,
@@ -115,8 +126,9 @@ class ByAComputer(Case):
                                                          "to": NOW})[1]["message"])
 
     def test_with_0_every_request_of_a_computer_is_refused(self):
+        """The 600 seconds open nothing by themselves."""
         self.deletions.hours = 0
-        for first, last in ((NOW - 60, NOW), (NOW, NOW - 60), (T0, NOW)):
+        for first, last in ((NOW - 600, NOW), (NOW - 60, NOW), (NOW, NOW - 60), (T0, NOW)):
             self.assertEqual(self.refused({"id": secrets.token_hex(16), "from": first,
                                            "to": last}), (403, "not_allowed"))
 
@@ -152,8 +164,10 @@ class ByAComputer(Case):
                          {"id", "from", "to"})
         said = " ".join(section.split())
         self.assertIn("24 hours", said)
-        self.assertEqual((deletion.CLIENT_HOURS, deletion.AHEAD_SECONDS), (24, 300))
+        self.assertEqual((deletion.CLIENT_HOURS, deletion.AHEAD_SECONDS, deletion.GRACE_SECONDS),
+                         (24, 300, 600))
         self.assertIn("more than 300 seconds ahead", said)
+        self.assertIn("up to 600 seconds further back", said)
 
     def test_the_document_gives_the_answer_to_a_delivery_that_is_turned_away(self):
         section = protocol.requests()["PUT /v1/segments/<name>"]

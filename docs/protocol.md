@@ -322,7 +322,7 @@ nothing more.
 | 400 | `bad_request` | `id` is missing or has another form, or the body has a field that is none of the three |
 | 400 | `bad_stretch` | `from` or `to` is missing or is no whole number from 0 on, `from` is not before `to`, or `to` is more than 300 seconds ahead of the server's clock |
 | 403 | `not_allowed` | the server's owner lets no client delete anything |
-| 403 | `too_old` | the stretch begins further back than the owner lets a client delete, which is 24 hours unless the owner has set another number. The server counts them by its own clock from the moment at which the request arrives. |
+| 403 | `too_old` | the stretch begins further back than the owner lets a client delete, which is 24 hours unless the owner has set another number. The server counts them by its own clock from the moment at which the request arrives, and takes a stretch that begins up to 600 seconds further back: the client reckoned it before the request was on its way, and by a clock that can be behind. |
 
 ## A delivery in two pieces
 
