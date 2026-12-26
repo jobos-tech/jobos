@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -27,6 +28,9 @@ PASS_BUDGET = 60.0
 LAST_PASS_BUDGET = 20.0
 """Seconds the pass after the recorder's end may spend sending. What it leaves goes with the
 next start."""
+
+LOOK = 1.0
+"""Seconds between two looks for a request (`ask_for_a_pass`) while the loop waits."""
 
 _WAITS = (15.0, 30.0, 60.0, 120.0, 300.0)
 """How long to wait after the first, second, ... failure in a row to reach the server."""
@@ -88,6 +92,25 @@ def unanswered_since(dirs: paths.Dirs, current: pairing.Pairing) -> int | None:
         return None
     since = note.get("since")
     return since if type(since) is int else None
+
+
+def request_file(dirs: paths.Dirs) -> Path:
+    return dirs.state / "deliver-now.request"
+
+
+def ask_for_a_pass(dirs: paths.Dirs) -> None:
+    """Have the upload loop that runs on this computer make its next pass now, and not at the
+    end of its wait. A loop that is in the middle of a pass makes another right after it.
+
+    The request is a file, because Windows has no signal that one program can send another.
+    The loop looks for it while it waits, and removes it. The file holds a word made for this
+    request, by which the loop knows one that it has taken and could not remove. A request
+    that cannot be written is done without: the loop then waits as long as it would have.
+    """
+    try:
+        files.write_json(request_file(dirs), {"id": secrets.token_hex(8)})
+    except OSError:
+        pass
 
 
 def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
@@ -283,9 +306,9 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
     When the server says the pairing was ended, by its owner or by this computer's own
     leaving, the computer forgets the server, which also stops the recorder. A pass that
     fails, because the server is away or a file of this computer cannot be read or written,
-    is tried again later; nothing ends the loop but `stop`. Since when the server has not
-    answered is noted for `jobos client status` (`unanswered`), until it takes a recording
-    or a report again.
+    is tried again later; nothing ends the loop but `stop`. A request for a pass ends any
+    wait of the loop (`ask_for_a_pass`). Since when the server has not answered is noted for
+    `jobos client status` (`unanswered`), until it takes a recording or a report again.
     """
     loop = _Loop(dirs, interval, report_every)
     try:
@@ -304,7 +327,7 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
                 # The disk is full, or another program holds a file this pass needs.
                 wait = loop.failed()
                 log.warning("a pass over the ring failed: %s; trying again in %d s", error, wait)
-            stop.wait(wait)
+            loop.wait(stop, wait)
     finally:
         loop.close()
 
@@ -319,6 +342,7 @@ class _Loop:
         self.failures = 0
         self.reported = float("-inf")
         self.last: Pass | None = None
+        self.taken: str | None = None       # the word of the request that was taken last
 
     def step(self) -> float:
         """One pass. Returns the seconds to wait before the next."""
@@ -362,6 +386,35 @@ class _Loop:
         """Count a failed pass. Returns how long to wait after it."""
         self.failures += 1
         return _WAITS[min(self.failures, len(_WAITS)) - 1]
+
+    def wait(self, stop: threading.Event, seconds: float) -> None:
+        """Wait for `seconds`, or until `stop` is set or a pass is asked for
+        (`ask_for_a_pass`). A request changes nothing in the count of failures: where the
+        pass after it fails as well, the wait that is next in turn follows."""
+        until = time.monotonic() + seconds
+        while not stop.is_set() and not self._asked():
+            left = until - time.monotonic()
+            if left <= 0:
+                return
+            stop.wait(min(left, LOOK))
+
+    def _asked(self) -> bool:
+        """Whether a pass is asked for. A request is taken once, also where its file cannot be
+        removed. A file that cannot be read at the moment is looked at again."""
+        path = request_file(self.dirs)
+        try:
+            request = files.read_json(path)
+        except OSError:
+            return False
+        word = request.get("id") if isinstance(request, dict) else None
+        if not isinstance(word, str) or word == self.taken:
+            return False
+        self.taken = word
+        try:
+            files.remove(path)
+        except OSError:
+            pass   # in use, on Windows; it is known by its word, and asks for nothing more
+        return True
 
     def close(self) -> None:
         if self.api is not None:

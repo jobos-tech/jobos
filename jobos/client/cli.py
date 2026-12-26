@@ -173,7 +173,10 @@ def _deliver_the_last(dirs: paths.Dirs) -> bool:
     pairing has ended nothing delivers it: the next pairing sets it aside.
 
     A recorder that runs has its newest files open. It is made to close them as `jobos
-    client pause` makes it, and its own upload loop delivers them. That is waited for.
+    client pause` makes it, and its own upload loop delivers them. That is waited for. The
+    loop may be in a wait of its own, which lasts for minutes after failures. So it is asked
+    for a pass at once, which sends what is finished, and for another when the recorder has
+    closed its files, some seconds later.
     Where no recorder runs, one pass over the ring is made here, as after a recorder's end.
     Either takes `LEAVE_SECONDS` at most. What is not delivered by then stays in the ring,
     and the caller says so when it counts what was not sent.
@@ -200,8 +203,13 @@ def _deliver_the_last(dirs: paths.Dirs) -> bool:
     paused_here = not flag.exists()
     flag.touch()
     try:
+        run.ask_for_a_pass(dirs)
+        closed = False
         deadline = time.monotonic() + LEAVE_SECONDS
         while run.unsent(dirs) and time.monotonic() < deadline:
+            if not closed and run.closed_for_a_pause(dirs):
+                closed = True
+                run.ask_for_a_pass(dirs)
             time.sleep(0.5)
     except BaseException:
         if paused_here:
