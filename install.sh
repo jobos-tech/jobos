@@ -79,7 +79,12 @@ main() {
     bin=$("$uv" tool dir --bin) || fail "uv did not say where it puts the commands of its tools"
     jobos=$bin/jobos
     had=
-    [ -d "$tools/jobos" ] && had=yes
+    before=
+    if [ -d "$tools/jobos" ]; then
+        had=yes
+        # What the version at the end is held against. A JobOS that does not run has none.
+        before=$("$jobos" --version 2>/dev/null) || before=
+    fi
 
     # Every commit of JobOS carries one version of the package. Where the source is an
     # archive at an address, uv fetches the newer archive, takes the installed JobOS for it
@@ -111,18 +116,23 @@ main() {
         fail "the installed JobOS does not run: $jobos --version failed"
 
     echo
-    echo "Installed: $version"
+    if [ "$version" = "$before" ]; then
+        echo "JobOS was up to date already: $version"
+    else
+        echo "Installed: $version"
+    fi
     if [ -n "$had" ] && [ -z "$upgraded" ]; then
         echo "What was installed beside JobOS, such as the speech recognizer, has to be"
         echo "installed again."
     fi
-    if [ -n "$had" ]; then
+    if [ -n "$had" ] && [ "$version" != "$before" ]; then
         echo "A server or a recorder that is running goes on with the older version until"
-        echo "it is started again: by logging out and in, or by \`jobos client stop\` and"
-        echo "\`jobos server stop\` and then by whatever started them, which for a start at"
-        echo "login is \`jobos server autostart on\` and \`jobos client autostart on\`."
-        return 0
+        echo "it is started again: by \`jobos client stop\` and \`jobos server stop\`, and"
+        echo "then by whatever started them, which for a start at login is"
+        echo "\`jobos server autostart on\` and \`jobos client autostart on\`."
+        echo "\`jobos client status\` says when a recorder is not of the installed version."
     fi
+    [ -z "$had" ] || return 0
     echo "Set this computer up with:"
     echo
     if [ "$(command -v jobos)" = "$jobos" ]; then

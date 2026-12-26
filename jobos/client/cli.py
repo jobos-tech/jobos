@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from jobos import autostart, files, logfile, paths, ring
+from jobos import about, autostart, files, logfile, paths, ring
 from jobos.client import describe, pairing, run
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
 from jobos.client.recorder import macos_build
@@ -255,10 +255,16 @@ def _status(args: argparse.Namespace) -> int:
     else:
         print(f"Paired with {known.server}, recording for {_job(known)}.")
     now, held = time.time(), _held(dirs)
-    # Only a recorder that does not run is told how to start, and only then is the system
-    # asked whether an entry starts it.
-    entry = not describe.runs(found["recorder"], now, held) and _starts_at_login()
-    for line in describe.lines(found["recorder"], now, entry=entry, held=held):
+    runs = describe.runs(found["recorder"], now, held)
+    # Reading the version takes longer than the rest of this command, and only a recorder
+    # that runs is held against it.
+    installed = about.version() if runs else None
+    # How the recorder is started is said of one that does not run and of one that was
+    # started from another JobOS. Only then is the system asked whether an entry starts it.
+    entry = ((not runs or describe.from_another(found["recorder"], installed))
+             and _starts_at_login())
+    for line in describe.lines(found["recorder"], now, entry=entry, held=held,
+                               installed=installed):
         print(line)
     if found["paused"]:
         print("Recording is paused. `jobos client resume` allows it again.")

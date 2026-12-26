@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, cli, paths, setup
+from jobos import about, autostart, cli, paths, setup
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing, recorder
 from jobos.client.recorder import AlreadyRunning, windows
@@ -62,7 +62,8 @@ def runtime():
 
 def status(written, **more):
     """What a recorder that records wrote into its status file at the moment `written`."""
-    said = {"written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(written)),
+    said = {"jobos": about.version(),
+            "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(written)),
             "video": {"state": "running"}, "audio": {"state": "running"},
             "capture": {"gate": "recording", "error": ""}}
     said.update(more)

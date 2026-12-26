@@ -26,7 +26,7 @@ from pathlib import Path
 from unittest import mock
 
 import jobos
-from jobos import cli, files, hermes, paths, ring, setup
+from jobos import about, cli, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing
 from jobos.client import run as client_run
@@ -269,7 +269,8 @@ class Computer(unittest.TestCase):
     def recorder(self, gate=None, state="running"):
         """Let a recorder run on this computer: its status file says this from now on, and
         is written anew whenever the clock moves."""
-        self.recorder_says = {"video": {"state": state}, "audio": {"state": state},
+        self.recorder_says = {"jobos": about.version(),
+                              "video": {"state": state}, "audio": {"state": state},
                               "capture": {"gate": gate or self.gate, "error": ""}}
         self.recorder_writes()
 

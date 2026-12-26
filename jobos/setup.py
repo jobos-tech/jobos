@@ -26,7 +26,7 @@ import unicodedata
 from typing import Callable
 from urllib.parse import urlsplit
 
-from jobos import files, hermes, paths, ring
+from jobos import about, files, hermes, paths, ring
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing
 from jobos.client.api import Api, Refused, Unreachable
@@ -654,7 +654,8 @@ class Setup:
         status, now, held = self.status(), self.clock(), self.held()
         entry = self.started.get("client") == "login"
         return (records(status, now, held),
-                describe.lines(status, now, self.system, entry=entry, held=held))
+                describe.lines(status, now, self.system, entry=entry, held=held,
+                               installed=about.version()))
 
     def allow(self) -> bool:
         """Step 8: say what the system is about to show, and have it asked as `jobos client

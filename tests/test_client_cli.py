@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, cli, files, paths, ring
+from jobos import about, autostart, cli, files, paths, ring
 from jobos.client import api as client_api
 from jobos.client import cli as client_cli
 from jobos.client import pairing
@@ -1156,10 +1156,12 @@ class TwoComputers(unittest.TestCase):
                          {(pairing.ring_dir(self.client_dirs),)})
 
     def recorder_status(self, **more):
-        """The status file of a recorder that runs on the client and wrote it just now."""
+        """The status file of a recorder that runs on the client, was started from the JobOS
+        that is installed, and wrote it just now."""
         root = pairing.ring_dir(self.client_dirs)
         root.mkdir(parents=True, exist_ok=True)
         status = {"written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                  "jobos": about.version(),
                   "video": {"state": "running"}, "audio": {"state": "running"},
                   "capture": {"gate": "recording", "error": ""}}
         status.update(more)

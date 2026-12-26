@@ -17,11 +17,14 @@ STALE_SECONDS = 60
 ended without saying so. Where the lock on the ring tells whether a recorder runs, the age of
 the status is not looked at."""
 
-START = "Start it with: jobos client run"
-START_AT_LOGIN = "Start it with: jobos client autostart on"
-"""How a recorder that does not run is started: by hand in a terminal or, where an entry
-starts it at login, through that entry. `jobos client run` beside an entry would run one
-recorder in a terminal now, and the entry would start another at the next login."""
+BY_HAND, AT_LOGIN = "jobos client run", "jobos client autostart on"
+"""The commands that start a recorder: by hand in a terminal or, where an entry starts it at
+login, through that entry. `jobos client run` beside an entry would run one recorder in a
+terminal now, and the entry would start another at the next login."""
+
+START = f"Start it with: {BY_HAND}"
+START_AT_LOGIN = f"Start it with: {AT_LOGIN}"
+"""What is said of a recorder that does not run, for each of the two."""
 
 _NOT_RECORDING = {
     "unbound": "The recorder runs and waits for this computer to be paired.",
@@ -94,15 +97,25 @@ def no_picture_yet(status: dict) -> bool:
     return isinstance(size, (int, float)) and size < 1
 
 
-def lines(status: object, now: float, system: str = sys.platform,
-          entry: bool = False, held: bool | None = None) -> list[str]:
+def from_another(status: dict, installed: str | None) -> bool:
+    """Whether the recorder that wrote `status` was started from another JobOS than the
+    `installed` one, which the caller names by its version as `jobos --version` gives it. A
+    recorder that does not say what it was started from is older than one that does. With
+    None the caller does not name the installed one, and the answer is no."""
+    return installed is not None and status.get("jobos") != installed
+
+
+def lines(status: object, now: float, system: str = sys.platform, entry: bool = False,
+          held: bool | None = None, installed: str | None = None) -> list[str]:
     """The state of the recorder in sentences: whether it runs, whether it records and why
-    not, what it reports as wrong, and what it had to delete.
+    not, what it reports as wrong, what it had to delete, and whether it was started from
+    another JobOS than the installed one.
 
     `entry` is whether the entry that starts the recorder at login is installed, which
-    decides the command that a recorder that does not run is said to start with. `held` is
-    what the lock on the ring told about a running recorder, as `runs` takes it. The caller
-    says both, and nothing is asked here.
+    decides the command that the recorder is said to start with. `held` is what the lock on
+    the ring told about a running recorder, as `runs` takes it. `installed` is the version
+    of the installed JobOS, as `from_another` takes it. The caller says all three, and
+    nothing is asked here.
     """
     start = START_AT_LOGIN if entry else START
     if not isinstance(status, dict) or not status:
@@ -152,4 +165,11 @@ def lines(status: object, now: float, system: str = sys.platform,
         said.append(f"It has deleted {deleted['files']} recordings "
                     f"({size(deleted.get('bytes') or 0)}) to keep room on the disk, which has "
                     f"{size(status.get('disk_free_bytes') or 0)} free.")
+    if from_another(status, installed):
+        was = status.get("jobos")
+        said.append("The recorder was started from "
+                    + (f"JobOS {was}, and JobOS {installed} is installed." if was else
+                       f"a JobOS that is older than the installed one, {installed}.")
+                    + " To start it again from the installed one: `jobos client stop`, then "
+                      f"`{AT_LOGIN if entry else BY_HAND}`.")
     return said

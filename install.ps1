@@ -54,6 +54,13 @@
         }
     }
 
+    # The version that the `jobos` in the directory $bin gives; nothing where it does not run.
+    function Read-Version($bin) {
+        $jobos = Find-Program "jobos" @($bin)
+        try { if ($jobos) { $said = & $jobos --version 2>$null | Select-Object -Last 1 } } catch { }
+        if ($jobos -and $LASTEXITCODE -eq 0) { $said }
+    }
+
     try {
         # The Python that uv installs JobOS on, and fetches where the computer has none of
         # it. The packages of the speech recognizer are built for it on every system.
@@ -116,6 +123,7 @@
             Write-Host '     autostart on` and `jobos client autostart on`.'
             throw "a program of JobOS runs from $tool, so nothing was changed"
         }
+        $before = if ($had) { Read-Version $bin }
 
         # Every commit of JobOS carries one version of the package. Where the source is an
         # archive at an address, uv fetches the newer archive, takes the installed JobOS for
@@ -138,14 +146,7 @@
             # replaced whole. One that runs is not: were the source not to build, nothing
             # would be left.
             $force = @()
-            $jobos = Find-Program "jobos" @($bin)
-            if ($had) {
-                $runs = $false
-                try {
-                    if ($jobos) { & $jobos --version 2>&1 | Out-Null; $runs = $LASTEXITCODE -eq 0 }
-                } catch { }
-                if (-not $runs) { $force = @("--force") }
-            }
+            if ($had -and -not (Read-Version $bin)) { $force = @("--force") }
             & $uv tool install --python $python --upgrade --reinstall-package jobos @force $from
             if ($LASTEXITCODE -ne 0) { throw "uv could not install JobOS from $from" }
         }
@@ -158,18 +159,21 @@
         }
 
         Write-Host ""
-        Write-Host "Installed: $version"
+        $same = $version -ceq $before
+        if ($same) { Write-Host "JobOS was up to date already: $version" }
+        else { Write-Host "Installed: $version" }
         if ($had -and -not $upgraded) {
             Write-Host "What was installed beside JobOS, such as the speech recognizer, has to be"
             Write-Host "installed again."
         }
-        if ($had) {
+        if ($had -and -not $same) {
             Write-Host 'A server or a recorder that is running goes on with the older version until'
-            Write-Host 'it is started again: by logging out and in, or by `jobos client stop` and'
-            Write-Host '`jobos server stop` and then by whatever started them, which for a start at'
-            Write-Host 'login is `jobos server autostart on` and `jobos client autostart on`.'
-            return
+            Write-Host 'it is started again: by `jobos client stop` and `jobos server stop`, and'
+            Write-Host 'then by whatever started them, which for a start at login is'
+            Write-Host '`jobos server autostart on` and `jobos client autostart on`.'
+            Write-Host '`jobos client status` says when a recorder is not of the installed version.'
         }
+        if ($had) { return }
         Write-Host "Set this computer up with:"
         Write-Host ""
         $named = (Find-Program "jobos") -eq $jobos
