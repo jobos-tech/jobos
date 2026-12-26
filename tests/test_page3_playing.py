@@ -149,10 +149,15 @@ class PairedAnew(Driven):
     def filed(cls, key, first, after, pictures=0, day=0, track="v"):
         """One file of a pairing, from the second `first` to the second `after`, which is the end
         that its client reports. The last picture in it ends `pictures` seconds after that, or
-        before it where the number is negative."""
+        before it where the number is negative. A file of sound is noted as measured, and
+        silent."""
         begin, ended = (DAY + day * 86400 + clock(text) for text in (first, after))
-        cls.store.record_segment(cls.who[key], "acme", ring.segment_name(track, begin), track,
-                                 begin, 1000, "0" * 64, ended=ended)
+        name = ring.segment_name(track, begin)
+        cls.store.record_segment(cls.who[key], "acme", name, track, begin, 1000, "0" * 64,
+                                 ended=ended)
+        if track == ring.AUDIO:
+            cls.store.note_sound(cls.who[key], "acme", name, begin, "0" * 64,
+                                 {"far": 0, "near": 0, "seconds": ended - begin})
         cls.lengths[cls.who[key], begin] = ended - begin + pictures
 
     @classmethod

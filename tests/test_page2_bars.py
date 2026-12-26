@@ -189,6 +189,12 @@ class Driven(unittest.TestCase):
         cls.store.add_job("globex")
         cls.who = {}
         cls.records()
+        # A server that has sound which is not measured lists the meetings only with an ffprobe,
+        # and says so in the place of the list where it finds none (`meetings.listed`). The page
+        # then shows no day. So the sound of a class is measured when it is recorded, and the
+        # class passes on a computer without ffprobe as well.
+        if cls.store.unmeasured(1):
+            raise AssertionError("the records of this class hold sound that is not measured")
 
         cls.service = Service(cls.store, Archive(cls.root), "owner-token-for-tests",
                               ffmpeg=str(cls.root / "no-ffmpeg"))
