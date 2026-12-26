@@ -1,0 +1,25 @@
+# An example of a package that adds a capture module to the recorder of JobOS.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jobos-capture-pattern"
+version = "0.1"
+description = "An example capture module for JobOS that records a test picture and a tone."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# The module imports JobOS, which is there: the package is installed into its environment. It is
+# not named here, because an installer would look for that name in a package index.
+dependencies = []
+
+# What makes the package a capture module of JobOS. The name on the left is the word that the
+# setting `capture` in the recorder's settings chooses the module by. The object on the right is
+# a class that derives from `jobos.client.recorder.shared.Capture`.
+[project.entry-points."jobos.capture"]
+pattern = "jobos_capture_pattern:Pattern"
+
+[tool.setuptools]
+py-modules = ["jobos_capture_pattern"]
