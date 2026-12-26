@@ -1,0 +1,73 @@
+"""`README.md`, read as the repository's site shows it.
+
+A link that names no heading leads a reader to the top of the page, and a fence or a backtick
+without its partner shows prose as code from there on. Neither is seen in the file itself.
+"""
+
+import re
+import unittest
+from pathlib import Path
+
+from jobos.hermes_plugin import schemas
+
+README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+
+# The sections that the pages of the project's website link to. The website is in a repository
+# of its own, so nothing else here says that a heading is needed there.
+LINKED = ("what-it-needs", "installing", "setting-a-computer-up", "the-same-by-hand",
+          "starting-at-login", "looking-at-a-day", "meetings-and-transcripts",
+          "notes-what-is-known-about-a-job", "more-computers",
+          "giving-a-hermes-agent-the-recordings", "the-daily-pass",
+          "what-is-recorded-and-where-it-goes")
+
+
+def fenced(text):
+    """The lines that stand in the fenced blocks of a Markdown text, and the text around
+    them, in which a blank line stands for each block."""
+    inside, around, block = [], [], False
+    for line in text.split("\n"):
+        if re.match(r" *```", line):
+            block = not block
+            around.append("")
+        else:
+            (inside if block else around).append(line)
+    return inside, "\n".join(around)
+
+
+def slug(heading):
+    """The name by which the repository's site addresses a heading of a Markdown file."""
+    kept = "".join(letter for letter in heading.lower()
+                   if letter.isalnum() or letter in " -_")
+    return kept.replace(" ", "-")
+
+
+class Readme(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.inside, cls.around = fenced(README)
+
+    def test_every_fence_and_every_code_span_is_closed(self):
+        self.assertEqual(len(re.findall(r"^ *```", README, re.MULTILINE)) % 2, 0)
+        self.assertIn("jobos setup", self.inside)
+        for paragraph in re.split(r"\n[ \t]*\n", self.around):
+            with self.subTest(paragraph=paragraph[:40]):
+                self.assertEqual(paragraph.count("`") % 2, 0)
+
+    def test_every_section_that_is_linked_to_has_its_heading(self):
+        headings = {slug(line.lstrip("#").strip()) for line in self.around.split("\n")
+                    if re.match(r"#{1,6} ", line)}
+        own = set(re.findall(r"\]\(#([^)]+)\)", README))
+        self.assertTrue(own, "the README links between its own sections")
+        for name in sorted(own.union(LINKED)):
+            with self.subTest(section=name):
+                self.assertIn(name, headings)
+
+    def test_the_table_of_the_tools_names_those_that_the_plugin_has(self):
+        named = re.findall(r"^\| `(jobos_[a-z_]+)` \|", README, re.MULTILINE)
+        self.assertEqual(sorted(named), sorted(
+            value["name"] for value in vars(schemas).values()
+            if isinstance(value, dict) and "name" in value))
+
+
+if __name__ == "__main__":
+    unittest.main()

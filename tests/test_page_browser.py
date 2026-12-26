@@ -24,7 +24,7 @@ from jobos.server import transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
-from tests import test_site as landing
+from tests.test_page_files import Reader
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
 MARKUP = '<img src=x onerror="document.title=1">'
@@ -82,7 +82,7 @@ def loaded(program, home, address, budget=20000):
     if started.returncode != 0 or "<html" not in markup:
         said = err.decode("utf-8", "replace").strip().splitlines()[-1:]
         raise unittest.SkipTest(f"{program} did not show the page: {said}")
-    reader = landing.Reader()
+    reader = Reader()
     reader.feed(markup)
     reader.close()
     return list(reader.root.walk())

@@ -17,10 +17,10 @@ import tempfile
 import tomllib
 import unittest
 import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
 
 from jobos.server import page
-from tests import test_site as landing
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ROOT / "jobos" / "server" / "pagefiles"
@@ -30,18 +30,101 @@ LIMIT = 120_000
 # What stands for the parts of an address that the script fills in.
 PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12", "{task}": "12"}
 
+# Elements that have no end tag.
+VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
+
+
+class Element:
+    """One element of the page: its attributes, and its elements and text in order."""
+
+    def __init__(self, tag, attrs=(), parent=None):
+        self.tag, self.attrs, self.parent = tag, dict(attrs), parent
+        self.children = []
+
+    def walk(self):
+        for child in self.children:
+            if isinstance(child, Element):
+                yield child
+                yield from child.walk()
+
+    def strings(self):
+        for child in self.children:
+            if isinstance(child, Element):
+                yield from child.strings()
+            else:
+                yield child
+
+    def text(self):
+        return " ".join("".join(self.strings()).split())
+
+    def inside(self, tag):
+        at = self.parent
+        while at is not None and at.tag != tag:
+            at = at.parent
+        return at is not None
+
+
+class Reader(HTMLParser):
+    """Builds the tree, and notes every place where a browser would have to guess."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = self.open = Element("#root")
+        self.faults, self.doctype = [], None
+
+    def handle_decl(self, decl):
+        self.doctype = decl
+
+    def handle_starttag(self, tag, attrs):
+        element = Element(tag, attrs, self.open)
+        self.open.children.append(element)
+        if tag not in VOID:
+            self.open = element
+
+    def handle_startendtag(self, tag, attrs):
+        element = Element(tag, attrs, self.open)
+        self.open.children.append(element)
+        # `<x/>` closes an element in SVG. In HTML the slash is ignored and the element
+        # stays open, which is never what the page's author meant.
+        if tag not in VOID and not element.inside("svg"):
+            self.faults.append(f"line {self.getpos()[0]}: <{tag}/> does not close in HTML")
+
+    def handle_endtag(self, tag):
+        if self.open.tag == tag:
+            self.open = self.open.parent
+        else:
+            self.faults.append(
+                f"line {self.getpos()[0]}: </{tag}> while <{self.open.tag}> is open")
+
+    def handle_data(self, data):
+        self.open.children.append(data)
+
 
 def read(name):
     return (FILES / name).read_text(encoding="utf-8")
 
 
 def parse():
-    reader = landing.Reader()
+    reader = Reader()
     reader.feed(read("index.html"))
     reader.close()
     if reader.open is not reader.root:
         reader.faults.append(f"<{reader.open.tag}> is never closed")
     return reader
+
+
+def luminance(color):
+    """The relative luminance of `#rrggbb`, as the accessibility guidelines define it."""
+    def channel(value):
+        value /= 255
+        return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+    red, green, blue = (channel(int(color[at:at + 2], 16)) for at in (1, 3, 5))
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(one, other):
+    light, dark = sorted((luminance(one), luminance(other)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
 
 
 class Markup(unittest.TestCase):
@@ -311,18 +394,7 @@ class Files(unittest.TestCase):
             for text in ("ink", "muted", "accent"):
                 for ground in ("paper", "surface"):
                     with self.subTest(text=scheme[text], ground=scheme[ground]):
-                        self.assertGreaterEqual(landing.contrast(scheme[text], scheme[ground]),
-                                                4.5)
-
-    def test_the_colors_and_the_type_are_those_of_the_landing_page(self):
-        """The two pages belong together. The values are copied, since the server serves
-        nothing but the page's own files."""
-        def values(sheet):
-            return re.findall(r"(--(?:paper|surface|ink|muted|line|accent|sans|serif|mono)):"
-                              r"\s*([^;]+);", sheet)
-        there = values(landing.read("style.css"))
-        self.assertEqual(len(there), 15, "six colors twice, and three faces")
-        self.assertEqual(values(self.css), there)
+                        self.assertGreaterEqual(contrast(scheme[text], scheme[ground]), 4.5)
 
     def test_nothing_moves(self):
         for moving in ("transition", "animation", "scroll-behavior", "smooth"):
