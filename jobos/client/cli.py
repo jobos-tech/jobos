@@ -468,6 +468,8 @@ def _status(args: argparse.Namespace) -> int:
     still = None if known is None else run.standstill(dirs, known)
     if still is not None:
         print(still.why(known.server), still.waits(runs, time.time()))
+    for line in describe.undeleted(deletions.entries(dirs), now):
+        print(line)
     held = found["ring"]
     # The ring keeps the newest recording of each track, delivered or not.
     waiting = (f", {len(run.unsent(dirs)) or 'none'} still to be delivered" if held["segments"]

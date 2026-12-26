@@ -4,6 +4,9 @@ The recorder writes `status.json` into the ring on every pass, and once more whe
 stop. Nothing here asks the recorder itself, so a status can be described while no recorder
 runs and on a computer the status was copied from. Where the caller has asked the lock on the
 ring whether a recorder runs, it says what it was told (`held`).
+
+What a person is told of the deletions that the server has not carried out is here as well
+(`undeleted`).
 """
 
 from __future__ import annotations
@@ -11,6 +14,8 @@ from __future__ import annotations
 import sys
 import time
 from calendar import timegm
+
+from jobos.client.deletions import CLOSED, WAITING, Deletion
 
 STALE_SECONDS = 60
 """A recorder writes its status every few seconds. One whose status is older than this has
@@ -76,6 +81,22 @@ def moment(at: float, now: float) -> str:
     unless that is the date of `now`."""
     there, today = time.localtime(at), time.localtime(now)
     return time.strftime("%H:%M:%S" if there[:3] == today[:3] else "%Y-%m-%d %H:%M:%S", there)
+
+
+def undeleted(kept: list[Deletion], now: float) -> list[str]:
+    """A sentence for each deletion of `kept` that the server has not carried out: one whose
+    request waits, and one that it has refused for good, for as long as that is kept."""
+    said = []
+    for one in kept:
+        what = (f"what this computer recorded from {moment(one.first, now)} to "
+                f"{'now' if one.last is None else moment(one.last, now)}")
+        if one.request == WAITING:
+            said.append(f"A deletion waits for the server at {one.server}: {what} is still to be "
+                        "deleted there. While the recorder runs, it asks the server again by "
+                        "itself.")
+        elif one.request == CLOSED and not one.over(now):
+            said.append(f"The server at {one.server} has not deleted {what}{one.refusal()}")
+    return said
 
 
 def written(status: object) -> float | None:
