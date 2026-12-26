@@ -4,7 +4,12 @@ takes tools from it.
 Hermes Agent has a plugin (`jobos/hermes_plugin`). Many other agents start a program and speak
 with it over its standard input and output, by the Model Context Protocol, and this is that
 program. It runs on the computer that runs the JobOS server, as the account that owns it, and
-serves the one job that its argument names. It offers tools and nothing else.
+serves the one job that its argument names. It offers tools and nothing else, and they are the
+plugin's own (`hermes_plugin.TOOLS`): their names, what a model reads of them, their arguments
+and the code that answers. A tool that the plugin gets is offered here as well.
+
+The program starts whether or not the JobOS server runs. The tools ask the server at each call,
+and say in the plugin's words what keeps them from an answer.
 
 A message is one JSON-RPC 2.0 object on a line of its own, in UTF-8, in both directions.
 Requests are answered one after the other, in the order in which they came: while one is worked
@@ -23,7 +28,7 @@ import os
 import sys
 from typing import BinaryIO
 
-from jobos import about, autostart
+from jobos import about, autostart, hermes, hermes_plugin, paths
 
 REVISIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 """The revisions of the protocol that an agent can name, the newest first. What this program
@@ -175,11 +180,35 @@ def _ping(job: str, params: dict) -> dict:
 
 
 def _list(job: str, params: dict) -> dict:
-    return {"tools": []}
+    return {"tools": [{"name": schema["name"], "description": schema["description"],
+                       "inputSchema": schema["parameters"]}
+                      for schema, _ in hermes_plugin.TOOLS]}
 
 
 def _call(job: str, params: dict) -> dict:
-    raise Refused(WRONG_PARAMS, f"This program has no tool {params.get('name')!r}.")
+    """What a tool answers: its JSON text, marked as an error where that holds `error`."""
+    name, args = params.get("name"), params.get("arguments")
+    handler = next((handler for schema, handler in hermes_plugin.TOOLS
+                    if schema["name"] == name), None)
+    if handler is None:
+        raise Refused(WRONG_PARAMS, f"This program has no tool {name!r}.")
+    if args is None:
+        args = {}
+    if not isinstance(args, dict):
+        raise Refused(WRONG_PARAMS, "`arguments` is not an object.")
+    try:
+        text = handler(_settings(job), args)
+    except Exception as error:      # said as the plugin's tools say it, which never raise
+        text = json.dumps({"error": f"{type(error).__name__}: {error}"})
+    return {"content": [{"type": "text", "text": text}], "isError": "error" in json.loads(text)}
+
+
+def _settings(job: str) -> dict:
+    """What a tool is told: the settings that `jobos hermes install` writes for an agent of
+    this job. They are made at every call, so that a file of JobOS that was corrected counts
+    from the next call on. The protocol has no word for a run on a schedule, which nobody
+    watches, so `scheduled` is false."""
+    return hermes.settings(paths.prepare(paths.dirs()), job) | {"scheduled": False}
 
 
 METHODS = {"initialize": _initialize, "ping": _ping, "tools/list": _list, "tools/call": _call}

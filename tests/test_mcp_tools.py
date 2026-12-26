@@ -1,0 +1,260 @@
+"""The tools that `jobos mcp JOB` offers are those of the Hermes plugin, for the same job and
+with the same answers. The program is the real one, started with pipes, beside a JobOS server
+that runs here."""
+
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from jobos import files, hermes, hermes_plugin, paths, ring
+from jobos.server import run, transcribe
+from jobos.server.store import Store
+from tests import test_hermes_plugin as plugin
+from tests.test_mcp_frame import Case
+
+FURTHER = '''
+import json, sys
+from jobos import cli, hermes_plugin
+
+def shown(settings, args):
+    return json.dumps({"settings": settings, "args": args})
+
+def broken(settings, args):
+    raise RuntimeError("a fault")
+
+hermes_plugin.TOOLS += tuple(
+    ({"name": name, "description": "A tool that is still to come.",
+      "parameters": {"type": "object", "properties": {}, "required": []}}, handler)
+    for name, handler in (("jobos_shown", shown), ("jobos_broken", broken)))
+sys.exit(cli.main())
+'''
+"""The program, with two more tools in the plugin."""
+
+
+def registered(settings):
+    """What the plugin registers with a Hermes that gives it these settings, by the names of
+    the tools: the toolset, the schema and the handler of each."""
+    context = plugin.Context(settings)
+    hermes_plugin.register(context)
+    return context.tools
+
+
+class Served(Case):
+    """A JobOS server in a home of the test's own, with the job `acme` and a computer that is
+    recorded for it."""
+
+    serve, index, video = (plugin.Tools.serve, plugin.Tools.index, plugin.Tools.video)
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.home)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.dirs = paths.prepare(paths.dirs())
+        self.settings_file = self.dirs.config / "server.json"
+        # No recognizer, whatever this computer has: the transcripts are the test's.
+        self.settings_file.write_text('{"transcribe": {"engine": "off"}}', encoding="utf-8")
+        self.serve()
+        self.store = Store(run.store_path(self.dirs))
+        self.addCleanup(self.store.close)
+        self.store.add_job("acme", "Acme Ltd")
+        self.store.add_job("globex", "Globex")
+        self.laptop, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
+        # Two whole periods ago, so that no recording of a test is still to come.
+        now = int(plugin.time.time())
+        self.t0 = now // ring.PERIOD * ring.PERIOD - 2 * ring.PERIOD
+
+    def call(self, program, name, args=None):
+        """What the program answers to a call of a tool: the text of the result, and
+        whether the result is marked as an error."""
+        params = {"name": name} if args is None else {"name": name, "arguments": args}
+        result = program.ask("tools/call", params)["result"]
+        self.assertEqual(sorted(result), ["content", "isError"])
+        self.assertEqual({"type": "text", "text": mock.ANY}, result["content"][0])
+        return result["content"][0]["text"], result["isError"]
+
+    def by_the_plugin(self, program, name, args):
+        """What the plugin's own handler answers, with its pictures where the program has
+        its own."""
+        handler = registered(hermes.settings(self.dirs, "acme"))[name][2]
+        with mock.patch.object(tempfile, "tempdir", str(program.where)):
+            return handler(args, task_id="t1", session_id="s1")
+
+
+class TheList(Case):
+    def test_it_offers_what_the_plugin_registers(self):
+        offered = self.program().ask("tools/list")["result"]["tools"]
+        self.assertEqual(
+            [(tool["name"], tool["description"], tool["inputSchema"]) for tool in offered],
+            [(name, schema["description"], schema["parameters"])
+             for name, (_, schema, _) in registered({}).items()])
+        self.assertIn("jobos_screen", [tool["name"] for tool in offered])
+
+    def test_a_tool_that_the_plugin_gets_is_offered_and_registered(self):
+        program = self.program(start=("-c", FURTHER))
+        offered = [tool["name"] for tool in program.ask("tools/list")["result"]["tools"]]
+        self.assertEqual(offered, [*registered({}), "jobos_shown", "jobos_broken"])
+        further = {"name": "jobos_further"}, lambda settings, args: "{}"
+        with mock.patch.object(hermes_plugin, "TOOLS", (*hermes_plugin.TOOLS, further)):
+            self.assertIn("jobos_further", registered({}))
+
+
+class Calls(Served):
+    def test_each_tool_answers_what_the_plugin_answers(self):
+        self.index(self.laptop, "v", self.t0, ended=self.t0 + 170)
+        [meeting] = self.store.set_meetings("acme", self.laptop.id, self.t0, [
+            {"start": self.t0, "end": self.t0 + ring.PERIOD, "sound": "0" * 64}])["added"]
+        files.write_json(transcribe.kept(self.dirs.data, "acme", meeting)[0], {
+            "engine": "command", "model": None, "language": None, "made_at": self.t0,
+            "input": "0" * 64, "turns": [{"start": self.t0 + 5, "end": self.t0 + 7,
+                                          "side": "them", "text": "Caf\u00e9 \U0001f600."}]})
+        self.store.mark_meeting("acme", meeting, "ready")
+        record = {"kind": "day", "day": "2026-03-14", "title": "A day", "text": "It was recorded."}
+        # Each with the key of its answer that says that something was found or done.
+        asked = {"jobos_computers": ({}, "computers"), "jobos_timeline": ({"days": 2}, "stretches"),
+                 "jobos_meetings": ({"days": 2}, "meetings"),
+                 "jobos_transcript": ({"meeting": meeting}, "text"),
+                 "jobos_recall": ({"words": "recorded"}, "notes"),
+                 "jobos_remember": (record, "replaced")}
+        self.assertEqual({*asked, "jobos_screen"}, {*registered({})}, "a tool is not asked")
+        program = self.program()
+        # The first record of a day is a new note, and each one after it replaces that.
+        self.by_the_plugin(program, "jobos_remember", record)
+        for name, (args, found) in asked.items():
+            with self.subTest(tool=name):
+                text, failed = self.call(program, name, args)
+                self.assertEqual(text, self.by_the_plugin(program, name, args))
+                self.assertTrue(json.loads(text).get(found), text)
+                self.assertIs(failed, False)
+        self.assertEqual(program.end(), (0, b"", ""))
+
+    @unittest.skipUnless(plugin.FFMPEG, "needs ffmpeg")
+    def test_the_screen_is_what_the_plugin_answers_too(self):
+        self.video(self.laptop, self.t0)
+        program = self.program()
+        args = {"at": plugin.local(self.t0 + 2), "computer": "laptop", "width": 160}
+        text, failed = self.call(program, "jobos_screen", args)
+        self.assertEqual(text, self.by_the_plugin(program, "jobos_screen", args))
+        self.assertIs(failed, False)
+        self.assertTrue(json.loads(text)["path"].startswith(str(program.where)), text)
+
+    def test_a_failure_of_a_tool_is_its_sentence_and_marked_as_an_error(self):
+        program = self.program()
+        for name, args, said in (("jobos_timeline", {"day": "tuesday"}, "2026-03-14"),
+                                 ("jobos_screen", {}, "Nothing was recorded"),
+                                 ("jobos_transcript", {"meeting": "none"}, "no meeting 'none'"),
+                                 ("jobos_remember", {"kind": "brief"}, "writes no brief")):
+            with self.subTest(tool=name):
+                text, failed = self.call(program, name, args)
+                self.assertEqual(text, self.by_the_plugin(program, name, args))
+                self.assertIn(said, json.loads(text)["error"])
+                self.assertIs(failed, True)
+
+    def test_an_answer_that_speaks_of_an_error_is_not_one(self):
+        """The mark is by the key `error` of the answer, and not by a word in it."""
+        program = self.program()
+        self.assertIs(self.call(program, "jobos_remember", {
+            "kind": "fact", "title": "error", "text": '"error": every error'})[1], False)
+        text, failed = self.call(program, "jobos_recall", {"words": "error"})
+        self.assertIn("every error", text)
+        self.assertIs(failed, False)
+
+    def test_a_tool_that_there_is_not(self):
+        program = self.program()
+        for name in ("jobos_nothing", "JOBOS_SCREEN", "", None, 7, ["jobos_screen"]):
+            with self.subTest(name=name):
+                error = program.ask("tools/call", {"name": name, "arguments": {}})["error"]
+                self.assertEqual(error["code"], -32602)
+                self.assertIn(repr(name), error["message"])
+        self.assertEqual(program.ask("tools/call")["error"]["code"], -32602)
+
+    def test_arguments_that_are_no_object(self):
+        program = self.program()
+        for args in ([], [1], "days", 7, 0, False):
+            with self.subTest(args=args):
+                error = program.ask("tools/call", {"name": "jobos_computers",
+                                                   "arguments": args})["error"]
+                self.assertEqual(error, {"code": -32602,
+                                         "message": "`arguments` is not an object."})
+        for args in ({}, None):         # `null` is how some programs write that there are none
+            answer = program.ask("tools/call", {"name": "jobos_computers", "arguments": args})
+            self.assertIs(answer["result"]["isError"], False)
+
+    def test_the_server_ends_and_comes_back_between_two_calls(self):
+        program = self.program()
+        text, failed = self.call(program, "jobos_computers")
+        self.assertEqual((json.loads(text)["job"], failed), ("acme", False))
+        self.stop.set()
+        self.thread.join(10)
+        for name, args in plugin.EVERY_TOOL:
+            with self.subTest(tool=name):
+                text, failed = self.call(program, name, args)
+                self.assertIn(f"No JobOS server is running on this computer, according to "
+                              f"{self.dirs.state / 'server.json'}", json.loads(text)["error"])
+                self.assertIs(failed, True)
+        self.serve()        # on another port
+        text, failed = self.call(program, "jobos_computers")
+        self.assertEqual((json.loads(text)["job"], failed), ("acme", False))
+        self.assertEqual(program.end(), (0, b"", ""))
+
+    def test_a_job_that_the_server_does_not_have(self):
+        program = self.program(job="nowhere")
+        text, failed = self.call(program, "jobos_timeline")
+        self.assertEqual((json.loads(text)["error"], failed),
+                         ("there is no job called nowhere", True))
+
+    def test_what_is_only_told_and_not_asked_is_not_done(self):
+        program = self.program()
+        program.say({"jsonrpc": "2.0", "method": "tools/call", "params": {
+            "name": "jobos_remember",
+            "arguments": {"kind": "fact", "title": "A fact", "text": "It holds."}}})
+        text, _ = self.call(program, "jobos_recall", {"kind": "fact"})
+        self.assertEqual(json.loads(text)["notes"], [])
+
+
+class Settings(Case):
+    """What a tool is told: what `jobos hermes install` writes for an agent of the job."""
+
+    def setUp(self):
+        super().setUp()
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.home)}):
+            self.dirs = paths.dirs()
+
+    def result(self, program, name, args):
+        [content] = program.ask("tools/call", {"name": name, "arguments": args})[
+            "result"]["content"]
+        return json.loads(content["text"])
+
+    def test_they_are_those_of_the_plugin_and_no_scheduled_run(self):
+        program = self.program(start=("-c", FURTHER), job="globex")
+        self.assertEqual(self.result(program, "jobos_shown", {"any": 1}), {
+            "settings": hermes.settings(self.dirs, "globex") | {"scheduled": False},
+            "args": {"any": 1}})
+        if os.name == "posix":
+            self.assertEqual([where.stat().st_mode & 0o777 for where in (
+                self.dirs.config, self.dirs.config / "owner-token")], [0o700, 0o600])
+
+    def test_what_keeps_them_from_being_made_is_said_by_the_tool(self):
+        """And the program goes on: once that is corrected, the next call has them."""
+        program = self.program(start=("-c", FURTHER))
+        self.dirs.config.mkdir(parents=True)
+        wrong = self.dirs.config / "server.json"
+        wrong.write_text('{"listen": "nowhere"}', encoding="utf-8")
+        self.assertIn("tools", program.ask("initialize")["result"]["capabilities"])
+        self.assertEqual(self.result(program, "jobos_shown", {}), {
+            "error": "ValueError: an address to listen on is HOST:PORT, not 'nowhere'"})
+        wrong.unlink()
+        self.assertIn("settings", self.result(program, "jobos_shown", {}))
+
+    def test_a_tool_that_raises_does_not_end_the_program(self):
+        program = self.program(start=("-c", FURTHER))
+        answer = program.ask("tools/call", {"name": "jobos_broken"})
+        self.assertEqual(answer, {"result": {"isError": True, "content": [
+            {"type": "text", "text": '{"error": "RuntimeError: a fault"}'}]}})
+        self.assertEqual(program.ask("ping"), {"result": {}})
+
+
+if __name__ == "__main__":
+    unittest.main()
