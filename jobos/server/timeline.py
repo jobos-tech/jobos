@@ -94,9 +94,9 @@ def stretches(store: Store, job: str, start: int | None = None,
     """The job's recordings as stretches of unbroken recording, oldest first, per client.
 
     A segment continues the stretch before it when it begins no more than `LATE_SECONDS`
-    after the end that stretch has so far. That end is where the files were last written,
-    the later of the picture's and the sound's, for the segments whose client said so. So
-    a recorder that was stopped and started again shows as two stretches, also within one
+    after the end that stretch has so far. That end is where the recordings in the files
+    ended, the later of the picture's and the sound's, for the segments whose client said so.
+    So a recorder that was stopped and started again shows as two stretches, also within one
     period. A segment whose end is not known is taken to reach the end of its period: the
     recording stopped somewhere in that period, and only the file itself knows where.
 

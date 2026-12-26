@@ -479,8 +479,8 @@ class Store:
                        size: int, sha256: str, ended: int | None = None) -> None:
         """Note that the archive holds this segment, replacing an earlier upload of its name.
 
-        `ended` is when its file was last written, where the client said so. A segment whose
-        file the server had deleted is in force again.
+        `ended` is when the recording in its file ended, where the client said so. A segment
+        whose file the server had deleted is in force again.
 
         The row gets the next arrival of the records, also where it replaces one: a number
         that is larger than every one given out before. It is given in the transaction that

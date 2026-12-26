@@ -1,12 +1,13 @@
 """How long video is kept: the pass that deletes old picture segments from the archive.
 
-Video is nearly all that an archive holds, roughly a gigabyte per recorded computer and
-working day, and sound is small. So the server's setting `keep_video_days` limits the
-picture segments alone: while the server runs, those whose period ended more than that many
-days ago are deleted, at its start and then once an hour. The file goes and its row in the
-records stays, with a note of when, so the timeline still shows that the computer was
-recorded then, and a question for the screen of such a moment is answered with what
-happened to it. Sound segments are never deleted here.
+Video is most of what an archive holds. With the recorder's defaults, at 1920 by 1080 pixels
+and ten pictures a second at most, eight hours of a desk at work come to about three gigabytes
+of it, and eight hours of a still screen to a third of one, on Debian 13 with GNOME on Wayland.
+So the server's setting `keep_video_days` limits the picture segments alone: while the server
+runs, those whose period ended more than that many days ago are deleted, at its start and then
+once an hour. The file goes and its row in the records stays, with a note of when, so the
+timeline still shows that the computer was recorded then, and a question for the screen of such
+a moment is answered with what happened to it. Sound segments are never deleted here.
 
 Only files that the records name are deleted: each path is worked out from a row, and no
 directory is ever listed to find what to remove.

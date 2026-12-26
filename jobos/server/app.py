@@ -66,7 +66,7 @@ Delivering a segment: each request carries `Content-Range` and `X-JobOS-SHA256`,
 the whole file. `Content-Range: bytes */<total>` with an empty body asks where the upload
 stands; `bytes <first>-<last>/<total>` adds a piece, which must start where the upload stands.
 The answer says how much is `received` and whether the segment is `complete`. A request may
-also carry `X-JobOS-Ended`, the moment the file was last written, in whole seconds since
+also carry `X-JobOS-Ended`, the moment the recording in the file ended, in whole seconds since
 1970: it is kept as the end of the recording when it can be true of a segment of that name,
 and left out of the records otherwise. The delivery succeeds either way.
 """
