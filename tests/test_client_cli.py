@@ -627,7 +627,9 @@ class TwoComputers(unittest.TestCase):
 
             with self.assertLogs("jobos.client", level="WARNING") as logged:
                 store.revoke(paired.id)
-                self.wait_for(lambda: pairing.load(self.client_dirs) is None)
+                # The loop forgets the pairing and says so after that. Both are waited for:
+                # with the pairing alone, the line can come when nobody listens any more.
+                self.wait_for(lambda: pairing.load(self.client_dirs) is None and logged.output)
             self.assertIn("ended this computer's pairing", logged.output[0])
             self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
 
@@ -703,7 +705,8 @@ class TwoComputers(unittest.TestCase):
 
             with self.assertLogs("jobos.client", level="WARNING") as logged:
                 store.leave(paired.id)
-                self.wait_for(lambda: pairing.load(self.client_dirs) is None)
+                # The line comes after the pairing is gone, so it is waited for as well.
+                self.wait_for(lambda: pairing.load(self.client_dirs) is None and logged.output)
             self.assertIn("recording stops", logged.output[0])
             self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
 
