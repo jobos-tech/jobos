@@ -51,11 +51,12 @@ import tempfile
 import threading
 import time
 
-NAMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome")
+from tests import test_page_browser
+
 VARIABLE = "JOBOS_TEST_CHROME"
 MISSING = ("no Chrome was found to run the page scripts in. Install Chrome or Chromium, or "
-           f"set {VARIABLE} to the path of its program (looked on the PATH for: "
-           + ", ".join(NAMES) + ")")
+           f"set {VARIABLE} to the path of its program (looked on the PATH for: google-chrome, "
+           "chromium, chromium-browser, chrome; and on a Mac in /Applications)")
 
 TAB = "tab"
 """What a test passes where the reader's browser takes a tab. There is one page."""
@@ -174,16 +175,11 @@ HIDDEN = r"""
 
 
 def find() -> str | None:
-    """The Chrome these tests run in: the program `JOBOS_TEST_CHROME` names, else the first
-    of `NAMES` on the `PATH`. None where there is none; the tests are then skipped."""
-    named = os.environ.get(VARIABLE)
-    if named:
-        return shutil.which(named)
-    for name in NAMES:
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
+    """The Chrome these tests run in, which is the one that the tests of the server's page find
+    (`tests/test_page_browser.py`). None where there is none, or where `JOBOS_TEST_CHROME` names
+    a program that is not there; the tests are then skipped."""
+    program = test_page_browser.chrome()
+    return shutil.which(program) if program else None
 
 
 class PageError(Exception):

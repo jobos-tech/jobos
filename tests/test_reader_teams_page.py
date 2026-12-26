@@ -760,7 +760,11 @@ class FindingAChrome(unittest.TestCase):
         environment = {"PATH": str(folder)}
         if named is not None:
             environment[reader_chrome.VARIABLE] = named
-        with mock.patch.dict(os.environ, environment):
+        exists = os.path.exists
+        # On a Mac the Chrome among this computer's own applications is no part of the test.
+        with mock.patch.dict(os.environ, environment), mock.patch.object(
+                os.path, "exists",
+                lambda path: not str(path).startswith("/Applications/") and exists(path)):
             if named is None:
                 os.environ.pop(reader_chrome.VARIABLE, None)
             return reader_chrome.find()
