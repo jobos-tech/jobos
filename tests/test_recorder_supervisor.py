@@ -387,7 +387,8 @@ class WriterPasses(Case):
             self.assertEqual(state["state"], "running")
         self.assertIsNone(state["idle_since"])
         self.assertEqual(state, {"state": "running", "alive": True, "restarts": 1,
-                                 "idle_since": None, "last_growth_at": 1010.0,
+                                 "started_at": 1000.0, "idle_since": None,
+                                 "last_growth_at": 1010.0,
                                  "newest_bytes": 200})
 
     def test_a_file_that_stopped_growing_gets_its_writer_restarted_after_a_wait(self):

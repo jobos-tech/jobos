@@ -955,8 +955,9 @@ class Writer:
 
     def _state(self, state: str, alive: bool | None = None) -> dict:
         return {"state": state, "alive": self.alive() if alive is None else alive,
-                "restarts": self.restarts, "idle_since": self.idle_since,
-                "last_growth_at": self.last_growth_at, "newest_bytes": self.last_seen_bytes}
+                "restarts": self.restarts, "started_at": self.started_at,
+                "idle_since": self.idle_since, "last_growth_at": self.last_growth_at,
+                "newest_bytes": self.last_seen_bytes}
 
     def tick(self, have_signal: bool, listing: Listing | None = None) -> dict:
         """One pass over this writer; returns its part of the status file.

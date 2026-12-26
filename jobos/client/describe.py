@@ -17,6 +17,11 @@ STALE_SECONDS = 60
 ended without saying so. Where the lock on the ring tells whether a recorder runs, the age of
 the status is not looked at."""
 
+STARTING_SECONDS = 10
+"""For how long after its start a writer is said to be starting. After a pause, a lock or the
+opening of a share a writer counts as idle until its file is seen to grow. The recorder looks
+every five seconds, and the pass that starts the writers writes a status too."""
+
 BY_HAND, AT_LOGIN = "jobos client run", "jobos client autostart on"
 """The commands that start a recorder: by hand in a terminal or, where an entry starts it at
 login, through that entry. `jobos client run` beside an entry would run one recorder in a
@@ -97,6 +102,14 @@ def no_picture_yet(status: dict) -> bool:
     return isinstance(size, (int, float)) and size < 1
 
 
+def _starting(writer: dict, now: float) -> bool:
+    """Whether the writer that reports this was started a moment ago and runs. One that does
+    not say when, as in the status of an older recorder, is not known to be starting."""
+    at = writer.get("started_at")
+    return (isinstance(at, (int, float)) and 0 <= now - at < STARTING_SECONDS
+            and writer.get("alive") is not False)
+
+
 def from_another(status: dict, installed: str | None) -> bool:
     """Whether the recorder that wrote `status` was started from another JobOS than the
     `installed` one, which the caller names by its version as `jobos --version` gives it. A
@@ -136,9 +149,11 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
         # Without a capture module the signal is the display, and empty while none answers.
         capture, gate = {}, "recording" if status.get("signal") else "no_session"
     if gate == "recording":
-        idle = [name for name, track in (("picture", "video"), ("sound", "audio"))
-                if (status.get(track) or {}).get("state") != "running"]
-        if idle:
+        writers = {"picture": status.get("video") or {}, "sound": status.get("audio") or {}}
+        idle = [name for name, writer in writers.items() if writer.get("state") != "running"]
+        if idle and all(_starting(writers[name], now) for name in idle):
+            said = [f"The recorder runs and is starting to record the {' and the '.join(idle)}."]
+        elif idle:
             said = [f"The recorder runs, but the {' and the '.join(idle)} "
                     f"{'are' if len(idle) > 1 else 'is'} not being written at the moment."]
         elif no_picture_yet(status):
