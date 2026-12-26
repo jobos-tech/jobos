@@ -306,6 +306,11 @@ class Pass:
     `maker` is what makes the transcripts (`jobos.server.transcribe.Maker`). The pass tells
     it of meetings that changed or are gone, looks after it every `TICK` seconds, and ends
     it when the pass ends.
+
+    `lock` is held while the pass writes a measurement down, while it works the meetings out
+    and while it looks after the maker. All of that is short, and measuring, which is not, is
+    done without it. Whoever takes recordings out of the records holds the lock for as long
+    as that lasts: nothing that was found in them is then written down in between.
     """
 
     def __init__(self, store: Store, archive: Archive, settings: dict | None = None,
@@ -314,13 +319,16 @@ class Pass:
         self.archive = archive
         self.clock = clock
         self.maker = maker
+        self.lock = threading.RLock()
         self.ffprobe = probe_for(settings)
         self._said = False
 
     def once(self, stop: threading.Event | None = None) -> dict:
         """One pass. Returns how many segments were `measured` and the identifiers of the
         meetings `added`, `changed` and `removed`."""
-        return {"measured": self._measure(stop), **self._work_out()}
+        measured = self._measure(stop)
+        with self.lock:
+            return {"measured": measured, **self._work_out()}
 
     def _measure(self, stop: threading.Event | None) -> int:
         deadline = time.monotonic() + MEASURE_SECONDS
@@ -339,10 +347,19 @@ class Pass:
                     self._said = True
                 break
             self._said = False
-            self.store.note_sound(segment["client"], segment["job"], segment["name"],
-                                  segment["start"], segment["sha256"], measured)
+            self._publish(segment, measured)
             count += 1
         return count
+
+    def _publish(self, segment: dict, measured: dict | None) -> None:
+        """Write down what was measured of `segment`, a row as `unmeasured` gave it, where the
+        records still hold those bytes. A segment that was removed while it was measured has
+        no measurement, and one that was delivered anew is measured again."""
+        with self.lock:
+            now = self.store.segment(segment["client"], segment["name"])
+            if now is not None and now["sha256"] == segment["sha256"]:
+                self.store.note_sound(segment["client"], segment["job"], segment["name"],
+                                      segment["start"], segment["sha256"], measured)
 
     def _work_out(self) -> dict:
         done: dict[str, list[str]] = {"added": [], "changed": [], "removed": []}
@@ -371,7 +388,8 @@ class Pass:
         its meetings to one bad file."""
         wait = every if self.maker is None else min(every, TICK if tick is None else tick)
         if self.maker is not None:
-            self.maker.begin()
+            with self.lock:
+                self.maker.begin()
         due = time.monotonic()
         try:
             while not stop.is_set():
@@ -383,10 +401,12 @@ class Pass:
                         log.exception("the pass for meetings failed: %s", error)
                 if self.maker is not None:
                     try:
-                        self.maker.tend()
+                        with self.lock:
+                            self.maker.tend()
                     except Exception as error:
                         log.exception("making transcripts failed: %s", error)
                 stop.wait(wait)
         finally:
             if self.maker is not None:
-                self.maker.end()
+                with self.lock:
+                    self.maker.end()

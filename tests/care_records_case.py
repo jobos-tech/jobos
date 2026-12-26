@@ -21,6 +21,9 @@ NOW = T0 + 6 * 3600
 WAIT = 10
 """Seconds after which a thread that should have ended is given up."""
 
+SIZES = {"q": 60_000, "L": 900_000}
+"""The bytes of a side in a period: of a quiet one, and of one in which somebody talked."""
+
 MOMENT = 0.2
 """Seconds that a thread is given to do what it must not do."""
 
@@ -115,3 +118,22 @@ class Case(unittest.TestCase):
     def file(self, client, name: str) -> Path:
         """Where the archive keeps a recording."""
         return self.archive.path(client.job, client.id, name)
+
+    def day(self, client, start: int, periods: str, measured: bool = True) -> list[str]:
+        """Have the server take a sound recording for each letter of `periods`, one period
+        each from `start` on: `q` for a quiet one, `L` for one in which somebody talked, and
+        `.` for a period that was not recorded. Each ends a second before the next begins.
+        Their names. With `measured`, what the pass would have measured of each is noted."""
+        names = []
+        for number, kind in enumerate(periods):
+            begin = start + number * P
+            if kind == ".":
+                continue
+            name = self.deliver(client, begin, begin + P - 1, ring.AUDIO)
+            if measured:
+                self.store.note_sound(client.id, client.job, name, begin,
+                                      self.store.segment(client.id, name)["sha256"],
+                                      {"far": SIZES[kind], "near": SIZES["q"],
+                                       "seconds": float(P)})
+            names.append(name)
+        return names
