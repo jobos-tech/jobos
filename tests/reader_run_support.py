@@ -2,6 +2,12 @@
 
 `Served` is a test with a server of its own: the real listener on a free port of this
 computer, with its records in a temporary place and a clock that the test can set ahead.
+
+`Chrome` is the stand-in browser of the reader's tests (`tests/reader_support.py`) with a
+page in each of its tabs, and with a person who closes a tab, comes to one, or closes the
+browser and starts it again. The page of the application is `Site`, the page in Python on
+which the reading of chats is tested (`tests/test_reader_teams.py`), with words of a test's
+own; every other page is a `Page`, which says what it is and has nothing to read.
 """
 
 from __future__ import annotations
@@ -10,14 +16,28 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from typing import Callable
 
 from jobos import paths
 from jobos.client.api import Api
+from jobos.client.reader import browser, teams
+from jobos.client.reader import teams_scripts as scripts
+from jobos.client.reader.browser import Tab
 from jobos.server import run as server_run
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests.reader_support import StandIn
+from tests.test_reader_teams import Clock, Teams
+
+SIGN_IN = "https://login.example.com/oauth?for=teams"
+ELSEWHERE = "https://portal.example.com/"
+
+MOST_CALLS = 5000
+"""How many steps the stand-in browser takes in one test. A reader that goes round without
+end in time that only the test moves would never fail otherwise."""
 
 
 class Served(unittest.TestCase):
@@ -56,3 +76,180 @@ class Served(unittest.TestCase):
         api = Api(self.url, token, timeout=20, **more)
         self.addCleanup(api.close)
         return api
+
+
+class Page:
+    """A page that is not the application's, or is it and shows no chat. `host` is the one
+    it says it has, which on the browser's own page for an error is not that of the tab's
+    address. A `fault` ends the script that looks at the list, and in a page that is `dead`
+    every script."""
+
+    def __init__(self, host: str, visibility: str = "hidden", fault: Exception | None = None,
+                 dead: bool = False):
+        self.host, self.visibility, self.fault, self.dead = host, visibility, fault, dead
+
+    def evaluate(self, tab, script, argument=None):
+        if self.fault is not None and (self.dead or script == scripts.LIST):
+            raise self.fault
+        if script == scripts.HIDDEN:
+            return self.visibility == "hidden"
+        if script == scripts.LIST:
+            return {"visibility": self.visibility, "title": "A title of the page",
+                    "host": self.host, "rows": []}
+        raise AssertionError("the reader ran a script that acts in a page without a chat")
+
+    def frame(self, tab):
+        pass
+
+    def click(self, tab, selector, right=False):
+        raise AssertionError(f"the reader clicked {selector!r} in a page without a chat")
+
+    def key(self, tab, key):
+        raise AssertionError(f"the reader pressed {key!r} in a page without a chat")
+
+
+class Site(Teams):
+    """The application's page. `words` gives a message by its id other words than the ones
+    it has in `Teams`: its `author`, its `text`, or anything else of it."""
+
+    def __init__(self, clock, *chats, **how):
+        super().__init__(clock, *chats, **how)
+        self.host = teams.HOSTS[0]
+        self.words: dict[str, dict] = {}
+
+    def _list(self, argument):
+        return {**super()._list(argument), "host": self.host}
+
+    def _messages(self, asked):
+        found = super()._messages(asked)
+        for row in found.get("rows", ()):
+            row.update(self.words.get(row["id"], {}))
+        return found
+
+
+class Chrome(StandIn):
+    """The browser, with a page in each tab.
+
+    `leads` gives the page that an address leads to: the one that a new tab or a load of
+    that address shows. It is a function of the address, or one page for every address. A
+    tab that a test puts in with `put` shows the page that the test names.
+
+    `when` holds, for the first, second, ... call of a method, what happens in the browser
+    just before it: `when["evaluate", 2] = lambda: chrome.closes("t1")`.
+
+    A tab that is loaded or closed while the person looks at it fails the test, as a click
+    and a key there do.
+    """
+
+    def __init__(self, leads=None, clock: Clock | None = None):
+        self.passing = clock or Clock()
+        super().__init__(clock=self.passing.monotonic)
+        self.leads: Callable = leads if callable(leads) else lambda url: leads
+        self.pages: dict[str, object] = {}
+        self.when: dict[tuple[str, int], Callable] = {}
+        self._closed: set[str] = set()       # by the person, and not told yet
+        self._sizeless: set[str] = set()     # unloaded once, and drawing nothing since
+
+    # What a test and its person do
+
+    def put(self, url: str, page=None, loaded: bool = True) -> Tab:
+        """A tab of the session's that is there already."""
+        self._opened += 1
+        tab = Tab(f"t{self._opened}", url, "", loaded)
+        self._tabs.append(tab)
+        self.pages[tab.id] = page
+        if not loaded:
+            self._sizeless.add(tab.id)
+        return tab
+
+    def closes(self, identifier: str) -> None:
+        """The person closes a tab."""
+        self._tabs = [tab for tab in self._tabs if tab.id != identifier]
+        self._closed.add(identifier)
+
+    def unloads(self, identifier: str) -> None:
+        """The browser unloads a tab, which has another identifier from then on."""
+        for place, tab in enumerate(self._tabs):
+            if tab.id == identifier:
+                self._opened += 1
+                self._tabs[place] = replace(tab, id=f"t{self._opened}", loaded=False)
+                self.pages[f"t{self._opened}"] = self.pages[identifier]
+                self._sizeless.add(f"t{self._opened}")
+
+    def wakes(self, identifier: str) -> None:
+        """The person comes to an unloaded tab and leaves it again. It is loaded then."""
+        self._tabs = [replace(tab, loaded=True) if tab.id == identifier else tab
+                      for tab in self._tabs]
+
+    def restarts(self) -> None:
+        """The person closes the browser and starts it again. The tool then has a blank tab
+        of its own making, as it has after its session's own list was asked for."""
+        self._tabs.clear()
+        self.put("about:blank", Page(""))
+
+    def shown(self) -> list[tuple[str, str]]:
+        """The tabs that stand open, each with its address."""
+        return [(tab.id, tab.url) for tab in self._tabs]
+
+    def asked(self) -> list[tuple]:
+        """The calls so far, each with the tab or the address it was made for. A script goes
+        by its name, and the frame before a look at the list is left out."""
+        named = {scripts.LIST: "list", scripts.HIDDEN: "hidden", scripts.OPEN: "read"}
+        return [(named.get(call[2], "script"), call[1]) if call[0] == "evaluate"
+                else call for call in self.calls if call[0] != "frame"]
+
+    # The interface
+
+    def open(self, url: str) -> Tab:
+        tab = super().open(url)
+        self.pages[tab.id] = self.leads(url)
+        return tab
+
+    def load(self, tab: Tab, url: str) -> None:
+        super().load(tab, url)
+        self._unseen(tab, "loaded a page in")
+        self.pages[tab.id] = self.leads(url)
+
+    def close(self, tab: Tab) -> None:
+        super().close(tab)
+        self._unseen(tab, "closed")
+
+    def evaluate(self, tab, script, argument=None, seconds=10.0):
+        self.answer = lambda script, argument: self.pages[tab.id].evaluate(tab, script, argument)
+        return super().evaluate(tab, script, argument, seconds)
+
+    def frame(self, tab, seconds=25.0):
+        took = super().frame(tab, seconds)
+        self.pages[tab.id].frame(tab)
+        return took
+
+    def click(self, tab, selector, right=False):
+        super().click(tab, selector, right)
+        self.pages[tab.id].click(tab, selector, right)
+
+    def key(self, tab, key):
+        super().key(tab, key)
+        self.pages[tab.id].key(tab, key)
+
+    def _unseen(self, tab: Tab, what: str) -> None:
+        if getattr(self.pages[tab.id], "visibility", "hidden") != "hidden":
+            raise AssertionError(f"the reader {what} a tab that is shown")
+
+    def _step(self, doing, *call):
+        if len(self.calls) >= MOST_CALLS:
+            raise AssertionError("the reader does not come to an end")
+        event = self.when.pop((call[0], len(self.of(call[0])) + 1), None)
+        if event is not None:
+            event()
+        super()._step(doing, *call)
+
+    def _own(self, tab):
+        for place, own in enumerate(self._tabs):
+            if own.id == tab.id:
+                if tab.id in self._sizeless and self.calls[-1][0] in ("frame", "click"):
+                    raise browser.unloaded()
+                return place
+        if tab.id in self._closed:
+            self._closed.discard(tab.id)
+            raise browser.closed()
+        raise browser.replaced()

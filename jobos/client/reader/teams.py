@@ -39,9 +39,23 @@ from __future__ import annotations
 
 import re
 import time
+from urllib.parse import urlsplit
 
 from jobos.client.reader import teams_scripts as scripts
 from jobos.client.reader.plan import plan as choose
+
+ADDRESS = "https://teams.cloud.microsoft/"
+"""The address that is loaded into the reader's tab."""
+
+HOSTS = ("teams.cloud.microsoft", "teams.microsoft.com")
+"""The hosts of the application. They are those of its commercial service; its other clouds
+have hosts of their own and are not read."""
+
+SIGN_IN = "login."
+"""How the name of a host begins at which the application has the person sign in."""
+
+APPLICATION, SIGN_IN_PAGE, ELSEWHERE = "application", "sign-in", "elsewhere"
+"""What an address leads to, as `place` answers it."""
 
 OPEN_SECONDS = 9.0
 """How long a chat may take to open after the click on it."""
@@ -110,6 +124,19 @@ with a quote or a bracket in it would make the selector, and so the click, mean 
 else."""
 
 MESSAGE_ID = re.compile(scripts.MESSAGE_ID)
+
+
+def place(address: str) -> str:
+    """Whether `address` leads to the application, to its sign-in, or elsewhere. The name of
+    the host decides, and nothing else of the address does: a sign-in carries the
+    application's address in its own."""
+    try:
+        host = urlsplit(address).hostname or ""
+    except ValueError:
+        return ELSEWHERE
+    if host in HOSTS:
+        return APPLICATION
+    return SIGN_IN_PAGE if host.startswith(SIGN_IN) else ELSEWHERE
 
 
 class _Failed(Exception):
