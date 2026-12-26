@@ -77,6 +77,11 @@ PAGE_FAULTS = ("script", "failed", "deadline")
 """The codes of a script that did not run in the page, where the page may be the reason. The
 browser unloads pages and lets them crash, and loading the page again brings it back."""
 
+GONE = {error.code: error for error in (browsers.closed(), browsers.replaced(),
+                                        BrowserError("not_connected", browsers.CLOSED))}
+"""The faults after which the reader's tab is gone, by their codes: the person closed the tab or
+the browser, or the browser was started again."""
+
 EVERY = 60.0
 """Seconds from the start of one pass to the start of the next."""
 
@@ -431,12 +436,13 @@ def make_pass(browser: ChromeUse, api: Api, switched: Switch, clock=time,
 
 
 def _read(browser: Browser, plan: dict, switched: Switch, clock: _Left) -> dict:
-    """The list and the reads of a pass, as `teams.read` gives them. `closed` is true where
-    the person closed the reader's tab meanwhile.
+    """The list and the reads of a pass, as `teams.read` gives them. `gone` is the code of the
+    fault with which the reader's tab went meanwhile, or empty.
 
     The pass ends with its tab. The reads that were made before are kept. The chats after them
     were not reached and did not fail, so they are left out, and so is the one at hand, unless
-    it has a mark to tell of.
+    it has a mark to tell of. A browser that was away for a moment costs the chat at hand and no
+    other, so the tab counts as gone only where nothing after that chat was reached either.
     """
     page = Page(browser, clock)
     rows = page.ready()
@@ -446,11 +452,13 @@ def _read(browser: Browser, plan: dict, switched: Switch, clock: _Left) -> dict:
                            _Up(clock.clock, clock.goes_on))
     finally:
         browser.deadline = None
-    for number, read in enumerate(found["reads"]):
-        if read.get("error") == "closed":
-            return {**found, "closed": True,
-                    "reads": found["reads"][:number] + ([read] if read.get("mark") else [])}
-    return {**found, "closed": False}
+    reads = found["reads"]
+    for number, read in enumerate(reads):
+        if read.get("error") in GONE and all(later.get("skipped") or later.get("error") in GONE
+                                             for later in reads[number + 1:]):
+            return {**found, "gone": read["error"],
+                    "reads": reads[:number] + ([read] if read.get("mark") else [])}
+    return {**found, "gone": ""}
 
 
 def _outcome(found: dict) -> tuple[str, str]:
@@ -461,8 +469,8 @@ def _outcome(found: dict) -> tuple[str, str]:
         return "", ""
     if found["shown"]:
         return _told(_shown())
-    if found["closed"]:
-        return _told(browsers.closed())
+    if found["gone"]:
+        return _told(GONE[found["gone"]])
     if not tried:
         return "", ""
     counts = Counter(read["error"] for read in tried).most_common()

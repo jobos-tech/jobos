@@ -166,6 +166,7 @@ class Chrome(StandIn):
         self.pages: dict[str, object] = {}
         self.when: dict[tuple[str, int], Callable] = {}
         self._closed: set[str] = set()       # by the person, and not told yet
+        self._quit = False
         self._sizeless: set[str] = set()     # unloaded once, and drawing nothing since
 
     # What a test and its person do
@@ -199,10 +200,16 @@ class Chrome(StandIn):
         self._tabs = [replace(tab, loaded=True) if tab.id == identifier else tab
                       for tab in self._tabs]
 
+    def quits(self) -> None:
+        """The person closes the browser. Nothing is asked of it from then on."""
+        self._tabs.clear()
+        self._quit = True
+
     def restarts(self) -> None:
         """The person closes the browser and starts it again. The tool then has a blank tab
         of its own making, as it has after its session's own list was asked for."""
         self._tabs.clear()
+        self._quit = False
         self.put("about:blank", Page(""))
 
     def shown(self) -> list[tuple[str, str]]:
@@ -259,6 +266,8 @@ class Chrome(StandIn):
         event = self.when.pop((call[0], len(self.of(call[0])) + 1), None)
         if event is not None:
             event()
+        if self._quit:
+            raise browser.BrowserError("not_connected", browser.CLOSED)
         super()._step(doing, *call)
 
     def _own(self, tab):

@@ -83,6 +83,17 @@ class Case(Served):
         plan = {"since": 0, "known": {}, "force": [], "limits": tasks.LIMITS, **changes}
         return mock.patch.object(self.server, "reader_plan", return_value=plan)
 
+    def opening(self, number):
+        """Which call of `evaluate` opens the chat with this number. The pass that shows it is
+        made here, and the next one finds the chats as they were, some hours later."""
+        self.make()
+        scripts = [call[2] for call in self.chrome.of("evaluate")]
+        places = [place for place, script in enumerate(scripts, 1)
+                  if script == teams.scripts.OPEN]
+        self.shows(*self.site.chats.values())
+        self.ahead += 7200
+        return places[number - 1]
+
     def words(self, delivery):
         """The outcome of each chat that a delivery tells of."""
         return [(read["id"], "skipped" if read.get("skipped") else read.get("error", "read"),
@@ -240,19 +251,8 @@ class TheTabThatThePersonCloses(Case):
         """The person closes the reader's tab just before a call of the browser."""
         self.chrome.when[name, count] = lambda: self.chrome.closes("t1")
 
-    def opening(self, number):
-        """Which call of `evaluate` opens the chat with this number."""
-        self.make()
-        scripts = [call[2] for call in self.chrome.of("evaluate")]
-        places = [place for place, script in enumerate(scripts, 1)
-                  if script == teams.scripts.OPEN]
-        self.shows(*self.site.chats.values())
-        return places[number - 1]
-
     def test_the_reads_that_were_made_are_delivered(self):
-        second = self.opening(2)
-        self.ahead = 3600
-        self.closes("evaluate", second)
+        self.closes("evaluate", self.opening(2))
         delivery, _ = self.make()
         self.assertIs(delivery["ok"], True)
         self.assertEqual(self.words(delivery), [(A, "read", "")],
@@ -287,6 +287,64 @@ class TheTabThatThePersonCloses(Case):
         self.make()
         self.assertIs(self.make()[0]["ok"], True)
         self.assertEqual(self.chrome.of("open"), [("open", THERE)])
+
+
+class TheBrowserThatGoes(Case):
+    """The person closes the browser while chats are read, or closes it and starts it again. The
+    reader's tab goes with it, so no chat after that is reached."""
+
+    HOW = (("quits", "not_connected"), ("restarts", "replaced"))
+
+    def goes(self, how, call):
+        self.chrome.when["evaluate", call] = getattr(self.chrome, how)
+
+    def test_the_reads_that_were_made_are_delivered(self):
+        for how, _ in self.HOW:
+            with self.subTest(how=how):
+                self.shows(chat(A), chat(B), chat(C))
+                self.goes(how, self.opening(2))
+                delivery, _ = self.make()
+                self.assertIs(delivery["ok"], True)
+                self.assertEqual(self.words(delivery), [(A, "read", "")])
+                self.ahead += 7200
+
+    def test_no_mark_is_told_as_lost_of_a_chat_that_was_not_reached(self):
+        """The chat at hand may have been opened just before, so its mark is told."""
+        for how, code in self.HOW:
+            with self.subTest(how=how):
+                self.shows(*(chat(cid, unread=True) for cid in (A, B, C)))
+                self.goes(how, self.opening(2))
+                self.tasks.events("acme")
+                delivery, _ = self.make()
+                self.assertEqual(self.words(delivery), [(A, "read", ""), (B, code, "lost")])
+                self.ahead += 7200
+        self.assertEqual([(event["kind"], event["title"]) for event in self.tasks.events("acme")],
+                         [("mark_lost", "Chat b")] * 2)
+
+    def test_where_none_was_made_the_pass_says_what_became_of_the_browser(self):
+        for how, told in (("quits", ("not_connected", browser.CLOSED)),
+                          ("restarts", ("failed", browser.replaced().message))):
+            with self.subTest(how=how):
+                self.shows(chat(A), chat(B), chat(C))
+                self.goes(how, 2)
+                self.assertEqual(self.fails(), told)
+                self.assertEqual(self.delivery["reads"], [])
+
+    def test_a_connection_that_was_away_for_a_moment_ends_no_pass(self):
+        self.site.answers["open"] = [fault("not_connected")]
+        delivery, _ = self.make()
+        self.assertEqual(self.words(delivery), [(A, "not_connected", ""), (B, "read", ""),
+                                                (C, "read", "")])
+
+    def test_neither_a_chat_that_the_time_left_out_was_reached(self):
+        call = self.opening(2)
+
+        def closes_late():
+            self.chrome.closes("t1")
+            self.clock.now += tasks.LIMITS["seconds"]
+        self.chrome.when["evaluate", call] = closes_late
+        delivery, _ = self.make()
+        self.assertEqual(self.words(delivery), [(A, "read", "")])
 
 
 class WhatEndsAPass(Case):
