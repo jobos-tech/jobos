@@ -544,11 +544,13 @@ class SeveralBars(Driven):
     START = "job=globex&day=2026-03-14"
 
     # On each day the first second after what the kiosk's ended pairing recorded from 08:00,
-    # and the first second that the pairing in force recorded, until 11:00.
+    # and the first second that the pairing in force recorded, until 11:00: an overlap of an
+    # hour, a pause, an overlap of ten seconds, one of eleven, and a pause of ten.
     DAYS = (("10:00:00", "09:00:00"),
             ("09:00:00", "09:30:00"),
-            ("09:00:00", "09:00:10"),
-            ("09:00:00", "09:00:11"))
+            ("09:00:10", "09:00:00"),
+            ("09:00:11", "09:00:00"),
+            ("09:00:00", "09:00:10"))
 
     @classmethod
     def records(cls):
@@ -583,7 +585,7 @@ class SeveralBars(Driven):
     seen["link kiosk-left"] = await after(function () {
       location.hash = link("globex", 0, WHO["kiosk-left"], "09:45");
     });
-    for (let day = 1; day < 4; day += 1) {
+    for (let day = 1; day < 5; day += 1) {
       await go(link("globex", day));
       seen.bars.push(bars());
     }
@@ -598,6 +600,12 @@ class SeveralBars(Driven):
     seen["link kiosk-first"] = await after(function () {
       location.hash = link("globex", 1, WHO["kiosk-first"], "07:15");
     });
+    await go(link("globex", 2));
+    for (const at of ["08:59:59", "09:00:00", "09:00:05"]) {
+      seen["edge " + at] = await after(function () {
+        location.hash = link("globex", 2, WHO["kiosk-left"], at);
+      });
+    }
     """
 
     def drawn(self, day, name):
@@ -660,24 +668,45 @@ class SeveralBars(Driven):
         step = self.step("link kiosk-first")
         self.assertEqual((step["client"], step["color"]), (first, color(first)))
 
-    def test_at_the_same_time_is_what_the_server_refuses_to_choose_between(self):
+    def test_pairings_that_overlap_as_the_files_of_one_recorder_do_have_one_bar(self):
+        """A recorder goes on with a file until the next one is open, and the server believes
+        an end of up to ten seconds after the file's period. So the recordings of two
+        pairings of one computer can overlap by as much, where the later one sent the file
+        that the earlier one had left. One second more is taken for two computers."""
+        self.assertEqual([len(self.drawn(day, "kiosk")) for day in range(5)], [2, 1, 1, 2, 1])
+
+    def test_a_day_has_two_bars_where_the_server_refuses_to_choose_beyond_ten_seconds(self):
         """`timeline.holding` answers `several_clients` where two of the pairings that it is
-        asked for recorded around the moment. A day on which it does so for any moment is a
-        day with two bars, down to the second."""
+        asked for recorded around the moment. It does so for some seconds also where one
+        pairing closely follows the other, and such a day has one bar. A day has two bars
+        exactly where it does so for a moment more than ten seconds from the one at which the
+        later pairing began."""
         pairings = [self.who["kiosk-left"], self.who["kiosk-force"]]
+        farthest = []
         for day, times in enumerate(self.DAYS):
-            midnight = DAY + day * 86400
-            ended, began = (midnight + clock(text) for text in times)
-            refused = set()
+            ended, began = (DAY + day * 86400 + clock(text) for text in times)
+            refused = [0]
             for at in range(min(ended, began) - 20, max(ended, began) + 20):
                 try:
                     timeline.holding(self.store, "globex", at, pairings)
                 except timeline.TimelineError as error:
-                    refused.add(error.code)
+                    if error.code == "several_clients":
+                        refused.append(abs(at - began))
+            farthest.append(max(refused))
+        self.assertEqual(farthest, [3600, 0, 10, 11, 10])
+        for day, seconds in enumerate(farthest):
             with self.subTest(day=day):
                 self.assertEqual(len(self.drawn(day, "kiosk")),
-                                 2 if "several_clients" in refused else 1)
-        self.assertEqual([len(self.drawn(day, "kiosk")) for day in range(4)], [2, 1, 2, 1])
+                                 2 if seconds > timeline.LATE_SECONDS else 1)
+
+    def test_where_two_overlap_the_later_one_is_asked(self):
+        for at, key in (("08:59:59", "kiosk-left"), ("09:00:00", "kiosk-force"),
+                        ("09:00:05", "kiosk-force")):
+            with self.subTest(clock=at):
+                step = self.step("edge " + at)
+                self.assertEqual((step["at"] - 2 * 86400, step["client"], step["color"]),
+                                 (clock(at), self.who[key], color(self.who[key])))
+                self.assertEqual((step["asked"][0][1], step["trouble"]), ([self.who[key]], ""))
 
     def test_the_page_and_the_server_have_one_measure_of_it(self):
         self.assertEqual(re.findall(r"const LATE = (\d+);", page.file("page.js").decode()),

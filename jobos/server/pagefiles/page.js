@@ -42,9 +42,10 @@
      are asked for from this many seconds before its start. */
   const REACH = 12 * 3600;
 
-  /* Two pairings recorded at the same time where one of them began no more than this many
-     seconds after the other had ended. It is the measure by which the server refuses to
-     choose between two (`LATE_SECONDS` of its timeline). */
+  /* A recorder goes on with a file until the next one is open, and the server believes an
+     end of up to this many seconds after the file's period (`LATE_SECONDS` of its timeline).
+     Where the next pairing of a computer sent a file that the one before had left, the
+     recordings of the two can overlap by as much. */
   const LATE = 10;
 
   /* The tasks of the job are asked for again by themselves after this many milliseconds,
@@ -583,16 +584,17 @@
     })[0];
   }
 
-  /* The computers of which two pairings recorded at the same time on this day. Only the name
-     says that pairings are one computer's, so these are two computers, of which one has
-     ended its pairing since. One bar could not say whose picture a click on it means, and
-     each of the pairings has a bar of its own on such a day. */
+  /* The computers of which two pairings recorded at the same time on this day, for longer
+     than the files of one recorder can overlap. Only the name says that pairings are one
+     computer's, and these are taken for two computers that had one name. One bar could not
+     say whose picture a click on it means, so each of the pairings has a bar of its own on
+     such a day. */
   function doubled(stretches) {
     const found = [];
     stretches.forEach(function (one) {
       stretches.forEach(function (other) {
         if (one.client !== other.client && one.start <= other.start &&
-            other.start <= one.end + LATE &&
+            other.start < one.end - LATE &&
             computerOf(one.client) === computerOf(other.client)) {
           found.push(computerOf(one.client));
         }
@@ -603,8 +605,9 @@
 
   /* The pairing to ask for a moment of a bar: the one whose stretch holds it, or else the
      one that recorded last before it. Both are the one whose stretch was the last to begin
-     by then, because the stretches of one bar follow one another. Where none had begun on
-     this day, and for a moment of another day, it is `client`, the pairing that was named. */
+     by then, because the stretches of one bar follow one another, and where two overlap by
+     some seconds the later one holds them too. Where none had begun on this day, and for a
+     moment of another day, it is `client`, the pairing that was named. */
   function askedOf(client, at) {
     const row = rowOf(client);
     let found = client;
