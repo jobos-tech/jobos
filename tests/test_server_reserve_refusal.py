@@ -1,5 +1,6 @@
 """A server that keeps room free on the disk of its recordings: which pieces it refuses, what
-stays of a delivery that it refused, and that the recorder delivers once there is room again.
+stays of a delivery that it refused, that the recorder delivers once there is room again, and
+what `docs/protocol.md` says of all this.
 
 No disk is filled here. The archive asks for the free room through `archive.free_room`, and a
 `Disk` stands in its place, which has as many bytes free as the test says, less what the archive
@@ -8,6 +9,7 @@ has written since.
 
 import hashlib
 import io
+import re
 import tempfile
 import threading
 import unittest
@@ -21,6 +23,7 @@ from jobos.client.api import Api
 from jobos.client.uploader import PIECE
 from jobos.server import archive
 from jobos.server.archive import ArchiveError
+from tests import test_protocol as protocol
 from tests import test_repairs10_uploader_away as away
 from tests.care_records_case import MOMENT, P, T0, Case, Doing, Held, content
 
@@ -317,6 +320,27 @@ class TheRecorder(away.Case):
 
     def since(self) -> str:
         return client_run._moment(T0)
+
+
+class Document(unittest.TestCase):
+    """What `docs/protocol.md` tells whoever writes a client. That it lists the refusal is held
+    with all the others, by `tests/test_protocol.py`."""
+
+    def test_the_refusals_after_which_a_client_sends_again_are_named_together(self):
+        """They are the ones that the server is to blame for, whose status is 500 or more."""
+        blamed = {error for section in (protocol.sections()["What every request has in common"],
+                                        protocol.requests()["PUT /v1/segments/<name>"])
+                  for status, error in protocol.refusals(section) if status >= 500}
+        self.assertIn("reserve", blamed)
+        [does] = [one for one in protocol.sections()["What a client does"].split("\n- ")
+                  if "sends again after a failure" in one]
+        named = does.partition("the file stays where it is")[0]
+        self.assertEqual(set(re.findall(r"`([a-z_]+)`", named)), blamed)
+
+    def test_it_gives_the_reserve_of_a_server_without_the_setting(self):
+        said = " ".join(protocol.requests()["PUT /v1/segments/<name>"].split())
+        self.assertIn(f"keeps {archive.MIN_FREE_GB} GB of that disk free", said)
+        self.assertIn("`min_free_gb`", said)
 
 
 if __name__ == "__main__":

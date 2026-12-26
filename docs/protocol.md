@@ -258,6 +258,23 @@ same job under the same name is covered as its earlier pairing was, once that on
 pairings in force under one name are two computers to the server. So is a client with another name.
 A deletion of a whole job covers every client of the job, also one that is paired later.
 
+### When the server has no room
+
+The server stops taking recordings before its disk is full. It keeps 5 GB of that disk free, or as
+many gigabytes as its setting `min_free_gb` says, and none where that is 0. It looks at the free
+room each time it is about to write a piece, and refuses with `reserve` one that would leave less.
+Nothing of that piece is written. What arrived of the delivery before stays, so the delivery goes on
+from there once there is room. The server deletes nothing to make room.
+
+Nothing but a piece is refused for this. A question writes nothing, so it is answered as ever, and a
+recording that the server holds is confirmed however little room there is. The pieces of other
+deliveries that arrive at that moment count, so a piece can be refused that is taken a little later,
+and a small piece may still be taken where a larger one is refused.
+
+That room is kept free from recordings alone. The server goes on writing its records and what it
+makes of the recordings, and other programs write on the same disk, so the disk can fill all the
+same. A piece that the server then cannot write is refused with `storage`.
+
 | Status | `error` | When |
 |---|---|---|
 | 401 | `unauthorized` | there is no token, or the server knows no client by it |
@@ -272,7 +289,7 @@ A deletion of a whole job covers every client of the job, also one that is paire
 | 422 | `checksum` | the last byte arrived, and the digest of what arrived is not the one announced. Said to the piece that brings the last byte, and to a question about a delivery whose last byte arrived earlier. The server has dropped all of it: the answer holds `received` with 0, and the delivery begins again at the first byte. |
 | 409 | `incomplete` | two requests for the same delivery crossed, and this one found it changed under it. A question says where it stands now. |
 | 507 | `storage` | the server could not write: its disk is full, or its archive cannot be written. The client keeps the file and tries again later. |
-| 507 | `reserve` | the server keeps some of its disk free, and this piece would leave less than that. Nothing of the piece is written, and what arrived of the delivery before it stays. The client keeps the file and tries again later. |
+| 507 | `reserve` | the server [keeps some of its disk free](#when-the-server-has-no-room), and this piece would leave less than that. What arrived of the delivery before it stays. The client keeps the file and tries again later. |
 
 ## `POST /v1/delete`
 
@@ -459,10 +476,10 @@ transcript.
   until an answer says `complete`. The client that JobOS ships sends pieces of 4 MiB, so a
   connection that breaks costs it no more than that.
 - **It sends again after a failure.** When the server does not answer, or answers with
-  `server` or `storage`, the file stays where it is and the client tries again later, beginning
-  with a question: the server has kept every piece that arrived, and the part of a piece that
-  arrived before a connection broke. The client that JobOS ships waits 15, 30, 60 and 120
-  seconds after failures that follow each other, and 300 seconds from then on.
+  `server`, `storage` or `reserve`, the file stays where it is and the client tries again later,
+  beginning with a question: the server has kept every piece that arrived, and the part of a
+  piece that arrived before a connection broke. The client that JobOS ships waits 15, 30, 60 and
+  120 seconds after failures that follow each other, and 300 seconds from then on.
 - **It follows the refusals of a delivery.** After `out_of_step` it goes on from the
   `received` of that answer. After `checksum`, to a piece or to a question, it begins again at
   the first byte; the client that JobOS ships does so once, asking first where the delivery
