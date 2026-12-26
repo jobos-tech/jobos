@@ -31,8 +31,8 @@ LOOK = client_run.LOOK
 
 
 def waits(*seconds):
-    """Give the upload loop these waits after its failures."""
-    return mock.patch.object(client_run, "_WAITS", seconds)
+    """Give the upload loop these waits after passes that the server did not answer."""
+    return mock.patch.object(client_run, "_AWAY", seconds)
 
 
 class Loops(shared.Computers):

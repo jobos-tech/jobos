@@ -8,6 +8,7 @@ import re
 import secrets
 import threading
 import time
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import jobos
@@ -25,6 +26,11 @@ REPORT_EVERY = 60.0
 PASS_BUDGET = 60.0
 """Seconds one pass may spend sending before the loop looks at its other duties."""
 
+TRY_BUDGET = 1.0
+"""Seconds that the first pass after a failure may spend sending. Only at the end of a pass is it
+known what the server took, and until then `jobos client status` says that it takes nothing. So
+the first pass is a short one, and the next follows at once with the rest."""
+
 LAST_PASS_BUDGET = 20.0
 """Seconds the pass after the recorder's end may spend sending. What it leaves goes with the
 next start."""
@@ -33,7 +39,12 @@ LOOK = 1.0
 """Seconds between two looks for a request (`ask_for_a_pass`) while the loop waits."""
 
 _WAITS = (15.0, 30.0, 60.0, 120.0, 300.0)
-"""How long to wait after the first, second, ... failure in a row to reach the server."""
+"""How long to wait after the first, second, ... failure in a row, where the server refused or a
+file of this computer could not be read or written. The last holds for every failure after it."""
+
+_AWAY = (15.0, 30.0, 60.0)
+"""The same where the server did not answer. A look at a server that is away costs a connection,
+and one that is back is known to be there within a minute."""
 
 ENDED = {"revoked": "the server ended this computer's pairing",
          "left": "this computer's pairing has ended on the server"}
@@ -51,22 +62,88 @@ def unanswered_file(dirs: paths.Dirs) -> Path:
     return dirs.state / "unanswered.json"
 
 
+@dataclass(frozen=True)
+class Standstill:
+    """What the note about a server that does not answer says, and how a person is told."""
+
+    since: int
+    """When the first of the passes in a row was not answered, in seconds since 1970 on this
+    computer's clock."""
+    again: int | None = None
+    """When the recorder makes its next pass. None where the note does not tell: an older JobOS
+    wrote it, or a pass that no other follows by itself."""
+
+    def why(self, server: str) -> str:
+        """The sentence that says why nothing is delivered to `server`, and since when."""
+        return f"The server at {server} has not answered since {_moment(self.since)}."
+
+    def waits(self, runs: bool, now: float) -> str:
+        """The sentence after it: until when what is recorded waits, and when the recorder
+        tries again. `runs` is whether a recorder runs, without which nobody tries.
+
+        A moment that has come by `now` is not named. The pass of that moment is on its way,
+        or the computer has slept through the moment and some of the wait is left. The next
+        try is no more than the longest wait away in either case.
+        """
+        if self.again is None:
+            return "What is recorded waits in the ring until it does."
+        if not runs:
+            return ("What is recorded waits in the ring until the recorder runs and the server "
+                    "answers.")
+        when = f"at {_moment(self.again)}" if self.again > now else "within a minute"
+        return ("What is recorded waits in the ring until it does, and the recorder tries again "
+                f"{when}.")
+
+
+def _moment(seconds: float) -> str:
+    """A moment as a person reads it, by this computer's clock."""
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(seconds))
+
+
+def standstill(dirs: paths.Dirs, current: pairing.Pairing) -> Standstill | None:
+    """What is noted of the server of the pairing `current`. None when it took the last
+    recording or report, when the note is that of another pairing, and when the note cannot
+    be read."""
+    try:
+        note = files.read_json(unanswered_file(dirs))
+    except OSError:
+        return None
+    if not isinstance(note, dict):
+        return None
+    if (note.get("server"), note.get("client")) != (current.server, current.client):
+        return None
+    since, again = note.get("since"), note.get("again")
+    if type(since) is not int:
+        return None
+    return Standstill(since, again if type(again) is int else None)
+
+
+def _keep(dirs: paths.Dirs, current: pairing.Pairing, still: Standstill) -> None:
+    """Write the note. One that cannot be written is done without: what the caller has to tell
+    is that a pass has failed."""
+    known = {name: value for name, value in asdict(still).items() if value is not None}
+    try:
+        files.write_json(unanswered_file(dirs), {"server": current.server,
+                                                 "client": current.client, **known})
+    except OSError:
+        pass
+
+
 def unanswered(dirs: paths.Dirs, current: pairing.Pairing) -> None:
     """Note that the server of the pairing `current` did not answer a pass over the ring
     just now, for `jobos client status` to say. A note of that pairing is left as it is: it
-    tells when the first of the passes in a row was not answered.
+    tells when the first of the passes in a row was not answered, and when the recorder
+    tries next."""
+    if unanswered_since(dirs, current) is None:
+        _keep(dirs, current, Standstill(int(time.time())))
 
-    A note that cannot be written is done without. The pass has failed for the server's
-    silence, and that is what its caller is to hear.
-    """
-    if unanswered_since(dirs, current) is not None:
-        return
-    try:
-        files.write_json(unanswered_file(dirs), {"server": current.server,
-                                                 "client": current.client,
-                                                 "since": int(time.time())})
-    except OSError:
-        pass
+
+def note_next_try(dirs: paths.Dirs, current: pairing.Pairing, at: float) -> None:
+    """Add to the note about the server of `current`, where there is one, that the recorder
+    makes its next pass at the moment `at`."""
+    still = standstill(dirs, current)
+    if still is not None:
+        _keep(dirs, current, replace(still, again=int(at)))
 
 
 def answered(dirs: paths.Dirs) -> None:
@@ -80,18 +157,9 @@ def answered(dirs: paths.Dirs) -> None:
 
 def unanswered_since(dirs: paths.Dirs, current: pairing.Pairing) -> int | None:
     """Since when the server of the pairing `current` has not answered, in seconds since
-    1970 on this computer's clock. None when it took the last recording or report, when the
-    note is that of another pairing, and when the note cannot be read."""
-    try:
-        note = files.read_json(unanswered_file(dirs))
-    except OSError:
-        return None
-    if not isinstance(note, dict):
-        return None
-    if (note.get("server"), note.get("client")) != (current.server, current.client):
-        return None
-    since = note.get("since")
-    return since if type(since) is int else None
+    1970 on this computer's clock. None where nothing is noted of it (`standstill`)."""
+    still = standstill(dirs, current)
+    return still.since if still is not None else None
 
 
 def request_file(dirs: paths.Dirs) -> Path:
@@ -307,8 +375,9 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
     leaving, the computer forgets the server, which also stops the recorder. A pass that
     fails, because the server is away or a file of this computer cannot be read or written,
     is tried again later; nothing ends the loop but `stop`. A request for a pass ends any
-    wait of the loop (`ask_for_a_pass`). Since when the server has not answered is noted for
-    `jobos client status` (`unanswered`), until it takes a recording or a report again.
+    wait of the loop (`ask_for_a_pass`). Since when the server has not answered, and when it
+    is tried next, is noted for `jobos client status` (`standstill`), until it takes a
+    recording or a report again.
     """
     loop = _Loop(dirs, interval, report_every)
     try:
@@ -317,15 +386,15 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
                 wait = loop.step()
                 loop.failures = 0
             except Unreachable as unreachable:
-                wait = loop.failed()
+                wait = loop.failed(_AWAY)
                 if loop.failures == 1:
                     log.warning("%s; segments stay in the ring until it does", unreachable)
             except Refused as refused:
-                wait = loop.failed()
+                wait = loop.failed(_WAITS)
                 log.warning("the server refused: %s; trying again in %d s", refused, wait)
             except OSError as error:
                 # The disk is full, or another program holds a file this pass needs.
-                wait = loop.failed()
+                wait = loop.failed(_WAITS)
                 log.warning("a pass over the ring failed: %s; trying again in %d s", error, wait)
             loop.wait(stop, wait)
     finally:
@@ -359,7 +428,8 @@ class _Loop:
             # What a paused recorder was recording is sent at once: `jobos client leave`
             # waits for it.
             quiet = 0.0 if closed_for_a_pause(dirs) else ring.QUIET
-            self.last = uploader.run_once(budget_seconds=PASS_BUDGET, quiet=quiet)
+            budget = TRY_BUDGET if self.failures else PASS_BUDGET
+            self.last = uploader.run_once(budget_seconds=budget, quiet=quiet)
             if self.last.sent:
                 log.info("%s", sent(self.last))
             # A pass with nothing to send and no report to make has asked the server nothing.
@@ -382,10 +452,14 @@ class _Loop:
             return 0.0
         return 0.0 if self.last.waiting else self.interval
 
-    def failed(self) -> float:
-        """Count a failed pass. Returns how long to wait after it."""
+    def failed(self, waits: tuple[float, ...]) -> float:
+        """Count a failed pass. Returns how long to wait after it, which is the one of `waits`
+        that is in turn, and notes when that wait is over."""
         self.failures += 1
-        return _WAITS[min(self.failures, len(_WAITS)) - 1]
+        wait = waits[min(self.failures, len(waits)) - 1]
+        if self.known is not None:
+            note_next_try(self.dirs, self.known, time.time() + wait)
+        return wait
 
     def wait(self, stop: threading.Event, seconds: float) -> None:
         """Wait for `seconds`, or until `stop` is set or a pass is asked for

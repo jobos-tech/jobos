@@ -284,11 +284,9 @@ def _status(args: argparse.Namespace) -> int:
         print(line)
     if found["paused"]:
         print("Recording is paused. `jobos client resume` allows it again.")
-    since = None if known is None else run.unanswered_since(dirs, known)
-    if since is not None:
-        print(f"The server at {known.server} has not answered since "
-              f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(since))}. What is recorded "
-              "waits in the ring until it does.")
+    still = None if known is None else run.standstill(dirs, known)
+    if still is not None:
+        print(still.why(known.server), still.waits(runs, time.time()))
     held = found["ring"]
     # The ring keeps the newest recording of each track, delivered or not.
     waiting = (f", {len(run.unsent(dirs)) or 'none'} still to be delivered" if held["segments"]
