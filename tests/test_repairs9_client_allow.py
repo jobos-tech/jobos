@@ -80,9 +80,9 @@ class TheCommand(checks.Case):
                 self.configure(capture=word)
                 self.assertEqual(self.allow("linux"), (0, [nothing(word)], ""))
 
-    def test_the_words_of_jobos_have_the_system_asked(self):
+    def test_the_module_of_jobos_has_the_system_asked(self):
         self.recorder_runs()
-        for settings in ({}, {"capture": "auto"}, {"capture": "none"}):
+        for settings in ({}, {"capture": "auto"}):
             self.configure(app=self.app, **settings)
             for system in ("linux", "darwin"):
                 with self.subTest(system, settings=settings), self.assertRaises(Asked):

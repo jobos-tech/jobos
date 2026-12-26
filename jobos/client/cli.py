@@ -571,9 +571,10 @@ def _allow(args: argparse.Namespace) -> int:
     when it is asked to through a file in its state directory; it answers in `capture.json`.
     macOS asks about the helper application, which runs the recorder that starts at login. X11
     and Windows let a program record without asking. What the capture module of a package needs
-    is not known here, so nothing is asked where the settings name one.
+    is not known here, so nothing is asked where the settings name one. Nor is anything asked
+    where they say `none`: no capture module is there to read the request.
     """
-    from jobos.client.recorder import needs, supervisor
+    from jobos.client.recorder import modules, needs, supervisor
 
     dirs = paths.prepare(paths.dirs())
     system = _system()
@@ -590,6 +591,10 @@ def _allow(args: argparse.Namespace) -> int:
         print(f"Nothing is asked: the recorder's settings name {cfg['capture']!r}, a capture "
               "module of a package, and `jobos client allow` asks only for what the modules of "
               "JobOS need.")
+        return 0
+    if cfg.get("capture") == modules.NONE:
+        print("Nothing is asked: the recorder's settings say `\"capture\": \"none\"`, and the "
+              "recorder then records what they name without asking the system for anything.")
         return 0
     if system == "darwin":
         return _allow_macos(cfg)

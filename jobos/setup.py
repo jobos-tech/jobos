@@ -729,22 +729,22 @@ class Setup:
     def allow(self) -> bool:
         """Step 8: say what the system is about to show, and have it asked as `jobos client
         allow` asks it. X11 and Windows ask nothing, and their recorder never says that it
-        waits for this. Where the settings name the capture module of a package, or cannot be
-        read, the command asks nothing and says why, and nothing is said before it. False where
-        the recording is not allowed after this, which only the person can change.
+        waits for this. Where the settings name the capture module of a package or none, or
+        cannot be read, the command asks nothing and says why, and nothing is said before it.
+        False where the recording is not allowed after this, which only the person can change.
 
         macOS is asked about the helper application, which runs the recorder that starts at
         login. A recorder that the person started in a terminal has the terminal's permissions,
         and what the application may do is of no use to it. The program inside the application
         asks in the name of the terminal that it is run in, so that program is named then. The
         person has as long for it as for a program that they start by hand."""
-        from jobos.client.recorder import macos, needs, supervisor
+        from jobos.client.recorder import macos, modules, supervisor
 
         try:
             cfg = supervisor.load_config(supervisor.settings_path())
         except (OSError, ValueError):
             cfg = None
-        if cfg is None or needs.of_a_package(cfg):
+        if cfg is None or cfg.get("capture") != modules.AUTO:
             return client_cli._allow(argparse.Namespace()) == 0
         if self.system == "darwin" and self.started.get("client") == "hand":
             app = macos.app_program(cfg)
