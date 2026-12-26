@@ -1,9 +1,9 @@
 # jobos-engine-fixed
 
 An example of a speech-recognition engine for JobOS that is a Python package of its own. It
-recognizes nothing: of any sound it says that the same few words were said. It is there to
-be copied by whoever wants transcripts from a recognizer that JobOS does not know, and its
-two files say what each of their parts is for.
+recognizes nothing: of any sound it says that the same few words were said where the sound
+begins. It is there to be copied by whoever wants transcripts from a recognizer that JobOS
+does not know, and its two files say what each of their parts is for.
 
 An engine is installed into the environment that JobOS is installed in. With uv, from the
 directory that holds a clone of JobOS:

@@ -1,7 +1,7 @@
 """An example of a speech-recognition engine for JobOS that comes as a package of its own.
 
-It recognizes nothing: of any sound it says that the same few words were said in its first
-second. What it shows is everything that a real engine has. `pyproject.toml` beside this
+It recognizes nothing: of any sound it says that the same few words were said where the sound
+begins. What it shows is everything that a real engine has. `pyproject.toml` beside this
 file names the class below in the entry-point group `jobos.engines` under the word
 `fixed-words`, and JobOS uses it where the server's settings say
 
@@ -15,7 +15,15 @@ engine may take its time there, and the place to load a model is the first call 
 `transcribe`.
 """
 
+import wave
+
 WORDS = "These words are fixed."
+
+SILENT_PEAK = 1
+"""The largest sample, in steps of 16-bit sound, that is silence. JobOS drops a piece whose
+stretch of the file has no larger one, and this is the number that it goes by: `SILENT_PEAK`
+in `jobos/server/transcribe.py`. It is written here again because an engine imports nothing
+of JobOS."""
 
 
 class FixedWords:
@@ -48,6 +56,16 @@ class FixedWords:
 
         The answer is a list of pieces, each with `start` and `end` in seconds from the
         start of the file and its `text`. JobOS drops a piece that lies where the file is
-        silent, which is why these words are kept only on a side that has sound in its
-        first second."""
-        return [{"start": 0.0, "end": 1.0, "text": self.words}]
+        silent, and a meeting that it finds most often begins with silence. So these words
+        stand in the second that begins with the first sound. Of a file without sound the
+        answer is an empty list, as that of a recognizer that hears nothing in it."""
+        with wave.open(str(path), "rb") as sound:
+            rate, passed = sound.getframerate(), 0
+            # One second of the file at a time, as numbers.
+            while second := memoryview(sound.readframes(rate)).cast("h"):
+                for number, sample in enumerate(second, passed):
+                    if abs(sample) > SILENT_PEAK:
+                        start = number / rate
+                        return [{"start": start, "end": start + 1.0, "text": self.words}]
+                passed += len(second)
+        return []

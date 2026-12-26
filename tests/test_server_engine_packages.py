@@ -838,16 +838,16 @@ class Example(unittest.TestCase):
         with self.assertNoLogs("jobos.server", "WARNING"):
             engine, missing = engines.choose(settings("fixed-words"))
         self.assertEqual((engine.name, engine.model, missing), ("fixed-words", None, None))
-        heard = engine.transcribe(Path("far.wav"), "en", ["Acme"])
-        self.assertEqual(heard, engine.transcribe(Path("near.wav"), None, []),
-                         "the same for any sound")
+        far = built_in.sound_file(self.packages.root / "far.wav", [3000] * 16000)
+        near = built_in.sound_file(self.packages.root / "near.wav", [-200] * 48000)
+        heard = engine.transcribe(far, "en", ["Acme"])
+        self.assertEqual(heard, engine.transcribe(near, None, []), "the same for any sound")
         self.assertEqual(engines.pieces(heard, "The example"), heard)
         self.assertTrue(heard[0]["text"].strip())
         # The words are a setting of its own, which reaches it with the others.
         self.packages.restart()
         engine, _ = engines.choose(settings("fixed-words", fixed_words="Other words."))
-        self.assertEqual([piece["text"] for piece in engine.transcribe(Path("far.wav"))],
-                         ["Other words."])
+        self.assertEqual([piece["text"] for piece in engine.transcribe(far)], ["Other words."])
 
     def test_its_module_is_the_one_file_that_its_pyproject_packs(self):
         module = self.entries["fixed-words"].partition(":")[0]
@@ -886,11 +886,11 @@ class Example(unittest.TestCase):
                 "settings": settings("fixed-words"), "work": str(work)}
         document = transcribe.make(task)
         self.assertEqual((document["engine"], document["model"]), ("fixed-words", None))
-        # The engine says the same of both sides. What it says of the side that is silent
-        # there is dropped, as it is for every engine.
-        [turn] = document["turns"]
-        self.assertEqual((turn["side"], turn["start"]), ("them", start + 0.0))
-        self.assertIn("fixed", turn["text"])
+        # The engine says the same of both sides, each time where the side's sound begins.
+        self.assertEqual([turn["side"] for turn in document["turns"]], ["them", "me"])
+        for turn, begins in zip(document["turns"], (start, start + period)):
+            self.assertAlmostEqual(turn["start"], begins, delta=0.1)
+            self.assertIn("fixed", turn["text"])
 
 
 if __name__ == "__main__":
