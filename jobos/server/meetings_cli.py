@@ -171,8 +171,8 @@ def _transcribe(args: argparse.Namespace) -> int:
 def _engines(args: argparse.Namespace) -> int:
     """List every registered engine on a line of its own: its name, where it comes from,
     `chosen` on the one that the settings name, and what that one is missing or why a name
-    is not used. Only the settings file is read, and nothing is written. Where the engines
-    of packages could not be read, the built-in ones are listed and the command fails."""
+    is not used. Only the settings file is read, and nothing is written. Where what a package
+    registers could not be read, the others are listed and the command fails."""
     settings = run.command_settings(paths.dirs())
     found = engines.listed(settings)
     if args.json:
@@ -184,7 +184,7 @@ def _engines(args: argparse.Namespace) -> int:
             print(engines.choose(settings)[1])
     unread = engines.unread()
     if unread:
-        # The list is short of every engine that a package registers.
+        # The list may be short of an engine.
         print(f"jobos: {unread}", file=sys.stderr)
         return 1
     return 0
@@ -194,16 +194,16 @@ def _passes(args: argparse.Namespace) -> int:
     """List every registered pass on a line of its own: its name, the package that registers
     it, `chosen` where the settings name it, and why a name is not used. Under them stands a
     sentence for each name in the settings that nothing registers. Only the settings file is
-    read, nothing is written, and no pass is loaded. Where the passes of packages could not
-    be read, that is said and the command fails."""
+    read, nothing is written, and no pass is loaded. Where what a package registers could not
+    be read, the others are listed and the command fails."""
     found, unread = passes.listed(run.command_settings(paths.dirs()))
     if args.json:
         print(json.dumps(found, indent=2))
-    elif unread is None:
+    else:
         there = [line for line in found if line["source"]]
         if there:
             _names(there)
-        else:
+        elif unread is None:
             print("No installed package registers a pass.")
         for line in found:
             if not line["source"]:

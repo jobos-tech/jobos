@@ -149,11 +149,15 @@ def _unused(name: str, packages: list[str]) -> str | None:
 
 @functools.cache
 def _read() -> tuple[list[Entry], str | None]:
-    """What the group holds, in the order of the names, and a sentence where it could not be
-    read. Kept until the process ends."""
-    found = []
+    """What the group holds, in the order of the names, and a sentence where a package or all
+    of them could not be read. Kept until the process ends."""
+    found, unread = [], None
     try:
-        for name, points in sorted(_points().items()):
+        try:
+            read = _points()
+        except entrypoints.Unread as some:
+            read, unread = some.points, some.says("capture module")
+        for name, points in sorted(read.items()):
             named = _once(sorted(((_package(point), point) for point in points),
                                  key=lambda pair: pair[0]))
             packages = [package for package, _ in named]
@@ -161,10 +165,10 @@ def _read() -> tuple[list[Entry], str | None]:
             found.append(Entry(name, ", ".join(packages), unused=unused,
                                point=None if unused else named[0][1]))
     except Exception as error:
-        # Metadata that is damaged in one installed package can make all of it unreadable.
+        # Not one damaged package, but Python's search for the installed ones has failed.
         return [], ("The capture modules that installed packages register could not be read, so "
                     f"only {AUTO} and {NONE} are known: {_said(error)}")
-    return found, None
+    return found, unread
 
 
 def registered() -> list[Entry]:
@@ -174,8 +178,8 @@ def registered() -> list[Entry]:
 
 
 def unread() -> str | None:
-    """A sentence, without its full stop, where the group could not be read; None where it
-    could."""
+    """A sentence, without its full stop, where what a package registers could not be read, so
+    that `registered` is short of it; None where nothing is missing."""
     return _read()[1]
 
 

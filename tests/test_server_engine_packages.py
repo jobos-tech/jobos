@@ -444,9 +444,8 @@ class Registry(Case):
         self.assertEqual(read.call_count, 1)
 
     def test_metadata_that_cannot_be_read_costs_the_engines_of_packages_and_a_warning(self):
-        """One line without `=` in the `entry_points.txt` of any installed package makes
-        `importlib.metadata` fail for every package. Whether it does is that module's
-        business, so its failure is stood in for here."""
+        """Where the reading ends as a whole and not at one damaged package, as when Python's
+        search for the installed packages fails. An error stands in for that here."""
         self.packages.add()
         damaged = TypeError("Pair.__new__() missing 1 required positional argument: 'value'")
         with mock.patch.object(engines, "_points", side_effect=damaged), \
@@ -500,7 +499,7 @@ class Broken(Case):
         """What a Python makes of such an entry differs. Up to 3.14 it is read like any
         other and found to name nothing when it is loaded, which costs that engine alone.
         From 3.15 on the metadata that holds it is refused when it is read, and that costs
-        the engines of every package, as other metadata that cannot be read does."""
+        every engine of this package, as other metadata that cannot be read does."""
         self.packages.add(entries={"words": "not a reference at all"})
         self.packages.add("jobos-engine-other", entries={"other": "stand_in_engine:Engine"},
                           modules={})
@@ -514,7 +513,7 @@ class Broken(Case):
         else:
             self.assertIn("not a reference at all", engines.unread())
             self.assertEqual([name for name, _, _ in self.registry()],
-                             ["faster-whisper", "command"])
+                             ["faster-whisper", "command", "other"])
             self.assertIn("no engine is registered under that name", said)
             self.assertIsInstance(self.choose("command", command=[sys.executable])[0],
                                   engines.Command)

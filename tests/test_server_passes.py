@@ -54,7 +54,8 @@ AGAIN = ("A pass of a package that was installed since the server started is fou
          "server is started again.")
 
 DAMAGED = TypeError("Pair.__new__() missing 1 required positional argument: 'value'")
-"""What reading a group raises where the metadata of one installed package is damaged."""
+"""It stands in for an error that ends the reading of the whole group, as when Python's search
+for the installed packages fails. One damaged package does not (`entrypoints.Unread`)."""
 
 UNREAD = ("The passes that installed packages register could not be read, so none is known: "
           "TypeError: Pair.__new__() missing 1 required positional argument: 'value'.")

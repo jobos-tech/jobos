@@ -232,13 +232,18 @@ def _unused(name: str, packages: list[str]) -> str | None:
 
 def registered() -> tuple[list[engines.Entry], str | None]:
     """The names that installed packages register in the group, in their order, and None. Where
-    the group could not be read there are no names, and one sentence says why.
+    what a package registers could not be read, its names are missing, and one sentence says so
+    in the place of None.
 
     The group is read anew by each call. That loads no pass and runs nothing of any package.
     """
-    found = []
+    found, unread = [], None
     try:
-        for name, points in sorted(entrypoints.points(GROUP).items()):
+        try:
+            read = entrypoints.points(GROUP)
+        except entrypoints.Unread as some:
+            read, unread = some.points, f"{some.says('pass')}."
+        for name, points in sorted(read.items()):
             named = engines._once(sorted(((engines._package(point), point) for point in points),
                                          key=lambda pair: pair[0]))
             packages = [package for package, _ in named]
@@ -246,10 +251,10 @@ def registered() -> tuple[list[engines.Entry], str | None]:
             found.append(engines.Entry(name, ", ".join(packages), unused=unused,
                                        point=None if unused else named[0][1]))
     except Exception as error:
-        # Metadata that is damaged in one installed package can make all of it unreadable.
+        # Not one damaged package, but Python's search for the installed ones has failed.
         return [], ("The passes that installed packages register could not be read, so none is "
                     f"known: {engines._said(error)}")
-    return found, None
+    return found, unread
 
 
 def _unregistered(name: str, entries: list[engines.Entry]) -> str:
@@ -264,12 +269,13 @@ def _unregistered(name: str, entries: list[engines.Entry]) -> str:
 
 def listed(settings: dict) -> tuple[list[dict], str | None]:
     """The passes as `jobos server passes` lists them, and the sentence of `registered` where
-    the group could not be read.
+    what a package registers could not be read.
 
     Each is an object with its `name`, its `source` (the name and the version of the
     package), whether the settings name it (`chosen`), whether it is `used`, and `says`: why a
     name is not used, and None for one that is. The names in the settings that nothing
-    registers follow the registered ones, with no `source`. No pass is loaded.
+    registers follow the registered ones, with no `source`. Beside a package that could not be
+    read they are left out, since any of them may be one of its names. No pass is loaded.
     """
     entries, unread = registered()
     wanted = options(settings)
@@ -361,7 +367,9 @@ def start(settings: dict, store: Store, archive: Archive, ffmpeg: str, server: s
     `server` by now, since a pass may ask it from the moment it is made.
 
     A name in the settings that nothing registers, or that is not used, is said in the log.
-    Where the settings name no pass, the group is not read.
+    Beside a package that could not be read, that package is said there and not the names that
+    nothing registers, since any of them may be one of its names. Where the settings name no
+    pass, the group is not read.
     """
     wanted = options(settings)
     if not wanted:
@@ -369,13 +377,13 @@ def start(settings: dict, store: Store, archive: Archive, ffmpeg: str, server: s
     entries, unread = registered()
     if unread:
         log.warning("%s", unread)
-        return []
     known = {entry.name: entry for entry in entries}
     threads = []
     for name, given in wanted.items():
         entry = known.get(name)
         if entry is None:
-            log.warning("%s", _unregistered(name, entries))
+            if not unread:
+                log.warning("%s", _unregistered(name, entries))
         elif entry.unused:
             log.warning("The setting `passes` names %r. %s", name, entry.unused)
         else:

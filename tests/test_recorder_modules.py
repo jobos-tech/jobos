@@ -330,9 +330,8 @@ class Refused(Case):
                                               "display, far_source, near_source")
 
     def test_metadata_that_cannot_be_read_is_said_where_a_module_was_named(self):
-        """One line without `=` in the entry points of any installed package makes
-        `importlib.metadata` fail for every package. Whether it does is that module's
-        business, so its failure is stood in for here."""
+        """Where the reading ends as a whole and not at one damaged package, as when Python's
+        search for the installed packages fails. An error stands in for that here."""
         self.packages.add()
         with mock.patch.object(M, "_points", side_effect=damaged()):
             self.assertEqual((self.group(), M.unread()), ([], UNREAD))
@@ -358,7 +357,7 @@ class Refused(Case):
 
     def test_an_entry_that_is_no_reference_at_all(self):
         """Up to Python 3.14 such an entry is found to name nothing when it is loaded. From
-        3.15 on the metadata that holds it is refused when it is read, for every package."""
+        3.15 on the metadata that holds it is refused when it is read."""
         self.packages.add(entries={"words": "not a reference at all"})
         said = self.reason("words")
         if M.unread() is None:

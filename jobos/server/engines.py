@@ -658,11 +658,15 @@ def _unused(name: str, packages: list[str]) -> str | None:
 
 
 def _read() -> tuple[list[Entry], str | None]:
-    """The registry, and one sentence where the group could not be read."""
+    """The registry, and one sentence where a package or all of them could not be read."""
     entries = [Entry(name, BUILT_IN, make=make) for name, make in ENGINES.items()]
+    found, unread = [], None
     try:
-        found = []
-        for name, points in sorted(_points().items()):
+        try:
+            read = _points()
+        except entrypoints.Unread as some:
+            read, unread = some.points, f"{some.says('engine')}."
+        for name, points in sorted(read.items()):
             named = _once(sorted(((_package(point), point) for point in points),
                                  key=lambda pair: pair[0]))
             packages = [package for package, _ in named]
@@ -670,12 +674,12 @@ def _read() -> tuple[list[Entry], str | None]:
             found.append(Entry(name, ", ".join(packages), unused=unused,
                                point=None if unused else named[0][1]))
     except Exception as error:
-        # Metadata that is damaged in one installed package can make all of it unreadable.
-        unread = ("The engines that installed packages register could not be read, so only "
-                  f"the built-in ones are known: {_said(error)}")
+        # Not one damaged package, but Python's search for the installed ones has failed.
+        found, unread = [], ("The engines that installed packages register could not be read, so "
+                             f"only the built-in ones are known: {_said(error)}")
+    if unread:
         log.warning("%s", unread)
-        return entries, unread
-    return entries + found, None
+    return entries + found, unread
 
 
 def registered() -> list[Entry]:
@@ -692,8 +696,9 @@ def registered() -> list[Entry]:
 
 
 def unread() -> str | None:
-    """One sentence where the engines of installed packages could not be read at all, which
-    leaves the built-in ones in the registry; None where they could."""
+    """One sentence where what an installed package registers could not be read, so that the
+    registry is short of it; None where nothing is missing. The built-in engines are always
+    in the registry."""
     registered()
     return _known.unread
 
