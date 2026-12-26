@@ -15,9 +15,9 @@ the directory that holds a clone of JobOS:
     uv tool install --with ./jobos/examples/jobos-capture-pattern ./jobos
 
 Where JobOS was installed from somewhere else, name that in place of the last `./jobos`. uv
-keeps beside JobOS what this line names and removes the rest: a package that was installed there
-before, such as a speech recognizer, needs a `--with` of its own in the line. With pip, for the
-Python that runs JobOS:
+keeps beside JobOS what this line names and removes the rest: every package that is to stay
+there, such as a speech recognizer, needs a `--with` of its own in the line, and `uv tool list
+--show-with` lists what is there. With pip, for the Python that runs JobOS:
 
     python -m pip install ./jobos/examples/jobos-capture-pattern
 

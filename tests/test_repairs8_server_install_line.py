@@ -242,7 +242,7 @@ class AnyPackage(Line):
 
 class TheExamples(unittest.TestCase):
     def test_each_readme_says_what_a_line_of_uv_keeps_and_how_to_see_what_is_there(self):
-        for name in ("jobos-engine-fixed", "jobos-pass-minutes"):
+        for name in ("jobos-engine-fixed", "jobos-pass-minutes", "jobos-capture-pattern"):
             with self.subTest(name=name):
                 text = (ROOT / "examples" / name / "README.md").read_text(encoding="utf-8")
                 [sentence] = [one for one in " ".join(text.split()).split(". ")
