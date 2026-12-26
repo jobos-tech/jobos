@@ -233,6 +233,50 @@ class ThePage(Care):
         code, sentence = self.fails()
         self.assertEqual((code, sentence), ("script", broken.fault.message))
         self.assertEqual(self.chrome.of("load"), [("load", "t1", THERE)])
+        self.assertEqual(self.chrome.shown(), [("t1", THERE)],
+                         "a script that fails by itself would fail in a new tab as well")
+
+    def stuck(self, code="failed"):
+        """A page in which the browser's tool can do nothing, whatever is loaded."""
+        return Page(HOST, fault=BrowserError(code, "No."), dead=True)
+
+    def test_a_tab_that_the_tool_cannot_get_into_makes_room_for_a_new_one(self):
+        """The browser can keep its tool out of one tab for hours, through every load, as it
+        does where another extension has a frame in the page."""
+        for code in ("failed", "deadline"):
+            with self.subTest(code=code):
+                self.chrome = Chrome(self.stuck(code), self.clock)
+                self.chrome.put(THERE, self.stuck(code))
+                self.assertEqual(self.fails(), (code, "No."))
+                self.assertEqual(self.chrome.of("load"), [("load", "t1", THERE)])
+                self.assertEqual(self.chrome.shown(), [])
+                self.chrome.leads = lambda url: self.site
+                self.assertEqual(self.ready(), self.site.rows())
+                self.assertEqual(self.chrome.shown(), [("t2", THERE)])
+
+    def test_a_tab_that_this_pass_has_opened_is_given_its_time(self):
+        """On a slow computer the application answers no script while it starts. It goes on
+        starting until the next pass, and would begin anew in another tab."""
+        self.chrome = Chrome(self.stuck("deadline"), self.clock)
+        self.assertEqual(self.fails()[0], "deadline")
+        self.assertEqual(self.chrome.shown(), [("t1", THERE)])
+        self.chrome.pages["t1"] = self.site
+        self.assertEqual(self.ready(), self.site.rows())
+        self.assertEqual(len(self.chrome.of("open")), 1)
+
+    def test_a_tab_that_the_person_has_come_to_is_not_given_up(self):
+        page = Page(HOST, fault=BrowserError("failed", "No."))
+        self.chrome = Chrome(page, self.clock)
+        self.chrome.put(THERE, page)
+        self.chrome.when["evaluate", 4] = lambda: setattr(page, "visibility", "visible")
+        self.assertEqual(self.fails()[0], "shown")
+        self.assertEqual(self.chrome.of("close"), [])
+
+    def test_a_tab_that_cannot_be_given_up_does_not_hide_why(self):
+        self.chrome = Chrome(self.stuck(), self.clock)
+        self.chrome.put(THERE, self.stuck())
+        self.chrome.when["close", 1] = lambda: self.chrome.closes("t1")
+        self.assertEqual(self.fails(), ("failed", "No."))
 
     def test_a_browser_that_does_not_answer_is_no_fault_of_the_page(self):
         for code in ("not_connected", "not_installed", "too_old", "refused"):

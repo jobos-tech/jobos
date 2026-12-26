@@ -261,7 +261,10 @@ class Page:
             try:
                 self.seen = teams.look(self.browser, self.tab)
             except BrowserError as error:
-                if error.code not in PAGE_FAULTS or self._again:
+                if error.code not in PAGE_FAULTS:
+                    raise
+                if self._again:
+                    self._give_up(error)
                     raise
                 self._load_again()
                 continue
@@ -293,14 +296,34 @@ class Page:
                 self._load_again()
             self.clock.sleep(LOOK_EVERY)
 
+    def _give_up(self, error: BrowserError) -> None:
+        """Close the reader's tab where the browser keeps its tool out of it, as it does
+        beside a frame of another extension: no load changes that, and a new tab is like any
+        other. The next pass opens one.
+
+        `error` is what the look at the page still ended with after the application was loaded
+        again. A script that failed by itself would fail in a new tab too. A tab that this
+        pass has opened stays: on a slow computer the application answers only once it has
+        started, and it goes on starting until the next pass.
+        """
+        if error.code == "script" or self._fresh:
+            return
+        self._unseen()
+        with contextlib.suppress(BrowserError):
+            self.browser.close(self.tab)
+
     def _load_again(self) -> None:
         self._again = True
         self._load()
 
     def _load(self) -> None:
-        """Load the application in the reader's tab, unless the person is looking at it. A
-        page in which no script runs cannot say so. It is loaded all the same: nothing else
-        brings it back."""
+        """Load the application in the reader's tab, unless the person is looking at it."""
+        self._unseen()
+        self.browser.load(self.tab, teams.ADDRESS)
+
+    def _unseen(self) -> None:
+        """End the pass where the person is looking at the reader's tab. A page in which no
+        script runs cannot say so, and passes: nothing else would ever bring it back."""
         try:
             hidden = self._hidden(self.tab)
         except BrowserError as error:
@@ -309,7 +332,6 @@ class Page:
             hidden = True
         if not hidden:
             raise _shown()
-        self.browser.load(self.tab, teams.ADDRESS)
 
     def _hidden(self, tab: Tab) -> bool:
         return self.browser.evaluate(tab, scripts.HIDDEN) is True
