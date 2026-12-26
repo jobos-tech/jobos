@@ -163,7 +163,11 @@ class Uploader:
                 checksum_failures += 1
                 if checksum_failures >= _CHECKSUM_TRIES:
                     return False
-        with open(path, "rb") as source:
+        try:
+            source = open(path, "rb")
+        except FileNotFoundError:
+            return False       # deleted by the person, or pruned, since the question was asked
+        with source:
             while not stands["complete"]:
                 source.seek(stands["received"])
                 data = source.read(self.piece)

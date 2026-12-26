@@ -147,7 +147,7 @@ class WhatAStretchHolds(support.Computer):
         self.assertEqual(self.held(reach, reach + 60), [newest])
         self.assertEqual(self.held(reach + 1, reach + 60), [])
         [found] = deletions.held(self.dirs, reach)
-        self.assertIsNone(found.ended)
+        self.assertEqual((found.ended, found.until), (None, T0 + 310), "as far as its file tells")
 
     def test_each_track_has_a_newest_of_its_own(self):
         self.recording("v", T0 + 300)
@@ -166,7 +166,9 @@ class WhatAStretchHolds(support.Computer):
         with mock.patch.object(uploader, "recorded_seconds", return_value=99.5) as read:
             self.assertEqual(self.held(T0 + 100, T0 + 200), [one])
             self.assertEqual(self.held(T0 + 101, T0 + 200), [])
+            [found] = deletions.held(self.dirs, T0 + 100, T0 + 200)
         self.assertEqual({call.args[0] for call in read.call_args_list}, {self.root / one})
+        self.assertEqual((found.until, int(found.written)), (T0 + 100, T0))
 
     def test_what_was_set_aside_is_found_with_the_job_that_it_was_made_for(self):
         """All of it was closed when it was moved, also the newest of its track."""
@@ -200,47 +202,50 @@ class WhatIsRemoved(support.Computer):
         self.recording("a", T0 + 300)
         self.recording("v", T0 + 300, where=where)
         after = [self.recording(track, T0 + 600) for track in "av"]
-        entry = self.deletion(T0 + 300, T0 + 600)
-        entry, kept, failed = deletions.clear(self.dirs, entry, closed=False)
-        self.assertEqual((entry.here, kept, failed), (False, [], []))
+        done = deletions.clear(self.dirs, self.deletion(T0 + 300, T0 + 600), closed=False)
+        self.assertEqual((done.entry.here, done.kept, done.failed), (False, [], []))
+        self.assertEqual([one.path.name for one in done.removed],
+                         [ring.segment_name(track, T0 + 300) for track in "avv"])
         self.assertEqual(self.in_the_ring(), [before, *after])
         self.assertEqual(ring.list_segments(where), [])
 
     def test_a_file_that_its_writer_may_have_open_is_kept(self):
         self.recording("v", T0)
         newest = [self.recording(track, T0 + 300) for track in "av"]
-        entry = self.deletion(T0, None)
-        entry, kept, failed = deletions.clear(self.dirs, entry, closed=False)
+        done = deletions.clear(self.dirs, self.deletion(T0, None), closed=False)
         self.assertEqual(self.in_the_ring(), newest)
-        self.assertEqual(([one.path.name for one in kept], failed), (newest, []))
-        self.assertEqual((entry.here, entry.last), (True, None), "and the stretch goes on")
-        entry, kept, failed = deletions.clear(self.dirs, entry, closed=True)
-        self.assertEqual((self.in_the_ring(), kept, failed), ([], [], []))
-        self.assertEqual((entry.here, entry.last), (False, NOW), "it ends where the files do")
+        self.assertEqual(([one.path.name for one in done.kept], done.failed), (newest, []))
+        self.assertEqual((done.entry.here, done.entry.last), (True, None),
+                         "and the stretch goes on")
+        done = deletions.clear(self.dirs, done.entry, closed=True)
+        self.assertEqual((self.in_the_ring(), done.kept, done.failed), ([], [], []))
+        self.assertEqual((done.entry.here, done.entry.last), (False, NOW),
+                         "it ends where the files do")
 
     def test_a_stretch_whose_end_is_known_keeps_it(self):
         self.recording("v", T0)
         entry = self.deletion(T0, T0 + 60)
-        self.assertEqual(deletions.clear(self.dirs, entry, closed=True)[0].last, T0 + 60)
+        self.assertEqual(deletions.clear(self.dirs, entry, closed=True).entry.last, T0 + 60)
 
     def test_a_stretch_to_the_present_ends_where_nothing_is_kept_of_it(self):
         """No file is open that holds a moment of it, so no writer had to be waited for."""
         self.recording("v", T0)
         entry = self.deletion(T0 + 600, None)
-        self.assertEqual(deletions.clear(self.dirs, entry, closed=False)[0].last, NOW)
+        self.assertEqual(deletions.clear(self.dirs, entry, closed=False).entry.last, NOW)
 
     def test_one_that_is_in_use_is_named_and_stays_to_be_removed(self):
         used, other = self.recording("v", T0), self.recording("v", T0 + 300)
         entry = self.deletion(T0, None)
         with self.in_use(used):
-            entry, kept, failed = deletions.clear(self.dirs, entry, closed=True)
-        [(one, error)] = failed
-        self.assertEqual((one.path, str(error)[:20], kept),
+            done = deletions.clear(self.dirs, entry, closed=True)
+        [(one, error)] = done.failed
+        self.assertEqual((one.path, str(error)[:20], done.kept),
                          (self.root / used, "[Errno 13] in use: '", []))
-        self.assertEqual((entry.here, entry.last, self.in_the_ring()), (True, NOW, [used]))
-        self.assertNotIn(other, self.in_the_ring())
-        entry, _kept, failed = deletions.clear(self.dirs, entry, closed=False)
-        self.assertEqual((failed, self.entry().here), ([], True),
+        self.assertEqual([one.path.name for one in done.removed], [other])
+        self.assertEqual((done.entry.here, done.entry.last, self.in_the_ring()),
+                         (True, NOW, [used]))
+        done = deletions.clear(self.dirs, done.entry, closed=False)
+        self.assertEqual((done.failed, self.entry().here), ([], True),
                          "it is the newest of its track now, and might be open")
 
     def test_the_two_lists_of_the_ring_name_nothing_that_is_gone(self):

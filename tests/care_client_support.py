@@ -1,8 +1,10 @@
-"""A recorded computer and a stand-in for its server, for the tests of deleting a stretch there.
+"""A recorded computer and stand-ins for what is around it, for the tests of deleting a stretch
+there: its server, a recorder that runs beside a command, and the person at the keyboard.
 
-The stand-in takes the place of the connection (`Api._send`), so a request is what the client
-really sends, and no test opens a socket. It answers as a server does that can delete: to a
-request for a deletion, and to a delivery into a stretch that was deleted.
+The server's stand-in takes the place of the connection (`Api._send`), so a request is what the
+client really sends, and no test opens a socket. It answers as a server does that can delete: to
+a request for a deletion, and to a delivery into a stretch that was deleted. The recorder's is the
+status file that a recorder writes, and the flag that it looks at.
 """
 
 import contextlib
@@ -16,10 +18,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, files, paths, ring
+from jobos import autostart, cli, files, paths, ring
+from jobos.client import cli as client_cli
 from jobos.client import deletions, pairing
 from jobos.client import run as client_run
 from jobos.client.api import Api
+from jobos.setup import Terminal
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the beginning of a period
 NOW = T0 + 1051  # 10:32:31
@@ -68,12 +72,14 @@ class Server:
         self.loses = False          # what is asked is done, and the answer never arrives
         self.ended = None           # the word for a pairing that has ended
         self.when = {}              # what happens as the first piece of a recording arrives
+        self.sees = lambda path: None       # what happens as a request arrives
 
     def send(self, _api, method, path, body, headers):
         """In the place of `Api._send`."""
         if self.away:
             raise ConnectionRefusedError(111, "Connection refused")
         self.requests.append((method, path))
+        self.sees(path)
         status, answer = self.answer(method, path, body, headers)
         if self.loses:
             raise ConnectionResetError(104, "Connection reset by peer")
@@ -153,7 +159,8 @@ class Computer(unittest.TestCase):
                                      token=TOKEN, job={"slug": "acme", "name": "Acme Ltd"})
         pairing.save(self.dirs, self.known)
         self.clock = Clock()
-        self.enterContext(mock.patch.object(deletions, "time", self.clock))
+        for module in (deletions, client_cli):
+            self.enterContext(mock.patch.object(module, "time", self.clock))
         self.server = Server(self.clock)
         self.enterContext(mock.patch.object(
             Api, "_send", lambda api, *request: self.server.send(api, *request)))
@@ -190,14 +197,38 @@ class Computer(unittest.TestCase):
 
         return mock.patch.object(files, "remove", refused)
 
+    # The recorder
+
     def paused_and_closed(self):
         """Pause recording, with a recorder that says it has closed its files for the pause."""
         self.flag.touch()
+        self.recorder_says("no_signal")
+
+    def recorder_says(self, state):
+        """Write the status of a recorder whose writers are in this state, after the pause."""
         status = self.root / "status.json"
-        files.write_json(status, {"video": {"state": "no_signal"},
-                                  "audio": {"state": "no_signal"}})
-        later = self.flag.stat().st_mtime_ns + 10 ** 9
-        os.utime(status, ns=(later, later))
+        files.write_json(status, {"video": {"state": state}, "audio": {"state": state}})
+        if self.flag.exists():
+            later = self.flag.stat().st_mtime_ns + 10 ** 9
+            os.utime(status, ns=(later, later))
+
+    def a_recorder_runs(self, closes_after=4):
+        """Let a recorder run beside the command. It closes its files this many seconds after
+        a pause began, and says so in its status. With None it never does."""
+        self.enterContext(mock.patch.object(autostart, "runs", lambda role: role == "client"))
+        self.recorder_says("running")
+        began = []
+
+        def passes():
+            if not self.flag.exists():
+                return began.clear()
+            began[:] = began or [self.clock.now]
+            if closes_after is not None and self.clock.now - began[0] >= closes_after:
+                for segment in ring.list_segments(self.root)[-2:]:
+                    os.utime(self.root / segment.name, (self.clock.now, self.clock.now))
+                self.recorder_says("no_signal")
+
+        self.clock.passes = passes
 
     # Deletions
 
@@ -228,3 +259,22 @@ class Computer(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             status = cli.main(["client", *words])
         return status, out.getvalue(), err.getvalue()
+
+    def delete(self, *words, types="y"):
+        """Run `jobos client delete` with these words, for a person who types this at its
+        question, or who does what a function does that is given. With None nobody is there. The
+        question is kept in `question`, None where none was asked."""
+        self.question = None
+
+        def answer(question):
+            self.question = question
+            return types() if callable(types) else types
+
+        with mock.patch.object(Terminal, "interactive", return_value=types is not None), \
+                mock.patch("builtins.input", answer):
+            return self.command("delete", *words)
+
+    def at(self, seconds):
+        """A moment as the command prints it: with its date unless that is today's."""
+        there, today = time.localtime(seconds), time.localtime(self.clock.now)
+        return time.strftime("%H:%M:%S" if there[:3] == today[:3] else "%Y-%m-%d %H:%M:%S", there)

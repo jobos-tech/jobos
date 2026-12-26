@@ -93,6 +93,16 @@ class NothingOfTheStretchIsDelivered(support.Computer):
         noted = json.loads(client_run.uploaded_file(self.dirs).read_text(encoding="utf-8"))
         self.assertEqual(noted, {})
 
+    def test_a_recording_that_is_deleted_before_its_first_piece_does_not_fail_the_pass(self):
+        """The server has been asked where its upload stands."""
+        def sees(path):
+            if path.endswith(self.within):
+                files.remove(self.root / self.within)
+
+        self.server.sees = sees
+        done = client_run.deliver_the_rest(self.dirs)
+        self.assertEqual((done.sent, sorted(self.server.kept)), (self.beside, self.beside))
+
     def test_entries_that_cannot_be_read_stop_the_pass(self):
         """Nobody knows then what must not be delivered."""
         path = deletions.deletions_file(self.dirs)

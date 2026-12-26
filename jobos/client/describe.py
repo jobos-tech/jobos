@@ -71,6 +71,13 @@ def size(count: float) -> str:
     return f"{count / 1000:.1f} GB"
 
 
+def moment(at: float, now: float) -> str:
+    """A moment to the second as a person reads it, by this computer's clock: with its date,
+    unless that is the date of `now`."""
+    there, today = time.localtime(at), time.localtime(now)
+    return time.strftime("%H:%M:%S" if there[:3] == today[:3] else "%Y-%m-%d %H:%M:%S", there)
+
+
 def written(status: object) -> float | None:
     """When the status was written, in seconds since 1970; None if it does not say."""
     if not isinstance(status, dict):

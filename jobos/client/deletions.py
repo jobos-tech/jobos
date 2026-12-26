@@ -6,9 +6,9 @@ a server that is away leaves a deletion half done, and in between no pass of the
 a recording that holds a moment of the stretch (`covered`).
 
 Two things are to do, and neither waits for the other. What is still on this computer is removed
-(`clear`), and the server of the pairing that the deletion was made for is asked to delete the
-same stretch (`ask`). The command that a person gives does both at once. The upload loop goes on
-with what is left, at the start of each of its passes (`go_on`).
+(`delete`), and the server of the pairing that the deletion was made for is asked to delete the
+same stretch (`ask`). `jobos client delete` does both at once. The upload loop goes on with what
+is left, at the start of each of its passes (`go_on`).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import Iterator
 
-from jobos import files, paths, ring
+from jobos import autostart, files, paths, ring
 from jobos.client import pairing, run
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.client.uploader import recording_end
@@ -45,6 +45,10 @@ AT_WORK_SECONDS = 60
 """How long the upload loop leaves a deletion to the command that asked for it. That one waits for
 the recorder and for the server in this time. One that is older and not finished was broken off,
 or has to be repeated."""
+
+CLOSE_SECONDS = 20
+"""How long the recorder is given to close its files for a deletion. It looks for a pause every
+few seconds, and then ends its writers."""
 
 LOCK_SECONDS = 5.0
 """How long a program waits for another one that writes the entries, which takes it a moment."""
@@ -92,6 +96,17 @@ class Deletion:
         """Whether nothing is left to do and nothing to say of it."""
         return not self.unfinished() and (self.request != CLOSED
                                           or now - (self.closed or 0) >= SAID_SECONDS)
+
+    def refusal(self) -> str:
+        """Why the server has refused it for good, as the end of a sentence that says that it
+        does not delete the stretch, and what that means for its recordings."""
+        if self.reason == NOT_SERVED:
+            why = ": its JobOS is an older one, which cannot delete a stretch"
+        elif self.reason in run.ENDED:
+            why = f": {run.ENDED[self.reason]}"
+        else:
+            why = f" and says: {self.words}"
+        return f"{why}. What it has of that time stays there until its owner deletes it."
 
     def of(self, current: pairing.Pairing | None) -> bool:
         """Whether it was made for the pairing `current`."""
@@ -189,9 +204,31 @@ class Held:
     ended: int | None
     """The second in which it ended. None for the newest of its track in the ring: its writer may
     have it open."""
+    written: float
+    """When its file was last written."""
     size: int
     job: str | None = None
     """The job that it was made for, where it was set aside when this computer was paired anew."""
+
+    @property
+    def until(self) -> int:
+        """The second in which it ends as far as its file tells now."""
+        return int(self.written) if self.ended is None else self.ended
+
+
+@dataclass(frozen=True)
+class Cleared:
+    """What became of the recordings of a stretch on this computer."""
+
+    entry: Deletion
+    """The deletion as it stands now."""
+    removed: list[Held]
+    kept: list[Held]
+    """Those that a writer may have open."""
+    failed: list[tuple[Held, OSError]]
+    """Those that the system did not remove, each with its error."""
+    paused: bool = False
+    """Whether recording was paused for it. That pause has ended if nothing was kept or failed."""
 
 
 def held(dirs: paths.Dirs, first: int, last: int | None = None) -> list[Held]:
@@ -238,37 +275,94 @@ def _of(directory: Path, segments: list[ring.Segment], maybe_open: set[str], fir
         ended = None if segment.name in maybe_open else recording_end(
             path, segment.start, segment.mtime, run._ffprobe)
         if ring.may_hold(segment.start, ended, first, math.inf if last is None else last):
-            found.append(Held(path, segment.start, ended, segment.size, job))
+            found.append(Held(path, segment.start, ended, segment.mtime, segment.size, job))
     return found
 
 
-def clear(dirs: paths.Dirs, entry: Deletion, closed: bool,
-          ) -> tuple[Deletion, list[Held], list[tuple[Held, OSError]]]:
-    """Remove from this computer what holds a moment of the stretch of `entry`.
+def being_written(found: list[Held]) -> bool:
+    """Whether a recorder may be writing one of `found` now. Where it cannot be told whether a
+    recorder runs, one is taken to."""
+    if all(one.ended is not None for one in found):
+        return False
+    try:
+        return autostart.runs("client")
+    except OSError:
+        return True
+
+
+def delete(dirs: paths.Dirs, first: int, last: int | None,
+           current: pairing.Pairing | None) -> Cleared:
+    """Write down that the stretch from `first` to `last` is deleted, or to now where `last` is
+    None, and remove what this computer holds of it. The request to the server of `current` then
+    waits for `ask`.
+
+    Where a recorder may be writing a recording of the stretch, recording is paused as `jobos
+    client pause` pauses it, until the recorder has closed its files. A pause that is there
+    already is left as it is, and one that was made here ends when every recording of the stretch
+    is gone. The recording that begins then is named by a later second than the stretch ends.
+
+    A recorder that does not close its files within `CLOSE_SECONDS` keeps the newest of each
+    track. The pause stays then, and so does the entry with the stretch as it was asked: nothing
+    of it is delivered, and the upload loop removes it once the files are closed.
+    """
+    entry = add(dirs, first, last, current)
+    flag = pairing.paused_flag(dirs)
+    now, found = int(time.time()), held(dirs, first, last)
+    maybe_open = any(one.ended is None for one in found)
+    waits = being_written(found)
+    paused = waits and not flag.exists()
+    try:
+        if paused:
+            flag.touch()
+        if not maybe_open and last is None:
+            # A recorder can begin a file at any moment. That one is not of the stretch.
+            entry = note(dirs, entry, last=now)
+        cleared = clear(dirs, entry, closed=_closed_in_time(dirs) if waits else maybe_open)
+    except BaseException:
+        if paused:
+            files.remove(flag)
+        raise
+    if paused and not cleared.kept and not cleared.failed:
+        files.remove(flag)
+    return replace(cleared, paused=paused)
+
+
+def _closed_in_time(dirs: paths.Dirs) -> bool:
+    """Wait until the recorder has closed its files for the pause that is in force. False where
+    it has not after `CLOSE_SECONDS`."""
+    until = time.monotonic() + CLOSE_SECONDS
+    while not run.closed_for_a_pause(dirs):
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.25)
+    return True
+
+
+def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
+    """Remove from this computer what holds a moment of the stretch of `entry`, and note what is
+    left of it.
 
     `closed` says that no writer has a file open, because no recorder runs or because recording
     is paused and the recorder has closed its files. Where it does not, the newest recording of
     each track is kept: whoever writes it goes on writing, on some systems into a file that has
-    no name any more. It stays covered by the entry.
-
-    Returns the entry as it stands then, what was kept for that reason, and what could not be
-    removed, each with the system's error. A stretch that reached to the present ends now, unless
-    something was kept.
+    no name any more. It stays covered by the entry. A stretch that reached to the present ends
+    now, unless something was kept for that reason.
     """
     found = held(dirs, entry.first, entry.last)
     kept = [one for one in found if one.ended is None and not closed]
-    failed = []
+    removed, failed = [], []
     for one in found:
         if one not in kept:
             try:
                 files.remove(one.path)
+                removed.append(one)
             except OSError as error:
                 failed.append((one, error))
     _forget_the_gone(dirs)
     changed: dict = {"here": bool(kept or failed)}
     if entry.last is None and not kept:
         changed["last"] = int(time.time())
-    return note(dirs, entry, **changed), kept, failed
+    return Cleared(note(dirs, entry, **changed), removed, kept, failed)
 
 
 def _forget_the_gone(dirs: paths.Dirs) -> None:
@@ -347,7 +441,7 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
                 # The command was ended before it had paused the recording, or the person has
                 # ended the pause. What is recorded since then was not asked to be deleted.
                 entry = note(dirs, entry, last=entry.asked)
-            entry = clear(dirs, entry, closed)[0]
+            entry = clear(dirs, entry, closed).entry
         if entry.request != WAITING:
             continue
         if not entry.of(current):
