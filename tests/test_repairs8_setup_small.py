@@ -357,10 +357,10 @@ class ThisComputer(unittest.TestCase):
             if segment.name in names})
 
     def of_the_ring(self):
-        """The last line of the status, behind the place of the ring."""
-        line = self.client("status")[-1]
-        self.assertIn(f" in the ring at {self.ring}", line)
-        return line.replace(f" in the ring at {self.ring}", " /")
+        """The line of the status about the ring, behind the place of the ring."""
+        place = f" in the ring at {self.ring}"
+        [line] = [line for line in self.client("status") if place in line]
+        return line.replace(place, " /")
 
     def test_the_line_about_the_ring_says_what_is_still_to_be_delivered(self):
         self.assertEqual(self.of_the_ring(), "0 recordings (0 bytes) /.")

@@ -271,3 +271,44 @@ class Chrome(StandIn):
             self._closed.discard(tab.id)
             raise browser.closed()
         raise browser.replaced()
+
+
+class Caller:
+    """One caller of the job's session in the browser `chrome`, as `ChromeUse` is one.
+
+    A caller asks for no list of tabs before it has opened one, and its first tab ends the
+    session with every tab that another caller has there. `found` is what `describe` answers.
+    """
+
+    def __init__(self, chrome: Chrome, found: dict | None = None):
+        self.chrome, self.begun, self.found = chrome, False, found
+        self.directory, self.frames, self._deadline = chrome.directory, chrome.frames, None
+
+    @property
+    def deadline(self) -> float | None:
+        return self._deadline
+
+    @deadline.setter
+    def deadline(self, moment: float | None) -> None:
+        self._deadline = self.chrome.deadline = moment
+
+    def tabs(self) -> list[Tab]:
+        found = self.chrome.tabs() if self.begun else []
+        self.begun = bool(found)
+        return found
+
+    def open(self, url: str) -> Tab:
+        if not self.begun:
+            self.chrome.end()
+        self.begun = True
+        return self.chrome.open(url)
+
+    def end(self) -> None:
+        self.begun = False
+        self.chrome.end()
+
+    def describe(self) -> dict:
+        return self.found
+
+    def __getattr__(self, name):
+        return getattr(self.chrome, name)

@@ -16,6 +16,7 @@ from pathlib import Path
 from jobos import about, autostart, files, logfile, paths, ring
 from jobos.client import describe, pairing, run
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
+from jobos.client.reader import cli as reader_cli
 from jobos.client.reader import run as reader_run
 from jobos.client.recorder import macos_build
 
@@ -66,6 +67,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     upload.add_argument("--once", action="store_true",
                         help="make one pass over the ring and stop (default: keep going)")
     upload.set_defaults(run=_upload)
+    reader_cli.add_parser(actions)
 
 
 def _join(args: argparse.Namespace) -> int:
@@ -218,6 +220,7 @@ def _leave(args: argparse.Namespace) -> int:
         # Leaving does not depend on the answer: the pairing is forgotten here either way.
         server = "" if known is None else _SERVER[Api.leave(known.server, known.token)]
         pairing.clear(dirs)
+        reader_run.forget(dirs)
     finally:
         if paused_here:
             files.remove(pairing.paused_flag(dirs))
@@ -284,6 +287,8 @@ def _status(args: argparse.Namespace) -> int:
                else "")
     print(f"{_counted(held['segments'], held['bytes'])} in the ring at "
           f"{pairing.ring_dir(dirs)}{waiting}.")
+    print("The reader of your chats is on; `jobos client reader status` says how it goes."
+          if reader_run.switch(dirs).on else "The reader of your chats is off.")
     return 0
 
 

@@ -108,13 +108,17 @@ class TheCommand(unittest.TestCase):
         return {"installed": self.entry}
 
     def said(self, found, json_too=False):
-        """What the command prints beside its first line about the pairing and its last about
+        """What the command prints between its first line, about the pairing, and the one about
         the ring, with `found` in the status file."""
         (self.root / "status.json").write_text(json.dumps(found), encoding="utf-8")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(client_cli._status(argparse.Namespace(json=json_too)), 0)
-        return json.loads(out.getvalue()) if json_too else out.getvalue().splitlines()[1:-1]
+        if json_too:
+            return json.loads(out.getvalue())
+        lines = out.getvalue().splitlines()
+        [ring] = [number for number, line in enumerate(lines) if " in the ring at " in line]
+        return lines[1:ring]
 
     def test_it_holds_the_recorder_against_the_jobos_of_the_command(self):
         self.assertEqual(self.said(status(OLD, written=time.time())),
