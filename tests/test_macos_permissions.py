@@ -829,7 +829,6 @@ class TheSetup(first_runs.Computer):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.allowed, ["consent_needed"], "asked once")
         self.assertInOrder(out, ["macOS has to be asked",
-                                 "in the name of the JobOS helper application",
                                  "The stand-in for the system allows the recording."])
 
     def test_a_recorder_that_was_started_by_hand_is_not_asked_about_as_the_application(self):

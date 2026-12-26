@@ -1161,7 +1161,7 @@ class WhereTheSystemHasToBeAsked(Computer):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.allowed, ["consent_needed"])
         self.assertEqual(self.checked, ["darwin"])
-        self.assertInOrder(out, ["macOS has to be asked", "the JobOS helper application",
+        self.assertInOrder(out, ["macOS has to be asked",
                                  "The stand-in for the system allows the recording.",
                                  "The recorder is recording the screen and the sound."])
         self.assertNotIn("desktop", out)
@@ -1565,7 +1565,7 @@ class StartingARole(unittest.TestCase):
         class Failed(Exception):
             pass
 
-        def on(role):
+        def on(role, asks):
             self.asked.append(role)
             if isinstance(self.answer, Exception):
                 raise self.answer

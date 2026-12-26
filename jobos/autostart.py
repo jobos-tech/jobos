@@ -75,7 +75,6 @@ import hashlib
 import os
 import plistlib
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -192,9 +191,11 @@ def _command(args: argparse.Namespace) -> int:
     return 0
 
 
-def on(role: str) -> str:
+def on(role: str, asks: bool = False) -> str:
     """Install the entry that starts `role` at login, and start the role. Returns the
-    sentences to print.
+    sentences to print. `asks` is whether the caller goes on to have macOS ask the person
+    for what the recorder needs, as `jobos setup` does. What there is to know of macOS's
+    questions is then left to the caller, who says it when they come.
 
     With the entry in place and the role running, nothing is changed. A role that runs
     already, started by hand, is not started a second time: the entry is installed and takes
@@ -257,8 +258,11 @@ def on(role: str) -> str:
         said.append(f"The {noun} was started and had not come up within {STARTED_SECONDS} "
                     f"seconds. `jobos {role} autostart status` says later whether it runs.")
     # A way's notes are about a role that its entry started. The way is told when the role
-    # that runs now is one that a person started, of which a note may not be true.
-    return "\n".join(said + way.notes(by_hand))
+    # that runs now is one that a person started, of which a note may not be true. The notes
+    # of launchd's way are all about macOS's questions.
+    if not (asks and isinstance(way, _Launchd)):
+        said += way.notes(by_hand)
+    return "\n".join(said)
 
 
 def off(role: str) -> str:
@@ -796,20 +800,17 @@ class _Launchd:
         return f"What it printed is in {paths.dirs().state / f'{self.role}.log'}."
 
     def notes(self, by_hand: bool) -> list[str]:
-        """For the recorder: what macOS will ask, and about which program. That concerns the
-        recorder as the agent starts it, now or at the next login, so it is said with
-        `by_hand` too."""
+        """For the recorder: what macOS will ask, about which program, and the command that
+        has it ask. That concerns the recorder as the agent starts it, now or at the next
+        login, so it is said with `by_hand` too."""
         if self.role != "client":
             return []
-        helper = Path(self.helper())
-        bundle = next((parent for parent in helper.parents if parent.suffix == ".app"), helper)
         return [
             "Started this way the recorder runs as the application JobOS, and macOS asks its "
             "questions about recording about that application, not about the terminal.",
-            f"Open the application once to be asked: open -n -W {shlex.quote(str(bundle))}",
-            "macOS asks for the microphone (choose Allow), then for the screen (choose Open "
-            "System Settings and turn JobOS on in the list there), and once more when the "
-            "first recording starts (choose Allow).",
+            "`jobos client allow` has macOS ask them: for the microphone (choose Allow), then "
+            "for the screen (choose Open System Settings and turn JobOS on in the list "
+            "there), and once more when the first recording starts (choose Allow).",
         ]
 
 

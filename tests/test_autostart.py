@@ -12,7 +12,6 @@ import io
 import json
 import os
 import plistlib
-import shlex
 import shutil
 import subprocess
 import sys
@@ -850,8 +849,8 @@ class Launchd(Fixture):
         self.assertEqual(agent["StandardErrorPath"], str(paths.dirs().state / "client.log"))
         # What the person will be asked, and about which program.
         self.assertIn("about that application, not about the terminal", said)
-        self.assertIn(f"open -n -W {shlex.quote(str(self.tmp / 'Apps' / 'JobOS.app'))}", said)
-        self.assertIn("asks for the microphone (choose Allow)", said)
+        self.assertIn("`jobos client allow` has macOS ask them: for the microphone (choose "
+                      "Allow)", said)
         self.assertIn("for the screen (choose Open System Settings", said)
         self.assertIn("once more when the first recording starts", said)
 
@@ -860,11 +859,9 @@ class Launchd(Fixture):
         (paths.dirs().config / "recorder.json").unlink()
         self.own.parent.mkdir(parents=True)
         self.own.write_text("a stand-in for the program", encoding="utf-8")
-        said = autostart.on("client")
+        autostart.on("client")
         agent = plistlib.loads(self.plist(f"{AGENT}.client").read_bytes())
         self.assertEqual(agent["ProgramArguments"][:2], [str(self.own), "run"])
-        self.assertIn(f"open -n -W {shlex.quote(str(self.home / 'Applications' / 'JobOS.app'))}",
-                      said)
 
     def test_without_the_helper_application_no_agent_is_installed_for_the_recorder(self):
         self.app.unlink()

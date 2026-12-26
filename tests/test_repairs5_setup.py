@@ -302,7 +302,7 @@ class TheStarter(unittest.TestCase):
                 super().__init__(said)
                 self.installed, self.started = installed, started
 
-        def on(role):
+        def on(role, asks):
             raise self.answer
 
         def status(role):

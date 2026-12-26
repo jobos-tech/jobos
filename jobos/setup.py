@@ -151,10 +151,11 @@ class Starter:
     def start(self, role: str) -> str:
         """Install and start `role`. Returns the sentences to print about it; raises
         `Unsupported` or `Failed` with the sentence to print instead, and `NotRunning`
-        where the entry is installed and the role does not run."""
+        where the entry is installed and the role does not run. What macOS will ask is not
+        among the sentences: the setup has it asked itself (`Setup.allow`)."""
         autostart = importlib.import_module("jobos.autostart")
         try:
-            return autostart.on(role)
+            return autostart.on(role, asks=True)
         except autostart.Unsupported as error:
             raise Unsupported(str(error)) from None
         except autostart.Failed as error:
@@ -716,9 +717,9 @@ class Setup:
                 return self.wait_for(lambda: _gate(self.status()) != "consent_needed",
                                      BY_HAND_SECONDS)
         if self.system == "darwin":
+            # What macOS asks, and in whose name, is what the command says itself.
             self.terminal.say("macOS has to be asked before a program may record the screen "
-                              "and the microphone. It now shows its questions for both, in "
-                              "the name of the JobOS helper application.")
+                              "and the microphone.")
         else:
             self.terminal.say("The desktop has to be asked before a program may see the "
                               "screen. It now opens its dialog for sharing the screen, and "
