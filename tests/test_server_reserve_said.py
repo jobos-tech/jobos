@@ -116,7 +116,8 @@ class Look(care_records_case.Case):
     def test_the_room_is_asked_where_the_pieces_are_written(self):
         self.no_room(FREE)
         self.look.assert_called_once_with(self.data)
-        self.deliver(self.paired(), care_records_case.T0)
+        with mock.patch.object(archive, "free_room", return_value=200 * GB):
+            self.deliver(self.paired(), care_records_case.T0)
         self.no_room(FREE)
         self.look.assert_called_once_with(self.data / "incoming")
 

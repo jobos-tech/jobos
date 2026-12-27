@@ -8,6 +8,7 @@ has written since.
 """
 
 import hashlib
+import inspect
 import io
 import re
 import tempfile
@@ -102,10 +103,12 @@ class Keeping(Case):
 
 class TheLook(unittest.TestCase):
     def test_it_gives_the_bytes_that_are_free_on_the_disk_of_a_directory(self):
+        real = inspect.unwrap(archive.free_room)    # `tests/__init__.py` has another in its place
         with tempfile.TemporaryDirectory() as directory:
-            free = archive.free_room(Path(directory))
+            free = real(Path(directory))
         self.assertIs(type(free), int)
         self.assertGreater(free, 0)
+        self.assertLess(free, 10 ** 18, "no disk has this much, and the other one gives it")
 
 
 class OnePiece(Keeping):
