@@ -56,6 +56,8 @@ LIST = """
         named: words().task || null,
         says: Array.from(document.querySelectorAll("#open .dismiss button")).map(
           function (one) { return one.textContent; }),
+        looks: Array.from(document.querySelectorAll("#open .dismiss button")).map(
+          function (one) { return one.className; }),
         grayed: document.querySelectorAll("#view-tasks button:disabled").length,
         command: document.querySelectorAll("#open .dismiss code").length,
         trouble: trouble && [trouble.textContent, trouble.getAttribute("role")],
@@ -69,11 +71,16 @@ LIST = """
       await sleep(300);
       return stands();
     }
-    /* Two clicks on the button of the task that is open. */
+    /* The two clicks that dismiss the task which is open. The button takes the second one half a
+       second after the first. */
+    async function meant() {
+      button().click();
+      await sleep(500);
+      button().click();
+    }
     async function confirmed() {
       button().focus();
-      button().click();
-      button().click();
+      await meant();
       await sleep(500);
       return stands();
     }
@@ -143,14 +150,27 @@ class Dismissed(Dismissing):
     seen["asks still"] = stands();
     await sleep(200);
     seen["asks no more"] = stands();
-    button().click();
-    seen["asks again"] = stands();
-    await sleep(3100);
 
-    /* Three quick clicks, and one more while the answer to the change is on its way. */
+    /* A double click, and a third click just before the half second is over. */
+    button().click();
+    button().click();
+    seen.double = stands();
+    await sleep(490);
+    button().click();
+    await sleep(2410);
+    seen["double still"] = stands();
+    await sleep(200);
+    seen["double no more"] = stands();
+
+    /* Three quick clicks, one just after the half second, and one more while the answer to the
+       change is on its way, at once and later. */
     let answer;
     hold = new Promise(function (come) { answer = come; });
     button().click();
+    button().click();
+    button().click();
+    await sleep(510);
+    seen.quick = stands();
     button().click();
     button().click();
     await sleep(500);
@@ -166,8 +186,7 @@ class Dismissed(Dismissing):
     seen.last = await dismissed(WHO.task);
     await opens(WHO.chart);
     byId("again").focus();
-    button().click();
-    button().click();
+    await meant();
     await sleep(500);
     seen.elsewhere = stands();
     seen.only = await dismissed(WHO.invoice);
@@ -198,7 +217,15 @@ class Dismissed(Dismissing):
 
     def test_one_click_closes_nothing_and_neither_does_a_second_one_after_three_seconds(self):
         for step, says in (("asks", "Dismiss?"), ("asks still", "Dismiss?"),
-                           ("asks no more", "Dismiss"), ("asks again", "Dismiss?")):
+                           ("asks no more", "Dismiss"), ("double", "Dismiss?")):
+            self.stands(step, says=[says], open=self.numbers("report"), sent=[],
+                        tasks=self.numbers("invoice", "report", "chart", "task"))
+
+    def test_a_double_click_asks_and_does_not_confirm(self):
+        """No click in the half second after the first one does anything. The button goes on asking
+        until three seconds after the first."""
+        for step, says in (("double", "Dismiss?"), ("double still", "Dismiss?"),
+                           ("double no more", "Dismiss"), ("quick", "Dismiss?")):
             self.stands(step, says=[says], open=self.numbers("report"), sent=[],
                         tasks=self.numbers("invoice", "report", "chart", "task"))
 
@@ -207,8 +234,8 @@ class Dismissed(Dismissing):
         confirm. Tab leads on from the button while it is held."""
         self.assertEqual(self.seen["keys"], [True, False, True])
 
-    def test_quick_clicks_while_the_button_asks_send_one_change(self):
-        """And none while the answer is on its way, however long that takes."""
+    def test_three_quick_clicks_and_one_after_the_half_second_send_one_change(self):
+        """And a click sends none while the answer is on its way, however long that takes."""
         self.stands("on its way", sent=[self.change("report")], grayed=0,
                     open=self.numbers("report"))
         self.stands("still on its way", sent=[], grayed=0, open=self.numbers("report"))
@@ -217,7 +244,7 @@ class Dismissed(Dismissing):
     def test_the_keyboards_place_goes_to_the_task_beside_the_one_that_is_gone(self):
         """To the next one, and to the one before where the last one is gone. Where the list is
         empty it goes to the heading of the page."""
-        self.stands("on its way", place=[self.who["report"], "button"])
+        self.stands("on its way", place=[self.who["report"], "quiet"])
         self.stands("middle", place=[self.who["chart"], "line"])
         self.stands("last", place=[self.who["chart"], "line"])
         self.stands("only", place="title")
@@ -240,7 +267,9 @@ class Refused(Dismissing):
     seen["asks again"] = stands();
     await sleep(2900);
     seen["asks still"] = stands();
-    seen["refused again"] = await confirmed();
+    button().click();
+    await sleep(500);
+    seen["refused again"] = stands();
     /* The question of the minute is asked in between. */
     await sleep(61000);
     seen.later = stands();
@@ -254,14 +283,12 @@ class Refused(Dismissing):
       }
       return answers(address, more);
     };
-    button().click();
-    button().click();
+    await meant();
     await chosen("Timeline");
     await chosen("Tasks");
     await sleep(3000);
     seen.left = stands();
-    button().click();
-    button().click();
+    await meant();
     seen.anew = stands();
     await sleep(3100);
 
@@ -271,8 +298,7 @@ class Refused(Dismissing):
     await chosen("Tasks");
     let answer;
     hold = new Promise(function (come) { answer = come; });
-    button().click();
-    button().click();
+    await meant();
     await sleep(300);
     seen.meanwhile = await opens(WHO.chart);
     line(WHO.chart).focus();
@@ -299,8 +325,7 @@ class Refused(Dismissing):
         ? new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 })
         : answers(address, more);
     };
-    button().click();
-    button().click();
+    await meant();
     await sleep(500);
     seen.out = Object.assign(sight(), { kept: kept(), tasks: tasks().length });
     """
@@ -322,7 +347,7 @@ class Refused(Dismissing):
         said = [f"The server answered: {self.REFUSED}.", "alert"]
         for step in ("refused", "refused again", "later"):
             self.stands(step, open=self.numbers("report"), named=self.who["report"],
-                        says=["Dismiss"], trouble=said, place=[self.who["report"], "button"],
+                        says=["Dismiss"], trouble=said, place=[self.who["report"], "quiet"],
                         tasks=self.numbers("report", "chart", "task"))
 
     def test_after_a_refusal_the_button_asks_anew_for_three_seconds(self):
@@ -395,9 +420,9 @@ class BothKinds(Dismissing):
             steps = steps.replace(f"/*{name}*/", cls.service.page.ticket(read_only))
         return steps
 
-    COMMAND = {"says": ["Copy the command"], "command": 1, "head": "JobOS reads only",
-               "reads": ["reads only", "only reads"]}
-    BUTTON = {"says": ["Dismiss"], "command": 0, "head": "JobOS", "reads": []}
+    COMMAND = {"says": ["Copy the command"], "looks": ["button"], "command": 1,
+               "head": "JobOS reads only", "reads": ["reads only", "only reads"]}
+    BUTTON = {"says": ["Dismiss"], "looks": ["quiet"], "command": 0, "head": "JobOS", "reads": []}
 
     def test_a_read_only_ticket_after_one_that_changes_takes_every_control_away(self):
         """The command stands in the place of the button, and the head says why. A page that may
@@ -408,6 +433,12 @@ class BothKinds(Dismissing):
 
     def test_a_ticket_that_changes_after_a_read_only_one_brings_them(self):
         self.stands("changes again", open=self.numbers("task"), **self.BUTTON)
+
+    def test_the_button_that_takes_something_away_stands_back(self):
+        """It has the lighter style of Look again. The dark one is for what the person is meant to
+        press, as the button that copies the command is."""
+        self.assertEqual([self.seen[step]["looks"] for step in ("changes", "reads")],
+                         [["quiet"], ["button"]])
 
     def test_a_page_that_is_signed_out_does_not_say_that_it_reads(self):
         self.assertEqual(self.seen["out"], {"head": "JobOS", "said": SIGNED_OUT})
@@ -429,7 +460,7 @@ class Walked(Dismissing):
       }).join(", ");
     /* From the last to the first, so that what is within something that is open is pressed before
        the button that closes it. A button that says something else afterward can be one that asks
-       whether it is meant, and is pressed again at once. */
+       whether it is meant, and is pressed again once it takes a click, after half a second. */
     async function pressed() {
       const done = new Set();
       const names = [];
@@ -447,6 +478,7 @@ class Walked(Dismissing):
         names.push(says);
         button.click();
         if (button.isConnected && button.textContent !== says) {
+          await sleep(500);
           button.click();
         }
         await sleep(300);

@@ -14,8 +14,10 @@ const EVENTS = 10;
    `jobos server tasks` does. */
 const FIRST = 80;
 
-/* For how many milliseconds the button that dismisses a task asks whether it is meant. */
+/* For how many milliseconds the button that dismisses a task asks whether it is meant, and for how
+   many of them, the first ones, it takes no click, so that a double click does not confirm. */
 const ASKS = 3000;
+const PAUSE = 500;
 
 /* Where a task stands, in the words the page has for it wherever it says so, and the
    order in which the tasks are listed: what awaits the person comes first. */
@@ -363,12 +365,12 @@ function messageOf(said) {
 }
 
 /* The view of an open task: what the server says of it, which `told` writes, and under
-   that what dismisses it. That is a button where this sign-in may change something, and
-   the command where it may not. */
+   that what dismisses it. That is a button where this sign-in may change something, in the
+   lighter style because it takes something away, and the command where it may not. */
 function viewOf(number) {
   const view = { block: make("div", "whole"), said: make("div", "said"),
                  dismiss: make("div", "dismiss"), stands: "" };
-  const button = make("button", "button");
+  const button = make("button", page.changes() ? "quiet" : "button");
   const denied = make("p", "trouble");
   button.type = "button";
   denied.setAttribute("role", "alert");
@@ -389,10 +391,12 @@ function viewOf(number) {
 }
 
 /* Have a button dismiss the task of that number. A click makes it ask, and a second one while
-   it asks sends the change. It takes no click then until the answer is there. What goes wrong
-   is said in `denied`, and the task stays open. */
+   it asks sends the change. The second half of a double click comes too early to be meant, and does
+   nothing. Neither does a click while the answer is on its way. What goes wrong is said in
+   `denied`, and the task stays open. */
 function dismisser(button, number, denied) {
   let asking = null;
+  let early = false;
   let sent = null;
 
   function rest() {
@@ -409,13 +413,17 @@ function dismisser(button, number, denied) {
     }
   });
   button.addEventListener("click", async function () {
-    if (sent === left) {
+    if (early || sent === left) {
       return;
     }
     denied.textContent = "";
     if (asking === null) {
       button.textContent = "Dismiss?";
       asking = setTimeout(rest, ASKS);
+      early = true;
+      setTimeout(function () {
+        early = false;
+      }, PAUSE);
       return;
     }
     sent = left;

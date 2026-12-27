@@ -36,7 +36,7 @@ SIZES = {
     "index.html": 5_000,
     "page.css": 16_000,
     "page.js": 30_000,
-    "tasks.js": 20_000,
+    "tasks.js": 21_000,
     "timeline.js": 28_000,
 }
 NAMES = sorted(SIZES)
