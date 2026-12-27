@@ -21,7 +21,7 @@ from . import evening, memory, schemas, section, tools, words
 log = logging.getLogger(__name__)
 
 SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "state_file": "",
-            "evening": "", "deliver": ""}
+            "evening": "", "evening_screens": "", "deliver": ""}
 """The settings and their defaults, as `plugin.yaml` declares them."""
 
 TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline),
@@ -59,6 +59,11 @@ def register(ctx) -> None:
                 return json.dumps({"error": "The JobOS plugin could not read its settings "
                                             f"from Hermes ({type(error).__name__}: {error}).",
                                    "failed": True})
+            if schema["name"] in evening.SCREENS:
+                # Before the handler, which asks the server.
+                refused = evening.refusal(ctx, read["evening_screens"])
+                if refused is not None:
+                    return json.dumps({"error": refused})
             # A handler is given `scheduled` beside the settings: nobody watches a run of a
             # cron job, and a tool can refuse there what it does in a chat.
             return handler(read | {"scheduled": scheduled()}, args or {})

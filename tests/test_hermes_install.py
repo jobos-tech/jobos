@@ -187,7 +187,8 @@ class Install(unittest.TestCase):
         does not name it leaves it as it is."""
         self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
         self.assertEqual(sorted(self.set_to()),
-                         sorted(set(hermes_plugin.SETTINGS) - {"evening", "deliver"}))
+                         sorted(set(hermes_plugin.SETTINGS)
+                                - {"evening", "evening_screens", "deliver"}))
         self.assertEqual(hermes_plugin.SETTINGS["evening"], "")
         self.assertEqual(self.set_to()["state_file"], str(running.state_file(self.dirs)))
 
@@ -197,7 +198,7 @@ class Install(unittest.TestCase):
         self.assertEqual(self.set_to()["evening"], "18:30")
         self.assertEqual(self.sets()[-1], ("plugins.entries.jobos.settings.evening", "18:30"))
         self.assertEqual(sorted(self.set_to()),
-                         sorted(set(hermes_plugin.SETTINGS) - {"deliver"}))
+                         sorted(set(hermes_plugin.SETTINGS) - {"evening_screens", "deliver"}))
         self.assertIn(
             "Every day at 18:30 the agent makes the records of the job's meetings and of the "
             "day. Hermes has the cron job `jobos-evening` for that from now on where a gateway "

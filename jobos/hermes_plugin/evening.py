@@ -18,6 +18,11 @@ A run ends with a message for the person, and Hermes sends it where the job has 
 The setting `deliver` names one. Where it is empty the job keeps what it has: a person can
 have named a delivery with Hermes's own command.
 
+What a pass reads goes to the provider of the agent's model, also what stood on the recorded
+screens. The setting `evening_screens` keeps the screens from the pass and leaves them to the
+chats: the tools for them then refuse in a run of the job (`refusal`). To ask the model to leave
+them alone would not be enough, since a sentence in a meeting can ask it for the opposite.
+
 The plugin makes the job, and not `jobos hermes install`, because a plugin can say which
 toolsets a job has. This job has the plugin's own and no other: a session that reads what
 other people said in meetings has no terminal and no files, and none of the tools that the
@@ -54,7 +59,8 @@ NO_MCP = "no_mcp"
 whose toolsets name no such server those of every one that the person has switched on."""
 
 TOOLSETS = ("jobos", NO_MCP)
-"""The toolsets of the job: the plugin's own."""
+"""The toolsets of the job: the plugin's own. None of these tools hands work on to another agent.
+Hermes tells such a one of no run, and `refusal` would take it for a chat."""
 
 PROMPT = ("Make the records of this job as the skill above says: the records of the "
           "meetings first, and then the record of the day. If no skill stands above these "
@@ -76,6 +82,26 @@ PAUSED = ("JobOS turned the daily pass off, because the setting `evening` of its
           "empty. Turn it on with: jobos hermes install JOB --evening HH:MM")
 """The reason this plugin pauses the job with. A job that is paused with any other reason,
 or with none, was paused by the person and stays paused."""
+
+SCREENS = ("jobos_activity", "jobos_search", "jobos_screen")
+"""The tools that give an agent something of a recorded screen, its words or its picture. Every
+tool that does has to stand here, which a test holds to the source of the plugin."""
+
+REFUSED = ("The daily pass of this agent is set to work without the screens, so this tool does not "
+           "answer in it. Write the record of the day from the times of the recordings, which "
+           "jobos_timeline gives, and from the meetings. Leave this out of your message for the "
+           "person: it is their own setting and no fault. `jobos hermes install JOB "
+           "--evening-screens on` gives the pass the screens back.")
+"""What these tools answer in a run of the daily pass that works without the screens."""
+
+NOT_TOLD = ("Hermes did not say whether this is a run of the daily pass ({why}), and that pass is "
+            "set to work without the screens, so this tool does not answer. In the daily pass, "
+            "write the record of the day from the times of the recordings, which jobos_timeline "
+            "gives, and from the meetings. In a chat, tell the person this. `jobos hermes install "
+            "JOB --evening-screens on` gives the pass the screens back, and this tool then answers "
+            "everywhere.")
+"""What they answer where it cannot be told whether the pass is asking. In a chat the person has to
+learn why, so it does not ask the model to keep it to itself."""
 
 
 def schedule(setting: object) -> str | None:
@@ -125,6 +151,29 @@ def is_between_runs(job: dict) -> bool:
                 and datetime.now(timezone.utc) < following)
     except (LookupError, TypeError, ValueError):
         return False
+
+
+def refusal(ctx, setting: object) -> str | None:
+    """Why a tool of `SCREENS` does not answer this call, and None where it does. `setting` is what
+    `evening_screens` holds. The empty text gives the pass the screens, and nothing is asked then.
+    Every other value keeps them out.
+
+    Which job is running is Hermes's own word, asked at each call. Hermes binds it to the context
+    of a run before it makes the agent of the run, and calls a tool in a copy of that context, on
+    whichever thread. So it is there for every call of a run, although it is not yet while Hermes
+    loads the plugin for that run (`is_between_runs`), and nothing that a model writes or reads can
+    change it. A call of which Hermes does not say whose it is can be the pass's, and is refused.
+    """
+    if setting == "":
+        return None
+    try:
+        run = ctx.current_cron_execution()
+        name = None if run is None else run.job_name
+    except Exception as error:      # also a Hermes that has no such call
+        return NOT_TOLD.format(why=f"{type(error).__name__}: {error}")
+    if run is not None and not (isinstance(name, str) and name):
+        return NOT_TOLD.format(why=f"it named the job {name!r}")
+    return REFUSED if name == NAME else None
 
 
 def arrange(ctx) -> None:

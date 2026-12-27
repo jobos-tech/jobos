@@ -43,6 +43,11 @@ config_schema:
     default: ""
     label: Daily pass
     description: The time of day, written HH:MM, at which the agent makes the records of the job's meetings and of the day, in a cron job named jobos-evening that the plugin keeps in line with this setting. Empty for no daily pass. `jobos hermes install JOB --evening HH:MM` sets it and `--evening off` empties it.
+  evening_screens:
+    type: str
+    default: ""
+    label: Screens in the daily pass
+    description: Whether the daily pass reads what stood on the recorded screens. Where this is empty, it does. With `without`, which `--evening-screens off` sets, jobos_activity, jobos_search and jobos_screen refuse in a run of the pass, and the day's record is written from the times of the recordings and from the meetings. Any other text does the same. A chat has the screens in either case. `jobos hermes install JOB --evening-screens on` empties it.
   deliver:
     type: str
     default: ""
