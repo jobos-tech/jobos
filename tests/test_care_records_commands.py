@@ -509,7 +509,7 @@ class TheServer(CommandCase):
         with mock.patch.object(self.archive, "remove", side_effect=PermissionError):
             status, out, err = self.deletes(*self.words)
         self.assertEqual(status, 1)
-        self.assertIn("Deleted: 1 recording (0.0 MB)", out)
+        self.assertIn("Removed from the records: 1 recording (0.0 MB)", out)
         self.assertEqual(err, (
             "jobos: 2 things could not be removed yet, such as a file that another program has "
             "open. The server tries it again every hour and when it starts; `jobos server "

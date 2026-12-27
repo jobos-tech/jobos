@@ -456,6 +456,9 @@ def _delete(args: argparse.Namespace) -> int:
 
     if args.end is not None and args.begin is None:
         args.refuse("--to goes with --from")
+    if args.client == "":
+        args.refuse("--client takes the name of a computer of the job; leave the option out to "
+                    "delete for the whole job")
     first, last = _asked_stretch(args, int(time.time()))
     terminal = Terminal()
     if not args.yes and not terminal.interactive():
@@ -649,11 +652,14 @@ def _of_each_computer(clients: list[dict]) -> list[str]:
 
 
 def _deleted(answer: dict) -> str:
-    """What was deleted, as the server counted it."""
+    """What was deleted, as the server counted it. Where something could not be removed yet, only
+    the records have lost it, and that is what is said."""
+    begins = "Removed from the records" if answer["unfinished"] else "Deleted"
     if answer["removed"] is None:
-        return ("Deleted: the server had no recording of that time, and turns away what comes of "
-                "it later.")
-    said = [f"Deleted: {_with_words(answer['recordings'], answer['bytes'])}, from "
+        records = f"{_counted(answer['notes'], 'record')}; " if answer["notes"] else ""
+        return (f"{begins}: {records}the server had no recording of that time, and turns away "
+                "what comes of it later.")
+    said = [f"{begins}: {_with_words(answer['recordings'], answer['bytes'])}, from "
             f"{_span(answer['removed']['from'], answer['removed']['to'])}"]
     if answer["meetings"]:
         said.append("1 meeting loses its transcript" if answer["meetings"] == 1 else
@@ -689,7 +695,10 @@ def _deletions(args: argparse.Namespace) -> int:
             whose = f"the owner had the recordings of {of}"
         print(f"{one['number']:<{wide}}  {_local(one['asked_at']):%Y-%m-%d %H:%M:%S}  {whose} "
               f"from {_span(one['from'], one['to'])} deleted")
-        if one["removed"] is None:
+        if one["removed"] is None and one["notes"]:
+            said = (f"{_counted(one['notes'], 'record')}; the server had no recording of that "
+                    "time")
+        elif one["removed"] is None:
             said = "the server had none of that time"
         else:
             said = ", ".join([

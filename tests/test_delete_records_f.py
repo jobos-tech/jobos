@@ -1,0 +1,88 @@
+"""What `jobos server delete` takes for the name of a computer, and what it says of a deletion that is
+not done and of one that took records alone."""
+
+import unittest
+from unittest import mock
+
+from tests.care_records_case import NOW, P, T0
+from tests.test_care_records_commands import CommandCase, Keyboard, at, span
+
+EMPTY = ("jobos server delete: error: --client takes the name of a computer of the job; leave the "
+         "option out to delete for the whole job\n")
+NOTHING_WAS_THERE = "the server had no recording of that time, and turns away what comes of it later."
+
+
+class TheComputer(CommandCase):
+    def test_an_empty_name_is_refused_and_is_not_taken_for_the_whole_job(self):
+        """A script gives one where the variable that holds the name was never set."""
+        recording = self.deliver(self.client, T0, T0 + 299)
+        for name in (["--client", ""], ["--client="]):
+            for yes, keyboard in ((["--yes"], None), ([], Keyboard("y"))):
+                with self.subTest(name=name, yes=yes):
+                    status, out, err = self.deletes(*self.stretch(T0, T0 + 60), *name, *yes,
+                                                    keyboard=keyboard)
+                    self.assertEqual((self.names(self.client), self.store.deletions()),
+                                     ([recording], []))
+                    self.assertEqual((status, out), (2, ""))
+                    self.assertTrue(err.startswith("usage: jobos server delete"), err)
+                    self.assertTrue(err.endswith(EMPTY), err)
+
+
+class WhatIsSaid(CommandCase):
+    def last_line(self, *words) -> tuple[int, str, str]:
+        """The status of a deletion that is confirmed, the last line that it prints, and what it
+        prints as an error."""
+        status, out, err = self.deletes(*words, "--yes")
+        return status, out.splitlines()[-1], err
+
+    def in_use(self):
+        """While this lasts, no recording can be removed, as on Windows where another program has
+        it open."""
+        return mock.patch.object(self.archive, "remove", side_effect=PermissionError("in use"))
+
+    def test_deleted_is_said_only_where_nothing_is_left(self):
+        self.day(self.client, T0, "qqqqLLLLqqqq")
+        self.watch.once()
+        [meeting] = self.store.meetings("acme")
+        self.written("meeting", "The plan", meeting=meeting["id"], input=meeting["sound"])
+        gone = (T0 + 4 * P, T0 + 5 * P - 1)
+        with self.in_use():
+            status, said, err = self.last_line(*self.stretch(gone[0], gone[0] + 60))
+        self.assertEqual((status, said), (1, (
+            "Removed from the records: 1 recording (0.0 MB) and the words read from it, from "
+            f"{span(*gone)}; 1 meeting loses its transcript; 1 record is deleted.")))
+        self.assertEqual(err, (
+            "jobos: 2 things could not be removed yet, such as a file that another program has "
+            "open. The server tries it again every hour and when it starts; `jobos server "
+            "deletions acme` says when it is done\n"))
+
+    def test_records_that_went_without_a_recording_are_counted(self):
+        for days, records in ((1, "1 record"), (2, "2 records")):
+            with self.subTest(days=days):
+                begins = T0 - days * 10 * 86400
+                for day in range(days):
+                    self.written("day", "A day", day=at(begins + day * 86400, "%Y-%m-%d"))
+                stretch = (begins, begins + (days - 1) * 86400 + 60)
+                self.assertEqual(self.last_line(*self.stretch(*stretch), "--day-notes"),
+                                 (0, f"Deleted: {records}; {NOTHING_WAS_THERE}", ""))
+                self.assertEqual(self.store.notes.listed("acme"), ([], False))
+                number = self.store.deletions()[0]["number"]
+                self.assertTrue(self.command("deletions", "acme")[1].startswith(
+                    f"{number}  {at(NOW)}  the owner had all recordings from {span(*stretch)} "
+                    f"deleted\n   {records}; the server had no recording of that time\n"))
+
+    def test_also_where_something_is_left_to_do(self):
+        """An upload of that time that was not finished, and a record of the day."""
+        self.written("day", "Saturday", day=at(T0, "%Y-%m-%d"))
+        path = self.file(self.client, "v-20260314T101500.mkv")
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"without a row")
+        with self.in_use():
+            status, said, err = self.last_line(*self.stretch(T0, T0 + 60), "--day-notes")
+        self.assertEqual((status, said),
+                         (1, f"Removed from the records: 1 record; {NOTHING_WAS_THERE}"))
+        self.assertTrue(err.startswith("jobos: 1 thing could not be removed yet, "), err)
+
+
+if __name__ == "__main__":
+    unittest.main()
