@@ -1,8 +1,9 @@
 """What runs when the model calls a tool.
 
 A handler takes the plugin's settings and the tool's arguments and returns JSON text. It never
-raises: what goes wrong is told in an `error` the agent can pass on, with what to do about it
-where that is known.
+raises: where it does not give what was asked for, it says why in an `error` the agent can pass
+on, with what to do about it where that is known. `failed` stands beside the `error` where
+JobOS could not do its work, and not where the answer is no (`Failed` and `No`).
 
 Times in arguments and answers are this computer's local time, written as
 `2026-03-14T10:17:30`. The server and Hermes run on the same computer, so that is one clock.
@@ -40,11 +41,22 @@ known to be so: it is off, asleep or offline, or JobOS does not run there."""
 
 
 class Failed(Exception):
-    """A question that cannot be answered. Its text is for the person; `more` adds fields."""
+    """JobOS could not do its work: no server is found or it does not answer, it refuses the
+    token or fails itself, or a setting is missing or cannot be used. The text is for the
+    person; `more` adds fields.
+
+    An agent can count a failure against all of these tools together, and use none of them
+    for a while after a few in a row. So whatever is not a failure is raised as a `No`.
+    """
 
     def __init__(self, message: str, **more):
         super().__init__(message)
         self.more = more
+
+
+class No(Failed):
+    """JobOS did its work and the answer is no: what was asked for is not there, or an
+    argument cannot be read. Another question can have another answer at once."""
 
 
 def answering(handler):
@@ -53,10 +65,12 @@ def answering(handler):
     def handle(settings: dict, args: dict) -> str:
         try:
             return json.dumps(handler(settings, args))
+        except No as no:
+            return json.dumps({"error": str(no), **no.more})
         except Failed as failed:
-            return json.dumps({"error": str(failed), **failed.more})
+            return json.dumps({"error": str(failed), **failed.more, "failed": True})
         except Exception as error:      # a tool must not raise into the agent
-            return json.dumps({"error": f"{type(error).__name__}: {error}"})
+            return json.dumps({"error": f"{type(error).__name__}: {error}", "failed": True})
 
     return handle
 
@@ -306,7 +320,8 @@ class Server:
     def get(self, path: str, **query) -> bytes:
         """The body of a successful answer. `path` is below the job's own address."""
         given = {key: value for key, value in query.items() if value is not None}
-        return self._ask("GET", path + ("?" + urlencode(given, doseq=True) if given else ""))
+        asked = urlencode(given, doseq=True, errors=HALVES)
+        return self._ask("GET", path + ("?" + asked if given else ""))
 
     def post(self, path: str, said: dict) -> bytes:
         """The body of the server's answer to `said`, which is sent as JSON. A server
@@ -338,9 +353,13 @@ class Server:
             said = {}
         if not isinstance(said, dict):
             said = {}
-        raise Failed(str(said.get("message") or f"the JobOS server answered {response.status}"),
-                     code=str(said.get("error") or response.status),
-                     **({"clients": said["clients"]} if "clients" in said else {}))
+        code = str(said.get("error") or response.status)
+        # The server failed, it refuses the token, or it does not have the job that the
+        # settings name. Whatever else it says is its answer to the question.
+        failed = response.status >= 500 or response.status in (401, 403) or code == "no_job"
+        raise (Failed if failed else No)(
+            str(said.get("message") or f"the JobOS server answered {response.status}"),
+            code=code, **({"clients": said["clients"]} if "clients" in said else {}))
 
     def about_job(self, what: str, **query) -> bytes:
         return self.get(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", **query)
@@ -390,12 +409,30 @@ def _local(seconds: float) -> str:
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%dT%H:%M:%S")
 
 
+HALVES = "surrogatepass"
+"""How an argument is written into an address, whatever it holds. JSON can spell half of a
+surrogate pair, which is no character, and the server finds nothing that has one."""
+
+UNREADABLE = (TypeError, ValueError, OverflowError, OSError)
+"""What Python raises for an argument with which nothing can be reckoned: one that is no number
+or no date, an infinite number, a day at either end of the calendar, and on Windows, as an
+`OSError`, a moment before 1970."""
+
+
+def _number(value: object) -> int:
+    """The whole number an argument gives, and 0, which no argument takes, where it gives none."""
+    try:
+        return int(value)
+    except UNREADABLE:
+        return 0
+
+
 def _moment(text: str) -> int:
     """Seconds since 1970 for a local date and time. A time with an offset keeps it."""
     try:
         return int(datetime.fromisoformat(text.strip()).astimezone().timestamp())
-    except ValueError:
-        raise Failed(f"`at` is {text!r}, which is not a moment like 2026-03-14T10:17:30.") from None
+    except UNREADABLE:
+        raise No(f"`at` is {text!r}, which is not a moment like 2026-03-14T10:17:30.") from None
 
 
 def _dict(value: object) -> dict:
@@ -448,20 +485,7 @@ def computers(settings: dict, args: dict) -> dict:
 @answering
 def timeline(settings: dict, args: dict) -> dict:
     server = Server(settings)
-    try:
-        last = date.fromisoformat(str(args["day"]).strip()) if args.get("day") else date.today()
-    except ValueError:
-        raise Failed(f"`day` is {args.get('day')!r}, which is not a day like 2026-03-14.") from None
-    try:
-        days = int(args.get("days") or 1)
-    except (TypeError, ValueError):
-        raise Failed("`days` is a whole number from 1 to 31.") from None
-    if not 1 <= days <= 31:
-        raise Failed("`days` is a whole number from 1 to 31.")
-    first = last - timedelta(days=days - 1)
-    start = int(datetime.combine(first, datetime.min.time()).astimezone().timestamp())
-    end = int(datetime.combine(last + timedelta(days=1), datetime.min.time())
-              .astimezone().timestamp())
+    first, last, start, end = _days(args)
     # A stretch is named after its computer, also when the pairing it was recorded under
     # has ended since.
     names = {client.get("id"): client.get("name") for client in server.clients(ended=True)}
@@ -485,18 +509,20 @@ def screen(settings: dict, args: dict) -> dict:
     if width is not None:
         try:
             width = int(width)
-        except (TypeError, ValueError):
-            raise Failed("`width` is a whole number of pixels.") from None
-    if args.get("at"):
-        at = _moment(str(args["at"]))
+        except UNREADABLE:
+            raise No("`width` is a whole number of pixels.") from None
+    asked = str(args["at"]) if args.get("at") else None
+    if asked is not None:
+        at = _moment(asked)
     else:
         since = int(time.time()) - NEWEST_DAYS * 24 * 3600
         pictures = json.loads(server.about_job("segments", track="v", start=since))["segments"]
         if chosen is not None:
             pictures = [segment for segment in pictures if segment["client"] in chosen]
         if not pictures:
-            raise Failed(f"Nothing was recorded in the last {NEWEST_DAYS} days. Give `at` for "
-                         "an older moment; jobos_timeline says when there are recordings.")
+            return {"recorded": False, "note": (
+                f"Nothing was recorded in the last {NEWEST_DAYS} days. Give `at` for an older "
+                "moment; jobos_timeline says when there are recordings.")}
         newest = max(pictures, key=lambda segment: segment["start"])
         at = newest["start"]
         if chosen is not None:
@@ -505,9 +531,12 @@ def screen(settings: dict, args: dict) -> dict:
             chosen = [newest["client"]]
     try:
         picture = server.about_job("frame", at=at, width=width, client=chosen)
-    except Failed as failed:
-        if failed.more.get("code") == "several_clients":
-            raise _several(server, failed.more.get("clients", [])) from None
+    except No as no:
+        if no.more.get("code") == "several_clients":
+            raise _several(server, no.more.get("clients", [])) from None
+        if no.more.get("code") == "no_picture":
+            # Without an `error`: an agent that looks for a moment asks for several.
+            return {"recorded": False, "at": asked or _local(at), "note": str(no)}
         raise
     name = pairings[0]["name"] if pairings else None
     # The file is named after the pairing that was asked for. Where a name stands for
@@ -535,24 +564,24 @@ def _client(server: Server, named) -> list[dict] | None:
     found = ([client for client in known if client.get("id") == named]
              or [client for client in known if client.get("name") == named])
     if not found:
-        raise Failed(f"No computer named {named!r} is recorded for {server.job}.",
-                     computers=sorted({str(client.get("name")) for client in known}))
+        raise No(f"No computer named {named!r} is recorded for {server.job}.",
+                 computers=sorted({str(client.get("name")) for client in known}))
     if sum(not _ended(client) for client in found) > 1:
-        raise Failed(f"More than one computer is named {named!r}. Give its identifier instead.",
-                     computers=[client.get("id") for client in found])
+        raise No(f"More than one computer is named {named!r}. Give its identifier instead.",
+                 computers=[client.get("id") for client in found])
     return found
 
 
-def _several(server: Server, identifiers: list) -> Failed:
+def _several(server: Server, identifiers: list) -> No:
     """What to answer when the pairings `identifiers` all recorded around the moment."""
     names = {found.get("id"): found.get("name") for found in server.clients(ended=True)}
     shown = [names.get(one, one) for one in identifiers]
     if len(set(shown)) == len(shown):
-        return Failed("More than one computer was recorded at that moment. Name one in "
-                      "`computer`.", computers=shown)
-    return Failed("More than one pairing was recorded at that moment, and their names do not "
-                  "tell them apart. Give the identifier of one in `computer`.",
-                  computers=list(identifiers))
+        return No("More than one computer was recorded at that moment. Name one in "
+                  "`computer`.", computers=shown)
+    return No("More than one pairing was recorded at that moment, and their names do not "
+              "tell them apart. Give the identifier of one in `computer`.",
+              computers=list(identifiers))
 
 
 def pictures_dir() -> Path:
@@ -624,19 +653,16 @@ meeting that was read, for as long as the process lives."""
 def _days(args: dict) -> tuple[date, date, int, int]:
     """The days the arguments `day` and `days` ask for: the first and the last, and the
     moments at which the first begins and the last ends."""
+    count = _number(args.get("days") or 1)
+    if not 1 <= count <= 31:
+        raise No("`days` is a whole number from 1 to 31.")
     try:
         last = date.fromisoformat(str(args["day"]).strip()) if args.get("day") else date.today()
-    except ValueError:
-        raise Failed(f"`day` is {args.get('day')!r}, which is not a day like 2026-03-14.") from None
-    try:
-        count = int(args.get("days") or 1)
-    except (TypeError, ValueError):
-        count = 0
-    if not 1 <= count <= 31:
-        raise Failed("`days` is a whole number from 1 to 31.")
-    first, midnight = last - timedelta(days=count - 1), datetime.min.time()
-    start = int(datetime.combine(first, midnight).astimezone().timestamp())
-    end = int(datetime.combine(last + timedelta(days=1), midnight).astimezone().timestamp())
+        first, midnight = last - timedelta(days=count - 1), datetime.min.time()
+        start = int(datetime.combine(first, midnight).astimezone().timestamp())
+        end = int(datetime.combine(last + timedelta(days=1), midnight).astimezone().timestamp())
+    except UNREADABLE:
+        raise No(f"`day` is {args.get('day')!r}, which is not a day like 2026-03-14.") from None
     return first, last, start, end
 
 
@@ -688,25 +714,26 @@ def named_meeting(args: dict) -> str:
     """The identifier of the meeting that the argument `meeting` names."""
     identifier = str(args.get("meeting") or "").strip()
     if not identifier:
-        raise Failed("`meeting` is the identifier of a meeting, as jobos_meetings lists it.")
+        raise No("`meeting` is the identifier of a meeting, as jobos_meetings lists it.")
     return identifier
 
 
 def transcribed(server: Server, identifier: str) -> dict:
     """What the server has of a meeting whose transcript is ready: the meeting and the
     turns of its transcript. A meeting the job does not have and one whose transcript is
-    not ready are told in a `Failed`, the second with where its transcript stands."""
+    not ready are told in a `No`, the second with where its transcript stands."""
     try:
-        found = json.loads(server.about_job("meetings/" + quote(identifier, safe="")))
-    except Failed as failed:
-        if failed.more.get("code") == "no_meeting":
-            raise Failed(f"This job has no meeting {identifier!r}. jobos_meetings lists the "
-                         "meetings and their identifiers.") from None
+        found = json.loads(server.about_job(
+            "meetings/" + quote(identifier, safe="", errors=HALVES)))
+    except No as no:
+        if no.more.get("code") == "no_meeting":
+            raise No(f"This job has no meeting {identifier!r}. jobos_meetings lists the "
+                     "meetings and their identifiers.") from None
         raise
     meeting = found["meeting"]
     stands, reason = meeting["transcript"], meeting.get("reason")
     if stands != "ready":
-        raise Failed({
+        raise No({
             "waiting": "The transcript of this meeting is not made yet. The JobOS server "
                        "makes it; ask again in a few minutes.",
             "running": "The transcript of this meeting is being made. Ask again in a few "
@@ -722,12 +749,9 @@ def transcribed(server: Server, identifier: str) -> dict:
 def transcript(settings: dict, args: dict) -> dict:
     server = Server(settings)
     identifier = named_meeting(args)
-    try:
-        part = int(args.get("part") or 1)
-    except (TypeError, ValueError):
-        part = 0
+    part = _number(args.get("part") or 1)
     if part < 1:
-        raise Failed("`part` is a whole number, 1 or more.")
+        raise No("`part` is a whole number, 1 or more.")
     found = transcribed(server, identifier)
     meeting = found["meeting"]
     read = (server.job, meeting["id"])
@@ -737,16 +761,15 @@ def transcript(settings: dict, args: dict) -> dict:
         # sound that was given out: nothing of the new transcript has been, so a later part
         # is refused again, and a record that is written before the reading begins anew
         # names the sound that was read.
-        raise Failed("The transcript of this meeting was made again while it was read, "
-                     "because more of the meeting's sound arrived. Read it again from part "
-                     "1.")
+        raise No("The transcript of this meeting was made again while it was read, because "
+                 "more of the meeting's sound arrived. Read it again from part 1.")
     names = {client.get("id"): client.get("name") for client in server.clients()}
     lines = [f"{datetime.fromtimestamp(turn['start']):%H:%M:%S} {turn['side']}: {turn['text']}"
              for turn in found["turns"]]
     cut = parts(lines, PART_CHARACTERS)
     if part > len(cut):
-        raise Failed(f"This transcript has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
-                     f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
+        raise No(f"This transcript has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
+                 f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
     READ[read] = meeting["input"]
     note = (f"Part {part} of {len(cut)}. `me` is the person at the recorded computer, `them` "
             "the others in the meeting.")

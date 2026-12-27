@@ -333,7 +333,9 @@ def _list_to_keep(job: str, params: dict) -> dict:
 
 
 def _call(job: str, params: dict) -> dict:
-    """What a tool answers: its JSON text, marked as an error where that holds `error`.
+    """What a tool answers: its JSON text, marked as an error where that says that JobOS could
+    not do its work (`failed`). An answer that says no is not marked: an agent can take a few
+    marked results in a row for a program that is broken, and use none of its tools for a while.
 
     `jobos_screen` answers with the path of a file, which an agent in a sandbox cannot open.
     So the picture itself is beside the text, and the text says what became of its width
@@ -364,9 +366,9 @@ def _call(job: str, params: dict) -> dict:
                 text = json.dumps(said)
             pictures.append(_picture(said["path"]))     # last, so that no failure has one
     except Exception as error:      # said as the plugin's tools say it, which never raise
-        said = {"error": f"{type(error).__name__}: {error}"}
+        said = {"error": f"{type(error).__name__}: {error}", "failed": True}
         text = json.dumps(said)
-    return {"content": [{"type": "text", "text": text}, *pictures], "isError": "error" in said}
+    return {"content": [{"type": "text", "text": text}, *pictures], "isError": "failed" in said}
 
 
 def _picture(path: str) -> dict:

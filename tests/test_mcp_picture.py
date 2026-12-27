@@ -94,8 +94,8 @@ class Picture(Served):
                 self.assertEqual(answer, own)
 
     def test_a_refusal_carries_no_picture_and_is_the_tools_own(self):
-        for args, code in (({"at": plugin.local(self.t0 - 86400)}, "no_picture"),
-                           ({"at": plugin.local(self.t0 - 86400), "width": 160}, "no_picture"),
+        for args, code in (({"at": plugin.local(self.t0 - 86400)}, None),
+                           ({"at": plugin.local(self.t0 - 86400), "width": 160}, None),
                            ({"at": self.at, "width": 8}, "bad_query"),
                            ({"at": self.at, "width": 0}, "bad_query"),
                            ({"at": self.at, "width": "wide"}, None)):
@@ -103,7 +103,7 @@ class Picture(Served):
                 text, failed = self.call(self.running, "jobos_screen", args)
                 self.assertEqual(json.loads(text), self.by_the_plugin(args))
                 self.assertEqual(json.loads(text).get("code"), code)
-                self.assertIs(failed, True)
+                self.assertIs(failed, False)
                 result = self.running.ask("tools/call", {
                     "name": "jobos_screen", "arguments": args})["result"]
                 self.assertEqual([item["type"] for item in result["content"]], ["text"])
@@ -124,12 +124,12 @@ class OtherFiles(Case):
 
     def test_a_picture_that_is_gone_before_it_is_read_is_told_as_a_failure(self):
         answer, failed = self.content("jobos_screen", at="gone")
-        self.assertEqual((list(answer), failed), (["error"], True))
+        self.assertEqual((sorted(answer), failed), (["error", "failed"], True))
         self.assertTrue(answer["error"].startswith("FileNotFoundError: "), answer)
 
     def test_a_failure_after_the_tool_has_answered_carries_no_picture(self):
         answer, failed = self.content("jobos_screen")
-        self.assertEqual((answer, failed), ({"error": "KeyError: 'note'"}, True))
+        self.assertEqual((answer, failed), ({"error": "KeyError: 'note'", "failed": True}, True))
 
 
 if __name__ == "__main__":

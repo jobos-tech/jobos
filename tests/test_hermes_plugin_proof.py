@@ -110,7 +110,7 @@ class Case(unittest.TestCase):
         """What a tool answers where what listens on `port` did not show that it holds the
         token of the test's token file."""
         return {"error": tools.Server._unshown(self.address(port, host), str(self.token_file),
-                                               os.name == "nt")}
+                                               os.name == "nt"), "failed": True}
 
     def closed_port(self):
         with socket.socket() as probe:
@@ -292,7 +292,7 @@ class Asking(Case):
                 self.assertEqual(self.call("jobos_computers", by_file), {"error": (
                     "No JobOS server is running on this computer, according to "
                     f"{self.state_file}: start it with `jobos server run`, or have it start "
-                    "at login with `jobos server autostart on`.")})
+                    "at login with `jobos server autostart on`."), "failed": True})
                 said = self.call("jobos_computers", by_setting)["error"]
                 self.assertTrue(said.startswith(
                     f"The JobOS server does not answer at http://127.0.0.1:{port} ("), said)
@@ -379,8 +379,8 @@ class TokenFile(Case):
                 for name, args in tools_asked:
                     with self.subTest(file=what, found_by=by, tool=name):
                         said = self.said(name, settings, **args)
-                        self.assertEqual(json.loads(said),
-                                         {"error": NO_TOKEN.format(file=self.token_file)})
+                        self.assertEqual(json.loads(said), {
+                            "error": NO_TOKEN.format(file=self.token_file), "failed": True})
                         for at in range(len(written) - RUN + 1):
                             self.assertNotIn(written[at:at + RUN], said)
             with self.subTest(file=what):
@@ -411,7 +411,8 @@ class TokenFile(Case):
         self.assertTrue(said.startswith(f"The owner token cannot be read from {self.token_file}: "),
                         said)
         self.assertEqual(self.call("jobos_computers", settings | {"token_file": " "}), {
-            "error": "The setting `token_file` is empty. `jobos hermes install` sets it."})
+            "error": "The setting `token_file` is empty. `jobos hermes install` sets it.",
+            "failed": True})
         self.assertEqual(stand_in.credentials(), [])
 
 
@@ -444,17 +445,19 @@ class Job(Case):
         self.assertEqual(answer, ANSWERED)
         answer, _, _ = self.asked('"off"', "jobos_computers")
         self.assertEqual(answer, {"error": "The JobOS server has no job 'off'. Set this agent's "
-                                           "job with: hermes plugins config jobos"})
+                                           "job with: hermes plugins config jobos",
+                                  "failed": True})
 
     def test_no_job_and_an_empty_one_are_no_job_set_and_nothing_is_asked(self):
         for stored in (None, "", "   ", '""', ' "" '):
             with self.subTest(stored=stored):
                 answer, _, requests = self.asked(stored)
-                self.assertEqual((answer, requests), ({"error": NO_JOB}, []))
+                self.assertEqual((answer, requests), ({"error": NO_JOB, "failed": True}, []))
         stand_in = StandIn(self, holder(TOKEN), other=as_a_server)
         settings = self.found(stand_in.port)["the state file"]
         del settings["job"]         # a setting that is not there at all
-        self.assertEqual(self.call("jobos_timeline", settings), {"error": NO_JOB})
+        self.assertEqual(self.call("jobos_timeline", settings),
+                         {"error": NO_JOB, "failed": True})
         self.assertEqual(stand_in.asked, [])
 
     def test_a_job_that_hermes_kept_as_a_number_or_a_switch_is_refused_with_what_to_do(self):
@@ -464,7 +467,8 @@ class Job(Case):
             for name, args in EVERY_TOOL:
                 with self.subTest(stored=stored, tool=name):
                     answer, _, requests = self.asked(stored, name, **args)
-                    self.assertEqual((answer, requests), ({"error": NO_TEXT}, []))
+                    self.assertEqual((answer, requests),
+                                     ({"error": NO_TEXT, "failed": True}, []))
 
 
 if __name__ == "__main__":

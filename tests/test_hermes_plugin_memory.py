@@ -674,11 +674,11 @@ class Recall(Memory):
         with mock.patch.object(tools.Server, "get", side_effect=RuntimeError("a fault")):
             for args in ({}, {"id": "n_0123456789ab"}):
                 self.assertEqual(self.call("jobos_recall", **args),
-                                 {"error": "RuntimeError: a fault"})
+                                 {"error": "RuntimeError: a fault", "failed": True})
         with mock.patch.object(tools.Server, "post", side_effect=RuntimeError("a fault")):
             self.assertEqual(
                 self.call("jobos_remember", kind="fact", title="A fact", text="It holds."),
-                {"error": "RuntimeError: a fault"})
+                {"error": "RuntimeError: a fault", "failed": True})
 
 
 class Remember(Memory):

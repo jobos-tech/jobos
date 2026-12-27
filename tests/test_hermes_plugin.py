@@ -377,9 +377,9 @@ class Tools(unittest.TestCase):
         self.assertEqual(newest["at"], local(self.t0 + ring.PERIOD), "the newest recording")
         self.assertNotEqual(Path(newest["path"]).read_bytes(), path.read_bytes())
 
-        refused = self.call("jobos_screen", at=local(self.t0 + 200))
-        self.assertIn("stopped", refused["error"])
-        self.assertNotIn("path", refused)
+        self.assertEqual(self.call("jobos_screen", at=local(self.t0 + 200)), {
+            "recorded": False, "at": local(self.t0 + 200),
+            "note": "the recording had stopped by that moment"})
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_with_two_computers_the_agent_is_told_their_names(self):
@@ -554,8 +554,10 @@ class Tools(unittest.TestCase):
 
     def test_nothing_recorded_lately_is_said_so(self):
         self.index(self.laptop, "v", self.t0 - 5 * 24 * 3600)
-        refused = self.call("jobos_screen")
-        self.assertIn("jobos_timeline", refused["error"])
+        answer = self.call("jobos_screen")
+        self.assertEqual(sorted(answer), ["note", "recorded"])
+        self.assertIs(answer["recorded"], False)
+        self.assertIn("jobos_timeline", answer["note"])
 
     def test_what_is_wrong_with_the_settings_is_said_with_what_to_do(self):
         for change, said in (
@@ -615,7 +617,7 @@ class Tools(unittest.TestCase):
         self.assertEqual(
             self.call("jobos_computers", settings=self.settings | {"job": "nowhere"}),
             {"error": "The JobOS server has no job 'nowhere'. Set this agent's job with: "
-                      "hermes plugins config jobos"})
+                      "hermes plugins config jobos", "failed": True})
 
     def test_arguments_that_make_no_sense_are_refused_in_words(self):
         for name, args, said in (
@@ -638,7 +640,8 @@ class Tools(unittest.TestCase):
 
     def test_a_handler_never_raises(self):
         with mock.patch.object(tools.Server, "clients", side_effect=RuntimeError("a fault")):
-            self.assertEqual(self.call("jobos_computers"), {"error": "RuntimeError: a fault"})
+            self.assertEqual(self.call("jobos_computers"),
+                             {"error": "RuntimeError: a fault", "failed": True})
 
 
 class Pictures(unittest.TestCase):
@@ -957,7 +960,7 @@ class WhereTheServerListens(Wired):
                     del self.wire.asked[:]
                     self.assertEqual(self.call("jobos_computers", change), {
                         "error": tools.Server._unshown(address, str(self.token_file),
-                                                       os.name == "nt")})
+                                                       os.name == "nt"), "failed": True})
                     self.assertEqual([asked[2:] for asked in self.wire.asked],
                                      [("/v1/owner/proof", None)])
         # Nothing answers: no server runs, and the token file is not so much as read.
@@ -977,7 +980,7 @@ class WhereTheServerListens(Wired):
                     self.assertEqual([asked[2:] for asked in self.wire.asked],
                                      [("/v1/owner/proof", None)])
         self.assertEqual(self.call("jobos_computers", {"state_file": ""} | self.no_token),
-                         {"error": earlier})
+                         {"error": earlier, "failed": True})
 
     @unittest.skipUnless(os.name == "posix", "only POSIX is asked whether a process exists")
     def test_the_process_that_the_file_names_has_to_exist(self):
@@ -1024,7 +1027,8 @@ class BesideTheTools(Wired):
                     self.fail(f"the tool raised {error!r}")
                 self.assertEqual(json.loads(answer), {
                     "error": "The JobOS plugin could not read its settings from Hermes "
-                             "(OSError: config.yaml cannot be read)."})
+                             "(OSError: config.yaml cannot be read).",
+                    "failed": True})
         self.assertEqual(self.wire.opened, [], "a connection was made")
         # The settings are read at every call: once Hermes gives them again, a tool answers.
         del context.get_config

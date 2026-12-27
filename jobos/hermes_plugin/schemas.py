@@ -41,8 +41,9 @@ SCREEN = {
     "description": (
         "Get the screen of one of this job's computers at a moment of its recording. The "
         "picture is written to a JPEG file and its path is returned: look at that file with "
-        "your image tool to read what was on the screen. A moment at which nothing was "
-        "recorded gives an error; jobos_timeline says when there are recordings."
+        "your image tool to read what was on the screen. Where nothing was recorded at that "
+        "moment, the answer has `recorded` false and says so in `note`, and is no error; "
+        "jobos_timeline says when there are recordings."
     ),
     "parameters": {
         "type": "object",

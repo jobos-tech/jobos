@@ -314,7 +314,8 @@ class Tools(unittest.TestCase):
     def test_a_handler_never_raises(self):
         with mock.patch.object(tools.Server, "about_job", side_effect=RuntimeError("a fault")):
             for name, args in (("jobos_meetings", {}), ("jobos_transcript", {"meeting": "x"})):
-                self.assertEqual(self.call(name, **args), {"error": "RuntimeError: a fault"})
+                self.assertEqual(self.call(name, **args),
+                                 {"error": "RuntimeError: a fault", "failed": True})
 
 
 if __name__ == "__main__":

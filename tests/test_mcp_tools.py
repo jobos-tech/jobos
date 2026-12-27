@@ -141,26 +141,41 @@ class Calls(Served):
         self.assertIs(failed, False)
         self.assertTrue(json.loads(text)["path"].startswith(str(program.where)), text)
 
-    def test_a_failure_of_a_tool_is_its_sentence_and_marked_as_an_error(self):
+    def test_an_answer_that_says_no_is_the_tools_sentence_and_not_marked_as_an_error(self):
         program = self.program()
-        for name, args, said in (("jobos_timeline", {"day": "tuesday"}, "2026-03-14"),
-                                 ("jobos_screen", {}, "Nothing was recorded"),
-                                 ("jobos_transcript", {"meeting": "none"}, "no meeting 'none'"),
-                                 ("jobos_remember", {"kind": "brief"}, "writes no brief")):
+        for name, args, key, said in (
+                ("jobos_timeline", {"day": "tuesday"}, "error", "2026-03-14"),
+                ("jobos_screen", {}, "note", "Nothing was recorded"),
+                ("jobos_transcript", {"meeting": "none"}, "error", "no meeting 'none'"),
+                ("jobos_remember", {"kind": "brief"}, "error", "writes no brief")):
             with self.subTest(tool=name):
                 text, failed = self.call(program, name, args)
                 self.assertEqual(text, self.by_the_plugin(program, name, args))
-                self.assertIn(said, json.loads(text)["error"])
-                self.assertIs(failed, True)
+                self.assertIn(said, json.loads(text)[key])
+                self.assertIs(failed, False)
 
-    def test_an_answer_that_speaks_of_an_error_is_not_one(self):
-        """The mark is by the key `error` of the answer, and not by a word in it."""
+    def test_an_answer_that_speaks_of_a_failure_is_none(self):
+        """The mark is by the key `failed` of the answer, and not by a word in it."""
         program = self.program()
         self.assertIs(self.call(program, "jobos_remember", {
-            "kind": "fact", "title": "error", "text": '"error": every error'})[1], False)
-        text, failed = self.call(program, "jobos_recall", {"words": "error"})
-        self.assertIn("every error", text)
+            "kind": "fact", "title": "failed", "text": '"failed": true, every time'})[1], False)
+        text, failed = self.call(program, "jobos_recall", {"words": "failed"})
+        self.assertIn("every time", text)
         self.assertIs(failed, False)
+
+    def test_half_of_a_surrogate_pair_is_found_nowhere(self):
+        """JSON can spell one, as in an emoji that was cut in two, so an agent can send it."""
+        program = self.program()
+        fact = {"kind": "fact", "title": "A fact", "text": "It holds."}
+        for name, args, said in (
+                ("jobos_recall", {"words": "\ud83d"}, "no notes that match"),
+                ("jobos_recall", {"id": "\ud83d"}, "This job has no note"),
+                ("jobos_transcript", {"meeting": "\ud83d"}, "This job has no meeting"),
+                ("jobos_remember", fact | {"text": "It holds \ud83d"}, "half of a surrogate pair")):
+            with self.subTest(tool=name, args=args):
+                text, failed = self.call(program, name, args)
+                self.assertIn(said, text)
+                self.assertIs(failed, False)
 
     def test_a_tool_that_there_is_not(self):
         program = self.program()
@@ -245,7 +260,8 @@ class Settings(Case):
         wrong.write_text('{"listen": "nowhere"}', encoding="utf-8")
         self.assertIn("tools", program.ask("initialize")["result"]["capabilities"])
         self.assertEqual(self.result(program, "jobos_shown", {}), {
-            "error": "ValueError: an address to listen on is HOST:PORT, not 'nowhere'"})
+            "error": "ValueError: an address to listen on is HOST:PORT, not 'nowhere'",
+            "failed": True})
         wrong.unlink()
         self.assertIn("settings", self.result(program, "jobos_shown", {}))
 
@@ -253,7 +269,7 @@ class Settings(Case):
         program = self.program(start=("-c", FURTHER))
         answer = program.ask("tools/call", {"name": "jobos_broken"})
         self.assertEqual(answer, {"result": {"isError": True, "content": [
-            {"type": "text", "text": '{"error": "RuntimeError: a fault"}'}]}})
+            {"type": "text", "text": '{"error": "RuntimeError: a fault", "failed": true}'}]}})
         self.assertEqual(program.ask("ping"), {"result": {}})
 
 

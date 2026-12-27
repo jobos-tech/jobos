@@ -13,7 +13,7 @@ import time
 from urllib.parse import quote
 
 from . import tools
-from .tools import Failed, Server, answering
+from .tools import Failed, No, Server, answering
 
 KINDS = ("brief", "meeting", "day", "fact", "document")
 """The kinds of note that the server keeps."""
@@ -55,16 +55,17 @@ def _told(note: dict) -> dict:
 def _note(server: Server, identifier: str) -> dict | None:
     """One note of the job, whole. None where the job has no such note."""
     try:
-        return json.loads(server.about_job("notes/" + quote(identifier, safe="")))["note"]
-    except Failed as failed:
-        if failed.more.get("code") == "no_note":
+        return json.loads(server.about_job(
+            "notes/" + quote(identifier, safe="", errors=tools.HALVES)))["note"]
+    except No as no:
+        if no.more.get("code") == "no_note":
             return None
         raise
 
 
-def _no_note(identifier: str) -> Failed:
-    return Failed(f"This job has no note {identifier!r}. jobos_recall lists the notes and "
-                  "their identifiers.")
+def _no_note(identifier: str) -> No:
+    return No(f"This job has no note {identifier!r}. jobos_recall lists the notes and their "
+              "identifiers.")
 
 
 @answering
@@ -74,15 +75,12 @@ def recall(settings: dict, args: dict) -> dict:
         return _whole(settings, identifier, args)
     kind = str(args.get("kind") or "").strip() or None
     if kind is not None and kind not in KINDS:
-        raise Failed("`kind` is `brief`, `meeting`, `day`, `fact` or `document`.")
+        raise No("`kind` is `brief`, `meeting`, `day`, `fact` or `document`.")
     since = None
     if args.get("days") not in (None, ""):
-        try:
-            days = int(args["days"])
-        except (TypeError, ValueError):
-            days = 0
+        days = tools._number(args["days"])
         if not 1 <= days <= 366:
-            raise Failed("`days` is a whole number from 1 to 366.")
+            raise No("`days` is a whole number from 1 to 366.")
         since = int(time.time()) - days * 24 * 3600
     server = Server(settings)
     found = json.loads(server.about_job(
@@ -123,19 +121,16 @@ def recall(settings: dict, args: dict) -> dict:
 
 def _whole(settings: dict, identifier: str, args: dict) -> dict:
     """One note in parts, as `jobos_transcript` gives a transcript."""
-    try:
-        part = int(args.get("part") or 1)
-    except (TypeError, ValueError):
-        part = 0
+    part = tools._number(args.get("part") or 1)
     if part < 1:
-        raise Failed("`part` is a whole number, 1 or more.")
+        raise No("`part` is a whole number, 1 or more.")
     note = _note(Server(settings), identifier)
     if note is None:
         raise _no_note(identifier)
     cut = tools.parts(note["text"].split("\n"), tools.PART_CHARACTERS)
     if part > len(cut):
-        raise Failed(f"This note has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
-                     f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
+        raise No(f"This note has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
+                 f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
     said = f"Part {part} of {len(cut)}."
     if part < len(cut):
         said += f" Ask for part {part + 1} for what follows."
@@ -151,16 +146,16 @@ def remember(settings: dict, args: dict) -> dict:
             job = tools.job_of(settings)
         except Failed:
             job = "JOB"     # the sentence holds whatever the settings are
-        raise Failed(PERSONS[kind].format(job=job))
+        raise No(PERSONS[kind].format(job=job))
     if kind not in WRITTEN:
-        raise Failed("`kind` is `meeting`, `day` or `fact`.")
+        raise No("`kind` is `meeting`, `day` or `fact`.")
     if kind == "fact" and settings.get("scheduled"):
-        raise Failed(SCHEDULED)
+        raise No(SCHEDULED)
     title, text = (args.get(key) if isinstance(args.get(key), str) else ""
                    for key in ("title", "text"))
     if not title.strip() or not text.strip():
-        raise Failed("`title` and `text` are both needed: a title of one line and the words "
-                     "of the note.")
+        raise No("`title` and `text` are both needed: a title of one line and the words of "
+                 "the note.")
     note = {"kind": kind, "title": title.strip(), "text": text}
     if kind == "meeting":
         identifier = tools.named_meeting(args)
@@ -183,8 +178,8 @@ def remember(settings: dict, args: dict) -> dict:
         note |= {"meeting": identifier, "input": sound}
     try:
         answer = json.loads(server.to_job("notes", note))
-    except Failed as failed:
-        if failed.more.get("code") == "no_note":
+    except No as no:
+        if no.more.get("code") == "no_note":
             raise _no_note(note.get("id", "")) from None
         raise
     written = answer["note"]

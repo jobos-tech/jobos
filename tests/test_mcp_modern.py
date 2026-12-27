@@ -104,12 +104,18 @@ class WithoutAnOpening(Served):
         fact = {"kind": "fact", "title": "A fact", "text": "It holds."}
         written = ask(program, "tools/call", name="jobos_remember", arguments=fact)["result"]
         self.assertEqual((written["resultType"], written["isError"]), ("complete", False))
+        # A moment without a recording. For one with a recording the server needs ffmpeg.
+        unrecorded = {"at": plugin.local(self.t0 - 86400)}
         for name, args, failed in (("jobos_computers", {}, False),
                                    ("jobos_timeline", {"days": 2}, False),
                                    ("jobos_recall", {"words": "holds"}, False),
-                                   ("jobos_timeline", {"day": "tuesday"}, True),
-                                   ("jobos_screen", {}, True)):
+                                   ("jobos_timeline", {"day": "tuesday"}, False),
+                                   ("jobos_screen", unrecorded, False),
+                                   ("jobos_meetings", {}, True)):
             with self.subTest(tool=name, args=args):
+                if failed:      # the JobOS server has ended by then
+                    self.stop.set()
+                    self.thread.join(10)
                 called = {"name": name, "arguments": args}
                 older = program.ask("tools/call", called)["result"]
                 self.assertEqual(ask(program, "tools/call", **called)["result"],

@@ -55,7 +55,8 @@ def register(ctx) -> None:
                 read = settings()
             except Exception as error:      # a tool must not raise into the agent
                 return json.dumps({"error": "The JobOS plugin could not read its settings "
-                                            f"from Hermes ({type(error).__name__}: {error})."})
+                                            f"from Hermes ({type(error).__name__}: {error}).",
+                                   "failed": True})
             # A handler is given `scheduled` beside the settings: nobody watches a run of a
             # cron job, and a tool can refuse there what it does in a chat.
             return handler(read | {"scheduled": scheduled()}, args or {})
