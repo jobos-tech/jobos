@@ -31,6 +31,11 @@ sys.exit(cli.main())
 """The program, with a tool in the plugin that names a file which is no picture, and with a
 screen whose file is gone by the time it is read, or whose answer lacks the note."""
 
+NOTE = ("A JPEG picture, in this result and in the file. Where small text cannot be read, ask "
+        "again with a larger `width`, such as 1920 or 2560, or look at a part of the file.")
+"""What the result says of its picture. The plugin's note asks the agent to look at the file, and a
+model that had the picture in the result as well looked at it twice."""
+
 
 def size(picture):
     """The width and the height that a JPEG says it has."""
@@ -65,6 +70,12 @@ class Picture(Served):
     def by_the_plugin(self, args):
         return json.loads(super().by_the_plugin(self.running, "jobos_screen", args))
 
+    def is_the_plugins_with_another_note(self, answer, args):
+        """Hold what is answered to what the plugin answers to `args`, but for the note."""
+        own = self.by_the_plugin(args)
+        self.assertEqual(own["note"], "A JPEG file. Look at it with your image tool.")
+        self.assertEqual(answer, own | {"note": NOTE})
+
     def test_the_picture_is_the_file_that_the_tool_wrote(self):
         for args in ({"width": 160}, {}):
             with self.subTest(args=args):
@@ -79,19 +90,14 @@ class Picture(Served):
                 args = {"at": self.at, "width": width}
                 answer, picture = self.screen(args)
                 self.assertEqual(size(picture)[0], int(width))
-                self.assertEqual(answer, self.by_the_plugin(args), "the text is the tool's own")
+                self.is_the_plugins_with_another_note(answer, args)
 
-    def test_without_a_width_it_is_1600_pixels_wide_and_the_text_says_so(self):
+    def test_without_a_width_it_is_1600_pixels_wide(self):
         for args in ({"at": self.at}, {"at": self.at, "width": None}, {"computer": "laptop"}):
             with self.subTest(args=args):
                 answer, picture = self.screen(args)
                 self.assertEqual(size(picture), (1600, 1200))
-                own = self.by_the_plugin(args | {"width": 1600})
-                self.assertEqual(answer.pop("note"), own.pop("note") + (
-                    " The picture is in this result too. It is 1600 pixels wide, because no "
-                    "`width` was given: where small text cannot be read, ask again with a "
-                    "larger `width`, such as 1920 or 2560."))
-                self.assertEqual(answer, own)
+                self.is_the_plugins_with_another_note(answer, args | {"width": 1600})
 
     def test_a_refusal_carries_no_picture_and_is_the_tools_own(self):
         for args, code in (({"at": plugin.local(self.t0 - 86400)}, None),
@@ -127,9 +133,13 @@ class OtherFiles(Case):
         self.assertEqual((sorted(answer), failed), (["error", "failed"], True))
         self.assertTrue(answer["error"].startswith("FileNotFoundError: "), answer)
 
-    def test_a_failure_after_the_tool_has_answered_carries_no_picture(self):
-        answer, failed = self.content("jobos_screen")
-        self.assertEqual((answer, failed), ({"error": "KeyError: 'note'", "failed": True}, True))
+    def test_the_note_of_a_picture_is_this_programs_whatever_the_tools_answer_has(self):
+        result = self.program(start=("-c", FILES)).ask(
+            "tools/call", {"name": "jobos_screen", "arguments": {}})["result"]
+        text, image = result["content"]
+        answer = json.loads(text["text"])
+        self.assertEqual((sorted(answer), answer["note"]), (["note", "path"], NOTE))
+        self.assertEqual((image["type"], result["isError"]), ("image", False))
 
 
 if __name__ == "__main__":

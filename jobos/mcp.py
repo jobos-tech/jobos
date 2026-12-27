@@ -89,6 +89,11 @@ result holds the picture as text, which is a third longer than the file. A page 
 a screen of 3840 by 2160 pixels makes 1.2 megabytes of it in full size, which an agent can refuse
 in one result, and a third of that or less at this width."""
 
+NOTE = ("A JPEG picture, in this result and in the file. Where small text cannot be read, ask "
+        "again with a larger `width`, such as 1920 or 2560, or look at a part of the file.")
+"""The `note` of a picture, in place of the tool's own. That one asks the agent to look at the file,
+and a model that had the picture in the result as well then looked at the same one twice."""
+
 
 class Refused(Exception):
     """A request that is answered with one of the protocol's errors: its `code`, as its text a
@@ -338,8 +343,7 @@ def _call(job: str, params: dict) -> dict:
     marked results in a row for a program that is broken, and use none of its tools for a while.
 
     `jobos_screen` answers with the path of a file, which an agent in a sandbox cannot open.
-    So the picture itself is beside the text, and the text says what became of its width
-    where the agent named none.
+    So the picture itself is beside the text, whose `note` says so.
     """
     name, args = params.get("name"), params.get("arguments")
     handler = next((handler for schema, handler in hermes_plugin.TOOLS
@@ -350,20 +354,14 @@ def _call(job: str, params: dict) -> dict:
         args = {}
     if not isinstance(args, dict):
         raise Refused(WRONG_PARAMS, "`arguments` is not an object.")
-    unnamed = name == SCREEN and args.get("width") is None
-    if unnamed:
+    if name == SCREEN and args.get("width") is None:
         args = args | {"width": WIDTH}
     pictures = []
     try:
         text = handler(_settings(job), args)
         said = json.loads(text)
         if name == SCREEN and "path" in said:
-            if unnamed:
-                said["note"] += (f" The picture is in this result too. It is {WIDTH} pixels "
-                                 "wide, because no `width` was given: where small text cannot "
-                                 "be read, ask again with a larger `width`, such as 1920 or "
-                                 "2560.")
-                text = json.dumps(said)
+            text = json.dumps(said | {"note": NOTE})
             pictures.append(_picture(said["path"]))     # last, so that no failure has one
     except Exception as error:      # said as the plugin's tools say it, which never raise
         said = {"error": f"{type(error).__name__}: {error}", "failed": True}

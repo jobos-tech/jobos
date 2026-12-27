@@ -133,11 +133,14 @@ class Calls(Served):
 
     @unittest.skipUnless(plugin.FFMPEG, "needs ffmpeg")
     def test_the_screen_is_what_the_plugin_answers_too(self):
+        """All of it but the note, which speaks of the picture in this program's own result and is
+        held by `test_mcp_picture`."""
         self.video(self.laptop, self.t0)
         program = self.program()
         args = {"at": plugin.local(self.t0 + 2), "computer": "laptop", "width": 160}
         text, failed = self.call(program, "jobos_screen", args)
-        self.assertEqual(text, self.by_the_plugin(program, "jobos_screen", args))
+        own = json.loads(self.by_the_plugin(program, "jobos_screen", args))
+        self.assertEqual(json.loads(text) | {"note": own["note"]}, own)
         self.assertIs(failed, False)
         self.assertTrue(json.loads(text)["path"].startswith(str(program.where)), text)
 
