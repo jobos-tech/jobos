@@ -37,7 +37,7 @@ const STANDS = {
 let page = null;
 
 const state = {
-  fresh: true,          /* whether nothing was asked for yet of the job that is shown */
+  fresh: true,          /* whether nothing was asked for yet since the view came into sight */
   day: null,            /* the day shown, as YYYY-MM-DD on this computer's calendar */
   start: 0,             /* its first second and the first of the next day, since 1970 */
   end: 0,
@@ -47,6 +47,7 @@ const state = {
   meetings: [],
   client: null,         /* the pairing and the moment chosen */
   at: null,
+  written: null,        /* the moment as the address writes it (`chose`) */
   heard: null,          /* the meeting whose transcript is shown, and its turns */
   turns: [],
   played: null          /* the recording in the player: its pairing, start and end */
@@ -75,7 +76,7 @@ export function init(given) {
   page = given;
   byId("play").addEventListener("click", function () {
     if (state.client && state.at !== null) {
-      play([state.client], state.at, null);
+      play([state.client], Math.floor(state.at), null);
     }
   });
   byId("day").addEventListener("change", function () {
@@ -91,31 +92,33 @@ export function init(given) {
   });
 }
 
-/* Show the day and the moment that the address names: after the sign-in, when another job is
-   chosen, and whenever the person changes the address by hand or opens a link in this tab. An
-   address without a day leads to the day that is shown, or to today. */
+/* Show the day and the moment that the address names. A moment decides its own date, whatever day
+   stands beside it, and has a fraction of three digits at most. An address with neither leads to
+   the day that was shown before, or to today. */
 export function show(words) {
-  const at = /^\d{1,12}$/.test(words.at || "") ? Number(words.at) : null;
-  const day = startOf(words.day) === null ? state.day || dayOf() : words.day;
+  const at = /^\d{1,12}(\.\d{1,3})?$/.test(words.at || "") ? words.at : null;
+  const named = at !== null ? dayOf(Number(at)) : words.day;
+  const day = startOf(named) === null ? state.day || dayOf() : named;
   if (state.fresh || day !== state.day) {
     load(day, words.client, at);
   } else if (words.client && at !== null &&
-             (words.client !== state.client || at !== state.at)) {
+             (words.client !== state.client || at !== state.written)) {
     choose(words.client, at);
   } else {
     note();
   }
 }
 
-/* With `over` the job or the sign-in has ended. What was asked for it is dropped, and of what was
-   shown the day alone stays, which another job is then shown on. */
+/* What was asked for is dropped, and no recording plays on. The day is asked for anew when the view
+   comes into sight again, and the moment is chosen again that the address has kept. With `over`
+   the day goes as well. */
 export function leave(over) {
+  turnOf.day += 1;
+  state.fresh = true;
+  quiet();
   if (over) {
-    turnOf.day += 1;
-    state.fresh = true;
-    state.client = null;
-    state.at = null;
-    quiet();
+    state.day = null;
+    byId("shown").hidden = true;
   }
 }
 
@@ -128,13 +131,13 @@ async function load(day, client, at) {
   state.day = day;
   state.start = startOf(day);
   state.end = startOf(moved(day, 1));
-  state.client = null;
-  state.at = null;
   quiet();
   byId("day").value = day;
   page.title(longDay(day));
+  /* In the name of the tab the day is short. */
   document.title = "JobOS: " + job.name + ", " + day;
-  note();
+  /* The moment stays in the address until it is known whether there is a bar for it. */
+  page.note({ day: day, client: client, at: at });
   let answers;
   try {
     answers = await Promise.all([
@@ -171,16 +174,25 @@ async function load(day, client, at) {
   list();
   page.say(stretches.length ? "" : SAYS.nothing);
   byId("shown").hidden = false;
-  if (client && at !== null && at >= state.start && at < state.end && rowOf(client)) {
+  if (client && at !== null && rowOf(client)) {
     choose(client, at);
+  } else {
+    note();
   }
 }
 
 /* Write the day and the chosen moment into the address. */
 function note() {
-  const chosen = state.client && state.at !== null;
-  page.note({ day: state.day, client: chosen ? state.client : null,
-              at: chosen ? String(state.at) : null });
+  page.note({ day: state.day, client: state.client, at: state.written });
+}
+
+/* The pairing and the moment that are chosen from now on. The moment is a number, or a text where
+   the address names it. How it is written decides what the server gives for it: with a fraction,
+   also with `.000`, it is the picture that was read for its words at exactly that moment. */
+function chose(client, at) {
+  state.client = client;
+  state.at = at === null ? null : Number(at);
+  state.written = at === null ? null : String(at);
 }
 
 function nameOf(client) {
@@ -229,12 +241,12 @@ function doubled(stretches) {
 /* The pairing to ask for a moment of a bar: the one whose stretch holds it, or else the
    one that recorded last before it. Both are the one whose stretch was the last to begin
    by then, because the stretches of one bar follow one another, and where two overlap by
-   some seconds the later one holds them too. Where none had begun on this day, and for a
-   moment of another day, it is `client`, the pairing that was named. */
+   some seconds the later one holds them too. Where none had begun on this day, it is
+   `client`, the pairing that was named. */
 function askedOf(client, at) {
   const row = rowOf(client);
   let found = client;
-  if (row && at < state.end) {
+  if (row) {
     row.own.forEach(function (stretch) {
       if (stretch.start <= at) {
         found = stretch.client;
@@ -413,9 +425,10 @@ function stepped(event, client, own) {
   const way = ways[event.key];
   const first = own.length ? Math.max(state.start, own[0].start) : state.start;
   const last = own.length ? Math.min(state.end, own[own.length - 1].end) - 1 : state.end - 1;
-  let at = barOf(state.client) === client && state.at !== null ? state.at : first;
+  const here = barOf(state.client) === client && state.at !== null;
+  let at = here ? state.written : first;
   if (way) {
-    at = landed(at + way * (event.shiftKey ? 600 : 60), way, own);
+    at = landed(Math.floor(at) + way * (event.shiftKey ? 600 : 60), way, own);
   } else if (event.key === "Home") {
     at = first;
   } else if (event.key === "End") {
@@ -469,6 +482,7 @@ function list() {
 function quiet() {
   turned();
   turnOf.heard += 1;
+  chose(null, null);
   state.played = null;
   page.player.stop();
   page.player.still(null);
@@ -538,17 +552,16 @@ function rested() {
 
 /* A click on a bar or on a meeting, a key on a bar, or an address: the screen of a
    computer at that moment, as a picture. `named` is a pairing of the computer, and the
-   one that recorded the moment is asked. `held` says that the moment may move on at
-   once, as it does under a key. */
+   one that recorded the moment is asked. `at` is what `chose` takes. `held` says that the moment
+   may move on at once, as it does under a key. */
 async function choose(named, at, held) {
   const trouble = byId("trouble");
   const turn = turned();
   const signal = underWay.signal;
-  const client = askedOf(named, at);
+  const client = askedOf(named, Number(at));
   state.played = null;
   page.player.stop();
-  state.client = client;
-  state.at = at;
+  chose(client, at);
   trouble.textContent = "";
   byId("play").disabled = false;
   marked();
@@ -578,9 +591,10 @@ async function choose(named, at, held) {
   page.player.still(blob, "The screen of " + nameOf(client) + " at " + time(at));
 }
 
-/* Play the recording that holds the moment, from the moment on. It is asked of the first of
-   the pairings `clients`. `after` is the recording that was played to its end, when this one
-   is to follow it. The next pairing is asked then where one has nothing that follows. */
+/* Play the recording that holds the moment, from the moment on, which is a whole second here. It is
+   asked of the first of the pairings `clients`. `after` is the recording that was played to its
+   end, when this one is to follow it. The next pairing is asked then where one has nothing that
+   follows. */
 async function play(clients, at, after) {
   const button = byId("play");
   const trouble = byId("trouble");
@@ -632,7 +646,7 @@ async function play(clients, at, after) {
     end: null,
     moved: function (second) {
       if (second !== state.at && second >= state.start && second < state.end) {
-        state.at = second;
+        chose(client, second);
         marked();
       }
     },
@@ -651,8 +665,7 @@ async function play(clients, at, after) {
 function moveTo(client, at) {
   const played = state.played;
   if (!(played && played.client === client && at < played.end && page.player.seek(at))) {
-    state.client = client;
-    state.at = at;
+    chose(client, at);
     byId("play").disabled = false;
     marked();
     play([client], at, null);

@@ -208,7 +208,7 @@ class Named(Conversations):
                          ["message", "message", "message own", "message", "message", "message"])
 
     def test_what_people_and_a_model_wrote_there_is_text_and_made_no_element(self):
-        inside = {element.tag for element in self.one(self.page, id="tasks").walk()}
+        inside = {element.tag for element in self.one(self.page, id="view-tasks").walk()}
         self.assertEqual(inside & {"img", "script", "b", "i", "a"}, set())
         (title,) = self.found(self.page, tag="title")
         self.assertTrue(title.text().startswith("JobOS: Acme Ltd"), "markup that ran")
@@ -298,7 +298,7 @@ class Walked(Conversations):
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     }
     followed("#job=acme&task=" + SAME);
-    followed("#job=acme");
+    followed("#job=acme&view=tasks");
     await sleep(300);
     seen.quick = { numbers: numbers(), wholes: wholes() };
 
@@ -312,9 +312,14 @@ class Walked(Conversations):
     seen.word = { address: location.hash, wholes: wholes(),
                   said: one("#unopened").textContent };
 
+    /* To the timeline, to another day there, and back. */
     line(REPORT).click();
     await sleep(300);
+    all("#views a")[0].click();
+    await sleep(300);
     one("#later").click();
+    await sleep(300);
+    all("#views a")[1].click();
     await sleep(300);
     seen.day = { address: location.hash, open: view(REPORT).open };
     item(REPORT).querySelector(".dismiss button").focus();
@@ -343,7 +348,7 @@ class Walked(Conversations):
     await sleep(300);
     document.documentElement.style.width = "360px";
     await sleep(20);
-    seen.outside = all("#tasks *").filter(function (element) {
+    seen.outside = all("#view-tasks *").filter(function (element) {
       const box = element.getBoundingClientRect();
       return box.width > 1 && (box.left < 0 || box.right > 360.5 ||
         element.scrollWidth > element.clientWidth + 1);
@@ -483,6 +488,7 @@ class Walked(Conversations):
                          "and the server is not asked for it")
 
     def test_a_task_stays_open_on_another_day_and_is_closed_with_its_job(self):
+        """Also while the timeline is shown, in which the day is chosen."""
         seen = self.driven()
         self.assertEqual(seen["day"]["open"], "true")
         self.assertEqual(self.hash(seen["day"]["address"])["task"], str(self.report))
@@ -548,7 +554,7 @@ class OpenWhileAskedAgain(Tasked):
     seen.fourth = { numbers: numbers(), view: view(REPORT), address: location.hash,
                     place: document.activeElement === task.querySelector(".line"),
                     same: item(REPORT) === task && task.querySelector(".whole") === whole,
-                    count: one("#ready").hidden };
+                    link: link() };
     task.querySelector(".line").click();
     await sleep(100);
     seen.gone = { numbers: numbers(), address: location.hash };
@@ -622,7 +628,7 @@ class OpenWhileAskedAgain(Tasked):
         view = fourth["view"]
         self.assertEqual((view["stands"], view["open"], view["draft"], view["dismiss"]),
                          ("closed: it was dismissed", "true", False, None))
-        self.assertEqual((fourth["place"], fourth["same"], fourth["count"]), (True, True, True))
+        self.assertEqual((fourth["place"], fourth["same"], fourth["link"]), (True, True, "Tasks"))
         self.assertIn(f"task={self.report}", fourth["address"].split("&"))
         self.assertIn(", set aside when the task was closed, ", view["said"][-2])
 

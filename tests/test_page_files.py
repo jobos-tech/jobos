@@ -196,17 +196,13 @@ class Markup(unittest.TestCase):
                   for name, value in element.attrs.items()
                   if name in ("href", "src", "srcset", "poster", "data", "action", "formaction",
                               "background", "ping", "manifest")]
-        self.assertEqual(sorted(loaded), [("a", "href", "#tasks"),
-                                          *(("link", "href", f"/page/{name}") for name in sheets),
-                                          ("script", "src", "/page/page.js")])
-        for tag, _, address in loaded:
-            if tag == "a":
-                # The one link leads to a place on the page itself.
-                self.assertIn(address.removeprefix("#"), self.ids)
-            else:
-                self.assertIn(address, page.FILES, "the server serves it")
-        self.assertEqual(self.named("iframe", "object", "embed", "base", "form"), [])
-        self.assertEqual(len(self.named("a")), 1)
+        self.assertEqual(sorted(loaded), [
+            *(("link", "href", f"/page/{name}") for name in sheets),
+            ("script", "src", "/page/page.js")])
+        for _, _, address in loaded:
+            self.assertIn(address, page.FILES, "the server serves it")
+        # The script makes the links of the page: each leads to an address of the page itself.
+        self.assertEqual(self.named("iframe", "object", "embed", "base", "form", "a"), [])
 
     def test_every_element_the_script_looks_up_is_on_the_page(self):
         looked_up = set(re.findall(r'byId\("([^"]+)"\)', scripts()))
@@ -223,8 +219,10 @@ class Markup(unittest.TestCase):
         # Without its script the page shows one sentence, and nothing that looks like a day.
         hidden = {element.attrs.get("id") for element in self.elements
                   if "hidden" in element.attrs}
-        self.assertLessEqual({"choose", "shown", "picture", "player", "ready", "tasks",
-                              "reported"}, hidden)
+        self.assertLessEqual({"choose", "views", "shown", "picture", "player", "reported"},
+                             hidden)
+        self.assertLessEqual({element.attrs["id"] for element in self.named("section")
+                              if element.attrs.get("id", "").startswith("view-")}, hidden)
         (said,) = [element for element in self.elements if element.attrs.get("id") == "said"]
         self.assertIn("script", said.text())
 
@@ -297,7 +295,7 @@ class Files(unittest.TestCase):
             'rest.delete("ticket");', "history.replaceState(", "await exchanged(asked.ticket)"))
         self.assertLess(taken, written)
         self.assertLess(written, exchanged)
-        self.assertNotIn("ticket", self.script[self.script.index("function note(view, words)"):
+        self.assertNotIn("ticket", self.script[self.script.index("function written(job, view, "):
                                                self.script.index("/* Asking the server */")])
 
     def test_the_script_puts_nothing_into_the_page_as_markup(self):
@@ -351,15 +349,6 @@ class Files(unittest.TestCase):
                 self.assertNotIn(said, words, "a word of the server")
                 self.assertGreater(len(said.split()), 2)
         self.assertIn('const ORDER = ["ready", "working", "new"];', self.script)
-
-    def test_the_link_to_the_tasks_does_not_go_by_the_address(self):
-        """What stands after the # is the job, the day and the moment. A link that went
-        there by the address would write the place of the tasks over them."""
-        (link,) = re.findall(r'byId\("to-tasks"\)\.addEventListener\("click", function '
-                             r'\(event\) \{(.*?)\n\}\);', self.script, re.DOTALL)
-        self.assertEqual(link.split()[0], "event.preventDefault();")
-        self.assertIn('byId("tasks").scrollIntoView(', link)
-        self.assertIn('byId("tasks-head").focus(', link)
 
     def test_a_day_is_found_by_its_date_and_never_by_adding_24_hours(self):
         self.assertIn("date.getDate() + by", read("clock.js"))

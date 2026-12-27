@@ -1,11 +1,10 @@
-/* The JobOS page: one job and one day.
+/* The JobOS page: the views of one job.
 
    The colors are two inks on paper, a near-black for what is said and one red for what was
    recorded. The type is what the reader's system has: its own for the text, a serif for the
    headings, and one of fixed width for times, identifiers and commands. A narrow screen is
    the default; the screen and the transcript stand side by side from 62rem, and everything
-   stands closer together where such a window is not high. The tasks of the job stand under
-   the day. Nothing here moves. */
+   stands closer together where such a window is not high. Nothing here moves. */
 
 :root {
   color-scheme: light dark;
@@ -108,7 +107,7 @@ input {
   margin-inline: auto;
 }
 
-/* The name, and the choice of a job and a day */
+/* The name, and the choice of a job */
 
 .top {
   display: flex;
@@ -157,8 +156,8 @@ input {
 }
 
 .choose select,
-.choose input,
-.choose button {
+.days input,
+.days button {
   min-height: 2.75rem;
   padding: 0 0.75rem;
   border: 1px solid var(--line);
@@ -170,15 +169,44 @@ input {
   max-width: 16rem;
 }
 
-.choose button {
+.days {
+  margin-top: 0.75rem;
+}
+
+.days button {
   min-width: 2.75rem;
   cursor: pointer;
 }
 
-.choose button:hover,
+.days button:hover,
 .choose select:hover,
-.choose input:hover {
+.days input:hover {
   border-color: var(--ink);
+}
+
+/* The row of links, one to each view. The one that is shown stands on a line of its own. */
+
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.views a {
+  padding-block: 0.625rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.views a:hover {
+  color: var(--ink);
+}
+
+.views a[aria-current] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 h1 {
@@ -438,24 +466,8 @@ h2 {
   overflow-wrap: anywhere;
 }
 
-/* What awaits the person. The top of the page says how many drafts are ready, as a link
-   that leads down to the tasks. A task is a line, and under the line of one that is ready
-   stands its draft, set apart as the words to be sent, with the button that copies it. */
-
-a {
-  color: inherit;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.2em;
-}
-
-a:hover {
-  text-decoration-thickness: 2px;
-}
-
-.count {
-  margin-top: 0.75rem;
-  font-weight: 600;
-}
+/* What awaits the person. A task is a line, and under the line of one that is ready stands its
+   draft, set apart as the words to be sent, with the button that copies it. */
 
 .head {
   display: flex;
@@ -732,6 +744,44 @@ main {
     column-gap: 2.5rem;
     align-items: start;
   }
+
+  /* The choice of the day stands beside the title, which says the day. The title is above the
+     views and the choice is within its own, so both are laid out by what holds all of them. */
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 2rem;
+    align-items: end;
+  }
+
+  main > *,
+  #view-timeline > * {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    min-width: 0;
+  }
+
+  #view-timeline {
+    display: contents;
+  }
+
+  #full {
+    grid-row: 1;
+  }
+
+  h1,
+  #view-timeline .days {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  #view-timeline .days {
+    grid-column: 2;
+  }
+
+  #said {
+    grid-row: 3;
+  }
 }
 
 @media (min-width: 75rem) {
@@ -754,8 +804,25 @@ main {
     font-size: 1.75rem;
   }
 
-  .count {
+  .views a {
+    padding-block: 0.25rem;
+  }
+
+  /* One line, so that the picture below keeps its place under four bars. */
+  #full {
+    max-width: none;
     margin-top: 0.25rem;
+    padding-block: 0.25rem;
+  }
+
+  .days {
+    margin-top: 0.25rem;
+  }
+
+  .choose select,
+  .days input,
+  .days button {
+    min-height: 2rem;
   }
 
   .part {

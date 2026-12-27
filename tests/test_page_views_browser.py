@@ -1,9 +1,13 @@
-"""The page's views in a headless Chrome: what the entry module gives them, and what it keeps.
+"""The page's views in a headless Chrome: how an address leads to them, what the entry module gives
+them, and what it keeps.
 
 `tests/test_page_modules.py` reads how the page's script is divided into files. Here the script
-runs. A view gets the object `page`, and with it everything that it may do outside its own
-section, so a file of the test stands in the place of a view, takes that object and hands it to the
-steps of the test.
+runs. The steps of a test go from view to view as a person does: by the links of the row, by an
+address that is opened in the tab, and by the browser's way back.
+
+A view gets the object `page`, and with it everything that it may do outside its own section. Where
+that object is what a test is about, a file of the test stands in the place of a view, takes it and
+hands it to the steps.
 
 The Chrome is the one of `tests/test_page_browser.py`, and the page is driven as in
 `tests/test_page2_bars.py`. What the steps found is kept in the storage of the tab as well, so that
@@ -39,6 +43,44 @@ LINES = """
   /* The words of the address. */
   function words() {
     return Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+  }
+  /* What stands on the page: the view, the links of the row, and the lines above the view. */
+  function sight() {
+    const place = document.activeElement;
+    return {
+      words: words(),
+      views: Array.from(document.querySelectorAll("main > .view")).filter(function (view) {
+        return !view.hidden;
+      }).map(function (view) { return view.id; }),
+      row: byId("views").hidden ? null : links().map(function (link) { return link.textContent; }),
+      current: links().filter(function (link) {
+        return link.getAttribute("aria-current") === "page";
+      }).map(function (link) { return link.textContent; }),
+      title: byId("title").textContent,
+      tab: document.title,
+      said: byId("said").textContent,
+      place: place === document.body ? null
+        : place.id || place.className + " " + place.textContent.split(" ")[0]
+    };
+  }
+  function links() {
+    return Array.from(byId("views").querySelectorAll("a"));
+  }
+  /* Do something that leads to another view or to other words, and say what stands there once
+     every question that it asked is answered. */
+  async function after(act) {
+    act();
+    await sleep(500);
+    return sight();
+  }
+  /* A click on the link of the row that begins with this word. */
+  function chosen(label) {
+    return after(function () {
+      links().filter(function (link) { return link.textContent.indexOf(label) === 0; })[0].click();
+    });
+  }
+  function opened(address) {
+    return after(function () { location.hash = address; });
   }
   /* What this tab keeps of the sign-in, as the page wrote it. */
   function kept() {
@@ -99,12 +141,409 @@ class Viewed(Driven):
         return data
 
 
+DAYLONG = "Acme Ltd, Saturday, March 14, 2026"
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Addresses(Viewed):
+    """The view, the job and the words of a view, as an address names them."""
+
+    AT = DAY + 8 * 3600 + 20 * 60
+    ELSEWHERE = DAY + 86400 + 9 * 3600      # a moment of the day after
+
+    STEPS = """
+    const at = /*AT*/;
+    const moment = "&client=" + WHO.laptop + "&at=" + at;
+    await begun();
+    await sleep(500);
+    seen.alone = sight();
+    seen.task = await opened("job=acme&task=" + WHO.task);
+    seen.moment = await opened("job=acme&day=2026-03-14" + moment);
+    seen.both = await opened("job=acme&day=2026-03-14&task=" + WHO.task + moment);
+    seen.closed = document.querySelector("#open .whole") === null;
+    seen.timeline = await chosen("Timeline");
+    seen.chosen = byId("moment").textContent;
+    seen.tasks = await chosen("Tasks");
+    seen.open = document.querySelector("#open .line").getAttribute("aria-expanded");
+    seen.back = await after(function () { history.back(); });
+    seen.further = await after(function () { history.back(); });
+    seen.forward = await after(function () { history.forward(); });
+
+    seen.unknown = await opened("job=acme&view=elsewhere&task=" + WHO.task + "&more=1");
+    seen.unread = await opened("job=acme&view=tasks&day=2026-02-30&at=noon&task=first");
+    seen.passed = await chosen("Timeline");
+    seen.dated = await opened("job=acme&view=timeline&day=2026-03-14&client=" + WHO.laptop +
+      "&at=/*ELSEWHERE*/");
+    seen.day = byId("day").value;
+    seen.unsaid = await chosen("Tasks");
+    seen.again = await chosen("Timeline");
+    seen.later = await after(function () { byId("later").click(); });
+    seen.tomorrow = byId("day").value;
+    seen.entry = await after(function () { history.back(); });
+
+    /* The browser changes the address first and says so a little later. In between the timeline
+       writes a moment, as it does with every second of a recording. */
+    await opened("job=acme&view=timeline&day=2026-03-14" + moment);
+    seen.crossed = await after(function () {
+      location.hash = "job=acme&view=tasks&day=2026-03-14";
+      document.querySelector(".bar").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    });
+
+    await opened("job=acme&day=2026-03-14&task=" + WHO.task + moment);
+    seen.other = await after(function () {
+      byId("job").value = "globex";
+      byId("job").dispatchEvent(new Event("change"));
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    seen.begins = await chosen("Timeline");
+    seen.today = [today, new Date().toISOString().slice(0, 10)];
+    seen.across = await opened("job=acme&view=timeline&day=2026-03-14");
+    """
+
+    @classmethod
+    def steps(cls):
+        return cls.STEPS.replace("/*AT*/", str(cls.AT)).replace("/*ELSEWHERE*/", str(cls.ELSEWHERE))
+
+    START = "job=acme&day=2026-03-14"
+
+    def words(self, name):
+        return self.seen[name]["words"]
+
+    def shows(self, name, view):
+        self.assertEqual((self.seen[name]["views"], self.words(name)["view"]),
+                         ([f"view-{view}"], view), name)
+
+    def test_an_address_without_a_view_opens_the_view_it_opened_before(self):
+        for name, view in (("alone", "timeline"), ("task", "tasks"), ("moment", "timeline"),
+                           ("both", "tasks")):
+            with self.subTest(address=name):
+                self.shows(name, view)
+        self.assertEqual(self.words("alone"),
+                         {"job": "acme", "view": "timeline", "day": "2026-03-14"})
+
+    def test_an_address_with_a_task_and_a_moment_keeps_both_through_a_change_of_view(self):
+        for name, view in (("both", "tasks"), ("timeline", "timeline"), ("tasks", "tasks")):
+            with self.subTest(step=name):
+                self.shows(name, view)
+                self.assertEqual(self.words(name), {
+                    "job": "acme", "view": view, "day": "2026-03-14", "client": self.who["laptop"],
+                    "at": str(self.AT), "task": str(self.task)})
+        self.assertFalse(self.seen["closed"], "the task of the address is open")
+        self.assertTrue(self.seen["chosen"].startswith("laptop, "), self.seen["chosen"])
+        self.assertEqual(self.seen["open"], "true", "and again when its view is chosen again")
+
+    def test_back_leads_to_the_view_before(self):
+        self.shows("back", "timeline")
+        self.shows("further", "tasks")
+        self.shows("forward", "timeline")
+        self.assertEqual([self.words(name)["at"] for name in ("back", "further", "forward")],
+                         [str(self.AT)] * 3)
+
+    def test_what_changes_within_a_view_is_no_step_of_the_way_back(self):
+        """Another day was chosen in the timeline, and the view before is the tasks."""
+        self.shows("later", "timeline")
+        self.shows("entry", "tasks")
+        self.assertEqual(self.words("entry"), self.words("unsaid"))
+
+    def test_a_view_that_writes_its_words_does_not_take_back_where_the_person_went(self):
+        self.shows("crossed", "tasks")
+        self.assertEqual(self.words("crossed"),
+                         {"job": "acme", "view": "tasks", "day": "2026-03-14"})
+
+    def test_an_unknown_view_opens_the_timeline(self):
+        self.shows("unknown", "timeline")
+
+    def test_a_word_or_a_value_that_no_view_knows_is_passed_over_and_not_written(self):
+        """An address without a day leaves the timeline on the day that it shows."""
+        self.assertEqual(self.words("unknown"), self.words("forward"))
+        self.shows("unread", "tasks")
+        self.assertNotIn("task", self.words("unread"))
+        self.assertEqual(self.words("passed"),
+                         {"job": "acme", "view": "timeline", "day": "2026-03-14"})
+
+    def test_a_moment_decides_its_own_date(self):
+        self.assertEqual((self.seen["day"], self.words("dated")["day"]), ("2026-03-15",) * 2)
+        self.assertEqual((self.seen["tomorrow"], self.words("later")),
+                         ("2026-03-16", {"job": "acme", "view": "timeline", "day": "2026-03-16"}))
+
+    def test_when_another_job_is_chosen_every_word_goes(self):
+        """The view stays, and the job of the address is the one that was chosen. Its timeline
+        begins with today, whatever day of the other job was shown."""
+        self.shows("other", "tasks")
+        self.assertEqual(self.words("other"), {"job": "globex", "view": "tasks"})
+        self.shows("begins", "timeline")
+        begins = dict(self.words("begins"))
+        self.assertIn(begins.pop("day"), self.seen["today"])
+        self.assertEqual(begins, {"job": "globex", "view": "timeline"})
+        self.shows("across", "timeline")
+        self.assertEqual(self.words("across"), {"job": "acme", "view": "timeline",
+                                                "day": "2026-03-14"})
+
+    def test_the_row_has_a_link_for_each_view_and_marks_the_one_that_is_shown(self):
+        for name, label in (("alone", "Timeline"), ("task", "Tasks"), ("back", "Timeline")):
+            with self.subTest(step=name):
+                self.assertEqual(self.seen[name]["row"], ["Timeline", "Tasks"])
+                self.assertEqual(self.seen[name]["current"], [label])
+
+    def test_the_title_says_the_day_in_the_timeline_and_the_view_elsewhere(self):
+        self.assertEqual([(self.seen[name]["title"], self.seen[name]["tab"])
+                          for name in ("alone", "task", "timeline", "other")],
+                         [(DAYLONG, "JobOS: Acme Ltd, 2026-03-14"),
+                          ("Acme Ltd, Tasks", "JobOS: Acme Ltd, Tasks"),
+                          (DAYLONG, "JobOS: Acme Ltd, 2026-03-14"),
+                          ("globex, Tasks", "JobOS: globex, Tasks")])
+
+    def test_the_keyboards_place_is_the_heading_of_the_view_or_the_task_that_it_opens(self):
+        self.assertIsNone(self.seen["alone"]["place"], "nobody has chosen a view yet")
+        self.assertEqual([self.seen[name]["place"] for name in ("timeline", "back", "further")],
+                         ["title", "title", f"line {self.task}"])
+
+    def test_what_one_view_says_of_itself_does_not_stay_above_another(self):
+        self.assertEqual([self.seen[name]["said"] for name in ("dated", "unsaid", "again")],
+                         ["Nothing was recorded for this job on this day.", "",
+                          "Nothing was recorded for this job on this day."])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ExactMoment(Viewed):
+    """A moment to the thousandth of a second, as a place on a screen has it. How it is written
+    decides what the server is asked for: `.200` is a picture that was read then, and the same
+    number without a fraction the second."""
+
+    AT = str(DAY + 8 * 3600 + 15 * 60) + ".200"
+
+    STEPS = """
+    const asked = [];
+    window.fetch = function (address, more) {
+      asked.push(new URL(address, location.href));
+      return real.call(window, address, more);
+    };
+    async function pictured(act) {
+      asked.length = 0;
+      const found = await after(act);
+      return { at: found.words.at, asked: asked.filter(function (url) {
+        return ["frame", "play"].indexOf(url.pathname.split("/").pop()) >= 0;
+      }).map(function (url) {
+        return url.pathname.split("/").pop() + " " + url.searchParams.get("at");
+      }) };
+    }
+    function pressed(key) {
+      document.querySelector(".bar").dispatchEvent(
+        new KeyboardEvent("keydown", { key: key, bubbles: true, cancelable: true }));
+    }
+    await begun();
+    await sleep(500);
+    const link = "job=acme&view=timeline&client=" + WHO.laptop + "&at=";
+    seen.exact = await pictured(function () { location.hash = link + "/*AT*/"; });
+    seen.anew = await pictured(function () { pressed("Enter"); });
+    seen.played = await pictured(function () { byId("play").click(); });
+    seen.step = await pictured(function () { pressed("ArrowRight"); });
+    const second = "/*AT*/".slice(0, -4);
+    seen.second = await pictured(function () { location.hash = link + second; });
+    seen.zero = await pictured(function () { location.hash = link + second + ".000"; });
+    seen.finer = await pictured(function () { location.hash = link + "/*AT*/1"; });
+    """
+
+    @classmethod
+    def steps(cls):
+        return cls.STEPS.replace("/*AT*/", cls.AT)
+
+    def test_a_moment_is_asked_for_and_kept_as_it_is_written(self):
+        whole = self.AT[:-4]
+        for name, at in (("exact", self.AT), ("anew", self.AT), ("second", whole),
+                         ("zero", whole + ".000")):
+            with self.subTest(step=name):
+                self.assertEqual(self.seen[name], {"at": at, "asked": [f"frame {at}"]})
+
+    def test_the_recording_and_a_step_go_by_the_second(self):
+        """The server takes a whole second for a recording."""
+        whole = int(self.AT[:-4])
+        self.assertEqual(self.seen["played"]["asked"], [f"play {whole}"])
+        self.assertEqual(self.seen["step"],
+                         {"at": str(whole + 60), "asked": [f"frame {whole + 60}"]})
+
+    def test_a_finer_moment_than_that_is_passed_over(self):
+        self.assertEqual(self.seen["finer"], {"at": self.AT[:-4] + ".000", "asked": []})
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Row(Viewed):
+    """The drafts that are ready and the room of the server are said above every view, and the page
+    asks for them whichever view is shown."""
+
+    BUDGET = 300_000
+
+    STEPS = """
+    const asked = [];
+    let room = null;
+    window.fetch = async function (address, more) {
+      const name = String(address).split("?")[0].split("/").pop();
+      asked.push(name);
+      const answer = await real.call(window, address, more);
+      if (name !== "clients" || !answer.ok) {
+        return answer;
+      }
+      return new Response(JSON.stringify(Object.assign(await answer.json(), { no_room: room })));
+    };
+    /* What is said above the view, and whether everything stands under the one before it: the
+       row, the sentence about the room, the title and the view. */
+    function told() {
+      const full = byId("full");
+      const parts = [byId("views"), full, byId("title"),
+        byId(byId("view-tasks").hidden ? "shown" : "view-tasks")].filter(function (part) {
+        return part.textContent;
+      }).map(function (part) { return part.getBoundingClientRect(); });
+      return { full: full.textContent, row: sight().row, role: full.getAttribute("role"),
+               under: parts.every(function (box, index) {
+                 return !index || box.top >= parts[index - 1].bottom;
+               }) };
+    }
+    await begun();
+    await sleep(500);
+    seen.first = told();
+    asked.length = 0;
+    await after(function () { byId("earlier").click(); });
+    seen.day = asked.splice(0).sort();
+    await opened("job=acme&view=timeline&day=2026-03-12");
+    seen.linked = asked.splice(0).sort();
+    room = { free: 3140000000, reserve: 5000000000 };
+    await sleep(60000);
+    seen.minute = asked.splice(0).sort();
+    seen.timeline = told();
+    await chosen("Tasks");
+    seen.asked = asked.splice(0).sort();
+    seen.tasks = told();
+    const item = document.querySelector("#open .task");
+    await chosen("Timeline");
+    await after(function () { byId("earlier").click(); });
+    await chosen("Tasks");
+    seen.kept = document.querySelector("#open .task") === item;
+    await chosen("Timeline");
+    asked.length = 0;
+    await sleep(60000);
+    seen.unseen = asked.splice(0).sort();
+    await opened("job=acme&view=tasks&task=" + WHO.task);
+    seen.task = asked.splice(0).sort();
+    room = null;
+    await sleep(60000);
+    seen.after = told();
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.store.tasks.draft("acme", cls.task, "It is attached.")
+
+    ROOM = ("The server takes no recordings now: 3.1 GB are free on its disk, and it keeps 5 GB "
+            "free. It goes on by itself when there is more room.")
+
+    def test_the_link_of_the_tasks_says_how_many_drafts_are_ready(self):
+        for name in ("first", "timeline", "tasks"):
+            self.assertEqual(self.seen[name]["row"], ["Timeline", "Tasks · 1 ready"], name)
+
+    def test_that_the_server_has_no_room_is_said_under_the_row_in_every_view(self):
+        self.assertEqual([self.seen[name]["full"]
+                          for name in ("first", "timeline", "tasks", "after")],
+                         ["", self.ROOM, self.ROOM, ""])
+        self.assertEqual([(self.seen[name]["under"], self.seen[name]["role"])
+                          for name in ("first", "timeline", "tasks", "after")],
+                         [(True, "status")] * 4)
+
+    def test_the_page_asks_for_both_once_a_minute_and_a_view_for_what_is_its_own(self):
+        """Another day asks for nothing of the tasks, which belong to no day. A view that asks
+        by itself when it is chosen, as for the task of its address, has the page ask once."""
+        for name in ("day", "linked"):
+            self.assertEqual(self.seen[name], ["clients", "meetings", "timeline"], name)
+        for name in ("minute", "unseen"):
+            self.assertEqual(self.seen[name], ["clients", "tasks"], "the timeline is shown")
+        self.assertEqual(self.seen["asked"], ["clients", "reader", "tasks"])
+        self.assertEqual(self.seen["task"], sorted(["clients", "reader", str(self.task), "tasks"]))
+        self.assertTrue(self.seen["kept"], "a task keeps its item while another view is shown")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Left(Viewed):
+    """A view that is left while it shows a picture, plays a recording or waits for one."""
+
+    STEPS = """
+    const video = byId("player");
+    const picture = byId("picture");
+    function shown() {
+      return { picture: !picture.hidden, player: !video.hidden, src: video.hasAttribute("src"),
+               moment: byId("moment").textContent.split(",")[0] };
+    }
+    await until("the picture of the address", function () { return !picture.hidden; });
+    seen.before = shown();
+    await chosen("Tasks");
+    seen.left = shown();
+    await chosen("Timeline");
+    seen.back = shown();
+    byId("play").click();
+    await until("the player", function () { return !video.hidden; });
+    seen.playing = shown();
+    await chosen("Tasks");
+    seen.stopped = shown();
+
+    /* Now the view is left before the server has said what the day holds. */
+    let release = null;
+    const held = new Promise(function (resolve) { release = resolve; });
+    window.fetch = async function (address, more) {
+      if (String(address).indexOf("/timeline?") > 0) {
+        await held;
+      }
+      return real.call(window, address, more);
+    };
+    await chosen("Timeline");
+    seen.waiting = shown();
+    seen.gone = (await chosen("Tasks")).words;
+    release();
+    await chosen("Timeline");
+    seen.awaited = shown();
+    """
+
+    START = "job=acme&day=2026-03-14&client=CLIENT&at=" + str(DAY + 8 * 3600 + 600)
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.START = cls.START.replace("CLIENT", cls.who["laptop"])
+
+    @classmethod
+    def load(cls):
+        start = DAY + 8 * 3600 + 600
+
+        def played(handler, job, query):
+            return page.Answer("video/mp4", b"no recording", headers={
+                "X-JobOS-Start": str(start), "X-JobOS-At": "0", "X-JobOS-End": str(start + 60)})
+        with mock.patch.object(page, "played", played):
+            super().load()
+
+    def test_a_recording_does_not_play_on_and_no_picture_stays_when_the_view_is_left(self):
+        empty = {"picture": False, "player": False, "src": False, "moment": "No moment is chosen."}
+        self.assertEqual((self.seen["left"], self.seen["stopped"]), (empty, empty))
+        self.assertTrue(self.seen["playing"]["src"])
+
+    def test_the_view_shows_the_moment_again_when_it_is_chosen_again(self):
+        self.assertEqual(self.seen["back"], self.seen["before"])
+        self.assertEqual(self.seen["before"], {"picture": True, "player": False, "src": False,
+                                               "moment": "laptop"})
+
+    def test_a_moment_whose_day_had_not_come_when_the_view_was_left_is_not_lost(self):
+        self.assertFalse(self.seen["waiting"]["picture"])
+        self.assertEqual(self.seen["gone"], {
+            "job": "acme", "view": "tasks", "day": "2026-03-14", "client": self.who["laptop"],
+            "at": str(DAY + 8 * 3600 + 600)})
+        self.assertEqual(self.seen["awaited"], self.seen["before"])
+
+
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Given(Viewed):
     """The object `page`. No view changes anything yet, and the server refuses a page key every
     change, so one address stands in the script here that it does not have, and the server lets a
     change through to that one."""
 
+    START = "job=acme&view=tasks&day=2026-03-14"
     ASKED = 'reader: "/v1/owner/jobs/{job}/reader"'
 
     STEPS = """
@@ -122,7 +561,28 @@ class Given(Viewed):
     }
     seen.job = page.job();
     seen.changes = page.changes();
+    seen.links = [page.link("timeline", { client: "c_9f2ab01c77de", at: 1773484268 }),
+      page.link("tasks", { task: null }, "globex"), page.link("tasks", { task: "", more: "1" }),
+      page.link("tasks"), page.link("timeline", { task: "5", at: "1773484268.200" }),
+      page.link("elsewhere", {})];
+    page.note({ task: "7", more: "1" });
+    seen.noted = words();
+    page.note({});
+    seen.unnoted = words();
+    page.title("a title");
+    page.say("What it says.");
+    page.aloud("What is read out.");
+    page.focus(byId("job"));
+    seen.texts = [byId("title").textContent, document.title, byId("said").textContent,
+      byId("copied").textContent, document.activeElement.id];
     seen.kept = JSON.parse(kept());
+    const place = byId("job");
+    seen.silent = [await opened("task=5"), await after(function () {
+      place.value = "globex";
+      place.dispatchEvent(new Event("change"));
+    })].map(function (found) { return found.words; });
+    seen.row = links().map(function (link) { return link.getAttribute("href"); });
+    await opened("job=acme&view=tasks");
     seen.closed = await page.change("close", { job: "acme", task: WHO.task }, { why: "dismissed" });
     seen.refused = await refused("task");
     window.fetch = function () { return Promise.reject(new TypeError("no answer")); };
@@ -194,6 +654,29 @@ class Given(Viewed):
         self.assertEqual(self.seen["job"], {"slug": "acme", "name": "Acme Ltd", "zone": None})
         self.assertIs(self.seen["changes"], self.ANSWERS.get("changes") is True)
 
+    def test_a_link_is_the_address_of_a_view_with_the_words_that_it_is_given(self):
+        """A word that no view has is left out, and one without a value. A view that this page
+        does not have gives no address."""
+        self.assertEqual(self.seen["links"], [
+            "#job=acme&view=timeline&client=c_9f2ab01c77de&at=1773484268",
+            "#job=globex&view=tasks", "#job=acme&view=tasks", "#job=acme&view=tasks",
+            "#job=acme&view=timeline&at=1773484268.200&task=5", None])
+
+    def test_a_view_writes_its_own_words_and_leaves_those_of_the_others(self):
+        others = {"job": "acme", "view": "tasks", "day": "2026-03-14"}
+        self.assertEqual((self.seen["noted"], self.seen["unnoted"]),
+                         ({**others, "task": "7"}, others))
+
+    def test_the_page_writes_the_job_and_the_view_for_a_view_that_writes_nothing(self):
+        """As one that has no words of its own. The links of the row go by them too."""
+        self.assertEqual(self.seen["silent"], [{"job": "acme", "view": "tasks", "task": "5"},
+                                               {"job": "globex", "view": "tasks"}])
+        self.assertEqual(self.seen["row"], ["#job=globex&view=timeline", "#job=globex&view=tasks"])
+
+    def test_a_view_writes_into_the_head_and_says_where_the_keyboards_place_is(self):
+        self.assertEqual(self.seen["texts"], ["Acme Ltd, a title", "JobOS: Acme Ltd, a title",
+                                              "What it says.", "What is read out.", "job"])
+
     def test_the_tab_keeps_the_key_and_whether_it_may_change_something(self):
         self.assertEqual(sorted(self.seen["kept"]), ["changes", "key"])
         self.assertIs(self.seen["kept"]["changes"], self.ANSWERS.get("changes") is True)
@@ -210,6 +693,8 @@ class GivenAKeyThatChanges(Given):
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Kept(Viewed):
     """What a tab finds in its storage when it loads the page without a ticket."""
+
+    START = "job=acme&view=tasks"
 
     # `KEY` stands for a key that the server knows.
     HELD = {
@@ -311,6 +796,8 @@ class NoAnswer(Viewed):
     """The server stops answering while one of its earlier answers is still on its way. The page
     asks by itself here, once a minute: at the first minute what the readers reported takes
     seventy seconds, and from then on nothing is answered."""
+
+    START = "job=acme&view=tasks"
 
     STEPS = """
     await until("the task", function () { return document.querySelector("#open .task"); });

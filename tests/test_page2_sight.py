@@ -38,6 +38,7 @@ RECT = """
       return { window: innerWidth, view: [root.clientWidth, root.clientHeight], moved: scrollY,
                play: rect("play"), picture: rect("picture"), player: rect("player"),
                screen: rect("screen"), trouble: rect("trouble"), head: rect("screen-head"),
+               row: rect("views"), title: rect("title"), day: rect("day"),
                names: all("#bars .computer").map(lies), bars: all("#bars .bar").map(lies),
                hours: lies(one("#bars .hours")),
                natural: [picture.naturalWidth, picture.naturalHeight] };
@@ -51,8 +52,9 @@ RECT = """
 
 
 class Sized(Driven):
-    """A job with one computer and one with four, in a window of the size `WINDOW`."""
+    """A job with one computer and one with the `COMPUTERS`, in a window of the size `WINDOW`."""
 
+    COMPUTERS = ("atlas", "desk", "kiosk", "tower")
     WINDOW = (1920, 1080)
     # How wide and how high the recordings are, by the pairing. The others are 1920 by 1080.
     SHAPES = {}
@@ -61,7 +63,7 @@ class Sized(Driven):
     def records(cls):
         cls.paired("laptop", "laptop", "e00000")
         cls.recorded("laptop", "08:00", "12:00")
-        for number, name in enumerate(("atlas", "desk", "kiosk", "tower")):
+        for number, name in enumerate(cls.COMPUTERS):
             cls.paired(name, name, f"{number * 40:02x}8080", "globex")
             cls.recorded(name, "08:00", "12:00", "globex")
 
@@ -166,6 +168,17 @@ class WithoutMoving:
                 self.assertLess(min(beside, under), 2, (beside, under))
                 self.assertGreater(under, -0.5)
 
+    def test_the_choice_of_the_day_is_beside_the_title_under_the_links_and_above_the_bars(self):
+        for name in self.NAMES:
+            step = self.step(name)
+            with self.subTest(step=name):
+                self.assertLessEqual(step["row"]["bottom"], step["title"]["top"])
+                self.assertLess(step["title"]["right"], step["day"]["left"])
+                self.assertLess(step["day"]["top"], step["title"]["bottom"])
+                self.assertGreater(step["day"]["bottom"], step["title"]["top"])
+                self.assertLess(max(step["title"]["bottom"], step["day"]["bottom"]),
+                                step["bars"][0]["top"])
+
     def test_a_name_is_beside_its_bar_and_the_bars_and_the_hours_are_in_one_line(self):
         for name in self.NAMES:
             step = self.step(name)
@@ -207,41 +220,16 @@ class Low(Clicked):
     scrollTo(0, 0);
     seen.nothing = await looked(function () { click(2, "18:00"); });
     /* A link that names a task and a moment is followed while the page has moved to a
-       picture. The day is answered first, so the task's line needs little to be in sight
-       and stands low in the window, and the picture that comes last pushes it down. */
+       picture. The moment is shown when the person goes to the timeline. */
     await looked(function () { click(0, "09:00"); });
     seen.linked = scrollY;
-    const asks = window.fetch;
-    function placed() {
-      return document.activeElement === one("#open .line");
-    }
-    window.fetch = async function (address, more) {
-      const last = String(address).split("?")[0].split("/").pop();
-      if (last === "tasks") {
-        await until("the one bar of the task's job", function () {
-          return all("#bars .bar").length === 1;
-        });
-        await sleep(300);
-      } else if (last === "frame") {
-        await until("the keyboard's place on the task", placed);
-        await sleep(300);
-      }
-      return asks(address, more);
-    };
     location.hash = "job=acme&day=2026-03-14&task=TASK&client=" + WHO.laptop + "&at=AT";
-    await until("the task and the picture that its address names", function () {
-      return placed() && !one("#picture").hidden;
+    await until("the keyboard's place on the task", function () {
+      return one("#open .line") && document.activeElement === one("#open .line");
     });
     await sleep(1000);
-    window.fetch = asks;
-    const line = one("#open .line").getBoundingClientRect();
-    seen.task = Object.assign(sight(), { address: "", asked: [], place: placed(),
-      line: { left: line.left, top: line.top, right: line.right, bottom: line.bottom,
-              height: line.height } });
-    seen["beside a task"] = await looked(function () {
-      one(".bar").focus();
-      click(0, "11:00");
-    });
+    seen.task = Object.assign(sight(), { address: "", asked: [], line: lies(one("#open .line")) });
+    seen["after a task"] = await looked(function () { one("#views a").click(); });
     """
 
     @classmethod
@@ -270,15 +258,15 @@ class Low(Clicked):
         self.in_sight(step, "play", "trouble")
 
     def test_a_link_to_a_task_and_a_moment_leads_to_the_task(self):
-        """The picture that comes after it neither takes the page away from the task nor
-        pushes the task out of sight. A moment that is chosen then brings its picture into
-        sight."""
+        """The task is in sight, and no picture is made for a view that is not. The moment is
+        there, and its picture in sight, once the timeline is chosen."""
         self.assertGreater(self.seen["linked"], 0, "the page has not moved to a picture")
         step = self.step("task")
-        self.assertTrue(step["place"])
         self.in_sight(step, "line")
-        self.assertGreater(step["picture"]["height"], 0)
-        self.in_sight(self.step("beside a task"), "picture", "play")
+        self.assertEqual(step["picture"]["height"], 0)
+        after = self.step("after a task")
+        self.assertEqual(after["asked"], [("frame", [self.who["laptop"]], [clock("08:30")])])
+        self.in_sight(after, "head", "picture", "play")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -286,6 +274,7 @@ class Refitted(Sized):
     """Recordings of other proportions, and what changes on the page while a picture
     stands."""
 
+    COMPUTERS = ("atlas", "desk", "tower")
     WINDOW = (1366, 768)
     SHAPES = {"laptop": (3840, 1080), "atlas": (1080, 1920), "desk": (1024, 768)}
 
@@ -293,26 +282,30 @@ class Refitted(Sized):
     window.dispatchEvent(new Event("resize"));
     seen.unknown = one("#player").getAttribute("width");
     seen.wide = await looked(function () { click(0, "10:00"); });
-    /* The answer about the tasks is held back, so that the line that says how many drafts
-       are ready comes while the picture stands. */
+    /* From here on the server says that it has no room. The answer about the tasks, which the
+       page waits for as well, is held back, so that the sentence about the room comes while the
+       picture stands. */
     let release = null;
     const held = new Promise(function (resolve) { release = resolve; });
     const asks = window.fetch;
-    window.fetch = function (address, more) {
-      return (String(address).indexOf("/globex/tasks") < 0 ? Promise.resolve() : held).then(
-        function () { return asks(address, more); });
+    window.fetch = async function (address, more) {
+      const name = String(address).split("?")[0];
+      if (name.endsWith("/globex/tasks")) {
+        await held;
+      }
+      const answer = await asks(address, more);
+      return name.endsWith("/clients") ? new Response(JSON.stringify(Object.assign(
+        await answer.json(), { no_room: { free: 3140000000, reserve: 5000000000 } }))) : answer;
     };
     await go(link("globex", 0));
     seen.high = await looked(function () { click(0, "10:00"); });
     seen.square = await looked(function () { click(1, "10:00"); });
-    seen.before = await looked(function () { click(3, "10:00"); });
-    seen.unready = one("#ready").hidden;
+    seen.before = await looked(function () { click(2, "10:00"); });
+    seen.unsaid = one("#full").textContent;
     release();
-    await until("the line that counts the drafts", function () {
-      return !one("#ready").hidden;
-    });
+    await until("the sentence about the room", function () { return one("#full").textContent; });
     await sleep(100);
-    seen.ready = Object.assign({ address: "", asked: [] }, sight());
+    seen.said = Object.assign({ address: "", asked: [] }, sight());
 
     /* Something that takes height above the picture, as a window that is lower by it. */
     async function lower(place, pixels) {
@@ -327,8 +320,8 @@ class Refitted(Sized):
       window.dispatchEvent(new Event("resize"));
       return found;
     }
-    seen.lower = await lower("#title", 8);
-    seen["too low"] = await lower("#title", 60);
+    seen.lower = await lower(".recorded", 8);
+    seen["too low"] = await lower(".recorded", 60);
     seen["far too low"] = await lower("#screen", 700);
 
     /* The player stands where the picture stood, in its size, until the recording says what
@@ -357,20 +350,15 @@ class Refitted(Sized):
     one("#trouble").textContent = "";
     scrollTo(0, document.body.scrollHeight);
     await sleep(100);
-    const read = rect("tasks-head").top;
+    const read = rect("meetings-head").top;
     player.dispatchEvent(new Event("ended"));
     await until("the sentence at the end of the recording", function () {
       return one("#trouble").textContent;
     });
     await sleep(100);
     seen.ended = { moved: scrollY, said: one("#trouble").textContent,
-                   read: [read, rect("tasks-head").top] };
+                   read: [read, rect("meetings-head").top] };
     """
-
-    @classmethod
-    def records(cls):
-        super().records()
-        cls.store.tasks.draft("globex", cls.asked("globex", "tower"), "It is attached.")
 
     @classmethod
     def load(cls):
@@ -397,23 +385,23 @@ class Refitted(Sized):
         self.assertGreater(high["picture"]["height"], 3 / 2 * high["picture"]["width"])
 
     def test_the_picture_gives_way_to_a_line_that_comes_above_it_later(self):
-        before, ready = self.step("before"), self.step("ready")
-        self.assertTrue(self.seen["unready"])
-        self.assertGreater(ready["screen"]["top"], before["screen"]["top"] + 10)
-        self.assertLess(ready["picture"]["height"], before["picture"]["height"] - 10)
-        self.in_sight(ready, "picture", "play")
-        self.whole(ready)
+        before, after = self.step("before"), self.step("said")
+        self.assertEqual(self.seen["unsaid"], "")
+        self.assertGreater(after["screen"]["top"], before["screen"]["top"] + 10)
+        self.assertLess(after["picture"]["height"], before["picture"]["height"] - 10)
+        self.in_sight(after, "picture", "play")
+        self.whole(after)
 
     def test_the_picture_follows_the_size_of_the_window(self):
         """It is lower by what the window is lower. Where it would become lower than its
         frame can be, it gets what the window has for the section of the screen alone, and
         no window makes it lower than that least height."""
-        ready = self.step("ready")
+        whole = self.step("said")
         for name, smaller in (("lower", True), ("too low", False), ("far too low", True)):
             with self.subTest(window=name):
                 step = self.step(name)
-                self.assertGreater(step["screen"]["top"], ready["screen"]["top"])
-                self.assertEqual(step["picture"]["height"] < ready["picture"]["height"], smaller)
+                self.assertGreater(step["screen"]["top"], whole["screen"]["top"])
+                self.assertEqual(step["picture"]["height"] < whole["picture"]["height"], smaller)
                 self.assertGreater(step["picture"]["height"], 140)
                 self.whole(step)
         self.in_sight(self.step("lower"), "picture", "play")
@@ -425,12 +413,17 @@ class Refitted(Sized):
         self.assertIsNone(self.seen["unknown"])
 
     def test_the_player_has_the_size_of_the_picture_and_then_that_of_its_recording(self):
-        ready, pressed, playing = (self.step(name) for name in ("ready", "pressed", "playing"))
+        """The recording is as high as the picture was, and narrower. The page gives each a width
+        of whole pixels, so the picture is lower than the room by what the cut part of a pixel is
+        worth in height, and it rounds the player's height from the player's width, up or down.
+        In these two proportions the heights lie up to a pixel and a quarter apart."""
+        shown, pressed, playing = (self.step(name) for name in ("said", "pressed", "playing"))
         self.assertEqual(pressed["asked"][0][0], "play")
-        self.assertAlmostEqual(pressed["player"]["width"], ready["picture"]["width"], delta=1)
-        self.assertAlmostEqual(pressed["player"]["height"], ready["picture"]["height"], delta=1)
-        self.assertAlmostEqual(playing["player"]["height"], ready["picture"]["height"], delta=1)
-        self.assertLess(playing["player"]["width"], ready["picture"]["width"] - 10)
+        self.assertAlmostEqual(pressed["player"]["width"], shown["picture"]["width"], delta=1)
+        self.assertAlmostEqual(pressed["player"]["height"], shown["picture"]["height"], delta=1)
+        self.assertAlmostEqual(playing["player"]["height"], shown["picture"]["height"],
+                               delta=1.25)
+        self.assertLess(playing["player"]["width"], shown["picture"]["width"] - 10)
         self.in_sight(playing, "player", "play")
 
     def test_a_recording_that_ends_leaves_the_page_where_the_person_reads(self):

@@ -91,6 +91,22 @@ class Modules(unittest.TestCase):
                 self.assertTrue(label[0].isupper(), "what the page calls it")
         self.assertEqual([name for name, *_ in views()][:2], ["timeline", "tasks"])
 
+    def test_no_word_of_the_address_belongs_to_two_views(self):
+        """Nor to a view and the page, whose own are the job, the view and the ticket."""
+        words = [word for _, _, _, own in views() for word in own]
+        self.assertEqual(sorted(words), sorted(set(words)))
+        self.assertEqual(set(words) & {"job", "view", "ticket"}, set())
+        self.assertLessEqual({"day", "client", "at", "task"}, set(words))
+
+    def test_each_view_has_a_section_of_its_own_that_is_hidden_until_it_is_shown(self):
+        sections = {element.attrs["id"]: element.attrs for element in parse().root.walk()
+                    if element.tag == "section" and element.attrs.get("id", "").startswith("view-")}
+        self.assertEqual(sorted(sections), sorted(f"view-{name}" for name, *_ in views()))
+        for name, attrs in sections.items():
+            with self.subTest(section=name):
+                self.assertIn("hidden", attrs)
+                self.assertIn("view", attrs["class"].split())
+
     def test_each_view_exports_its_three_functions_and_no_view_imports_another(self):
         files = [file for _, _, file, _ in views()]
         for name in SCRIPTS:

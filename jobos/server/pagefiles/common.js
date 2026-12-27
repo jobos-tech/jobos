@@ -182,15 +182,8 @@ export function ordered(list, wanted) {
 
 /* Have the section of the screen in sight, from its heading to `last`: its controls, or the
    sentence that says why there is no picture. The page moves as little as it has to, and not at
-   all where they are in sight. A task that has the keyboard's place is kept in sight instead: a
-   link can name a task and a moment, and leads to the task, which the picture above it can push
-   out of the window. */
+   all where they are in sight. */
 export function reveal(last) {
-  const place = document.activeElement;
-  if (byId("tasks").contains(place)) {
-    place.scrollIntoView({ block: "nearest" });
-    return;
-  }
   byId("screen-head").scrollIntoView({ block: "nearest" });
   last.scrollIntoView({ block: "nearest" });
 }

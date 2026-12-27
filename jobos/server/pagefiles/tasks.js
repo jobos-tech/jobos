@@ -54,6 +54,9 @@ const NO_FAULT = ["busy", "shown"];
 let page = null;
 let again = null;
 
+/* Whether nothing was asked for yet since the view came into sight. */
+let fresh = true;
+
 /* The task that is open, by its number as the address writes it. */
 let opened = null;
 
@@ -87,8 +90,8 @@ export function init(given) {
    its number, however the address writes it: 012 is 12. */
 export function show(words) {
   const task = /^\d{1,15}$/.test(words.task || "") ? String(Number(words.task)) : null;
-  byId("tasks").hidden = false;
-  if (task !== opened) {
+  if (fresh || task !== opened) {
+    fresh = false;
     sought = task;
     open(task);
   } else {
@@ -96,11 +99,12 @@ export function show(words) {
   }
 }
 
-/* With `over` the job or the sign-in has ended. The tasks belong to the job: none of them stays,
-   and the one that is open is closed. */
+/* What was asked for is dropped. The list stays as it is while another view is shown, and the
+   address keeps the task that is open. With `over` nothing of the job stays. */
 export function leave(over) {
+  turn += 1;
+  fresh = true;
   if (over) {
-    turn += 1;
     opened = null;
     sought = null;
     listed = {};
@@ -118,8 +122,8 @@ export function leave(over) {
 /* Asking for them */
 
 /* Ask for what awaits the person, and for the task that is open: when a task is opened, and when
-   the person asks for it. When the view comes into sight and once a minute the entry module asks
-   by itself. What the page shows stays until the answer is there. */
+   the person asks for it. When the view comes into sight, and once a minute while it is shown, the
+   entry module asks by itself. What the page shows stays until the answer is there. */
 function look() {
   turn += 1;
   again();

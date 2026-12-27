@@ -151,42 +151,36 @@ class Request(care_records_case.Case):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Page(Sized):
-    """The page of a server that has room when it is opened, has none when the person has it
-    look again, and has room once more when they do so a second time. A picture stands on it
-    meanwhile."""
+    """The page of a server that has room when it is opened, has none a minute later, and has
+    room once more after the next minute. A picture stands on it meanwhile."""
 
     WINDOW = (1366, 768)
+    BUDGET = 200_000
 
     STEPS = RECT + """
     function shown() {
-      const said = one(".recorded .trouble");
+      const said = one("#full");
       return Object.assign({ address: "", asked: [] }, sight(),
         { said: said.textContent, role: said.getAttribute("role"), place: lies(said) });
     }
-    async function again(what, there) {
-      one("#again").click();
-      await until(what, function () {
-        return Boolean(one(".recorded .trouble").textContent) === there;
-      });
-      await sleep(100);
-      return shown();
-    }
     await looked(function () { click(0, "10:00"); });
     seen.before = shown();
-    seen.without = await again("the sentence", true);
-    seen.after = await again("its end", false);
+    await sleep(60000);
+    seen.without = shown();
+    await sleep(60000);
+    seen.after = shown();
     """
 
     @classmethod
     def load(cls):
         """The page asks for the computers twice when it is opened, with the day and with the
-        tasks, and once each time it looks again."""
+        tasks, and once each minute."""
         cls.service.archive.reserve = 5 * GB
         free = iter((200 * GB, 200 * GB, FREE))
         with mock.patch.object(archive, "free_room", lambda directory: next(free, 200 * GB)):
             super().load()
 
-    def test_it_says_so_above_the_computers_and_the_picture_gives_way(self):
+    def test_it_says_so_above_the_title_and_the_picture_gives_way(self):
         step = self.step("without")
         self.assertEqual((step["said"], step["role"]), (NO_ROOM, "status"))
         self.assertLessEqual(step["place"]["bottom"], step["bars"][0]["top"])

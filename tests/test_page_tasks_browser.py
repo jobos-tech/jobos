@@ -117,6 +117,10 @@ DRIVER = """
   function selected() {
     return String(window.getSelection());
   }
+  /* What the link that leads to this view says: its name, and how many drafts are ready. */
+  function link() {
+    return one("#views a[aria-current]").textContent;
+  }
   async function drive() {
     await until("the first task", function () { return one("#open .task"); });
     /*STEPS*/
@@ -204,10 +208,10 @@ class Tasked(unittest.TestCase):
 
     @classmethod
     def opened(cls, job, more=""):
-        """The page of a job as the Chrome leaves it, signed in with a ticket of its own.
-        `more` is what else the address says after the job."""
+        """The view of a job's tasks as the Chrome leaves it, signed in with a ticket of its
+        own. `more` is what else the address says after the view."""
         address = (f"http://127.0.0.1:{cls.port}/#ticket={cls.service.page.ticket()}"
-                   f"&job={job}{more}")
+                   f"&job={job}&view=tasks{more}")
         return loaded(chrome(), cls.home, address, cls.BUDGET)
 
     def found(self, elements, **wanted):
@@ -290,7 +294,7 @@ class Shown(Tasked):
     def test_the_open_tasks_stand_in_the_order_of_the_command_with_their_words(self):
         """Those whose draft is ready first, then the one an agent has, then those that
         wait for one, and the newest first among each. The closed one is not listed."""
-        self.assertNotIn("hidden", self.one(self.page, id="tasks").attrs)
+        self.assertNotIn("hidden", self.one(self.page, id="view-tasks").attrs)
         self.assertEqual([number.text() for number in self.lines("number")],
                          [str(number) for number in (self.tag, self.report, self.invoice,
                                                      self.picture, self.long, self.build)])
@@ -308,7 +312,7 @@ class Shown(Tasked):
                           "(no words)", " ".join(LONG.split())[:80] + "...", EIGHTY])
         self.assertEqual(len(EIGHTY), 80, "a message of 80 characters is shown whole")
         self.assertEqual(self.one(self.page, id="awaited").text(), "")
-        self.assertNotIn("Thank you.", self.one(self.page, id="tasks").text())
+        self.assertNotIn("Thank you.", self.one(self.page, id="view-tasks").text())
 
     def test_a_draft_that_is_ready_stands_whole_under_its_task_with_its_line_breaks(self):
         tasks = self.found(self.page, klass="task")
@@ -326,7 +330,7 @@ class Shown(Tasked):
                          ["task ready"] * 2 + ["task"] * 4)
 
     def test_what_people_and_a_model_wrote_is_text_and_made_no_element(self):
-        inside = {element.tag for element in self.one(self.page, id="tasks").walk()}
+        inside = {element.tag for element in self.one(self.page, id="view-tasks").walk()}
         self.assertEqual(inside & {"img", "script", "b", "i", "a"}, set())
         (title,) = self.found(self.page, tag="title")
         self.assertTrue(title.text().startswith("JobOS: Acme Ltd"), "markup that ran")
@@ -344,14 +348,12 @@ class Shown(Tasked):
             self.assertIn(len(quoted), (1, 2), "a computer, and a conversation where it has one")
             self.assertIn(quoted[0], (MARKUP, "laptop", "desk", "gone"))
 
-    def test_the_top_of_the_page_says_how_many_drafts_are_ready_as_a_link_to_the_tasks(self):
-        ready = self.one(self.page, id="ready")
-        self.assertNotIn("hidden", ready.attrs)
-        self.assertEqual(self.one(self.page, id="ready-count").text(), "2 drafts ready to send")
-        link = self.one(ready, tag="a")
-        self.assertEqual(link.attrs.get("href"), "#tasks")
-        for other in (self.unread, self.failing):
-            self.assertIn("hidden", self.one(other, id="ready").attrs)
+    def test_the_link_to_the_tasks_says_how_many_drafts_are_ready(self):
+        for elements, said in ((self.page, "Tasks · 2 ready"), (self.unread, "Tasks"),
+                               (self.failing, "Tasks")):
+            row = self.one(elements, id="views")
+            self.assertEqual([link.text() for link in self.found(row, tag="a")],
+                             ["Timeline", said])
 
     def test_a_reader_whose_last_delivery_failed_is_said_above_the_list(self):
         """In the words of `jobos server reader`. The reader that found the browser in use
@@ -364,7 +366,7 @@ class Shown(Tasked):
         last, good = re.search(r"last delivery (.+), last good one (.+);", said.text()).groups()
         self.assertNotEqual(last, good)
         self.assertRegex(last, r"\d")
-        elements = self.one(self.page, id="tasks").children
+        elements = self.one(self.page, id="view-tasks").children
         self.assertLess(elements.index(holder), elements.index(self.one(self.page, id="open")))
 
     def test_the_newest_ten_events_stand_under_the_tasks_in_the_words_of_the_command(self):
@@ -385,11 +387,11 @@ class Shown(Tasked):
             # Each begins with its moment, as the browser's language writes it.
             self.assertTrue(event.endswith(", " + said), (event, said))
             self.assertRegex(event[:-len(said)], r"\d")
-        elements = self.one(self.page, id="tasks").children
+        elements = self.one(self.page, id="view-tasks").children
         self.assertLess(elements.index(self.one(self.page, id="open")), elements.index(reported))
 
     def test_a_job_without_deliveries_says_that_nothing_is_read_yet(self):
-        self.assertNotIn("hidden", self.one(self.unread, id="tasks").attrs)
+        self.assertNotIn("hidden", self.one(self.unread, id="view-tasks").attrs)
         self.assertEqual(self.one(self.unread, id="awaited").text(), UNREAD)
         self.assertEqual(self.found(self.unread, klass="task"), [])
         self.assertEqual(self.found(self.one(self.unread, id="failing"), tag="p"), [])
@@ -453,13 +455,6 @@ class Pressed(Tasked):
       return words.innerText;
     });
 
-    window.scrollTo(0, 0);
-    const address = location.hash;
-    one("#to-tasks").click();
-    seen.link = { address: location.hash === address, place: document.activeElement.id,
-                  down: window.scrollY > 0,
-                  top: Math.round(one("#tasks").getBoundingClientRect().top) };
-
     /* The Chrome's window is no narrower than 500 pixels, so the page is given the width
        of a small screen here. No rule of the style sheet asks for a width below 44rem. */
     document.documentElement.style.width = "360px";
@@ -467,7 +462,7 @@ class Pressed(Tasked):
     seen.wide = Math.round(one("main").getBoundingClientRect().width);
     seen.outside = all("body *").filter(function (element) {
       const box = element.getBoundingClientRect();
-      const within = element.closest("#tasks, #ready");
+      const within = element.closest("#view-tasks, #views");
       return box.width > 1 && (box.left < 0 || box.right > 360.5 ||
         (within && element.scrollWidth > element.clientWidth + 1));
     }).map(function (element) { return element.tagName + "." + element.className; });
@@ -524,13 +519,6 @@ class Pressed(Tasked):
         """What the page shows of a draft, and not only what its markup holds."""
         self.assertEqual(self.driven()["shown"], [WRITTEN, DRAFT, UNBROKEN])
 
-    def test_the_link_at_the_top_leads_down_to_the_tasks_and_leaves_the_address(self):
-        seen = self.driven()
-        self.assertEqual(seen["link"]["address"], True)
-        self.assertEqual(seen["link"]["place"], "tasks-head", "the keyboard's place")
-        self.assertEqual(seen["link"]["down"], True)
-        self.assertLess(seen["link"]["top"], 400)
-
     def test_nothing_of_the_tasks_is_wider_than_a_screen_of_360_pixels(self):
         seen = self.driven()
         self.assertLessEqual(seen["wide"], 360)
@@ -574,20 +562,16 @@ class AskedAgain(Tasked):
     button.focus();
     select(words(memo).firstChild, 13, 19);
     seen.held = [document.activeElement === button, selected()];
-    one("#earlier").click();
-    await sleep(1000);
-    seen.day = { kept: kept(), place: document.activeElement === button,
-                 selected: selected() };
 
     await at(65000);
     seen.second = { numbers: numbers(), place: document.activeElement === button,
-                    selected: selected(), count: one("#ready-count").textContent,
+                    selected: selected(), link: link(),
                     kept: kept() };
     window.getSelection().removeAllRanges();
 
     await at(125000);
     seen.third = { numbers: numbers(), place: document.activeElement === button,
-                   count: one("#ready-count").textContent,
+                   link: link(),
                    stands: invoice.querySelector(".stands").textContent,
                    draft: words(invoice).textContent, kept: kept() };
     button.blur();
@@ -597,7 +581,7 @@ class AskedAgain(Tasked):
 
     await at(128000);
     seen.fourth = { numbers: numbers(), selected: selected(),
-                    count: one("#ready-count").textContent, kept: kept() };
+                    link: link(), kept: kept() };
     const failing = one("#failing p");
     select(failing.childNodes[1], 2, 7);
     seen.heldLast = selected();
@@ -635,7 +619,7 @@ class AskedAgain(Tasked):
     choose("globex");
     await sleep(100);
     seen.away = { said: one("#awaited").textContent, numbers: numbers(),
-                  ready: one("#ready").hidden, failing: all("#failing p").length,
+                  link: link(), failing: all("#failing p").length,
                   reported: one("#reported").hidden };
     window.fetch = real;
     choose("acme");
@@ -648,8 +632,7 @@ class AskedAgain(Tasked):
 
     await at(318000);
     seen.other = { title: one("#title").textContent, said: one("#awaited").textContent,
-                   numbers: numbers(), ready: one("#ready").hidden,
-                   tasks: one("#tasks").hidden };
+                   numbers: numbers(), link: link(), tasks: one("#view-tasks").hidden };
     """
 
     @classmethod
@@ -717,7 +700,7 @@ class AskedAgain(Tasked):
     def test_it_is_asked_for_by_itself_after_a_minute_and_shows_what_changed(self):
         second = self.driven()["second"]
         self.assertEqual(second["numbers"], self.numbered("report", "memo", "invoice", "chart"))
-        self.assertEqual(second["count"], "2 drafts ready to send")
+        self.assertEqual(second["link"], "Tasks · 2 ready")
 
     def test_a_list_asked_for_by_itself_keeps_the_keyboards_place_and_what_is_selected(self):
         """The keyboard's place is on the button of one task and a part of another task's
@@ -733,7 +716,7 @@ class AskedAgain(Tasked):
         place. It is the one that is moved."""
         self.assertEqual(self.driven()["third"], {
             "numbers": self.numbered("invoice", "report", "memo", "chart"), "place": True,
-            "count": "3 drafts ready to send", "stands": "draft ready to send",
+            "link": "Tasks · 3 ready", "stands": "draft ready to send",
             "draft": "It was paid on Monday.", "kept": True})
 
     def test_look_again_asks_at_once_and_what_is_selected_stays_selected(self):
@@ -744,7 +727,7 @@ class AskedAgain(Tasked):
         self.assertEqual(seen["heldThen"], [True, "is attached"])
         self.assertEqual(seen["fourth"], {
             "numbers": self.numbered("chart", "invoice", "report", "memo"),
-            "selected": "is attached", "count": "4 drafts ready to send", "kept": True})
+            "selected": "is attached", "link": "Tasks · 4 ready", "kept": True})
 
     def test_nothing_is_asked_for_while_the_tab_is_hidden(self):
         seen = self.driven()
@@ -778,15 +761,9 @@ class AskedAgain(Tasked):
         sixth = self.driven()["sixth"]
         self.assertEqual((sixth["place"], sixth["selected"]), (True, "was paid"))
 
-    def test_another_day_of_the_same_job_leaves_the_tasks_as_they_are(self):
-        """Tasks belong to the job and to no day: the list is neither asked for nor
-        written anew."""
-        self.assertEqual(self.driven()["day"], {"kept": True, "place": True,
-                                                "selected": "shared"})
-
     def test_the_tasks_of_one_job_do_not_stay_under_another_that_gives_no_answer(self):
         self.assertEqual(self.driven()["away"], {"said": UNREACHABLE, "numbers": [],
-                                                 "ready": True, "failing": 0,
+                                                 "link": "Tasks", "failing": 0,
                                                  "reported": True})
 
     def test_a_job_that_is_chosen_again_is_shown_whole_again(self):
@@ -800,9 +777,8 @@ class AskedAgain(Tasked):
         """The list of the first job is asked for once more just before, and its answer
         comes last: it is dropped, because the page shows the other job by then."""
         other = self.driven()["other"]
-        self.assertTrue(other["title"].startswith("globex, "))
-        self.assertEqual(other, {"title": other["title"], "said": UNREAD, "numbers": [],
-                                 "ready": True, "tasks": False})
+        self.assertEqual(other, {"title": "globex, Tasks", "said": UNREAD, "numbers": [],
+                                 "link": "Tasks", "tasks": False})
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -811,19 +787,17 @@ class SignedInAgain(Tasked):
     which is then given a new ticket in its address."""
 
     STEPS = """
-    seen.first = numbers();
-    seen.count = one("#ready-count").textContent;
+    seen.first = [numbers(), link()];
     await fetch("/v1/page/session", { method: "POST",
                                       body: JSON.stringify({ ticket: "forget" }) });
     one("#again").click();
     await sleep(500);
-    seen.out = { tasks: one("#tasks").hidden, ready: one("#ready").hidden,
-                 day: one("#shown").hidden, said: one("#said").textContent };
-    location.hash = "#ticket=TICKET&job=acme";
+    seen.out = { tasks: one("#view-tasks").hidden, row: one("#views").hidden,
+                 numbers: numbers(), said: one("#said").textContent };
+    location.hash = "#ticket=TICKET&job=acme&view=tasks";
     await sleep(500);
-    seen.again = { tasks: one("#tasks").hidden, ready: one("#ready").hidden,
-                   day: one("#shown").hidden, numbers: numbers(),
-                   kept: location.hash.indexOf("ticket") < 0 };
+    seen.again = { tasks: one("#view-tasks").hidden, row: one("#views").hidden,
+                   numbers: numbers(), kept: location.hash.indexOf("ticket") < 0 };
     """
 
     @classmethod
@@ -849,16 +823,14 @@ class SignedInAgain(Tasked):
 
     def test_a_page_that_is_signed_out_shows_no_tasks(self):
         seen = self.driven()
-        self.assertEqual(seen["first"], [str(self.report)])
-        self.assertEqual(seen["count"], "1 draft ready to send")
-        self.assertEqual(seen["out"], {"tasks": True, "ready": True, "day": True,
+        self.assertEqual(seen["first"], [[str(self.report)], "Tasks · 1 ready"])
+        self.assertEqual(seen["out"], {"tasks": True, "row": True, "numbers": [],
                                        "said": seen["out"]["said"]})
         self.assertIn("no longer signed in", seen["out"]["said"])
 
     def test_the_tasks_are_asked_for_when_the_page_is_signed_in_again(self):
         self.assertEqual(self.driven()["again"], {
-            "tasks": False, "ready": False, "day": False, "numbers": [str(self.report)],
-            "kept": True})
+            "tasks": False, "row": False, "numbers": [str(self.report)], "kept": True})
 
 
 if __name__ == "__main__":

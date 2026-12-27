@@ -22,60 +22,65 @@
   <div id="choose" class="choose" hidden>
     <label id="job-label" for="job">Job</label>
     <select id="job"></select>
-    <span class="days">
-      <button type="button" id="earlier" aria-label="The day before">&larr;</button>
-      <label for="day" class="visually-hidden">Day</label>
-      <input type="date" id="day" required>
-      <button type="button" id="later" aria-label="The day after">&rarr;</button>
-    </span>
   </div>
   <p id="copied" class="visually-hidden" role="status" aria-live="polite"></p>
 </header>
 
+<nav id="views" class="wrap views" aria-label="Views" hidden></nav>
+
 <main class="wrap">
-  <h1 id="title">A day of recording</h1>
-  <p id="ready" class="count" hidden><a id="to-tasks" href="#tasks"><span id="ready-count"></span> <span aria-hidden="true">&darr;</span></a></p>
+  <p id="full" class="trouble" role="status"></p>
+  <h1 id="title" tabindex="-1">A day of recording</h1>
   <p id="said" class="said" role="status" aria-live="polite">This page needs its script, which the browser has not run.</p>
 
-  <div id="shown" hidden>
-    <section class="part recorded" aria-labelledby="recorded-head">
-      <h2 id="recorded-head">Recorded</h2>
-      <p class="hint">A stretch of color is a stretch of recording, and a mark above it is a meeting. Choose a moment to see the screen: with a click, or with the arrow keys once a bar has the focus.</p>
-      <p id="keys" class="visually-hidden">An arrow key moves the moment by a minute, and by ten minutes with Shift. It passes over what was not recorded. Home and End lead to where the recording of the day begins and ends, and Enter or the space bar shows the screen of the moment anew.</p>
-      <div id="bars" class="bars"></div>
-    </section>
+  <section id="view-timeline" class="view" aria-labelledby="title" hidden>
+    <p class="days">
+      <button type="button" id="earlier" aria-label="The day before">&larr;</button>
+      <label for="day" class="visually-hidden">Day</label>
+      <input type="date" id="day" required>
+      <button type="button" id="later" aria-label="The day after">&rarr;</button>
+    </p>
 
-    <div class="stage">
-      <section class="part viewer" aria-labelledby="screen-head">
-        <h2 id="screen-head">The screen</h2>
-        <p id="moment" class="moment">No moment is chosen.</p>
-        <div id="screen" class="screen">
-          <img id="picture" alt="" hidden>
-          <video id="player" controls playsinline hidden></video>
-        </div>
-        <p id="controls" class="controls">
-          <button type="button" id="play" class="button" disabled>Play from here</button>
-        </p>
-        <p id="trouble" class="trouble" role="alert"></p>
+    <div id="shown" hidden>
+      <section class="part recorded" aria-labelledby="recorded-head">
+        <h2 id="recorded-head">Recorded</h2>
+        <p class="hint">A stretch of color is a stretch of recording, and a mark above it is a meeting. Choose a moment to see the screen: with a click, or with the arrow keys once a bar has the focus.</p>
+        <p id="keys" class="visually-hidden">An arrow key moves the moment by a minute, and by ten minutes with Shift. It passes over what was not recorded. Home and End lead to where the recording of the day begins and ends, and Enter or the space bar shows the screen of the moment anew.</p>
+        <div id="bars" class="bars"></div>
       </section>
 
-      <section class="part transcript" aria-labelledby="transcript-head">
-        <h2 id="transcript-head">Transcript</h2>
-        <p id="heard" class="hint">A moment within a meeting shows here what was said in it.</p>
-        <ol id="turns" class="turns"></ol>
+      <div class="stage">
+        <section class="part viewer" aria-labelledby="screen-head">
+          <h2 id="screen-head">The screen</h2>
+          <p id="moment" class="moment">No moment is chosen.</p>
+          <div id="screen" class="screen">
+            <img id="picture" alt="" hidden>
+            <video id="player" controls playsinline hidden></video>
+          </div>
+          <p id="controls" class="controls">
+            <button type="button" id="play" class="button" disabled>Play from here</button>
+          </p>
+          <p id="trouble" class="trouble" role="alert"></p>
+        </section>
+
+        <section class="part transcript" aria-labelledby="transcript-head">
+          <h2 id="transcript-head">Transcript</h2>
+          <p id="heard" class="hint">A moment within a meeting shows here what was said in it.</p>
+          <ol id="turns" class="turns"></ol>
+        </section>
+      </div>
+
+      <section class="part" aria-labelledby="meetings-head">
+        <h2 id="meetings-head">Meetings</h2>
+        <p id="met" class="hint"></p>
+        <ul id="meetings" class="meetings"></ul>
       </section>
     </div>
+  </section>
 
-    <section class="part" aria-labelledby="meetings-head">
-      <h2 id="meetings-head">Meetings</h2>
-      <p id="met" class="hint"></p>
-      <ul id="meetings" class="meetings"></ul>
-    </section>
-  </div>
-
-  <section id="tasks" class="part" aria-labelledby="tasks-head" hidden>
+  <section id="view-tasks" class="part view" aria-labelledby="tasks-head" hidden>
     <div class="head">
-      <h2 id="tasks-head" tabindex="-1">Tasks</h2>
+      <h2 id="tasks-head">Tasks</h2>
       <button type="button" id="again" class="quiet">Look again</button>
     </div>
     <p class="hint">Each message in this job's chats that awaits your reply is a task here, and the job's agent drafts the reply. A draft that is ready stands under its task: copy it, paste it into the chat and send it there yourself. JobOS sends nothing. Open a task to read its message whole, with what was said before it and after it.</p>

@@ -212,10 +212,10 @@ class PairedAnew(Driven):
         seen["counter later"] = await played(ended);
       }
     }
+    seen.names = bars().map(function (bar) { return [bar.name, bar.which]; });
     seen["first of another day"] = await from("job=acme&day=2026-03-14&client=" +
       WHO["studio later"] + "&at=" + (DAYS + 86400 + clock("08:04:45")));
     seen["another day"] = await played(ended);
-    seen.names = bars().map(function (bar) { return [bar.name, bar.which]; });
     """.replace("DAYS", str(DAY))
 
     def asks(self, name, *keys, at):

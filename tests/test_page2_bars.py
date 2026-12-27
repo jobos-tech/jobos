@@ -323,7 +323,7 @@ class InVain(Driven):
     window.fetch = async function () {
       await until("an answer that nobody gives", function () { return false; });
     };
-    one("#again").click();
+    one("#later").click();
     await sleep(11000);
     window.fetch = asks;
     seen.second = "the page goes on";
@@ -452,7 +452,7 @@ class OneComputer(Driven):
       location.hash = "job=acme&day=2026-03-14&client=" + WHO["desk-force"] + "&at=" +
         (DAYS + 86400 + clock("09:30"));
     });
-    await go(link("acme", 1));
+    seen["shown elsewhere"] = bars();
     seen.night = await after(function () { meetings()[0].click(); });
     """.replace("DAYS", str(DAY))
 
@@ -569,9 +569,13 @@ class OneComputer(Driven):
         self.assertEqual(self.showed("unrecorded", "desk-left"), clock("15:30"))
         self.assertEqual(self.step("unrecorded")["now"], [clock("15:30"), None])
 
-    def test_a_link_to_a_moment_of_another_day_than_it_names_asks_whom_it_names(self):
-        """The page knows the recordings of the day that it shows, and of no other."""
+    def test_a_link_to_a_moment_of_another_day_than_it_names_leads_to_that_day(self):
+        """The bars are those of the day on which the moment lies."""
         self.assertEqual(self.showed("elsewhere", "desk-force"), 86400 + clock("09:30"))
+        self.assertEqual([dict(bar, now=None) for bar in self.seen["shown elsewhere"]],
+                         self.seen["another day"])
+        self.assertEqual([bar["now"] for bar in self.seen["shown elsewhere"]
+                          if bar["name"] == "desk"], [clock("09:30")])
 
     def test_a_meeting_of_the_evening_before_asks_the_pairing_that_held_it(self):
         self.assertEqual(self.showed("night", "desk-left", NOT_RECORDED), 86400)

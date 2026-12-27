@@ -11,21 +11,23 @@
    exchanged for a key, which is kept in this tab alone and sent with every request. No other
    file of the script has the key, asks the server or holds an address of it.
 
-   The job stands after the # of the address as well, and with it the words of the views: the day,
-   the pairing that is asked, the moment and the task that is open. So a link to a moment or to a
-   task can be kept. */
+   The job and the view stand after the # of the address as well, and with them the words of the
+   views: the day, the pairing that is asked, the moment and the task that is open. So a view, a
+   moment and a task each have an address that can be kept. */
 
-import { SAYS, Trouble, byId, empty, make, put, reveal, sentence } from "./common.js";
+import { SAYS, Trouble, byId, empty, joined, make, put, reveal, sentence } from "./common.js";
 
-/* The views of the page, in their order. `words` are the words of the address that belong to the
-   view, and to no other one. Its file does nothing when it is loaded and exports three functions:
+/* The views of the page, in the order of the row of links. The section of the view NAME is the
+   element `view-NAME`. `words` are the words of the address that belong to the view, and to no
+   other one. Its file does nothing when it is loaded and exports three functions:
 
    init(page)    once, before the first `show`: keep `page`, find the elements of its own section
                  and register every listener on them
    show(words)   the view comes into sight, or its words in the address have changed. `words` has
                  a text for each of its words, or null
    leave(over)   another view is chosen. With `over` the job or the sign-in has ended as well:
-                 empty the section and forget everything */
+                 empty the section and forget everything. A view that was left before is told
+                 this too, because its section still holds what it showed */
 const VIEWS = [
   { name: "timeline", label: "Timeline", file: "./timeline.js", words: ["day", "client", "at"] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"] }
@@ -59,17 +61,35 @@ const state = {
   changes: false,       /* whether the key may change something */
   jobs: [],
   job: null,            /* the job that is shown, by its slug */
-  words: {}             /* the words of the views, as they stand in the address */
+  view: null,           /* the view that is shown, one of `views` */
+  words: {}             /* the words of all views, as they stand in the address */
 };
 
-/* The views with what this script keeps of each: its module, once it is loaded, and the functions
-   that hear the answers to the question of every minute. */
+/* The views with what this script keeps of each: its section and its link, its module once that is
+   loaded, whether `init` was called, and the functions that hear the answers to the question of
+   every minute. */
 const views = VIEWS.map(function (one) {
-  return { words: one.words, loading: import(one.file), module: null, heard: null, missed: null };
+  return {
+    name: one.name, label: one.label, words: one.words, section: byId("view-" + one.name),
+    link: make("a", "", one.label), loading: import(one.file), module: null, begun: false,
+    heard: null, missed: null
+  };
 });
 
-/* The address after the # */
+function viewOf(name) {
+  return views.filter(function (view) {
+    return view.name === name;
+  })[0];
+}
 
+/* The address after the #
+
+   `job` and `view` belong to the page and every other word to one view. The address keeps the
+   words of all views, also while another one is shown: a view writes its own and leaves the others
+   as they stand. So each finds its words again when it is chosen. */
+
+/* What the address asks for. One without a view was kept before the page had several: it leads to
+   the task that it names, and else to the day. A word that no view has is passed over. */
 function wanted() {
   const hash = new URLSearchParams(location.hash.slice(1));
   const words = {};
@@ -78,35 +98,52 @@ function wanted() {
       words[word] = hash.get(word);
     });
   });
-  return { ticket: hash.get("ticket"), job: hash.get("job"), words: words };
+  return { ticket: hash.get("ticket"), job: hash.get("job"), words: words,
+           view: viewOf(hash.get("view") || (words.task ? "tasks" : "timeline")) || views[0] };
 }
 
-/* Write a view's words into the address, and leave those of the other views as they stand. A word
-   whose value is null or empty is left out. */
-function note(view, words) {
-  view.words.forEach(function (word) {
-    state.words[word] = words[word];
-  });
-  const hash = new URLSearchParams();
-  if (state.job) {
-    hash.set("job", state.job);
-  }
+/* The address of a view with these words. One that is missing, null or empty is left out. */
+function written(job, view, words) {
+  const hash = new URLSearchParams({ job: job, view: view.name });
   views.forEach(function (one) {
     one.words.forEach(function (word) {
-      if (state.words[word]) {
-        hash.set(word, state.words[word]);
+      const text = String(words[word] === undefined || words[word] === null ? "" : words[word]);
+      if (text) {
+        hash.set(word, text);
       }
     });
   });
-  const text = "#" + hash.toString();
-  if (location.hash !== text) {
+  return "#" + hash.toString();
+}
+
+/* The address as this script read or wrote it last. */
+let known = null;
+
+/* Write what is shown into the address and into the links of the row. Where the address is not the
+   one that this script knows, the person has just gone elsewhere, and the browser says so in a
+   moment (`hashchange`). What is written then would take them back, so it is not. */
+function noted() {
+  views.forEach(function (one) {
+    one.link.href = written(state.job, one, state.words);
+  });
+  const text = written(state.job, state.view, state.words);
+  if (location.hash === known && known !== text) {
     try {
       history.replaceState(null, "", location.pathname + location.search + text);
     } catch (error) {
       /* A browser allows only so many changes of the address in a while, and one that
          is refused is no reason to stop: the next one writes the moment again. */
     }
+    known = location.hash;
   }
+}
+
+/* A view's words are these from now on. */
+function note(view, words) {
+  view.words.forEach(function (word) {
+    state.words[word] = words[word];
+  });
+  noted();
 }
 
 /* Asking the server */
@@ -221,19 +258,17 @@ function signedOut() {
   forget();
   state.key = null;
   state.changes = false;
-  turn += 1;
-  views.forEach(function (view) {
-    if (view.module) {
-      view.module.leave(true);
-    }
-  });
+  ended();
   /* No job is chosen any more, so that a browser which signs in again is shown its job
      anew, with the tasks of it. */
   state.job = null;
+  state.view = null;
+  views.forEach(function (view) {
+    view.section.hidden = true;
+  });
   byId("choose").hidden = true;
-  byId("shown").hidden = true;
-  byId("ready").hidden = true;
-  byId("tasks").hidden = true;
+  row.hidden = true;
+  put(byId("full"), "");
   say(SAYS.unauthorized);
 }
 
@@ -295,8 +330,11 @@ async function begin() {
     say(SAYS.no_jobs);
     return;
   }
+  for (const view of views) {
+    view.module = await view.loading;
+  }
   byId("choose").hidden = false;
-  await ready();
+  row.hidden = false;
   follow();
 }
 
@@ -325,16 +363,6 @@ async function renew() {
   select.hidden = byId("job-label").hidden = state.jobs.length < 2;
 }
 
-/* Wait until every view is loaded, and give each its object `page` once. */
-async function ready() {
-  for (const view of views) {
-    if (!view.module) {
-      view.module = await view.loading;
-      view.module.init(given(view));
-    }
-  }
-}
-
 /* What a view may call: the object `page` that its `init` gets. */
 function given(view) {
   return {
@@ -354,16 +382,20 @@ function given(view) {
 
     renew: renew,
 
-    /* Write this view's words into the address. */
+    /* Write this view's words into the address: all of them, because one that is missing, null or
+       empty is taken out. */
     note: function (words) {
       note(view, words);
     },
 
-    /* What stands behind the job's name in the head. */
-    title: function (text) {
-      byId("title").textContent = named(state.job).name + ", " + text;
+    /* The address of a view, for an `href`: with these words, and for the job that is shown where
+       none is named. Null for a view that this page does not have. */
+    link: function (name, words, job) {
+      const other = viewOf(name);
+      return other ? written(job || state.job, other, words || {}) : null;
     },
 
+    title: title,
     say: say,
 
     /* What a screen reader alone reads out. */
@@ -376,9 +408,10 @@ function given(view) {
       element.focus();
     },
 
-    /* Call `heard({ tasks, clients })` with every answer to the question of the minute: the open
-       tasks of the job and the paired computers. Where no answer comes, `missed` is called with
-       the `Trouble`, if it is given. Returns a function that asks the question at once. */
+    /* Call `heard({ tasks, clients })` with every answer to the question of the minute while this
+       view is shown: the open tasks of the job and the paired computers. Where no answer comes,
+       `missed` is called with the `Trouble`, if it is given. Returns a function that asks the
+       question at once. */
     minute: function (heard, missed) {
       view.heard = heard;
       view.missed = missed;
@@ -389,42 +422,95 @@ function given(view) {
   };
 }
 
+/* What stands behind the job's name in the head, and in the name of the tab. */
+function title(text) {
+  const name = named(state.job).name + ", " + text;
+  byId("title").textContent = name;
+  document.title = "JobOS: " + name;
+}
+
 /* The line of status. An empty text takes it away. */
 function say(text) {
   byId("said").textContent = text;
 }
 
-/* Show what the address asks for: after the sign-in, and whenever the person changes
-   the address by hand or opens a link in this tab. */
-function follow() {
-  const asked = wanted();
-  show((named(asked.job) || named(state.job) || state.jobs[0]).slug, asked.words);
+/* Under the head a link leads to each view. They are ordinary links to the addresses of the views
+   (`noted`), so the browser's way back leads to the view before. The one to the tasks says how
+   many drafts are ready. */
+const row = byId("views");
+joined(row, views.map(function (view) {
+  return view.link;
+}));
+
+function counted(ready) {
+  const tasks = viewOf("tasks");
+  put(tasks.link, tasks.label + (ready ? " · " + ready + " ready" : ""));
 }
 
-/* Show a job, each view with its words. */
-function show(job, words) {
-  const other = job !== state.job;
-  const before = turn;
-  if (other && state.job) {
-    views.forEach(function (view) {
+/* Show what the address asks for: after the sign-in, and whenever the person changes the address
+   by hand, opens a link in this tab, or goes back. */
+function follow() {
+  const asked = wanted();
+  known = location.hash;
+  show((named(asked.job) || named(state.job) || state.jobs[0]).slug, asked.view, asked.words);
+}
+
+/* The job or the sign-in has ended: no view keeps anything of it. */
+function ended() {
+  turn += 1;
+  views.forEach(function (view) {
+    if (view.begun) {
       view.module.leave(true);
-    });
+    }
+  });
+  player.stop();
+  player.still(null);
+  counted(0);
+}
+
+/* Show a job in a view. `words` are those of all views. */
+function show(job, view, words) {
+  const before = state.view;
+  const other = job !== state.job;
+  if (other) {
+    ended();
+  } else if (view !== before) {
+    before.module.leave(false);
   }
   state.job = job;
+  state.view = view;
   state.words = words;
   byId("job").value = job;
-  if (other) {
-    byId("ready").hidden = true;
-  }
-  views.forEach(function (view) {
-    const own = {};
-    view.words.forEach(function (word) {
-      own[word] = words[word] || null;
+  const asked = turn;
+  if (other || view !== before) {
+    views.forEach(function (one) {
+      one.section.hidden = one !== view;
+      if (one === view) {
+        one.link.setAttribute("aria-current", "page");
+      } else {
+        one.link.removeAttribute("aria-current");
+      }
     });
-    view.module.show(own);
+    title(view.label);
+    say("");
+  }
+  noted();
+  /* The keyboard's place goes with the view, to its heading. A view that opens what the address
+     names takes it from there (`focus`). */
+  if (before && view !== before) {
+    byId("title").focus();
+  }
+  if (!view.begun) {
+    view.begun = true;
+    view.module.init(given(view));
+  }
+  const own = {};
+  view.words.forEach(function (word) {
+    own[word] = words[word] || null;
   });
-  /* A view that is shown may have asked by itself. */
-  if (other && turn === before) {
+  view.module.show(own);
+  /* The view may have asked by itself. */
+  if ((other || view !== before) && turn === asked) {
     look();
   }
 }
@@ -434,22 +520,17 @@ function show(job, words) {
 /* A question that is answered after a later one was asked is dropped. */
 let turn = 0;
 
-/* While the server takes no recordings for want of room, the page says so above the bars of
-   the computers. It is no matter of the day that is shown, so it is asked for with the
-   tasks, and the sentence goes by itself once there is room. */
-const full = make("p", "trouble");
-full.setAttribute("role", "status");
-byId("bars").before(full);
-
+/* While the server takes no recordings for want of room, the page says so above every view. The
+   sentence goes by itself once there is room. */
 function lacking(room) {
   return room ? "The server takes no recordings now: " + (room.free / 1e9).toFixed(1) +
     " GB are free on its disk, and it keeps " + room.reserve / 1e9 + " GB free. It goes on " +
     "by itself when there is more room." : "";
 }
 
-/* Ask for the open tasks of the job and for the paired computers: when a job is chosen, when a
-   view asks for it, and by itself. The page says how many drafts are ready and whether the
-   server has room, and each view hears the answer. */
+/* Ask for the open tasks of the job and for the paired computers: when a job or a view is chosen,
+   when a view asks for it, and by itself. The page says how many drafts are ready and whether the
+   server has room, and the view that is shown hears the answer. */
 async function look() {
   const mine = ++turn;
   let answers;
@@ -462,31 +543,23 @@ async function look() {
       return answer.json();
     }));
   } catch (found) {
-    if (mine === turn) {
-      views.forEach(function (view) {
-        if (view.missed) {
-          view.missed(found);
-        }
-      });
+    if (mine === turn && state.view.missed) {
+      state.view.missed(found);
     }
     return;
   }
   if (mine !== turn) {
     return;
   }
-  const waiting = answers[0].tasks.filter(function (task) {
+  counted(answers[0].tasks.filter(function (task) {
     return task.state === "ready";
-  }).length;
-  put(byId("ready-count"), waiting + (waiting === 1 ? " draft" : " drafts") + " ready to send");
-  byId("ready").hidden = !waiting;
-  put(full, lacking(answers[1].no_room));
-  /* Both of these lines stand above the picture, which gives way to them. */
+  }).length);
+  put(byId("full"), lacking(answers[1].no_room));
+  /* The sentence stands above the picture, which gives way to it. */
   fit();
-  views.forEach(function (view) {
-    if (view.heard) {
-      view.heard({ tasks: answers[0].tasks, clients: answers[1].clients });
-    }
-  });
+  if (state.view.heard) {
+    state.view.heard({ tasks: answers[0].tasks, clients: answers[1].clients });
+  }
 }
 
 /* By itself the page asks while somebody can see it: a tab that is hidden asks for
@@ -645,21 +718,14 @@ video.addEventListener("error", function () {
   }
 });
 
-/* The link at the top leads down to the tasks. What stands after the # of the address
-   is the page's own, so the link does not go by the address: the tasks are brought into
-   view, and the keyboard's place with them. */
-byId("to-tasks").addEventListener("click", function (event) {
-  event.preventDefault();
-  byId("tasks").scrollIntoView({ block: "start" });
-  byId("tasks-head").focus({ preventScroll: true });
-});
-
+/* Another job is shown in the same view. What the words of the address name belongs to the job
+   before, so none of them stays. */
 byId("job").addEventListener("change", function () {
-  show(byId("job").value, {});
+  show(byId("job").value, state.view, {});
 });
 
-/* The address was changed in this tab: by hand, or by a link that was opened in it. A
-   new ticket signs the tab in, and anything else is a job, a day or a moment to show. */
+/* The address was changed in this tab: by hand, by a link that was opened in it, or by the
+   browser's way back. A new ticket signs the tab in, and anything else is something to show. */
 window.addEventListener("hashchange", function () {
   if (wanted().ticket) {
     begin();

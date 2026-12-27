@@ -302,7 +302,7 @@ class SignedOut(Served):
         self.assertIn("hidden", self.one(self.page, id="shown").attrs)
         self.assertIn("hidden", self.one(self.page, id="choose").attrs)
         self.assertEqual(self.found(self.page, klass="bar"), [])
-        for name in ("ready", "tasks"):
+        for name in ("views", "view-timeline", "view-tasks"):
             self.assertIn("hidden", self.one(self.page, id=name).attrs, name)
         self.assertEqual(self.found(self.page, klass="task"), [])
         self.assertIsNotNone(self.service.page.exchange(self.ticket), "the ticket was not used")
