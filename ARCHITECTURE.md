@@ -13,7 +13,9 @@ an AI agent:
 - it records the screen and both sides of the sound of the work computer into short segments;
 - it keeps the recordings of each job apart from every other job, on a machine the person owns;
 - it turns the recordings into things an agent can use: a timeline that can be replayed and
-  meeting transcripts, with notes about the job kept beside them, and later a list of tasks;
+  meeting transcripts, with notes about the job kept beside them;
+- it reads the person's work chats in the person's own browser, once the person has switched that
+  on, and keeps a list of tasks, one for each message that somebody else sent;
 - it gives that material to an agent that works for the person. The agent is
   [Hermes Agent](https://github.com/NousResearch/hermes-agent); JobOS is an extension of it and
   does not replace any part of it.
@@ -46,7 +48,8 @@ to it.
 
 - The **server** runs on the machine that runs Hermes. It receives recordings, stores them per job,
   runs the pipelines, and answers the Hermes plugin.
-- A **client** is a computer that is recorded. It runs the recorder and an uploader. Any number of
+- A **client** is a computer that is recorded. It runs the recorder and an uploader, and a reader of
+  the person's work chats where that was switched on ([The reader](#the-reader)). Any number of
   clients can belong to one server.
 - Server and client can be the same computer. Nothing changes except that the upload goes over
   loopback.
@@ -115,10 +118,10 @@ directories of its own, has a ring of its own and records beside the first.
 
 ### Start at login
 
-Nothing on the client runs with elevated rights. The recorder and the uploader are one program of
-the logged-in user, `jobos client run`, and `jobos client autostart on` has the system start it at
-login through its own way of starting a program for one account. The server has the same entry
-(`jobos server autostart on`).
+Nothing on the client runs with elevated rights. The recorder, the uploader and the reader are one
+program of the logged-in user, `jobos client run`, and `jobos client autostart on` has the system
+start it at login through its own way of starting a program for one account. The server has the same
+entry (`jobos server autostart on`).
 
 | System | The entry | Where it is |
 |---|---|---|
@@ -371,6 +374,46 @@ looked for in the directory in which winget links what it installs, because a pr
 started before the installation may lack that directory on its `PATH`. Where winget makes no link
 and puts the package's own directory on the `PATH`, only the `PATH` leads to it.
 
+### The reader
+
+`jobos client run` has a third worker beside the recorder and the uploader: a thread that reads the
+person's work chats in the person's own browser. It makes a pass once a minute while `jobos client
+reader on` has switched it on and the computer is paired and not paused. It asks the server for a
+plan, reads what is new, and delivers it. The one application that it reads is Microsoft Teams on
+the web. The client keeps nothing of what was read: its files hold the switch, with the names by
+which the person's own messages are known, and the numbers of the last pass. Which chats were read,
+how far, and from which moment on a message is work are all the server's to know, so a second
+computer of a job goes on where the first one stopped. The switch belongs to the pairing and goes
+with it, so a computer that is paired anew reads no chats until the person switches the reader on
+again.
+
+The list of the chats shows no preview and no time, so a pass cannot tell from it which chats hold
+something new. A pass opens a few: those that the list shows as changed, those in which an answer of
+the person is awaited, and in turn those that were read longest ago. The plan says how many a pass
+opens at most, which is five, and how long it may read, which is forty seconds.
+
+The way into the browser is `chrome-use`, a program of a third party that drives Chrome through an
+extension. The person installs both, and `jobos client reader check` says what is missing. One
+module (`jobos/client/reader/browser.py`) knows which program it is, so that another can take its
+place.
+
+The reader works in one tab of its own, in the background. It knows the tab by its address among
+those of its session in the browser, and asks the page for its host before it reads, because a page
+that did not load keeps its address. It does nothing in a tab that the person is looking at. When
+the person closes the tab, the pass ends, and the next one opens another. When the reader is
+switched off, in a pause and at the client's end, the session is ended and the tab goes with it.
+JobOS never starts a browser, types nothing into a page and sends nothing there. Where the opening
+of a chat has taken an unread mark that the person had set, the reader gives it back through the
+application's own menu.
+
+A session in the browser has one caller at a time, because the first tab of another ends it.
+Whatever works in it holds a lease first: the lock that a recorder takes on its ring, on the
+reader's directory for the job.
+
+A pass that could read nothing is delivered as well, with a word for the reason and a sentence, so
+that `jobos server reader` shows on the server what is wrong on the computer. No word of a page
+stands in that sentence, in the client's log or in what its commands print.
+
 ## The server
 
 ### Listener and tokens
@@ -429,8 +472,8 @@ Every answer but a picture, a recording and the page's files is a JSON object. A
 a stable word, and `message`, a sentence. Each pairing in the answer of `/v1/owner/clients` has the
 key `computer`, the identifier of the pairing that stands for its computer ([The page](#the-page)).
 A client has seven requests. [`docs/protocol.md`](docs/protocol.md) describes five of them one by
-one, for whoever writes a client of their own. The other two are for a reader of the person's chats,
-and no client asks there yet.
+one, for whoever writes a client of their own. The other two are those of the reader ([The
+reader](#the-reader)), which the document does not describe yet.
 
 A client token cannot read a recording, a transcript or a message. It is a credential for
 delivering, not for reading. Of what other computers delivered it is told one thing, the
@@ -646,8 +689,9 @@ the order they are being built:
 3. **Memory**: what is known about the job. It is built as notes that the server keeps and that
    the person and the job's agent write ([Notes](#notes)). The server derives none of them, so
    this one is no function of the archive.
-4. **Tasks**: what the person owes whom, from messages and meetings, as a queue an agent can work
-   on.
+4. **Tasks**: what the person owes whom, as a queue an agent can work on. Each message that somebody
+   else sent in the chats that a reader delivered is one task ([The reader](#the-reader)). Nothing
+   is made of a meeting, and nothing drafts a reply yet.
 
 Speech recognition runs on the server's computer, with the engine that the person installed or
 named there. JobOS itself calls no model. Where a model is needed, as for the record of a
@@ -865,12 +909,12 @@ button that plays from there are in sight together: the script gives the picture
 window leaves under the bars, and where that is too little it moves the page to them. Under the day
 the page lists the job's open tasks, each ready draft with a button that copies it, and what the
 job's readers reported last. One task at a time opens in place and is named in the address, and a
-reader whose last delivery failed is named above the list. No reader delivers yet, and the page says
-there that none has. The page is three files that are shipped with the package, an HTML file, a
-style sheet and a script. It loads nothing else, and what it shows it asks the server for. A server
-reads the three files when it starts and answers with them until it ends. An update replaces the
-installed ones under a server that runs, and a newer page expects answers that the older server does
-not give.
+reader whose last delivery failed is named above the list. Where no reader has delivered for the
+job, the page says so there. The page is three files that are shipped with the package, an HTML
+file, a style sheet and a script. It loads nothing else, and what it shows it asks the server for. A
+server reads the three files when it starts and answers with them until it ends. An update replaces
+the installed ones under a server that runs, and a newer page expects answers that the older server
+does not give.
 
 The pairings of a job under one name are one computer, unless two of them are in force: then two
 computers share the name. `timeline.computers` decides it, for the page and for
@@ -1206,5 +1250,5 @@ Recognition, which is heavy, then runs only on the stretches that were found.
 | Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried with synthetic voices on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11, with the built-in recognizer installed by uv beside JobOS: what was played to the computer, and on Debian 13 also what was played into a stand-in for its microphone, was found as one meeting, and the transcript held each sentence as one turn of the right side, in the order said; on Windows 11 the recognizer needed Microsoft's Visual C++ runtime, which JobOS named with the line that installs it, and no process of a transcript outlived its server, before `taskkill` was started by its path; a recognizer as `command` was tried on Debian 13 with a program that prints a fixed list; not yet tried with a call in a meeting program, with people's voices or, on macOS and Windows, with anything said at the computer; built and not yet tried on a real system: the lines of the server's log about a transcript, the line that installs the recognizer for a JobOS from a packed archive, and a recognizer of the person's own that is found among winget's links |
 | Extension points | a speech-recognition engine, a pass over the recordings and a capture module of the recorder as Python packages (entry-point groups `jobos.engines`, `jobos.passes` and `jobos.capture`, listed by `jobos server engines`, `jobos server passes` and `jobos client modules`), each with an example package; the example engine was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server made transcripts with it, which were empty, because the example put its words into the first second then; it puts them where the sound begins now, and that has not been tried there yet; the example pass and the example capture module have not been installed beside a real JobOS yet; the example capture module has recorded for some seconds in the tests on Linux, from the pairing to a picture that a server cut, and no capture module of a package has been tried on Windows or macOS; the client's protocol is written down in `docs/protocol.md`, and a script with `wget` that was written from it paired, reported, delivered a file in two pieces and left, on Debian 13 |
 | Hermes plugin | tools for a job's computers, its timeline, the screen at a moment, its meetings and their transcripts, and its notes (find, read, write); the job's name and brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting and that runs a skill the plugin ships; Hermes 1.1.0 accepted the plugin and called the first three when it had no others, and what the plugin asks of Hermes for the section, the skill and the cron job was tried on that Hermes with a plugin written for the trial; everything else since is tested against stand-ins that behave as that Hermes was seen to and has not been tried with Hermes; none used in a chat with a model yet; no commands, pages or model calls of its own |
-| Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it and opens a task in place; of a reader on a client, first parts are built and tested, and joined to nothing yet, so no reader delivers; nothing drafts a reply |
+| Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it and opens a task in place; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; the plugin's tools are tested on Linux against a real listener, and nothing of it has been used by an agent yet |
