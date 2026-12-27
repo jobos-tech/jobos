@@ -70,10 +70,14 @@ class ServerCommands(unittest.TestCase):
         self.run_command("server", "job", "add", "acme")
         store = Store(run.store_path(paths.dirs()))
         self.addCleanup(store.close)
-        left, _ = store.pair(store.invite("acme"), "laptop", "linux")
-        revoked, _ = store.pair(store.invite("acme"), "tower", "windows")
-        both, _ = store.pair(store.invite("acme"), "netbook", "linux")
-        paired, _ = store.pair(store.invite("acme"), "laptop", "linux")
+        made = []
+        for hour, (name, system) in enumerate((("laptop", "linux"), ("tower", "windows"),
+                                               ("netbook", "linux"), ("laptop", "linux"))):
+            # The list goes by the moment at which each was made. The identifiers are random, and
+            # decide it for those that were made at the same moment.
+            store.clock = lambda: 1773468900.0 + 3600 * hour        # 06:15:00 UTC and later
+            made.append(store.pair(store.invite("acme"), name, system)[0])
+        left, revoked, both, paired = made
         store.clock = lambda: 1773483300.0      # 2026-03-14 10:15:00 UTC
         store.leave(left.id)
         store.revoke(revoked.id)
