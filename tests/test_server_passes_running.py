@@ -165,6 +165,11 @@ def package(name):
     return f"The pass {name} of the package {registered.PACKAGE} 1.0"
 
 
+def begins(record):
+    """The first line of what the log has of it. The code follows that an error came through."""
+    return record.getMessage().partition("\n")[0]
+
+
 class Served(registered.Case):
     """A real server for a home in a temporary place. The jobs `acme` and `globex` have a
     paired computer each."""
@@ -338,8 +343,8 @@ class Serving(Served):
         self.assertEqual(self.notes("saw"), [["acme", name, 1, "a recording"]])
         self.assertEqual(len(logged.records), len(self.notes("made")) - 1)
         for record in logged.records:
-            self.assertTrue(record.getMessage().startswith(f"{package('stand-in')} failed. "))
-            self.assertEqual(str(record.exc_info[1]), "the disk is full")
+            self.assertTrue(begins(record).startswith(f"{package('stand-in')} failed. "))
+            self.assertTrue(begins(record).endswith(" RuntimeError, raised at:"))
 
     def test_a_server_that_ends_between_two_runs_does_not_wait_for_the_second(self):
         self.add(stand_in="Pass")
@@ -349,8 +354,9 @@ class Serving(Served):
             self.serve("stand-in")
             self.until(lambda: logged.records, "the pass to fail")
             self.end()
-        self.assertEqual([record.getMessage() for record in logged.records],
-                         [f"{package('stand-in')} failed. It is tried again in 300 seconds."])
+        self.assertEqual([begins(record) for record in logged.records],
+                         [f"{package('stand-in')} failed. It is tried again in 300 seconds. "
+                          "RuntimeError, raised at:"])
         self.assertEqual(self.running(), [])
 
     def test_without_the_setting_nothing_is_read_imported_or_started(self):
@@ -592,20 +598,20 @@ class Again(unittest.TestCase):
     def test_after_a_run_of_ten_minutes_the_pause_is_five_seconds_again(self):
         self.assertEqual(self.pauses(0, 0, 599, 600, 0, 7200, 0), [5, 10, 20, 5, 10, 5, 10])
 
-    def test_a_run_that_raises_is_logged_with_its_traceback(self):
+    def test_a_run_that_raises_is_logged_with_the_kind_and_the_place_of_the_error(self):
         with self.assertLogs("jobos.server.passes") as logged:
             self.through(self.runs(0, 0, ending=self.fail))
-        self.assertEqual([record.getMessage() for record in logged.records], [
-            f"{self.WHO} failed. It is tried again in {pause} seconds." for pause in (5, 10)])
+        self.assertEqual([begins(record) for record in logged.records], [
+            f"{self.WHO} failed. It is tried again in {pause} seconds. RuntimeError, raised at:"
+            for pause in (5, 10)])
         for line in logged.output:
-            self.assertIn("Traceback (most recent call last):", line)
-            self.assertIn("RuntimeError: the disk is full", line)
+            self.assertIn(", in fail\n", line)
 
     def test_so_is_one_that_ends_its_thread(self):
         """`sys.exit` in a thread ends that thread without a word."""
         with self.assertLogs("jobos.server.passes") as logged:
             self.through(self.runs(0, ending=lambda: sys.exit("done")))
-        self.assertIn("SystemExit: done", logged.output[0])
+        self.assertIn(" SystemExit, raised at:\n", logged.output[0])
         self.assertEqual((len(logged.output), self.time.waited), (1, [5]))
 
     def test_a_run_that_returns_is_said_in_a_sentence_and_run_again(self):
@@ -628,9 +634,9 @@ class Again(unittest.TestCase):
 
         with self.assertLogs("jobos.server.passes") as logged:
             self.through(self.runs(0, ending=fail))
-        self.assertEqual([record.getMessage() for record in logged.records],
-                         [f"{self.WHO} failed."])
-        self.assertIn("RuntimeError: the disk is full", logged.output[0])
+        self.assertEqual([begins(record) for record in logged.records],
+                         [f"{self.WHO} failed. RuntimeError, raised at:"])
+        self.assertIn(", in fail\n", logged.output[0])
         self.assertEqual((self.time.waited, len(self.made)), ([], 1))
 
     def test_a_pass_that_is_made_when_the_server_has_ended_is_not_run(self):
@@ -665,11 +671,10 @@ class Again(unittest.TestCase):
             self.through(make)
         again = "It is tried again in {} seconds.".format
         lacks = f"{self.WHO} could not be made: OSError: no space is left."
-        self.assertEqual([record.getMessage() for record in logged.records], [
-            f"{self.WHO} failed. {again(5)}", f"{lacks} {again(10)}", f"{lacks} {again(20)}",
-            f"{self.WHO} failed. {again(40)}", f"{self.WHO} failed. {again(80)}"])
-        self.assertEqual([record.exc_info is None for record in logged.records],
-                         [False, True, True, False, False])
+        failed = f"{self.WHO} failed. {{}} RuntimeError, raised at:".format
+        self.assertEqual([begins(record) for record in logged.records], [
+            failed(again(5)), f"{lacks} {again(10)}", f"{lacks} {again(20)}",
+            failed(again(40)), failed(again(80))])
 
     def test_what_a_failed_run_held_is_let_go_before_the_pause(self):
         """The next pass may need it: a file that is open cannot be replaced on Windows."""

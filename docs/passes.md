@@ -268,8 +268,8 @@ first.
 | What happens | What the server does |
 |---|---|
 | The package cannot be imported, the object cannot be called with the context, or what it returns has no `run` | It says so in one sentence in its log, with the pass, its package and what was wrong, and runs without the pass. |
-| `run` raises | It writes the error with its traceback to its log, makes the pass anew and runs it again after five seconds. Each failure that follows in a row doubles that time, up to five minutes. After a run that lasted ten minutes it is five seconds again. |
-| `run` returns while the server goes on | The same, with a sentence in place of the traceback. |
+| `run` raises | It writes the kind of the error and the lines of code that it came through to its log, and not the error's text: that can repeat what was recorded, and no deletion reaches the log. It makes the pass anew and runs it again after five seconds. Each failure that follows in a row doubles that time, up to five minutes. After a run that lasted ten minutes it is five seconds again. |
+| `run` returns while the server goes on | The same, with a sentence in place of the error. |
 | A pass that ran before cannot be made anew | The same. |
 | `run` goes on after `stop` is set | It waits for thirty seconds, for all passes and the deletion of old video together, names the pass in its log and ends without it. `jobos server stop` waits for fifteen, so it says that the server did not end, and the server ends after that. |
 

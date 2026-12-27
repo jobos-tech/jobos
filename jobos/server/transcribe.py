@@ -666,9 +666,11 @@ class Maker:
                 f"{self.output}.")))
 
     def _failed(self, reason: str) -> None:
-        """Note that the transcript failed. The reason can hold the message of an error, and
-        that several lines: in the log it takes one."""
-        self._note("failed", f"failed: {' '.join(reason.split())}", reason)
+        """Note that the transcript failed. The reason stands with the meeting alone, where a
+        deletion removes it: it can repeat what the recognizer heard. The log names the command
+        that shows it."""
+        self._note("failed", f"failed. `jobos server meetings {self.meeting['job']}` says why",
+                   reason)
 
     def _note(self, state: str, became: str, reason: str | None = None) -> bool:
         """Note where the meeting stands, and say in the log what `became` of its transcript.

@@ -968,8 +968,9 @@ and a library can make such a call while it is loaded, so that the import of a r
 never come back. The child asks once a second instead whether the other end is still open.
 
 The server's log has a line when a transcript is begun, and one that says what became of it: made,
-with the seconds it took, failed, with the reason, or given up, because its meeting changed or the
-server ended. The lines name the meeting and nothing of what was said in it.
+with the seconds it took, failed, or given up, because its meeting changed or the server ended. The
+lines name the meeting and nothing of what was said in it. Why one failed stands with the meeting
+and not in the log, because a recognizer's error can hold words that it heard.
 
 A meeting whose child fails is marked as failed, with one sentence, and is tried again only when the
 owner asks for it (`jobos server transcribe`). Where the recognizer's package is installed and

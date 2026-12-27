@@ -54,9 +54,9 @@ class Minutes:
     def run(self, stop):
         """Count what arrives until `stop` is set, which JobOS does when the server ends.
 
-        JobOS calls this in a thread of its own. An error that is raised here, as by a disk
-        that is full, is written to the server's log, and JobOS makes the pass anew and runs
-        it again a little later. It then goes on from the two files."""
+        JobOS calls this in a thread of its own. Of an error that is raised here, as by a disk
+        that is full, the server's log gets the kind and the place and not the text. JobOS makes
+        the pass anew and runs it again a little later. It then goes on from the two files."""
         while not stop.is_set():
             found = self.context.arrived(self.arrival, limit=1000)
             if found:

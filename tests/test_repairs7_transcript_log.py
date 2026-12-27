@@ -16,6 +16,7 @@ T0 = 1773483300  # 2026-03-14 10:15:00 UTC
 P = ring.PERIOD
 SAID = "Let us begin with the budget."
 GONE = "given up, because the meeting changed or is gone"
+FAILED = "failed. `jobos server meetings acme` says why"
 
 
 class Child:
@@ -107,13 +108,13 @@ class TheLog(unittest.TestCase):
         for word in SAID.split():
             self.assertNotIn(word, " ".join(line for _, line in said).split())
 
-    def test_one_that_fails_says_why_as_the_meeting_does(self):
+    def test_one_that_fails_says_where_to_read_why(self):
         identifier = self.meeting()
         why = "The recognizer hears ended with status 3: the model is not there"
         said = self.lines(self.maker.tend, lambda: self.ends(status=1, error=why),
                           self.maker.tend)
         self.assertEqual(said[1:], [
-            ("WARNING", f"transcript of meeting {identifier} of acme: failed: {why}")])
+            ("WARNING", f"transcript of meeting {identifier} of acme: {FAILED}")])
         self.assertEqual(self.state(identifier), ("failed", why))
 
     def test_a_reason_of_several_lines_takes_one_line_of_the_log(self):
@@ -123,28 +124,22 @@ class TheLog(unittest.TestCase):
         said = self.lines(self.maker.tend, lambda: self.ends(status=1, error=why),
                           self.maker.tend)
         self.assertEqual(said[1:], [
-            ("WARNING", f"transcript of meeting {identifier} of acme: failed: The transcription "
-                        "failed: NotFound: 404 Client Error. No such model: tiny.")])
+            ("WARNING", f"transcript of meeting {identifier} of acme: {FAILED}")])
         self.assertEqual(self.state(identifier), ("failed", why))
 
     def test_one_that_takes_too_long_or_dies_without_a_word_is_said_to_have_failed(self):
         identifier = self.meeting()
+        failed = [("WARNING", f"transcript of meeting {identifier} of acme: {FAILED}")]
         self.maker.tend()
         self.now += transcribe.allowed(3 * P) + 1
-        [(level, said)] = self.lines(self.maker.tend)
-        self.assertEqual((level, said), (
-            "WARNING", f"transcript of meeting {identifier} of acme: failed: "
-                       f"{self.state(identifier)[1]}"))
-        self.assertIn("took longer than", said)
+        self.assertEqual(self.lines(self.maker.tend), failed)
+        self.assertIn("took longer than", self.state(identifier)[1])
 
         self.store.mark_meeting("acme", identifier, "waiting")
         self.maker.tend()
         self.ends(status=-9)
-        [(level, said)] = self.lines(self.maker.tend)
-        self.assertEqual((level, said), (
-            "WARNING", f"transcript of meeting {identifier} of acme: failed: "
-                       f"{self.state(identifier)[1]}"))
-        self.assertIn("ended with status -9", said)
+        self.assertEqual(self.lines(self.maker.tend), failed)
+        self.assertIn("ended with status -9", self.state(identifier)[1])
 
     def test_one_whose_child_cannot_be_started_is_said_to_have_failed_and_not_begun(self):
         identifier = self.meeting()
@@ -152,9 +147,9 @@ class TheLog(unittest.TestCase):
                                side_effect=OSError(12, "Cannot allocate memory")):
             said = self.lines(self.maker.tend)
         self.assertEqual(said, [
-            ("WARNING", f"transcript of meeting {identifier} of acme: failed: The "
-                        "transcription could not be started: [Errno 12] Cannot allocate "
-                        "memory.")])
+            ("WARNING", f"transcript of meeting {identifier} of acme: {FAILED}")])
+        self.assertEqual(self.state(identifier), (
+            "failed", "The transcription could not be started: [Errno 12] Cannot allocate memory."))
 
     def test_one_whose_meeting_changed_is_given_up_and_begun_again(self):
         identifier = self.meeting()

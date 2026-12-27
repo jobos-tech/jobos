@@ -39,6 +39,7 @@ import json
 import logging
 import threading
 import time
+import traceback
 from pathlib import Path
 from typing import Any, Callable, Collection
 from urllib.parse import urlsplit
@@ -288,6 +289,14 @@ def listed(settings: dict) -> tuple[list[dict], str | None]:
     return found, unread
 
 
+def _raised(error: BaseException) -> str:
+    """What the log has of an error that ended the run of a pass: its kind, and the lines of code
+    that it came through. Its text is left out. A pass works on what was recorded and can repeat it
+    there, and no deletion reaches the log."""
+    return (f" {type(error).__name__}, raised at:\n"
+            + "".join(traceback.format_tb(error.__traceback__)).rstrip())
+
+
 class Runner(threading.Thread):
     """The thread of one pass that the settings name.
 
@@ -321,24 +330,24 @@ class Runner(threading.Thread):
             return
         pause = PAUSE
         while not self.stop.is_set():
-            began, error = self.clock(), None
+            began, raised = self.clock(), ""
             if made is None:
                 made, says = self._made()
             if made is not None:
                 says = f"{self.who} returned while the server runs."
                 try:
                     made.run(self.stop)
-                except BaseException as raised:
-                    says, error = f"{self.who} failed.", raised
+                except BaseException as error:
+                    says, raised = f"{self.who} failed.", _raised(error)
             if self.stop.is_set():
-                if error is not None:
-                    log.error("%s", says, exc_info=error)
+                if raised:
+                    log.error("%s%s", says, raised)
                 return
             if self.clock() - began >= LASTED:
                 pause = PAUSE
-            log.error("%s It is tried again in %d seconds.", says, pause, exc_info=error)
+            log.error("%s It is tried again in %d seconds.%s", says, pause, raised)
             # What the run held, such as an open file, is let go before the pass is made anew.
-            made = error = None
+            made = None
             self.wait(pause)
             pause = min(2 * pause, PAUSE_MOST)
 
