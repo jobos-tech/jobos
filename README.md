@@ -1500,8 +1500,9 @@ Five things are not as with the plugin in Hermes:
   nothing was recorded are enough for that.
 
 The program speaks five revisions of the protocol: 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26
-and 2024-11-05. Hermes Agent 1.1.1 used all seven tools through it on Debian 13 with Xfce. No other
-agent has used it yet, and nothing of it has been tried on macOS or Windows.
+and 2024-11-05. [ARCHITECTURE.md](ARCHITECTURE.md#other-agents) says how it is built. Hermes Agent
+1.1.1 used all seven tools through it on Debian 13 with Xfce. No other agent has used it yet, and
+nothing of it has been tried on macOS or Windows.
 
 ## What is recorded, and where it goes
 
@@ -1780,7 +1781,8 @@ away, also when it was paired anew under the same name and its earlier pairing h
 another name it is another computer to the server. The question cannot count what has not arrived
 yet. A deletion needs the running server. What the server cannot remove at once, such as a file
 that another program has open, it tries again every hour. `jobos server deletions acme` lists what
-was deleted, when and at whose word.
+was deleted, when and at whose word. [ARCHITECTURE.md](ARCHITECTURE.md#deleting-a-stretch) says how
+the server carries a deletion out.
 
 At the recorded computer:
 
