@@ -405,9 +405,11 @@ class Server:
         if not isinstance(said, dict):
             said = {}
         code = str(said.get("error") or response.status)
-        # The server failed, it refuses the token, or it does not have the job that the
-        # settings name. Whatever else it says is its answer to the question.
-        failed = response.status >= 500 or response.status in (401, 403) or code == "no_job"
+        if code == "no_job":
+            raise self._no_job(code=code)
+        # The server failed, or it refuses the token. Whatever else it says is its answer to the
+        # question.
+        failed = response.status >= 500 or response.status in (401, 403)
         raise (Failed if failed else No)(
             str(said.get("message") or f"the JobOS server answered {response.status}"),
             code=code, **({"clients": said["clients"]} if "clients" in said else {}))
@@ -418,17 +420,22 @@ class Server:
     def to_job(self, what: str, said: dict) -> bytes:
         return self.post(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", said)
 
+    def _no_job(self, **more) -> Failed:
+        """What every tool says of a job the server does not have, with where the person sets
+        it. The server's own words for it name no place.
+
+        It names none of the jobs the server does have. An agent is set to one job so that it
+        has no way to another, and what a tool says reaches the agent and whoever reads its
+        answer."""
+        return Failed(f"The JobOS server has no job {self.job!r}. Set this agent's job "
+                      f"{_job_set(self.mcp)}", **more)
+
     def check_job(self) -> None:
         """Refuse a job the server does not have. The list of computers is asked of the server
-        as a whole, so a mistyped job would otherwise read as a job without computers.
-
-        The refusal names none of the jobs the server does have. An agent is set to one job
-        so that it has no way to another, and what a tool says reaches the agent and whoever
-        reads its answer."""
+        as a whole, so a mistyped job would otherwise read as a job without computers."""
         known = [job.get("slug") for job in json.loads(self.get("/v1/owner/jobs"))["jobs"]]
         if self.job not in known:
-            raise Failed(f"The JobOS server has no job {self.job!r}. Set this agent's job "
-                         f"{_job_set(self.mcp)}")
+            raise self._no_job()
 
     def clients(self, ended: bool = False) -> list[dict]:
         """The computers paired for this job whose pairing is in force. With `ended`, also

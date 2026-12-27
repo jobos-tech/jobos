@@ -84,6 +84,13 @@ TAKEN = "`jobos mcp JOB` takes it from the JobOS that this agent's entry for the
 settings are from. No command that sets the plugin does anything for it."""
 
 
+NOT_THERE = ("The JobOS server has no job 'acme'. Set this agent's job with: hermes plugins config "
+             "jobos")
+NOT_THERE_BY_MCP = "The JobOS server has no job 'acme'. Set this agent's job " + ENTRY
+"""What every tool says of a job that the server does not have. The server's own words for it name
+no place at which the job is set."""
+
+
 class Row(NamedTuple):
     """One thing that a tool says in the place of what it was asked for. In its texts a name in
     braces stands for what `BothWays.names` has under it."""
@@ -150,11 +157,10 @@ FAILURES = (
         by_mcp="The setting `job` is not text. Set this agent's job " + ENTRY),
     Row("no job is set", "This agent has no job set. Set one with: hermes plugins config jobos",
         settings={"job": ""}, by_mcp="This agent has no job set. Set one " + ENTRY),
-    Row("the server does not have the job, and the tool lists its computers",
-        "The JobOS server has no job 'acme'. Set this agent's job with: hermes plugins config "
-        "jobos", "jobos_computers", answers={"/v1/owner/jobs": (200, {"jobs": []})},
-        by_mcp="The JobOS server has no job 'acme'. Set this agent's job " + ENTRY),
-    *(Row("the server does not have the job", "there is no job called acme", tool, args,
+    Row("the server does not have the job, and the tool lists its computers", NOT_THERE,
+        "jobos_computers", answers={"/v1/owner/jobs": (200, {"jobs": []})},
+        by_mcp=NOT_THERE_BY_MCP),
+    *(Row("the server does not have the job", NOT_THERE, tool, args, by_mcp=NOT_THERE_BY_MCP,
           answers={(method, JOB + path): NO_JOB}, more={"code": "no_job"})
       for tool, args, method, path in (
           ("jobos_timeline", {}, "GET", "/timeline"),

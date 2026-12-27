@@ -79,10 +79,10 @@ class Served(Case):
         self.assertEqual({"type": "text", "text": mock.ANY}, result["content"][0])
         return result["content"][0]["text"], result["isError"]
 
-    def by_the_plugin(self, program, name, args):
+    def by_the_plugin(self, program, name, args, job="acme"):
         """What the plugin's own handler answers, with its pictures where the program has
         its own."""
-        handler = registered(hermes.settings(self.dirs, "acme"))[name][2]
+        handler = registered(hermes.settings(self.dirs, job))[name][2]
         with mock.patch.object(tempfile, "tempdir", str(program.where)):
             return handler(args, task_id="t1", session_id="s1")
 
@@ -234,10 +234,20 @@ class Calls(Served):
         self.assertEqual(program.end(), (0, b"", ""))
 
     def test_a_job_that_the_server_does_not_have(self):
+        """Each tool says so, and where the agent's job is set in the way in which it has the
+        tools."""
         program = self.program(job="nowhere")
-        text, failed = self.call(program, "jobos_timeline")
-        self.assertEqual((json.loads(text)["error"], failed),
-                         ("there is no job called nowhere", True))
+        said = "The JobOS server has no job 'nowhere'. Set this agent's job "
+        for name, args in (*plugin.EVERY_TOOL, ("jobos_screen", {"at": "2026-03-14T10:17:30"}),
+                           ("jobos_recall", {"id": "n"})):
+            with self.subTest(tool=name, args=args):
+                text, failed = self.call(program, name, args)
+                self.assertEqual((json.loads(text)["error"], failed), (
+                    said + "in its entry for the MCP server, which `jobos mcp JOB` prints in a "
+                           "terminal.", True))
+                own = json.loads(self.by_the_plugin(program, name, args, job="nowhere"))
+                self.assertEqual((own["error"], own["failed"]),
+                                 (said + "with: hermes plugins config jobos", True))
 
     def test_what_is_only_told_and_not_asked_is_not_done(self):
         program = self.program()
