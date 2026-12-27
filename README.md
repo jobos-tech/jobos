@@ -47,11 +47,13 @@ Each was tried in a virtual machine with one screen and without a real microphon
 
 `jobos client check` lists each of these as found or missing on the computer it runs on. For a
 missing one it names the Debian and Ubuntu package that brings it, for ffmpeg the command that
-installs it on Windows and on macOS, and on macOS the command that builds the helper application. On
-Wayland it looks for the parts of GStreamer with the program `gst-inspect-1.0`. Where that is
-missing, one line says that they could not be checked: install it and run the check again. The
-Python that the check names there is the one with which the recorder asks the desktop for the
-screen.
+installs it on Windows and on macOS, and on macOS the command that builds the helper application.
+The last line says whether the recorder starts without what is missing. Without ffmpeg it does not.
+On Wayland the check looks for the parts of GStreamer with the program `gst-inspect-1.0`. Where
+that is missing, one line that is marked `unknown` says that they could not be checked, and counts
+as nothing missing, because the recorder itself does not use the program: install it to have them
+checked. The Python that the check names there is the one with which the recorder asks the desktop
+for the screen.
 
 ## Installing
 
@@ -155,14 +157,14 @@ kept:
   invite JOB` printed there ([More computers](#more-computers)), pairs this computer with that
   server and offers to start the recorder.
 
-In both cases the setup lists what the recorder needs and this computer lacks, as `jobos client
-check` does, and installs none of it; on a Mac without the helper application it offers to build
-that. It offers to start the server and the recorder now and at every login ([Starting at
-login](#starting-at-login)), and asks neither about a server that answers already nor about a
-recorder that runs and starts at login already. Where you decline, or the system has no way to do
-that, it names the command to run in another terminal and waits five minutes for it. Where another
-program has the server's port, the setup ends with status 1 and names the setting `listen`, which
-gives the server another one ([More computers](#more-computers)).
+In both cases the setup lists what the recorder needs and this computer lacks, and what JobOS
+cannot check, in the words of `jobos client check`, and installs none of it; on a Mac without the
+helper application it offers to build that. It offers to start the server and the recorder now and
+at every login ([Starting at login](#starting-at-login)), and asks neither about a server that
+answers already nor about a recorder that runs and starts at login already. Where you decline, or
+the system has no way to do that, it names the command to run in another terminal and waits five
+minutes for it. Where another program has the server's port, the setup ends with status 1 and names
+the setting `listen`, which gives the server another one ([More computers](#more-computers)).
 
 Where the system has to be asked before a program may see the screen, on Wayland and on macOS, the
 setup says what will appear and has the system asked, as `jobos client allow` does. GNOME's dialog
@@ -175,8 +177,13 @@ about your terminal instead.
 Then the setup says what the recorder is doing, as `jobos client status` does. It ends with whether
 this computer records now, and why where it does not, with what starts at login, and with the
 commands you may need afterward, among them `jobos server timeline` and `jobos server page` for the
-server's computer. A computer that is paired already is told so and left as it is; with `--join` the
-setup adds that `jobos client leave` ends that pairing first.
+server's computer.
+
+A computer that is paired already stays paired as it is. Where its recorder does not run, the setup
+says so and takes the steps that start one: what the recorder needs, the question whether to start
+it now and at every login, and the wait until it records. It then ends with status 0 where the
+recorder runs, and with 1 where it does not. With `--join` nothing is started, and the setup says
+that `jobos client leave` ends that pairing first.
 
 A settings file that is refused ([What is recorded, and where it
 goes](#what-is-recorded-and-where-it-goes)) ends the setup with status 1 and a sentence that says
@@ -263,8 +270,13 @@ Each step of the setup is a command of its own. With the server and the recorder
    of the picture and of the sound stays in the ring also when the server has it.
 
    Where the server has not answered this computer, one more line says since when, on this
-   computer's clock: `The server at http://192.0.2.10:8760 has not answered since 2026-03-14
-   10:20. What is recorded waits in the ring until it does.` The line is gone once the server has
+   computer's clock, and when the recorder tries again: `The server at http://192.0.2.10:8760 has
+   not answered since 2026-03-14 10:20. What is recorded waits in the ring until it does, and the
+   recorder tries again at 2026-03-14 10:26.` It tries at least every minute, so a server that is
+   back is known to be there within one. Where the server answers and refuses, as one whose disk is
+   full, the line gives the server's own words: `The server at http://192.0.2.10:8760 has refused
+   the recordings since 2026-03-14 10:20 and says: the server could not store this.` The recorder
+   then waits longer after each refusal, up to five minutes. The line is gone once the server has
    taken a recording or this computer's report again.
 
 4. A recording is closed every five minutes on the clock and delivered shortly after. After the
@@ -313,14 +325,15 @@ A server or a recorder that you started by hand in a terminal is left running by
 login; `off` removes the entry and says which command ends what you started.
 
 `on` says what became of the start, and ends with status 1 where the server or the recorder could
-not be started or has ended again. Where the program refuses its settings file, `on` installs the
-entry, starts nothing and says the program's own sentence about the file. The server or the recorder
-then starts once the file is corrected, at the next login or when you run the command again. Where
-the program was started and has ended five seconds later, `on` says that it ended right after its
-start and where what it printed can be read: on Linux with `journalctl --user -u
-jobos-server.service` or `jobos-client.service`, on macOS and Windows in `server.log` or
-`client.log`. A program that needs longer than those five seconds to come up is no failure: `on`
-says so, and the command with `status` in the place of `on` says later whether it runs.
+not be started or has ended again. Where the program refuses its settings, `on` installs the entry,
+starts nothing and says the program's own sentence about them: for one of a file that cannot be
+read, or of a capture module that the recorder cannot use. The server or the recorder then starts
+once that is corrected, at the next login or when you run the command again. Where the program was
+started and has ended five seconds later, `on` says that it ended right after its start and where
+what it printed can be read: on Linux with `journalctl --user -u jobos-server.service` or
+`jobos-client.service`, on macOS and Windows in `server.log` or `client.log`. A program that needs
+longer than those five seconds to come up is no failure: `on` says so, and the command with
+`status` in the place of `on` says later whether it runs.
 
 On Linux and macOS the system starts the server or the recorder again when it fails, and not
 after `jobos server stop` or `jobos client stop`. On Linux a server that fails again is started
@@ -330,8 +343,14 @@ server, is not started every ten seconds. Once that is corrected, the next start
 server back, at most five minutes later. `jobos server autostart on` starts it without that
 wait, and a server that fails later is then started again after ten seconds as at first. This was
 tried on Debian 13, whose systemd is 257, and with no older one. The longer wait needs systemd 254
-or later; an older systemd goes on starting the server every ten seconds, as macOS does. On
-Windows the entry starts it at login and at no other time.
+or later; an older systemd goes on starting the server every ten seconds, as macOS does. On Windows
+the entry starts it at login and at no other time.
+
+On Linux a recorder that refuses its settings is not started again: it would refuse them every ten
+seconds. It ends with status 78 and stays ended until the next login, or until `jobos client
+autostart on` once the settings are corrected. On an account that lingers a login starts nothing,
+so there it takes that command or a restart of the computer. On macOS the recorder is started every
+ten seconds until the settings are corrected.
 
 An entry that an earlier JobOS installed keeps the text it was written with. `jobos server
 autostart on` or `jobos client autostart on` writes it anew, and starts the server or the
@@ -379,16 +398,19 @@ Where uv has JobOS installed, the script has uv upgrade it with `uv tool upgrade
 from it, in the place of the installed one. That brings JobOS to the newest commit of its source,
 although every commit carries the same version of the package, and keeps what was installed beside
 it, the speech recognizer for one. uv can end its own output with `Nothing to upgrade` where it has
-just installed the newer JobOS. What counts is the script's own line that follows: `Installed:` with
-the version that is installed now, or `JobOS was up to date already:` where that is the version from
-before. Where uv cannot upgrade it, the script says so and installs JobOS anew from the archive of
-the main branch, whatever it was installed from before. What was installed beside it then has to be
-installed again, as it has after a run with `JOBOS_SOURCE` set, which installs from that source over
-the JobOS that is there. [ARCHITECTURE.md](ARCHITECTURE.md#install-and-upgrade) says why the script
-takes each of these steps.
+just installed the newer JobOS. What counts is the script's own line that follows: `Installed:`
+with the version that is installed now, or `JobOS was up to date already:` where that is the
+version from before and names its commit. After an install from a directory or a clone the version
+names none. The script cannot know then whether anything has changed, and always says `Installed:`.
+Where uv cannot upgrade it, the script says so and installs JobOS anew from the archive of the main
+branch, whatever it was installed from before. What was installed beside it then has to be
+installed again, as it has after a run with `JOBOS_SOURCE` set, which installs from that source
+over the JobOS that is there. [ARCHITECTURE.md](ARCHITECTURE.md#install-and-upgrade) says why the
+script takes each of these steps.
 
-A server and a recorder that are running go on with the older version until they are started
-again. End both and start them as they were started before:
+A server and a recorder that are running go on with the older version until they are started again,
+and the server's page is the older one until then too. End both and start them as they were started
+before:
 
 ```
 jobos client stop
@@ -399,10 +421,11 @@ jobos client autostart on
 
 The last two are for a start at login ([Starting at login](#starting-at-login)), and they start what
 does not run. A server or a recorder that you started in a terminal is started there again instead.
-Logging out and in starts anew what starts at login. On Linux, stay logged out for more than ten
-seconds then: by default systemd ends the two only that long after the logout, and whoever logs in
-again sooner finds the older version still running. On a Linux account that lingers, logging out
-ends neither of them, and the four lines are the way.
+Logging out and in starts anew what starts at login. It does not write the entries anew, as the
+last two lines do where an earlier JobOS wrote them differently. On Linux, stay logged out for more
+than ten seconds then: by default systemd ends the two only that long after the logout, and whoever
+logs in again sooner finds the older version still running. On a Linux account that lingers,
+logging out ends neither of them, and the four lines are the way.
 
 A newer JobOS can keep the server's records in a newer form. It brings them to that form when it
 first opens them. An older JobOS does not open them afterward, and ends with a line such as
@@ -428,11 +451,11 @@ there, macOS asks for the screen and the microphone again, and the command waits
 
 `jobos --version` says which JobOS is installed. After an install from the archive, which is what
 the install scripts make, and after one from a Git repository, it names the commit after the
-version, as in `jobos 0.0.1 (7f424b4)`. `jobos client status` says when the recorder was started
-from another JobOS than that one, and a server names the JobOS that it runs in the first line of its
-log. So you can tell whether they have been started again since. After an install from a clone
-`jobos --version` gives the version alone, which is the same for every state of the clone, and then
-nothing tells you.
+version, as in `jobos 0.0.1 (7f424b4)`. `jobos server autostart status` compares it with the server
+that runs, and `jobos client status` with the recorder that runs. Where one of them was started
+from another JobOS, a line names both versions and the commands that start it again. The first line
+that a server logs names its commit as well. After an install from a clone `jobos --version` gives
+the version alone, which is the same for every state of the clone, and then nothing tells you.
 
 On Windows the install line changes nothing while the server or the recorder runs, because
 Windows cannot replace a program that runs. It says so and names the steps: end both with
@@ -457,10 +480,11 @@ bar for each computer with the stretches that were recorded and a mark for each 
 screen at any moment, the recording played from there with its sound, and the transcript of a
 meeting beside the player ([Meetings and transcripts](#meetings-and-transcripts)).
 
-A computer that ended its pairing and was paired again has one bar, with what it recorded under each
-pairing. Only its name says that it is the same computer. So two computers that are paired under one
-name have a bar each, with an identifier beside the name, and so has each pairing of a name on a day
-on which two of them recorded at the same time.
+A computer that ended its pairing and was paired again has one bar, with what it recorded under
+each pairing. A recording that is played goes on from one pairing to the next where the next one
+began to record within ten seconds. Only its name says that it is the same computer. So two
+computers that are paired under one name have a bar each, with an identifier beside the name, and
+so has each pairing of a name on a day on which two of them recorded at the same time.
 
 A click on a bar chooses the moment under the pointer. On the bar of a whole day one pixel is
 about a minute, so where that moment was not recorded and the pixel shows a recorded one, the
@@ -468,7 +492,9 @@ click chooses the nearest recorded moment of that pixel.
 
 After a click the bar has the focus, and its keys move the moment: an arrow key by a minute, or with
 Shift by ten, passing over what was not recorded. Home and End lead to where the recording of the
-day begins and ends. Page Up and Page Down scroll the page.
+day begins and ends. Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or
+the command key is the browser's, as Alt with an arrow key, which leads back and forward in most
+browsers.
 
 On a recorded computer the sound that the page plays is recorded like any other sound, so about a
 minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
@@ -496,9 +522,10 @@ The page was tried with the recordings of a real recorder in Firefox ESR on Debi
 Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a
 moment that was clicked, the recording played from there, and a meeting with its transcript beside
 the player. In Chrome on macOS all of this but the meeting was tried. What the page has gained
-since, such as one bar for a computer that was paired again and the step of ten minutes with Shift,
-has run in Chrome and Firefox without a window, against recordings that were made for the test. The
-page has not been tried through a forwarded port.
+since, such as one bar for a computer that was paired again, a recording that plays on over the new
+pairing, and the step of ten minutes with Shift, has run in Chrome and Firefox without a window,
+against recordings that were made for the test. The page has not been tried through a forwarded
+port.
 
 ## Meetings and transcripts
 
@@ -547,14 +574,17 @@ A transcript needs a speech recognizer on the server's computer, and JobOS runs 
 the meetings are then listed with the line that installs it in the place of a transcript. JobOS
 uses the Python package `faster-whisper` where it is installed for the Python that runs JobOS.
 Where that Python has pip, the line is `PYTHON -m pip install faster-whisper`, with the path of
-that Python. For a JobOS that uv installed, uv installs JobOS again with the recognizer beside
-it, so the line names what JobOS was installed from. It also names the Python to install on,
-3.13, for which the recognizer's packages are built on every system and on which the install
-scripts install JobOS. Where JobOS runs on another Python, as after an install by hand, uv then
-installs JobOS anew on Python 3.13. There, and always on Windows, which cannot replace a program
-that runs, a sentence follows the line: end the recorder and the server before you run it, with
-`jobos client stop` and `jobos server stop`, and start them again afterward. After an install
-script the line is
+that Python. For a JobOS that uv installed, uv installs JobOS again with the packages that the line
+names beside it and removes every other. So the line names what JobOS was installed from and, each
+with a `--with` of its own, every package that uv holds beside JobOS, such as one with an engine or
+a pass. Where JobOS cannot read what uv holds, a sentence after the line says that such a package
+has to be added to it. The line also names the Python to install on, 3.13, for which the
+recognizer's packages are built on every system and on which the install scripts install JobOS.
+Where JobOS runs on another Python, as after an install by hand, uv then installs JobOS anew on
+Python 3.13. There, and always on Windows, which cannot replace a program that runs, a sentence
+follows the line: end the recorder and the server before you run it, with `jobos client stop` and
+`jobos server stop`, and start them again afterward. After an install script, with nothing else
+beside JobOS, the line is
 
 ```
 uv tool install --python 3.13 --with faster-whisper https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz
@@ -608,12 +638,14 @@ entry-point group `jobos.engines`. Once it is installed into the environment tha
 `jobos server engines` lists it, and `"transcribe": {"engine": "NAME"}` in `server.json` has the
 server make transcripts with it when it is started again. JobOS loads only the engine that the
 settings name: the code of an installed package runs with the server's rights, so it is your
-setting that makes it run and not its presence.
+setting that makes it run and not its presence. A package whose entry points cannot be read, as
+after an install on a full disk, costs its own engines alone: `jobos server engines` names it and
+ends with status 1. Install it anew.
+
 [`examples/jobos-engine-fixed`](examples/jobos-engine-fixed) is a whole package in two files to
-copy from. It was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server
-made transcripts with it. They are empty: the example puts its words into the first second, which is
-silent in the meetings that the server finds. The interface between JobOS and an engine may change
-until JobOS has a first release.
+copy from. It recognizes nothing: of each side of a meeting it says the same few words, where the
+sound of that side begins. It was installed with uv beside a JobOS on Debian 13 and on macOS 27.2.
+The interface between JobOS and an engine may change until JobOS has a first release.
 
 A package can also add a pass: work that the server does with the recordings as they arrive, beside
 finding meetings and making transcripts. The package names it in the entry-point group
@@ -693,8 +725,10 @@ n_a4ef12e2a694  fact      2026-03-14 09:40      27 characters  Builds
 jobos server note search acme planning budget
 ```
 
-lists the notes that hold every one of the words in their title or their text, whatever the
-case. The search is plain: a word is found inside a longer one, and nothing is ranked.
+lists the notes that hold every one of the words in their title or their text, whatever the case,
+and whether an accented letter is one character, as a keyboard types it, or a letter and an accent,
+as in the name of a file that a Mac application saved. The search is plain: a word is found inside
+a longer one, and nothing is ranked.
 
 ```
 jobos server note show acme n_a4ef12e2a694
@@ -740,11 +774,11 @@ c_2b34b9d951f5  acme             linux    laptop                   ended 2026-03
 
 Where several computers of a job were recording at the same moment, `jobos server frame JOB
 --client NAME` says whose screen is meant. A computer that had stopped before that moment is not
-asked about. A name stands for the computer across its pairings: a
-computer that ended its pairing and was paired again has a new identifier, and its name still
-finds what it recorded before. Where the name cannot decide, because two computers share it or two
-of its pairings recorded around the same moment, the command lists the identifiers, and
-`--client` takes one of them.
+asked about. A name stands for the computer across its pairings: a computer that ended its pairing
+and was paired again has a new identifier, and its name still finds what it recorded before. Where
+the recordings of one pairing end and those of the next begin, the picture comes from the one that
+has the moment. Where the name cannot decide, because two computers share it or two of its pairings
+recorded at the same time, the command lists the identifiers, and `--client` takes one of them.
 
 A computer records for one job at a time. `jobos client leave` ends its pairing on both sides:
 the computer tells its server, which lists the pairing as ended from then on (`left`) and takes
@@ -757,10 +791,10 @@ and the command says that instead.
 Before it ends the pairing, `jobos client leave` has the recordings delivered that were not sent
 yet, and says so. A recorder that runs closes what it is recording, as after `jobos client pause`,
 and delivers it. Where no recorder runs, the command sends the recordings itself. That takes
-thirty seconds at most. Recordings that did not reach the server in that time, as when it does not
-answer, stay on the computer, and the command says how many. `jobos client leave
---delete-recordings` deletes them, and has none delivered first. A recorder that ran goes on
-running and waits for the next pairing.
+thirty seconds at most. Recordings that did not reach the server in that time stay on the computer.
+The command says how many, and why where that is known: that the server has not answered, or what
+it refused them with. `jobos client leave --delete-recordings` deletes them, and has none delivered
+first. A recorder that ran goes on running and waits for the next pairing.
 
 What becomes of recordings that stayed on the computer when a pairing ended, by `jobos client
 leave` or by `jobos server revoke`, depends on the next pairing. One for the same job on the same
@@ -988,6 +1022,13 @@ read, or what SQLite says of it, as in
 jobos: the server's records in /home/you/.local/share/jobos/server.db cannot be used: file is not a database
 ```
 
+Every other file or directory that the system refuses to a command of JobOS is named in the same
+way, with the system's words, and the command ends with status 1:
+
+```
+jobos: /mnt/disk/jobos/config cannot be used: Permission denied
+```
+
 The server keeps every recording unless it is told for how many days to keep video, which is most of
 what an archive holds. At 1920 by 1080 pixels, eight hours of a Linux desktop on which text scrolls
 and windows move come to about three gigabytes of video. Eight hours of a still screen come to a
@@ -1014,7 +1055,9 @@ starting, with a line that names the setting.
 A `server.json` that cannot be read as settings keeps the server from starting too: a file that
 is not JSON, for which the line names the file and the line and column at which reading stopped,
 a file that is JSON and not an object, and a file that is not text in UTF-8. The line says to
-correct the file or to remove it; without the file the server runs with no settings.
+correct the file or to remove it; without the file the server runs with no settings. A file that
+your account may not read keeps the server from starting as well, with a line that names the file
+and what the system says of it.
 
 A setting whose value is not of its kind keeps the server from starting as well. `listen`, `url` and
 `ffmpeg`, which names the ffmpeg program where it is not on the `PATH`, are text in double quotes.
@@ -1070,8 +1113,11 @@ again:
 X display and two PulseAudio sources that the file names itself, as `display`, `far_source` and
 `near_source`. `jobos client check` says what the chosen module needs, or that JobOS cannot check
 it. The recorder does not start with a name that no package registers or with a module that it
-cannot use, and says why. On Windows `jobos client stop` does not reach a recorder with the module
-of a package, and [`docs/capture.md`](docs/capture.md#on-windows) says what else is missing there.
+cannot use, and says why, and `jobos client autostart on` starts none then either. `jobos client
+allow` asks for nothing beside the module of a package and says so, because it asks only for what
+the modules of JobOS need. With `none` it asks for nothing either. On Windows `jobos client stop`
+does not reach a recorder with the module of a package, and
+[`docs/capture.md`](docs/capture.md#on-windows) says what else is missing there.
 
 JobOS loads only the module that the setting names. It runs with the recorder's rights, which are
 those of your account: it can see the screen, hear the microphone and what the computer plays, and
