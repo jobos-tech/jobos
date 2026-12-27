@@ -535,7 +535,7 @@ class Command(unittest.TestCase):
         self.assertIn("two minutes", out)
         self.assertEqual(opened.call_count, 0, "a browser is opened only when asked for")
         status, answer = self.exchange(port, ticket)
-        self.assertEqual((status, sorted(answer)), (201, ["expires_in", "key"]))
+        self.assertEqual((status, sorted(answer)), (201, ["changes", "expires_in", "key"]))
         self.assertNotIn(run.owner_token(self.dirs), out, "the owner token stays where it is")
 
     def test_with_open_it_hands_the_address_to_the_browser(self):
@@ -544,6 +544,56 @@ class Command(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         [address] = re.findall(r"^\s+(http\S+)$", out, re.MULTILINE)
         opened.assert_called_once_with(address)
+        self.assertEqual(self.exchange(port, address.partition("#ticket=")[2])[0], 201)
+
+    ONCE = "within two minutes. It signs one browser in, once, and that browser can "
+    LOOK = ONCE + "look for twelve hours and changes nothing:"
+    KINDS = (((), ONCE + "change what the page offers for twelve hours:", True),
+             (("--read-only",), LOOK, False))
+    """The words of the command, how it says until when and for what the address is good, and
+    whether the key may change something."""
+
+    def test_it_says_what_the_browser_can_do_and_signs_it_in_for_that(self):
+        port = self.serve()
+        for words, can, changes in self.KINDS:
+            with self.subTest(words=words):
+                code, out, err, _ = self.run_command("server", "page", *words)
+                said, blank, address = out.splitlines()
+                self.assertEqual((code, err, blank), (0, "", ""))
+                self.assertEqual(said, f"Open this address in a browser on this computer {can}")
+                status, answer = self.exchange(port, address.partition("#ticket=")[2])
+                self.assertEqual((status, answer["changes"]), (201, changes))
+
+    def test_with_open_it_says_the_same_of_the_address(self):
+        port = self.serve()
+        for words, can, changes in self.KINDS:
+            with self.subTest(words=words):
+                code, out, _, opened = self.run_command("server", "page", "--open", *words)
+                self.assertEqual((code, out.splitlines()[0]), (
+                    0, "The page opens in this computer's browser. If none appears, open this "
+                       f"address yourself {can}"))
+                [address] = opened.call_args.args
+                self.assertIs(self.exchange(port, address.partition("#ticket=")[2])[1]["changes"],
+                              changes)
+                _, out, _, _ = self.run_command("server", "page", "--open", *words,
+                                                browser=mock.Mock(return_value=False))
+                self.assertEqual(out.splitlines()[0], "No browser could be started. Open this "
+                                                      f"address in one on this computer {can}")
+
+    def test_a_server_that_does_not_know_the_word_gives_its_address_all_the_same(self):
+        """A server that was started before an update goes on with the older code. It reads no
+        body of this request, and each of its keys changes nothing."""
+        port = self.serve()
+
+        def older(handler):
+            handler.of_page = True
+            return {"ticket": handler.service.page.ticket(), "expires_in": page.TICKET_SECONDS}
+
+        with mock.patch.object(page, "ticket", older):
+            code, out, err, _ = self.run_command("server", "page", "--read-only")
+        self.assertEqual((code, err), (0, ""))
+        said, _, address = out.splitlines()
+        self.assertTrue(said.endswith(self.LOOK), said)
         self.assertEqual(self.exchange(port, address.partition("#ticket=")[2])[0], 201)
 
     def test_with_open_and_no_browser_it_says_so_and_still_prints_the_address(self):

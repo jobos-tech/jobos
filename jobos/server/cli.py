@@ -124,6 +124,9 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                                             "this computer")
     shown.add_argument("--open", action="store_true",
                        help="open the page in this computer's browser")
+    shown.add_argument("--read-only", action="store_true",
+                       help="sign the browser in to look only, so that nothing can be changed "
+                            "with it")
     shown.set_defaults(run=_page)
 
 
@@ -425,8 +428,10 @@ def _page(args: argparse.Namespace) -> int:
     if found is None:
         raise ValueError("no server runs on this computer; start it with: jobos server run")
     address = page.address(running.reach(found.get("host")), found["port"],
-                           run.owner_token(dirs))
-    once = "within two minutes. It signs one browser in, once"
+                           run.owner_token(dirs), args.read_only)
+    can = ("look for twelve hours and changes nothing" if args.read_only else
+           "change what the page offers for twelve hours")
+    once = f"within two minutes. It signs one browser in, once, and that browser can {can}"
     if not args.open:
         print(f"Open this address in a browser on this computer {once}:")
     elif webbrowser.open(address):

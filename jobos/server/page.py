@@ -19,10 +19,15 @@ browser gets less, in two steps:
    body) for a **page key**: 32 random bytes that are good for twelve hours. The script
    keeps the key in the tab and sends it as a bearer token with every request.
 
-A page key reads the addresses in `READS` and nothing else, whatever the method and the
-address: what the page shows of a job. It changes nothing. Tickets and keys are held in
-memory alone, as their SHA-256, so a server that starts again knows none of them, and they
-are compared in constant time.
+There are two kinds of keys: one that may change something, and one that only looks, for a
+person who shows the screen to others. The kind is decided with the ticket, for which `jobos
+server page --read-only` asks with `read_only`. The exchange says which kind the key is, and
+it stays that for as long as it is good.
+
+A page key of either kind reads the addresses in `READS` and nothing else, whatever the
+method and the address: what the page shows of a job. There is nothing yet that the first
+kind can change. Tickets and keys are held in memory alone, as their SHA-256, so a server
+that starts again knows none of them, and they are compared in constant time.
 
 The page is served, a ticket is exchanged and a key is honored only for a browser on this
 computer: the peer is a loopback address, no proxy passed the request on, and the request
@@ -50,9 +55,10 @@ import socket
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from jobos.server import play
+from jobos.server.refused import Refused
 
 TICKET_SECONDS = 120
 """How long a ticket can be exchanged."""
@@ -142,20 +148,21 @@ def load() -> dict[str, bytes]:
 
 class Access:
     """The tickets and page keys of one server, each with the moment until which it is
-    good. Kept in memory alone, and as digests: what is held here signs nobody in."""
+    good and with whether it only reads. Kept in memory alone, and as digests: what is held
+    here signs nobody in."""
 
     def __init__(self, clock: Callable[[], float] = time.time):
         self.clock = clock
         self._lock = threading.Lock()
-        self._tickets: dict[bytes, float] = {}
-        self._keys: dict[bytes, float] = {}
+        self._tickets: dict[bytes, tuple[float, bool]] = {}
+        self._keys: dict[bytes, tuple[float, bool]] = {}
 
-    def ticket(self) -> str:
-        """A new ticket."""
+    def ticket(self, read_only: bool = False) -> str:
+        """A new ticket. With `read_only` the key that it is exchanged for changes nothing."""
         ticket = secrets.token_urlsafe(32)
         with self._lock:
             self._forget()
-            self._tickets[_digest(ticket)] = self.clock() + TICKET_SECONDS
+            self._tickets[_digest(ticket)] = self.clock() + TICKET_SECONDS, read_only
         return ticket
 
     def exchange(self, ticket: str) -> str | None:
@@ -166,9 +173,9 @@ class Access:
             held = _held(self._tickets, ticket)
             if held is None:
                 return None
-            del self._tickets[held]
+            _, read_only = self._tickets.pop(held)
             key = secrets.token_urlsafe(32)
-            self._keys[_digest(key)] = self.clock() + KEY_SECONDS
+            self._keys[_digest(key)] = self.clock() + KEY_SECONDS, read_only
         return key
 
     def holds(self, key: str) -> bool:
@@ -177,10 +184,17 @@ class Access:
             self._forget()
             return _held(self._keys, key) is not None
 
+    def may_change(self, key: str) -> bool:
+        """Whether `key` is a page key that is good now and may change something."""
+        with self._lock:
+            self._forget()
+            held = _held(self._keys, key)
+            return held is not None and not self._keys[held][1]
+
     def _forget(self) -> None:
         now = self.clock()
         for kept in (self._tickets, self._keys):
-            for digest in [digest for digest, until in kept.items() if until < now]:
+            for digest in [digest for digest, (until, _) in kept.items() if until < now]:
                 del kept[digest]
 
 
@@ -188,7 +202,7 @@ def _digest(secret: str) -> bytes:
     return hashlib.sha256(secret.encode("utf-8")).digest()
 
 
-def _held(digests: dict[bytes, float], secret: str) -> bytes | None:
+def _held(digests: Iterable[bytes], secret: str) -> bytes | None:
     """The digest among `digests` that is the one of `secret`. Every one of them is
     compared, each in constant time, so that how long this takes says nothing of them."""
     presented, found = _digest(secret), None
@@ -262,9 +276,18 @@ def admits(handler, method: str, path: str, forwarded: bool) -> bool:
 
 
 def ticket(handler) -> dict:
-    """The owner's request for a ticket."""
+    """The owner's request for a ticket: without a body, as an older command sends it, for a key
+    that may change something, or with `{"read_only": true}` for one that changes nothing. A body
+    that says something else is refused, so that a word that is spelled wrong is noticed and gives
+    no key that can do more than was meant.
+    """
     handler.of_page = True
-    return {"ticket": handler.service.page.ticket(), "expires_in": TICKET_SECONDS}
+    body = handler._json()
+    read_only = body.pop("read_only", False)
+    if body or not isinstance(read_only, bool):
+        raise Refused(400, "bad_request", "a ticket is asked for without a body, or with "
+                                          "read_only, which is true or false, and nothing else")
+    return {"ticket": handler.service.page.ticket(read_only), "expires_in": TICKET_SECONDS}
 
 
 def played(handler, job: str, query: dict[str, list[str]]) -> "Answer":
@@ -299,7 +322,8 @@ def route(handler, method: str, path: str) -> tuple[int, Any] | None:
         if key is None:
             raise _app().Refusal(403, "bad_ticket", "this ticket is unknown, used or older "
                                  "than two minutes; get a new one with: jobos server page")
-        return 201, {"key": key, "expires_in": KEY_SECONDS}
+        return 201, {"key": key, "expires_in": KEY_SECONDS,
+                     "changes": handler.service.page.may_change(key)}
     if method == "GET" and path in FILES:
         handler.of_page = True
         _local(handler)
@@ -382,9 +406,11 @@ def send(handler, status: int, body: Any) -> None:
         handler._take_the_rest()
 
 
-def address(host: str, port: int, owner_token: str) -> str:
+def address(host: str, port: int, owner_token: str, read_only: bool = False) -> str:
     """The address that signs a browser in to the page of the server that listens on this
-    computer at `host` and `port`: the page's address with a new ticket after the `#`.
+    computer at `host` and `port`: the page's address with a new ticket after the `#`. With
+    `read_only` that browser changes nothing. A server from before there were two kinds of keys
+    does not read the word, and each of its keys changes nothing.
 
     The ticket is asked for with `owner_token`. So what answers at the address first has to
     show that it holds that token, and is sent nothing where it does not: another program
@@ -400,7 +426,8 @@ def address(host: str, port: int, owner_token: str) -> str:
     connection = http.client.HTTPConnection(host, port, timeout=ASK_SECONDS)
     try:
         connection.request("POST", "/v1/owner/page-ticket",
-                           headers={"Authorization": f"Bearer {owner_token}"})
+                           json.dumps({"read_only": True}) if read_only else None,
+                           {"Authorization": f"Bearer {owner_token}"})
         response = connection.getresponse()
         answer = json.loads(response.read())
     except (OSError, http.client.HTTPException, ValueError):

@@ -63,12 +63,15 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/deletions       what was deleted of a job, when and at whose word
     POST /v1/owner/jobs/<job>/deletions       delete a stretch of a job, or with `dry` say what
                                               that would remove
-    POST /v1/owner/page-ticket                a ticket that signs a browser in to the page
+    POST /v1/owner/page-ticket                a ticket that signs a browser in to the page; with
+                                              `{"read_only": true}` one whose key changes
+                                              nothing
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
     GET  /                         the page, and under /page/ its style sheet and its script
-    POST /v1/page/session          exchange a ticket for a page key
+    POST /v1/page/session          exchange a ticket for a page key; `changes` says whether
+                                   that key may change something
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search and how
