@@ -77,9 +77,9 @@ def movie(times: str = UNEVEN, look: str = "null") -> Movie:
         subprocess.run([
             FFMPEG, "-v", "error", "-f", "lavfi", "-i",
             "testsrc2=size=160x120:rate=10:duration=10.5", "-vf",
-            f"{look},settb=1/1000,setpts={times}", "-fps_mode", "passthrough", "-c:v", "libx264",
-            "-preset", "ultrafast", "-g", "50", "-keyint_min", "50", "-sc_threshold", "0",
-            "-pix_fmt", "yuv420p", str(path)], check=True, timeout=60)
+            f"{look},settb=1/1000,setpts={times}", "-fps_mode", "passthrough", "-enc_time_base",
+            "1:1000", "-c:v", "libx264", "-preset", "ultrafast", "-g", "50", "-keyint_min", "50",
+            "-sc_threshold", "0", "-pix_fmt", "yuv420p", str(path)], check=True, timeout=60)
         found = text_pass.get_out(path, directory, FFMPEG)
         return Movie(path.read_bytes(), found.moments,
                      [picture.read_bytes() for picture in found.files])
