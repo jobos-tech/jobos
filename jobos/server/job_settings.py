@@ -58,6 +58,10 @@ class Kind:
     about: str                          # the sentence under it on the page
     switch: bool = False
 
+    def told(self, value: object) -> str:
+        """The setting in a sentence about its change, and of a switch which way it went."""
+        return f"{self.words}: {_state(value)}" if self.switch else self.words
+
 
 def _line(words: str, most: int | None, given: object, one_of: bool = False) -> str:
     """A text of one line and `most` characters at the most, without the spaces at its ends. With
@@ -162,15 +166,27 @@ class JobSettings:
                            job, name)
         return found[0][0] if found else None
 
+    def shown(self, job: str) -> dict:
+        """The settings as another program gets them: under `settings` the value of each, under
+        `switches` each that is on or off with its words, and their `revision`.
+
+        The revision is read first. A change that comes in between then leaves a revision that is
+        older than the settings beside it, from which nothing can be saved."""
+        revision, found = self.revision(job), self.all(job)
+        return {"settings": {name: found[name] for name, kind in KINDS.items() if not kind.switch},
+                "switches": [{"name": name, "words": kind.words, "about": kind.about,
+                              "on": found[name]} for name, kind in KINDS.items() if kind.switch],
+                "revision": revision}
+
     def change(self, job: str, asked: dict, way: str, revision: int | None = None) -> list[str]:
         """Set the settings that `asked` names, and clear those for which it gives None, an empty
         text or an empty list. Returns the names of those that differ now, in the order of `KINDS`.
         `way` is that of the lines in the record of changes.
 
         All of them are written, or none. Raises `Refused`: 400 `bad_setting` where one is not
-        right, and 409 `changed_since`, with the settings and the revision that are there, where
-        something would change and `revision` is not the one that they have. Without `revision` the
-        change holds over whatever is there."""
+        right, and 409 `changed_since`, with what `shown` gives, where something would change and
+        `revision` is not the one that the settings have. Without `revision` the change holds over
+        whatever is there."""
         wanted = {}
         for name, given in asked.items():
             kind = KINDS.get(name)
@@ -188,16 +204,22 @@ class JobSettings:
             if differ and revision is not None and revision != self.revision(job):
                 raise Refused(409, "changed_since",
                               f"the settings of {job} were changed since they were read",
-                              settings=present, revision=self.revision(job))
+                              **self.shown(job))
             at = self._now()
             for name in differ:
                 kind, value = KINDS[name], wanted[name]
                 cleared = asked[name] is None if kind.switch else value == kind.empty
-                line = f"{kind.words}: {_state(value)}" if kind.switch else kind.words
                 number = changes.made(db, at, way, "setting_cleared" if cleared else "setting_set",
-                                      job, line)
+                                      job, kind.told(value))
                 text = ("" if cleared else _state(value) if kind.switch
                         else json.dumps(value) if isinstance(value, list) else value)
                 db.execute("INSERT OR REPLACE INTO job_settings VALUES (?, ?, ?, ?, ?)",
                            (job, name, text, at, number))
         return differ
+
+
+def answer(store, job: str) -> dict:
+    """The settings of a job as `GET /v1/owner/jobs/<job>/settings` answers and `job show --json`
+    prints them: what `JobSettings.shown` gives, and under `lacking` the sentence for a job whose
+    zone could not be looked up here (`Clock.lacking`), or None. `store` is the server's records."""
+    return {**store.job_settings.shown(job), "lacking": clock.of(store, job).lacking()}

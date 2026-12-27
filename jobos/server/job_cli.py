@@ -1,0 +1,131 @@
+"""`jobos server job show` and `jobos server job set`: what a person set for a job
+(`jobos.server.job_settings`), read from the server's records and written into them.
+
+Like the other managing commands these work on the records directly and do not need the server to be
+running. The options of `job set` are made from `KINDS`. A setting that is on or off needs nothing
+here: its option takes `on` or `off`, and it has a line of its own in `job show`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+
+from jobos import paths
+from jobos.server import clock, job_settings, run
+from jobos.server.job_settings import KINDS
+from jobos.server.store import Store
+
+_TAKES = {
+    "zone": ("ZONE", "the time zone by which the times of the job are read and written, such as "
+                     "UTC or Region/City"),
+    "description": ("TEXT", "the job in one line"),
+    "person": ("NAME", "the name of the person whose job it is"),
+    "others": ("NAME", "another name that colleagues use for that person. It can be given more "
+                       "than once, and the names that are given replace those that were there"),
+}
+"""What the option of a setting takes, unless the setting is on or off, and what it is for."""
+
+
+def add_parsers(jobs: argparse._SubParsersAction, guarded) -> None:
+    """Add the commands to `jobos server job`. `guarded` turns what the records refuse into one line
+    on the terminal, as it does for the other commands."""
+    show = jobs.add_parser("show", help="what is set for a job: its time zone, its description, "
+                                        "and what you are called there")
+    show.add_argument("job")
+    show.add_argument("--json", action="store_true")
+    show.set_defaults(run=guarded(_show))
+
+    setting = jobs.add_parser(
+        "set", help="set the time zone of a job, its description, and what you are called there")
+    setting.add_argument("job")
+    for name, kind in KINDS.items():
+        if kind.switch:
+            setting.add_argument(kind.option, dest=f"set_{name}", choices=("on", "off"),
+                                 help=kind.about)
+        else:
+            value, use = _TAKES[name]
+            action = "append" if isinstance(kind.empty, list) else "store"
+            setting.add_argument(kind.option, dest=f"set_{name}", action=action, metavar=value,
+                                 help=use)
+    setting.add_argument("--clear", action="append", default=[], choices=list(_words()),
+                         metavar="SETTING", help="take a setting away again: "
+                                                 f"{', '.join(_words())}. It can be given more "
+                                                 "than once")
+    setting.set_defaults(run=guarded(_set), refuse=setting.error)
+
+
+def _words() -> dict[str, str]:
+    """The word by which `--clear` names each setting, which is that of its option."""
+    return {kind.option.removeprefix("--"): name for name, kind in KINDS.items()}
+
+
+def _records() -> Store:
+    return Store(run.store_path(paths.prepare(paths.dirs())))
+
+
+def _show(args: argparse.Namespace) -> int:
+    store = _records()
+    try:
+        job = store.job(args.job)
+        found = job_settings.answer(store, args.job)
+        by = clock.of(store, args.job)
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps({"slug": job["slug"], "name": job["name"], **found}, indent=2))
+        return 0
+    print(f"{job['slug']} ({job['name']})")
+    labels = {name: KINDS[name].words.removeprefix("the ") for name in found["settings"]}
+    wide = max(map(len, labels.values()))
+    for name, value in found["settings"].items():
+        if not value:
+            option = f"{KINDS[name].option} {_TAKES[name][0]}"
+            value = f"not set: jobos server job set {args.job} {option}"
+        elif name == "zone":
+            value += (f", where it is {by.written(time.time(), '%H:%M')} now" if by.known else
+                      ", whose rules this computer does not know")
+        elif isinstance(value, list):
+            value = ", ".join(value)
+        print(f"{labels[name]:{wide}}  {value}")
+    for switch in found["switches"]:
+        print(KINDS[switch["name"]].told(switch["on"]))
+    if by.name and not by.known:
+        print(found["lacking"] or by.said())
+    return 0
+
+
+def _set(args: argparse.Namespace) -> int:
+    asked = {}
+    for name, kind in KINDS.items():
+        given = getattr(args, f"set_{name}")
+        if given is not None:
+            asked[name] = given == "on" if kind.switch else given
+    for word in args.clear:
+        name = _words()[word]
+        if asked.get(name) is not None:
+            args.refuse(f"{KINDS[name].option} and --clear {word} are about one setting")
+        asked[name] = None
+    if not asked:
+        args.refuse("nothing to set: name a setting, such as --zone")
+    store = _records()
+    try:
+        store.job(args.job)         # refuses a job that is not there
+        differ = store.job_settings.change(args.job, asked, "command")
+        now = store.job_settings.all(args.job)
+        lacking = clock.of(store, args.job).lacking() if asked.get("zone") else None
+    finally:
+        store.close()
+    cleared = [name for name in differ
+               if asked[name] is None or not KINDS[name].switch and not now[name]]
+    for what, names in (("Set", [name for name in differ if name not in cleared]),
+                        ("Cleared", cleared)):
+        if names:
+            print(f"{what} for {args.job}: "
+                  f"{', '.join(KINDS[name].told(now[name]) for name in names)}.")
+    if not differ:
+        print(f"Nothing to change for {args.job}: it is all set so.")
+    if lacking:
+        print(lacking)
+    return 0

@@ -231,7 +231,7 @@ class FromAnOlderRevision(SettingsCase):
                         self.refused(asked, self.SENTENCE, "changed_since", 409, way="page",
                                      revision=revision),
                         {"settings": {**NONE, "zone": "UTC", "person": "Kim"},
-                         "revision": both + 1})
+                         "switches": [], "revision": both + 1})
         self.assertEqual(self.change({"person": "Pat"}, revision=both + 1), ["person"])
 
     def test_the_first_setting_of_a_job_begins_from_0(self):
@@ -322,7 +322,22 @@ class InTheRecords(SettingsCase):
                 self.assertRaises(Refused) as caught:
             self.change({"person": "Pat"}, revision=0)
         self.assertEqual(caught.exception.more, {"settings": {**NONE, "person": "Kim"},
-                                                 "revision": 1})
+                                                 "switches": [], "revision": 1})
+
+    def test_a_change_that_comes_while_the_settings_are_read_leaves_the_older_revision(self):
+        """Whoever saves from it is refused, and does not write over what was not seen."""
+        read = self.settings.all
+
+        def once_somebody_changed_them(job):
+            self.settings.all = read
+            self.change({"person": "Kim"})
+            return read(job)
+
+        self.settings.all = once_somebody_changed_them
+        seen = self.settings.shown("acme")
+        self.assertEqual((seen["settings"]["person"], seen["revision"]), ("Kim", 0))
+        self.refused({"person": "Pat"}, FromAnOlderRevision.SENTENCE, "changed_since", 409,
+                     revision=seen["revision"])
 
     def test_a_question_waits_while_the_connection_of_the_records_is_in_use(self):
         done = threading.Event()

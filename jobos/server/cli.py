@@ -28,6 +28,7 @@ from jobos.server import notes_cli
 from jobos.server import tasks_cli
 from jobos.server import text_cli
 from jobos.server import changes_cli
+from jobos.server import job_cli
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import Store, StoreError, unusable
 
@@ -43,7 +44,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     running.add_parser(actions)
     autostart.add_parser(actions, "server")
 
-    job = actions.add_parser("job", help="add or list jobs")
+    job = actions.add_parser("job", help="add or list jobs, and set what belongs to one")
     job_actions = job.add_subparsers(dest="job_action", metavar="ACTION", required=True)
     add = job_actions.add_parser("add", help="add a job")
     add.add_argument("slug", help="short name: lower-case letters, digits, hyphens")
@@ -52,6 +53,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     listing = job_actions.add_parser("list", help="list the jobs")
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(run=_job_list)
+    job_cli.add_parsers(job_actions, _guarded)
 
     invite = actions.add_parser("invite", help="make a pairing code for a work computer")
     invite.add_argument("job", help="the job that computer records for")
