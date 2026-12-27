@@ -372,7 +372,9 @@ async function renew() {
 
 /* A view whose file is missing or damaged, or whose functions raise an error, says so in the place
    of all that its section held. The other views and the sign-in do without it. Its functions are
-   those that its file exports, and those that it gives to `page` to be called later. */
+   those that its file exports, and those that it gives to `page` to be called later. One that
+   begins something behind an `await` returns the promise of it, or nobody learns of an error in
+   there. */
 
 /* Keep the module of a view once its file is loaded and has all three functions. */
 async function loaded(view, loading) {
