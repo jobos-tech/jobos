@@ -2,6 +2,7 @@
 for the next one, which it leaves alone, and the rest that lies between two of them."""
 
 import unittest
+from unittest import mock
 
 from jobos.server import text_engines, text_pass
 from tests.care_records_case import T0
@@ -217,6 +218,10 @@ class TheRestOfAnEndedChild(Reading):
         self.ticks.now += 2
         self.child.ends(1)
         self.assertEqual(self.rests(), 18)
+
+    def test_by_the_share_of_the_engines_where_the_settings_name_none(self):
+        with mock.patch.object(text_engines, "SHARE", 50):
+            self.assertEqual(self.server().share, 50)
 
     def test_what_was_left_of_its_rest_where_it_ended_in_one(self):
         self.child.reads((0, "read"))
