@@ -96,12 +96,16 @@ class FromARecording(InADirectory):
     def recorded(self, seconds: float, times: str = "100*N", every: int = 50,
                  rate: str = "10", size: str = "326x186") -> Path:
         """A recording. `times` is when picture N was taken, in thousandths of a second, and each
-        `every`th picture is a key frame."""
+        `every`th picture is a key frame.
+
+        The encoder is told to count in thousandths. Left to itself, ffmpeg 9.1 counts in pictures
+        of the stated rate, and a time that lies between two of them is written as the nearer."""
         path = self.root / "v.mkv"
         subprocess.run([
             FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
             f"testsrc2=size={size}:rate={rate}:duration={seconds}", "-vf",
-            f"settb=1/1000,setpts={times}", "-fps_mode", "passthrough", "-c:v", "libx264",
+            f"settb=1/1000,setpts={times}", "-fps_mode", "passthrough", "-enc_time_base",
+            "1:1000", "-c:v", "libx264",
             "-preset", "ultrafast", "-g", str(every), "-keyint_min", str(every), "-sc_threshold",
             "0", "-pix_fmt", "yuv420p", str(path)], check=True, timeout=60)
         return path
