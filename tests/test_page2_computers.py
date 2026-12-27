@@ -32,28 +32,27 @@ class Rule(unittest.TestCase):
                       left_at=ended.get("left_at"))
 
     def test_the_pairing_in_force_stands_for_those_that_ended(self):
-        """Also where it is not the newest one, and in whatever order they are given."""
+        """In whatever order they are given."""
         pairings = [self.paired("c_left", 1.0, left_at=10.0),
-                    self.paired("c_force", 2.0),
-                    self.paired("c_revoked", 3.0, revoked_at=30.0)]
+                    self.paired("c_force", 31.0),
+                    self.paired("c_revoked", 11.0, revoked_at=30.0)]
         for order in itertools.permutations(pairings):
             with self.subTest(order=[client.id for client in order]):
                 self.assertEqual(timeline.computers(order), {
                     "c_left": "c_force", "c_force": "c_force", "c_revoked": "c_force"})
 
     def test_the_newest_stands_for_all_where_all_have_ended(self):
-        """The newest is the one that was paired last, whichever of them ended last."""
-        pairings = [self.paired("c_b", 1.0, left_at=90.0),
-                    self.paired("c_a", 3.0, revoked_at=40.0),
-                    self.paired("c_c", 2.0, left_at=50.0)]
+        """The newest is the one that was paired last."""
+        pairings = [self.paired("c_b", 1.0, left_at=10.0),
+                    self.paired("c_a", 60.0, revoked_at=90.0),
+                    self.paired("c_c", 20.0, left_at=50.0)]
         for order in itertools.permutations(pairings):
             with self.subTest(order=[client.id for client in order]):
                 self.assertEqual(timeline.computers(order), {
                     "c_a": "c_a", "c_b": "c_a", "c_c": "c_a"})
 
-    def test_each_stands_for_itself_where_two_of_one_name_are_in_force(self):
-        """They are two computers that share a name, and nothing says which of them the
-        ended pairing was."""
+    def test_each_stands_for_itself_where_each_was_made_beside_another(self):
+        """They are computers that share a name."""
         self.assertEqual(timeline.computers([self.paired("c_old", 1.0, left_at=10.0),
                                              self.paired("c_one", 2.0),
                                              self.paired("c_two", 3.0)]),
@@ -64,10 +63,10 @@ class Rule(unittest.TestCase):
         self.assertEqual(timeline.computers([
             self.paired("c_acme", 1.0, left_at=10.0),
             self.paired("c_desk", 2.0, name="desktop"),
-            self.paired("c_globex", 3.0, job="globex"),
-            self.paired("c_later", 4.0, job="globex", left_at=20.0)]), {
+            self.paired("c_globex", 5.0, job="globex"),
+            self.paired("c_before", 3.0, job="globex", left_at=4.0)]), {
                 "c_acme": "c_acme", "c_desk": "c_desk", "c_globex": "c_globex",
-                "c_later": "c_globex"})
+                "c_before": "c_globex"})
 
     def test_no_pairing_is_no_computer(self):
         self.assertEqual(timeline.computers([]), {})
@@ -78,6 +77,11 @@ class OwnersAnswer(ListenerCase):
 
     KEYS = {"id", "name", "system", "job", "created_at", "seen_at", "status", "revoked_at",
             "left_at"}
+
+    def setUp(self):
+        super().setUp()
+        # Every look at the clock is a second later, so each pairing is newer than the last.
+        self.store.clock = itertools.count(1_000_000).__next__
 
     def test_each_pairing_names_the_one_that_stands_for_its_computer(self):
         first, first_token = self.paired()
@@ -124,7 +128,9 @@ class Command(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"JOBOS_HOME": str(Path(tmp.name) / "home")})
         patch.start()
         self.addCleanup(patch.stop)
-        self.store = Store(run.store_path(paths.prepare(paths.dirs())))
+        # Every look at the clock is a second later, so each pairing is newer than the last.
+        self.store = Store(run.store_path(paths.prepare(paths.dirs())),
+                           clock=itertools.count(1_000_000).__next__)
         self.addCleanup(self.store.close)
         self.store.add_job("acme")
 

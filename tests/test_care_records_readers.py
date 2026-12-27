@@ -162,6 +162,7 @@ class Readers(Case):
     def test_the_first_recording_of_a_computer_that_was_paired_anew_is_not_given(self):
         self.screen(self.client, T0, T0 + 4)
         self.store.leave(self.client.id)
+        self.now += 1
         anew = self.paired()
         self.screen(anew, T0 + 9, T0 + 13, "blue")
         self.delete(T0 + 1, T0 + 2)

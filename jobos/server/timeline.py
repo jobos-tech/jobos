@@ -71,25 +71,31 @@ def computers(paired: Iterable[Client]) -> dict[str, str]:
     identifiers.
 
     A computer that is paired anew leaves its earlier pairing behind as ended, and only the
-    name says that the two are one computer. So the pairings of a job under one name are
-    one computer's. The one in force stands for all of them, and the one that was paired
-    last where every one has ended. Two pairings in force under one name are two computers
-    that share it. Nothing says then which of the two an ended pairing was, so each pairing
-    of that name stands for itself.
+    name says that the two are one computer. So a pairing continues the computer of its name
+    where one computer alone has had that name in the job and none of its pairings was in
+    force any more at the moment at which the new one was made. A pairing that is made beside
+    one in force is another computer that shares the name. Nothing says which of the two a
+    later pairing under the name is, so that is a computer of its own as well.
+
+    What is said of a pairing here rests on that moment alone and does not change when others
+    are made or end afterward: a deletion that names a computer goes by it for good. Of a
+    computer's pairings the last one stands for all of them. It is the one in force, unless
+    every one has ended.
 
     `paired` may hold the pairings of several jobs. A computer that recorded for two jobs
     is one computer in each.
     """
-    named: dict[tuple[str, str], list[Client]] = {}
-    for client in paired:
-        named.setdefault((client.job, client.name), []).append(client)
-    stands = {}
-    for pairings in named.values():
-        in_force = [client for client in pairings if client.ended_at is None]
-        newest = max(in_force or pairings, key=lambda client: client.created_at)
-        for client in pairings:
-            stands[client.id] = client.id if len(in_force) > 1 else newest.id
-    return stands
+    named: dict[tuple[str, str], list[list[Client]]] = {}
+    for client in sorted(paired, key=lambda client: (client.created_at, client.id)):
+        known = named.setdefault((client.job, client.name), [])
+        # The earlier pairings of a computer had ended when its last one was made.
+        ended = known[0][-1].ended_at if len(known) == 1 else None
+        if ended is not None and ended <= client.created_at:
+            known[0].append(client)
+        else:
+            known.append([client])
+    return {client.id: pairings[-1].id
+            for known in named.values() for pairings in known for client in pairings}
 
 
 def stretches(store: Store, job: str, start: int | None = None,

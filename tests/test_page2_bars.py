@@ -17,6 +17,7 @@ gave it. So the color on the page says whose picture it is.
 Where no Chrome is found, or the one found does not start, the tests are skipped.
 """
 
+import itertools
 import json
 import re
 import shutil
@@ -183,7 +184,8 @@ class Driven(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.root = Path(tmp.name)
-        cls.store = Store(cls.root / "server.db")
+        # Every look at the clock is a second later, so each pairing is newer than the last.
+        cls.store = Store(cls.root / "server.db", clock=itertools.count(1_000_000).__next__)
         cls.addClassCleanup(cls.store.close)
         cls.store.add_job("acme", "Acme Ltd")
         cls.store.add_job("globex")
@@ -576,8 +578,9 @@ class OneComputer(Driven):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class SeveralBars(Driven):
-    """Two towers that are paired at the same time, a third pairing of that name that has
-    ended, and a kiosk whose pairings recorded at the same time on some days."""
+    """Two towers that are paired at the same time, a third pairing of that name that was made
+    beside them and has ended, and a kiosk whose pairings recorded at the same time on some
+    days."""
 
     START = "job=globex&day=2026-03-14"
 
@@ -592,8 +595,8 @@ class SeveralBars(Driven):
 
     @classmethod
     def records(cls):
-        for key, digits, end in (("tower-old", "808080", "leave"), ("tower-one", "f0f000", None),
-                                 ("tower-two", "100000", None)):
+        for key, digits, end in (("tower-one", "f0f000", None), ("tower-two", "100000", None),
+                                 ("tower-old", "808080", "leave")):
             cls.paired(key, "tower", digits, "globex", end)
         # The bar whose recording began first has the last stretch of the three, and the one
         # that comes second has a meeting that begins before any of them recorded.

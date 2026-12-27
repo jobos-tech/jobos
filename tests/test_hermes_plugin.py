@@ -416,6 +416,7 @@ class Tools(unittest.TestCase):
         before = self.t0 - 10 * ring.PERIOD
         self.video(self.laptop, before, source="testsrc")
         self.store.leave(self.laptop.id)
+        self.store.clock = lambda: time.time() + 60
         again, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
         self.assertEqual([found["id"] for found in self.call("jobos_computers")["computers"]],
                          [again.id], "the pairing in force is the computer that is listed")

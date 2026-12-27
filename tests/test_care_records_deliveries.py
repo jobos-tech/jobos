@@ -106,6 +106,7 @@ class AfterADeletion(Case):
         name = self.deliver(self.client, T0, T0 + 150)
         self.delete(T0 + 100, T0 + 200, clients=[self.client.id])
         self.store.leave(self.client.id)
+        self.now += 1
         anew, other = self.paired(), self.paired("tower")
         self.assertEqual(self.request(anew, name, content(name), T0 + 50), DELETED, "by its name")
         self.assertEqual(self.request(anew, self.name, self.bytes, T0 + 180), DELETED,

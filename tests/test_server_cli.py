@@ -337,6 +337,7 @@ class WhatWasRecorded(unittest.TestCase):
         two identifiers and one name."""
         self.video(self.T0, source="testsrc")
         self.store.leave(self.client.id)
+        self.store.clock = lambda: time.time() + 60
         again, _ = self.store.pair(self.store.invite("acme"), "laptop", "linux")
 
         def said(seconds):
@@ -469,11 +470,13 @@ class WhatWasRecorded(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(other.id, err)
         self.assertIn(twin.id, err)
-        # Once one of the two has ended its pairing, the name is one computer's again.
+        # That stays so when one of the two has ended its pairing: both recorded under it.
         self.store.leave(twin.id)
         code, _, err = self.run_command("server", "frame", "acme", "--client", "tower",
                                         "--at", str(self.T0 + 2), "-o", str(self.out / "one.jpg"))
-        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(code, 1)
+        self.assertIn(other.id, err)
+        self.assertIn(twin.id, err)
         code, _, err = self.run_command("server", "frame", "acme", "--client", "nobody",
                                         "-o", str(self.out / "none.jpg"))
         self.assertIn("there are: laptop, tower\n", err, "each name once")

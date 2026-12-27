@@ -172,12 +172,20 @@ class Rule(Case):
                 with self.subTest(at=at, named=keys):
                     self.assertEqual(self.looked(at, *keys), ("several_clients", ["one", "two"]))
 
-    def test_beside_two_in_force_an_ended_pairing_is_a_computer_of_its_own(self):
-        """Nothing says which of the two it was, whether or not both of them recorded then."""
-        self.anew()
-        self.paired("another")
+    def test_a_pairing_that_was_made_beside_one_in_force_is_another_computer(self):
+        """Also when that one has ended since, whether or not both of them recorded then."""
+        self.paired("old")
+        self.paired("new")
+        self.store.leave(self.who["old"])
+        self.recorded("old", ("07:30:00", "07:35:04"))
+        self.recorded("new", ("07:35:04", "07:40:02"))
         self.assertEqual(self.looked("07:34:55"), ("several_clients", ["old", "new"]))
         self.assertEqual(self.looked("07:35:05"), [NEW])
+
+    def test_one_that_is_made_beside_it_takes_nothing_from_a_computer(self):
+        self.anew()
+        self.paired("another")
+        self.assertEqual(self.looked("07:34:55"), [OLD, NEW])
 
     def test_the_name_is_that_of_a_computer_of_this_job(self):
         self.store.add_job("globex")

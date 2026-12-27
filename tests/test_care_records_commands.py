@@ -235,6 +235,7 @@ class ThePlan(CommandCase):
 
     def test_every_pairing_of_a_named_computer_is_meant(self):
         self.store.leave(self.other.id)
+        self.now += 1
         anew = self.paired("tower", system="macos")
         self.deliver(anew, T0 + 10 * P, T0 + 11 * P)
         self.assertEqual(self.deletes(*self.words, "--client", "tower", "--yes")[0], 0)

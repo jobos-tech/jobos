@@ -304,6 +304,7 @@ class OfSeveral(Recorded):
         ended, and a picture of each was read at one moment. No name is asked for, and it is not
         the picture of the whole second: the later file's end was reported before the moment."""
         self.store.leave(self.laptop.id)
+        self.now += 1
         anew = self.paired("laptop")
         mine, later = movie(EVEN), movie(EVEN, "negate")
         self.recorded(self.laptop, EARLIER, mine, EARLIER + 10)

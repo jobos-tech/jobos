@@ -153,9 +153,9 @@ def turned_away(store: Store, job: str, client: str, name: str, start: int,
     now, and where one that covers the pairing was asked for a stretch of which the segment, as
     it is described, may hold a moment. A segment that ended before the stretch is taken.
 
-    Pairings are judged by their computer, as `timeline.computers` groups them at this moment. A
-    computer that was paired anew is covered by a deletion that names its earlier pairing, and a
-    deletion of the whole job covers every computer, also one that was paired afterward.
+    Pairings are judged by their computer, as `timeline.computers` groups them. A computer that was
+    paired anew is covered by a deletion that names its earlier pairing, and a deletion of the whole
+    job covers every computer, also one that was paired afterward.
     """
     made = store.deletions(job)
     if not made:
