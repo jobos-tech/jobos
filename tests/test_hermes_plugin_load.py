@@ -4,6 +4,7 @@ every call about cron jobs needs, and the cron job is brought in line once the l
 import contextlib
 import contextvars
 import functools
+import re
 import threading
 import unittest
 from unittest import mock
@@ -215,6 +216,63 @@ class Load(unittest.TestCase):
         with self.loading({"evening": "18:30"}, InARun) as loaded:
             self.assertEqual(loaded.skills, {"jobos:evening": SKILL})
         self.assertEqual((self.cron.calls, self.cron.jobs), ([], {}))
+
+
+class Refusing(Cron):
+    """The stand-in for `ctx.cron` that makes no job whose prompt holds a command that restarts,
+    stops or removes Hermes's gateway, as Hermes Agent 1.1.1 makes none: an agent that ran such a
+    command would end the process that it runs in. A job that is there is given any prompt."""
+
+    def ensure_named(self, name, schedule, prompt, **more):
+        if not self.jobs and re.search(r"\bhermes\s+gateway\s+(restart|stop|uninstall)\b", prompt):
+            raise ValueError("Blocked: cron job contains a gateway lifecycle command")
+        return super().ensure_named(name, schedule, prompt, **more)
+
+
+class Prompt(unittest.TestCase):
+    """The job's prompt is all that a run has for which Hermes did not load the plugin. Hermes
+    skips a skill that it does not find, and the toolset of the job then has no tool."""
+
+    ASKED = ("Make the records of this job as the skill above says: the records of the meetings "
+             "first, and then the record of the day.")
+    """What every run is asked, and the whole prompt of a job that an earlier version made."""
+
+    def test_a_run_without_the_plugin_is_told_to_say_so_and_to_make_no_record(self):
+        self.assertEqual(evening.PROMPT, self.ASKED + (
+            " If no skill stands above these words, the JobOS plugin was not loaded for this run: "
+            "make no record, invent nothing, and answer with this alone: JobOS made no records in "
+            "this run, because its plugin was not loaded in Hermes. Start Hermes's gateway again. "
+            "If this message comes again, run `hermes plugins enable jobos`, or take the daily "
+            "pass away with `jobos hermes remove`."))
+
+    def test_hermes_makes_a_job_with_it(self):
+        cron = Refusing()
+        with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
+            load(Context({"evening": "18:30"}, cron))
+        self.assertEqual([job["prompt"] for job in cron.jobs.values()], [evening.PROMPT])
+        with self.assertRaises(ValueError):
+            Refusing().ensure_named("another", "0 6 * * *", "Run `hermes gateway stop`.")
+
+    def test_a_job_with_the_earlier_prompt_is_given_it_and_keeps_everything_else(self):
+        for paused in (False, True):
+            with self.subTest(paused=paused):
+                cron = Cron()
+                load(Context({"evening": "18:30"}, cron))
+                [job] = cron.jobs.values()
+                job |= {"prompt": self.ASKED, "deliver": "telegram"}
+                if paused:
+                    cron.pause(job["id"], reason="Away until the first.")
+                before = dict(job)
+                load(Context({"evening": "18:30"}, cron))
+                self.assertEqual(job, before | {"prompt": evening.PROMPT})
+                self.assertEqual(list(cron.jobs), [job["id"]])
+
+    def test_the_skill_says_nothing_of_a_run_that_does_not_have_it(self):
+        """A run that has the skill reads the skill and the prompt, and has to find one rule."""
+        said = " ".join(SKILL.read_text(encoding="utf-8").lower().split())
+        for words in ("no skill", "without the skill", "without this skill", "plugin", "loaded"):
+            with self.subTest(words=words):
+                self.assertNotIn(words, said)
 
 
 if __name__ == "__main__":

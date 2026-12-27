@@ -224,13 +224,16 @@ class Job(unittest.TestCase):
         # The skill that the job names is the plugin's own file.
         self.assertEqual(loaded.skills, {"jobos:evening": SKILL})
 
+    ASKED = evening.PROMPT.partition(" If no skill stands above these words, ")[0]
+    """What a run is asked that has the skill. The rest of the prompt is for one that has not."""
+
     def test_the_prompt_of_a_run_leaves_the_steps_to_the_skill(self):
         """A run gets the skill's whole text before the job's prompt, so the prompt does not
         say how the skill is loaded."""
-        self.assertIn("as the skill above says", evening.PROMPT)
-        self.assertLessEqual(evening.PROMPT.count(". ") + 1, 2, "more than two sentences")
+        self.assertIn("as the skill above says", self.ASKED)
+        self.assertLessEqual(self.ASKED.count(". ") + 1, 2, "more than two sentences")
         for word in ("load", "skill_view", "jobos:evening"):
-            self.assertNotIn(word, evening.PROMPT)
+            self.assertNotIn(word, self.ASKED)
 
     EARLIER = ("Make the records of this job as the skill above says: the record of each "
                "meeting that has a transcript and no record, and then the record of the day.")
@@ -240,7 +243,7 @@ class Job(unittest.TestCase):
         """The skill takes the meetings without a record and those whose record is older
         than their sound. A prompt that asked for the meetings without a record would say
         another rule than the skill that it names."""
-        self.assertEqual(evening.PROMPT, (
+        self.assertEqual(self.ASKED, (
             "Make the records of this job as the skill above says: the records of the "
             "meetings first, and then the record of the day."))
         # The module says of itself what it asks of a run, and the skill says in its first
@@ -252,7 +255,7 @@ class Job(unittest.TestCase):
         self.assertIn("This pass writes the records of the job", first)
         for words in ("no record", "that has a transcript"):
             with self.subTest(words=words):
-                self.assertNotIn(words, evening.PROMPT)
+                self.assertNotIn(words, self.ASKED)
                 self.assertNotIn(words, said)
                 self.assertNotIn(words, first)
 

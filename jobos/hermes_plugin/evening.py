@@ -57,9 +57,20 @@ TOOLSETS = ("jobos", NO_MCP)
 """The toolsets of the job: the plugin's own."""
 
 PROMPT = ("Make the records of this job as the skill above says: the records of the "
-          "meetings first, and then the record of the day.")
+          "meetings first, and then the record of the day. If no skill stands above these "
+          "words, the JobOS plugin was not loaded for this run: make no record, invent nothing, "
+          "and answer with this alone: JobOS made no records in this run, because its plugin "
+          "was not loaded in Hermes. Start Hermes's gateway again. If this message comes again, "
+          "run `hermes plugins enable jobos`, or take the daily pass away with `jobos hermes "
+          "remove`.")
 """What a run of the job is asked. The steps are the skill's, which a run is given before
-these words, so nothing here says how a skill is read, or which meetings get a record."""
+these words, so nothing here says how a skill is read, or which meetings get a record.
+
+They are all that a run has for which Hermes did not load the plugin, since Hermes skips a
+skill that it does not find and runs the job without it. So they say what such a run answers.
+They go by the skill and name no tool: a run that has the tools need not see them listed. And
+they name no command that restarts the gateway, because Hermes makes no job whose prompt
+holds one."""
 
 PAUSED = ("JobOS turned the daily pass off, because the setting `evening` of its plugin is "
           "empty. Turn it on with: jobos hermes install JOB --evening HH:MM")
