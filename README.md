@@ -884,9 +884,9 @@ The reading was tried on Debian 13 with Tesseract 5.5.0 and with recordings of p
 that ffmpeg had made: a server read them, one that was killed meanwhile went on after its next
 start, a deletion ended the reading of its recording, and the pictures of the places that a search
 found were those that had been read. `rapidocr` has read pictures on Debian 13 that were made for
-it, and nothing yet for a server. Not tried yet: the words of a real screen and of a day of them,
-macOS and Windows, the line that installs a recognizer beside an installed JobOS, and what the
-reading takes of the processor and of the disk over a day. [The words on the
+it, and nothing yet for a server. Not tried yet: a real screen and a whole day of it, macOS and
+Windows, the line that installs a recognizer beside an installed JobOS, and what the reading takes
+of the processor and of the disk over a day. [The words on the
 screens](ARCHITECTURE.md#the-words-on-the-screens) in ARCHITECTURE.md says how the reading is
 built.
 
@@ -1574,10 +1574,12 @@ JobOS does not use it then. As JobOS runs it, it asked nobody on Debian 13, also
 missing or damaged, and that has not been looked at on macOS or Windows.
 
 The library with which `faster-whisper` finds the voices, and on which `rapidocr` runs, reports to
-its maker, Microsoft, unless it is told not to. JobOS turns that off before it loads or starts any
-recognizer (`ORT_DISABLE_TELEMETRY=1`). That a transcript asks nobody once the model is there was
-tried on Debian 13, and not on macOS or Windows. A recognizer of your own, for speech or for text,
-a pass and a capture module do what their programs do.
+its maker, Microsoft, unless it is told not to. JobOS turns that off (`ORT_DISABLE_TELEMETRY=1`)
+before it loads or starts any recognizer for speech, and in the process that reads the screens. The
+server itself also loads an engine for text that comes with a package, and there it is not turned
+off. That a transcript asks nobody once the model is there was tried on Debian 13, and not on macOS
+or Windows. A recognizer of your own, for speech or for text, a pass and a capture module do what
+their programs do.
 
 `jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings and
 credentials, `data` for the recordings and the records, and `state` for logs and for what JobOS
