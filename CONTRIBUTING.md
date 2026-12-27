@@ -4,7 +4,8 @@ JobOS is at an early stage. Saying what fails on your computer helps it as much 
 
 ## Reporting a fault
 
-Open an [issue](https://github.com/jobos-tech/jobos/issues/new/choose). These help:
+Open an [issue](https://github.com/jobos-tech/jobos/issues/new/choose) with the form for a fault.
+These help:
 
 - your system and its version, and on Linux the desktop and whether the session is X11 or Wayland;
 - what `jobos --version` prints;

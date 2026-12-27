@@ -1,0 +1,42 @@
+name: Ask a question or make a wish
+description: Something that you would like to know about JobOS, or that it should do.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read an issue. Never put any of this into one: a recording, a picture of a
+        screen, a transcript, a token, a pairing code, or anything of an employer's.
+
+        What a command prints can hold the name of a job, of a computer or of your account. Put
+        another word in its place.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know, or what should JobOS do?
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your system and its version
+      description: Where it matters. On Linux also the desktop, and whether it is X11 or Wayland.
+      placeholder: Debian 13, GNOME 48, Wayland
+  - type: input
+    id: version
+    attributes:
+      label: The version of JobOS
+      description: What `jobos --version` prints, where JobOS is installed.
+      placeholder: jobos 0.0.1 (7f424b4)
+  - type: textarea
+    id: command
+    attributes:
+      label: The command and its whole answer
+      description: Where your question is about one.
+      render: shell
+  - type: input
+    id: credit
+    attributes:
+      label: How would you like to be credited?
+      description: >-
+        By a name, by a handle, or not at all. A commit that comes of this names you as you say
+        here. This may stay empty, and then nobody is named.

@@ -1,0 +1,7 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a weakness in private
+    url: https://github.com/jobos-tech/jobos/security/advisories/new
+    about: >-
+      A weakness could show somebody's recordings to a stranger, and everybody can read an issue.
+      This form goes to the maintainers alone.
