@@ -1,5 +1,6 @@
-"""The built-in engine `tesseract`: how its program is found, what it and ffmpeg are run with, what
-becomes of the table that it writes, and what is said where it lacks its data or fails.
+"""The built-in engine `tesseract`: how its program is found, what it and ffmpeg are run with, the
+pieces that a wide picture is read in, what becomes of the table that it writes, and what is said
+where it lacks its data or fails.
 
 The two programs are stand-ins, which the tests write into a temporary directory.
 `tests/test_text_engines_real.py` has the real ones.
@@ -29,8 +30,9 @@ REAL_FFMPEG = shutil.which("ffmpeg")
 TESSERACT = '''"""A stand-in for Tesseract.
 
 It adds what it was run with to the file `tesseract.called` beside itself, and writes the table in
-the file `table` to the place that it is told. The file `tesseract.mode`, where there is one, says
-what goes wrong.
+the file `table` to the place that it is told, or that in the file `table.2` where there is one and
+it is run for the second time. The file `tesseract.mode`, where there is one, says what goes wrong,
+with ` the second time` at its end where it does so only then.
 """
 import json
 import os
@@ -44,8 +46,14 @@ image, out = map(Path, given[:2])
 with open(here / "tesseract.called", "a", encoding="utf-8") as notes:
     notes.write(json.dumps({"words": given, "threads": os.environ.get("OMP_THREAD_LIMIT"),
                             "size": image.read_bytes().split(b"\\n")[1].decode()}) + "\\n")
+turn = len((here / "tesseract.called").read_text(encoding="utf-8").splitlines())
 mode = here / "tesseract.mode"
-mode = mode.read_text(encoding="utf-8") if mode.exists() else ""
+mode, second, _ = (mode.read_text(encoding="utf-8") if mode.exists() else "").partition(
+    " the second time")
+if second and turn != 2:
+    mode = ""
+if mode == "keeps its picture":
+    (here / f"kept.{turn}").write_bytes(image.read_bytes())
 if mode == "has no data":
     language = given[given.index("-l") + 1]
     sys.exit(f"Error opening data file /opt/tessdata/{language}.traineddata\\n"
@@ -66,10 +74,16 @@ if mode == "hangs":
     os.replace(here / "new", here / "running")
     time.sleep(600)
 if mode != "writes no table":
-    out.with_name(out.name + ".tsv").write_bytes((here / "table").read_bytes())
+    table = here / f"table.{turn}"
+    out.with_name(out.name + ".tsv").write_bytes(
+        (table if table.exists() else here / "table").read_bytes())
 '''
 
-FFMPEG = '''"""A stand-in for ffmpeg, which writes a picture of two pixels, whatever it is given."""
+FFMPEG = '''"""A stand-in for ffmpeg, which writes a picture of two pixels, whatever it is given.
+
+Where the file `ffmpeg.mode` says that it fails, it ends with the status 1: each time, or the second
+time alone.
+"""
 import json
 import sys
 from pathlib import Path
@@ -78,7 +92,10 @@ here, given = Path(__file__).parent, sys.argv[1:]
 with open(here / "ffmpeg.called", "a", encoding="utf-8") as notes:
     notes.write(json.dumps({"words": given}) + "\\n")
 Path(given[-1]).write_bytes(b"P6\\n2 1\\n255\\n" + bytes(6))
-if (here / "ffmpeg.mode").exists():
+turn = len((here / "ffmpeg.called").read_text(encoding="utf-8").splitlines())
+mode = here / "ffmpeg.mode"
+mode = mode.read_text(encoding="utf-8") if mode.exists() else ""
+if mode == "fails" or mode == "fails the second time" and turn == 2:
     sys.exit("a line of the screen")
 '''
 
@@ -136,8 +153,10 @@ class Case(seam.Case):
         self.assertIsNone(sentence)
         return engine
 
-    def table(self, *rows, head=HEAD):
-        (self.bin / "table").write_bytes("\n".join([head, *rows, ""]).encode("utf-8"))
+    def table(self, *rows, head=HEAD, turn=None):
+        """The table that the program writes, each time or in this `turn` alone."""
+        (self.bin / (f"table.{turn}" if turn else "table")).write_bytes(
+            "\n".join([head, *rows, ""]).encode("utf-8"))
 
     def mode(self, program, word):
         place = self.bin / f"{program}.mode"
@@ -149,6 +168,11 @@ class Case(seam.Case):
         if not notes.exists():
             return []
         return [json.loads(line) for line in notes.read_text(encoding="utf-8").splitlines()]
+
+    def forget(self):
+        """What the programs were run with is forgotten, so that the next time is their first."""
+        for program in ("ffmpeg", "tesseract"):
+            (self.bin / f"{program}.called").unlink(missing_ok=True)
 
     def left(self):
         return sorted(os.listdir(self.work))
@@ -252,10 +276,113 @@ class Running(Case):
     def test_the_real_ffmpeg_makes_the_picture_twice_as_large(self):
         engine = self.engine(*KNOWN, ffmpeg=REAL_FFMPEG)
         text_engines.prove(engine, self.work)
-        self.assertEqual([noted["size"] for noted in self.called("tesseract")], ["960 320"])
+        self.assertEqual([noted["size"] for noted in self.called("tesseract")], ["480 320"] * 2,
+                         "the picture with known words, in halves")
         # The picture of the other tests has a size and nothing that could be decoded.
         self.assertRegex(self.refused(engine.read, self.picture), r"^tesseract failed on a "
                          r"picture: ffmpeg ended with status -?\d+\.$")
+
+
+class Wide(Case):
+    """Two screens side by side are one picture. Where one of them is dark and the other light,
+    Tesseract misses words of it that it finds on each alone. So a picture that is more than twice
+    as wide as it is high is read in pieces."""
+
+    WHOLE = "scale=iw*2:ih*2:flags=lanczos"
+
+    def assertPieces(self, width, height, *pieces):
+        """Has a picture of this size read and holds what the two programs were run with to the
+        `pieces`, each given by its left edge and its width, and each line to the place of the
+        piece that it was found in. No piece stands for a picture that is read whole."""
+        engine = self.engine()
+        self.forget()
+        picture = seam.jpeg(self.work / "002.jpg", width, height)
+        places = pieces or [(0, width)]
+        for turn in range(1, len(places) + 1):
+            self.table(row(f"word-{turn}"), turn=turn)
+        self.assertEqual(engine.read(picture), [
+            seam.line(f"word-{turn}", left + 10, 20, 30, 12)
+            for turn, (left, _) in enumerate(places, 1)])
+        cut, read = ([noted["words"] for noted in self.called(program)]
+                     for program in ("ffmpeg", "tesseract"))
+        filters = [f"crop=w={wide}:x={left}:exact=1,{self.WHOLE}" for left, wide in pieces]
+        larges = [words[-1] for words in cut]
+        self.assertEqual(cut, [
+            ["-v", "error", "-nostdin", "-y", "-threads", "1", "-filter_threads", "1",
+             "-i", str(picture), "-vf", chain, "-frames:v", "1", "-pix_fmt", "rgb24", large]
+            for chain, large in zip(filters or [self.WHOLE], larges, strict=True)])
+        outs = [words[1] for words in read]
+        self.assertEqual(read, [
+            [large, out, "-l", "eng", "--psm", "11", "-c", "tessedit_create_tsv=1"]
+            for large, out in zip(larges, outs, strict=True)])
+        if not pieces:
+            self.assertEqual((larges, outs), ([f"{picture}.ppm"], [str(picture)]))
+        # Each piece has files of its own, whose names begin with that of the picture.
+        self.assertEqual((len(set(larges)), len(set(outs))), (len(places), len(places)))
+        for name in larges + outs:
+            self.assertTrue(name.startswith(str(picture)), name)
+        self.assertEqual(self.left(), ["001.jpg", "002.jpg"])
+
+    def test_a_screen_is_read_whole_with_the_two_commands_that_were_measured(self):
+        self.assertPieces(1920, 1080)
+
+    def test_two_screens_are_read_apart_and_their_lines_stand_where_they_stood(self):
+        self.assertPieces(3840, 1080, (0, 1920), (1920, 1920))
+        self.assertPieces(2161, 1080, (0, 1080), (1080, 1081))
+        self.assertPieces(4000, 1000, (0, 2000), (2000, 2000))
+        self.assertPieces(1000, 400, (0, 500), (500, 500))
+
+    def test_a_picture_whose_halves_are_still_too_wide_is_read_in_more_pieces(self):
+        self.assertPieces(5760, 1080, (0, 1920), (1920, 1920), (3840, 1920))
+        self.assertPieces(4001, 1000, (0, 1333), (1333, 1334), (2667, 1334))
+        self.assertPieces(8001, 1000, (0, 1600), (1600, 1600), (3200, 1600), (4800, 1600),
+                          (6400, 1601))
+
+    def test_a_picture_that_is_no_more_than_twice_as_wide_as_high_is_read_whole(self):
+        self.assertPieces(2160, 1080)
+        self.assertPieces(3840, 2160)
+        self.assertPieces(6400, 3200)
+
+    def test_a_program_that_fails_on_the_second_piece_fails_the_picture(self):
+        """The lines of the first piece are not given for the picture, and beside it stands what
+        stood there before."""
+        picture = seam.jpeg(self.work / "002.jpg", 3840, 1080)
+        for name in ("002.jpg.before", "003.jpg"):
+            (self.work / name).write_text(name, encoding="utf-8")
+        there = self.left()
+        for program, mode, said in (
+                ("tesseract", "fails", "tesseract ended with status 3"),
+                ("ffmpeg", "fails", "ffmpeg ended with status 1"),
+                ("tesseract", "writes no table", "FileNotFoundError")):
+            with self.subTest(program=program, mode=mode):
+                engine = self.engine(row("found"))
+                self.forget()
+                self.mode(program, f"{mode} the second time")
+                self.assertEqual(self.refused(engine.read, picture),
+                                 f"tesseract failed on a picture: {said}.")
+                self.assertEqual(len(self.called(program)), 2)
+                self.mode(program, None)
+                self.assertEqual(self.left(), there)
+                self.assertEqual((self.work / "002.jpg.before").read_text(encoding="utf-8"),
+                                 "002.jpg.before")
+
+    @unittest.skipUnless(REAL_FFMPEG, "the real ffmpeg cuts the picture")
+    def test_the_real_ffmpeg_cuts_where_the_piece_begins(self):
+        """Also at an uneven column. ffmpeg takes the even one before it for a picture of the kind
+        that the server makes, unless it is told to be exact."""
+        picture = self.work / "002.jpg"
+        # Black up to the edge between the two pieces, and white from there on.
+        subprocess.run([REAL_FFMPEG, "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i",
+                        "color=c=black:s=1003x400,format=yuv444p,"
+                        "drawbox=x=501:y=0:w=502:h=400:color=white:t=fill", "-frames:v", "1",
+                        "-pix_fmt", "yuvj420p", "-q:v", "4", str(picture)], check=True)
+        engine = self.engine(row("found"), mode="keeps its picture", ffmpeg=REAL_FFMPEG)
+        self.assertEqual([line["left"] for line in engine.read(picture)], [10, 511])
+        kept = [(self.bin / f"kept.{turn}").read_bytes().split(b"\n", 3) for turn in (1, 2)]
+        self.assertEqual([size for _, size, _, _ in kept], [b"1002 800", b"1004 800"])
+        black, white = (pixels for _, _, _, pixels in kept)
+        self.assertLess(max(black[1002 * 3 - 3:1002 * 3]), 60, "the last column of the left one")
+        self.assertGreater(min(white[:3]), 200, "the first column of the right one")
 
 
 class Table(Case):

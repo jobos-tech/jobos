@@ -283,6 +283,24 @@ def _with_line(said: str, anew: str | None = None) -> str:
     return " ".join(filter(None, [said, line, engines._left_out(), engines.before_install()]))
 
 
+WIDEST = 2000
+"""The greatest width in pixels at which the package `rapidocr` leaves a picture as large as it
+is, and so the greatest that a piece of a wide picture has (`_pieces`)."""
+
+
+def _pieces(width: int, height: int) -> list[tuple[int, int]]:
+    """The pieces in which a picture of this size is read, each as the columns at which it begins
+    and ends.
+
+    A picture that is more than twice as wide as it is high is taken for several screens side by
+    side. It is read in pieces of equal width: two, or as many as it takes for none to be wider
+    than `WIDEST`. Every other picture is one piece.
+    """
+    count = max(2, math.ceil(width / WIDEST)) if width > 2 * height else 1
+    edges = [width * edge // count for edge in range(count + 1)]
+    return list(zip(edges, edges[1:]))
+
+
 def _version(package: str) -> str | None:
     """The version of an installed package, None where its metadata does not say it."""
     from importlib import metadata      # imported here, because that takes long
@@ -310,8 +328,8 @@ class Rapidocr(Engine):
       (`unfit`).
     - The package makes a picture smaller that is wider than `WIDEST`. A screen of twice the
       density loses nothing by that, but the letters of two screens side by side would be left
-      with half their size. So a picture that is more than twice as wide as it is high is read in
-      pieces. A word that lies across the edge of two pieces can be lost.
+      with half their size. So a wide picture is read in pieces (`_pieces`). A word that lies
+      across the edge of two pieces can be lost.
     """
 
     name = "rapidocr"
@@ -328,9 +346,6 @@ class Rapidocr(Engine):
     """The package's list, a file in its directory. For each model it has the address that the
     model is fetched from, which ends with the name of the model's file, and on the next line
     the checksum."""
-
-    WIDEST = 2000
-    """The greatest width in pixels at which the package leaves a picture as large as it is."""
 
     def __init__(self, settings: dict):
         self.model = _version(self.name)
@@ -375,17 +390,15 @@ class Rapidocr(Engine):
     def _given(self, path: Path) -> list[dict]:
         if self._loaded is None:
             self._loaded = self._load()
-        width, height = size(path)
-        if width <= 2 * height:
+        pieces = _pieces(*size(path))
+        if len(pieces) == 1:
             return self._seen(str(path), 0)
         import cv2
         import numpy
         # From the bytes, since OpenCV does not open every name that a file can have on Windows.
         picture = cv2.imdecode(numpy.frombuffer(path.read_bytes(), numpy.uint8),
                                cv2.IMREAD_COLOR)
-        count = max(2, math.ceil(width / self.WIDEST))
-        edges = [width * edge // count for edge in range(count + 1)]
-        return [line for left, right in zip(edges, edges[1:])
+        return [line for left, right in pieces
                 for line in self._seen(picture[:, left:right], left)]
 
     def _seen(self, picture: Any, left: int) -> list[dict]:
@@ -418,12 +431,17 @@ class Rapidocr(Engine):
 
 
 class Tesseract(Engine):
-    """The program Tesseract, which is run once for each picture.
+    """The program Tesseract, which is run once for each picture, or for each piece of a wide one.
 
     It runs as it was measured. ffmpeg makes the picture twice as large first, because Tesseract
     is made for larger type than that of a screen. It then reads in its mode for sparse text,
     which takes each piece of text where it stands and expects no page, and writes a table with
     a row for each word. How many threads it takes is said in `environment`.
+
+    Where a dark screen and a light one stand side by side in one picture, it misses words that it
+    finds on each of them alone. So a wide picture is read in pieces (`_pieces`), which ffmpeg
+    cuts out of it as it enlarges them. A word that lies across the edge of two pieces can be
+    lost.
 
     Both programs are started by `engines.run`, so `engines.stop_children` ends them.
     """
@@ -464,30 +482,46 @@ class Tesseract(Engine):
             raise _Ended(f"{name} ended with status {done.returncode}")
 
     def _given(self, path: Path) -> list[dict]:
-        large, table = (path.with_name(path.name + ending) for ending in (".ppm", ".tsv"))
+        pieces = _pieces(*size(path))
+        if len(pieces) == 1:
+            return self._seen(path, path.name)
+        found = []
+        for number, (left, right) in enumerate(pieces, 1):
+            # Without `exact` ffmpeg begins at the even column before an uneven one, where the
+            # picture holds its colors at half the density, as those of the server do.
+            found += self._seen(path, f"{path.name}.{number}", left,
+                                f"crop=w={right - left}:x={left}:exact=1,")
+        return found
+
+    def _seen(self, path: Path, name: str, left: int = 0, cut: str = "") -> list[dict]:
+        """The lines that Tesseract finds in the picture at `path`, or in the piece of it that
+        begins at `left` and that ffmpeg's filter `cut` takes out. What the two programs write
+        beside the picture is called `name`, with an ending."""
+        out, large, table = (path.with_name(name + ending) for ending in ("", ".ppm", ".tsv"))
         self._run("ffmpeg", self._ffmpeg, "-v", "error", "-nostdin", "-y", "-threads", 1,
-                  "-filter_threads", 1, "-i", path, "-vf", "scale=iw*2:ih*2:flags=lanczos",
+                  "-filter_threads", 1, "-i", path, "-vf", cut + "scale=iw*2:ih*2:flags=lanczos",
                   "-frames:v", 1, "-pix_fmt", "rgb24", large)
         # Tesseract adds the ending `.tsv` itself. The table is asked for by its parameter and
         # not by the file of settings that is made for it, which not every set of data has.
-        self._run("tesseract", self._program or self.name, large, path, "-l", self.model,
+        self._run("tesseract", self._program or self.name, large, out, "-l", self.model,
                   "--psm", 11, "-c", "tessedit_create_tsv=1")
         lines: dict[tuple, list[tuple]] = {}
         for row in table.read_text(encoding="utf-8").split("\n"):
             if row.startswith("5\t"):       # a word; the other levels hold words
                 _, page, block, part, line, _, *box, _, text = row.split("\t")
-                left, top, width, height = map(int, box)
+                x, y, width, height = map(int, box)
                 lines.setdefault((page, block, part, line), []).append(
-                    (left, top, left + width, top + height, text))
-        return [self._joined(words) for words in lines.values()]
+                    (x, y, x + width, y + height, text))
+        return [self._joined(words, left) for words in lines.values()]
 
     @staticmethod
-    def _joined(words: list[tuple]) -> dict:
+    def _joined(words: list[tuple], begin: int) -> dict:
         """The words of one line as that line, with the smallest box in the picture that holds
-        them. Their boxes are those of the picture that is twice as large."""
+        them. Their boxes are those of a piece of the picture that is twice as large, and
+        `begin` is where the piece begins."""
         lefts, tops, rights, bottoms, texts = zip(*words)
         left, top = min(lefts) // 2, min(tops) // 2
-        return {"text": " ".join(texts), "left": left, "top": top,
+        return {"text": " ".join(texts), "left": begin + left, "top": top,
                 "width": math.ceil(max(rights) / 2) - left,
                 "height": math.ceil(max(bottoms) / 2) - top}
 
