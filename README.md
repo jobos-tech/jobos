@@ -331,13 +331,13 @@ login; `off` removes the entry and says which command ends what you started.
 `on` says what became of the start, and ends with status 1 where the server or the recorder could
 not be started or has ended again. Where the program refuses its settings, `on` installs the entry,
 starts nothing and says the program's own sentence about them: for one of a file that cannot be
-read, or of a capture module that the recorder cannot use. The server or the recorder then starts
-once that is corrected, at the next login or when you run the command again. Where the program was
-started and has ended five seconds later, `on` says that it ended right after its start and where
-what it printed can be read: on Linux with `journalctl --user -u jobos-server.service` or
-`jobos-client.service`, on macOS and Windows in `server.log` or `client.log`. A program that needs
-longer than those five seconds to come up is no failure: `on` says so, and the command with
-`status` in the place of `on` says later whether it runs.
+read, or of a capture module that no package registers or that cannot be loaded. The server or the
+recorder then starts once that is corrected, at the next login or when you run the command again.
+Where the program was started and has ended five seconds later, `on` says that it ended right after
+its start and where what it printed can be read: on Linux with `journalctl --user -u
+jobos-server.service` or `jobos-client.service`, on macOS and Windows in `server.log` or
+`client.log`. A program that needs longer than those five seconds to come up is no failure: `on`
+says so, and the command with `status` in the place of `on` says later whether it runs.
 
 On Linux and macOS the system starts the server or the recorder again when it fails, and not
 after `jobos server stop` or `jobos client stop`. On Linux a server that fails again is started
@@ -1024,7 +1024,8 @@ nothing sends them from there.
 
 A pairing that the computer cannot save, as on a full disk, is ended on the server at once: `jobos
 client join` says that the computer was not paired and that the code is used up. A paired computer
-holds a credential that can deliver recordings and cannot read any.
+holds a credential with which it can deliver recordings and have those deleted that it delivered,
+within the limits under [Deleting a stretch](#deleting-a-stretch). It can read none.
 
 The server speaks plain HTTP. Use it between computers on a network you trust, or put it behind
 what you already use for Hermes: a private network between your machines, or a reverse proxy that
@@ -1049,10 +1050,11 @@ With a proxy on the server's computer the server goes on listening on that compu
 
 Recordings can also come from a program that is not the JobOS client. Whatever pairs as a client
 does and delivers as a client does is a client to the server, and
-[`docs/protocol.md`](docs/protocol.md) describes every request. A short script with `wget`, written
-from the document, was tried on Debian 13: it paired, reported, delivered a file in two pieces and
-left. That was before the document told a client what to do about a deletion and about a server
-whose disk has too little room.
+[`docs/protocol.md`](docs/protocol.md) describes every request that this takes. The two of the
+reader of chats are not in it yet. A short script with `wget`, written from the document, was tried
+on Debian 13: it paired, reported, delivered a file in two pieces and left. That was before the
+document told a client what to do about a deletion and about a server whose disk has too little
+room.
 
 ## Giving a Hermes agent the recordings
 
@@ -1260,7 +1262,7 @@ that runs it:
 jobos mcp acme
 ```
 
-In a terminal this prints an entry for the agent's settings, and changes nothing:
+In a terminal this prints an entry for the agent's settings, and writes it nowhere:
 
 ```
 {
@@ -1519,11 +1521,12 @@ again:
 X display and two PulseAudio sources that the file names itself, as `display`, `far_source` and
 `near_source`. `jobos client check` says what the chosen module needs, or that JobOS cannot check
 it. The recorder does not start with a name that no package registers or with a module that it
-cannot use, and says why, and `jobos client autostart on` starts none then either. `jobos client
-allow` asks for nothing beside the module of a package and says so, because it asks only for what
-the modules of JobOS need. With `none` it asks for nothing either. On Windows `jobos client stop`
-does not reach a recorder with the module of a package, and
-[`docs/capture.md`](docs/capture.md#on-windows) says what else is missing there.
+cannot use, and says why. `jobos client autostart on` starts none either where the module is not
+registered or cannot be loaded. One that fails only when the recorder makes it ends the recorder
+right after its start, and `on` says so. `jobos client allow` asks for nothing beside the module of
+a package and says so, because it asks only for what the modules of JobOS need. With `none` it asks
+for nothing either. On Windows `jobos client stop` does not reach a recorder with the module of a
+package, and [`docs/capture.md`](docs/capture.md#on-windows) says what else is missing there.
 
 JobOS loads only the module that the setting names. It runs with the recorder's rights, which are
 those of your account: it can see the screen, hear the microphone and what the computer plays, and
