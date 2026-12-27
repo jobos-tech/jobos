@@ -9,15 +9,17 @@ agent, its models and its chats are Hermes's, and JobOS adds what a job needs ar
 
 **Status: early development.** What exists today is the recording side and the first things made
 from it: a server, clients that record a computer and deliver the recordings to it, a first run
-that sets a computer up, commands that show when a job was recorded and cut a picture of the
-screen at any moment, a page of the server that shows a day of a job and plays it, meetings that
-the server finds in the recorded sound and writes transcripts of, notes that the server keeps
-about each job, a plugin through which a Hermes agent asks for all of this and writes the records
-of meetings and days, and a program that gives the same tools to an agent of another kind. Of a
-list of tasks the server's side, its place on the server's page and the reader of your chats that
-delivers to it are built, and nothing drafts a reply yet. Not everything that is built has been
-tried on a real computer: the table under [Status](ARCHITECTURE.md#status) keeps the list and says
-of each part what was tried.
+that sets a computer up, commands that show when a job was recorded and cut a picture of the screen
+at any moment, a page of the server that shows a day of a job and plays it, meetings that the
+server finds in the recorded sound and writes transcripts of, the words that stood on the recorded
+screens, which the server reads where a recognizer for them is installed and finds again ([The
+words on the screens](#the-words-on-the-screens)), notes that the server keeps about each job, a
+plugin through which a Hermes agent asks for all of this and writes the records of meetings and
+days, and a program that gives the same tools to an agent of another kind. Of a list of tasks the
+server's side, its place on the server's page and the reader of your chats that delivers to it are
+built, and nothing drafts a reply yet. Not everything that is built has been tried on a real
+computer: the table under [Status](ARCHITECTURE.md#status) keeps the list and says of each part
+what was tried.
 
 ## How it is built
 
@@ -32,8 +34,9 @@ exist so far.
 ## What it needs
 
 - Python 3.11 or newer. JobOS uses no Python package besides the standard library. Transcripts of
-  meetings need a speech recognizer, which is installed apart from JobOS
-  ([Meetings and transcripts](#meetings-and-transcripts)).
+  meetings need a speech recognizer, and the words on the screens one for text. Both are installed
+  apart from JobOS ([Meetings and transcripts](#meetings-and-transcripts), [The words on the
+  screens](#the-words-on-the-screens)).
 - `ffmpeg`, on the server and on every recorded computer.
 - On a recorded computer, what its system needs for the screen and the sound:
 
@@ -1549,35 +1552,41 @@ server was started from, where that shell names one, and your account there, if 
 account is signed in to one. Nobody is asked for the model after that as long as its files are
 there, and it stays as it was fetched.
 
-The library with which `faster-whisper` finds the voices reports to its maker, Microsoft, unless it
-is told not to. JobOS turns that off before it loads or starts any recognizer
-(`ORT_DISABLE_TELEMETRY=1`). That a transcript asks nobody once the model is there was tried on
-Debian 13, and not on macOS or Windows. A recognizer of your own, a pass and a capture module do
-what their programs do.
+The words on the screens are read on the server's computer as well, by the recognizer that is
+installed there ([The words on the screens](#the-words-on-the-screens)). JobOS sends their pictures
+nowhere. The package `rapidocr` fetches a model of its own that is missing or damaged, so JobOS
+does not use it then. As JobOS runs it, it asked nobody on Debian 13, also with a model missing or
+damaged, and that has not been looked at on macOS or Windows.
 
-`jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings
-and credentials, `data` for the recordings and the records, and `state` for logs and for what
-JobOS notes about what runs. On the server, `jobs/<job>/recordings` under `data` holds the
-recordings of a job, `jobs/<job>/meetings` the transcripts, `passes/<pass>` what a pass of a
-package keeps, and the file `server.db` the records: the jobs, the pairings, the index of the
-recordings, the meetings, the notes, and the messages of your chats with their tasks. What to back
-up is `data`, which is the archive and the records file, and `config`, which is small. Copy
-`server.db` while no server runs (`jobos server stop`): a running server keeps its newest entries
-in two more files beside it.
+The library with which `faster-whisper` finds the voices, and on which `rapidocr` runs, reports to
+its maker, Microsoft, unless it is told not to. JobOS turns that off before it loads or starts any
+recognizer (`ORT_DISABLE_TELEMETRY=1`). That a transcript asks nobody once the model is there was
+tried on Debian 13, and not on macOS or Windows. A recognizer of your own, for speech or for text,
+a pass and a capture module do what their programs do.
+
+`jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings and
+credentials, `data` for the recordings and the records, and `state` for logs and for what JobOS
+notes about what runs. On the server, `jobs/<job>/recordings` under `data` holds the recordings of
+a job, `jobs/<job>/meetings` the transcripts, `passes/<pass>` what a pass of a package keeps, and
+the file `server.db` the records: the jobs, the pairings, the index of the recordings, the
+meetings, the words that were read on the screens, the notes, and the messages of your chats with
+their tasks. What to back up is `data`, which is the archive and the records file, and `config`,
+which is small. Copy `server.db` while no server runs (`jobos server stop`): a running server keeps
+its newest entries in two more files beside it.
 
 The owner token is the key to everything the server keeps: whoever holds it can ask the server for
-the recordings, the pictures of the screen, the transcripts, the notes and the chats of every job.
-JobOS makes it the first time it is needed and keeps it in the file `owner-token` in the `config`
-directory, which only your account can read. The commands of JobOS and the Hermes plugin read it
-there, the server gives it to the passes of packages that its settings name, and the server takes
-it only from a program on its own computer. Another account on the same computer cannot read the
-file. It can run a program that listens where the server is expected, so before JobOS sends the
-token anywhere it asks the listener to show that it already holds the token, and sends nothing to
-one that cannot. What such a program can still do is stand in the server's way: no server can start
-on a port that it holds, and where a command or a tool finds it in the server's place, it says that
-what answers there did not show that it holds the owner token. A program that runs under your own
-account can read the file as JobOS does, and so can an administrator of the computer. Keep that in
-mind on a computer that you share.
+the recordings, the pictures of the screen and the words on them, the transcripts, the notes and
+the chats of every job. JobOS makes it the first time it is needed and keeps it in the file
+`owner-token` in the `config` directory, which only your account can read. The commands of JobOS
+and the Hermes plugin read it there, the server gives it to the passes of packages that its
+settings name, and the server takes it only from a program on its own computer. Another account on
+the same computer cannot read the file. It can run a program that listens where the server is
+expected, so before JobOS sends the token anywhere it asks the listener to show that it already
+holds the token, and sends nothing to one that cannot. What such a program can still do is stand in
+the server's way: no server can start on a port that it holds, and where a command or a tool finds
+it in the server's place, it says that what answers there did not show that it holds the owner
+token. A program that runs under your own account can read the file as JobOS does, and so can an
+administrator of the computer. Keep that in mind on a computer that you share.
 
 Where the records cannot be used, a command of `jobos server` ends with one line that names the
 file and says why: that a newer JobOS wrote it, that it has no schema number that this JobOS can
@@ -1610,13 +1619,14 @@ where neither side is ever silent, and to a tenth of that where nothing is heard
 While the server runs, at its start and then once an hour, it deletes the picture files of the
 five-minute periods that ended more than that many days ago. Sound is not deleted for its age, so
 the meetings and their transcripts stay, and the timeline goes on showing when each computer was
-recorded. `jobos server frame` for a moment whose picture was deleted says that the picture is no
-longer kept. `jobos server timeline` counts the pictures that are kept: a stretch whose pictures
-were all deleted reads `picture no longer kept` in place of their megabytes, and one that has
-lost its older pictures reads `2.5 MB picture (older pictures no longer kept)`. `0`, or no setting,
-keeps video for good. A value that is not a whole number of days keeps the server from starting,
-with a line that names the setting. What was recorded in a stretch of time, sound and picture, is
-deleted at your word ([Deleting a stretch](#deleting-a-stretch)).
+recorded. The words that were read on those pictures stay as well, and what was not read by then is
+not read any more. `jobos server frame` for a moment whose picture was deleted says that the
+picture is no longer kept. `jobos server timeline` counts the pictures that are kept: a stretch
+whose pictures were all deleted reads `picture no longer kept` in place of their megabytes, and one
+that has lost its older pictures reads `2.5 MB picture (older pictures no longer kept)`. `0`, or no
+setting, keeps video for good. A value that is not a whole number of days keeps the server from
+starting, with a line that names the setting. What was recorded in a stretch of time, sound and
+picture, is deleted at your word ([Deleting a stretch](#deleting-a-stretch)).
 
 The server stops taking recordings before its disk is full, so that the other programs on that disk
 can go on. It keeps 5 gigabytes free, or as many as `min_free_gb` in `server.json` says, a whole
@@ -1646,8 +1656,9 @@ to its own two. From there on it deletes its oldest recordings, whether the serv
 A server that keeps every recording comes to that point one day, and `keep_video_days` puts it off.
 
 Only recordings are held back. The server writes its records, transcripts and notes whatever room
-there is, and other programs write on the disk as well. With `0` the server takes recordings until
-the disk is full. The server reads the setting when it starts.
+there is, but reads no more screens while there is less than 0.2 gigabytes beside the reserve, and
+other programs write on the disk as well. With `0` the server takes recordings until the disk is
+full. The server reads the setting when it starts.
 
 A `server.json` that cannot be read as settings keeps the server from starting too: a file that
 is not JSON, for which the line names the file and the line and column at which reading stopped,
@@ -1659,10 +1670,12 @@ and what the system says of it.
 A setting whose value is not of its kind keeps the server from starting as well. `listen`, `url`
 and `ffmpeg`, which names the ffmpeg program where it is not on the `PATH`, are text in double
 quotes. `transcribe` is an object, and in it `engine`, `model` and `language` are text, `words` is
-a list of texts, and `command` is a list of texts that begins with the program. `passes` is an
-object, and so is the value of every key in it. `client_delete_hours` and `min_free_gb` are whole
-numbers, from 0 on. The line names the setting and shows how it is written. For a port that was
-written as a number, `{"listen": 8760}`, it reads:
+a list of texts, and `command` is a list of texts that begins with the program. `screen_text` is an
+object, and in it `engine`, `program` and `language` are text, `share` is a whole number from 5 to
+100, `back_days` one from 1 on and `keep_days` one from 0 on, and `skip_jobs` and `skip_computers`
+are lists of texts. `passes` is an object, and so is the value of every key in it.
+`client_delete_hours` and `min_free_gb` are whole numbers, from 0 on. The line names the setting
+and shows how it is written. For a port that was written as a number, `{"listen": 8760}`, it reads:
 
 ```
 jobos: the settings file /home/you/.config/jobos/server.json holds 8760 as the setting listen, which is written as text in double quotes, such as "127.0.0.1:8760"; correct the file or remove the setting
@@ -1755,11 +1768,12 @@ on it so far. Whole recordings are deleted, the picture and the sound, and a rec
 five minutes. So a deletion usually begins earlier and ends later than what was asked for, and the
 command names the time that it really covers.
 
-With the recordings go the transcripts of the meetings that were heard in them and the records that
-an agent wrote of those meetings; `--keep-notes` keeps the records. Where enough of a meeting is
-left, a new transcript is made of that. The record of a day is kept, because most of it is about
-other things, and the command names it; `--day-notes` deletes it too. The facts, the documents and
-the brief of the job are kept, and so is what was read of its chats.
+With the recordings go the words that were read on their screens, the transcripts of the meetings
+that were heard in them and the records that an agent wrote of those meetings; `--keep-notes` keeps
+the records. Where enough of a meeting is left, a new transcript is made of that. The record of a
+day is kept, because most of it is about other things, and the command names it; `--day-notes`
+deletes it too. The facts, the documents and the brief of the job are kept, and so is what was read
+of its chats.
 
 What was deleted stays deleted. A computer that was away and delivers that time later is turned
 away, also when it was paired anew under the same name and its earlier pairing has ended. Under
@@ -1776,14 +1790,14 @@ jobos client delete --from 2026-03-14T10:15 --to 2026-03-14T10:40
 jobos client delete --day 2026-03-14
 ```
 
-This deletes what the computer recorded, on the computer and on its server, with the transcripts
-and the records of the meetings, and shows and asks in the same way. The file that is being written
-goes as well: recording pauses for some seconds until the recorder has closed it, and then goes on.
-Recordings that were set aside when the computer was paired anew go too, and the question names
-their job. A recording that another program has open, such as a player on Windows, cannot be
-deleted at that moment. The command names it, nothing of it is sent, and the recorder deletes it as
-soon as it is free. Where the recorder itself has not closed its file within twenty seconds, that
-file stays too, recording stays paused, and the command says how to go on.
+This deletes what the computer recorded, on the computer and on its server, with the words of the
+screens, the transcripts and the records of the meetings, and shows and asks in the same way. The
+file that is being written goes as well: recording pauses for some seconds until the recorder has
+closed it, and then goes on. Recordings that were set aside when the computer was paired anew go
+too, and the question names their job. A recording that another program has open, such as a player
+on Windows, cannot be deleted at that moment. The command names it, nothing of it is sent, and the
+recorder deletes it as soon as it is free. Where the recorder itself has not closed its file within
+twenty seconds, that file stays too, recording stays paused, and the command says how to go on.
 
 A server that does not answer is asked again by the recorder until it has deleted the stretch, and
 nothing of the stretch is sent in between. `jobos client status` names every deletion that waits
@@ -1805,8 +1819,9 @@ a recognizer or a pass. A picture that an agent looked at can stay in the agent'
 `jobos_screen` is used again, a day later at the earliest, and an agent that read a transcript
 before the deletion can still write its record afterward. JobOS removes files as any program does
 and does not overwrite the disk, so a snapshot or a backup of the disk keeps them; `jobos server
-delete` names copies of the server's records that lie beside them. The logs are kept too: that of
-the computer says when it recorded, and that of the server names a meeting by its first minute.
+delete` names copies of the server's records that lie beside them, which hold the words of the
+screens too. The logs are kept too: that of the computer says when it recorded, and that of the
+server names a meeting by its first minute.
 
 Both commands were tried on Debian 13 with Xfce, beside a recorder that recorded the real screen
 and sound in files shorter than five minutes: a computer took back its last minute and went on
