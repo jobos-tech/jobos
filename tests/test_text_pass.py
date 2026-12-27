@@ -16,10 +16,11 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, paths
-from jobos.server import archive, deletion, run, text_pass
+from jobos.server import archive, deletion, run, text_engines, text_pass
 from jobos.server.store import Store
 from tests.care_records_case import P, T0, Doing, content
-from tests.text_pass_case import SCREEN, WAIT, Reading, Records, Said, ffmpeg, settings
+from tests.text_pass_case import (KNOWN, SCREEN, WAIT, Reading, Records, Said, ffmpeg, line,
+                                  pictures, settings)
 
 DAY = 86400
 GB = archive.GIGABYTE
@@ -483,6 +484,19 @@ class TheRecordingChanges(Reading):
                          ([(self.name, 1)] * 2, None))
         self.assertNotEqual(first.task["sha256"], self.child.task["sha256"])
 
+    def test_its_old_words_go_with_the_reading_off_and_broken_as_well(self):
+        for period, engine in enumerate(("hooked", "off", "not_there"), 1):
+            with self.subTest(engine):
+                self.reading.end()
+                name = self.recorded(period)
+                self.texts.write(self.store.segment(self.studio.id, name), "hooked 1.0",
+                                 chosen=[[0, 0, 1000, 1]], read=[[0, []]])
+                self.reading = self.server(engine)
+                self.recorded(period, size=60)      # a shorter one
+                self.assertIsNone(self.read(name))
+                self.looks(3)
+                self.assertIsNone(self.read(name))
+
     def test_a_delivery_of_the_same_bytes_changes_nothing(self):
         self.child.reads((10000, "read"))
         self.looks()
@@ -502,6 +516,86 @@ class TheRecordingChanges(Reading):
         self.assertEqual(self.read(self.name), {0: "read", 10000: "read", 20000: "waiting"})
         self.assertEqual(self.texts.recording(self.studio.id, self.name)["state"], "in_part")
         self.assertEqual(len(self.started), 1, "a second go has nothing to read")
+
+
+class Interrupted(BaseException):
+    """The process ends here, as one that is killed."""
+
+
+class TheKeptChoice(Reading):
+    """A go that is ended after each of its steps in turn, and what the next ones make of it. The
+    process is the real one, run in this process, with pictures that the test gives it."""
+
+    SCREENS = "aabbbccddeeffgg"
+    CHOSEN = [0, 10000, 25000, 35000, 45000, 55000, 65000]
+
+    def setUp(self):
+        super().setUp()
+        self.hooked.read = lambda path: KNOWN if path.name == text_engines.PROBE else [
+            line(path.stem)]
+        patch = mock.patch.object(
+            text_pass, "get_out",
+            side_effect=lambda path, work, ffmpeg: pictures(work, self.SCREENS))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def goes(self, steps: int | None = None) -> bool:
+        """Have the process that runs make its go, or end it after so many files that it has
+        written. Whether it came to its end."""
+        child, real, written = self.child, text_pass.Go._write, []
+        # The stand-in for the process has laid a picture there, and a task without its form.
+        (self.work / "001.jpg").unlink()
+        files.write_json(self.work / "task.json", {"form": text_pass.FORM, **child.task})
+
+        def write(go, name, value):
+            real(go, name, value)
+            written.append(name)
+            if len(written) == steps:
+                raise Interrupted
+
+        with mock.patch.object(text_pass.Go, "_write", write):
+            try:
+                child.ends(text_pass.main([str(self.work / "task.json")], self.ticks,
+                                          self.ticks.sleep))
+            except Interrupted:
+                child.ends(-9)
+                return False
+        return True
+
+    def chosen(self) -> list[int]:
+        kept = self.texts.recording(self.studio.id, self.name)
+        return [round((one["at"] - kept["start"]) * 1000) for one in kept["pictures"]]
+
+    def test_an_interrupted_go_is_finished_with_the_pictures_that_were_chosen_first(self):
+        steps = 0
+        while True:
+            steps += 1
+            with self.subTest(steps=steps):
+                self.reading.end()
+                self.name = self.recorded(steps)
+                self.reading = self.server(share=100)
+                self.looks()
+                over = self.goes(steps)
+                self.reading.end()
+                kept = self.chosen() if self.read(self.name) else None
+                # The next server is of a JobOS that chooses by another rule.
+                self.reading = self.server(share=100)
+                with mock.patch.object(text_pass, "SAME", -1), \
+                        mock.patch.object(text_pass, "MANY", 0):
+                    self.looks()
+                    while self.reading.child is not None and self.begun()[-1][0] == self.name:
+                        self.assertTrue(self.goes())
+                        self.looks()
+                read = self.read(self.name)
+                if kept is None:
+                    self.assertNotEqual(self.chosen(), self.CHOSEN, "by the other rule")
+                else:
+                    self.assertEqual((kept, self.chosen()), (self.CHOSEN, self.CHOSEN))
+                self.assertEqual(read, {at: f"{at // 5000 + 1:03}" for at in read},
+                                 "every one of them was read, and as the picture that it is")
+            if over:
+                break
+        self.assertGreater(steps, 10)
 
 
 class HowItBegins(Reading):
