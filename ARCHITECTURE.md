@@ -488,9 +488,11 @@ POST /v1/page/session                     exchange a ticket for a page key
 Every answer but a picture, a recording and the page's files is a JSON object. An error has `error`,
 a stable word, and `message`, a sentence. Each pairing in the answer of `/v1/owner/clients` has the
 key `computer`, the identifier of the pairing that stands for its computer ([The page](#the-page)).
-A client has eight requests. [`docs/protocol.md`](docs/protocol.md) describes six of them one by
-one, for whoever writes a client of their own. The other two are those of the reader ([The
-reader](#the-reader)), which the document does not describe yet.
+Beside the pairings that answer has `no_room`: null, or the free room and the reserve in bytes
+(`free`, `reserve`) while the server takes no segments ([Archive](#archive)). A client has eight
+requests. [`docs/protocol.md`](docs/protocol.md) describes six of them one by one, for whoever
+writes a client of their own. The other two are those of the reader ([The reader](#the-reader)),
+which the document does not describe yet.
 
 A client token cannot read a recording, a transcript or a message. It is a credential for
 delivering, not for reading. Of what other computers delivered it is told one thing, the
@@ -651,6 +653,27 @@ again after its file was deleted is taken, and the next pass deletes it again if
 old. Without the setting, or with `0`, everything is kept. A value that is not a whole number of
 days keeps the server from starting: a setting that deletes recordings is neither passed over nor
 rounded.
+
+The server keeps room free on the disk of its recordings: `min_free_gb`, 5 gigabytes where the
+setting is not there, and none with `0`. The archive looks at the free room each time it is about to
+write a piece, and refuses one that would leave less with the error `reserve` (HTTP 507). The look
+comes last, under the lock of the segment's name, so a question, a segment that the archive holds
+whole and a delivery whose last byte has arrived are answered as ever: none of them writes a piece.
+Pieces that are being written at that moment count with all of their bytes, so that two which each
+fit and do not fit together are not both taken. What had arrived of the segment stays, the delivery
+goes on from there, and nothing is deleted to make room. The reserve holds back segments alone. The
+index, the transcripts and the notes are written as before, and other programs write on the disk
+too, so it can still fill, and a piece that cannot be written then is refused with `storage`.
+
+A recorder on the same disk has a limit of its own, which is smaller: it writes on until 2 GiB are
+free (`min_free_bytes`) and deletes the oldest segments of its ring from there, delivered or not. So
+on a computer that is both, the reserve does not stay free.
+
+`jobos server clients` and the page say when the server takes no segments for this reason. Each
+works it out when it is asked, from the free room and the setting, and nothing is stored for it.
+They say so from the moment on at which a piece of 4 MiB does not fit, which is what the uploader
+sends at a time: when a recorder is refused, a little more than the reserve is still free. The
+command reads the settings file as it is, and a server that runs has read it when it started.
 
 A settings file that holds no settings keeps the server from starting in the same way. The server
 reads the file strictly when it starts: one that is there and is not JSON, is JSON and not an
@@ -976,11 +999,11 @@ window leaves under the bars, and where that is too little it moves the page to 
 the page lists the job's open tasks, each ready draft with a button that copies it, and what the
 job's readers reported last. One task at a time opens in place and is named in the address, and a
 reader whose last delivery failed is named above the list. Where no reader has delivered for the
-job, the page says so there. The page is three files that are shipped with the package, an HTML
-file, a style sheet and a script. It loads nothing else, and what it shows it asks the server for. A
-server reads the three files when it starts and answers with them until it ends. An update replaces
-the installed ones under a server that runs, and a newer page expects answers that the older server
-does not give.
+job, the page says so there. While the server takes no recordings for want of room, a sentence above
+the bars says so. The page is three files that are shipped with the package, an HTML file, a style
+sheet and a script. It loads nothing else, and what it shows it asks the server for. A server reads
+the three files when it starts and answers with them until it ends. An update replaces the installed
+ones under a server that runs, and a newer page expects answers that the older server does not give.
 
 The pairings of a job under one name are one computer, unless two of them are in force: then two
 computers share the name. `timeline.computers` decides it, for the page and for
@@ -1386,8 +1409,9 @@ of their own ([Extension points](#extension-points)), and nothing in JobOS needs
 
 **Sound is kept, video for as long as the server is set to, and everything else is derived.**
 Recognition and models improve; a transcript made today can be made again better next year only if
-the sound is still there. Video is most of what an archive holds, so the limit that keeps a disk
-from filling is on video alone.
+the sound is still there. Video is most of what an archive holds, so the limit on its age is on
+video alone. The room that stays free on the disk (`min_free_gb`) is no such limit: the server stops
+taking recordings there, and deletes none.
 
 **Meetings are found from the size of the sound, not from what is in it.** Finding them has to
 look at every recorded minute, and reading sizes decodes nothing. The price is the two limits
@@ -1403,6 +1427,7 @@ Recognition, which is heavy, then runs only on the stretches that were found.
 | Ring format library | built |
 | Server: store, pairing, uploads | built; tried on Debian 13, on macOS 27.2 and on Windows 11: a computer ended its own pairing with the server there and with the server away, before `jobos client leave` had the ring delivered first; the owner ended a pairing while the recorder ran, and the recorder stopped recording; and the end that a client reports for a segment showed in the timelines of real recordings; on Windows 11 the records of an older JobOS were upgraded when a newer one first opened them, before the upgrade that gives each recording the number of its arrival; built and not yet tried on a real system: that upgrade, that a question finishes an upload whose last piece had arrived, that a segment whose file is gone is taken again, that a command of `jobos server` says what it left out of a settings file that the server refuses, that `jobos server invite` says when no other computer reaches the address in its line, and that a connection that falls silent leaves no line in the log |
 | Server: how long video is kept | built: `keep_video_days` deletes old picture segments while the server runs; tried on Debian 13 and on macOS 27.2 with recordings of a real recorder that had been given older dates: the old pictures were deleted, the sound stayed, and the timeline and `jobos server frame` said that the pictures are no longer kept; not yet tried on Windows or with recordings that grew old by themselves |
+| Server: room that stays free on its disk | built: `min_free_gb` keeps 5 GB free unless it says otherwise, and a recording that would leave less is refused and delivered later; tried on Debian 13 with a server whose data lay on a file system of about a gigabyte and a recorder with the made-up picture of the example package: the server refused the recorder, `jobos client status` and `jobos server clients` said so, and the delivery went on from the same byte once another file was deleted; the page's sentence was seen in Chrome and in Firefox without a window; not yet tried on macOS, on Windows or with a real screen |
 | Server: deleting a stretch | built: `jobos server delete` and a recorded computer's own request delete the recordings of a stretch with their transcripts and records, turn later deliveries of it away and finish after a crash; tried on Debian 13 with Xfce, together with the recorder of the same computer on its own screen and sound: the owner deleted while a recording was on its way, which was turned away and deleted on the computer, and a deletion that was asked for at the computer while the server was ended was carried out once the server ran again; not yet tried on a real system: a stretch with a meeting, its transcript and its records in it, a day that is named by its date, recordings of five minutes, for they were of twenty seconds, and anything on macOS or Windows |
 | Client: uploader | built; tried from Debian 13 and from Windows 11: recordings went to a server on another computer, and what was recorded while that server was stopped arrived once it was back; built since then and not yet tried on a real system: a paused recorder's last files are sent without the wait for the newest file, `jobos client status` says since when the server has not answered and how many recordings are still to be delivered, `jobos client leave` has the ring delivered before it ends the pairing, for thirty seconds at most, and ends a wait of the uploader for that, a server that is away is looked at every minute, the status says when the recorder tries again and with what words a server refuses the recordings, and a recording that lost its writer with the power is delivered with the end of its content |
 | Client: deleting a stretch | built: `jobos client delete`; tried on Debian 13 with Xfce, with the recorder on the computer's own screen and sound and the server beside it: the computer deleted its last seconds here and on the server, and recording went on; with the recorder on test pictures and a stand-in for the server also a stretch in the past, a file in use, a recorder that hung and a computer that left; not yet tried on Wayland, on macOS or on Windows |
