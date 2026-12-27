@@ -317,9 +317,10 @@ JobOS knows these words, and `jobos client status` has a sentence for each:
 | `share_ended` | the desktop has just ended the share |
 
 The last four are words of the built-in modules. Their sentences speak of a screen and a desktop,
-and that of `consent_needed` tells the person to run `jobos client allow`, which asks for nothing
-that another module needs, and says so. A module that waits for something else has a word of its own
-for it, and a whole sentence for the word in `sentences`:
+and so does that of `recording`, which says that the recorder is recording the screen and the sound,
+whatever the module records. The sentence of `consent_needed` tells the person to run `jobos client
+allow`, which asks for nothing that another module needs, and says so. A module that waits for
+something else has a word of its own for it, and a whole sentence for the word in `sentences`:
 
 ```python
 sentences = {

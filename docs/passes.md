@@ -46,9 +46,9 @@ The server reads the settings and the group once, when it starts, so a pass that
 or named since then runs when the server is started again. `jobos server passes` lists the
 passes that installed packages register, each with its package and with `chosen` where the
 settings name it, and then every name in the settings that no package registers. It loads
-none of them: whether a pass works stands in the server's log. The command also names each package
-whose entry points cannot be read. The passes of such a package are missing until it is installed
-anew.
+none of them. The server's log has a line about a pass that failed or was not found, and none about
+one that works. The command also names each package whose entry points cannot be read. The passes of
+such a package are missing until it is installed anew.
 
 ## What a pass is given
 

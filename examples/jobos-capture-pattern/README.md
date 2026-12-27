@@ -64,10 +64,13 @@ unit.
 
 The tests of JobOS record with this module on Linux for a few seconds, in a process that finds
 it by its entry point, and have a server on the same computer cut a picture from the recording.
-The two install lines, the page over such a recording, the start through the unit and with the
-computer, a recording of some hours, and macOS and Windows have not been tried yet. On Windows
-the files would lack their last seconds, because [the recorder cannot end an ffmpeg without a
-feeder there](../../docs/capture.md#on-windows).
+On Debian 13 the line for uv installed it beside JobOS, and it recorded for 32 minutes in a second
+copy of JobOS (`jobos --home DIR`), from a shell that had nothing of a desktop's session in its
+environment. The server's page showed a bar for it, the test picture of a chosen moment, and the
+recording with its tone, and the recorder also ran as the unit that `jobos client autostart on`
+installs. The line for pip, the start with the computer, a recording of some hours, and macOS and
+Windows have not been tried yet. On Windows the files would lack their last seconds, because [the
+recorder cannot end an ffmpeg without a feeder there](../../docs/capture.md#on-windows).
 
 The interface between the recorder and a capture module may change until JobOS has a first
 release.
