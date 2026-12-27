@@ -107,10 +107,10 @@ jobos setup --job Acme --yes --no-wait
 
 It asks nothing itself, but on Wayland and on macOS the system asks the person. Tell them so before
 you run it, and leave the answer to them. GNOME's dialog says that an app wants to share the screen,
-without naming JobOS. With one screen that is chosen already, and Share is all it takes. macOS asks
-[for the microphone and for the screen](../helpers/macos/README.md#permissions). The command waits
-some minutes for the answer, so let it run for ten. After a no, or no answer, `jobos client allow`
-has the system ask again. Run it once the person wants that.
+without naming JobOS. If the computer has one screen, it is chosen already, and Share is all it
+takes. macOS asks [for the microphone and for the screen](../helpers/macos/README.md#permissions).
+The command waits some minutes for the answer, so let it run for ten. After a no, or no answer,
+`jobos client allow` has the system ask again. Run it once the person wants that.
 
 For a server on another computer the person runs `jobos setup` in a terminal of their own instead.
 It asks for a line with a code that is not for you to read
@@ -143,7 +143,7 @@ Tell the person this, and you are done:
 - [Removing JobOS](../README.md#removing-jobos) has the lines that remove it. If you run them for
   the person one day, tell them where their data lies, which `jobos paths` names, and delete none
   of it: that is theirs to decide.
-- No agent uses the recordings yet. What one reads of them goes to the provider of its model. If
+- No agent uses the recordings yet. What such an agent reads goes to the provider of its model. If
   the person asks for one, the README says how for
   [Hermes](../README.md#giving-a-hermes-agent-the-recordings) and for
   [others](../README.md#giving-another-agent-the-recordings). The sign-in at the provider is theirs.
