@@ -28,6 +28,12 @@ VIEW = re.compile(r'\{ name: "(\w+)", label: "([^"]+)", file: "\./([\w.]+)",\s*'
 # its value, and the end of what such a line began.
 OUTSIDE = re.compile(r"^(import |export (async )?function |(async )?function |const |let |[})\]])")
 
+# The names by which a script reads a clock or a calendar, or writes a day or a time.
+CLOCK = re.compile(
+    r"\b(?:Intl|Date|Temporal|performance|timeStamp|lastModified|valueAsDate|valueAsNumber"
+    r"|getTime|getTimezoneOffset|get(?:UTC)?(?:FullYear|Month|Date|Day|Hours|Minutes|Seconds)"
+    r"|to(?:Locale|(?:Date|Time|ISO|UTC|GMT)String)\w*)\b")
+
 
 def code(name):
     """A script without its comments, which may name what the script itself must not hold."""
@@ -88,6 +94,16 @@ class Modules(unittest.TestCase):
         for name, _ in page.FILES.values():
             with self.subTest(file=name):
                 self.assertNotIn("//", read(name))
+
+    def test_no_file_of_the_page_but_the_clock_reads_or_formats_a_time(self):
+        """So every time on the page goes by one clock, whichever that is."""
+        for name in SCRIPTS:
+            with self.subTest(script=name):
+                found = sorted(set(CLOCK.findall(code(name))))
+                if name == "clock.js":
+                    self.assertLessEqual({"Date", "Intl"}, set(found))
+                else:
+                    self.assertEqual(found, [])
 
     def test_a_view_is_imported_in_one_place_and_is_a_file_that_the_server_gives_out(self):
         for name in SCRIPTS:

@@ -1,0 +1,392 @@
+"""The page's clock (`clock.js`) in a headless Chrome: how it reckons with a clock that is put
+forward or back, and how it goes by the time zone of a job.
+
+The clocks are the made-up ones of `clock_changes.json` (`tests/clock_case.py`), whose numbers hold
+for everything that reckons with the clock of a job. The page's functions take a clock as a function
+from a moment to the offset, and the steps make one of the numbers of each case. No browser has such
+a clock among its time zones. So where a test is about what the page reads from the browser or
+writes with it, the steps change what the browser's own formats show.
+
+A text with an offset is built from the numbers of the file, and a time in the reader's language by
+the browser. How the clock goes where no job was chosen is in `tests/test_page_views_browser.py`,
+whose way of driving the page this module uses.
+
+Where no Chrome is found, or the one found does not start, the tests are skipped.
+"""
+
+import json
+import unittest
+from dataclasses import replace
+from datetime import date, timedelta
+
+from tests.clock_case import CASES, FILE, NOBODYS_ZONE, signed
+from tests.test_page2_bars import DAY
+from tests.test_page_browser import chrome
+from tests.test_page_views_browser import Viewed
+
+HOUR = 3600
+AT = DAY + 10 * HOUR + 15 * 60 + 30     # 2026-03-14 10:15:30 UTC
+
+# By how many seconds the clock of that one zone is behind UTC, as its name says in hours.
+BEHIND = int(NOBODYS_ZONE.rpartition("+")[2]) * HOUR
+
+CASE = {case.name: case for case in CASES}
+BACK = CASE["back at 3:00"]
+FORWARD = CASE["forward from 23:30 to 0:30"]
+
+# The same clock, but put back over midnight: at 1:00 of 2026-10-30 it shows 23:00 once more.
+OVER = replace(BACK, change=BACK.change + (5 * 24 - 2) * HOUR, after=BACK.before - 2 * HOUR)
+
+
+def shown(case, moment):
+    """The time that the clock of a case shows at a moment, HH:MM:SS."""
+    return case.written(moment, "%H:%M:%S ").split()[0]
+
+
+def hour(case, start, number, twice):
+    """An hour as the page gives it: with the offset behind its name where it comes twice."""
+    return {"start": start, "name": f"{number} {signed(case.offset(start))}" if twice
+            else f"{number}"}
+
+
+def reckoned(case):
+    """What the function of that name in the steps has to find for a case."""
+    day = date.fromisoformat(case.day)
+    changes = [case.change] if case.change is not None else []
+    return {
+        "day": [case.begins, case.ends],
+        "dates": [f"{day + timedelta(days=by)}" for by in (-1, 0, 0, 1)],
+        "hours": [hour(case, one.start, one.hour, one.twice) for one in case.hours],
+        "shown": [shown(case, one.start) for one in case.hours],
+        # Of a time that comes twice the page gives both moments, and whoever typed it chooses.
+        "typed": [{"moments": list(one.moments), "read": list(one.moments) or [one.read]}
+                  for one in case.typed],
+        # A change with which the day begins is none within it.
+        "turns": [[one for one in changes if one != case.begins], changes]}
+
+
+class Clocked(Viewed):
+    """A page whose steps have `clock.js` as `clock` and the cases of the file as `CASES`."""
+
+    BEGIN = """
+    const clock = await import("/page/clock.js");
+    const CASES = /*CASES*/;
+    /* The clock of a case, as the page's functions take one. */
+    function by(one) {
+      return function (moment) {
+        return one.change === null || moment < one.change ? one.before : one.after;
+      };
+    }
+    /* What the page reckons of a case, with the clock that it is given or with its own. */
+    function reckoned(one, offset) {
+      return {
+        day: [clock.startOf(one.day, offset), clock.startOf(clock.moved(one.day, 1), offset)],
+        dates: [one.begins - 1, one.begins, one.ends - 0.25, one.ends].map(function (moment) {
+          return clock.dayOf(moment, offset);
+        }),
+        hours: clock.hours(one.day, offset),
+        shown: one.hours.map(function (hour) { return clock.wall(hour[0], offset); }),
+        typed: one.typed.map(function (typed) {
+          const parts = typed.time.split("T");
+          return { moments: clock.moments(Date.parse(typed.time + "Z") / 1000, offset),
+                   read: clock.read(parts[0], parts[1], offset) };
+        }),
+        turns: [[one.begins, one.ends], [one.begins - 400 * 86400, one.ends + 400 * 86400]].map(
+          function (stretch) { return clock.turns(stretch[0], stretch[1], offset); })
+      };
+    }
+    """
+
+    @classmethod
+    def steps(cls):
+        cases = json.loads(FILE.read_text(encoding="utf-8"))["cases"]
+        steps = cls.BEGIN + cls.STEPS
+        for name, value in {"CASES": cases, **cls.given()}.items():
+            steps = steps.replace(f"/*{name}*/", json.dumps(value))
+        return steps
+
+    @classmethod
+    def given(cls):
+        """What else the steps are given, by the name that stands for it in them."""
+        return {}
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Reckoned(Clocked):
+    """What the page reckons with the made-up clocks."""
+
+    STEPS = """
+    seen.cases = CASES.map(function (one) { return reckoned(one, by(one)); });
+    seen.stretches = /*STRETCHES*/.map(function (one) {
+      return clock.marks(one.first, one.last, by(one));
+    });
+    seen.over = ["2026-10-29", "2026-10-30"].map(function (day) {
+      return clock.hours(day, by(/*OVER*/));
+    });
+    seen.missing = /*MISSING*/.map(function (typed) {
+      const offset = by(CASES.filter(function (one) { return one.name === typed[0]; })[0]);
+      return clock.read(typed[1], typed[2], offset).map(function (moment) {
+        return [moment, clock.dayOf(moment, offset), clock.wall(moment, offset)];
+      });
+    });
+    function read(text) {
+      return clock.read("2026-03-14", text, by(CASES[0]));
+    }
+    seen.read = ["00:00", "10:15", "10:15:30", "23:59:59"].map(read);
+    seen.unread = ["", null, "24:00", "10:60", "10:15:60", "9:15", "1015", "10:15:30.5", " 10:15",
+      "10:15 ", "noon"].map(read).concat([clock.read("2026-02-30", "10:15", by(CASES[0]))]);
+    """
+
+    # Stretches around a change of a clock. Each begins and ends so many hours after the change. Of
+    # each of its hours stand there when it begins, counted in the same way, what the clock shows
+    # then, and whether it shows that hour before the change and after it.
+    STRETCHES = (
+        ("over the change", BACK, -1.5, 1.5,
+         [(-1.5, 1, False), (-1, 2, True), (0, 2, True), (1, 3, False)]),
+        ("from the change on", BACK, 0, 2, [(0, 2, True), (1, 3, False)]),
+        ("up to the change", BACK, -1, 0, [(-1, 2, True)]),
+        ("with the same hours of the day before", BACK, -26, 2,
+         [*((begins, (begins + 27) % 24, False) for begins in range(-26, -1)),
+          (-1, 2, True), (0, 2, True), (1, 3, False)]),
+        ("over a change within an hour", FORWARD, -1.5, 1.5,
+         [(-1.5, 22, False), (-0.5, 23, False), (0, 0, False), (0.5, 1, False)]))
+
+    # Times that a day has not, and what the clock shows at the moment as which each is read.
+    MISSING = (
+        ("forward at 2:00", "2026-03-29", "02:30", ["2026-03-29", "03:30:00"]),
+        ("forward at midnight", "2026-04-24", "00:00", ["2026-04-24", "01:00:00"]),
+        ("forward from 23:30 to 0:30", "2026-05-08", "23:45", ["2026-05-09", "00:45:00"]),
+        ("forward by half an hour at 2:00", "2026-10-04", "02:10:05", ["2026-10-04", "02:40:05"]))
+
+    @classmethod
+    def given(cls):
+        def numbers(case, **more):
+            return {"before": case.before, "change": case.change, "after": case.after, **more}
+        return {"OVER": numbers(OVER), "MISSING": [one[:3] for one in cls.MISSING],
+                "STRETCHES": [numbers(case, first=case.change + first * HOUR,
+                                      last=case.change + last * HOUR)
+                              for _, case, first, last, _ in cls.STRETCHES]}
+
+    def test_the_clock_gives_the_numbers_of_the_made_up_changes(self):
+        """When a day begins and ends, its hours and which of them come twice, the moments of a
+        time that a person types, and the moment at which the offset changes."""
+        for case, seen in zip(CASES, self.seen["cases"], strict=True):
+            with self.subTest(case=case.name):
+                self.assertEqual(seen, reckoned(case))
+
+    def test_an_hour_that_comes_twice_says_so_also_where_a_stretch_has_only_one_of_the_two(self):
+        """One that a stretch has on two days does not come twice. An hour begins with a change of
+        the clock too, whatever the clock shows then."""
+        for one, seen in zip(self.STRETCHES, self.seen["stretches"], strict=True):
+            name, case, _, _, hours = one
+            with self.subTest(stretch=name):
+                self.assertEqual(seen, [hour(case, case.change + begins * HOUR, number, twice)
+                                        for begins, number, twice in hours])
+
+    def test_a_clock_that_is_put_back_over_midnight_shows_an_hour_of_each_day_twice(self):
+        """The new day has begun by then and does not end again, so it has the last hour of the day
+        before once more. Its own last hour comes once."""
+        old, new = self.seen["over"]
+        midnight = OVER.change - HOUR
+        self.assertEqual(old, [hour(OVER, midnight + (number - 24) * HOUR, number, number == 23)
+                               for number in range(24)])
+        self.assertEqual(new, [
+            hour(OVER, midnight, 0, True), hour(OVER, OVER.change, 23, True),
+            hour(OVER, OVER.change + HOUR, 0, True),
+            *(hour(OVER, OVER.change + (number + 1) * HOUR, number, False)
+              for number in range(1, 24))])
+
+    def test_a_time_that_the_day_has_not_is_read_by_the_offset_before_and_shown_as_another(self):
+        for (name, day, text, became), seen in zip(self.MISSING, self.seen["missing"], strict=True):
+            with self.subTest(case=name):
+                [[moment, *shows]] = seen
+                self.assertEqual(shows, became)
+                self.assertGreaterEqual(moment, CASE[name].change)
+
+    def test_a_typed_time_has_minutes_or_seconds_and_nothing_else_is_read(self):
+        self.assertEqual(self.seen["read"], [[DAY], [AT - 30], [AT], [DAY + 86399]])
+        self.assertEqual(self.seen["unread"], [[]] * 12)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Written(Clocked):
+    """What the page reads from the browser and writes with it, where the browser shows the
+    made-up clocks."""
+
+    STEPS = """
+    const FORMS = {
+      time: { hour: "2-digit", minute: "2-digit", second: "2-digit" },
+      minute: { hour: "2-digit", minute: "2-digit" },
+      when: { dateStyle: "medium", timeStyle: "short" }
+    };
+    const alone = {};
+    Object.keys(FORMS).forEach(function (name) {
+      alone[name] = new Intl.DateTimeFormat(undefined,
+        Object.assign({ timeZone: "UTC" }, FORMS[name])).format;
+    });
+    clock.chosen({ slug: "acme", name: "Acme Ltd", zone: "UTC" });
+
+    /* From here on the browser shows of a moment what a clock of UTC shows later by the offset of
+       the case, which is what the clock of the case shows. */
+    let offset = null;
+    function later(moment) {
+      return moment + offset(moment / 1000) * 1000;
+    }
+    const formats = Intl.DateTimeFormat.prototype;
+    const format = Object.getOwnPropertyDescriptor(formats, "format").get;
+    const parts = formats.formatToParts;
+    Object.defineProperty(formats, "format", { get: function () {
+      const whole = format.call(this);
+      return function (moment) { return whole(later(moment)); };
+    } });
+    formats.formatToParts = function (moment) { return parts.call(this, later(moment)); };
+
+    seen.cases = CASES.map(function (one, number) {
+      offset = by(one);
+      return reckoned(one);
+    });
+    seen.around = /*AROUND*/.map(function (moments, number) {
+      offset = by(CASES[number]);
+      return moments.map(function (moment) {
+        const found = { offset: clock.offset(moment) };
+        Object.keys(FORMS).forEach(function (name) {
+          found[name] = [alone[name](later(moment * 1000)), clock[name](moment)];
+        });
+        return found;
+      });
+    });
+    """
+
+    @staticmethod
+    def again(case):
+        """How many seconds the clock of a case shows a second time after its change."""
+        return max(0, case.before - case.after) if case.change is not None else 0
+
+    @classmethod
+    def around(cls, case):
+        """Moments at both ends of what the clock shows twice, and beside them and within a
+        second. Where it shows nothing twice, they are around the change, or around the day."""
+        change = case.begins if case.change is None else case.change
+        again = cls.again(case)
+        return [0, *(change + away for away in (
+            -again - 1, -again, -again + 0.25, -1, -0.25, 0, again - 1, again - 0.25, again))]
+
+    @classmethod
+    def given(cls):
+        return {"AROUND": [cls.around(case) for case in CASES]}
+
+    def test_the_clock_reckons_with_what_the_browser_shows(self):
+        """The same numbers follow where no function is given to reckon with."""
+        for case, seen in zip(CASES, self.seen["cases"], strict=True):
+            with self.subTest(case=case.name):
+                self.assertEqual(seen, reckoned(case))
+        for case, seen in zip(CASES, self.seen["around"], strict=True):
+            with self.subTest(case=case.name):
+                self.assertEqual([one["offset"] for one in seen],
+                                 [case.offset(moment) for moment in self.around(case)])
+
+    def test_a_time_that_comes_twice_is_written_with_its_offset_and_no_other_one_is(self):
+        """A time, one without seconds, and one with its day, each in the reader's language."""
+        for case, seen in zip(CASES, self.seen["around"], strict=True):
+            again = self.again(case)
+            for moment, found in zip(self.around(case), seen, strict=True):
+                twice = again and case.change - again <= moment < case.change + again
+                for name in ("time", "minute", "when"):
+                    alone, written = found[name]
+                    with self.subTest(case=case.name, moment=moment, form=name):
+                        self.assertEqual(written, f"{alone} {signed(case.offset(moment))}"
+                                         if twice else alone)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Chosen(Clocked):
+    """The clock of the job that is chosen, in a browser on another one."""
+
+    ZONES = {"behind": NOBODYS_ZONE, "none": None, "unknown": "Nowhere/Town", "utc": "UTC"}
+
+    STEPS = """
+    const at = /*AT*/;
+    const zones = /*ZONES*/;
+    function says(at) {
+      return {
+        whose: clock.whose(), offset: clock.offset(at), dayOf: clock.dayOf(at),
+        wall: clock.wall(at), startOf: clock.startOf("2026-03-14"),
+        read: clock.read("2026-03-14", "10:15:30"), time: clock.time(at), minute: clock.minute(at),
+        when: clock.when(at), hour: clock.hour(at), longDay: clock.longDay("2026-03-14")
+      };
+    }
+    /* What a format of the browser itself writes, by a zone or by the browser's own clock. */
+    function writes(form, moment, zone) {
+      return new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: zone }, form))
+        .format(moment * 1000);
+    }
+    function written(moment, zone) {
+      return {
+        time: writes({ hour: "2-digit", minute: "2-digit", second: "2-digit" }, moment, zone),
+        minute: writes({ hour: "2-digit", minute: "2-digit" }, moment, zone),
+        when: writes({ dateStyle: "medium", timeStyle: "short" }, moment, zone),
+        hour: writes({ hour: "numeric" }, moment, zone),
+        longDay: writes({ weekday: "long", year: "numeric", month: "long", day: "numeric" },
+          /*DAY*/, "UTC")
+      };
+    }
+    /* What the clock of the browser itself says, by its own calendar. */
+    function own() {
+      const date = new Date(at * 1000);
+      return Object.assign(written(at, undefined), {
+        offset: 0 - 60 * date.getTimezoneOffset(),
+        dayOf: [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(function (part) {
+          return String(part).padStart(2, "0");
+        }).join("-"),
+        startOf: new Date(2026, 2, 14).getTime() / 1000
+      });
+    }
+    seen.own = own();
+    seen.behind = written(at - /*BEHIND*/, "UTC");
+    seen.utc = written(at, "UTC");
+    /* Each is chosen after the job whose zone is known, of which nothing may stay. */
+    seen.chosen = {};
+    Object.keys(zones).forEach(function (name) {
+      clock.chosen({ slug: "globex", name: "globex", zone: zones.behind });
+      clock.chosen({ slug: "acme", name: "Acme Ltd", zone: zones[name] });
+      seen.chosen[name] = says(at);
+    });
+    seen.text = [String(at), at + ".250"].map(says);
+    """
+
+    @classmethod
+    def given(cls):
+        return {"AT": AT, "ZONES": cls.ZONES, "BEHIND": BEHIND}
+
+    def says(self, name, **wanted):
+        seen = self.seen["chosen"][name]
+        self.assertEqual({one: seen[one] for one in wanted}, wanted)
+
+    def test_every_time_is_the_jobs_where_it_has_a_zone(self):
+        """The time of a moment and its day, the first second of a day, and a time that is typed,
+        while the browser goes by another clock."""
+        self.says("behind", offset=-BEHIND, dayOf="2026-03-13", wall="22:15:30",
+                  startOf=DAY + BEHIND, read=[AT + BEHIND], **self.seen["behind"])
+        self.says("utc", offset=0, dayOf="2026-03-14", wall="10:15:30", startOf=DAY, read=[AT],
+                  **self.seen["utc"])
+        self.assertNotEqual(self.seen["behind"]["time"], self.seen["utc"]["time"])
+
+    def test_a_moment_can_be_the_text_that_an_address_has(self):
+        self.assertEqual(self.seen["text"], [self.seen["chosen"]["utc"]] * 2)
+
+    def test_without_a_zone_that_the_browser_knows_the_times_are_the_browsers(self):
+        for name in ("none", "unknown"):
+            with self.subTest(zone=name):
+                self.says(name, **self.seen["own"])
+
+    def test_it_says_whose_clock_it_is(self):
+        self.assertEqual({name: seen["whose"] for name, seen in self.seen["chosen"].items()}, {
+            "behind": f"Times are acme's clock ({NOBODYS_ZONE}).",
+            "none": "Times are this browser's clock: acme has no time zone yet.",
+            "unknown": "Times are this browser's clock, because it does not know the time zone "
+                       "Nowhere/Town.",
+            "utc": "Times are acme's clock (UTC)."})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,115 +1,278 @@
 /* The page's clock: no other file of its script reads one, and none writes a day or a time.
 
-   A moment is a number of seconds since 1970, and a day is a text such as 2026-03-14. Both go by
-   the clock and the calendar of the computer on which the browser runs, and a time is written as
-   the reader's language writes it.
+   It goes by the time zone of the job that was chosen, and by the clock of the computer on which
+   the browser runs where none was, where the job has no zone, and where the browser does not know
+   it. A time is written as the reader's language writes it.
 
-   A day is from one midnight of that calendar to the next, which is 23 or 25 hours on the two
-   days of a year on which the clocks are changed. So a day is always found by its date and never
-   by adding 24 hours. */
+   A moment is a number of seconds since 1970, and a day is a text such as 2026-03-14. An address
+   has a moment as a text, and what writes a time or asks for the day of a moment takes that too.
+   What the clock shows at a moment is reckoned as a number as well: the date and time, read as if
+   it were UTC. The two are apart by the offset, and everything else follows from that. So each
+   function that reckons takes a function from a moment to its offset as its last argument, and goes
+   by the page's own (`offset`) where it gets none.
 
-const seconds = new Intl.DateTimeFormat(undefined,
-  { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const minutes = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const hours = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
-const days = new Intl.DateTimeFormat(undefined,
-  { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-const dated = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+   Clocks are put forward and back. A day can have 23 or 25 hours then, so a day is always found by
+   its date and never by adding 24 hours. A date and time can be no moment or two, and one that is
+   two is written with its offset. */
 
-function dateAt(moment) {
-  return new Date(moment * 1000);
+const HOUR = 3600;
+
+/* No clock is further from UTC than this many seconds, and none is changed twice within twice that
+   time. So the offsets this long before and after a date and time, read as if it were UTC, are the
+   only two by which the clock can show it. */
+const FURTHEST = 15 * HOUR;
+
+/* The forms in which the page writes a time and a day. */
+const FORMS = {
+  time: { hour: "2-digit", minute: "2-digit", second: "2-digit" },
+  minute: { hour: "2-digit", minute: "2-digit" },
+  when: { dateStyle: "medium", timeStyle: "short" },
+  hour: { hour: "numeric" },
+  day: { weekday: "long", year: "numeric", month: "long", day: "numeric" }
+};
+
+/* The form that the offset is read from. Nobody sees it, and it is the same in every language. */
+const NUMBERS = {
+  calendar: "gregory", numberingSystem: "latn", hourCycle: "h23", year: "numeric",
+  month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric"
+};
+
+/* The job that was chosen, whether the browser knows its zone, and the formats by the clock that
+   the page goes by. */
+let whom = null;
+let known = true;
+let shows = formats();
+
+/* The formats by a zone, and by the browser's own clock without one. Raises an error for a zone
+   that the browser does not know. */
+function formats(zone) {
+  const made = {
+    numbers: new Intl.DateTimeFormat("en", Object.assign({ timeZone: zone }, NUMBERS))
+  };
+  Object.keys(FORMS).forEach(function (name) {
+    made[name] = new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: zone }, FORMS[name]));
+  });
+  return made;
 }
+
+/* Go by the clock of this job from now on, which has a `slug` and a `zone` as `page.job()` gives
+   them. Whether the browser knows the zone is asked by making a format with it, because its own
+   list of names can lack one that it knows. */
+export function chosen(job) {
+  const zone = job.zone || undefined;
+  whom = job;
+  try {
+    shows = formats(zone);
+    known = true;
+  } catch (error) {
+    shows = formats();
+    known = false;
+  }
+}
+
+/* Whose clock the times of the page go by. */
+export function whose() {
+  if (!whom) {
+    return "Times are this browser's clock.";
+  }
+  if (!whom.zone) {
+    return "Times are this browser's clock: " + whom.slug + " has no time zone yet.";
+  }
+  return known ? "Times are " + whom.slug + "'s clock (" + whom.zone + ")."
+    : "Times are this browser's clock, because it does not know the time zone " + whom.zone + ".";
+}
+
+/* Reckoning */
 
 function two(number) {
   return (number < 10 ? "0" : "") + number;
 }
 
-function written(date) {
-  return date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
+/* An offset as it stands behind a time: hours and minutes with their sign. */
+function signed(seconds) {
+  const minutes = Math.floor(Math.abs(seconds) / 60);
+  return (seconds < 0 ? "-" : "+") + two(Math.floor(minutes / 60)) + ":" + two(minutes % 60);
 }
 
-/* The midnight at which a day begins. Null for a text that is no day of the calendar. */
+/* What the clock shows at a moment, as a `Date` that has it by UTC. */
+function dateAt(moment, clock) {
+  return new Date((Number(moment) + clock(moment)) * 1000);
+}
+
+/* The day of such a `Date`. */
+function written(date) {
+  return date.getUTCFullYear() + "-" + two(date.getUTCMonth() + 1) + "-" + two(date.getUTCDate());
+}
+
+/* The 0:00 of a day as such a `Date`. Null for a text that is no day of the calendar. */
 function dateOf(day) {
   const found = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day || "");
   if (!found) {
     return null;
   }
-  const date = new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]));
+  const date = new Date(Date.UTC(Number(found[1]), Number(found[2]) - 1, Number(found[3])));
   return written(date) === day ? date : null;
 }
 
-/* Whose clock the times of the page go by. */
-export function whose() {
-  return "Times are this browser's clock.";
-}
-
-/* How many seconds the clock is ahead of UTC at a moment, and below 0 where it is behind. */
+/* How many seconds the clock is ahead of UTC at a moment, and below 0 where it is behind: by so
+   much what the browser shows of the moment, read as if it were UTC, is later than the moment. */
 export function offset(moment) {
-  return -60 * dateAt(moment).getTimezoneOffset();
+  const second = Math.floor(moment);
+  const shown = {};
+  shows.numbers.formatToParts(second * 1000).forEach(function (part) {
+    shown[part.type] = Number(part.value);
+  });
+  return Date.UTC(shown.year, shown.month - 1, shown.day, shown.hour, shown.minute,
+    shown.second) / 1000 - second;
 }
 
-/* Hours, minutes and seconds. */
-export function time(moment) {
-  return seconds.format(dateAt(moment));
+/* The moments at which the clock shows a date and time, which is given in seconds as if it were
+   UTC. That is one for most, none where the clock is put forward over it, and two in the order of
+   time where it comes twice. */
+export function moments(shown, clock = offset) {
+  const before = clock(shown - FURTHEST);
+  const after = clock(shown + FURTHEST);
+  return (before === after ? [before] : [before, after]).filter(function (ahead) {
+    return clock(shown - ahead) === ahead;
+  }).map(function (ahead) {
+    return shown - ahead;
+  });
 }
 
-/* Hours and minutes. */
-export function minute(moment) {
-  return minutes.format(dateAt(moment));
+/* The first second after `first` that has another offset than `first`. `last` has another one. */
+function changed(first, last, clock) {
+  const before = clock(first);
+  while (last - first > 1) {
+    const middle = Math.floor((first + last) / 2);
+    if (clock(middle) === before) {
+      first = middle;
+    } else {
+      last = middle;
+    }
+  }
+  return last;
 }
 
-/* A day and a time. */
-export function when(moment) {
-  return dated.format(dateAt(moment));
-}
-
-/* The hour alone, as it stands under a bar. */
-export function hour(moment) {
-  return hours.format(dateAt(moment));
-}
-
-/* A day in words. */
-export function longDay(day) {
-  return days.format(dateOf(day));
+/* The moments between `first` and `last` at which the clock is changed: each is the first second
+   that has another offset than the second before it. */
+export function turns(first, last, clock = offset) {
+  const found = [];
+  const end = Math.ceil(last) - 1;
+  for (let from = Math.floor(first); from < end; from += 2 * FURTHEST) {
+    const to = Math.min(from + 2 * FURTHEST, end);
+    if (clock(from) !== clock(to)) {
+      found.push(changed(from, to, clock));
+    }
+  }
+  return found;
 }
 
 /* The day on which a moment lies, or today where none is given. */
-export function dayOf(moment) {
-  return written(moment === undefined ? new Date() : dateAt(moment));
-}
-
-/* The first second of a day. Null for a text that is no day. */
-export function startOf(day) {
-  const date = dateOf(day);
-  return date && Math.floor(date.getTime() / 1000);
+export function dayOf(moment = Date.now() / 1000, clock = offset) {
+  return written(dateAt(moment, clock));
 }
 
 /* Another day, `by` days later, or earlier where the number is below 0. */
 export function moved(day, by) {
   const date = dateOf(day);
-  return written(new Date(date.getFullYear(), date.getMonth(), date.getDate() + by));
+  date.setUTCDate(date.getUTCDate() + by);
+  return written(date);
 }
 
-/* The moments between `first` and `last` at which the clock is changed: each is the first second
-   that has another offset than the second before it. No clock is changed twice within an hour, so
-   one second of every hour is looked at, and the change is then found between two of them. */
-export function turns(first, last) {
+/* The first second of a day, which is the first at which the clock shows its date. Null for a text
+   that is no day. */
+export function startOf(day, clock = offset) {
+  const date = dateOf(day);
+  if (!date) {
+    return null;
+  }
+  const shown = date.getTime() / 1000;
+  const found = moments(shown, clock);
+  /* Where the clock is put forward over midnight, the day begins with that change. Midnight would
+     lie before the change by the later offset, and not before it by the earlier one. */
+  return found.length ? found[0]
+    : changed(shown - clock(shown + FURTHEST), shown - clock(shown - FURTHEST), clock);
+}
+
+/* The hours of a day in the order of time, each as `{ start, name }`. */
+export function hours(day, clock = offset) {
+  return marks(startOf(day, clock), startOf(moved(day, 1), clock), clock);
+}
+
+/* The same for any other stretch. An hour begins with the stretch, where the clock shows a full
+   hour, and where the clock is changed, and it ends where the next one begins. Its name is the hour
+   that the clock shows then, `0` to `23`. Where the clock shows that hour before a change and after
+   it, the offset stands behind the name, also when only one of the two lies in the stretch. */
+export function marks(first, last, clock = offset) {
+  const changes = turns(first - 2 * FURTHEST, last + 2 * FURTHEST, clock);
   const found = [];
-  const end = Math.ceil(last) - 1;
-  for (let from = Math.floor(first); from < end; from += 3600) {
-    let before = from;
-    let after = Math.min(from + 3600, end);
-    if (offset(before) !== offset(after)) {
-      while (after - before > 1) {
-        const middle = Math.floor((before + after) / 2);
-        if (offset(middle) === offset(from)) {
-          before = middle;
-        } else {
-          after = middle;
-        }
-      }
-      found.push(after);
-    }
+  let start = first;
+  while (start < last) {
+    const ahead = clock(start);
+    const full = Math.floor((start + ahead) / HOUR) * HOUR;
+    const twice = changes.some(function (change) {
+      return full < change + clock(change - 1) && change + clock(change) < full + HOUR;
+    });
+    found.push({ start: start,
+      name: new Date(full * 1000).getUTCHours() + (twice ? " " + signed(ahead) : "") });
+    start = Math.min.apply(null, changes.filter(function (change) {
+      return change > start;
+    }).concat(full + HOUR - ahead));
   }
   return found;
+}
+
+/* The moments of a time that a person typed for a day, 10:15 or 10:15:30, and none for any other
+   text. A time that comes twice on the day has two, in the order of time. One that the day has not
+   is read by the offset before the change, and `wall` gives another time for that moment. */
+export function read(day, text, clock = offset) {
+  const found = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(text);
+  const date = dateOf(day);
+  if (!found || !date) {
+    return [];
+  }
+  const shown = date.getTime() / 1000 + Number(found[1]) * HOUR + Number(found[2]) * 60 +
+    Number(found[3] || 0);
+  const all = moments(shown, clock);
+  return all.length ? all : [shown - clock(shown - FURTHEST)];
+}
+
+/* The same way back: the time that the clock shows at a moment, HH:MM:SS, for a field. */
+export function wall(moment, clock = offset) {
+  const date = dateAt(moment, clock);
+  return [date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds()].map(two).join(":");
+}
+
+/* Writing */
+
+/* A time in one of the forms, with its offset behind it where it comes twice. */
+function told(form, moment) {
+  const ahead = offset(moment);
+  const twice = moments(Number(moment) + ahead).length > 1;
+  return shows[form].format(moment * 1000) + (twice ? " " + signed(ahead) : "");
+}
+
+/* Hours, minutes and seconds. */
+export function time(moment) {
+  return told("time", moment);
+}
+
+/* Hours and minutes. */
+export function minute(moment) {
+  return told("minute", moment);
+}
+
+/* A day and a time. */
+export function when(moment) {
+  return told("when", moment);
+}
+
+/* The hour alone, as it stands under a bar. It never has an offset: `marks` tells two apart. */
+export function hour(moment) {
+  return shows.hour.format(moment * 1000);
+}
+
+/* A day in words. */
+export function longDay(day) {
+  return shows.day.format(startOf(day) * 1000);
 }

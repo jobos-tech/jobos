@@ -31,7 +31,7 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # beyond its line writes the new number there, so that somebody notices when the page grows. No
 # line has room in advance.
 SIZES = {
-    "clock.js": 4_000,
+    "clock.js": 11_000,
     "common.js": 10_000,
     "index.html": 5_000,
     "page.css": 16_000,
@@ -393,7 +393,7 @@ class Files(unittest.TestCase):
         self.assertIn('const ORDER = ["ready", "working", "new"];', self.script)
 
     def test_a_day_is_found_by_its_date_and_never_by_adding_24_hours(self):
-        self.assertIn("date.getDate() + by", read("clock.js"))
+        self.assertIn("date.getUTCDate() + by", read("clock.js"))
         self.assertIn("state.end = startOf(moved(day, 1));", read("timeline.js"))
         self.assertNotIn("86400", self.script)
         self.assertEqual(re.findall(r"\b24\s*\*|\*\s*24\b", self.script), [])
@@ -415,19 +415,33 @@ class Files(unittest.TestCase):
 
     def test_every_time_is_written_as_the_readers_language_writes_it(self):
         """The hours under the bars too. Written in one way for every reader, they would
-        say 15 beside a meeting at 3 PM. One file has the formats and reads the clock."""
-        for name in SCRIPTS:
-            if name != "clock.js":
-                with self.subTest(script=name):
-                    self.assertNotRegex(read(name), r"\bIntl\b|\bnew Date\b|\bDate\.")
-        written = re.findall(r"new Intl\.DateTimeFormat\(([^,]+),", self.script)
-        self.assertEqual(written, ["undefined"] * 5, "a time, a time without seconds, an "
-                         "hour, a day and a day with its time, each in the browser's own "
-                         "language")
+        say 15 beside a meeting at 3 PM. One format is the same for everybody: the offset is
+        read from its numbers, and nothing is written with it."""
+        made = re.findall(r"new Intl\.DateTimeFormat\(([^,]+),.*?([A-Z]{2,})", self.script)
+        self.assertEqual(made, [('"en"', "NUMBERS"), ("undefined", "FORMS")])
+        lists = dict(re.findall(r"^const (\w+) = \{\n(.*?)\n\};", read("clock.js"),
+                                re.DOTALL | re.MULTILINE))
+        self.assertEqual(re.findall(r"^  (\w+): \{", lists["FORMS"], re.MULTILINE),
+                         ["time", "minute", "when", "hour", "day"],
+                         "a time, a time without seconds, a day with its time, an hour and a day")
+        self.assertIn('calendar: "gregory", numberingSystem: "latn", hourCycle: "h23"',
+                      lists["NUMBERS"])
+        self.assertEqual(re.findall(r"\bshows(\S+?)\(", self.script),
+                         [".numbers.formatToParts", "[form].format", ".hour.format", ".day.format"])
         for other in ("getHours", "getMinutes", "getSeconds", "toLocale", "toISOString",
                       "toTimeString", "hour12", "hourCycle"):
             with self.subTest(other=other):
-                self.assertNotIn(other, self.script)
+                self.assertNotIn(other, self.script.replace(lists["NUMBERS"], ""))
+
+    def test_no_day_and_no_time_is_that_of_the_browsers_own_calendar(self):
+        """The page goes by the clock of a job, and a `Date` without the word UTC goes by that of
+        the browser. In a test the browser is on UTC, where the two say the same, so this is held by
+        reading the script."""
+        self.assertNotRegex(self.script, r"\b[gs]et(FullYear|Month|Date|Day|Hours|Minutes|Seconds"
+                                         r"|TimezoneOffset)\b")
+        for made in re.findall(r"\bnew Date\((.*)", self.script):
+            with self.subTest(made=made):
+                self.assertRegex(made, r"^Date\.UTC\(|^[^,]* \* 1000\)", "a moment, or by UTC")
 
     def test_every_error_is_a_sentence_that_says_what_to_do(self):
         """A command at the end of one stands after a colon and has no period behind it, so that

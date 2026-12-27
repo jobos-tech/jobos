@@ -1402,8 +1402,8 @@ class Tickets(Viewed):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Clocks(Viewed):
-    """`clock.js`, by the clock of the browser, which is that of UTC here. One that is changed
-    stands in for it where a test asks when it is."""
+    """`clock.js` where no job was chosen: by the clock of the browser, which is that of UTC here.
+    A test that asks when a clock is changed gives it one that is."""
 
     TURN = DAY + 3 * 3600 + 1234
 
@@ -1418,13 +1418,12 @@ class Clocks(Viewed):
     seen.none = [null, "", "2026-02-30", "2026-3-14", "today"].map(clock.startOf);
     seen.steady = [clock.offset(day), clock.turns(day, day + 86400)];
     /* A clock that no place has: at that moment it is put back by one second. */
-    Date.prototype.getTimezoneOffset = function () {
-      return this.getTime() < turn * 1000 ? 0 : 1 / 60;
-    };
-    seen.offsets = [clock.offset(turn - 1), clock.offset(turn)];
+    function changed(moment) {
+      return moment < turn ? 0 : -1;
+    }
     seen.turns = [[day, day + 86400], [turn - 1, turn + 1], [turn - 0.5, turn + 0.5],
       [turn, day + 86400], [day, turn]].map(function (stretch) {
-        return clock.turns(stretch[0], stretch[1]);
+        return clock.turns(stretch[0], stretch[1], changed);
       });
     """
 
@@ -1440,9 +1439,8 @@ class Clocks(Viewed):
     def test_it_says_whose_clock_it_is(self):
         self.assertEqual(self.seen["whose"], "Times are this browser's clock.")
 
-    def test_the_offset_is_that_of_the_moment_and_a_change_of_it_is_found_to_the_second(self):
+    def test_a_change_of_the_offset_is_found_to_the_second(self):
         self.assertEqual(self.seen["steady"], [0, []])
-        self.assertEqual(self.seen["offsets"], [0, -1])
         self.assertEqual(self.seen["turns"], [[self.TURN]] * 3 + [[], []],
                          "a stretch that begins or ends with the change has one offset")
 
