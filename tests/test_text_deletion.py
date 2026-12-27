@@ -173,10 +173,17 @@ class TheWork(Deleting):
         while that waits for it."""
         asked = []
 
-        def forget(recordings):
-            free = Doing(self.store.jobs)
-            asked.append((sorted(recordings), free.ended(), self.watch.lock.acquire(False)))
+        def lets_go() -> bool:
+            if not self.watch.lock.acquire(blocking=False):
+                return False
             self.watch.lock.release()
+            return True
+
+        def forget(recordings):
+            # Other threads ask, because the one that has these locks would get them again.
+            records, passes = Doing(self.store.jobs), Doing(lets_go)
+            self.assertTrue(passes.ended())
+            asked.append((sorted(recordings), records.ended(), passes.answer))
             return True
 
         with mock.patch.object(self.reading, "forget", forget):
