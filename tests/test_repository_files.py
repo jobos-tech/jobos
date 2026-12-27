@@ -102,6 +102,7 @@ class Security(unittest.TestCase):
         known = " ".join(read("SECURITY.md").split("\n## What is known\n")[1].split())
         self.assertIn("is not encrypted yet", known)
         self.assertIn("needs no report", known)
+        self.assertIn(f"]({REPOSITORY}/issues/1)", known, "the issue itself, and not the list")
 
 
 class Contributing(unittest.TestCase):
