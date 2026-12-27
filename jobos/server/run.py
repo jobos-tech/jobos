@@ -13,11 +13,13 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Callable
 from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, paths
-from jobos.server import deletion, engines, meetings, page, passes, play, retention, transcribe
+from jobos.server import (deletion, engines, meetings, page, passes, play, retention, text_pass,
+                          transcribe)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.store import Store
@@ -26,8 +28,8 @@ DEFAULT_LISTEN = "127.0.0.1:8760"
 
 ENDING = 30.0
 """Seconds that a server which ends waits for the deletion of old video, for the deletions that
-are not finished and for the passes of packages, for all of them together. What starts the
-server at login gives it a minute."""
+are not finished, for the reading of the screens and for the passes of packages, for all of them
+together. What starts the server at login gives it a minute."""
 
 log = logging.getLogger("jobos.server")
 
@@ -56,6 +58,13 @@ def _is_count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _whole(low: int, high: int | None = None) -> tuple[Callable[[object], bool], str]:
+    """The kind of a whole number from `low` to `high`, both of which it can be, or from `low` on
+    where there is no `high`."""
+    return (lambda value: _is_count(value) and value >= low and (high is None or value <= high),
+            f"a whole number from {low} {'on' if high is None else f'to {high}'}")
+
+
 # The kinds of value that a setting takes: for each, what tells whether a value is of it and
 # how a person writes one. `True` and `False` are of none of them, and neither is a number.
 _TEXT = (_is_text, "text in double quotes")
@@ -78,6 +87,15 @@ KINDS = {
     "transcribe.language": (_TEXT, '"en"'),
     "transcribe.words": (_TEXTS, '["Acme", "Globex"]'),
     "transcribe.command": (_COMMAND, '["recognizer", "--fast"]'),
+    "screen_text": (_OBJECT, '{"engine": "tesseract"}'),
+    "screen_text.engine": (_TEXT, '"tesseract"'),
+    "screen_text.program": (_TEXT, '"/usr/local/bin/tesseract"'),
+    "screen_text.language": (_TEXT, '"eng"'),
+    "screen_text.share": (_whole(5, 100), "25"),
+    "screen_text.back_days": (_whole(1), "7"),
+    "screen_text.keep_days": (_whole(0), "365"),
+    "screen_text.skip_jobs": (_TEXTS, '["acme"]'),
+    "screen_text.skip_computers": (_TEXTS, '["laptop"]'),
     "passes": (_OBJECT, '{"minutes": {"every": 60}}'),
     "passes.*": (_OBJECT, '{"every": 60}'),
 }
@@ -94,7 +112,8 @@ def _of_another_kind(found: dict):
     kind is written and the example.
 
     A setting that is not there is none of them, and neither is a key that the table does
-    not have. What `transcribe` or `passes` holds is looked at only where it is an object.
+    not have. What `transcribe`, `screen_text` or `passes` holds is looked at only where it is
+    an object.
     """
     for name, ((fits, written), example) in KINDS.items():
         inside, _, last = name.rpartition(".")
@@ -137,6 +156,26 @@ def settings(dirs: paths.Dirs) -> dict:
                 16 kHz and the language code (empty where none is set), and prints what it
                 hears as JSON: a list of `{"start": seconds, "end": seconds, "text": words}`
                 with times from the start of the file.
+
+    `screen_text`  how the words that stood on the recorded screens are read: an object, every
+    key of which is optional as well (`jobos.server.text_engines`, `jobos.server.text_pass`).
+
+    `engine`     `rapidocr`, `tesseract`, the name of an engine that an installed package
+                 registers, or `off`, which ends the reading and deletes nothing. Without it
+                 `rapidocr` is used where that Python package is installed.
+    `program`    the program Tesseract, when it is not on the `PATH`
+    `language`   the data that `tesseract` reads with (default `eng`)
+    `share`      how many percent of one processor the reading takes, a whole number from 5 to
+                 100; 25 without the setting. It is what the reading aims at, by resting after
+                 each picture, and no bound that the system holds it to.
+    `back_days`  how many days back recordings are read by themselves, a whole number from 1 on;
+                 7 without the setting
+    `keep_days`  for how many days the words are kept, a whole number; 0 or no setting keeps
+                 them until their recordings are deleted. They stay when `keep_video_days`
+                 takes the pictures.
+    `skip_jobs`  a list of the short names of jobs whose screens are not read
+    `skip_computers`  a list of computers whose screens are not read, by their names or by the
+                      identifiers of their pairings
 
     `passes`  the passes that the server is to run beside its own: an object with a key for
     each, the name under which an installed package registers it (`jobos server passes` lists
@@ -377,6 +416,10 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     engines.choose(configured)
     maker = transcribe.Maker(store, service.archive, dirs.state, configured)
     finder = meetings.Pass(store, service.archive, configured, maker=maker)
+    # The pictures that a server which was ended in the middle of a recording left go now, also
+    # where this one reads none.
+    reader = text_pass.Pass(store, service.archive, dirs.state, configured)
+    reader.begin()
     service.deletions = deletion.Deletions(
         store, service.archive, finder, dirs.state,
         configured.get("client_delete_hours", deletion.CLIENT_HOURS))
@@ -388,6 +431,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     keeper = retention.start(store, service.archive, keep_days, stop)
     watch = threading.Thread(target=finder.run, args=(stop,), name="jobos-meetings")
     watch.start()
+    reading = text_pass.start(reader, stop)
     unfinished = deletion.start(service.deletions, stop)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
@@ -409,7 +453,8 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         play.stop()
         until = time.monotonic() + ENDING
         keeper.join(ENDING)
-        unfinished.join(max(0.0, until - time.monotonic()))
+        for other in (unfinished, reading):
+            other.join(max(0.0, until - time.monotonic()))
         passes.join(added, until - time.monotonic())
         store.close()
         files.remove(running)

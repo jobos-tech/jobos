@@ -1,5 +1,5 @@
 """How the words that stood on the recorded screens are read: which pictures of a recording are
-read, and the process that reads them.
+read, the process that reads them, and the thread of the server that starts it.
 
 A recording of five minutes has about sixty key frames, one every five seconds. Most of them show
 what the one before them showed, and a recognizer takes seconds for one. So `get_out` makes a small
@@ -39,26 +39,42 @@ directory, in which the pictures lie as well:
 Each of them is written in one step. No word that was read leaves the directory but by the hand of
 the server, which puts the words into its records. What the process prints is dropped, because a
 recognizer may print what it reads.
+
+`Pass` is what the server does: it looks for a recording that is due, starts the process for it,
+takes over what it reads, and sees that the directory is gone when it has ended. One process runs at
+a time. The newest recording comes first, and no second go is made while a first one is due.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import traceback
+from collections import Counter
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Collection, Iterator
 
 import jobos
-from jobos import files, programs
+from jobos import files, paths, programs
 from jobos.server import archive, engines, text_engines, transcribe
-from jobos.server.archive import ffmpeg_input
+from jobos.server.archive import Archive, ArchiveError, ffmpeg_input
+from jobos.server.store import Store
+
+log = logging.getLogger("jobos.server.text_pass")
+# As for the engines: the server has a log that takes this, and where a program runs a server
+# without one, Python would print the warnings on that program's standard error.
+log.addHandler(logging.NullHandler())
 
 KEPT = 80
 """How many pictures are got out of one recording at the most. A whole one has about sixty, and a
@@ -115,8 +131,34 @@ there what became of it."""
 TASK, STAGE, READ, OUTCOME, ENOUGH = ("task.json", "stage.json", "read.json", "outcome.json",
                                       "enough")
 
+LOOK = 2.0
+"""Seconds from one look of the server at the process to the next."""
+
+LOOKS = 300
+"""For how many looks the process may be in one stage, which is ten minutes. The looks are counted
+and no clock is asked: a computer that slept in the middle of a picture has lost nothing."""
+
+IDLE = 20.0
+"""Seconds until the records are asked again for a recording that is due, where none was. While a
+second go is made, they are asked as often whether one waits for its first."""
+
+AGAIN = 600.0
+"""Seconds until the reading is tried again where nothing can be read."""
+
+HOUR = 3600.0
+"""Seconds from one removal of the words that are past their limit to the next."""
+
+BACK_DAYS = 7
+"""How many days back recordings are read where the setting `screen_text.back_days` does not say
+it."""
+
 UNREAD = "The pictures of this recording could not be got out."
 """Why a recording is given up whose file gives no pictures."""
+
+UPDATED = ("JobOS was brought up to date while its server was running, and the two do not fit "
+           "together. Start the server again: with `jobos server autostart on` where it starts at "
+           "login, and otherwise with `jobos server stop` and `jobos server run`.")
+"""Why nothing is read where the process is of another JobOS than the server."""
 
 WINDOWS = sys.platform == "win32"
 
@@ -499,6 +541,376 @@ def end_child(child: subprocess.Popen) -> None:
     child.wait()
     with contextlib.suppress(OSError):
         child.stdin.close()
+
+
+# The thread
+
+class Pass:
+    """What the running server does to have the words on the screens read, a look every `LOOK`
+    seconds.
+
+    `begin` is called when the server starts, before it answers anybody, `run` is the thread, and
+    `forget` ends the work on recordings that a deletion has taken out of the records.
+
+    What becomes of a go is decided by how far the process came (`_judge`). The recording is to
+    blame where its pictures could not be got out, and a picture where the process came to its end
+    over it. Where neither is to blame nothing can be read now: the reason goes into the records,
+    where `Texts.state` has it for a person, and once into the log, and `AGAIN` seconds later the
+    reading is tried again.
+
+    `lock` is held for four things, all of them short: while a process is started, while what it
+    has read is taken over, while its end is dealt with, and in `forget`. A deletion takes the rows
+    of its recordings out of the records before it calls `forget`, and a process is started only
+    after a look, under the lock, at whether the recording is still there. So none is started for a
+    recording that is deleted, whichever of the two comes first.
+
+    `clock` counts the seconds of the rests and of the waits. The days are those of the store's
+    clock.
+    """
+
+    def __init__(self, store: Store, archive: Archive, state: Path | str,
+                 settings: dict | None = None, clock: Callable[[], float] = time.monotonic):
+        self.store = store
+        self.texts = store.screen_text
+        self.archive = archive
+        self.work = Path(state) / "screen-text"
+        self.settings = settings or {}
+        given = text_engines.options(self.settings)
+        self.share = given.get("share", text_engines.SHARE)
+        self.back_days = given.get("back_days", BACK_DAYS)
+        self.keep_days = given.get("keep_days", 0)
+        self.off = given.get("engine") == text_engines.OFF
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.child: subprocess.Popen | None = None
+        self._begun: dict = {}      # what the child reads, as `_waits` gave it
+        self._engine = ""           # the name of the engine that it was started for
+        self._taken: dict | None = None     # what was taken over of it last
+        self._stage: dict | None = None     # the stage in which it was seen last,
+        self._looks = 0                     # and at how many looks
+        # Whose pictures the working directory may hold, None where nobody knows, and whether it
+        # could not be removed when it had to be.
+        self._whose: tuple[str, str] | None = None
+        self._stays = False
+        # Before these moments no child is started, the records are not asked whether a second go
+        # has to give way, and no words are removed for their age.
+        self._next = self._asks = self._expires = clock()
+        # Why nothing can be read, as the log has it last: None where it says nothing of the kind,
+        # and empty where that was said by an earlier server.
+        self._said: str | None = None
+        self._day: date | None = None
+        self._counts: Counter = Counter()
+        self._read: set[tuple[str, str]] = set()
+
+    def begin(self) -> None:
+        """For a server that starts, before the thread runs and before anything is deleted: remove
+        what an earlier one left of a recording that it was reading, whatever the engine is now, and
+        say in the log which of the entries that keep a job or a computer from being read name
+        none."""
+        self._remove()
+        state = self.texts.state()
+        if state is not None and state["sentence"] is not None:
+            self._said = ""
+        nobody = text_engines.unmatched(self.settings, [job["slug"] for job in self.store.jobs()],
+                                        self.store.clients())
+        if nobody:
+            log.warning("`screen_text.skip_jobs` and `screen_text.skip_computers` name %s, and no "
+                        "job and no computer here has that name", engines._and(nobody))
+
+    def run(self, stop: threading.Event, every: float | None = None) -> None:
+        """Look every `every` seconds until `stop` is set, and end the process then. A look that
+        fails is told by the kind of the error and by the place, because its text could hold what
+        stood on a screen, and once for as long as it goes on. The next look goes on from there."""
+        failed = None
+        try:
+            while not stop.is_set():
+                try:
+                    self.look()
+                    failed = None
+                except Exception as error:
+                    if failed != type(error):
+                        failed = type(error)
+                        log.error("reading the words on the screens failed (%s) and is tried "
+                                  "again:\n%s", failed.__name__,
+                                  "".join(traceback.format_tb(error.__traceback__)).rstrip())
+                stop.wait(LOOK if every is None else every)
+        finally:
+            self.end()
+
+    def look(self) -> None:
+        """See to the child that runs, and start one where none does and a recording is due."""
+        today = datetime.fromtimestamp(self.store.clock()).date()
+        if today != self._day:
+            self._count()
+            self._day = today
+        if self.clock() >= self._expires:
+            if self.keep_days:
+                self.texts.expire(self.keep_days)
+            self._expires = self.clock() + HOUR     # where it fails, the next look does it
+        if self.child is not None:
+            self._look_after()
+        elif self._stays:
+            with self.lock:
+                self._remove()
+        if self.child is None and not self._stays and self.clock() >= self._next:
+            self._go_on()
+
+    def end(self) -> None:
+        """End the child that runs, for a server that ends. What it has read is taken over, and
+        the picture that it was reading waits for the next server."""
+        with self.lock:
+            try:
+                if self.child is not None:
+                    end_child(self.child)
+                    self._take_over()
+            finally:
+                self._close()
+        self._count()
+
+    def forget(self, recordings: Collection[tuple[str, str]]) -> bool:
+        """End the work on any of these recordings, each a pairing's identifier and the name of a
+        recording. Nothing more is written of what was read of them. Returns whether no picture of
+        them is left in the working directory: it is gone, or is another recording's.
+
+        The caller holds no transaction of the records, because the thread asks the records while
+        it has the lock that this waits for."""
+        with self.lock:
+            if self._whose is not None and self._whose not in recordings:
+                return True
+            if self.child is not None:
+                end_child(self.child)
+            self._close()
+            return not self._stays
+
+    # What is due
+
+    def _waits(self, go: int) -> dict | None:
+        """The newest recording that waits for this go, with `go` beside what `Texts.due` gives."""
+        skipped = text_engines.skipped(self.settings, self.store.clients())
+        due = self.texts.due(go, self.back_days, self.keep_days, skipped)
+        return due and {**due, "go": go}
+
+    def _go_on(self) -> None:
+        """Start a child for the recording that is due, where there is one. Whether there is an
+        engine and room is asked for a recording alone, so a server that has none to read says
+        nothing of them."""
+        started = False
+        while not started:
+            due = self._waits(1) or self._waits(2)
+            if due is None:
+                self._next = self.clock() + IDLE
+                return
+            engine, sentence = text_engines.choose(self.settings)
+            if engine is None:
+                self._cannot(None, sentence)
+                return
+            name, state = text_engines.named(engine), self.texts.state()
+            if state is not None and state["engine"] != name:
+                self.texts.note_state(name)     # what is said there of another engine is over
+            lacks = no_room(self.work.parent, self.archive.reserve)
+            if lacks is not None:
+                self._cannot(name, lacks)
+                return
+            started = self._start(due, name)
+
+    def _start(self, due: dict, engine: str) -> bool:
+        """Start a child for a recording. Returns False where the records do not have it any more
+        as it was when it was asked for, and another one is to be looked for."""
+        with self.lock:
+            now = self.store.segment(due["client"], due["name"])
+            if now is None or now["sha256"] != due["sha256"] or now["pruned_at"] is not None:
+                return False
+            if not self._remove():
+                return True         # nothing is started while the directory is there
+            self._begun, self._engine = due, engine
+            self._taken = self._stage = None
+            self._asks = self.clock() + IDLE
+            try:
+                path = self.archive.path(due["job"], due["client"], due["name"])
+                self._whose = due["client"], due["name"]
+                files.private_dir(self.work)
+                self.child = start_child(self.work, {
+                    "path": str(path), "reserve": self.archive.reserve, "settings": self.settings,
+                    **{key: due[key] for key in ("start", "ended", "sha256", "go", "chosen")}})
+            except ArchiveError:
+                self._failed(UNREAD)    # a row that names no file
+            except OSError as error:
+                self._remove()
+                self._cannot(engine, "The process that reads the pictures cannot be started: "
+                                     f"{paths.refused(error) or error.strerror}.")
+        return True
+
+    # The child that runs
+
+    def _look_after(self) -> None:
+        """Take over what the child has read, and deal with its end. A child whose recording is
+        gone, was delivered with other bytes or is past its limit of days is ended."""
+        with self.lock:
+            if self.child is None:
+                return          # a deletion has ended it
+            # The outcome is the last thing that it writes. An engine can keep the process from
+            # ending after that.
+            ended = self.child.poll() is not None or (self.work / OUTCOME).exists()
+            late = not ended and self._is_late()
+            if ended or late:
+                end_child(self.child)       # before the last look at what it has read
+            wanted = self._take_over()
+            if wanted and not ended and not late:
+                self._give_way()
+                return
+            end_child(self.child)
+            if wanted:
+                self._judge(late)
+            self._close()
+
+    def _is_late(self) -> bool:
+        """Whether the child was in the same stage at more than `LOOKS` looks. A rest has a time at
+        which it is over, and is no stage until then."""
+        stage = files.read_json(self.work / STAGE, default={})
+        if stage != self._stage or stage.get("until", 0) > self.clock():
+            self._stage, self._looks = stage, 0
+        self._looks += 1
+        return self._looks > LOOKS
+
+    def _take_over(self) -> bool:
+        """Put what the child has read into the records, where that is more than the last time.
+        Returns False where the records do not take it (`Texts.write`)."""
+        read = files.read_json(self.work / READ)
+        if read is None or read == self._taken:
+            return True
+        if not self._write(read["engine"], **{key: read[key] for key in ("size", "chosen",
+                                                                         "read")}):
+            return False
+        # The process writes nothing of a recording before the engine has shown that it works.
+        self.texts.note_state(read["engine"])
+        if self._said is not None:
+            log.info("the words on the screens are read again, with %s", read["engine"])
+            self._said = None
+        self._taken = read
+        return True
+
+    def _write(self, engine: str, **what: Any) -> bool:
+        return self.texts.write(self._begun, engine, self.keep_days, **what)
+
+    def _give_way(self) -> None:
+        """Have a second go end after the picture that it reads where a recording waits for its
+        first."""
+        if self._begun["go"] == 2 and self.clock() >= self._asks:
+            self._asks = self.clock() + IDLE
+            if self._waits(1) is not None:
+                files.write_atomic(self.work / ENOUGH, b"")
+
+    def _judge(self, late: bool) -> None:
+        """Note what a go has come to whose child has ended, or was ended because it was `late`."""
+        outcome = files.read_json(self.work / OUTCOME)
+        stage = files.read_json(self.work / STAGE, default={})
+        status = self.child.returncode
+        how = ("took longer than ten minutes and was ended" if late
+               else f"ended with status {status}")
+        if outcome is not None and outcome["broken"] is not None:
+            self._cannot(self._engine, outcome["broken"])
+        elif outcome is not None and outcome["failure"] is not None:
+            self._failed(outcome["failure"])
+        elif outcome is not None:
+            pass
+        elif status == OTHER_FORM and not stage:
+            self._cannot(self._engine, UPDATED)
+        elif status == NOT_WRITTEN:
+            self._cannot(self._engine, no_room(self.work.parent, self.archive.reserve)
+                         or f"The process that reads the pictures cannot write into {self.work}.")
+        elif stage.get("stage") == "pictures":
+            self._failed(f"{UNREAD[:-1]}: the process that does it {how}.")
+        elif stage.get("stage") == "picture":
+            # The first go leaves it to the second: where other programs take the whole processor
+            # for a while, a picture without a fault can last that long.
+            first = self._begun["go"] == 1
+            self._write(self._engine, read=[[stage["at"], 2 if first else None]])
+            self._counts["failed"] += not first
+        elif stage.get("stage") == "engine":
+            self._cannot(self._engine, f"{self._engine} did not read the picture that JobOS tries "
+                                       f"it with: the process that reads {how}.")
+        else:
+            # Before its first stage, or in a rest: it was at work on nothing.
+            self._cannot(self._engine, "The process that reads the pictures " + (
+                "did nothing for ten minutes and was ended." if late
+                else f"{how} and did not say why."))
+
+    def _failed(self, sentence: str) -> None:
+        """Count that the pictures of the recording could not be got out. The records give it up the
+        second time."""
+        self._write(self._engine, failure=sentence)
+        client, name = self._begun["client"], self._begun["name"]
+        kept = self.texts.recording(client, name)
+        if kept is not None and kept["reason"] is not None:
+            self._counts["given up"] += 1
+            log.warning("the words on the screens: %s of %s is given up. %s", name, client,
+                        sentence)
+
+    def _cannot(self, engine: str | None, sentence: str) -> None:
+        """Note that nothing can be read now, and why. The log has it once, also where the sentence
+        comes with other numbers, as those of the room on the disk, and not at all where the
+        settings turn the reading off."""
+        self.texts.note_state(engine, sentence)
+        self._next = self.clock() + AGAIN
+        said = re.sub(r"\d", "", sentence)
+        if said != self._said and not self.off:
+            log.warning("the words on the screens are not read: %s", sentence)
+        self._said = said
+
+    def _close(self) -> None:
+        """Clear up behind a child that has ended, whatever it came to: the rest that it owes comes
+        before the next one, and its directory is removed. With no child it removes the directory
+        alone."""
+        if self.child is not None:
+            self._next = max(self._next, self.clock() + self._owed())
+            for _, lines in self._taken["read"] if self._taken is not None else ():
+                self._counts["failed" if lines is None else "read"] += 1
+                if lines is not None:
+                    self._read.add((self._begun["client"], self._begun["name"]))
+            self.child = None
+        self._remove()
+
+    def _owed(self) -> float:
+        """The seconds of rest that a child still owes which has ended: what it says itself, or
+        else the rest for the stage in which it ended, for as long as that had lasted."""
+        outcome = files.read_json(self.work / OUTCOME)
+        if outcome is not None:
+            return outcome["owes"]
+        stage = files.read_json(self.work / STAGE, default={})
+        if "until" in stage:
+            return stage["until"] - self.clock()
+        return rest_after(self.clock() - stage["since"], self.share) if stage else 0.0
+
+    def _remove(self) -> bool:
+        """Remove the working directory. Returns whether it is gone. Where something in it is held
+        open, as can be on Windows, it stays, which the log says once, and every look tries it
+        again."""
+        shutil.rmtree(self.work, ignore_errors=True)
+        stays = os.path.lexists(self.work)
+        if stays and not self._stays:
+            log.warning("%s, in which the pictures of a recording were read, stays for now: it "
+                        "could not be removed", self.work)
+        self._stays = stays
+        if not stays:
+            self._whose = None
+        return not stays
+
+    def _count(self) -> None:
+        """Say in the log what was read since the last time, where anything was tried."""
+        if any(self._counts.values()):
+            log.info("the words on the screens on %s: pictures read %d, failed %d; recordings "
+                     "read %d, given up %d", self._day, self._counts["read"],
+                     self._counts["failed"], len(self._read), self._counts["given up"])
+        self._counts.clear()
+        self._read.clear()
+
+
+def start(reading: Pass, stop: threading.Event) -> threading.Thread:
+    """Run the pass in a thread of its own. Returns the thread, which ends soon after `stop` is set
+    and which the caller joins before it closes the records."""
+    thread = threading.Thread(target=reading.run, args=(stop,), name="jobos-text", daemon=True)
+    thread.start()
+    return thread
 
 
 if __name__ == "__main__":

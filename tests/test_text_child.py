@@ -6,7 +6,6 @@ import os
 import shutil
 import signal
 import subprocess
-import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,7 +14,8 @@ from jobos import files
 from jobos.server import text_engines, text_pass, transcribe
 from jobos.server.archive import GIGABYTE
 from jobos.server.store import Store
-from tests.text_pass_case import KNOWN, SCREEN, WAIT, Clock, Engines, line, pictures, settings
+from tests.text_pass_case import (KNOWN, SCREEN, WAIT, Clock, Engines, ffmpeg, line, pictures,
+                                  settings)
 
 FFMPEG = shutil.which("ffmpeg")
 START = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
@@ -121,7 +121,7 @@ class OneGo(Case):
                 self.go(ended=ended)
                 self.assertEqual(self.left("read.json")["chosen"][-1], [25000, 25000, last, 1])
 
-    def test_the_ffmpeg_is_the_one_of_the_settings(self):
+    def test_the_program_that_gets_the_pictures_out_is_the_one_of_the_settings(self):
         task = {"form": text_pass.FORM, "path": "v.mkv", "start": START, "ended": None, "go": 1,
                 "chosen": None, "reserve": 0, "settings": settings() | {"ffmpeg": "/a/ffmpeg"}}
         files.write_json(self.work / "task.json", task)
@@ -463,20 +463,6 @@ class Started(Engines):
     """How the process is started and ended, which only the system can show. Its engine is the
     stand-in `scripted`, and an ffmpeg of the test's own gives the pictures."""
 
-    PICTURES = '''"""A stand-in for ffmpeg: it writes what `get_out` asks for, two screens of ten
-seconds each."""
-import sys
-from pathlib import Path
-
-where = Path(sys.argv[-1]).parent
-for number in range(1, 5):
-    (where / f"{number:03}.jpg").write_bytes(
-        b"\\xff\\xd8\\xff\\xc0\\x00\\x0b\\x08\\x04\\x38\\x07\\x80\\x01\\x01\\x11\\x00\\xff\\xd9")
-(where / "small.gray").write_bytes(bytes(800) + bytes([90]) * 800)
-(where / "times.txt").write_text(
-    "".join(f"0, {at}, {at}, 1, 400, 0x0\\n" for at in range(0, 20000000, 5000000)))
-'''
-
     def setUp(self):
         super().setUp()
         self.work = self.tmp / "screen-text"
@@ -484,19 +470,10 @@ for number in range(1, 5):
 
     def start(self, **more):
         """Start the process as the server does. It is ended when the test is over."""
-        program = self.tmp / "pictures.py"
-        program.write_text(self.PICTURES, encoding="utf-8")
-        if os.name == "posix":
-            ffmpeg = self.tmp / "ffmpeg"
-            ffmpeg.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{program}" "$@"\n')
-            ffmpeg.chmod(0o755)
-        else:
-            ffmpeg = self.tmp / "ffmpeg.cmd"
-            ffmpeg.write_text(f'@"{sys.executable}" "{program}" %*\n')
         child = text_pass.start_child(self.work, {
             "path": str(self.tmp / "v.mkv"), "start": START, "ended": None, "sha256": "a" * 64,
             "go": 1, "chosen": None, "reserve": 0,
-            "settings": settings("scripted", share=100) | {"ffmpeg": str(ffmpeg)}, **more})
+            "settings": settings("scripted", share=100) | {"ffmpeg": ffmpeg(self.tmp)}, **more})
         self.addCleanup(text_pass.end_child, child)
         return child
 

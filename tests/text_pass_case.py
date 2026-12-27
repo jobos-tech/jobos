@@ -1,9 +1,10 @@
 """What the tests of the reading of the screens share (`jobos.server.text_pass`): two engines that
-are registered as a package registers one, pictures that nobody recorded, and a clock that moves
-when a test wants it to."""
+are registered as a package registers one, pictures that nobody recorded, a clock that moves when a
+test wants it to, and a stand-in for the process that reads, which does what the test says."""
 
 import importlib
 import json
+import logging
 import os
 import signal
 import subprocess
@@ -14,7 +15,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from jobos import files
 from jobos.server import archive, text_engines, text_pass
+from tests import care_records_case as care
 from tests.test_text_engines_seam import Packages, jpeg
 
 SCREEN = "hunter2-hunter2"
@@ -108,6 +111,20 @@ class Engine:
         return [{"text": text, "left": 10, "top": 10, "width": 90, "height": 20}]
 '''
 
+PICTURES = '''"""A stand-in for ffmpeg: it writes what `get_out` asks for, two screens of ten
+seconds each."""
+import sys
+from pathlib import Path
+
+where = Path(sys.argv[-1]).parent
+for number in range(1, 5):
+    (where / f"{number:03}.jpg").write_bytes(
+        b"\\xff\\xd8\\xff\\xc0\\x00\\x0b\\x08\\x04\\x38\\x07\\x80\\x01\\x01\\x11\\x00\\xff\\xd9")
+(where / "small.gray").write_bytes(bytes(800) + bytes([90]) * 800)
+(where / "times.txt").write_text(
+    "".join(f"0, {at}, {at}, 1, 400, 0x0\\n" for at in range(0, 20000000, 5000000)))
+'''
+
 
 class Clock:
     """A clock that stands still until somebody sleeps by it or a test moves it."""
@@ -144,6 +161,20 @@ def pictures(directory: Path, screens: str, moments: list[int] | None = None):
         jpeg(directory / f"{number:03}.jpg", 1920, 1080) for number in range(1, len(taken) + 1)])
 
 
+def ffmpeg(directory: Path) -> str:
+    """The stand-in `PICTURES` as a program in this directory, for the setting `ffmpeg`."""
+    program = directory / "pictures.py"
+    program.write_text(PICTURES, encoding="utf-8")
+    if os.name == "posix":
+        made = directory / "ffmpeg"
+        made.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{program}" "$@"\n')
+        made.chmod(0o755)
+    else:
+        made = directory / "ffmpeg.cmd"
+        made.write_text(f'@"{sys.executable}" "{program}" %*\n')
+    return str(made)
+
+
 class Engines(unittest.TestCase):
     """A test with a stand-in for an installed package that brings an engine, and with a disk that
     has room."""
@@ -151,15 +182,17 @@ class Engines(unittest.TestCase):
     MODULES = {"stand_in_hooked": HOOKED, "stand_in_scripted": SCRIPTED}
 
     def setUp(self):
+        super().setUp()
         self.packages = Packages(self)
         self.packages.add("jobos-text-stand-ins", entries={
             "hooked": "stand_in_hooked:Engine", "scripted": "stand_in_scripted:Engine"},
             modules=self.MODULES)
         self.hooked = importlib.import_module("stand_in_hooked")
         self.script()
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.tmp = Path(tmp.name)
+        if not hasattr(self, "tmp"):        # a case that this is joined with can have one
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            self.tmp = Path(tmp.name)
         room = mock.patch.object(archive, "free_room", return_value=ROOM)
         self.free_room = room.start()
         self.addCleanup(room.stop)
@@ -220,3 +253,144 @@ def settings(engine: str = "hooked", **more) -> dict:
 
 KNOWN = [line(" ".join(sorted(text_engines.KNOWN)[:2]))]
 """Two of the words in the picture that JobOS tries an engine with."""
+
+
+class Process:
+    """Stands in the place of the process that reads. It does nothing by itself: the test writes
+    what the process would write, by the methods here, and says when it has ended."""
+
+    def __init__(self, work: Path, task: dict, clock: Clock):
+        self.work, self.task, self.clock = work, task, clock
+        self.returncode: int | None = None
+        self.was_ended = False      # by the server, and not by itself
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def stage(self, stage: str, at: int | None = None) -> None:
+        files.write_json(self.work / "stage.json",
+                         {"stage": stage, "at": at, "since": self.clock.now})
+
+    def rests(self, seconds: float) -> None:
+        files.write_json(self.work / "stage.json",
+                         {"stage": "rest", "until": self.clock.now + seconds})
+
+    def reads(self, *read, chosen=((0, 0, 10000, 1), (10000, 10000, 20000, 1)),
+              engine: str = "hooked 1.0") -> None:
+        """What it has read so far: for each picture its moment and the word that stood on it, or
+        None where it failed."""
+        files.write_json(self.work / "read.json", {
+            "engine": engine, "size": [1920, 1080], "chosen": chosen,
+            "read": [[at, None if word is None else [line(word)]] for at, word in read]})
+
+    def ends(self, status: int = 0) -> None:
+        """It ends without a word on what became of it."""
+        self.returncode = status
+
+    def is_done(self, owes: float = 0.0, broken: str | None = None,
+                failure: str | None = None) -> None:
+        files.write_json(self.work / "outcome.json",
+                         {"owes": owes, "broken": broken, "failure": failure})
+        self.returncode = 0
+
+
+class Records(Engines, care.Case):
+    """The records and the archive of a server in a temporary place, and a computer that delivers
+    picture recordings to it."""
+
+    def setUp(self):
+        super().setUp()
+        self.texts = self.store.screen_text
+        self.work = self.state / "screen-text"
+        self.studio = self.paired("studio")
+
+    def recorded(self, period: int = 0, client=None, ended: int | None = 299,
+                 size: int = 100) -> str:
+        """Have the server take the picture recording of a period, counted from `T0`. Its name.
+        Another `size` has other bytes."""
+        start = care.T0 + period * care.P
+        return self.deliver(client or self.studio, start, None if ended is None else start + ended,
+                            size=size)
+
+    def read(self, name: str, client=None) -> dict | None:
+        """What the records hold of the pictures of a recording: for each moment in thousandths the
+        word on it, or what else its state is. None where they hold nothing of it."""
+        kept = self.texts.recording((client or self.studio).id, name)
+        return kept and {round((one["at"] - kept["start"]) * 1000):
+                         one["lines"][0]["text"] if one["lines"] else one["state"]
+                         for one in kept["pictures"]}
+
+    def rows(self) -> list[tuple]:
+        """The table of the words as the file has it."""
+        return [tuple(row) for row in self.store._connection.execute(
+            "SELECT * FROM screen_text ORDER BY client, name")]
+
+
+class Reading(Records):
+    """The pass of a server, a look at a time. `Process` stands in the place of each process that
+    it starts."""
+
+    def setUp(self):
+        super().setUp()
+        self.ticks = Clock()
+        self.started: list[Process] = []
+        for name, stands in (("start_child", self.start_child), ("end_child", self.end_child)):
+            patch = mock.patch.object(text_pass, name, stands)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.reading = self.server()
+
+    def start_child(self, work: Path, task: dict) -> Process:
+        self.assertEqual(list(work.iterdir()), [], "it is given an empty directory")
+        files.write_json(work / "task.json", task)
+        (work / "001.jpg").write_bytes(b"a picture")
+        self.started.append(Process(work, task, self.ticks))
+        return self.started[-1]
+
+    def end_child(self, child: Process) -> None:
+        if child.returncode is None:
+            child.returncode, child.was_ended = -9, True
+
+    def server(self, engine: str = "hooked", **options) -> text_pass.Pass:
+        """The pass of a server that has just started, with these settings."""
+        made = text_pass.Pass(self.store, self.archive, self.state, settings(engine, **options),
+                              self.ticks)
+        made.begin()
+        return made
+
+    def looks(self, count: int = 1) -> None:
+        for _ in range(count):
+            self.reading.look()
+            self.ticks.now += text_pass.LOOK
+
+    @property
+    def child(self) -> Process:
+        """The process that runs."""
+        self.assertIsNotNone(self.reading.child, "no process runs")
+        return self.started[-1]
+
+    def begun(self) -> list[tuple[str, int]]:
+        """Which recordings a process was started for, in the order of the starts, each with the
+        go."""
+        return [(Path(process.task["path"]).name, process.task["go"]) for process in self.started]
+
+
+class Said(logging.Handler):
+    """What the server's log says while a test runs, its lines with their levels."""
+
+    def __init__(self, case: unittest.TestCase):
+        super().__init__()
+        self.lines: list[str] = []
+        logger = logging.getLogger("jobos.server")
+        level = logger.level
+        logger.setLevel(logging.INFO)
+        logger.addHandler(self)
+        case.addCleanup(logger.setLevel, level)
+        case.addCleanup(logger.removeHandler, self)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(f"{record.levelname} {self.format(record)}")
+
+    def of(self, words: str) -> list[str]:
+        """The lines that have these words."""
+        return [line for line in self.lines if words in line]
