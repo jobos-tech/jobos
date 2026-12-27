@@ -105,6 +105,9 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                              "that `hermes` uses when none is named)")
     remove.set_defaults(run=_remove)
 
+    from jobos import accounts      # which imports this module
+    accounts.add_parsers(actions)
+
 
 def agents_file(dirs: paths.Dirs) -> Path:
     """The list of the agents that JobOS was installed for."""

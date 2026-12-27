@@ -1,0 +1,443 @@
+"""Stand-ins for the programs that know of an account: `hermes`, Claude's own program and `npm`.
+
+    python -I fake_accounts.py PROGRAM DIR WORDS...
+
+plays one of them, as the source of Hermes Agent 1.1.1 and of its plugin for Claude have it, and
+prints without a flush where they do. No account is real, and nothing here uses the network.
+`World` is what a test holds of the three: it says how they behave and reads what they were asked.
+
+In DIR stand
+
+- `play.json`, how the programs behave (`PLAY` has every word of it);
+- `hermes/`, the home of the default agent, and in its `profiles/` those of the others. Each has
+  an `agent.json` with the agent's settings, its sign-ins and its plugins;
+- `claude.json`, what `claude auth status` answers, for a sign-in without a directory of its own;
+- `go`, which the test makes when the person has approved a sign-in;
+- `calls/`, a file for each call. Two programs that run at once can then not spoil one list.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+CHATGPT, GROK = "openai-codex", "xai-oauth"
+CLAUDE = "claude-subscription-directsdk-experimental"
+CATALOG = "claude-subscription-directsdk"
+
+PLAY = {
+    "who": "you@example.com",   # the account that a sign-in is made with
+    "plan": "Plus",             # what `hermes usage` says of the plan
+    "windows": [["Session", 3.0], ["Weekly", 12.0]],
+    "details": [],              # its lines on credits and on extra usage
+    "fails": {},                # the first words of a call of `hermes`, and its last line
+    "says": {},                 # the same, and what it prints in the place of its own answer
+    "hangs": [],                # the first words of calls that never end
+    "shows": "",                # what `hermes auth add` shows in place of its own lines
+    "starts": False,            # whether a call that waits has started another program
+    "claude_code": "a-code#of-the-page",    # the code that Claude's page shows
+    "checks": True,             # whether Claude's program checks a code that is typed
+    "trial": {},                # what the answer to a question has in place of its own
+    "npm": "",                  # what `npm prefix -g` names
+}
+
+DEVICE = {
+    CHATGPT: ("To continue, follow these steps:\n\n"
+              "  1. Open this URL in your browser:\n"
+              "     \033[94mhttps://auth.openai.com/codex/device\033[0m\n\n"
+              "  2. Enter this code:\n"
+              "     \033[94mABCD-12345\033[0m\n\n"
+              "Waiting for sign-in... (press Ctrl+C to cancel)"),
+    GROK: ("\nTo continue:\n"
+           "  1. Open: https://accounts.x.ai/device\n"
+           "  2. If prompted, enter code: ABCD-1234\n"
+           "Waiting for approval (polling every 5s)..."),
+}
+FIRST_MODEL = {CHATGPT: "gpt-6-sol", GROK: "grok-4.6"}
+METERED = {"api_key": "an Anthropic API key", "api_key_helper": "an API key helper",
+           "third_party": "a third-party cloud login"}
+CLAUDE_PAGE = "https://claude.com/oauth/authorize?code=true&state=made-up"
+SEEN = ("USER", "LOGNAME", "BROWSER", "COLUMNS", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_FOUNDRY_API_KEY")
+
+
+def read(path, otherwise):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return otherwise
+
+
+def write(path, what):
+    """Another program can read the file at the same moment, so it is put in place whole."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    beside = path.with_name(f"{path.name}.{os.getpid()}")
+    beside.write_text(json.dumps(what), encoding="utf-8")
+    os.replace(beside, path)
+
+
+def fail(text, status=1):
+    print(text, file=sys.stderr)
+    sys.exit(status)
+
+
+class Player:
+    """One call of one of the programs."""
+
+    def __init__(self, program, top, words):
+        self.top, self.words = Path(top), words
+        self.play = {**PLAY, **read(self.top / "play.json", {})}
+        self.home = self.top / "hermes"
+        self.program = program
+        self.note()
+
+    def perform(self):
+        if self.words[:1] == ["-p"]:
+            _, name, *self.words = self.words
+            if name != "default":
+                self.home = self.home / "profiles" / name
+            if not self.home.is_dir():
+                fail(f"Error: Profile '{name}' does not exist.")
+        said = " ".join(self.words if self.program == "hermes" else [self.program, *self.words])
+        for first, line in self.play["fails"].items():
+            if said.startswith(first):
+                print("a line of noise", flush=True)
+                fail(line)
+        for first, text in self.play["says"].items():
+            if said.startswith(first):
+                print(text)
+                sys.exit()
+        if any(said.startswith(first) for first in self.play["hangs"]):
+            self.wait_for_ever()
+        getattr(self, f"play_{self.program}")(*self.words)
+
+    def note(self):
+        number = f"{time.time_ns()}-{os.getpid()}"
+        self.called = self.top / "calls" / f"{number}.json"
+        self.call = {"program": self.program, "words": self.words, "began": time.monotonic(),
+                     "seen": {name: os.environ[name] for name in SEEN if name in os.environ}}
+        write(self.called, self.call)
+
+    def ended(self):
+        write(self.called, {**self.call, "ended": time.monotonic()})
+
+    def start_another(self):
+        if self.play["starts"]:
+            other = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)"])
+            write(self.top / "started.json", [os.getpid(), other.pid])
+
+    def wait_for_ever(self):
+        self.start_another()
+        write(self.top / "waits.json", " ".join(self.words))
+        time.sleep(120)
+
+    def approved(self):
+        """Whether the person has approved the sign-in, once that is so."""
+        write(self.top / "waits.json", " ".join(self.words))
+        until = time.monotonic() + 60
+        while time.monotonic() < until:
+            if (self.top / "go").exists():
+                return (self.top / "go").read_text(encoding="utf-8") != "no"
+            time.sleep(0.02)
+        return False
+
+    # An agent's file
+
+    def agent(self, home=None):
+        return {"settings": {}, "logins": {}, "plugins": {},
+                **read((home or self.home) / "agent.json", {})}
+
+    def change(self, agent):
+        write(self.home / "agent.json", agent)
+
+    def logins(self, provider):
+        """The sign-ins of the agent, or those of the default one where it has none."""
+        own = self.agent()["logins"].get(provider)
+        return own or self.agent(self.top / "hermes")["logins"].get(provider, [])
+
+    # hermes
+
+    def play_hermes(self, *words):
+        known = {"config": self.config, "auth": self.auth, "usage": self.usage,
+                 "plugins": self.plugins, "-z": self.answer}
+        if words[0] not in known:
+            fail(f"hermes: error: argument command: invalid choice: '{words[0]}'", 2)
+        known[words[0]](*words[1:])
+
+    def config(self, action, *words):
+        agent = self.agent()
+        if action == "path":
+            print("a notice that Hermes prints first")
+            print(self.home / "config.yaml")
+        elif action == "get":
+            if words[0] not in agent["settings"]:
+                fail(f"Config key not set: {words[0]}")
+            print("a notice that Hermes prints first")
+            print(json.dumps(agent["settings"][words[0]]))
+        elif action == "set":
+            key, value = words
+            if key == "model.provider" and agent["settings"].get(key) != value:
+                for route in ("model.base_url", "model.api_mode"):
+                    agent["settings"].pop(route, None)
+            agent["settings"][key] = value
+            self.change(agent)
+            print(f"\u2713 Set {key} = {value} in {self.home / 'config.yaml'}")
+        elif action == "unset":
+            if agent["settings"].pop(words[0], None) is None:
+                fail(f"Config key not set: {words[0]}")
+            self.change(agent)
+            print(f"\u2713 Unset {words[0]}")
+
+    def auth(self, action, provider, *words):
+        getattr(self, f"auth_{action}")(provider, *words)
+
+    def auth_status(self, provider):
+        if provider == CLAUDE:
+            if CLAUDE not in self.agent()["plugins"]:
+                print(f"{provider}: logged out")
+                return
+            auth = self.claude_status()
+            kind = METERED.get(auth.get("authMethod"))
+            if auth.get("apiProvider", "firstParty") != "firstParty":
+                kind = kind or f"the {auth['apiProvider']} backend"
+            if not auth.get("loggedIn"):
+                print(f"{provider}: Claude Code isn't signed in. Sign in with `claude auth login`, "
+                      "then try again.")
+            elif kind:
+                print(f"{provider}: Claude Code would sign in with {kind}, which bills API usage "
+                      "instead of your Claude subscription. Run `claude auth login` with your "
+                      "Claude account, then select this provider again.")
+            else:
+                plan = auth.get("subscriptionType", "")
+                print(f"{provider}: signed in" + (f" (Claude {plan.title()})" if plan else ""))
+                print("  To add another Claude account, run `hermes auth add ...`.")
+        elif rows := self.logins(provider):
+            if rows[0].get("ended"):        # Hermes goes no further than the agent's own
+                print(f"{provider}: logged out ({rows[0]['ended']})")
+                return
+            print(f"{provider}: logged in")
+            print("  auth_type: oauth")
+        else:
+            print(f"{provider}: logged out (No credentials stored. Run `hermes auth` to "
+                  "authenticate.)")
+
+    def auth_list(self, provider):
+        rows = self.logins(provider)
+        if rows:
+            print(f"{provider} ({len(rows)} credentials):")
+        for number, row in enumerate(rows, 1):
+            marker = "\u2190" if row.get("used", number == 1) else ""
+            print(f"  #{number}  {row['who']:<20} {row.get('kind', 'oauth'):<7} id=1a2b3c "
+                  f"priority={number - 1} manual:device_code {marker}".rstrip())
+
+    def auth_add(self, provider, *words):
+        print(self.play["shows"] or DEVICE[provider])
+        self.start_another()
+        if not self.approved():
+            fail("Login failed: The sign-in was refused on the provider's page.")
+        agent = self.agent()
+        agent["logins"].setdefault(provider, []).append({"who": self.play["who"]})
+        self.change(agent)
+        print(f'Added {provider} OAuth credential #1: "{self.play["who"]}"')
+
+    def auth_logout(self, provider):
+        agent = self.agent()
+        known = agent["logins"].pop(provider, None)
+        if agent["settings"].get("model.provider") == provider:
+            agent["settings"]["model.provider"] = "auto"
+        elif not known:
+            print(f"No auth state found for {provider}.")
+            return
+        self.change(agent)
+        print(f"Logged out of {provider}.")
+
+    def usage(self, *words):
+        provider = words[words.index("--provider") + 1]
+        if provider == GROK:
+            fail(f"No account usage available for provider '{provider}': the provider has no usage "
+                 "endpoint.")
+        print(json.dumps({
+            "provider": provider, "source": "usage_api", "title": "Account limits",
+            "plan": self.play["plan"] if provider == CHATGPT else None,
+            "fetched_at": "2026-01-01T00:00:00+00:00",
+            "windows": [{"label": label, "used_percent": used, "resets_at": None, "detail": None}
+                        for label, used in self.play["windows"]],
+            "details": self.play["details"], "unavailable_reason": None}, indent=2))
+
+    def plugins(self, action, *words):
+        agent = self.agent()
+        if action == "list":
+            print(json.dumps([{"name": name, "status": status, "version": "0.5.10",
+                               "description": "", "source": "git", "removed": None}
+                              for name, status in agent["plugins"].items()], indent=2))
+        elif action == "install" and words == (CATALOG,):
+            print(f"{CATALOG} [official] pinned @ 0a1b2c3d")
+            agent["plugins"][CLAUDE] = "enabled"
+            self.change(agent)
+            print("Plugin installed. Provider plugins are active without an entry in "
+                  "plugins.enabled.")
+        else:
+            fail(f"Error: no plugin {words}")
+
+    def answer(self, question, *words):
+        """`hermes -z`: one question, one answer, and a file that says who gave it."""
+        def option(name):
+            return words[words.index(name) + 1] if name in words else None
+
+        settings = self.agent()["settings"]
+        provider = option("--provider") or settings.get("model.provider")
+        if provider in (None, "auto"):
+            fail("Error: Hermes is not connected to any AI provider yet. Run `hermes model` to "
+                 "pick one.")
+        model = option("-m") or settings.get("model.default") or FIRST_MODEL.get(provider)
+        signed_in = (self.claude_status().get("loggedIn") and CLAUDE in self.agent()["plugins"]
+                     if provider == CLAUDE else self.logins(provider))
+        trial = {"provider": provider, "model": model, "completed": True, "failed": False,
+                 "says": "ready", "status": 0}
+        if not model or not signed_in:
+            trial.update(completed=False, failed=True, status=2,
+                         says="Error: no model" if signed_in else "Error: not signed in")
+        trial.update(self.play["trial"])
+        write(option("--usage-file"), {key: trial[key] for key in (
+            "provider", "model", "completed", "failed")})
+        print(trial["says"])
+        sys.exit(trial["status"])
+
+    # Claude's own program
+
+    def claude_file(self):
+        own = os.environ.get("CLAUDE_CONFIG_DIR")
+        return Path(own or self.top) / "claude.json"
+
+    def claude_status(self):
+        return read(self.claude_file(), {"loggedIn": False, "authMethod": "none",
+                                         "apiProvider": "firstParty"})
+
+    def play_claude(self, *words):
+        if words == ("auth", "status"):
+            auth = self.claude_status()
+            print(json.dumps(auth, indent=2))
+            sys.exit(0 if auth["loggedIn"] else 1)
+        if words != ("auth", "login", "--claudeai"):
+            fail(f"error: unknown command {words}")
+        print("Opening browser to sign in\u2026", flush=True)
+        print(f"If the browser didn't open, visit: {CLAUDE_PAGE}", flush=True)
+        print("Paste code here if prompted > ", end="", flush=True)
+        self.start_another()
+        typed = []
+
+        def read_codes():
+            for line in sys.stdin:
+                typed.append(line)
+            typed.append("")
+
+        threading.Thread(target=read_codes, daemon=True).start()
+        write(self.top / "waits.json", " ".join(words))
+        until = time.monotonic() + 60
+        while not (self.top / "go").exists() and not typed and time.monotonic() < until:
+            time.sleep(0.02)
+        if not self.play["checks"]:
+            time.sleep(60)
+        if typed and typed[0].strip() != self.play["claude_code"]:
+            code = typed[0].strip()
+            print(f"\nLogin failed: The code {code} wasn't accepted." if code
+                  else "\nLogin failed: The input ended.", flush=True)
+            os._exit(1)
+        write(self.claude_file(), {"loggedIn": True, "authMethod": "claude.ai",
+                                   "apiProvider": "firstParty", "email": self.play["who"],
+                                   "subscriptionType": "max"})
+        print("\nLogin successful.", flush=True)
+        os._exit(0)     # the thread that reads would wait for the end of the input
+
+    # npm
+
+    def play_npm(self, *words):
+        if words != ("prefix", "-g"):
+            fail(f"npm error: unknown command {words}")
+        print(self.play["npm"])
+
+
+class World:
+    """The computer of a test: its programs, its agents and who is signed in."""
+
+    def __init__(self, top: Path):
+        self.top, self.bin, self.home = top, top / "bin", top / "hermes"
+        self.user = top / "user"
+        for each in (self.bin, self.home, self.user, top / "calls", top / "tmp"):
+            each.mkdir(parents=True, exist_ok=True)
+        self._play = {}
+
+    def hermes(self) -> list[str]:
+        """The command that plays `hermes`."""
+        return [sys.executable, "-I", str(Path(__file__).resolve()), "hermes", str(self.top)]
+
+    def install(self, program: str, directory: Path | None = None) -> Path:
+        """Put a program that plays `claude`, `npm` or `hermes` into a directory."""
+        directory = directory or self.bin
+        directory.mkdir(parents=True, exist_ok=True)
+        words = [sys.executable, "-I", str(Path(__file__).resolve()), program, str(self.top)]
+        if os.name == "nt":
+            path = directory / f"{program}.cmd"
+            path.write_text("@" + " ".join(f'"{word}"' for word in words) + " %*\n",
+                            encoding="utf-8")
+        else:
+            path = directory / program
+            path.write_text("#!/bin/sh\nexec " + " ".join(f"'{word}'" for word in words)
+                            + ' "$@"\n', encoding="utf-8")
+            path.chmod(0o755)
+        return path
+
+    def play(self, **how) -> None:
+        """Say how the programs behave from now on. The words are those of `PLAY`."""
+        assert how.keys() <= PLAY.keys(), how
+        self._play.update(how)
+        write(self.top / "play.json", self._play)
+
+    def agent(self, name: str | None = None) -> Path:
+        """The home of an agent, which is made where there is none."""
+        home = self.home / "profiles" / name if name else self.home
+        home.mkdir(parents=True, exist_ok=True)
+        return home
+
+    def set(self, name: str | None = None, *, settings=None, logins=None, plugins=None) -> None:
+        """Change what an agent has: single settings, the sign-ins of a provider, plugins."""
+        path = self.agent(name) / "agent.json"
+        has = {"settings": {}, "logins": {}, "plugins": {}, **read(path, {})}
+        for key, more in (("settings", settings), ("logins", logins), ("plugins", plugins)):
+            has[key].update(more or {})
+        write(path, has)
+
+    def settings(self, name: str | None = None) -> dict:
+        return read(self.agent(name) / "agent.json", {}).get("settings", {})
+
+    def claude(self, directory: Path | None = None, **auth) -> None:
+        """Have Claude's program be signed in, with its own words for how."""
+        write((directory or self.top) / "claude.json", {
+            "loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty",
+            "email": "you@example.com", "subscriptionType": "max", **auth})
+
+    def approve(self, yes: bool = True) -> None:
+        (self.top / "go").write_text("yes" if yes else "no", encoding="utf-8")
+
+    def noted(self) -> list[dict]:
+        """Every call with its words and what it saw, in the order of their beginnings."""
+        return [read(path, {}) for path in sorted((self.top / "calls").glob("*.json"))]
+
+    def calls(self, program: str = "hermes") -> list[str]:
+        """The words of every call of a program, each call as one text."""
+        return [" ".join(call["words"]) for call in self.noted() if call["program"] == program]
+
+
+if __name__ == "__main__":
+    # Hermes writes UTF-8 on every system, and holds back what goes to a pipe.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    player = Player(sys.argv[1], sys.argv[2], sys.argv[3:])
+    try:
+        player.perform()
+    finally:
+        player.ended()
