@@ -12,7 +12,7 @@ In DIR stand
 - `hermes/`, the home of the default agent, and in its `profiles/` those of the others. Each has
   an `agent.json` with the agent's settings, its sign-ins and its plugins;
 - `claude.json`, what `claude auth status` answers, for a sign-in without a directory of its own;
-- `go`, which the test makes when the person has approved a sign-in;
+- `go`, which the test makes when the person has approved a sign-in, refused or canceled it;
 - `calls/`, a file for each call. Two programs that run at once can then not spoil one list.
 """
 
@@ -135,15 +135,15 @@ class Player:
         write(self.top / "waits.json", " ".join(self.words))
         time.sleep(120)
 
-    def approved(self):
-        """Whether the person has approved the sign-in, once that is so."""
+    def decided(self):
+        """What the person did with the sign-in, once something was done."""
         write(self.top / "waits.json", " ".join(self.words))
         until = time.monotonic() + 60
         while time.monotonic() < until:
             if (self.top / "go").exists():
-                return (self.top / "go").read_text(encoding="utf-8") != "no"
+                return (self.top / "go").read_text(encoding="utf-8")
             time.sleep(0.02)
-        return False
+        return "refused"
 
     # An agent's file
 
@@ -237,7 +237,10 @@ class Player:
     def auth_add(self, provider, *words):
         print(self.play["shows"] or DEVICE[provider])
         self.start_another()
-        if not self.approved():
+        decided = self.decided()
+        if decided == "canceled":
+            fail("Login canceled.", 130)
+        if decided == "refused":
             fail("Login failed: The sign-in was refused on the provider's page.")
         agent = self.agent()
         agent["logins"].setdefault(provider, []).append({"who": self.play["who"]})
@@ -420,8 +423,9 @@ class World:
             "loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty",
             "email": "you@example.com", "subscriptionType": "max", **auth})
 
-    def approve(self, yes: bool = True) -> None:
-        (self.top / "go").write_text("yes" if yes else "no", encoding="utf-8")
+    def approve(self, what: str = "approved") -> None:
+        """Have the person approve the sign-in, or have it be `refused` or `canceled`."""
+        (self.top / "go").write_text(what, encoding="utf-8")
 
     def noted(self) -> list[dict]:
         """Every call with its words and what it saw, in the order of their beginnings."""

@@ -1,14 +1,18 @@
-"""The account that a Hermes agent answers on: `jobos hermes account`.
+"""The account that a Hermes agent answers on: `jobos hermes account` and `jobos hermes sign-in`.
 
 An agent answers only with an account at a provider of models. A person can have an API key there,
 which is charged by use, or pay for a plan, such as ChatGPT Plus. Which of the two an agent uses
 is easy to get wrong: Hermes takes an API key that it finds before a plan, and offers two roads
 for a Claude plan, on one of which the plan does not pay.
 
-JobOS starts the programs that know and says what they answer: Hermes's own command, and for Claude
-also the program of its makers. It does not speak with a provider itself, opens no file in which
-a program keeps a sign-in, and has no password and no token at any time. What a program prints is
-passed on without the words that could be one (`_shown`).
+JobOS starts the programs that know: Hermes's own command, and for Claude also the program of its
+makers. They sign in and say who is signed in. JobOS does not speak with a provider itself, opens
+no file in which a program keeps a sign-in, and has no password and no token at any time. What a
+program prints is passed on without the words that could be one (`_shown`).
+
+A sign-in alone does not have the agent answer on the plan. So `sign_in` also names the provider
+in the agent's settings, asks the agent one question and reads which provider answered. An agent
+that gets no answer has the settings again that it had.
 
 Everything in which the plans differ stands in the tables below, and no other code names a
 provider. The sentences on an account are made here and nowhere else.
@@ -17,19 +21,24 @@ provider. The sentences on an account are made here and nowhere else.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
-from collections.abc import Callable
+import tempfile
+import time
+import urllib.parse
+from collections.abc import Callable, Iterator
 from concurrent import futures
 from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from jobos import files, hermes, paths, programs, setup
+from jobos import files, hermes, paths, programs, setup, talk
 from jobos.hermes import HermesFailed
 
 WINDOWS = files.WINDOWS
@@ -56,8 +65,19 @@ CLAUDE = PLANS["claude"]
 CLAUDE_SETTINGS = f"plugins.entries.{CLAUDE.provider}.settings"
 """Where an agent's settings hold those of the plugin with which Hermes answers on a Claude plan."""
 
+SIGNS_IN = [plan.word for plan in PLANS.values() if plan is not CLAUDE]
+"""The plans that `jobos hermes sign-in` signs an agent in to."""
+
+PAID_AS = {"chatgpt": "ChatGPT", "grok": "Grok (SuperGrok or X Premium+)"}
+"""The plans as a person knows them who pays for one."""
+
+PAGE_OF = {"chatgpt": "OpenAI's", "grok": "xAI's"}
+"""On whose own page a sign-in is approved."""
+
 WITHOUT_LIMITS = {"grok": "xAI does not tell Hermes the plan or its limits."}
-"""The plans of which Hermes cannot ask how much is used, and what is said of each."""
+WITHOUT_PLAN = {"grok": "xAI does not tell Hermes which plan this is."}
+"""The plans of which Hermes cannot ask how much is used or what they are, and what is said of
+each."""
 
 BY_USE = {"anthropic": CLAUDE}
 """Providers of Hermes that take a sign-in to a plan and are charged by use all the same, each
@@ -84,6 +104,19 @@ SIDE_BY_SIDE = 4
 LONGEST = 300
 """How much of a line that a program printed is passed on."""
 
+SIGN_IN_SECONDS = 15 * 60
+"""How long a person has to approve a sign-in. Hermes waits as long for ChatGPT by itself."""
+
+TRIAL_SECONDS = 3 * 60
+"""How long the agent has to answer the one question."""
+
+HALF = 0.5
+"""How often, in seconds, it is asked whether a sign-in is to be ended."""
+
+QUIET = 1
+"""After how many seconds without a new line those that were not understood are passed on. The
+lines with an address and a code come in one go."""
+
 
 class Agent(NamedTuple):
     profile: str | None         # None for the default agent
@@ -101,8 +134,42 @@ class Stopped(Exception):
         self.word, self.text, self.command = word, text, command
 
 
+class Voice:
+    """Who is told what happens during a sign-in, and who answers its questions: a person at a
+    terminal, a program that reads what the command prints, or a page. This one hears everything
+    in silence and says yes to nothing."""
+
+    terminal: bool = False      # whether the program that signs in gets the terminal itself
+
+    def say(self, text: str) -> None:
+        """Take a sentence on what happens, or a line of a program."""
+
+    def choose(self, asks: str, question: str) -> bool:
+        """Whether the person says yes to `question`. `asks` is what it is about: `provider`, to
+        replace the one that is set."""
+        return False
+
+    def place(self, address: str, code: str | None, until: float,
+              typed: Callable[[str], None] | None) -> None:
+        """Show where the person signs in and the code to enter there. `until` is when the sign-in
+        ends by itself, in seconds since 1970. `typed` hands on a code that the provider's page
+        shows, and is None where nothing is to be typed."""
+
+    def checking(self) -> None:
+        """Take note that the person has done everything and that the agent is asked now."""
+
+
 def add_parsers(actions: argparse._SubParsersAction) -> None:
     """Add the commands on an agent's account to those of `jobos hermes`."""
+    sign_in = actions.add_parser(
+        "sign-in", help="sign a Hermes agent in to your ChatGPT or Grok plan")
+    sign_in.add_argument("plan", metavar="PLAN", nargs="?", choices=SIGNS_IN,
+                         help="chatgpt or grok (it asks where none is named)")
+    _add_profile(sign_in, "the agent that `hermes` uses when none is named")
+    sign_in.add_argument("--yes", action="store_true",
+                         help="replace the provider that is set, without asking")
+    sign_in.set_defaults(run=_sign_in)
+
     account = actions.add_parser("account", help="show which account each Hermes agent runs on")
     _add_profile(account, "every agent that JobOS was installed for")
     account.set_defaults(run=_account)
@@ -614,3 +681,439 @@ def _block(agent: Agent, plan: Plan, now: _Now, held: _Held) -> dict:
     return {"plan": plan.word, "name": plan.name, "state": state, "text": text,
             "used": [{"label": label, "percent": percent} for label, percent in held.used],
             "besides": list(held.besides), "button": has_button(plan.word), "command": command}
+
+
+# Signing in
+
+
+ASKED = "Answer with the word ready."
+
+_ADDRESS = re.compile(r"https://[^\s\"'<>`]+")
+_CODE = re.compile(r"[Ee]nter (?:this )?code:\s*([A-Za-z0-9-]{4,20})(?=\s|$)")
+"""The code that a person enters at the provider, behind the words with which Hermes shows it."""
+
+CANCELED = "The sign-in was canceled."
+UNCHANGED = "Nothing was changed."
+LEFT = "The agent is left as it was."
+
+
+def sign_in(agent: Agent, plan: str, voice: Voice, gone: Callable[[], bool]) -> str:
+    """Sign an agent in to a plan for a page, have it answer there, and return the sentences that
+    say so. Raises `Stopped` where it ends otherwise.
+
+    `voice` is told what happens and asked for what the person has to decide. `gone` is asked
+    every half second, and where it says yes everything that was started is ended. No program
+    opens a browser: the page has the address."""
+    return _SignIn(agent, PLANS[plan], voice, gone, page=True).run()
+
+
+class _Gone(Exception):
+    """Whoever wanted the sign-in has ended it."""
+
+
+class _TooLong(Exception):
+    """A program that was given a time has not ended within it."""
+
+
+class _SignIn:
+    """One sign-in, from what the agent answers with now to its first answer on the plan.
+
+    Nothing of the agent's settings is changed before it is known who is signed in. What is
+    written then is taken back where the agent gets no answer on the plan."""
+
+    def __init__(self, agent: Agent, plan: Plan, voice: Voice, gone: Callable[[], bool],
+                 page: bool = False, again: str = ""):
+        self.agent, self.plan, self.voice, self.gone, self.page = agent, plan, voice, gone, page
+        self.again = again or _command(f"sign-in {plan.word}", agent.profile)
+        command = hermes_command()
+        if command is None:
+            raise Stopped("no_hermes", NO_HERMES)
+        self.command = command
+        self.asked = _Hermes(command, _name(agent))
+        self.made = False           # whether this run has signed somebody in
+        self.written: list[tuple[str, object]] = []     # each setting, with what it was before
+
+    def run(self) -> str:
+        try:
+            return self._run()
+        except (KeyboardInterrupt, EOFError, _Gone):
+            raise self._canceled() from None
+        except HermesFailed as error:
+            raise self._stopped("failed", f"{error}.") from None
+        except OSError as error:        # a program that cannot be started, for one
+            raise self._stopped("failed", f"{paths.refused(error) or error}.") from None
+        except BaseException:
+            self._take_back()
+            raise
+
+    def _run(self) -> str:
+        name = self.plan.name
+        kept = ("" if _name(self.agent) == "default" else " The sign-in is kept with the default "
+                "agent, where all agents of this computer find it.")
+        self.voice.say(
+            f"Signing the Hermes agent at {self.agent.home} in to {name}.{kept} You approve this "
+            f"on {PAGE_OF[self.plan.word]} own page. JobOS sees no password and keeps no sign-in.")
+        now = _now(self.asked)
+        if now.provider not in ("", self.plan.provider) and not self.voice.choose("provider", (
+                f"The agent answers with the provider {now.provider} now. Have it answer on your "
+                f"{name} plan from now on?")):
+            raise Stopped("left", LEFT)
+        held = self._holds()
+        if held.state != "signed_in":
+            said = self._program_signs_in()
+            held = self._holds()
+            if held.state != "signed_in":
+                raise self._older(held) or self._failed(held.why or said)
+            self.made = True
+        self.voice.say(f"{self._who(held)} The agent is asked one short question now, which uses a "
+                       "little of the plan.")
+        self.voice.checking()
+        model = self._answers(now)
+        profile = self.agent.profile
+        return (f"The Hermes agent at {self.agent.home} answers on your {name} plan now, with the "
+                f"model {model}. `{hermes.by_hand(profile, 'model')}` chooses another one. "
+                f"`{_command('account', profile)}` says at any time which account the agent runs "
+                f"on, and `{_command('sign-out', profile)}` signs it out.{_steps_in(now)}")
+
+    def _holds(self) -> _Held:
+        """Who is signed in, by the word of Hermes. One that is charged by use ends the sign-in:
+        it would go before the plan."""
+        held = _holds(self.asked, self.plan)
+        if held.state == "by_use":
+            charged = _charged(self.plan, held, self.agent)
+            raise self._stopped("by_use", charged.text, f"To take the key out: {charged.command}",
+                                charged.command)
+        return held
+
+    def _who(self, held: _Held) -> str:
+        who = f", as {held.who}" if held.who else ""
+        if not self.made:
+            return f"Hermes is signed in to {self.plan.name} already{who}."
+        plan = f", on the plan {held.plan}" if held.plan else ""
+        without = f" {WITHOUT_PLAN[self.plan.word]}" if self.plan.word in WITHOUT_PLAN else ""
+        return f"Signed in to {self.plan.name}{who.removeprefix(',')}{plan}.{without}"
+
+    # How it ends
+
+    def _stopped(self, word: str, text: str, to_do: str = "", command: str = "",
+                 same: str = "") -> Stopped:
+        """The end of a sign-in, after what was written is taken back. `to_do` is what the person
+        can do, as the command says it."""
+        text = f"{text} {self._take_back() or same or (LEFT if self.made else UNCHANGED)}"
+        return Stopped(word, text, command, f"{text} {to_do}".rstrip())
+
+    def _canceled(self) -> Stopped:
+        return self._stopped("canceled", CANCELED if not self.made else (
+            f"You are signed in to {self.plan.name}, and the question to the agent was canceled."))
+
+    def _failed(self, why: str) -> Stopped:
+        """That the program ended without a sign-in. In a terminal its words stand there already."""
+        return self._stopped("failed", f"The sign-in did not work{f': {why}' if why else ''}.",
+                             f"To start anew: {self.again}", self.again)
+
+    def _older(self, held: _Held) -> Stopped | None:
+        """That the default agent is signed in and this one is not, where that is so. Hermes asks
+        for the default agent's sign-in only where an agent has none, and one that has ended
+        counts as well."""
+        if _name(self.agent) == "default" or _holds(
+                _Hermes(self.command, "default"), self.plan, limits=False).state != "signed_in":
+            return None
+        command = _command(f"sign-out {self.plan.word}", self.agent.profile)
+        return self._stopped("failed", (
+            f"You are signed in to {self.plan.name} with the default agent, but this agent has an "
+            f"older sign-in of its own, which goes before it: {held.why}."),
+            f"To take the older one out: {command}, and then {self.again}", command, LEFT)
+
+    # The program that signs in
+
+    def _program_signs_in(self) -> str:
+        """Have the program sign in, and return its last line where JobOS has read it.
+
+        Hermes keeps the sign-in with its default agent, whichever agent answers on it: two
+        sign-ins of one account put each other out, and an agent that has none of its own uses
+        the default one's."""
+        command = [*_Hermes(self.command, "default").command, "auth", "add", self.plan.provider]
+        env = _environment()
+        if self.page:
+            command.append("--no-browser")
+            env["BROWSER"] = "true"         # a program that does nothing
+        until = time.monotonic() + SIGN_IN_SECONDS
+        try:
+            if self.voice.terminal:
+                status, said = self._in_the_terminal(command, env, until), ""
+            elif WINDOWS:
+                raise Stopped("not_here", (
+                    "This sign-in shows a code while it waits, and on Windows only a terminal "
+                    "window shows it in time. Have the person run this in one:"), self.again)
+            else:
+                status, said = self._through_jobos(command, env, until)
+        except _TooLong:
+            raise self._stopped("too_late", "The sign-in was not approved in time and has ended.",
+                                f"To start anew: {self.again}", self.again) from None
+        if status in (130, -signal.SIGINT):         # Ctrl-C, which the program took for itself
+            raise _Gone
+        if status != 0:
+            raise self._failed(said)
+        return said
+
+    def _in_the_terminal(self, command: list[str], env: dict[str, str], until: float) -> int:
+        """Run the program with the terminal of this command, and return its status. What it shows
+        and what is typed is between it and the person, and Ctrl-C reaches it as well."""
+        child = subprocess.Popen(command, env=env)
+        try:
+            while True:
+                try:
+                    return child.wait(HALF)
+                except subprocess.TimeoutExpired:
+                    self._go_on(until)
+        except KeyboardInterrupt:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(talk.GRACE)          # it was told as well, and has its own last word
+            raise
+        finally:
+            talk.end_gently(child)
+
+    def _through_jobos(self, command: list[str], env: dict[str, str],
+                       until: float) -> tuple[int, str]:
+        """Run the program, pass on what it prints, and return its status and its last line.
+
+        The address and the code are shown in one sentence. Until both are there, a line waits for
+        a moment, and then it is passed on as it came: where Hermes words them anew, the person
+        still reads them."""
+        if not self.page:
+            self.voice.say("Show the person the next lines at once, and leave this command "
+                           "running. It ends by itself, after twenty minutes at the latest.")
+        ends = time.time() + until - time.monotonic()
+        lines, waiting, placed, last = [], [], False, time.monotonic()
+        with talk.Program(command, env, True, subprocess.DEVNULL) as program:
+            for line in self._lines(program, until):
+                if line is not None:
+                    lines.append(line)
+                    waiting.append(line)
+                    last = time.monotonic()
+                if not placed and (found := self._place("\n".join(lines))):
+                    placed, waiting = True, []
+                    self.voice.place(*found, ends, None)
+                if waiting and (placed or time.monotonic() - last >= QUIET):
+                    waiting = self._pass_on(waiting)
+            self._pass_on(waiting)
+            return program.status(), _line("\n".join(lines))
+
+    def _pass_on(self, lines: list[str]) -> list[str]:
+        for line in lines:
+            self.voice.say(_shown(line))
+        return []
+
+    def _place(self, said: str) -> tuple[str, str | None] | None:
+        """The address at which the person signs in and the code for it, once both were printed. An
+        address on a host that is not the provider's is not named as that place."""
+        for address in _ADDRESS.findall(said):
+            address = address.rstrip(".,;:)")
+            host = urllib.parse.urlsplit(address).hostname or ""
+            if any(host == own or host.endswith(f".{own}") for own in self.plan.hosts):
+                code = _CODE.search(said)
+                return (address, code[1]) if code else None
+        return None
+
+    def _lines(self, program: talk.Program, until: float) -> Iterator[str | None]:
+        """What a program prints until it has ended: each line as it comes, and None after each
+        half second without one. In between it is looked whether the program is to be ended."""
+        while True:
+            ended = program.status() is not None
+            line = program.line(HALF)
+            if line is None and ended:
+                return
+            yield line
+            self._go_on(until)
+
+    def _go_on(self, until: float) -> None:
+        if self.gone():
+            raise _Gone
+        if time.monotonic() >= until:
+            raise _TooLong
+
+    # The settings and the question
+
+    def _answers(self, now: _Now) -> str:
+        """Have the agent answer on the plan, and return the model that did.
+
+        Where another provider was set, the question comes before the settings: Hermes drops the
+        address of a provider when it is replaced, and nothing brings it back. Where none was set,
+        nothing is lost, and Hermes answers no question before one is there.
+
+        A model that was set for this plan stays. One that was set for another is replaced by the
+        one with which the plan begins. A daily pass needs a model that is set."""
+        own = now.provider == self.plan.provider
+        model = "" if own or not now.model else self.plan.begins_with
+        if now.provider and not own:
+            answered = self._ask_agent(model, self.plan.provider)
+            self._write("model.default", model or answered)
+            self._write("model.provider", self.plan.provider)
+            return answered
+        if not own:
+            self._write("model.provider", self.plan.provider)
+        answered = self._ask_agent(model)
+        if not (own and now.model):
+            self._write("model.default", model or answered)
+        return answered
+
+    def _write(self, key: str, value: str) -> None:
+        # Noted first: a call that is ended half-way can have written it.
+        self.written.append((key, self.asked.setting(key)))
+        self.asked.ask("config", "set", key, value)
+
+    def _take_back(self) -> str:
+        """Give each setting that this run has written what it was before. Returns a sentence on
+        one with which that did not work."""
+        left = ""
+        while self.written:
+            key, before = self.written.pop()
+            try:
+                if before in (None, ""):
+                    self.asked.take_away("config", "unset", key, none=hermes.NOT_SET)
+                else:
+                    self.asked.ask("config", "set", key, str(before))
+            except HermesFailed as error:
+                left = f"The agent's setting `{key}` could not be taken back: {_why(error)}."
+        return left
+
+    def _ask_agent(self, model: str, provider: str = "") -> str:
+        """Ask the agent one question on the plan and return the model that answered. Hermes writes
+        into a file who did: another provider can have stepped in."""
+        with tempfile.TemporaryDirectory(prefix="jobos-", ignore_cleanup_errors=True) as directory:
+            file = Path(directory, "usage.json")
+            words = ["-z", ASKED, "-t", "todo", "--usage-file", str(file)]
+            words += ["--provider", provider] if provider else []
+            words += ["-m", model] if model else []
+            try:
+                with talk.Program(self.asked.command + words, _environment(), False,
+                                  subprocess.DEVNULL) as program:
+                    lines = [line for line in self._lines(
+                        program, time.monotonic() + TRIAL_SECONDS) if line]
+                    status = program.status()
+            except _TooLong:
+                raise self._no_answer(
+                    f"it did not answer within {_span(TRIAL_SECONDS)}") from None
+            told = files.read_json(file)
+        told = told if isinstance(told, dict) else {}
+        by, answered = told.get("provider"), told.get("model")
+        if status != 0 or told.get("completed") is False:
+            raise self._no_answer(_line("\n".join(lines)))
+        if told.get("completed") is not True or not by or not answered:
+            raise self._no_answer("Hermes did not say who answered")
+        if by != self.plan.provider:
+            raise self._stopped("other_answered", (
+                f"You are signed in to {self.plan.name}, but the provider {by} answered in its "
+                "place."), same=LEFT)
+        return str(answered)
+
+    def _no_answer(self, why: str) -> Stopped:
+        """That the agent got no answer on the plan. A sign-in that was there before can be the
+        reason, so it is said how a new one is made."""
+        to_do = command = ""
+        same = LEFT
+        if self.plan.word == "grok" and "403" in why:
+            same += (" xAI refuses some plans here although the sign-in works. An API key of xAI "
+                     "does work. It is charged by use, and "
+                     f"`{hermes.by_hand(self.agent.profile, 'model')}` sets it up.")
+        elif not self.made:
+            same += " This sign-in was there before."
+            command = _command(f"sign-out {self.plan.word}", None)
+            to_do = f"To make a new one: {command}, and then {self.again}"
+        return self._stopped("no_answer", (
+            f"You are signed in to {self.plan.name}, but the agent got no answer on it: {why}."),
+            to_do, command, same)
+
+
+def _span(seconds: float) -> str:
+    return f"{seconds // 60} minutes" if seconds >= 120 else f"{seconds} seconds"
+
+
+class _Person(Voice):
+    """The voice of the command: a person at a terminal, or whoever reads what it prints."""
+
+    def __init__(self, screen: setup.Terminal, terminal: bool, plan: Plan, yes: bool):
+        self.screen, self.terminal, self.plan, self.yes = screen, terminal, plan, yes
+
+    def say(self, text: str) -> None:
+        self.screen.say(text)
+
+    def choose(self, asks: str, question: str) -> bool:
+        if self.yes or self.terminal:
+            return self.yes or self.screen.choose(question, ["Yes.", "No."], 1) == 0
+        now = question.partition(" Have it ")[0]
+        raise Stopped("left", f"{now} --yes has it answer on your {self.plan.name} plan in its "
+                              "place.")
+
+    def place(self, address: str, code: str | None, until: float,
+              typed: Callable[[str], None] | None) -> None:
+        self.say(f"Open {address} and enter the code {code} there.")
+
+
+@contextlib.contextmanager
+def _told_to_end() -> Iterator[None]:
+    """Have each request to end this command raise `KeyboardInterrupt`, as Ctrl-C does, so that
+    the program under it is ended and what was written is taken back. A second request changes
+    nothing about that. A signal that this command was started to ignore stays ignored."""
+    numbers = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP")
+               if hasattr(signal, name)]
+    before = {number: signal.getsignal(number) for number in numbers}
+    heeded = [number for number in numbers if before[number] is not signal.SIG_IGN]
+
+    def ended(*_) -> None:
+        for number in heeded:
+            signal.signal(number, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    for number in heeded:
+        signal.signal(number, ended)
+    try:
+        yield
+    finally:
+        for number in heeded:
+            signal.signal(number, before[number])
+
+
+def _sign_in(args: argparse.Namespace) -> int:
+    command = hermes_command()
+    if command is None:
+        return _no_hermes()
+    screen = setup.Terminal()
+    terminal = screen.interactive() and sys.stdout.isatty()
+    if args.plan is None and not terminal:
+        print("jobos: Name the plan: jobos hermes sign-in chatgpt or grok.",
+              file=sys.stderr)
+        return 2
+    profile = args.profile or None
+    with _told_to_end():
+        try:
+            plan = PLANS[args.plan or _which(screen, profile)]
+            again = _command(f"sign-in {plan.word}", profile) + (" --yes" if args.yes else "")
+            agent = _agent(command, profile)
+            screen.say(_SignIn(agent, plan, _Person(screen, terminal, plan, args.yes),
+                               lambda: False, again=again).run())
+        except HermesFailed as error:
+            print(f"jobos: {error}", file=sys.stderr)
+        except Stopped as error:
+            return _ended(error, terminal)
+        except (KeyboardInterrupt, EOFError):
+            return _ended(Stopped("canceled", f"{CANCELED} {UNCHANGED}"), terminal)
+        else:
+            return 0
+    return 1
+
+
+def _ended(error: Stopped, terminal: bool) -> int:
+    if error.word == "canceled" and terminal:
+        print()         # behind the ^C that the terminal shows
+    print(f"jobos: {error}", file=sys.stderr)
+    return 130 if error.word == "canceled" else 1
+
+
+def _which(screen: setup.Terminal, profile: str | None) -> str:
+    """The plan that the person pays for."""
+    screen.say(f"An API key is not a plan: `{hermes.by_hand(profile, 'model')}` sets one up, and "
+               "it is charged by use.")
+    return SIGNS_IN[screen.choose(
+        "Which plan do you pay for? The agent answers on it from then on.",
+        [PAID_AS[word] for word in SIGNS_IN])]
