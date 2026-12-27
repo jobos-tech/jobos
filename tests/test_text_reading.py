@@ -3,6 +3,7 @@ recordings of each computer are read, what was deleted, and what the text of a s
 of."""
 
 import copy
+import math
 import random
 import unittest
 from unittest import mock
@@ -445,12 +446,18 @@ class WhatTheTextIsMadeOf(Reading):
 
     def pictures(self, *pairings, more: dict | None = None) -> list[dict]:
         """The pictures of these pairings that were read, in the order of time and each no longer
-        than up to the next one, from what was put into the records. `more` has what a test put
-        there beside the day."""
-        every = sorted(((picture["from"], picture["at"], name, client), picture["to"], picture)
-                       for (client, name), one in {**self.made.put, **(more or {})}.items()
-                       if client in pairings for picture in one["pictures"])
-        told = []
+        than up to the next one, from what was put into the records. Those of a recording go up to
+        where the next one of its pairing begins. `more` has what a test put there beside the
+        day."""
+        every, told = [], []
+        for pairing in pairings:
+            those = sorted((one for (client, _), one in {**self.made.put, **(more or {})}.items()
+                            if client == pairing), key=lambda one: one["start"])
+            for one, begins in zip(those, [*(one["start"] for one in those[1:]), math.inf]):
+                every += [((picture["from"], picture["at"], one["name"], pairing),
+                           min(picture["to"], begins), picture)
+                          for picture in one["pictures"] if picture["from"] < begins]
+        every.sort(key=lambda one: one[0])
         for (key, to, picture), after in zip(every, [*(one[0][0] for one in every[1:]), None]):
             to = to if after is None else min(to, after)
             if key[0] < to and picture["state"] == "read":
@@ -524,6 +531,26 @@ class WhatTheTextIsMadeOf(Reading):
         self.assertEqual({one["recording"][0] for one in told}, set(both))
         self.assertEqual([one["at"] for one in told if one["recording"][0] == self.made.earlier],
                          [shared + 5.009, *(shared + begins for begins, _ in shown[1:])])
+
+    def test_of_the_pictures_of_two_pairings_whose_stretches_begin_together_one_is_told(self):
+        """Their stretches begin together, and the one that was taken last is told. Of two that
+        were taken at one moment it is that of the file that began later, whichever pairing has it,
+        and of two such files that of the greater identifier."""
+        both = sorted((self.made.earlier, self.made.laptop))
+        hours = (self.at(hour) for hour in (15, 16, 17, 18, 19))
+        for start, first, second, later, taken in (
+                (next(hours), *both, 0, 303), (next(hours), *both[::-1], 0, 303),
+                (next(hours), *both, 302, 302), (next(hours), *both[::-1], 302, 302),
+                (next(hours), *both, 0, 302)):
+            with self.subTest(first=both.index(first), later=later, taken=taken):
+                self.shown(start, (0, "one"), (302, "two"), ended=start + 306,
+                           client=self.store.client(first))
+                self.shown(start + later, (302 - later, "three", taken - later),
+                           ended=start + 600, client=self.store.client(second))
+                [laptop] = self.asked(start, start + 600, clients=both)["computers"]
+                self.assertEqual([(one["recording"][0], one["from"] - start, one["to"] - start,
+                                   one["lines"][0]["text"]) for one in laptop["pictures"]],
+                                 [(first, 0, 302, "one"), (second, 302, 600, "three")])
 
     def test_the_four_lists_are_those_of_the_reading(self):
         start, end = self.at(9), self.at(17, 5)

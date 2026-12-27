@@ -168,10 +168,12 @@ class AgainstTheRule(Pages):
                     end: float) -> list[tuple]:
         """From when to when each place is and the moment of its last picture, the oldest first."""
         def ends_it(one: dict) -> bool:
-            """Whether a place ends at this recording: it is not read, or was given up. It is not
-            read as long as a picture waits and none was read."""
+            """Whether a place ends at this recording: it is not read, was given up, or has one of
+            the words on no picture. It is not read as long as a picture waits and none was read."""
             became = {str(what) for *_, what in one["pictures"]}
-            return one["becomes"] != "read" or WAITS in became <= {WAITS, FAILED}
+            return (one["becomes"] != "read" or WAITS in became <= {WAITS, FAILED}
+                    or not all(any(word in said for said in became - {WAITS, FAILED})
+                               for word in words))
 
         def goes_on(one: int, other: int) -> bool:
             """Whether a place goes on from the one recording to the other, by their numbers."""
@@ -186,12 +188,12 @@ class AgainstTheRule(Pages):
                         return False
             return True
 
-        pictures = sorted([1000 * one["start"] + since, 1000 * one["start"] + at, number,
-                           1000 * one["start"] + until, what]
-                          for number, one in enumerate(recordings) if one["becomes"] != "unread"
-                          for since, at, until, what in one["pictures"])
-        for one, following in zip(pictures, pictures[1:]):
-            one[3] = min(one[3], following[0])
+        # A recording counts up to where the next one begins, whatever becomes of either.
+        begins = [*(1000 * one["start"] for one in recordings[1:]), float("inf")]
+        pictures = [(1000 * one["start"] + since, 1000 * one["start"] + at, number,
+                     min(1000 * one["start"] + until, begins[number]), what)
+                    for number, one in enumerate(recordings) if one["becomes"] != "unread"
+                    for since, at, until, what in sorted(one["pictures"], key=lambda one: one[0])]
         places, last = [], None
         for since, at, number, until, what in pictures:
             if since >= until or until <= 1000 * start or since >= 1000 * end or what == WAITS:
@@ -233,7 +235,7 @@ class AgainstTheRule(Pages):
                 self.assertEqual([len(page) for page in pages[:-1]], [limit] * (len(pages) - 1))
                 self.assertTrue(pages[-1] or len(pages) == 1, "no answer leads to an empty one")
             places, answers = places + len(expected), answers + len(pages)
-        self.assertGreater(places, 400)
+        self.assertGreater(places, 300)
         self.assertGreater(answers, 200)
 
 

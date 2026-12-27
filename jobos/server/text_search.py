@@ -11,15 +11,15 @@ stored. Four functions answer:
 
 What they rest on:
 
-- A *picture* stands for a stretch of time. The pictures of a pairing go by where their stretches
-  begin. A recorder begins a file before it ends the one before, so two recordings can overlap by
-  some seconds: a stretch ends at the latest where the next one begins, and a picture that is left
-  without one counts for nothing (`_backward`).
+- A *picture* stands for a stretch of time. A recorder begins a file before it ends the one before,
+  so two recordings of a pairing can both hold some seconds. Those count for the later one alone: a
+  stretch ends at the latest where the next recording begins, and a picture that is left without
+  one counts for nothing (`_backward`).
 - A *place* is made of pictures of one pairing that were read, have every word, and follow each
   other. It ends at a picture that lacks a word and at one whose reading failed. It ends at a
-  recording that is not read or was given up, at a time that was deleted, and where no recording
-  begins within `ring.LATE_SECONDS` after one that ended. A picture that still waits for its reading
-  ends nothing (`_places`).
+  recording that has one of the words nowhere, that is not read or was given up, at a time that was
+  deleted, and where no recording begins within `ring.LATE_SECONDS` after one that ended. A picture
+  that still waits for its reading ends nothing (`_places`).
 - A *computer* is all its pairings, under the one that stands for it (`timeline.computers`).
 
 Each pairing is gone through from its newest recording back, and no farther than the answer needs.
@@ -33,7 +33,6 @@ first moment up to its last, which is not part of it. No function here reads a c
 
 from __future__ import annotations
 
-import collections
 import heapq
 import itertools
 import math
@@ -380,16 +379,15 @@ def _places(texts: Texts, client: str, words: list[str], first: float, until: fl
 
 def _rows(texts: Texts, client: str, words: list[str], first: float,
           until: float) -> Iterator[dict]:
-    """The picture recordings of a pairing that count for the time between `first` and `until`, the
-    newest first, as `Texts.window` has them. These are the ones that can hold a moment of it, and
-    those that can overlap with one of these: their last pictures end the stretches of its first
-    ones. A window is asked for when the one before it is used up."""
+    """The picture recordings of a pairing that can hold a moment between `first` and `until`, the
+    newest first, as `Texts.window` has them. A window is asked for when the one before it is used
+    up."""
     # A name says when its recording began, so the names before this one are those that count.
     before = ring.segment_name(ring.VIDEO, math.ceil(min(max(until, 0), LATEST)))
     while True:
         rows = texts.window(client, words, before)
         for row in rows:
-            if row["start"] + 2 * REACH < first:
+            if row["start"] + REACH < first:
                 return
             yield row
         if len(rows) < screen_text.WINDOW:
@@ -399,40 +397,21 @@ def _rows(texts: Texts, client: str, words: list[str], first: float,
 
 def _opened(texts: Texts, client: str, rows: Iterable[dict],
             gone: list[tuple[int, int]]) -> Iterator[dict]:
-    """The recordings of these rows, each with its `start`, its `pictures` and its `run`. Two that
-    follow each other are of one run where a place can go on from the one to the other. `gone` are
-    the stretches that the pairing lost to a deletion.
+    """The recordings of these rows, each with its `client`, its `start`, its `pictures` and its
+    `run`. Two that follow each other are of one run where a place can go on from the one to the
+    other. `gone` are the stretches that the pairing lost to a deletion.
 
-    A recording that is not opened has no picture here, and a run of its own. It lacks a word, so no
-    place goes on over it.
+    A recording that has one of the words nowhere is not opened, and neither is one that is not
+    read. It has no picture here, and a run of its own, so no place goes on over it.
     """
     run, newer = 0, None
-    for row in _marked(rows):
-        kept = texts.recording(client, row["name"]) if row["open"] else None
-        goes_on = kept is not None and kept["state"] != "unread" and kept["reason"] is None
+    for row in rows:
+        kept = texts.recording(client, row["name"]) if row["has"] else None
+        goes_on = kept is not None and kept["reason"] is None
         if not (goes_on and newer is not None and _follows(kept, newer, gone)):
             run += 1
         newer = kept if goes_on else None
-        yield {"start": row["start"], "pictures": [], **(kept or {}), "run": run}
-
-
-def _marked(rows: Iterable[dict]) -> Iterator[dict]:
-    """The rows, each with whether its recording is to be opened (`open`): those that have every
-    word, and those that begin so near to one of these that their pictures can stand between its
-    own."""
-    held: collections.deque[dict] = collections.deque()
-    has = math.inf      # when the last one began that has every word
-    for row in rows:
-        while held and held[0]["start"] - row["start"] > REACH:
-            yield held.popleft()
-        if row["has"]:
-            has = row["start"]
-            for newer in held:
-                newer["open"] = True
-        held.append({**row, "open": has - row["start"] <= REACH})
-        while held and held[0]["open"]:
-            yield held.popleft()
-    yield from held
+        yield {"client": client, "start": row["start"], "pictures": [], **(kept or {}), "run": run}
 
 
 def _follows(older: dict, newer: dict, gone: list[tuple[int, int]]) -> bool:
@@ -451,10 +430,14 @@ def _backward(recordings: Iterable[dict],
     its recording. The recordings come by when they began, the newest first, and are taken one by
     one, as the next picture needs them.
 
-    The pictures go by where their stretches begin, then by when they were taken, then by the name
-    of the recording. A stretch that reaches into the next one, or beyond `until`, ends there.
+    A recording counts up to where the next one of its pairing begins, so the seconds that both hold
+    are the later one's alone. That is so for each pairing by itself, because two can have recorded
+    at the same time. The pictures go by where their stretches begin, then by when they were taken,
+    then by the name of the recording. A stretch that reaches into the next one, or beyond `until`,
+    ends there.
     """
     held: list[tuple[dict, dict]] = []
+    newer: dict[str, float] = {}    # for each pairing when its recording after this one began
     for recording in itertools.chain(recordings, [None]):
         # No picture of this recording begins later than this, and none of an older one.
         latest = -math.inf if recording is None else recording["start"] + REACH
@@ -464,7 +447,10 @@ def _backward(recordings: Iterable[dict],
             if picture["from"] < ends:
                 yield its, {**picture, "to": ends}
         if recording is not None:
-            held += [(recording, picture) for picture in recording["pictures"]]
+            begins = newer.get(recording["client"], math.inf)
+            newer[recording["client"]] = recording["start"]
+            held += [(recording, {**picture, "to": min(picture["to"], begins)})
+                     for picture in recording["pictures"] if picture["from"] < begins]
             held.sort(key=lambda one: (one[1]["from"], one[1]["at"], one[0]["name"],
                                        one[0]["client"]))
 

@@ -129,34 +129,45 @@ class APlace(Case):
         self.assertEqual(self.found("one"), [(2, 362)])
         self.assertEqual(self.found("two"), [(362, 606)])
 
-    def test_pictures_of_two_recordings_that_overlap_go_by_where_their_stretches_begin(self):
-        """The last picture of the earlier file stands between the first two of the later one, and
-        what it lacks ends the place."""
+    def test_of_the_seconds_that_two_recordings_hold_the_later_one_counts_alone(self):
+        """The screen changed while both files were written, and the earlier one has a picture of
+        it. That picture has no place, and it takes nothing of the later file's first one."""
         self.shown(T0, (0, "one"), (304, "two"), ended=T0 + 306)
-        self.shown(T0 + 302, (0, "one"), (6, "one"), ended=T0 + 600)
-        self.assertEqual(self.found("one"), [(308, 600), (0, 304)])
-        self.assertEqual(self.found("two"), [(304, 306)])
+        self.shown(T0 + 302, (0, "one"), (60, "three"), ended=T0 + 600)
+        self.assertEqual(self.found("one"), [(0, 362)])
+        self.assertEqual(self.found("two"), [])
 
-    def test_a_recording_that_lacks_a_word_counts_where_it_overlaps_with_one_that_has_it(self):
-        """It has no place of its own, and its pictures stand between those of the other one."""
-        self.shown(T0, (0, "two"), (304, "two"), ended=T0 + 306)
-        self.shown(T0 + 302, (0, "one"), (6, "one"), ended=T0 + 606)
-        self.shown(T0 + 602, (0, "two"), ended=T0 + 900)
-        self.assertEqual(self.found("one"), [(308, 602), (302, 304)])
+    def test_it_ends_where_the_next_recording_begins_whatever_became_of_that_one(self):
+        """The next one lacks the word, was not read or was given up. The one before, which lacks
+        the word as well, takes nothing of the place."""
+        for number, follow in enumerate((
+                lambda: self.shown(T0 + 602, (0, "two"), ended=T0 + 900),
+                lambda: self.recorded(T0 + 602, T0 + 900),
+                lambda: self.give_up(self.recorded(T0 + 602, T0 + 900)))):
+            with self.subTest(number=number):
+                self.studio = self.paired(f"studio {number}")
+                self.shown(T0, (0, "two"), (304, "two"), ended=T0 + 306)
+                self.shown(T0 + 302, (0, "one"), (6, "one"), ended=T0 + 606)
+                follow()
+                self.assertEqual(self.found("one", clients=[self.studio.id]), [(302, 602)])
 
     def test_a_picture_that_is_left_without_a_stretch_is_passed_over(self):
-        """The first picture of the later file begins at the very moment at which one of the
-        earlier file does. The one that was taken first is left with nothing, and of two that were
-        taken at one moment that of the earlier file."""
-        for earlier, later, two in ((302, 1, []), (303, 1, []), (304, 1, [(302, 306)])):
-            with self.subTest(earlier=earlier):
-                self.studio = self.paired(f"studio {earlier}")
-                self.shown(T0, (0, "one"), (302, "two", earlier), ended=T0 + 306)
-                self.shown(T0 + 302, (0, "one", later), (4, "one"), ended=T0 + 600)
-                asked = {"clients": [self.studio.id]}
-                self.assertEqual(self.found("two", **asked), two)
-                self.assertEqual(self.found("one", **asked),
-                                 [(306, 600), (0, 302)] if two else [(0, 600)])
+        """The next recording begins where its stretch does, and keeps its own first picture. One
+        whose stretch begins a thousandth of a second before that keeps the thousandth. When it was
+        taken is no matter here."""
+        for begins, one, two, three in (
+                (302, [(0, 600)], [], [(0, 306)]),
+                (301.999, [(302, 600), (0, 301.999)], [(301.999, 302)],
+                 [(302, 306), (0, 301.999)])):
+            for taken in (302, 304):
+                with self.subTest(begins=begins, taken=taken):
+                    self.studio = self.paired(f"studio {begins} {taken}")
+                    self.shown(T0, (0, "one three"), (begins, "two", taken), ended=T0 + 306)
+                    self.shown(T0 + 302, (0, "one three"), (4, "one"), ended=T0 + 600)
+                    asked = {"clients": [self.studio.id]}
+                    self.assertEqual(self.found("one", **asked), one)
+                    self.assertEqual(self.found("two", **asked), two)
+                    self.assertEqual(self.found("three", **asked), three)
 
     def test_it_goes_on_over_ten_seconds_without_a_recording_and_not_over_eleven(self):
         for seconds, places in ((10, [(0, 400)]), (11, [(311, 400), (0, 300)])):
@@ -291,15 +302,16 @@ class TheStretch(Case):
                 self.assertEqual(self.found("one", start=T0 + start, end=T0 + end), there)
 
     def test_a_part_of_the_time_has_what_the_whole_has_of_it(self):
-        """Also right after the seam of two recordings, where the last picture of the earlier one
-        ended the stretch of the later one's first."""
+        """Also at the seam of two recordings, whose earlier one has another picture for seconds
+        that are the later one's."""
         studio = self.paired("another")
-        self.shown(T0, (0, "other"), (304, "one", 304.5), ended=T0 + 306, client=studio)
+        self.shown(T0, (0, "other"), (304, "other", 304.5), ended=T0 + 306, client=studio)
         self.shown(T0 + 302, (0, "one"), (60, "other"), ended=T0 + 606, client=studio)
         asked = {"clients": [studio.id]}
-        self.assertEqual(self.found("one", **asked), [(302, 306)])
-        for start, end, there in ((303, 305, [(303, 305)]), (305, 340, [(305, 306)]),
-                                  (320, 340, []), (311, 312, [])):
+        self.assertEqual(self.found("one", **asked), [(302, 362)])
+        for start, end, there in ((300, 303, [(302, 303)]), (303, 305, [(303, 305)]),
+                                  (305, 340, [(305, 340)]), (311, 312, [(311, 312)]),
+                                  (300, 302, []), (362, 400, [])):
             with self.subTest(start=start, end=end):
                 self.assertEqual(self.found("one", start=T0 + start, end=T0 + end, **asked), there)
 
@@ -452,14 +464,15 @@ class AWorkingDay(Case):
         self.assertEqual([place[0] for place in places],
                          [at(8) + 2, at(9, 35) + 2, at(11, 40) + 2, at(13) + 2, places[4][0],
                           at(15, 35) + 2])
-        # The picture of 14:05 that failed is its second one, and the wordless recording of 15:30
-        # begins at 15:30:02.
-        self.assertEqual(places[0][1], at(9, 30) + 4)
+        # The picture of 14:05 that failed is its second one. Where a recording follows, given up,
+        # without words or not read yet, the place ends as that one begins, and after what was
+        # deleted none follows.
+        self.assertEqual(places[0][1], at(9, 30) + 2)
         self.assertEqual(places[1][1], at(11, 20) + 4)
         self.assertEqual(places[3][1], self.made.put[
             self.made.studio, ring.segment_name(ring.VIDEO, at(14, 5) + 2)]["pictures"][1]["from"])
         self.assertEqual(places[4][1], at(15, 30) + 2)
-        self.assertEqual(places[5][1], at(16, 45) + 4)
+        self.assertEqual(places[5][1], at(16, 45) + 2)
 
     def test_what_is_found_in_the_day_stood_there(self):
         for asked in ("QF-20817", "planning", "found stock", "not checked", "14:2"):
@@ -566,7 +579,7 @@ class WhatItCosts(Case):
             opened.clear()
             self.assertEqual(len(self.places("n0100", limit=2)), 1)
             self.assertEqual(self.windows, 1 + 3, "whether there is another one, the rest tells")
-            self.assertLessEqual(len(set(opened)), 3, "those beside the one that has the word")
+            self.assertEqual(len(set(opened)), 1, "the one that has the word")
 
     def test_a_stretch_is_looked_for_where_it_lies(self):
         """Neither from the newest recording on nor on to the oldest one."""
