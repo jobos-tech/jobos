@@ -110,12 +110,17 @@ export function show(words) {
 }
 
 /* No recording plays on. The day is asked for anew when the view comes into sight again, and the
-   moment is chosen again that the address has kept. With `over` the day goes as well. */
+   moment is chosen again that the address has kept. With `over` nothing of the job stays, and the
+   next one is shown today. */
 export function leave(over) {
   state.fresh = true;
   quiet();
   if (over) {
-    state.day = null;
+    Object.assign(state, { day: null, clients: {}, apart: [], rows: [], meetings: [] });
+    empty(byId("bars"));
+    empty(byId("meetings"));
+    byId("met").textContent = "";
+    byId("day").value = "";
     byId("shown").hidden = true;
   }
 }

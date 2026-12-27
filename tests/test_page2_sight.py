@@ -40,7 +40,7 @@ RECT = """
                screen: rect("screen"), trouble: rect("trouble"), head: rect("screen-head"),
                row: rect("views"), title: rect("title"), day: rect("day"),
                names: all("#bars .computer").map(lies), bars: all("#bars .bar").map(lies),
-               hours: lies(one("#bars .hours")),
+               hours: all("#bars .hours").map(lies)[0],
                natural: [picture.naturalWidth, picture.naturalHeight] };
     }
     async function looked(act) {

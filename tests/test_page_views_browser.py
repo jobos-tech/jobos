@@ -557,6 +557,59 @@ class Left(Playing):
         self.assertEqual(self.seen["awaited"], self.seen["before"])
 
 
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Ended(Playing):
+    """The end of a job and the end of the sign-in on an open page. What the views held goes, also
+    that of the one which is not shown at that moment."""
+
+    STEPS = """
+    const sent = new DOMParser().parseFromString(await (await real.call(window, "/")).text(),
+      "text/html");
+    function text(place, name) {
+      return place.getElementById(name).textContent.replace(/\\s+/g, " ").trim();
+    }
+    /* The views that hold something beside the markup which the server sent. */
+    function filled() {
+      return ["view-timeline", "view-tasks"].filter(function (name) {
+        return text(document, name) !== text(sent, name);
+      }).concat(byId("day").value ? ["day"] : [], byId("shown").hidden ? [] : ["shown"]);
+    }
+    await until("the picture of the address", function () { return !byId("picture").hidden; });
+    await chosen("Tasks");
+    seen.both = filled();
+
+    /* Another job, of which no answer comes. */
+    window.fetch = function () { return new Promise(function () { }); };
+    await after(function () {
+      byId("job").value = "globex";
+      byId("job").dispatchEvent(new Event("change"));
+    });
+    seen.job = filled();
+
+    window.fetch = real;
+    await opened("job=acme&view=tasks");
+    await chosen("Timeline");
+    /* A day of which the page says that it has no meeting. */
+    await opened("job=acme&view=timeline&day=2026-03-13");
+    seen.again = filled();
+    window.fetch = async function () {
+      return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+    };
+    seen.out = await after(function () { byId("later").click(); });
+    seen.over = filled();
+    """
+
+    def test_nothing_of_a_job_stays_when_another_one_is_chosen(self):
+        """Before the first answer for the other one has come, and in no view."""
+        self.assertEqual(self.seen["both"], ["view-timeline", "view-tasks", "day", "shown"])
+        self.assertEqual(self.seen["job"], [])
+
+    def test_nothing_of_the_job_stays_when_the_sign_in_has_ended(self):
+        self.assertEqual(self.seen["again"], ["view-timeline", "view-tasks", "day", "shown"])
+        self.assertEqual((self.seen["out"]["said"], self.seen["out"]["views"]), (SIGNED_OUT, []))
+        self.assertEqual(self.seen["over"], [])
+
+
 class StoodIn(Viewed):
     """The view of the tasks is `STAND_IN` here. No view changes anything yet, so one address stands
     in the script that it does not have: that of a change."""
@@ -609,11 +662,21 @@ class Given(StoodIn):
     seen.texts = [byId("title").textContent, document.title, byId("said").textContent,
       byId("copied").textContent, document.activeElement.id];
     seen.kept = JSON.parse(kept());
+    /* A view that leaves the player as it is, when the job ends and when the sign-in ends. */
+    function held() {
+      return [byId("picture").hasAttribute("src"), byId("player").hasAttribute("src")];
+    }
+    page.player.play(new Blob(["no recording"]), { start: 0, from: 0, end: null,
+      moved: function () { }, over: function () { }, failed: function () { } });
+    seen.player = [held()];
     const place = byId("job");
     seen.silent = [await opened("task=5"), await after(function () {
       place.value = "globex";
       place.dispatchEvent(new Event("change"));
     })].map(function (found) { return found.words; });
+    seen.player.push(held());
+    page.player.still(new Blob(["no picture"]), "what it shows");
+    seen.player.push(held());
     seen.row = links().map(function (link) { return link.getAttribute("href"); });
     await opened("job=acme&view=tasks");
     seen.closed = await page.change("close", { job: "acme", task: WHO.task }, { why: "dismissed" });
@@ -628,6 +691,7 @@ class Given(StoodIn):
     refused("close").then(function (found) { seen.unknown = found; });
     await sleep(100);
     seen.after = [kept(), byId("said").textContent, page.changes()];
+    seen.player.push(held());
     """
 
     @classmethod
@@ -676,6 +740,11 @@ class Given(StoodIn):
         """And the view hears nothing of the change: it was left with the sign-in."""
         self.assertEqual(self.seen["after"], [None, SIGNED_OUT, False])
         self.assertEqual(self.seen["unknown"], "nothing")
+
+    def test_the_page_empties_the_player_when_the_job_or_the_sign_in_ends(self):
+        """This view does not do it by itself."""
+        self.assertEqual(self.seen["player"], [[False, True], [False, False],
+                                               [True, False], [False, False]])
 
     def test_a_view_is_told_the_job_and_whether_the_sign_in_may_change_something(self):
         self.assertEqual(self.seen["job"], {"slug": "acme", "name": "Acme Ltd", "zone": None})
