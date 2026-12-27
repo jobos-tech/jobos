@@ -281,6 +281,8 @@ def of_windows(number, words, kind=OSError):
     return error
 
 
+# An engine that is used turns the reports of its libraries off in the environment.
+@mock.patch.dict(os.environ)
 class NotLoaded(unittest.TestCase):
     """The built-in recognizer where its package is installed and its import fails. A
     package of the test's own takes the place of `faster-whisper`: a directory on the path

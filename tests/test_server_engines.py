@@ -394,6 +394,8 @@ class BeforeTheLine(unittest.TestCase):
             self.assertIsNone(engines.FasterWhisper({}).missing())
 
 
+# An engine that is used turns the reports of its libraries off in the environment.
+@mock.patch.dict(os.environ)
 class FasterWhisper(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -540,6 +542,8 @@ class FasterWhisper(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "False"), done.stderr)
 
 
+# An engine that is used turns the reports of its libraries off in the environment.
+@mock.patch.dict(os.environ)
 class Command(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

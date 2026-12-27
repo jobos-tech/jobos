@@ -356,6 +356,8 @@ TURNS = [{"start": T0 + 1.0, "end": T0 + 3.0, "side": "them", "text": "Good morn
           "text": "Good morning to you."}]
 
 
+# An engine that is used turns the reports of its libraries off in the environment.
+@mock.patch.dict(os.environ)
 @needs_tools
 class Making(unittest.TestCase):
     """One transcript, made in this process: the others speak in the first period and the

@@ -22,6 +22,10 @@ An engine is an object with
   sound file and the language code (empty where none is set), and prints the list above
   as JSON.
 
+One library of the first reports to its maker unless it is told not to. JobOS tells it so
+before it loads or starts any engine, since every other one can bring the same library
+(`NO_REPORTS`).
+
 A Python package adds an engine by naming it in the entry-point group `jobos.engines`, in
 its `pyproject.toml` for one:
 
@@ -57,6 +61,7 @@ import importlib.util
 import json
 import logging
 import math
+import os
 import re
 import subprocess
 import sys
@@ -127,6 +132,17 @@ QUIET = 2.0
 take it out of what the model hears. A stretch of speech that it leaves in holds no silence
 as long as this, so two words that lie this far apart were said on the two sides of one that
 was taken out, or have a sound between them that is no word."""
+
+NO_REPORTS = {"ORT_DISABLE_TELEMETRY": "1"}
+"""The variable of the environment that keeps a recognizer from reporting to the maker of one
+of its libraries, with the value that does so.
+
+`faster-whisper` finds the voices with the library ONNX Runtime, and the engine of a package
+can bring the same one. The library as it is published reports to its maker, Microsoft, unless
+it is told not to: loaded without this variable, it makes an identifier of the computer and a
+database of events under the account's home directory, and sends the events over HTTPS while
+the recognizer works. It looks for the variable when it is loaded, and with it does none of
+this for as long as the process lives."""
 
 
 class EngineError(Exception):
@@ -200,6 +216,18 @@ def stop_children() -> None:
             child.kill()
         except OSError:
             pass
+
+
+def turn_reports_off() -> None:
+    """Set `NO_REPORTS` in the environment of this process, whatever was there before. The
+    programs that it starts from then on inherit it.
+
+    This is called right before code that is not JobOS's own is loaded or started to recognize
+    speech, wherever that is done here. It is not called when this module is imported: other
+    modules import it for the line that installs a package, and expect no change of the
+    environment from that.
+    """
+    os.environ.update(NO_REPORTS)
 
 
 def _importable(name: str) -> bool:
@@ -506,6 +534,7 @@ class FasterWhisper:
     def transcribe(self, path: Path | str, language: str | None = None,
                    words: list[str] | None = None) -> list[dict]:
         if self._loaded is None:
+            turn_reports_off()
             try:
                 from faster_whisper import WhisperModel
             except (ImportError, OSError) as error:
@@ -546,6 +575,7 @@ class Command:
         # What `missing` found is what runs. On Windows that can be a program which the
         # `PATH` of this process does not lead to, and its name alone would start nothing.
         found = programs.find(program) or program
+        turn_reports_off()
         try:
             done = run([found, *self.command[1:], str(path), language or ""])
         except OSError as error:
@@ -740,6 +770,7 @@ def _made(entry: Entry, given: dict) -> tuple[Packaged | None, str | None]:
     """The engine of a package's entry, or None and the sentence that says how it is
     broken. Whatever the package's code raises is caught, since it is not ours."""
     who = f"The engine {entry.name} of the package {entry.source}"
+    turn_reports_off()
     try:
         make = entry.point.load()
     except Exception as error:
