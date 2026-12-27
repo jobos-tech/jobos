@@ -694,8 +694,8 @@ The server reads the words that stood on the recorded screens and keeps them, so
 later when something was on a screen. It does so without being asked where the Python packages
 `rapidocr` and `onnxruntime` are installed for the Python that runs JobOS: for every job and every
 recorded computer, and also for what was recorded in the seven days before. JobOS brings no
-recognizer, so after an install script nothing is read until you install one. This in `server.json`
-switches the reading off:
+recognizer, so after an install script nothing is read until you install one. This in
+`server.json`, in the `config` directory that `jobos paths` prints, switches the reading off:
 
 ```
 {"screen_text": {"engine": "off"}}
@@ -704,8 +704,8 @@ switches the reading off:
 The server reads the file when it starts, so start it again: `jobos server stop`, and then `jobos
 server autostart on` where it starts at login, or `jobos server run`. The words that were read
 before stay and can still be searched. With `"keep_days": 1` beside `off` the server deletes those
-that are more than a day old, when it starts and then once an hour, so that none are left a day
-later.
+that are more than a day old, when it starts and then once an hour, so that none are left after a
+day and an hour.
 
 To leave out a job or a computer and go on reading the others, name it:
 
@@ -713,11 +713,11 @@ To leave out a job or a computer and go on reading the others, name it:
 {"screen_text": {"skip_jobs": ["globex"], "skip_computers": ["laptop"]}}
 ```
 
-A job is named by its short name, and a computer by the name that `jobos server clients` lists,
-which stands for all the pairings of that name, or by the identifier of one pairing. What was read
+A job is named by its short name. A computer is named by its own, which stands for all the pairings
+of that name, or by the identifier of one pairing; `jobos server clients` lists both. What was read
 of them before stays. When the server starts, its log names every entry of the two lists that fits
-no job or no computer. The settings are the server's: at a recorded computer nothing switches the
-reading off or says that it happens.
+no job or no computer. The settings are the server's: a recorded computer has none for this, and
+`jobos client status` does not say whether its screens are read.
 
 ```
 jobos server text acme
@@ -737,13 +737,17 @@ recognizer is, and what is said of that one holds for it ([Meetings and
 transcripts](#meetings-and-transcripts)). After an install script, with nothing else beside JobOS,
 it has `--with rapidocr==3.10.1 --with onnxruntime` in the place of `--with faster-whisper`. Leave
 the version in it: JobOS is made for that one. A server that runs looks for the recognizer again
-every ten minutes. The package brings the models that it reads with. JobOS holds them against the
-package's own checksums first: where one is missing or damaged, nothing is read and none is
-fetched, and `jobos server text acme` prints the line that installs the package again.
+every ten minutes.
 
-Tesseract, a program, is the other recognizer that JobOS knows. It needs less memory and less of
-the processor, and reads small type and names less well. It is used only where the settings name
-it. Install it with your system's packages and choose it:
+With what they need, the two packages take about 380 MB on the disk, and they took up to 590 MB of
+memory while they read, both measured on Debian 13. Not all of them are built for Windows on ARM.
+The models come in the package. JobOS holds them against the package's own checksums first: where
+one is missing or damaged, nothing is read and none is fetched, and `jobos server text acme` prints
+the line that installs the package again.
+
+Tesseract, a program, is the other recognizer that JobOS knows. It needs about a quarter of that
+memory and less of the processor, and reads small type and names less well. It is used only where
+the settings name it. Install it with your system's packages and choose it:
 
 ```
 {"screen_text": {"engine": "tesseract"}}
@@ -797,7 +801,7 @@ finds when words stood on a recorded screen of the job, the newest place first:
 
 2026-03-14 10:17:00 to 10:20:00  laptop  north-shelves-count.md - Notes
     Agreed: the pallets are booked as found stock on Friday.
-2026-03-14 10:12:30 to 10:15:00  laptop  Weekly planning - Call
+2026-03-14 10:10:00 to 10:15:00  laptop  Weekly planning - Call
     Found stock
 
 The screen of laptop is read from 2026-03-14 09:00:04 to 10:20:00, but for 1 recording that waits.
@@ -808,9 +812,9 @@ jobos server frame acme --client laptop --at 2026-03-14T10:17:05.204
 All the words have to have stood on one screen at the same time, in any order. A word is also found
 inside of a longer one: `ledger_07` finds `intake_ledger_07.csv`. Upper and lower case do not
 count, and an accent does: `CAFÉ` finds `café`, and `cafe` does not. A place lasts for as long as
-all the words stand there, so a line that was typed over ten minutes is one place. It is given with
-its time, its computer, the topmost row of the screen, which is mostly the title of a window, and
-up to three lines that hold one of the words.
+all the words stand there, whatever window has them, so a line that was typed over ten minutes is
+one place. It is given with its time, its computer, the title of the window that stood there last,
+and up to three lines of that screen that hold one of the words.
 
 Under the places the answer says how far the screens are read: a word that is not found can also be
 one that was not read. The last line saves the first of these screens as a picture. With a fraction
@@ -841,24 +845,34 @@ and 25 hours at the most:
 ```
 
 Under the title of a window, `=` marks what stood there when it came to the front, and `+` what was
-first seen later. The text has 12,000 characters at most. Of a longer stretch it says less about
-each window and counts what it leaves out.
+first seen later. Each row is told once, where it was first seen. Beside the windows the text tells
+the meetings and the times without a recording, those that were deleted and those that were not
+read. The text has 12,000 characters at most. Of a longer stretch it says less about each window
+and counts what it leaves out. The stretch and the computer are named as for the search.
+
+In both answers the title is the topmost row of the screen, which is mostly that of a window. A
+panel with a clock, which stands there whatever window is in front, is left out once the window in
+front has changed a few times. Before that, as in the first minutes of a day, the panel can stand
+in the place of the title. What stands at one height is one row, with ` | ` between its parts, so
+two windows side by side are read across. [The text of a
+stretch](ARCHITECTURE.md#the-text-of-a-stretch) has the rules.
 
 The three commands read the records themselves, beside a server that runs and without one. With
 `--json` they print what the server answers a program that has the owner token, at
 `/v1/owner/jobs/acme/search?words=found%20stock`, `/v1/owner/jobs/acme/activity?start=...&end=...`
 and `/v1/owner/jobs/acme/text` ([Asking for the words](ARCHITECTURE.md#asking-for-the-words)). A
-place has its `moment` there, the text with which `/v1/owner/jobs/acme/frame?at=...` gives its
-picture. The server's page has no search yet, and no tool gives the words to an agent yet, neither
-in the Hermes plugin nor through `jobos mcp`.
+place has `client` and `moment` there, and `/v1/owner/jobs/acme/frame?client=...&at=...` gives its
+picture when it is given the two as they stand. The server's page has no search yet, and no tool
+gives the words to an agent yet, neither in the Hermes plugin nor through `jobos mcp`.
 
 A Python package can add another recognizer. It names its engine in the entry-point group
 `jobos.text_engines`, and `"screen_text": {"engine": "NAME"}` in `server.json` has the server use
-it when it is started again. JobOS loads only the engine that the settings name. Its code runs with
-the server's rights and is given the pictures of your screens, so what becomes of them there is up
-to that package. [`examples/jobos-text-engine-fixed`](examples/jobos-text-engine-fixed) is a whole
-package to copy from. It recognizes nothing: it gives the same four lines for every picture. The
-interface between JobOS and an engine may change until JobOS has a first release.
+it when it is started again. `jobos server text` then names it. JobOS loads only the engine that
+the settings name. Its code runs with the server's rights and is given the pictures of your
+screens, so what becomes of them there is up to that package.
+[`examples/jobos-text-engine-fixed`](examples/jobos-text-engine-fixed) is a whole package to copy
+from. It recognizes nothing: it gives the same four lines for every picture. The interface between
+JobOS and an engine may change until JobOS has a first release.
 
 A recording is read once. When the settings name another recognizer, what is read already stays as
 it is, and only what still waits is read with the new one. So do not try the example on the JobOS
@@ -870,9 +884,9 @@ The reading was tried on Debian 13 with Tesseract 5.5.0 and with recordings of p
 that ffmpeg had made: a server read them, one that was killed meanwhile went on after its next
 start, a deletion ended the reading of its recording, and the pictures of the places that a search
 found were those that had been read. `rapidocr` has read pictures on Debian 13 that were made for
-it, and nothing yet for a server. Not tried yet: the screens of a real day, macOS and Windows, the
-line that installs a recognizer beside an installed JobOS, and what the reading takes of the
-processor and of the disk over a day. [The words on the
+it, and nothing yet for a server. Not tried yet: the words of a real screen and of a day of them,
+macOS and Windows, the line that installs a recognizer beside an installed JobOS, and what the
+reading takes of the processor and of the disk over a day. [The words on the
 screens](ARCHITECTURE.md#the-words-on-the-screens) in ARCHITECTURE.md says how the reading is
 built.
 
@@ -1554,10 +1568,10 @@ account is signed in to one. Nobody is asked for the model after that as long as
 there, and it stays as it was fetched.
 
 The words on the screens are read on the server's computer as well, by the recognizer that is
-installed there ([The words on the screens](#the-words-on-the-screens)). JobOS sends their pictures
-nowhere. The package `rapidocr` fetches a model of its own that is missing or damaged, so JobOS
-does not use it then. As JobOS runs it, it asked nobody on Debian 13, also with a model missing or
-damaged, and that has not been looked at on macOS or Windows.
+installed there ([The words on the screens](#the-words-on-the-screens)). JobOS sends no picture
+anywhere for that. The package `rapidocr` fetches a model of its own that is missing or damaged, so
+JobOS does not use it then. As JobOS runs it, it asked nobody on Debian 13, also with a model
+missing or damaged, and that has not been looked at on macOS or Windows.
 
 The library with which `faster-whisper` finds the voices, and on which `rapidocr` runs, reports to
 its maker, Microsoft, unless it is told not to. JobOS turns that off before it loads or starts any
