@@ -447,6 +447,12 @@ def _started(role: str) -> bool:
     return False
 
 
+def _starts_at_login(role: str) -> bool:
+    """Whether the entry of a role is there and switched on."""
+    return (autostart.status(role)["installed"]
+            and not autostart._switched_off(autostart._way(role)))
+
+
 def _gone(role: str) -> bool:
     """Whether the role that was told to end has ended, looked for as long as `autostart` looks
     for one that it has started."""
@@ -618,7 +624,7 @@ class _Finish:
             yield
         except (autostart.Failed, autostart.Unsupported, store.StoreError, OSError) as error:
             why = _refused(error) if isinstance(error, OSError) else error
-            later = role and autostart.status(role)["installed"]
+            later = role and _starts_at_login(role)
             self.fails(f"{what}: {str(why).rstrip('.')}."
                        + (" Its entry tries again at the next login." if later else ""))
 

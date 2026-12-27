@@ -441,11 +441,16 @@ class Fails(Finishing):
                 self.forget()
 
     def test_the_next_login_is_named_only_where_the_entry_is_switched_on(self):
-        self.updated()
-        self.enabled.discard("client")
-        self.falls.add("client")
-        _, err = self.fails()
-        self.assertNotIn(NEXT_LOGIN, err)
+        """On a Mac a person switches an agent off under Login Items, and its file stays."""
+        for system in ("linux", "darwin"):
+            with self.on(system):
+                self.updated()
+                self.enabled.discard("client")
+                self.falls.add("client")
+                _, err = self.fails()
+                self.assertIn("jobos: the recorder was not started again: ", err)
+                self.assertNotIn(NEXT_LOGIN, err)
+                self.forget()
 
     def test_a_role_whose_settings_the_newer_jobos_refuses_is_not_started(self):
         """It would be started again and again for nothing."""

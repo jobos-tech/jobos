@@ -244,6 +244,8 @@ class Computer(unittest.TestCase):
                 self.events.append(f"{verb} {role}")
                 self.enabled.add(role) if verb == "enable" else self.enabled.discard(role)
             return self.answer(0)
+        if verb == "agent":         # asked of the helper application, which asks macOS
+            return self.answer(0, "on\n" if role in self.enabled else "off\n")
         if verb == "print":
             if role not in self.loaded:
                 return self.answer(113, complaint="Could not find service")
