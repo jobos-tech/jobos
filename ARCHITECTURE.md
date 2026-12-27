@@ -998,15 +998,16 @@ alone. What was read of them before stays, and a search finds it. An entry that 
 computer of this server is said in the log at the start.
 
 The words of a picture recording are one row of the table `screen_text` in the records
-(`jobos/server/screen_text.py`). A recording is what is delivered, replaced and deleted, so its
-words come and go with it. The row hangs on the recording's own row by a foreign key, and a stretch
-that is deleted takes its words with it in the same transaction. A delivery of other bytes under the
-same name removes the row as well: the words were read from bytes that are gone, and a recording
-that became shorter would keep words that a deletion of that time no longer reaches. A delivery of
-the same bytes leaves the row, and so does the pass that deletes old video: the words stay when the
-pictures go. `keep_days` is a limit of their own, and without that setting there is none. Once an
-hour the server deletes the words of every recording that began longer ago, whatever the engine is,
-and it reads and writes none past the limit.
+(`jobos/server/screen_text.py`), which are the file `server.db` in the server's data directory. A
+copy or a backup of that file has the words as well. A recording is what is delivered, replaced and
+deleted, so its words come and go with it. The row hangs on the recording's own row by a foreign
+key, and a stretch that is deleted takes its words with it in the same transaction. A delivery of
+other bytes under the same name removes the row as well: the words were read from bytes that are
+gone, and a recording that became shorter would keep words that a deletion of that time no longer
+reaches. A delivery of the same bytes leaves the row, and so does the pass that deletes old video:
+the words stay when the pictures go. `keep_days` is a limit of their own, and without that setting
+there is none. Once an hour the server deletes the words of every recording that began longer ago,
+whatever the engine is, and it reads and writes none past the limit.
 
 Not every picture is read (`jobos/server/text_pass.py`). A recording has about sixty key frames, and
 most of them show what the one before them showed. A small gray copy is made of each, in which a dot
