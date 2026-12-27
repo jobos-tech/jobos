@@ -9,6 +9,9 @@ not know, and its two files say what each of their parts is for.
 Before an engine reads the first real picture, JobOS has it read one with known words, and does
 not use an engine that gives none of them back. The four lines are those of that picture.
 
+This version of JobOS has the interface and does not read the pictures of a recording yet, so the
+setting below has no effect until a later version does.
+
 An engine is installed into the environment that JobOS is installed in. With uv, from the
 directory that holds a clone of JobOS:
 

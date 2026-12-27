@@ -937,6 +937,88 @@ A paired computer decides what bytes an archived file holds. `ffprobe` and `ffmp
 told that a sound segment is Matroska and that they may read files only, each segment is the one
 input of a run of its own, and no list of files is written for ffmpeg to follow.
 
+### The words on the screens
+
+The server has the parts with which the words on the recorded screens can be read and kept. Nothing
+calls them yet: no recording is read, and the table for the words stays empty.
+
+The words of a picture recording are one row of the table `screen_text` in the records
+(`jobos/server/screen_text.py`). A recording is what is delivered, replaced and deleted, so its
+words come and go with it. The row hangs on the recording's own row by a foreign key, and a stretch
+that is deleted takes its words with it in the same transaction. A delivery of other bytes under the
+same name removes the row as well: the words were read from bytes that are gone, and a recording
+that became shorter would keep words that a deletion of that time no longer reaches. A delivery of
+the same bytes leaves the row, and so does the pass that deletes old video: the words stay when the
+pictures go.
+
+Not every picture is to be read (`jobos/server/text_pass.py`). A recording has about sixty key
+frames, and most of them show what the one before them showed. A small gray copy is made of each, in
+which a dot stands for 12 by 12 pixels, and a picture is held against the last chosen one by the
+number of dots that differ. Held against the one before it, a text that is typed slowly would never
+count as changed. Of the pictures that differ, those are chosen on which the screen comes to rest,
+those that show a window for the last time before another one takes its place, and one every thirty
+seconds of a screen that never rests. The first picture of a recording is always chosen, so the
+words of a recording depend on that recording alone. No more than twenty are chosen, and those that
+stood the shortest are given up first.
+
+The choice is made once for a delivery and kept in the row, so a later reading goes on with it. For
+each chosen picture the row has the moment at which it was taken and the stretch for which it
+stands, both to the thousandth of a second. Asked for that moment, the server cuts the very picture
+that was read. A line that stands in several pictures of a recording is kept once, with its place on
+the screen, as long as no side of its box moves by more than twelve pixels. So a box can be up to
+twelve pixels off in all pictures but the first. Beside the lines the row has every word of the
+recording once, compared as the search of the notes compares them, so that a search can pass over
+the recordings that do not have what it looks for.
+
+What reads a picture is an engine (`jobos/server/text_engines.py`), as for speech. Two are built in:
+`rapidocr`, the Python package, for settings that name no engine, and `tesseract`, the program. An
+engine gets the path of one JPEG and returns lines, each with its text and its box in pixels. JobOS
+checks that form and cuts the boxes to the picture. What an engine raises is told by the kind of the
+error alone, because its text can repeat what stood on the screen. An empty answer can come from an
+empty screen and from a recognizer that does not work, so an engine is first given a picture with
+eight known words (`jobos/server/probe.jpg`), and one that gives none of them back is not to be
+used.
+
+A picture that is more than twice as wide as it is high, as two screens side by side are, is read in
+pieces by both built-in engines. The pieces have equal widths of 2,000 pixels at most, and the lines
+are moved back to their places. The package `rapidocr` would make such a picture smaller, and
+Tesseract misses words in it where one screen is dark and another light. A word that lies across the
+edge of two pieces can be lost.
+
+The package `rapidocr` fetches a model that is missing or damaged. JobOS holds the package's two
+models against the package's own list of checksums first, and does not import the package where they
+differ. It runs on ONNX Runtime, which reports to its maker unless it is told not to ([Meetings and
+transcripts](#meetings-and-transcripts)). `environment` gives the variables with which a process
+that reads is to be started: the one that turns the reports off, those that keep each library to one
+thread, and, as a second guard, a proxy at which nobody listens.
+
+### The text of a stretch
+
+An hour of a screen has up to 240 pictures that are read, and they repeat most of their words.
+`jobos/server/digest.py` makes one text of them, for the job's agent and for a person. Nothing asks
+for it yet. It is made when it is asked for, and nothing of it is stored. The module reads no
+records, no file and no clock: whoever asks gives it the pictures with their lines, the stretches
+and the meetings.
+
+- Pictures that follow each other and share at least half of their characters are one scene. Every
+  run of digits counts as one character there, so that a clock or a counter does not divide them.
+- A line that stands at one place in three of four scenes belongs to the desktop, as a panel with
+  its clock does, and is left out. Fewer than four scenes do not tell such a line from a window's.
+- Lines at one height are one row, from left to right. The topmost row of a scene's first picture
+  is its title.
+- A row is told once in the whole text, where it was first seen. One that begins with the whole of
+  an earlier one at the same place takes its place, so a sentence that was typed is told once, at
+  its end. Two rows that differ in a number are otherwise both told, because either number can be
+  the one that is looked for.
+- The times without a recording, those that were deleted, those of which nothing was read and the
+  meetings stand between the windows, so that what is missing is not taken for an idle hour.
+
+The text has 12,000 characters at most, whatever the length of the stretch, and always covers the
+whole of it. The room is given out in an order: a part for each computer, up to a quarter of it for
+the times of which nothing was read and the meetings, up to half of it for these and the titles
+together, and the rest for the rows, 120 characters for each title before any has more. What is left
+out is counted where it would stand.
+
 ### Notes
 
 A job's memory is one table of notes in the server's records. A note belongs to one job and has a
@@ -1346,7 +1428,7 @@ looks there first for every module, so that a `json.py` of the project's own wou
 
 ## Extension points
 
-Four things are added without changing JobOS:
+Five things are added without changing JobOS:
 
 - **Sources.** A source is anything that delivers segments in the ring format for a job. The
   built-in source is the desktop recorder. Another capture path pairs as a client does and speaks
@@ -1376,6 +1458,12 @@ Four things are added without changing JobOS:
   `transcribe.engine` chooses one by the entry's name. The two built-in engines stand in the same
   registry. The group is read once when the server starts, only the engine that the settings name
   is loaded, and `jobos server engines` lists what is registered.
+- **Engines for text.** What reads the words out of a picture of the screen is an interface too
+  ([The words on the screens](#the-words-on-the-screens)). A Python package names an engine in the
+  entry-point group `jobos.text_engines`, under the rules of the group for speech, and the setting
+  `screen_text.engine` is there to choose one by the entry's name. Nothing reads a recording yet, so
+  the setting has no effect, and no command lists what is registered.
+  [`examples/jobos-text-engine-fixed`](examples/jobos-text-engine-fixed) is a package to copy from.
 - **Passes.** A pass is further work with the recordings, beside the pipelines of JobOS. A Python
   package names it in the entry-point group `jobos.passes`, and the setting `passes` names those
   that run, each with options of its own. The server runs each in a thread and gives it the
@@ -1456,7 +1544,8 @@ Recognition, which is heavy, then runs only on the stretches that were found.
 | First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; tried, before their last changes, on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11: each script installed from a directory on the computer, and the setup was run at a terminal with its questions answered, to its first picture; on Debian 13 also with questions declined and interrupted, and with GNOME 48 for a server on another computer; the wait for the first recording counted down in one row of the terminal with GNOME 48, on macOS 27.2 and on Windows 11, and a terminal that is made narrower meanwhile keeps pieces of the row; on Debian 13 with GNOME 48 and on macOS 27.2 `install.sh` brought a JobOS from a Git repository on the computer up to date while the server and the recorder ran, and kept what was installed beside it, and `jobos --version`, the first line of the server's log and, with GNOME 48, the recorder's status named the commit; on Debian 13 it used a uv that was in the directory of uv's own installer and not on the `PATH`; the scripts install JobOS on Python 3.13 from the packed archive of the main branch, for which a computer needs no Git ([Install and upgrade](#install-and-upgrade)); neither script has installed from its network address or from such an archive yet, and nothing has been installed or brought up to date with the scripts as they are now; built and not yet tried on a real system: that a script installs JobOS anew where the upgrade fails, also over an installation that uv left damaged, that `install.ps1` brings an installed JobOS up to date and changes nothing while a program of it runs, that the commit of a packed archive is named, that a script says when JobOS was up to date already, and does not say it of a version without a commit, and that `jobos client status` names a recorder of another JobOS than the installed one; and of the setup, that it asks nothing about a recorder that runs and starts at login already, starts the recorder of a computer that is paired already, ends with status 1 where the settings file of the recorder or of the server is refused or another program has the server's port, waits no longer once the person has not allowed the recording or the server has ended, says at its end whether the computer records, and breaks its sentences between words |
 | Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, tried with the files of real recorders on Debian 13, on macOS 27.2 and on Windows 11; a page of the server that shows one job and one day and plays a recording with its sound (`jobos server page`), tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME 48, in Safari and in Chrome on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the picture at a clicked moment, the recording played from there and, in each of them but Chrome, a meeting's transcript beside the player; changed since then, run in Chrome and in Firefox without a window against recordings made for the test, and not yet tried on a real desktop: one bar for all pairings of a computer, a click and a key that land on a recorded moment, the picture and the button below it in sight together, a recording that plays on over a new pairing, and a key with Alt, Ctrl or the command key that is left to the browser; built and not yet tried on a real system: the picture where one pairing of a computer follows another, and the page of a server under which an update has replaced the installed files; not yet tried through a forwarded port; no clips, no search |
 | Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried with synthetic voices on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11, with the built-in recognizer installed by uv beside JobOS: what was played to the computer, and on Debian 13 also what was played into a stand-in for its microphone, was found as one meeting, and the transcript held each sentence as one turn of the right side, in the order said; on Windows 11 the recognizer needed Microsoft's Visual C++ runtime, which JobOS named with the line that installs it, and no process of a transcript outlived its server, before `taskkill` was started by its path; a recognizer as `command` was tried on Debian 13 with a program that prints a fixed list; not yet tried with a call in a meeting program, with people's voices or, on macOS and Windows, with anything said at the computer; built and not yet tried on a real system: the lines of the server's log about a transcript, the line that installs the recognizer for a JobOS from a packed archive, and a recognizer of the person's own that is found among winget's links; that a transcript asks nobody once the model is there was tried on Debian 13, in a place without a network where every name and every connection that the process asked for was written down, and has not been tried on macOS or Windows |
-| Extension points | a speech-recognition engine, a pass over the recordings and a capture module of the recorder as Python packages (entry-point groups `jobos.engines`, `jobos.passes` and `jobos.capture`, listed by `jobos server engines`, `jobos server passes` and `jobos client modules`), each with an example package; the example engine was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server made transcripts with it, which were empty, because the example put its words into the first second then; it puts them where the sound begins now, and that has not been tried there yet; the example pass and the example capture module have not been installed beside a real JobOS yet; the example capture module has recorded for some seconds in the tests on Linux, from the pairing to a picture that a server cut, and no capture module of a package has been tried on Windows or macOS; the client's protocol is written down in `docs/protocol.md`, and a script with `wget` that was written from it paired, reported, delivered a file in two pieces and left, on Debian 13 |
+| The words of the screens | built, called by nothing yet: the table that keeps them, the choice of the pictures of a recording that are read, two engines that read one, the package `rapidocr` and the program Tesseract, and one text of at most 12,000 characters for a stretch; the two recognizers were run on Debian 13, with RapidOCR 3.10.1 and Tesseract 5.5.0, on pictures made for the test, and with a model of the package missing or damaged nothing was fetched there; the text was tested with an invented hour and with values made by chance; not yet tried: the recording of a real screen, the line that installs `rapidocr`, and anything on macOS or Windows |
+| Extension points | a speech-recognition engine, a pass over the recordings and a capture module of the recorder as Python packages (entry-point groups `jobos.engines`, `jobos.passes` and `jobos.capture`, listed by `jobos server engines`, `jobos server passes` and `jobos client modules`), each with an example package; an engine that reads the words on a screen has a group too (`jobos.text_engines`), with an example package, and nothing uses or lists that group yet; the example engine for speech was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server made transcripts with it, which were empty, because the example put its words into the first second then; it puts them where the sound begins now, and that has not been tried there yet; the example pass and the example capture module have not been installed beside a real JobOS yet; the example capture module has recorded for some seconds in the tests on Linux, from the pairing to a picture that a server cut, and no capture module of a package has been tried on Windows or macOS; the client's protocol is written down in `docs/protocol.md`, and a script with `wget` that was written from it paired, reported, delivered a file in two pieces and left, on Debian 13 |
 | Hermes plugin | tools for a job's computers, its timeline, the screen at a moment, its meetings and their transcripts, and its notes (find, read, write); the job's name and brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting, that runs a skill the plugin ships and whose answer Hermes sends where the person chose; `jobos hermes remove`, and a list of the agents that have the plugin; tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal, with the agent's tools set to JobOS's and the one that looks at pictures: the model used all seven tools without being told their names, and a chat began with the job's name and brief; Hermes's gateway was started sixteen times as a service and never gave the plugin up; the daily pass ran by hand and by Hermes's own clock, without the tools of an MCP server that was switched on beside it, and wrote the records of three meetings and of the days, which were true to the transcripts; it sent nothing on a day without a recording, and Hermes noted its other messages as delivered to Hermes's inbox, which nobody opened; another time, `off` and another delivery reached the job when Hermes next loaded the plugin, a job of the earlier plugin was made anew between two of its runs, and `jobos hermes remove` took all of it out again; not tried: a message through a messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another model, a start of the whole computer, and anything on macOS or Windows; no commands, pages or model calls of its own |
 | Other agents | `jobos mcp JOB`: the plugin's tools for an agent that speaks the Model Context Protocol over standard input and output, in five of its revisions from 2024-11-05 to 2026-07-28, with the picture of the screen in the answer and the job's brief at the opening or in `server/discover`; built, and tested on Linux by a program that speaks with it through pipes beside a real server; tried on Debian 13 with Xfce with Hermes Agent 1.1.1 as the agent, which speaks 2026-07-28: its model used all seven tools through the program, and the answers did not differ in substance from those by the plugin; no other agent has used it, an older revision has been spoken by the tests alone, and nothing of it has been tried on macOS or Windows |
 | Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it and opens a task in place; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
