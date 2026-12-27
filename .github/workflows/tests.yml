@@ -14,9 +14,11 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    # A job normally takes four to five minutes. One that hangs, or whose packages come
-    # slowly, ends here and not after the six hours a job may otherwise run.
-    timeout-minutes: 15
+    # A job that hangs, or whose packages come slowly, ends here and not after the six hours
+    # a job may otherwise run. The tests took fifteen minutes when this limit was set, at
+    # 5,200 tests, and the suite grows: raise the limit before a job reaches it, because a
+    # job that is cut off here shows as a failed run although no test has failed.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -40,8 +42,9 @@ jobs:
   macos-and-windows:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
-    # About eight minutes on macOS and six on Windows, with what they install.
-    timeout-minutes: 25
+    # About twenty minutes on Windows and thirteen on macOS when this limit was set, at 4,800
+    # tests, with what they install.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
