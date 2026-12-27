@@ -13,7 +13,8 @@ In DIR stand
   an `agent.json` with the agent's settings, its sign-ins and its plugins;
 - `claude.json`, what `claude auth status` answers, for a sign-in without a directory of its own;
 - `go`, which the test makes when the person has approved a sign-in, refused or canceled it;
-- `calls/`, a file for each call. Two programs that run at once can then not spoil one list.
+- `calls/`, a file for each call. Two programs that run at once can then not spoil one list;
+- `started/`, a file for each call that has started another program, for the test to end both.
 """
 
 import json
@@ -128,7 +129,7 @@ class Player:
     def start_another(self):
         if self.play["starts"]:
             other = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)"])
-            write(self.top / "started.json", [os.getpid(), other.pid])
+            write(self.top / "started" / self.called.name, [os.getpid(), other.pid])
 
     def wait_for_ever(self):
         self.start_another()

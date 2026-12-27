@@ -517,11 +517,12 @@ class Look(Case):
 
     def test_four_questions_are_asked_at_the_same_time(self):
         """None of the four is answered before all of them were asked."""
-        four = threading.Barrier(4, timeout=30)
-        self.assertEqual(sorted(accounts._side_by_side([four.wait] * 8)), [0, 0, 1, 1, 2, 2, 3, 3])
+        asked, four = accounts._Hermes([], None), threading.Barrier(4, timeout=30)
+        self.assertEqual(sorted(accounts._side_by_side(asked, [four.wait] * 8)),
+                         [0, 0, 1, 1, 2, 2, 3, 3])
         five = threading.Barrier(5, timeout=0.5)        # a fifth waits for one of them to end
         with self.assertRaises(threading.BrokenBarrierError):
-            accounts._side_by_side([five.wait] * 5)
+            accounts._side_by_side(asked, [five.wait] * 5)
 
     def test_which_plans_a_page_can_sign_in_to_on_each_system(self):
         for system, plans in (("linux", {"chatgpt", "claude", "grok"}),

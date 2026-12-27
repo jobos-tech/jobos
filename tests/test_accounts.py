@@ -39,8 +39,7 @@ class Signing(Case):
         self.addCleanup(self.end_what_was_left)
 
     def end_what_was_left(self):
-        started = self.tmp / "started.json"
-        for pid in self.left + (json.loads(started.read_text()) if started.exists() else []):
+        for pid in self.left + [pid for pair in self.all_started() for pid in pair]:
             if alive(pid):
                 os.kill(pid, signal.SIGTERM)
 
@@ -89,9 +88,18 @@ class Signing(Case):
             self.assertLess(time.monotonic(), until, f"of {pids} one still runs")
             time.sleep(0.02)
 
+    def programs(self):
+        """The numbers of all the programs that were called."""
+        return [int(path.stem.partition("-")[2]) for path in (self.tmp / "calls").glob("*.json")]
+
+    def all_started(self):
+        """Of each program that has started another one, its number and that of the other."""
+        return [json.loads(files.patiently(path.read_text))
+                for path in sorted((self.tmp / "started").glob("*.json"))]
+
     def started(self):
         """The numbers of the program that waited last and of the one that it started."""
-        return json.loads(files.patiently((self.tmp / "started.json").read_text))
+        return self.all_started()[-1]
 
     def changes(self, agent="default"):
         """The calls that changed the settings of an agent, in their order."""
@@ -510,6 +518,57 @@ class SignIn(Signing):
             self.is_gone(*self.started())
             self.assertEqual(self.world.settings(), {})
 
+    def test_ctrl_c_is_heard_while_hermes_answers_the_first_questions(self):
+        """They are asked side by side, and Hermes has minutes for each of them."""
+        self.world.play(hangs=["config get"])
+        started = self.command("sign-in", "chatgpt")
+        self.waits("config get")
+        self.left += self.programs()
+        started.send_signal(signal.SIGINT)
+        out, err = started.communicate(timeout=WAIT)
+        self.assertEqual((started.returncode, err), (
+            130, "jobos: The sign-in was canceled. Nothing was changed.\n"), out)
+        self.is_gone(*self.programs())
+
+    def test_ctrl_c_right_after_the_sign_in_says_that_it_stays(self):
+        """Hermes has not been asked yet who is signed in now."""
+        self.world.approve()
+        holds, first = accounts._SignIn._holds, [True]
+
+        def asks(one):
+            if first:
+                first.pop()
+                return holds(one)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(accounts._SignIn, "_holds", asks):
+            self.assertEqual(self.ends("chatgpt", status=130), (
+                "You are signed in to ChatGPT, and the question to the agent was canceled. The "
+                "agent is left as it was."))
+
+    def test_ctrl_c_while_a_setting_is_taken_back_does_not_leave_it(self):
+        """The sign-in has failed already, and it still says why."""
+        self.world.approve()
+        ask = accounts._Hermes.ask
+        for plays, says in (
+                ({"trial": {"status": 2, "says": "Error: no answer"}},
+                 "Error: no answer. The agent is left as it was."),
+                ({"trial": {}, "fails": {"config set model.default": "the file is locked"}},
+                 "the file is locked. Nothing was changed.")):
+            with self.subTest(says=says):
+                ctrl_c = [KeyboardInterrupt]
+
+                def asks(one, *words):
+                    if ctrl_c and words[:2] == ("config", "unset"):
+                        raise ctrl_c.pop()
+                    return ask(one, *words)
+
+                self.world.play(**plays)
+                with mock.patch.object(accounts._Hermes, "ask", asks):
+                    said = self.ends("chatgpt")
+                self.assertEqual((self.world.settings(), ctrl_c), ({}, []), said)
+                self.assertIn(says, said)
+
     def test_ctrl_c_that_the_program_takes_for_itself_cancels_the_sign_in(self):
         """A program can read the keys itself, and then nobody tells JobOS of a Ctrl-C."""
         self.world.approve("canceled")
@@ -762,6 +821,26 @@ class Claude(Signing):
             self.assertIn("Hermes did not install the plugin: Error: the settings are locked. To "
                           "see", self.ends("--yes"))
 
+    def test_ctrl_c_during_the_installation_says_whether_the_plugin_is_there(self):
+        """Hermes can have put it in its place a moment before."""
+        watched, plugin = accounts._SignIn._watched, accounts._SignIn._plugin
+        failed = accounts.HermesFailed(("plugins", "list"), "Error: the list is locked")
+        for name, installs, lists, stays in (
+                ("before", False, None, "Nothing was changed."), ("after", True, None, self.ADDED),
+                ("not told", False, ["", failed], self.ADDED),
+                ("not waited for", False, ["", KeyboardInterrupt], self.ADDED)):
+            def ends(one, *words):
+                if installs:
+                    watched(one, *words)
+                raise KeyboardInterrupt
+
+            with self.subTest(name), \
+                    mock.patch.object(accounts._SignIn, "_watched", ends), \
+                    mock.patch.object(accounts._SignIn, "_plugin", autospec=True,
+                                      side_effect=lists or plugin):
+                self.assertEqual(self.ends("--yes", status=130),
+                                 f"The sign-in was canceled. {stays}")
+
     def test_an_installation_that_never_ends_is_ended_with_all_it_started(self):
         self.world.play(hangs=["plugins install"], starts=True)
         with mock.patch.object(accounts, "INSTALL_SECONDS", 4):
@@ -900,6 +979,24 @@ class ClaudeOnAPage(Signing):
         self.assertEqual((stopped.exception.word, stopped.exception.text), ("failed", (
             "The sign-in did not work: Login failed: The code ... wasn't accepted. Nothing was "
             "changed.")))
+
+    @mock.patch.object(accounts, "HERMES_SECONDS", 20)
+    @mock.patch.object(accounts, "ASK_SECONDS", 20)
+    def test_a_page_need_not_wait_for_an_answer_of_claudes_program_or_of_npm(self):
+        for hangs in ("claude auth status", "npm prefix"):
+            with self.subTest(hangs=hangs):
+                (self.tmp / "waits.json").unlink(missing_ok=True)
+                self.world.play(starts=True, hangs=[hangs])
+                program, _, waits = hangs.partition(" ")
+                if program == "npm":
+                    self.world.install("claude").unlink()
+                    self.world.install("npm")
+                with self.assertRaises(accounts.Stopped) as stopped:
+                    accounts.sign_in(accounts.Agent(None, self.home, "acme"), "claude", Listens(),
+                                     lambda: self.is_waiting(waits))
+                self.assertEqual(stopped.exception.word, "canceled")
+                self.assertEqual(len(self.world.calls(program)), 1, "it went on and asked again")
+                self.is_gone(*self.started())
 
     def test_a_code_that_is_never_checked_ends_after_its_own_time(self):
         self.world.play(checks=False, starts=True)
@@ -1290,33 +1387,37 @@ class APage(Signing):
             "The agent answers with the provider openrouter now. Have it answer on your ChatGPT "
             "plan from now on?")))
 
+    @mock.patch.object(accounts, "HERMES_SECONDS", 20)
+    @mock.patch.object(accounts, "HALF", 0.02)
     def test_a_page_that_is_told_to_end_it_ends_it_within_a_moment(self):
+        """It goes on saying so while what was written is taken back, and that is not ended."""
         self.world.play(starts=True)
-        for stage in ("auth add", "-z"):
+        for stage in ("config get", "auth status", "auth add", "-z"):
             with self.subTest(stage=stage):
                 (self.tmp / "waits.json").unlink(missing_ok=True)
+                self.world.play(hangs=[stage] if stage != "auth add" else [])
                 if stage == "-z":
                     self.world.approve()
-                    self.world.play(hangs=["-z"])
                 with self.assertRaises(accounts.Stopped) as stopped:
                     self.sign_in(gone=lambda: self.is_waiting(stage))
                 self.assertEqual(stopped.exception.word, "canceled")
-                self.is_gone(*self.started())
+                self.is_gone(*self.programs(), *self.started())
                 self.assertEqual(self.world.settings(), {})
 
     def test_the_question_has_ended_before_the_settings_are_taken_back(self):
+        """What takes them back is not ended, although the page goes on saying so."""
         self.world.approve()
         self.world.play(starts=True, hangs=["-z"])
         still, take_away = [], accounts._Hermes.take_away
 
-        def takes_away(*words, **more):
-            still.extend(alive(pid) for pid in self.started())
-            return take_away(*words, **more)
+        def takes_away(asked, *words, **more):
+            still.extend([*(alive(pid) for pid in self.started()), asked.gone()])
+            return take_away(asked, *words, **more)
 
         with mock.patch.object(accounts._Hermes, "take_away", takes_away), \
                 self.assertRaises(accounts.Stopped):
             self.sign_in(gone=lambda: self.is_waiting("-z"))
-        self.assertEqual((still, self.world.settings()), ([False, False], {}))
+        self.assertEqual((still, self.world.settings()), ([False, False, False], {}))
 
     def test_an_error_that_nobody_expected_takes_back_what_was_written(self):
         self.world.approve()
