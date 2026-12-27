@@ -9,7 +9,9 @@
    reads. It signs in with the ticket that stands after the # of the address which
    `jobos server page` prints: the ticket is taken out of the address at once and
    exchanged for a key, which is kept in this tab alone and sent with every request. No other
-   file of the script has the key, asks the server or holds an address of it.
+   file of the script has the key, asks the server or holds an address of it. A ticket that is
+   opened in a tab in which the page is open already begins a clean page, with nothing on it of
+   the sign-in before.
 
    The job and the view stand after the # of the address as well, and with them the words of the
    views: the day, the pairing that is asked, the moment and the task that is open. So a view, a
@@ -260,10 +262,6 @@ function signedOut() {
   state.key = null;
   state.changes = false;
   ended();
-  /* No job is chosen any more, so that a browser which signs in again is shown its job
-     anew, with the tasks of it. */
-  state.job = null;
-  state.view = null;
   views.forEach(function (view) {
     view.section.hidden = true;
   });
@@ -298,21 +296,21 @@ async function begin() {
   let signed = kept();
   if (asked.ticket) {
     /* Out of the address before anything else happens, so that the ticket is in no
-       history and in no link that is copied from here. */
+       history and in no link that is copied from here. The key that the tab still keeps is
+       forgotten before the exchange: it can allow more than the new one, and a ticket that is
+       refused does not bring it back. */
     const rest = new URLSearchParams(location.hash.slice(1));
     rest.delete("ticket");
     history.replaceState(null, "", location.pathname + location.search +
       (rest.toString() ? "#" + rest.toString() : ""));
+    forget();
     try {
       signed = await exchanged(asked.ticket);
-      keep(signed);
     } catch (found) {
-      /* A ticket that was used already is no fault in a tab that is signed in. */
-      if (!(signed && found instanceof Trouble && found.error === "used")) {
-        say(sentence(found));
-        return;
-      }
+      say(sentence(found));
+      return;
     }
+    keep(signed);
   }
   if (!signed) {
     say(SAYS.signin);
@@ -821,10 +819,12 @@ byId("job").addEventListener("change", function () {
 });
 
 /* The address was changed in this tab: by hand, by a link that was opened in it, or by the
-   browser's way back. A new ticket signs the tab in, and anything else is something to show. */
+   browser's way back. For a ticket the page is loaded again, because everything that this
+   document holds of the earlier sign-in goes with it. Anything else is something to show. */
 window.addEventListener("hashchange", function () {
   if (wanted().ticket) {
-    begin();
+    forget();
+    location.reload();
   } else if (state.key && state.job) {
     follow();
   }

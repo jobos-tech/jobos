@@ -784,9 +784,16 @@ class AskedAgain(Tasked):
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class SignedInAgain(Tasked):
     """A page whose key the server has forgotten, as it does when it starts again, and
-    which is then given a new ticket in its address."""
+    which is then given a new ticket in its address. The page loads itself again for it, and
+    the steps go on there."""
 
     STEPS = """
+    if (sessionStorage.getItem("seen")) {
+      Object.assign(seen, JSON.parse(sessionStorage.getItem("seen")));
+      seen.again = { tasks: one("#view-tasks").hidden, row: one("#views").hidden,
+                     numbers: numbers(), kept: location.hash.indexOf("ticket") < 0 };
+      return;
+    }
     seen.first = [numbers(), link()];
     await fetch("/v1/page/session", { method: "POST",
                                       body: JSON.stringify({ ticket: "forget" }) });
@@ -794,10 +801,9 @@ class SignedInAgain(Tasked):
     await sleep(500);
     seen.out = { tasks: one("#view-tasks").hidden, row: one("#views").hidden,
                  numbers: numbers(), said: one("#said").textContent };
+    sessionStorage.setItem("seen", JSON.stringify(seen));
     location.hash = "#ticket=TICKET&job=acme&view=tasks";
-    await sleep(500);
-    seen.again = { tasks: one("#view-tasks").hidden, row: one("#views").hidden,
-                   numbers: numbers(), kept: location.hash.indexOf("ticket") < 0 };
+    await sleep(60000);
     """
 
     @classmethod

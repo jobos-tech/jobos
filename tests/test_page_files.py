@@ -286,15 +286,15 @@ class Files(unittest.TestCase):
                          ["getItem", "removeItem", "setItem"])
         self.assertIn('credentials: "omit"', self.script)
 
-    def test_the_ticket_is_out_of_the_address_before_it_is_exchanged(self):
-        """So that it is in no history and in no link copied from the page, also when the
-        exchange takes its time or fails."""
+    def test_the_ticket_and_the_key_of_before_are_gone_before_the_exchange(self):
+        """The ticket is in no history and in no link copied from the page, also when the
+        exchange takes its time or fails, and the tab keeps no key then that it had before."""
         begin = self.script[self.script.index("async function begin()"):]
         begin = begin[:begin.index("\n}\n")]
-        taken, written, exchanged = (begin.index(step) for step in (
-            'rest.delete("ticket");', "history.replaceState(", "await exchanged(asked.ticket)"))
-        self.assertLess(taken, written)
-        self.assertLess(written, exchanged)
+        steps = [begin.index(step) for step in (
+            'rest.delete("ticket");', "history.replaceState(", "forget();",
+            "await exchanged(asked.ticket)", "keep(signed);")]
+        self.assertEqual(steps, sorted(steps))
         self.assertNotIn("ticket", self.script[self.script.index("function written(job, view, "):
                                                self.script.index("/* Asking the server */")])
 

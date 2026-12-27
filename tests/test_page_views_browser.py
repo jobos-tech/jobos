@@ -28,6 +28,8 @@ from tests.test_server_tasks import Clock
 
 UNLOADED = ("This view could not be loaded. Load the page again, and if that does not help, start "
             "the server again: jobos server run")
+USED = ("This address was used already, or is older than two minutes. Run jobos server page again "
+        "and use the address that it prints.")
 SIGN_IN = ("This page shows what a JobOS server has recorded. To open it, run jobos server page on "
            "this computer and use the address that it prints.")
 SIGNED_OUT = ("This browser is no longer signed in. A sign-in lasts twelve hours and ends when the "
@@ -99,6 +101,17 @@ LINES = """
   async function again() {
     sessionStorage.setItem("seen", JSON.stringify(seen));
     location.reload();
+    await sleep(60000);
+  }
+  /* Open an address that has a ticket in this tab. The page loads itself again for it, and the
+     steps are taken from their beginning there. `leaving` is what the tab keeps of the sign-in
+     when this document goes. */
+  async function ticket(address) {
+    window.addEventListener("pagehide", function () {
+      seen.leaving = kept();
+      sessionStorage.setItem("seen", JSON.stringify(seen));
+    });
+    location.hash = address;
     await sleep(60000);
   }
   run(async function () {
@@ -1068,6 +1081,98 @@ class Kept(Viewed):
                          {"both": ["signed in", True],
                           "without a word on changes": ["signed in", False],
                           "with another word on changes": ["signed in", False]})
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Tickets(Viewed):
+    """A ticket that is opened in a tab in which the page is open already. `seen.at` counts how
+    often the page was loaded."""
+
+    START = "job=acme&day=2026-03-14"
+
+    STEPS = """
+    const early = kept();      /* before the server has answered to a ticket */
+    function found() {
+      return Object.assign(sight(), { leaving: seen.leaving, early: early, kept: kept(),
+        choose: !byId("choose").hidden, stamp: window.stamp || null,
+        tasks: document.querySelectorAll("#open .task").length });
+    }
+    await begun();
+    await sleep(500);
+    seen.at = (seen.at || 0) + 1;
+    if (seen.at === 1) {
+      /* What the page holds here is to be nowhere afterward. */
+      await chosen("Tasks");
+      window.stamp = "the first document";
+      seen.first = found();
+      await ticket("ticket=/*SPENT*/&job=acme&view=tasks");
+    }
+    if (seen.at === 2) {
+      seen.spent = found();
+      seen.nowhere = await opened("job=acme&view=tasks");
+      /* The same in a tab that still keeps a key and loads the page with a ticket. */
+      sessionStorage.setItem("jobos-page-key", seen.first.kept);
+      history.replaceState(null, "", "#ticket=/*SPENT*/&job=acme&view=tasks");
+      await again();
+    }
+    if (seen.at === 3) {
+      seen.held = found();
+      await ticket("ticket=/*SECOND*/&job=acme&view=tasks&task=" + WHO.task);
+    }
+    if (seen.at === 4) {
+      seen.second = found();
+      window.stamp = "the fourth document";
+      await ticket("ticket=/*THIRD*/&job=globex");
+    }
+    seen.third = found();
+    """
+
+    @classmethod
+    def steps(cls):
+        access = cls.service.page
+        spent, second, third = (access.ticket() for _ in range(3))
+        assert access.exchange(spent)
+        return (cls.STEPS.replace("/*SPENT*/", spent).replace("/*SECOND*/", second)
+                .replace("/*THIRD*/", third))
+
+    def test_a_spent_ticket_signs_a_tab_out_that_was_signed_in(self):
+        """The page says why, and nothing of the earlier sign-in is on it or in the tab."""
+        first = self.seen["first"]
+        self.assertEqual((first["choose"], first["tasks"]), (True, 1))
+        self.assertTrue(first["kept"])
+        for name in ("spent", "held"):
+            with self.subTest(step=name):
+                self.assertEqual(self.seen[name], {
+                    "words": {"job": "acme", "view": "tasks"}, "views": [], "row": None,
+                    "current": [], "title": "A day of recording",
+                    "tab": "JobOS: a day of recording", "said": USED, "place": None,
+                    "leaving": None, "early": None, "kept": None, "choose": False, "stamp": None,
+                    "tasks": 0})
+
+    def test_the_page_never_goes_back_to_a_key_that_it_had(self):
+        """Not even for an address without a ticket that is opened in the same tab afterward."""
+        self.assertEqual((self.seen["nowhere"]["views"], self.seen["nowhere"]["said"]), ([], USED))
+
+    def test_a_ticket_begins_a_clean_page_in_a_tab_that_is_signed_in(self):
+        """It is a new document with a key of its own, which shows what the address names."""
+        second, third = self.seen["second"], self.seen["third"]
+        self.assertEqual(self.seen["at"], 5)
+        for found, words in (
+                (second, {"job": "acme", "view": "tasks", "task": str(self.task)}),
+                (third, {"job": "globex", "view": "timeline", "day": third["words"]["day"]})):
+            with self.subTest(words=words):
+                self.assertEqual((found["words"], found["views"], found["choose"]),
+                                 (words, [f"view-{words['view']}"], True))
+                self.assertEqual((found["leaving"], found["early"], found["stamp"]),
+                                 (None, None, None))
+        self.assertEqual(second["tasks"], 1)
+        keys = [json.loads(self.seen[name]["kept"])["key"]
+                for name in ("first", "second", "third")]
+        self.assertEqual(len(set(keys)), 3)
+
+    def test_no_ticket_stays_in_the_address(self):
+        for name in ("spent", "held", "second", "third"):
+            self.assertNotIn("ticket", self.seen[name]["words"], name)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
