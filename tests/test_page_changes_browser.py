@@ -403,13 +403,19 @@ class BothKinds(Dismissing):
 
 
 class Walked(Dismissing):
-    """Every view of the page, each opened from the row, and in it every button that is there or
-    that comes while the others are pressed. A view that is added to `VIEWS` is walked as well."""
+    """Every view of the page, each opened from the row, and in it every button and every box that
+    is there or that comes while the others are pressed. A view that is added to `VIEWS` is walked
+    as well."""
 
     FILED = (("report", True),)
     START = f"job=acme&view=tasks&task=TASK&day=2026-03-14&client=CLIENT&at={DAY + 8 * 3600 + 900}"
 
     STEPS = """
+    /* What a person can press. A box can act at once, as a button does. */
+    const PRESSED = ["button", "[role=button]", "input[type=checkbox]", "input[type=radio]"].map(
+      function (kind) {
+        return "header " + kind + ", main > .view:not([hidden]) " + kind;
+      }).join(", ");
     /* From the last to the first, so that what is within something that is open is pressed before
        the button that closes it. A button that says something else afterward can be one that asks
        whether it is meant, and is pressed again at once. */
@@ -417,8 +423,7 @@ class Walked(Dismissing):
       const done = new Set();
       const names = [];
       for (;;) {
-        const button = Array.from(document.querySelectorAll(
-          "header button, main > .view:not([hidden]) button")).reverse().find(
+        const button = Array.from(document.querySelectorAll(PRESSED)).reverse().find(
           function (one) { return !done.has(one); });
         if (!button) {
           return names;
