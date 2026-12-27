@@ -1338,12 +1338,13 @@ job's prompt. A chat gets it with `hermes chat -s jobos:evening`.
 
 Each time Hermes loads the plugin, `register` registers the skill and starts a thread,
 `jobos-evening`, that brings the job in line with the setting `evening`. `register` itself waits for
-nothing. Hermes gives up a plugin whose `register` is not back within ten seconds. When its gateway
-starts as a service, it holds a lock while it waits for its plugins, and every call about cron jobs
-takes that lock as well. A plugin that asked for its jobs in `register` would wait there until it is
-given up, and that gateway would have none of its tools. The thread waits for the lock instead, and
-nothing waits for the thread. It runs in a copy of the context that `register` is called in, because
-Hermes keeps there which agent's home it works for.
+nothing. Hermes gives up a plugin whose `register` is not back within ten seconds, unless its
+settings name another time. When its gateway starts as a service, it holds a lock while it waits for
+its plugins, and every call about cron jobs takes that lock as well. A plugin that asked for its
+jobs in `register` would wait there until it is given up, and that gateway would have none of its
+tools. The thread waits for the lock instead, and nothing waits for the thread. It runs in a copy of
+the context that `register` is called in, because Hermes keeps there which agent's home it works
+for.
 
 Inside a run of a scheduled job the thread leaves the job as it is. Otherwise it reads the setting
 first. A pass that is off is paused, with a reason of the plugin's own, also where Hermes refused
@@ -1376,9 +1377,10 @@ the last answer of a run. The skill's last step says what that is: a message in 
 
 A job that an earlier version of the plugin made lacks `no_mcp`. What Hermes offers a plugin neither
 tells nor changes the toolsets of a job, so the plugin reads them in the file in which Hermes keeps
-its jobs, and makes such a job anew. Hermes ends the run of a job that is removed, and it loads the
-plugin for a run before it says that one is executing. So the plugin waits until the job's
-`last_run_at` and `next_run_at` show that it is between two runs.
+its jobs, and makes such a job anew. A process that ends after the removal of the earlier job and
+before the new one is made leaves none until the next load, which makes it. Hermes ends the run of a
+job that is removed, and it loads the plugin for a run before it says that one is executing. So the
+plugin waits until the job's `last_run_at` and `next_run_at` show that it is between two runs.
 
 An agent has a copy of the plugin's files. A newer JobOS reaches it when `jobos hermes install` is
 run for it again and Hermes's gateway is started again. Hermes runs one gateway for all agents of an
