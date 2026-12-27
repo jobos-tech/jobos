@@ -178,8 +178,9 @@ class NeverClosed(unittest.TestCase):
                 self.assertEqual(self.deliver()[-1], (name, start + ended))
                 self.assertEqual(len(self.probe.asked()) - before, 1 if ended == 31 else 0)
 
-    def test_where_the_length_cannot_be_read_the_last_write_stands(self):
-        """It is all there is then, and nothing is said about it."""
+    def test_where_the_length_cannot_be_read_no_end_is_told(self):
+        """Nobody knows it then, and nothing is said about it here. The server counts the
+        recording to the end of its period."""
         packets = json.dumps({"packets": [{"pts_time": "30.000000", "duration_time": "0.1"}]})
         for what, answer in (("the program fails", {"text": packets, "status": 1}),
                              ("it finds no packet", {"packets": []}),
@@ -193,20 +194,20 @@ class NeverClosed(unittest.TestCase):
                 (self.tmp / "uploaded.json").unlink(missing_ok=True)
                 before = len(self.probe.asked())
                 name = self.recording(written=1.0)
-                self.assertEqual(self.deliver()[-1], (name, T0 + 1))
+                self.assertEqual(self.deliver()[-1], (name, None))
                 self.assertEqual(len(self.probe.asked()) - before, 1)
 
-    def test_without_an_ffprobe_the_last_write_stands(self):
+    def test_without_an_ffprobe_no_end_is_told(self):
         name = self.recording(written=1.0)
-        self.assertEqual(self.deliver(str(self.tmp / "no-such-program")), [(name, T0 + 1)])
+        self.assertEqual(self.deliver(str(self.tmp / "no-such-program")), [(name, None)])
 
-    def test_an_ffprobe_that_takes_too_long_is_ended_and_the_last_write_stands(self):
+    def test_an_ffprobe_that_takes_too_long_is_ended_and_no_end_is_told(self):
         """The one here would answer after five seconds."""
         self.assertEqual(LIMIT, 20)
         self.probe.answers(packets=[(30, 0.1)], seconds=5)
         name = self.recording(written=1.0)
         with mock.patch.object(uploader, "PROBE_SECONDS", 0.5):
-            self.assertEqual(self.deliver(), [(name, T0 + 1)])
+            self.assertEqual(self.deliver(), [(name, None)])
 
     def test_no_window_opens_for_it_on_windows(self):
         """A recorder that was started at login has no console, and the system would open
@@ -261,10 +262,10 @@ class NeverClosed(unittest.TestCase):
         self.assertEqual(self.deliver(), [])
         self.assertEqual(self.probe.asked(), [])
 
-    def test_an_uploader_that_is_given_no_ffprobe_takes_the_last_write(self):
-        name = self.recording(written=1.0)
+    def test_an_uploader_that_is_given_no_ffprobe_takes_the_last_write_where_it_tells(self):
+        sound, picture = self.recording("a", written=1.01), self.recording("v", written=1.0)
         Uploader(self.server, self.ring, self.tmp / "uploaded.json").run_once()
-        self.assertEqual(self.server.told, [(name, T0 + 1)])
+        self.assertEqual(self.server.told, [(sound, T0 + 1), (picture, None)])
 
 
 class EveryPlaceThatSends(shared.Computers):

@@ -71,7 +71,7 @@ class Uploader:
         """How long a delivered segment stays in the ring before it is removed."""
         self.ffprobe = ffprobe
         """Names the `ffprobe` that reads how much a file holds, and is asked when a file has
-        to be read. Without it every recording ends where its file was last written."""
+        to be read. Without it no file is read, and the end of such a recording is not known."""
         self.covered = covered if covered is not None else set
         """Names the segments that a person is deleting at this computer. None of them is
         sent."""
@@ -196,9 +196,9 @@ class Uploader:
             return True        # delivered, and pruned since
         return (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
 
-    def _ended(self, segment: ring.Segment, written: float) -> int:
-        """When the recording in `segment` ended (`recording_end`). `written` is when its file
-        was last written."""
+    def _ended(self, segment: ring.Segment, written: float) -> int | None:
+        """When the recording in `segment` ended, None where nobody can tell (`recording_end`).
+        `written` is when its file was last written."""
         return recording_end(self.ring_dir / segment.name, segment.start, written, self.ffprobe)
 
     def _delete(self, segment: ring.Segment) -> None:
@@ -264,7 +264,7 @@ def delivered(ring_dir: Path | str, state_file: Path | str) -> set[str]:
 
 
 def recording_end(path: Path | str, start: int, written: float,
-                  ffprobe: Callable[[], str] | None = None) -> int:
+                  ffprobe: Callable[[], str] | None = None) -> int | None:
     """When the recording in the segment at `path` ended, in whole seconds since 1970. It began
     at `start`, its file was last written at `written`, and `ffprobe` is what `Uploader.ffprobe`
     is.
@@ -274,14 +274,17 @@ def recording_end(path: Path | str, start: int, written: float,
     been given that time. Windows writes it when the file is closed, so after a loss of
     power the file has the time at which it was made. A last write that is no later than
     a second after the second in the file's name is therefore not taken for the end: the
-    file is read, and the recording ends where its packets do. Where they cannot be
-    read, the last write is all there is to go by.
+    file is read, and the recording ends where its packets do.
+
+    Where they cannot be read, nobody knows the end, and it is None. The recording can then
+    reach as far as its period lets it (`ring.may_hold`). The time of the file would say that
+    it holds nothing of the minutes after its beginning, and a deletion of those minutes
+    would leave it out.
     """
-    if ffprobe is not None and written <= start + UNCLOSED_SECONDS:
-        seconds = recorded_seconds(path, ffprobe())
-        if seconds is not None:
-            return start + math.ceil(seconds)
-    return int(written)
+    if written > start + UNCLOSED_SECONDS:
+        return int(written)
+    seconds = None if ffprobe is None else recorded_seconds(path, ffprobe())
+    return None if seconds is None else start + math.ceil(seconds)
 
 
 def recorded_seconds(path: Path | str, ffprobe: str) -> float | None:

@@ -31,7 +31,7 @@ from typing import Iterator, get_args, get_type_hints
 from jobos import autostart, files, paths, ring
 from jobos.client import pairing, run
 from jobos.client.api import Api, Refused, Unreachable
-from jobos.client.uploader import recording_end
+from jobos.client.uploader import UNCLOSED_SECONDS, recording_end
 
 WAITING, DONE, CLOSED = "waiting", "done", "closed"
 """How the request to the server stands: it was not answered so far, or not now; the server has
@@ -266,7 +266,7 @@ class Held:
     start: int
     ended: int | None
     """The second in which it ended. None for the newest of its track in the ring while its writer
-    may have it open."""
+    may have it open, and for one whose end cannot be read (`uploader.recording_end`)."""
     written: float
     """When its file was last written."""
     size: int
@@ -275,8 +275,13 @@ class Held:
 
     @property
     def until(self) -> int:
-        """The second in which it ends as far as its file tells now."""
-        return int(self.written) if self.ended is None else self.ended
+        """The second in which it ends as far as its file tells now, or, where that tells nothing,
+        the last one that it can reach."""
+        if self.ended is not None:
+            return self.ended
+        if self.written > self.start + UNCLOSED_SECONDS:
+            return int(self.written)
+        return ring.period_end(self.start) + ring.LATE_SECONDS
 
 
 @dataclass(frozen=True)
@@ -303,7 +308,8 @@ def held(dirs: paths.Dirs, first: int, last: int | None = None,
 
     A recording ends where the server would be told that it does. One that may still be open has
     no known end (`ring.may_hold`): the newest of each track in the ring, unless `closed` says that
-    no writer has a file open.
+    no writer has a file open. Nor has one whose file does not tell it, and that one is treated as
+    one that may be open.
     """
     found = _in_the_ring(dirs, first, last, closed)
     try:
