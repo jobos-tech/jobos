@@ -241,7 +241,8 @@ class Stops(Computer):
                 self.set_up(by="hand")
                 self.others = [(71, 50, self.python)]
                 found = update.look(self.dirs)
-                self.assertEqual((found.others, update._hindrance(found)), ([], None))
+                self.assertEqual((found.others, update._hindrance(found, copy=False)),
+                                 ([], None))
 
 
 class Others(Computer):
@@ -298,7 +299,7 @@ class Journal(Computer):
         found = update.look(self.dirs)
         self.assertEqual(update._begin(self.dirs, found, found.by_entry), self.journal())
         self.assertEqual(self.journal(), {
-            "jobos": OLD, "ends": {"server": None},
+            "jobos": OLD, "copy_records": False, "ends": {"server": None},
             "roles": {role: state._asdict() for role, state in found.roles.items()}})
 
     def test_it_is_for_the_account_alone(self):

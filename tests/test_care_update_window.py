@@ -75,11 +75,12 @@ class Update(Computer):
     def program(self, name, path=None):
         return {"uv": self.uv, "powershell": self.shell}.get(name)
 
-    def run_with(self, window):
-        """The command, for which this window opens, or this error comes in its place."""
+    def run_with(self, window, *words):
+        """The command with these words, for which this window opens, or this error comes in its
+        place."""
         opens = {"side_effect": window if isinstance(window, Exception) else window.opens}
         with mock.patch.object(update, "_open_window", **opens):
-            return self.run_command()
+            return self.run_command(*words)
 
     def test_the_roles_are_ended_only_once_the_window_runs_and_then_the_command_ends(self):
         window = Window(self, begins=3)
@@ -98,7 +99,13 @@ class Update(Computer):
         self.assertEqual(words, ["powershell.exe", "-NoProfile", "-Command"])
         self.assertEqual(lines, update._window_lines(
             self.uv, self.python, self.tool, [os.getpid(), 61, 60],
-            self.dirs.state / "update.window"))
+            self.dirs.state / "update.window", copy=False))
+
+    def test_a_copy_that_was_asked_for_is_the_windows_to_make(self):
+        window = Window(self)
+        self.run_with(window, "--copy-records")
+        self.assertTrue(self.journal()["copy_records"])
+        self.assertIn(" With `--copy-records` it copies the ", window.words[-1])
 
     def test_the_installed_jobos_starts_in_the_window_what_was_ended(self):
         self.run_with(Window(self))
@@ -271,7 +278,7 @@ class Lines(unittest.TestCase):
         stand-ins noted."""
         with mock.patch.object(autostart, "_system", lambda: "win32"):
             lines = update._window_lines([str(self.uv)], str(self.python), self.tool,
-                                         [*waits_for] or [99999999], self.mark, seconds)
+                                         [*waits_for] or [99999999], self.mark, False, seconds)
         env = {**os.environ, "NOTES": str(self.notes), "HOME": str(self.tmp),
                "PYTHONIOENCODING": "utf-8", **changes}
         timer = threading.Timer(1, meanwhile)
@@ -333,7 +340,8 @@ class Lines(unittest.TestCase):
         self.assertIn("the words of uv\nuv did not bring JobOS up to date. What it said stands "
                       "above. The install\nline brings JobOS up to date as well, and installs it "
                       f"anew where uv cannot\nupgrade it:\n    {INSTALL_LINE}\n"
-                      f"{update.BY_OTHER_MEANS}\n", out)
+                      "After an update by other means, `jobos update --finish` brings everything "
+                      "that runs or was copied from JobOS in line with it.\n", out)
 
     def test_where_uv_does_not_start_that_counts_as_a_failure(self):
         self.uv.unlink()
@@ -350,7 +358,7 @@ class Quoted(unittest.TestCase):
     def test_the_lines_hold_no_double_quotation_mark(self):
         """A command line would carry one in another form."""
         self.assertNotIn('"', update._window_lines(
-            ["uv"], "python", Path("tool"), [1], Path("mark")))
+            ["uv"], "python", Path("tool"), [1], Path("mark"), copy=True))
 
 
 if __name__ == "__main__":

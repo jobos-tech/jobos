@@ -22,6 +22,10 @@ nothing of its package any more once uv has begun: whatever it still says it has
 an older JobOS, is brought in line with the one that is installed. It is also the command for after
 an update by other means, such as the line that installs JobOS.
 
+An older JobOS does not read the server's records once a newer one has brought them to its form.
+With `--copy-records` they are copied before that and after the server has ended, and without the
+copy they are not brought to another form (`_Finish.copy_records`).
+
 Windows does not replace a program that runs. So there nothing may run from the directory of the
 tool but this command and the roles that it will end, and where something does, the command names
 it and changes nothing. The command itself is such a program too. It therefore opens a window in
@@ -78,9 +82,6 @@ FINISH = ("-P", "-m", "jobos", "update", "--finish")
 in the directory in which the person works is not taken for the installed one. The home of a second
 copy of JobOS goes on in JOBOS_HOME."""
 
-BY_OTHER_MEANS = ("After an update by other means, `jobos update --finish` brings everything that "
-                  "runs or was copied from JobOS in line with it.")
-
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
     update = commands.add_parser(
@@ -91,6 +92,9 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                         help="bring what runs or was copied from JobOS in line with the installed "
                              "one, and fetch nothing: after an update by other means, or to go on "
                              "with an update that did not come to its end")
+    update.add_argument("--copy-records", action="store_true",
+                        help="copy the server's records before the installed JobOS opens them: a "
+                             "newer one can bring them to a form that an older one cannot read")
     update.set_defaults(run=_command)
 
 
@@ -287,9 +291,10 @@ def read_journal(dirs: paths.Dirs) -> dict | None:
     file that holds something else.
 
     `ends` names the roles that the update still has to start again, each with the moment at which
-    it was ended, in seconds since 1970, or with None while it was not. `jobos` and `roles` are
-    what was found when the update began. The JobOS that reads the journal is another one than the
-    JobOS that wrote it, so what is not known here is left as it is."""
+    it was ended, in seconds since 1970, or with None while it was not. `copy_records` says that
+    the server's records are still to be copied. `jobos` and `roles` are what was found when the
+    update began. The JobOS that reads the journal is another one than the JobOS that wrote it, so
+    what is not known here is left as it is."""
     found = files.read_json(journal_file(dirs))
     if not isinstance(found, dict) or not isinstance(found.get("ends"), dict):
         return None
@@ -302,11 +307,13 @@ def _write_journal(dirs: paths.Dirs, journal: dict) -> None:
     files.write_json(journal_file(dirs), journal, private=True)
 
 
-def _begin(dirs: paths.Dirs, found: Found, ends: list[str], jobos: str | None = None) -> dict:
+def _begin(dirs: paths.Dirs, found: Found, ends: list[str], jobos: str | None = None,
+           copy: bool = False) -> dict:
     """Write the journal of an update that ends the roles `ends`, and return it. A role that an
     earlier update ended and did not start again is this one's to start. `jobos` is the JobOS before
-    the update, where that is not the one that was found."""
-    journal = {"jobos": jobos or found.installed,
+    the update, where that is not the one that was found, and `copy` whether the records are to be
+    copied."""
+    journal = {"jobos": jobos or found.installed, "copy_records": copy,
                "roles": {role: state._asdict() for role, state in found.roles.items()},
                "ends": {role: state.ended for role, state in found.roles.items()
                         if role in ends or state.ended is not None}}
@@ -357,16 +364,24 @@ def _plan(found: Found) -> str:
     return " ".join(said)
 
 
-def _hindrance(found: Found) -> str | None:
+def _by_other_means(copy: bool) -> str:
+    """What is left to do after an update that this command did not make. `copy` is whether the
+    person has asked for a copy of the records."""
+    return ("After an update by other means, `jobos update --finish` brings everything that runs "
+            "or was copied from JobOS in line with it."
+            + (" With `--copy-records` it copies the server's records first." if copy else ""))
+
+
+def _hindrance(found: Found, copy: bool) -> str | None:
     """Why the update cannot go on, and what to do; None where it can."""
     if found.uv is None:
         return ("`uv`, with which JobOS is brought up to date, was not found: neither on the PATH "
                 "nor where its installer puts it. The install line installs it, and brings JobOS "
-                f"up to date as well:\n    {_install_line()}\n{BY_OTHER_MEANS}")
+                f"up to date as well:\n    {_install_line()}\n{_by_other_means(copy)}")
     if not found.of_uv:
         return (f"this JobOS was not installed with uv, whose receipt is not in {_environment()}. "
                 "Bring it up to date in the way in which it was installed. Nothing was changed. "
-                f"{BY_OTHER_MEANS}")
+                f"{_by_other_means(copy)}")
     if autostart._system() != "win32":
         return None
     by_hand = [role for role, state in found.roles.items() if state.runs and not state.by_entry]
@@ -379,7 +394,7 @@ def _hindrance(found: Found) -> str | None:
                      "running for as long as it is open. End every other `jobos` command too.")
     return ("Windows cannot replace a program that runs, and from the directory of JobOS runs: "
             f"{'; '.join(what)}. Nothing was changed. {' '.join(steps)} Then run `jobos update` "
-            f"again. {BY_OTHER_MEANS}")
+            f"again. {_by_other_means(copy)}")
 
 
 def _install_line() -> str:
@@ -417,11 +432,11 @@ def _start(way) -> None:
         way.install(start=True, active=False)
 
 
-def _started(role: str, readable: bool) -> bool:
+def _started(role: str) -> bool:
     """Have the entry of a role start it. Returns whether the role has come up; False says that it
     is slower than that. Raises `autostart.Failed` where it cannot start, or has ended again."""
     way = autostart._way(role)
-    refused = autostart._refusal(role) if readable else "its records could not be opened"
+    refused = autostart._refusal(role)
     if refused:
         raise autostart.Failed(refused)
     _start(way)
@@ -451,6 +466,34 @@ def _form(path: Path) -> int | None:
             return int(records.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0])
     except (sqlite3.Error, TypeError, ValueError):
         return None
+
+
+def _unused(path: Path) -> Path:
+    """`path`, or where a file has that name the first of `path-2`, `path-3` and so on that none
+    has."""
+    found, number = path, 1
+    while found.exists():
+        number += 1
+        found = path.with_name(f"{path.name}-{number}")
+    return found
+
+
+def _copy(records: Path, target: Path) -> None:
+    """Copy the server's records to `target`, which is there only once the copy is whole. SQLite
+    makes it, with what stands in its log, from a reader that cannot write to the records."""
+    part = target.with_name(f"{target.name}.tmp")
+    files.remove(part)
+    try:
+        part.touch(mode=0o600)      # nobody else reads it while it has not the records' rights
+        with contextlib.closing(sqlite3.connect(f"{records.as_uri()}?mode=ro", uri=True)) as held, \
+                contextlib.closing(sqlite3.connect(part)) as copy:
+            held.backup(copy)
+        shutil.copymode(records, part)
+        files.patiently(os.replace, part, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            files.remove(part)
+        raise
 
 
 def _helper() -> Path | None:
@@ -501,9 +544,9 @@ class _Finish:
     """The second half of an update, done by the JobOS that is installed.
 
     Every step can be repeated. One that fails is said, and those after it are taken all the same,
-    because each role that was ended has to run again. The server alone waits for another step: it
-    is not started where its records could not be opened. The journal stays while something failed,
-    and names each role that is still to be started.
+    because each role that was ended has to run again. The server alone waits for other steps: it
+    is not started where its records could not be opened, or could not be copied before that. The
+    journal stays while something failed, and names what is still to be done.
     """
 
     def __init__(self, dirs: paths.Dirs, found: Found | None = None) -> None:
@@ -518,7 +561,9 @@ class _Finish:
         self.helper_is_ours = self.helper is not None and (
             files.read_json(self.helper_note) == _built(self.helper))
 
-    def run(self) -> int:
+    def run(self, copy: bool) -> int:
+        """Take every step, and return the status of the command. The records are copied where
+        `copy` or the journal says so."""
         earlier, installed = read_journal(self.dirs), self.found.installed
         if earlier is None:
             print(f"JobOS {installed} is installed.")
@@ -531,15 +576,16 @@ class _Finish:
         if ends and earlier is None:
             print(_again(ends, "now"))
         sys.stdout.flush()
-        self.journal = _begin(self.dirs, self.found, ends, (earlier or {}).get("jobos"))
+        self.journal = _begin(self.dirs, self.found, ends, (earlier or {}).get("jobos"),
+                              copy or bool((earlier or {}).get("copy_records")))
         for role in ends:
             self.end(role)
-        readable = self.open_records()
+        withheld = self.copy_records() or self.open_records()
         self.build_helper()
         for role in autostart.ROLES:
             self.write_entry(role)
         # The recorder first: nothing is recorded until it runs.
-        gaps = {role: self.start(role, readable or role == "client")
+        gaps = {role: self.start(role, withheld if role == "server" else None)
                 for role in reversed(autostart.ROLES)}
         self.say_roles(gaps)
         self.refresh_agents()
@@ -589,20 +635,57 @@ class _Finish:
             if not _gone(role):
                 raise autostart.Failed("it was told to end, and still runs")
 
-    def open_records(self) -> bool:
-        """Open the server's records, which brings them to the form of this JobOS. Returns whether
-        a server can be started on them."""
+    def copy_records(self) -> str | None:
+        """Copy the server's records, where that was asked for. Returns None where they may be
+        opened then, and otherwise why no server is started on them: without the copy they are
+        opened only where that leaves them in the form that they have."""
+        if not self.journal["copy_records"]:
+            return None
+        path = run.store_path(self.dirs)
+        if path.exists():
+            version = re.sub(r"[^\w.]+", "-", self.found.installed).strip("-")
+            target = _unused(path.with_name(f"{path.name}.before-{version}"))
+            try:
+                _copy(path, target)
+            except (sqlite3.Error, OSError) as error:
+                why = _refused(error) if isinstance(error, OSError) else error
+                return self.not_copied(path, target, str(why))
+            print(f"The server's records were copied to {target}.", flush=True)
+        else:
+            print("This computer has no server's records, so none were copied.")
+        self.journal["copy_records"] = False
+        with contextlib.suppress(OSError):      # then the next `--finish` makes another copy
+            _write_journal(self.dirs, self.journal)
+        return None
+
+    def not_copied(self, path: Path, target: Path, why: str) -> str | None:
+        """Say that the copy was not made, and return what `copy_records` returns then."""
+        needed = sum(file.stat().st_size for file in (path, path.with_name(f"{path.name}-wal"))
+                     if file.exists())
+        stays = _form(path) == store.SCHEMA
+        self.fails(f"the server's records could not be copied to {target}: {why}. The copy takes "
+                   f"{server_cli._megabytes(needed)} there."
+                   + ("" if stays else
+                      " Until it is made, the update does not open the records, because that can "
+                      "bring them to a form that an older JobOS cannot read. A server that starts "
+                      "before then, as by its entry at the next login, opens them all the same.")
+                   + " `jobos update` without `--copy-records` goes on without a copy.")
+        return None if stays else "its records are not copied yet"
+
+    def open_records(self) -> str | None:
+        """Open the server's records, which brings them to the form of this JobOS. Returns why no
+        server can be started on them, and None where one can."""
         path = run.store_path(self.dirs)
         if not path.exists():
-            return True
+            return None
         form = _form(path)
         if form is not None and form < store.SCHEMA:
             print(f"The server's records in {path} are brought to the form of this JobOS now. A "
                   "JobOS older than this one cannot open them afterward.", flush=True)
         with self.trying("the server's records could not be opened"):
             store.Store(path).close()
-            return True
-        return False
+            return None
+        return "its records could not be opened"
 
     def build_helper(self) -> None:
         """Build the Mac's helper application again, unless it is noted to be made from the sources
@@ -644,10 +727,10 @@ class _Finish:
             else:
                 self.same.append(how)
 
-    def start(self, role: str, readable: bool) -> float | None:
-        """Have the entry of a role start it, where the update has ended the role. `readable` is
-        whether the role has what it starts with. Returns for how many seconds the role had
-        stopped, and None where it was not started or has not come up."""
+    def start(self, role: str, withheld: str | None) -> float | None:
+        """Have the entry of a role start it, where the update has ended the role and nothing is
+        `withheld` from it, the reason for which is given then. Returns for how many seconds the
+        role had stopped, and None where it was not started or has not come up."""
         ended, noun, gap = self.journal["ends"].get(role), _NOUN[role], None
         if ended is None:
             return None
@@ -657,7 +740,9 @@ class _Finish:
             if not self.found.roles[role].entry:
                 print(f"The {noun} was ended by the update, and nothing starts it at login any "
                       f"more. So it was not started: `jobos {role} run` starts it.")
-            elif _started(role, readable):
+            elif withheld:
+                raise autostart.Failed(withheld)
+            elif _started(role):
                 gap = _now() - ended
             else:
                 print(f"The {noun} was started again and had not come up within "
@@ -710,21 +795,22 @@ def _become(words: list[str]) -> None:
     os.execv(words[0], words)
 
 
-def _not_done(dirs: paths.Dirs, found: Found, why: str) -> int:
+def _not_done(dirs: paths.Dirs, journal: dict, why: str) -> int:
     """Say why an update came to nothing, and how JobOS is brought up to date without it. Returns
     the status of the command."""
     # Of a role that an earlier update ended, the journal alone tells that it is to be started.
-    ended = any(state.ended is not None for state in found.roles.values())
+    ended = any(at is not None for at in journal["ends"].values())
     if not ended:
         files.remove(journal_file(dirs))
     print(f"jobos: {why} The update has ended nothing. The install line brings JobOS up to date as "
           f"well, and installs it anew where uv cannot upgrade it:\n    {_install_line()}\n"
-          f"{BY_OTHER_MEANS}" + (" `jobos update --finish` starts again what an earlier update had "
-                                 "ended." if ended else ""), file=sys.stderr)
+          f"{_by_other_means(journal['copy_records'])}"
+          + (" `jobos update --finish` starts again what an earlier update had ended." if ended
+             else ""), file=sys.stderr)
     return 1
 
 
-def _upgrade(dirs: paths.Dirs, found: Found) -> int:
+def _upgrade(dirs: paths.Dirs, found: Found, journal: dict) -> int:
     """Have uv install the newest JobOS, and go on as the installed one. Returns only where one of
     the two failed. No role has been ended by then."""
     print("Asking uv for the newest ...", flush=True)
@@ -737,7 +823,7 @@ def _upgrade(dirs: paths.Dirs, found: Found) -> int:
         why += ". What it said stands above."
     except OSError as error:
         why += f": {_refused(error)}."
-    return _not_done(dirs, found, why)
+    return _not_done(dirs, journal, why)
 
 
 # -- the window, on Windows ------------------------------------------------------------------
@@ -750,12 +836,12 @@ def _quoted(text: object) -> str:
 
 
 def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], mark: Path,
-                  seconds: int = LEFT_SECONDS) -> str:
+                  copy: bool, seconds: int = LEFT_SECONDS) -> str:
     """What PowerShell does in the window. The first line writes `mark`. Then it waits for the
     processes `waits_for` to end, and for `seconds` at most until nothing runs from the directory
     `tool`. uv is asked only then: it would remove a part of an installation that runs, and leave
     no `jobos` command. The installed JobOS finishes the update in every case, because the roles
-    have to run again.
+    have to run again. `copy` is whether the person has asked for a copy of the records.
 
     Every word that is no plain one stands in single quotation marks, and nothing here needs a
     double one, which a command line would carry in another form. The request for Enter is a
@@ -787,7 +873,7 @@ if ($left) {{
         Write-Host 'line brings JobOS up to date as well, and installs it anew where uv cannot'
         Write-Host 'upgrade it:'
         Write-Host {install}
-        Write-Host {_quoted(BY_OTHER_MEANS)}
+        Write-Host {_quoted(_by_other_means(copy))}
     }}
 }}
 & {_quoted(python)} {' '.join(FINISH)}
@@ -822,18 +908,19 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
     mark = dirs.state / "update.window"
     files.remove(mark)
     if shell is None:
-        return _not_done(dirs, found, f"{why}: the program `powershell` was not found.")
-    lines = _window_lines(found.uv, autostart._python(), _environment(), _own_line(), mark)
+        return _not_done(dirs, journal, f"{why}: the program `powershell` was not found.")
+    lines = _window_lines(found.uv, autostart._python(), _environment(), _own_line(), mark,
+                          journal["copy_records"])
     try:
         # As a command and not as a script file, which a policy of the computer can forbid. The
         # profile of the person is such a file too.
         window = _open_window([*shell, "-NoProfile", "-Command", lines])
     except OSError as error:
-        return _not_done(dirs, found, f"{why}: {_refused(error)}.")
+        return _not_done(dirs, journal, f"{why}: {_refused(error)}.")
     try:
         if not _has_begun(window, mark):
             window.kill()
-            return _not_done(dirs, found, f"{why}.")
+            return _not_done(dirs, journal, f"{why}.")
         files.remove(mark)
         update = _Finish(dirs, found)
         update.journal = journal
@@ -847,23 +934,25 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
     return 0 if update.whole else 1
 
 
-def _update(dirs: paths.Dirs) -> int:
+def _update(dirs: paths.Dirs, copy: bool) -> int:
     found = look(dirs)
-    hindrance = _hindrance(found)
+    hindrance = _hindrance(found, copy)
     if hindrance:
         print(f"jobos: {hindrance}", file=sys.stderr)
         return 1
     print(_plan(found), flush=True)
-    journal = _begin(paths.prepare(dirs), found, found.by_entry)
+    journal = _begin(paths.prepare(dirs), found, found.by_entry, copy=copy)
     if autostart._system() == "win32":
         return _in_a_window(dirs, found, journal)
-    return _upgrade(dirs, found)
+    return _upgrade(dirs, found, journal)
 
 
 def _command(args: argparse.Namespace) -> int:
     dirs = paths.dirs()
     try:
-        return _Finish(paths.prepare(dirs)).run() if args.finish else _update(dirs)
+        if args.finish:
+            return _Finish(paths.prepare(dirs)).run(args.copy_records)
+        return _update(dirs, args.copy_records)
     except KeyboardInterrupt:
         ends = (read_journal(dirs) or {"ends": {}})["ends"]
         ended = _joined([f"the {_NOUN[role]}" for role in autostart.ROLES

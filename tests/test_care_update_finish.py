@@ -209,7 +209,6 @@ class EndsAndStarts(Finishing):
 
     def takes_a_minute(self):
         self.now += 60
-        return True
 
     def test_an_update_that_found_nothing_new_leaves_what_runs(self):
         """Ending it would cost a recording for nothing."""
