@@ -26,6 +26,8 @@ from tests.test_page_browser import chrome
 from tests.test_page_tasks_browser import UNREACHABLE, filed
 from tests.test_server_tasks import Clock
 
+UNLOADED = ("This view could not be loaded. Load the page again, and if that does not help, start "
+            "the server again: jobos server run")
 SIGN_IN = ("This page shows what a JobOS server has recorded. To open it, run jobos server page on "
            "this computer and use the address that it prints.")
 SIGNED_OUT = ("This browser is no longer signed in. A sign-in lasts twelve hours and ends when the "
@@ -462,8 +464,30 @@ class Row(Viewed):
         self.assertTrue(self.seen["kept"], "a task keeps its item while another view is shown")
 
 
+class Playing(Viewed):
+    """The page begins with a picture. Whatever recording is asked for is one that no browser
+    plays, but which stands in the player."""
+
+    START = "job=acme&day=2026-03-14&client=CLIENT&at=" + str(DAY + 8 * 3600 + 600)
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.START = cls.START.replace("CLIENT", cls.who["laptop"])
+
+    @classmethod
+    def load(cls):
+        start = DAY + 8 * 3600 + 600
+
+        def played(handler, job, query):
+            return page.Answer("video/mp4", b"no recording", headers={
+                "X-JobOS-Start": str(start), "X-JobOS-At": "0", "X-JobOS-End": str(start + 60)})
+        with mock.patch.object(page, "played", played):
+            super().load()
+
+
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
-class Left(Viewed):
+class Left(Playing):
     """A view that is left while it shows a picture, plays a recording or waits for one."""
 
     STEPS = """
@@ -502,23 +526,6 @@ class Left(Viewed):
     seen.awaited = shown();
     """
 
-    START = "job=acme&day=2026-03-14&client=CLIENT&at=" + str(DAY + 8 * 3600 + 600)
-
-    @classmethod
-    def records(cls):
-        super().records()
-        cls.START = cls.START.replace("CLIENT", cls.who["laptop"])
-
-    @classmethod
-    def load(cls):
-        start = DAY + 8 * 3600 + 600
-
-        def played(handler, job, query):
-            return page.Answer("video/mp4", b"no recording", headers={
-                "X-JobOS-Start": str(start), "X-JobOS-At": "0", "X-JobOS-End": str(start + 60)})
-        with mock.patch.object(page, "played", played):
-            super().load()
-
     def test_a_recording_does_not_play_on_and_no_picture_stays_when_the_view_is_left(self):
         empty = {"picture": False, "player": False, "src": False, "moment": "No moment is chosen."}
         self.assertEqual((self.seen["left"], self.seen["stopped"]), (empty, empty))
@@ -537,14 +544,27 @@ class Left(Viewed):
         self.assertEqual(self.seen["awaited"], self.seen["before"])
 
 
-@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
-class Given(Viewed):
-    """The object `page`. No view changes anything yet, and the server refuses a page key every
-    change, so one address stands in the script here that it does not have, and the server lets a
-    change through to that one."""
+class StoodIn(Viewed):
+    """The view of the tasks is `STAND_IN` here. No view changes anything yet, so one address stands
+    in the script that it does not have: that of a change."""
 
     START = "job=acme&view=tasks&day=2026-03-14"
     ASKED = 'reader: "/v1/owner/jobs/{job}/reader"'
+
+    @classmethod
+    def sent(cls, name, data):
+        if name == "page.js":
+            before, found, after = data.decode().partition(cls.ASKED)
+            assert found
+            return (f'{before}{found}, close: "/v1/owner/jobs/{{job}}/tasks/{{task}}/close"'
+                    f"{after}").encode()
+        return STAND_IN if name == "tasks.js" else data
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Given(StoodIn):
+    """The object `page`. The server refuses a page key every change, and lets one through here to
+    the address of a change."""
 
     STEPS = """
     await until("the object that a view gets", function () { return window.page; });
@@ -591,7 +611,9 @@ class Given(Viewed):
     window.fetch = function () {
       return Promise.resolve(new Response("{\\"error\\": \\"unauthorized\\"}", { status: 401 }));
     };
-    seen.unknown = await refused("close");
+    seen.unknown = "nothing";
+    refused("close").then(function (found) { seen.unknown = found; });
+    await sleep(100);
     seen.after = [kept(), byId("said").textContent, page.changes()];
     """
 
@@ -621,15 +643,6 @@ class Given(Viewed):
 
     ANSWERS = {}        # what the server says of a new key beside what it says today
 
-    @classmethod
-    def sent(cls, name, data):
-        if name == "page.js":
-            before, found, after = data.decode().partition(cls.ASKED)
-            assert found
-            return (f'{before}{found}, close: "/v1/owner/jobs/{{job}}/tasks/{{task}}/close"'
-                    f"{after}").encode()
-        return STAND_IN if name == "tasks.js" else data
-
     def test_a_change_is_sent_as_json_with_the_key_and_the_pages_own_origin(self):
         self.assertEqual(self.changed, [(f"/v1/owner/jobs/acme/tasks/{self.task}/close", True,
                                          "application/json", f"http://127.0.0.1:{self.port}")])
@@ -647,8 +660,9 @@ class Given(Viewed):
                          ({"is": True, "answer": None, "says": UNREACHABLE}, True))
 
     def test_a_change_with_a_key_that_the_server_does_not_know_signs_the_page_out(self):
-        self.assertEqual(self.seen["unknown"]["says"], SIGNED_OUT)
+        """And the view hears nothing of the change: it was left with the sign-in."""
         self.assertEqual(self.seen["after"], [None, SIGNED_OUT, False])
+        self.assertEqual(self.seen["unknown"], "nothing")
 
     def test_a_view_is_told_the_job_and_whether_the_sign_in_may_change_something(self):
         self.assertEqual(self.seen["job"], {"slug": "acme", "name": "Acme Ltd", "zone": None})
@@ -688,6 +702,318 @@ class GivenAKeyThatChanges(Given):
     """The same from a server that says of a key that it may change something."""
 
     ANSWERS = {"changes": True}
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Late(StoodIn):
+    """A view that never looks whether it is still shown, and that asks and changes something. The
+    answers come when the test says, whether the page has ended the request or not: one can be on
+    its way when that happens."""
+
+    STEPS = """
+    await until("the object that a view gets", function () { return window.page; });
+    const page = window.page;
+    const JOBS = JSON.stringify({ jobs: [{ slug: "acme", name: "Acme Ltd" },
+      { slug: "globex", name: "globex" }] });
+    const held = {};
+    window.fetch = function (address, more) {
+      const name = String(address).split("?")[0].split("/").pop();
+      return ["reader", "close", "jobs"].indexOf(name) < 0 ? real.call(window, address, more)
+        : new Promise(function (answer) { held[name] = { signal: more.signal, answer: answer }; });
+    };
+    function asks(signal) {
+      return page.ask("reader", { job: "acme" }, {}, signal);
+    }
+    /* What the view gets to hear. */
+    let went = [];
+    function goes(name, promise) {
+      promise.then(function () { went.push(name + " answered"); },
+        function () { went.push(name + " refused"); });
+    }
+    function asksAll() {
+      goes("read", asks());
+      goes("changed", page.change("close", { job: "acme", task: "1" }, {}));
+      goes("renewed", page.renew());
+    }
+    function answered(status) {
+      held.reader.answer(new Response("{}", { status: status }));
+      held.close.answer(new Response("{}", { status: status }));
+      held.jobs.answer(new Response(JOBS, { status: status }));
+    }
+    async function heard() {
+      await sleep(100);
+      return went.splice(0).sort();
+    }
+    /* Leave the view and answer then. What it hears, which requests the page has ended, and
+       whether anything stands on the page that the other view did not write. */
+    async function left(answers) {
+      const others = JSON.stringify(await chosen("Timeline"));
+      const ended = Object.keys(held).filter(function (name) {
+        return held[name].signal && held[name].signal.aborted;
+      });
+      answers();
+      const found = { heard: await heard(), ended: ended };
+      found.same = JSON.stringify(sight()) === others;
+      await chosen("Tasks");
+      return found;
+    }
+
+    asksAll();
+    await sleep(100);
+    answered(200);
+    seen.answered = await heard();
+    asksAll();
+    await sleep(100);
+    answered(404);
+    seen.refused = await heard();
+
+    asksAll();
+    seen["left and answered"] = await left(function () { answered(200); });
+    asksAll();
+    seen["left and refused"] = await left(function () { answered(404); });
+
+    /* Here the view has each answer and waits for its content, which comes when the test says. */
+    const contents = [];
+    async function begins() {
+      for (const kind of ["json", "text", "blob", "arrayBuffer"]) {
+        const asked = asks();
+        held.reader.answer(Object.assign(new Response("{}"), { [kind]: function () {
+          return new Promise(function (answer, refuse) {
+            contents.push({ comes: answer, breaks: refuse });
+          });
+        } }));
+        const response = await asked;
+        seen.kind = response instanceof Response;
+        goes(kind, response[kind]());
+      }
+    }
+    function content(what) {
+      contents.splice(0).forEach(function (one) { one[what](); });
+    }
+    await begins();
+    content("comes");
+    seen.whole = await heard();
+    await begins();
+    seen["left before the end"] = await left(function () { content("comes"); });
+    await begins();
+    seen["left and broken off"] = await left(function () { content("breaks"); });
+
+    goes("read", asks(new AbortController().signal));
+    seen["left with a signal of its own"] = await left(function () { answered(200); });
+
+    /* The view stays, with another word in its address, and is left then. */
+    goes("read", asks());
+    await opened("job=acme&view=tasks&task=5");
+    seen["left after another word"] = await left(function () { answered(200); });
+
+    /* The question of the minute, asked by the view. */
+    const again = page.minute(function () { went.push("heard"); });
+    seen.again = [again() === undefined, await sleep(300), await heard()];
+
+    /* A request that the view gives up by itself, and one that it makes when it is not shown. */
+    const own = new AbortController();
+    goes("given up", asks(own.signal));
+    own.abort();
+    seen.own = held.reader.signal.aborted;
+    held.reader.answer(new Response("{}"));
+    await heard();
+    await chosen("Timeline");
+    goes("read", asks());
+    held.reader.answer(new Response("{}"));
+    seen.unseen = await heard();
+    """
+
+    def test_an_answer_that_comes_while_the_view_is_shown_is_heard(self):
+        self.assertEqual(self.seen["answered"],
+                         ["changed answered", "read answered", "renewed answered"])
+        self.assertEqual(self.seen["refused"],
+                         ["changed refused", "read refused", "renewed refused"])
+        self.assertTrue(self.seen["kind"], "a view gets a `Response`")
+        self.assertEqual(self.seen["whole"], ["arrayBuffer answered", "blob answered",
+                                              "json answered", "text answered"])
+
+    def test_the_question_of_the_minute_gives_the_view_nothing_to_wait_for(self):
+        """The view hears the answer through the function that it gave."""
+        self.assertEqual(self.seen["again"], [True, None, ["heard"]])
+
+    def test_an_answer_that_comes_after_the_view_was_left_changes_nothing_on_the_page(self):
+        """No line of the view runs behind its `await`, whether it was answered or refused, and
+        also where the view had the answer and waited for its content."""
+        for name in ("left and answered", "left and refused", "left before the end",
+                     "left and broken off", "left with a signal of its own",
+                     "left after another word"):
+            with self.subTest(step=name):
+                self.assertEqual((self.seen[name]["heard"], self.seen[name]["same"]),
+                                 ([], True))
+        self.assertEqual(self.seen["unseen"], [], "asked for when the view was not shown")
+
+    def test_what_a_view_reads_is_ended_when_it_is_left_and_a_change_is_not(self):
+        """The server may have made the change by then. The list of the jobs is the page's own."""
+        for name in ("left and answered", "left and refused", "left with a signal of its own",
+                     "left after another word"):
+            self.assertEqual(self.seen[name]["ended"], ["reader"], name)
+        self.assertTrue(self.seen["own"], "a view can also end what it reads by itself")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Broken(Viewed):
+    """A view whose file is missing, does not parse, lacks one of the three functions, or fails in
+    one of them. Each is tried in a page of its own."""
+
+    # It says that it ran, and once it has failed it is not given the answers of the minute.
+    WHOLE = ("export function init(page) { document.body.id = \"ran\";"
+             " page.minute(function () { throw new Error(\"heard\"); }); }\n"
+             "export function show(words) {}\nexport function leave(over) {}\n")
+
+    FAULTS = {
+        "missing": ("tasks.js", None),
+        "damaged": ("tasks.js", "export function init( {"),
+        "without init": ("tasks.js", WHOLE.replace("export function init", "function init")),
+        "without show": ("tasks.js", WHOLE.replace("export function show", "function show")),
+        "without leave": ("tasks.js", WHOLE.replace("export function leave", "function leave")),
+        "init fails": ("tasks.js", WHOLE.replace("init(page) {", "init(page) { throw page;")),
+        "show fails": ("tasks.js", WHOLE.replace(
+            "show(words) {", "show(words) { window.shows = (window.shows || 0) + 1; throw words;")),
+        "show fails later": ("tasks.js", WHOLE.replace(
+            "function show(words) {", "async function show(words) { await null; throw words;")),
+        "leave fails": ("tasks.js", WHOLE.replace(
+            "page.minute(function () { throw new Error(\"heard\"); });", "").replace(
+            "leave(over) {", "leave(over) { throw over;")),
+        "the timeline": ("timeline.js", None),
+    }
+    SHOWN = [name for name in FAULTS if name not in ("leave fails", "the timeline")]
+
+    STEPS = """
+    function broken(name) {
+      const section = byId("view-" + name);
+      return { says: section.innerText.trim(), role: Array.from(section.children).filter(
+        function (part) { return !part.hidden; }).map(function (part) {
+          return part.getAttribute("role"); }) };
+    }
+    await begun();
+    await sleep(500);
+    seen.first = sight();
+    seen.bars = document.querySelectorAll("#bars .bar").length;
+    seen.tasks = await chosen("Tasks");
+    seen["view-tasks"] = broken("tasks");
+    seen.ran = document.body.id === "ran";
+    seen.listed = document.querySelectorAll("#open .task").length;
+    seen.timeline = await chosen("Timeline");
+    seen["view-timeline"] = broken("timeline");
+    await chosen("Tasks");
+    seen.twice = broken("tasks");
+    seen.other = await after(function () {
+      byId("job").value = "globex";
+      byId("job").dispatchEvent(new Event("change"));
+    });
+    seen.shows = window.shows;
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.store.tasks.draft("acme", cls.task, "It is attached.")
+
+    @classmethod
+    def load(cls):
+        cls.pages = {}
+        for cls.fault, (name, text) in cls.FAULTS.items():
+            with mock.patch.dict(page.FILES):
+                if text is None:
+                    del page.FILES[f"/page/{name}"]
+                cls.pages[cls.fault] = cls.opened()
+
+    @classmethod
+    def sent(cls, name, data):
+        broken, text = cls.FAULTS[cls.fault]
+        return data if name != broken else text.encode()
+
+    def test_a_view_whose_file_is_missing_says_so_and_the_others_work(self):
+        """So does a view with any other fault. The page is signed in, and the row says how many
+        drafts are ready."""
+        for fault in self.SHOWN:
+            seen = self.pages[fault]
+            with self.subTest(fault=fault):
+                self.assertEqual(seen["view-tasks"], {"says": UNLOADED, "role": ["alert"]})
+                self.assertEqual((seen["tasks"]["views"], seen["tasks"]["title"]),
+                                 (["view-tasks"], "Acme Ltd, Tasks"))
+                self.assertEqual((seen["first"]["views"], seen["bars"]), (["view-timeline"], 1))
+                self.assertEqual((seen["timeline"]["views"], seen["timeline"]["title"]),
+                                 (["view-timeline"], DAYLONG))
+                self.assertEqual(seen["timeline"]["row"], ["Timeline", "Tasks · 1 ready"])
+
+    def test_a_file_that_lacks_one_of_the_functions_is_not_run(self):
+        for fault, ran in (("without init", False), ("without show", False),
+                           ("without leave", False), ("show fails", True)):
+            with self.subTest(fault=fault):
+                self.assertEqual(self.pages[fault]["ran"], ran)
+
+    def test_the_sentence_stands_there_once_however_often_the_view_is_chosen(self):
+        for fault in self.SHOWN:
+            seen = self.pages[fault]
+            with self.subTest(fault=fault):
+                self.assertEqual(seen["twice"], seen["view-tasks"])
+                self.assertEqual(seen["other"]["title"], "globex, Tasks")
+        self.assertEqual(self.pages["show fails"]["shows"], 1, "it is not asked again")
+
+    def test_a_view_that_fails_when_it_is_left_does_not_keep_the_person_in_it(self):
+        """It says so once it is chosen again."""
+        seen = self.pages["leave fails"]
+        self.assertNotIn(UNLOADED, seen["view-tasks"]["says"])
+        self.assertEqual((seen["timeline"]["views"], seen["timeline"]["title"]),
+                         (["view-timeline"], DAYLONG))
+        self.assertEqual(seen["twice"], {"says": UNLOADED, "role": ["alert"]})
+
+    def test_the_tasks_are_shown_where_the_timeline_is_missing(self):
+        seen = self.pages["the timeline"]
+        self.assertEqual((seen["first"]["views"], seen["view-timeline"]["says"]),
+                         (["view-timeline"], UNLOADED))
+        self.assertEqual((seen["tasks"]["views"], seen["listed"]), (["view-tasks"], 1))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class BrokenWhilePlaying(Playing):
+    """The timeline fails while it shows a picture, and in a page that is loaded anew while a
+    recording is in the player. Both stand in its section and belong to the page."""
+
+    STEPS = """
+    const video = byId("player");
+    const picture = byId("picture");
+    const start = location.hash;
+    function held() {
+      return [picture.hasAttribute("src"), video.hasAttribute("src")];
+    }
+    await until("the picture of the address", function () { return !picture.hidden; });
+    if (seen.picture) {
+      byId("play").click();
+      await until("the player", function () { return !video.hidden; });
+    }
+    const found = { before: held() };
+    await opened("job=acme&view=timeline&client=" + WHO.laptop + "&at=1");
+    found.says = byId("view-timeline").innerText.trim();
+    found.after = held();
+    found.views = (await chosen("Tasks")).views;
+    found.listed = document.querySelectorAll("#open .task").length;
+    if (!seen.picture) {
+      seen.picture = found;
+      history.replaceState(null, "", start);
+      await again();
+    }
+    seen.recording = found;
+    """
+
+    @classmethod
+    def sent(cls, name, data):
+        show = b"export function show(words) {"
+        assert name != "timeline.js" or data.count(show) == 1
+        return data.replace(show, show + b' if (words.at === "1") { throw words; }')
+
+    def test_nothing_of_its_picture_and_its_recording_stays_and_the_others_work(self):
+        for name, before in (("picture", [True, False]), ("recording", [False, True])):
+            with self.subTest(held=name):
+                self.assertEqual(self.seen[name], {
+                    "before": before, "says": UNLOADED, "after": [False, False],
+                    "views": ["view-tasks"], "listed": 1})
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

@@ -99,10 +99,9 @@ export function show(words) {
   }
 }
 
-/* What was asked for is dropped. The list stays as it is while another view is shown, and the
-   address keeps the task that is open. With `over` nothing of the job stays. */
+/* The list stays as it is while another view is shown, and the address keeps the task that is
+   open. With `over` nothing of the job stays. */
 export function leave(over) {
-  turn += 1;
   fresh = true;
   if (over) {
     opened = null;

@@ -109,11 +109,9 @@ export function show(words) {
   }
 }
 
-/* What was asked for is dropped, and no recording plays on. The day is asked for anew when the view
-   comes into sight again, and the moment is chosen again that the address has kept. With `over`
-   the day goes as well. */
+/* No recording plays on. The day is asked for anew when the view comes into sight again, and the
+   moment is chosen again that the address has kept. With `over` the day goes as well. */
 export function leave(over) {
-  turnOf.day += 1;
   state.fresh = true;
   quiet();
   if (over) {

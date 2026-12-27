@@ -18,6 +18,8 @@ export const SAYS = {
   unauthorized: "This browser is no longer signed in. A sign-in lasts twelve hours and " +
     "ends when the server starts again. Run jobos server page and use the address " +
     "that it prints.",
+  unloaded: "This view could not be loaded. Load the page again, and if that does not help, " +
+    "start the server again: jobos server run",
   unreachable: "The JobOS server does not answer. Start it with jobos server run, " +
     "then load this page again.",
   page_is_local: "The server shows this page to a browser on its own computer only, " +

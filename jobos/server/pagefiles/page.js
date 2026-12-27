@@ -66,14 +66,15 @@ const state = {
 };
 
 /* The views with what this script keeps of each: its section and its link, its module once that is
-   loaded, whether `init` was called, and the functions that hear the answers to the question of
-   every minute. */
+   loaded, what ends its requests when it is left (`stay`, null until `init` was called), and the
+   functions that hear the answers to the question of every minute. */
 const views = VIEWS.map(function (one) {
-  return {
+  const view = {
     name: one.name, label: one.label, words: one.words, section: byId("view-" + one.name),
-    link: make("a", "", one.label), loading: import(one.file), module: null, begun: false,
-    heard: null, missed: null
+    link: make("a", "", one.label), module: null, stay: null, heard: null, missed: null
   };
+  view.loading = loaded(view, import(one.file));
+  return view;
 });
 
 function viewOf(name) {
@@ -331,7 +332,7 @@ async function begin() {
     return;
   }
   for (const view of views) {
-    view.module = await view.loading;
+    await view.loading;
   }
   byId("choose").hidden = false;
   row.hidden = false;
@@ -363,11 +364,92 @@ async function renew() {
   select.hidden = byId("job-label").hidden = state.jobs.length < 2;
 }
 
+/* A view whose file is missing or damaged, or whose functions raise an error, says so in the place
+   of all that its section held. The other views and the sign-in do without it. */
+
+/* Keep the module of a view once its file is loaded and has all three functions. */
+async function loaded(view, loading) {
+  try {
+    const module = await loading;
+    ["init", "show", "leave"].forEach(function (name) {
+      if (typeof module[name] !== "function") {
+        throw new TypeError("the view " + view.name + " exports no function " + name);
+      }
+    });
+    view.module = module;
+  } catch (error) {
+    broken(view, error);
+  }
+}
+
+/* Call a function of a view, which can also be one that ends later. */
+function called(view, name, argument) {
+  if (view.module) {
+    try {
+      Promise.resolve(view.module[name](argument)).catch(function (error) {
+        broken(view, error);
+      });
+    } catch (error) {
+      broken(view, error);
+    }
+  }
+}
+
+function broken(view, error) {
+  console.error(error);
+  Object.assign(view, { module: null, heard: null, missed: null });
+  if (view.section.contains(frame)) {
+    /* The frame of the player goes with the section, so nothing has to fit into the window. */
+    player.stop();
+    player.still(null);
+    shape = null;
+  }
+  empty(view.section);
+  view.section.appendChild(make("p", "trouble", SAYS.unloaded)).setAttribute("role", "alert");
+}
+
+/* What a request of a view comes to, while the view is shown, which the signal `stay` says. Once
+   the view was left the promise stays open: no line behind its `await` runs any more, not even in
+   a view that forgets to look whether it is still shown. */
+function during(stay, request) {
+  return new Promise(function (answer, refuse) {
+    request.then(function (found) {
+      if (!stay.aborted) {
+        answer(found);
+      }
+    }, function (trouble) {
+      if (!stay.aborted) {
+        refuse(trouble);
+      }
+    });
+  });
+}
+
 /* What a view may call: the object `page` that its `init` gets. */
 function given(view) {
   return {
-    ask: ask,
-    change: change,
+    /* Read something. Gives the `Response`, whose content is awaited in the same way, or raises a
+       `Trouble`. The request ends when the view is left, and with `signal` when that says so. */
+    ask: function (name, parts, query, signal) {
+      const stay = view.stay.signal;
+      const either = signal ? AbortSignal.any([stay, signal]) : stay;
+      return during(stay, ask(name, parts, query, either).then(function (response) {
+        ["json", "text", "blob", "arrayBuffer"].forEach(function (kind) {
+          const read = response[kind];
+          response[kind] = function () {
+            return during(stay, read.call(response));
+          };
+        });
+        return response;
+      }));
+    },
+
+    /* Change something. Gives the JSON of the answer, or raises a `Trouble` whose `answer` is the
+       whole refusal. The request goes on when the view is left, because the server may have made
+       the change by then. */
+    change: function (name, parts, body) {
+      return during(view.stay.signal, change(name, parts, body));
+    },
 
     /* Whether this sign-in may change something. */
     changes: function () {
@@ -380,7 +462,10 @@ function given(view) {
       return { slug: job.slug, name: job.name, zone: job.zone || null };
     },
 
-    renew: renew,
+    /* Ask for the jobs again. */
+    renew: function () {
+      return during(view.stay.signal, renew());
+    },
 
     /* Write this view's words into the address: all of them, because one that is missing, null or
        empty is taken out. */
@@ -415,7 +500,9 @@ function given(view) {
     minute: function (heard, missed) {
       view.heard = heard;
       view.missed = missed;
-      return look;
+      return function () {
+        look();
+      };
     },
 
     player: player
@@ -455,12 +542,18 @@ function follow() {
   show((named(asked.job) || named(state.job) || state.jobs[0]).slug, asked.view, asked.words);
 }
 
+/* A view goes out of sight, and its requests end. */
+function left(view, over) {
+  view.stay.abort();
+  called(view, "leave", over);
+}
+
 /* The job or the sign-in has ended: no view keeps anything of it. */
 function ended() {
   turn += 1;
   views.forEach(function (view) {
-    if (view.begun) {
-      view.module.leave(true);
+    if (view.stay) {
+      left(view, true);
     }
   });
   player.stop();
@@ -475,7 +568,7 @@ function show(job, view, words) {
   if (other) {
     ended();
   } else if (view !== before) {
-    before.module.leave(false);
+    left(before, false);
   }
   state.job = job;
   state.view = view;
@@ -500,15 +593,18 @@ function show(job, view, words) {
   if (before && view !== before) {
     byId("title").focus();
   }
-  if (!view.begun) {
-    view.begun = true;
-    view.module.init(given(view));
+  const first = !view.stay;
+  if (first || view.stay.signal.aborted) {
+    view.stay = new AbortController();
+  }
+  if (first) {
+    called(view, "init", given(view));
   }
   const own = {};
   view.words.forEach(function (word) {
     own[word] = words[word] || null;
   });
-  view.module.show(own);
+  called(view, "show", own);
   /* The view may have asked by itself. */
   if ((other || view !== before) && turn === asked) {
     look();
