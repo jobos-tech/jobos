@@ -526,11 +526,11 @@ The page was tried with the recordings of a real recorder in Firefox ESR on Debi
 in Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a
 moment that was clicked, the recording played from there, and a meeting with its transcript beside
 the player. In Chrome on macOS all of this but the meeting was tried. In that Firefox the bar of a
-computer that was paired several times, the keys of a bar, a link to a moment that was kept from
-before, and a recording that plays on into the next one were tried as well, before the repair that
-leaves a key with Alt, Ctrl or the command key to the browser. What the page has gained since, such
-as a recording that plays on over a new pairing, has run without a window only, against recordings
-that were made for the test. The page has not been tried through a forwarded port.
+computer that was paired several times, the keys of a bar, an older link to a moment, and a
+recording that plays on into the next one were tried as well, before the repair that leaves a key
+with Alt, Ctrl or the command key to the browser. What the page has gained since, such as a
+recording that plays on over a new pairing, has run without a window only, against recordings that
+were made for the test. The page has not been tried through a forwarded port.
 
 ## Meetings and transcripts
 
@@ -661,8 +661,8 @@ ends with status 1. Install it anew.
 [`examples/jobos-engine-fixed`](examples/jobos-engine-fixed) is a whole package in two files to
 copy from. It recognizes nothing: of each side of a meeting it says the same few words, where the
 sound of that side begins. It was installed with uv beside a JobOS on Debian 13 and on macOS 27.2,
-before the repair after which JobOS reads what each installed package registers by itself. The
-interface between JobOS and an engine may change until JobOS has a first release.
+before the repair after which a damaged package hides no other one. The interface between JobOS and
+an engine may change until JobOS has a first release.
 
 A package can also add a pass: work that the server does with the recordings as they arrive, beside
 finding meetings and making transcripts. The package names it in the entry-point group
@@ -1064,8 +1064,10 @@ jobos hermes install acme
 
 This copies the JobOS plugin into the agent's `plugins` directory, enables it and sets it to the
 job. `--profile NAME` chooses another agent than the default one, as `hermes -p NAME` does. Where
-Hermes's gateway is running, start it again with `hermes gateway restart`. A session started
-afterward has seven tools:
+Hermes's gateway is running, start it again with `hermes gateway restart`. One gateway serves all
+agents, so after `--profile NAME` the command is `hermes -p default gateway restart`, and `hermes
+-p NAME gateway restart` where that agent has a gateway of its own. A session started afterward has
+seven tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -1525,11 +1527,11 @@ read and send your files, whatever it was made for. So install one as you would 
 that you give those rights. [`docs/capture.md`](docs/capture.md) says how a capture module is
 written, and [`examples/jobos-capture-pattern`](examples/jobos-capture-pattern) is a whole package
 to copy from: it records a test picture and a tone. It was installed with uv beside a JobOS on
-Debian 13 and recorded in a second copy of JobOS that knew nothing of a desktop, and the server
-showed and played its picture and its tone. That was before two repairs: JobOS now reads what each
-installed package registers by itself, and the recorder itself holds every module to the pairing
-and the pause. No capture module of a package has been tried on macOS or Windows. The interface
-between the recorder and a capture module may change until JobOS has a first release.
+Debian 13 and recorded in a second copy of JobOS that was started without a desktop's environment,
+and the server showed and played its picture and its tone. That was before two repairs: a damaged
+package hides no other one now, and the recorder itself holds every module to the pairing and the
+pause. No capture module of a package has been tried on macOS or Windows. The interface between the
+recorder and a capture module may change until JobOS has a first release.
 
 `jobos --home DIR` before any command, like the variable `JOBOS_HOME`, puts the three directories
 under `DIR`. That is how a second, separate copy of JobOS runs on one account. It has a pairing,
