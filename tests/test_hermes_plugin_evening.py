@@ -708,9 +708,9 @@ class Skill(unittest.TestCase):
             "the date that `jobos_meetings` gave as `today`", "and `jobos_meetings` for today's",
             "Ask `jobos_activity` what stood on the screens today: `from` is that date with "
             "`T00:00:00`, and `to` is left out.",
-            "Where it answers that the words of the screens are not read, write the record without "
-            "them and leave that out of your message: it is a setting of the server and no fault "
-            "of this pass.",
+            "Where it answers that the words of the screens are not read, or that the pass is set "
+            "to work without the screens, write the record without them and leave that out of your "
+            "message: it is a setting of the server or of the person and no fault of this pass.",
             "Write the day's record with `jobos_remember`, kind `day`: when work was recorded, "
             "what was worked on by what the screens showed, which meetings there were and what "
             "came of each, and what is open.")]

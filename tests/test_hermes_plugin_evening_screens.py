@@ -5,6 +5,7 @@ the server is asked for anything. Which tools these are is held to the source of
 import ast
 import contextvars
 import json
+import logging
 import re
 import shutil
 import tempfile
@@ -18,7 +19,8 @@ from jobos import hermes_plugin
 from jobos.hermes_plugin import evening
 from tests.test_hermes_plugin import EVERY_TOOL, Context
 from tests.test_hermes_plugin_answers import CLIENTS, JOB, LAPTOP, MEETING, Beside
-from tests.test_hermes_plugin_evening import load
+from tests.test_hermes_plugin_evening import SKILL, Cron, load
+from tests.test_hermes_plugin_evening import Context as WithCron
 from tests.test_hermes_plugin_words import T, clock_at
 from tests.test_hermes_plugin_words_activity import TEXT, told
 from tests.test_hermes_plugin_words_search import found, place
@@ -350,6 +352,115 @@ class TheList(unittest.TestCase):
                 "jobos_remember": {"meetings", "notes"}}.items():
             with self.subTest(tool=name):
                 self.assertEqual(asks[name], expected)
+
+
+class TheJob(unittest.TestCase):
+    """What the cron job is asked, across the loads of the plugin that a test makes."""
+
+    ASKED = ("Make the records of this job as the skill above says: the records of the meetings "
+             "first, and then the record of the day.")
+    SENTENCE = ("This pass does not ask what stood on the screens: the person has it work without "
+                "them.")
+
+    def setUp(self):
+        self.cron = Cron()
+        begins, no_skill, ends = evening.PROMPT.partition(" If no skill stands above these words,")
+        self.assertEqual(begins, self.ASKED)
+        self.longer = f"{self.ASKED} {self.SENTENCE}{no_skill}{ends}"
+
+    def start(self, screens, at="18:30", settings=WithCron.get_config):
+        """Have Hermes load the plugin with these settings, and give the warnings in its log."""
+        class Loading(WithCron):
+            get_config = settings
+
+        with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+            logging.getLogger("jobos.hermes_plugin").warning("A log has to have a line here.")
+            load(Loading({"evening": at, "evening_screens": screens}, self.cron))
+        return [record.getMessage() for record in logged.records[1:]]
+
+    def prompt(self):
+        [job] = self.cron.jobs.values()
+        return job["prompt"]
+
+    def test_a_pass_without_the_screens_is_made_with_one_more_sentence(self):
+        """It stands with what a run is asked, and not behind the answer that a run gives for which
+        the plugin was not loaded."""
+        for screens, prompt in ((OFF, self.longer), ("", evening.PROMPT)):
+            with self.subTest(screens=screens):
+                self.cron = Cron()
+                self.assertEqual(self.start(screens), [])
+                self.assertEqual(self.prompt(), prompt)
+                self.assertEqual([method for method, _ in self.cron.calls],
+                                 ["list_jobs", "ensure_named"], "it was made and then changed")
+
+    def test_a_changed_setting_reaches_the_job_that_is_there(self):
+        self.start("")
+        [job_id] = self.cron.jobs
+        self.cron.written()
+        for screens, prompt in ((OFF, self.longer), ("", evening.PROMPT), (OFF, self.longer)):
+            with self.subTest(screens=screens):
+                self.assertEqual(self.start(screens), [])
+                self.assertEqual(self.cron.written(),
+                                 [("update", {"job_id": job_id, "prompt": prompt})])
+                self.assertEqual(self.prompt(), prompt)
+                self.start(screens)
+                self.assertEqual(self.cron.written(), [], "a load with nothing to change wrote")
+        # Together with another time, and by itself where the pass is turned on again.
+        self.start("", at="07:05")
+        self.assertEqual(self.cron.written(), [("update", {
+            "job_id": job_id, "schedule": "5 7 * * *", "prompt": evening.PROMPT})])
+        self.start("", at="")
+        self.cron.written()
+        self.start(OFF, at="07:05")
+        self.assertEqual(self.cron.written(), [
+            ("update", {"job_id": job_id, "prompt": self.longer}), ("resume", {"job_id": job_id})])
+
+    def test_a_value_that_is_neither_is_off_and_is_named_in_one_warning(self):
+        """What a person writes into the file by hand, or has Hermes's own command keep: it makes
+        `false` of `off` and of `no`, and nothing of `none`."""
+        for screens in (False, None, "off", "none", "no", "on", True, 0, 1, " ", "Without",
+                        "without ", ["without"], {}):
+            with self.subTest(screens=screens):
+                self.cron = Cron()
+                self.assertEqual(self.start(screens), [
+                    f"The setting `evening_screens` of the JobOS plugin is {screens!r}, which is "
+                    "neither empty nor `without`, so the daily pass works without the screens. Set "
+                    "it with: jobos hermes install JOB --evening-screens off, or with on for a "
+                    "pass that reads them."])
+                self.assertEqual(self.prompt(), self.longer)
+
+    def test_with_the_pass_off_nothing_is_said_of_the_screens(self):
+        for screens in (OFF, "", False):
+            with self.subTest(screens=screens):
+                self.assertEqual((self.start(screens, at=""), self.cron.jobs), ([], {}))
+
+    def test_a_setting_that_cannot_be_read_leaves_the_job_as_it_is(self):
+        self.start(OFF)
+        self.cron.written()
+
+        def unreadable(context, key, default=None):
+            if key == "evening_screens":
+                raise RuntimeError("a fault")
+            return WithCron.get_config(context, key, default)
+
+        self.assertEqual(self.start("", settings=unreadable), [
+            "The JobOS plugin could not read the setting `evening_screens` (RuntimeError: a "
+            "fault). Its tools work all the same."])
+        self.assertEqual((self.cron.written(), self.prompt()), ([], self.longer))
+
+    def test_the_skill_says_what_to_do_where_the_tool_refuses(self):
+        """One text for both cases. The refusal is an error of a tool, and the message of a pass
+        tells those in the tool's own words, so the skill has to say that this one stays out."""
+        said = " ".join(SKILL.read_text(encoding="utf-8").split())
+        asks = said.index("Ask `jobos_activity` what stood on the screens today")
+        self.assertIn(
+            "Where it answers that the words of the screens are not read, or that the pass is set "
+            "to work without the screens, write the record without them and leave that out of your "
+            "message: it is a setting of the server or of the person and no fault of this pass.",
+            said[asks:].partition(" Write the day's record with ")[0])
+        # The words by which the skill tells the refusal are the refusal's own.
+        for refusal in (REFUSED["error"], NOT_TOLD):
+            self.assertIn("set to work without the screens", refusal)
 
 
 if __name__ == "__main__":

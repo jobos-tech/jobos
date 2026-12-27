@@ -140,7 +140,8 @@ class Load(unittest.TestCase):
             pass
         self.assertEqual({thread for thread, _ in self.cron.callers}, {"jobos-evening"})
         self.assertEqual({(key, thread) for key, thread, _ in loaded.asked},
-                         {("evening", "jobos-evening"), ("deliver", "jobos-evening")})
+                         {(key, "jobos-evening") for key in ("evening", "deliver",
+                                                             "evening_screens")})
 
     def test_the_thread_works_for_the_agent_that_the_plugin_was_loaded_for(self):
         """Hermes says in a context variable which agent it works for, and takes that back when

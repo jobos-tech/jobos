@@ -4,8 +4,8 @@ Once a day, at the time the person set, the agent makes the records of the job's
 and then the record of the day. Which meetings get a record, and how each record is written,
 is said in the skill that the plugin ships, `skills/evening/SKILL.md`. This module registers
 that skill and, each time Hermes loads the plugin, brings one cron job of Hermes in line
-with the setting: the job is made, given another time, paused or resumed, and where nothing
-differs nothing is written. More than one job of the name is brought back to one.
+with the settings: the job is made, given another time or prompt, paused or resumed, and where
+nothing differs nothing is written. More than one job of the name is brought back to one.
 
 Hermes gives up a plugin whose `register` is not back within `plugins.load_timeout_seconds`,
 which is ten by default. Its gateway waits for that load while it reads its own settings, and
@@ -62,13 +62,14 @@ TOOLSETS = ("jobos", NO_MCP)
 """The toolsets of the job: the plugin's own. None of these tools hands work on to another agent.
 Hermes tells such a one of no run, and `refusal` would take it for a chat."""
 
-PROMPT = ("Make the records of this job as the skill above says: the records of the "
-          "meetings first, and then the record of the day. If no skill stands above these "
-          "words, the JobOS plugin was not loaded for this run: make no record, invent nothing, "
-          "and answer with this alone: JobOS made no records in this run, because its plugin "
-          "was not loaded in Hermes. Start Hermes's gateway again. If this message comes again, "
-          "run `hermes plugins enable jobos`, or take the daily pass away with `jobos hermes "
-          "remove`.")
+ASKED = ("Make the records of this job as the skill above says: the records of the meetings first, "
+         "and then the record of the day.")
+NO_SKILL = ("If no skill stands above these words, the JobOS plugin was not loaded for this run: "
+            "make no record, invent nothing, and answer with this alone: JobOS made no records in "
+            "this run, because its plugin was not loaded in Hermes. Start Hermes's gateway again. "
+            "If this message comes again, run `hermes plugins enable jobos`, or take the daily "
+            "pass away with `jobos hermes remove`.")
+PROMPT = f"{ASKED} {NO_SKILL}"
 """What a run of the job is asked. The steps are the skill's, which a run is given before
 these words, so nothing here says how a skill is read, or which meetings get a record.
 
@@ -77,6 +78,18 @@ skill that it does not find and runs the job without it. So they say what such a
 They go by the skill and name no tool: a run that has the tools need not see them listed. And
 they name no command that restarts the gateway, because Hermes makes no job whose prompt
 holds one."""
+
+PROMPT_WITHOUT = (f"{ASKED} This pass does not ask what stood on the screens: the person has it "
+                  f"work without them. {NO_SKILL}")
+"""What a run is asked that works without the screens. This spares it a question that would be
+refused. It is `refusal` that keeps the screens from the run, and no sentence here."""
+
+WITHOUT = "without"
+"""What the setting `evening_screens` holds where the pass works without the screens. It is this
+word because `hermes config set` keeps `off`, `no` and `false` as a switch, `0` as a number, and
+`none` and `null` as nothing. The empty text, which is there where nobody has said anything, gives
+the pass the screens. Any other value counts as this word, with a warning: a setting that somebody
+changed by hand to keep the screens out does not give them back by a slip of the pen."""
 
 PAUSED = ("JobOS turned the daily pass off, because the setting `evening` of its plugin is "
           "empty. Turn it on with: jobos hermes install JOB --evening HH:MM")
@@ -244,6 +257,14 @@ def bring_in_line(ctx, skilled: bool) -> None:
         # As text and without spaces around it, which is how Hermes keeps a delivery. Any
         # other value would differ from the job's at every load.
         deliver = str(ctx.get_config("deliver", default="") or "").strip()
+        doing = "read the setting `evening_screens`"
+        screens = ctx.get_config("evening_screens", default="")
+        if screens not in ("", WITHOUT):
+            log.warning("The setting `evening_screens` of the JobOS plugin is %r, which is neither "
+                        "empty nor `%s`, so the daily pass works without the screens. Set it with: "
+                        "jobos hermes install JOB --evening-screens off, or with on for a pass "
+                        "that reads them.", screens, WITHOUT)
+        prompt = PROMPT if screens == "" else PROMPT_WITHOUT
         doing = f"make the cron job {NAME}"
         # Two processes of Hermes that load the plugin for the first time at the same moment
         # can each find no job and each make one. Hermes then refuses to choose among jobs
@@ -266,7 +287,7 @@ def bring_in_line(ctx, skilled: bool) -> None:
             ctx.cron.remove(named[0]["id"])
             doing = f"make the cron job {NAME}"
         # This gives the job there is unchanged, also where its schedule is another.
-        job = ctx.cron.ensure_named(NAME, wanted, PROMPT, deliver=deliver or None,
+        job = ctx.cron.ensure_named(NAME, wanted, prompt, deliver=deliver or None,
                                     skills=SKILLS, enabled_toolsets=TOOLSETS)
         if anew:
             log.warning("The JobOS plugin made the cron job %s anew, because Hermes gave the "
@@ -275,8 +296,8 @@ def bring_in_line(ctx, skilled: bool) -> None:
         differs: dict = {}
         if job["schedule"] != wanted:
             differs["schedule"] = wanted
-        if job["prompt"] != PROMPT:
-            differs["prompt"] = PROMPT
+        if job["prompt"] != prompt:
+            differs["prompt"] = prompt
         if list(job["skills"]) != list(SKILLS):
             differs["skills"] = SKILLS
         if deliver and job["deliver"] != deliver:
