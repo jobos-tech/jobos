@@ -181,7 +181,8 @@ def as_they_stand(dirs: paths.Dirs) -> list[Deletion]:
     """`entries` for a person who asks now, with `here` as a look at the recordings answers it. The
     entry says what was so when the deletion was last gone on with, and its recordings can have
     gone since: `jobos client leave --delete-recordings` deletes every one in the ring."""
-    return [replace(entry, here=entry.here and bool(held(dirs, entry.first, entry.last)))
+    return [replace(entry, here=entry.here and bool(
+                held(dirs, entry.first, entry.last, entry.shut)))
             for entry in entries(dirs)]
 
 
@@ -264,8 +265,8 @@ class Held:
     path: Path
     start: int
     ended: int | None
-    """The second in which it ended. None for the newest of its track in the ring: its writer may
-    have it open."""
+    """The second in which it ended. None for the newest of its track in the ring while its writer
+    may have it open."""
     written: float
     """When its file was last written."""
     size: int
@@ -294,15 +295,17 @@ class Cleared:
     ended otherwise. The person can have ended it before, or made it their own."""
 
 
-def held(dirs: paths.Dirs, first: int, last: int | None = None) -> list[Held]:
+def held(dirs: paths.Dirs, first: int, last: int | None = None,
+         closed: bool = False) -> list[Held]:
     """The recordings that hold a moment from `first` up to `last`, or from `first` on where
     `last` is None, in the order in which they begin: those of the ring and those that were set
     aside.
 
     A recording ends where the server would be told that it does. One that may still be open has
-    no known end (`ring.may_hold`).
+    no known end (`ring.may_hold`): the newest of each track in the ring, unless `closed` says that
+    no writer has a file open.
     """
-    found = _in_the_ring(dirs, first, last)
+    found = _in_the_ring(dirs, first, last, closed)
     try:
         aside = sorted(path for path in run.set_aside_dir(dirs).iterdir() if path.is_dir())
     except (FileNotFoundError, NotADirectoryError):
@@ -321,12 +324,13 @@ def covered(dirs: paths.Dirs) -> set[str]:
             for one in _in_the_ring(dirs, entry.first, entry.last)}
 
 
-def _in_the_ring(dirs: paths.Dirs, first: int, last: int | None) -> list[Held]:
+def _in_the_ring(dirs: paths.Dirs, first: int, last: int | None,
+                 closed: bool = False) -> list[Held]:
     root = pairing.ring_dir(dirs)
     segments = ring.list_segments(root)
     # They come oldest first, so the last of each track stands.
     newest = {segment.track: segment.name for segment in segments}
-    return _of(root, segments, set(newest.values()), first, last)
+    return _of(root, segments, set() if closed else set(newest.values()), first, last)
 
 
 def _of(directory: Path, segments: list[ring.Segment], maybe_open: set[str], first: int,
@@ -411,12 +415,14 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     left of it.
 
     `closed` says that no writer has a file open, because no recorder runs or because recording
-    is paused and the recorder has closed its files. Where it does not, and was not so before
-    (`Deletion.shut`), the newest recording of each track is kept: whoever writes it goes on
-    writing, on some systems into a file that has no name any more. It stays covered by the entry.
+    is paused and the recorder has closed its files. Every recording has its own end then, and one
+    that ended before the stretch stays also where it is the newest of its track. Where nothing
+    says so, and it was not so before (`Deletion.shut`), the newest recording of each track counts
+    to the end of its period and is kept: whoever writes it goes on writing, on some systems into a
+    file that has no name any more. It stays covered by the entry.
     """
     closed = closed or entry.shut
-    found = held(dirs, entry.first, entry.last)
+    found = held(dirs, entry.first, entry.last, closed)
     kept = [one for one in found if one.ended is None and not closed]
     removed, failed = [], []
     for one in found:

@@ -165,8 +165,8 @@ class BesideARecorder(Deletes):
         self.a_recorder_runs()
         look, looks = deletions.held, []
 
-        def held(dirs, first, last=None):
-            found = look(dirs, first, last)
+        def held(dirs, first, last=None, closed=False):
+            found = look(dirs, first, last, closed)
             looks.append(found)
             if len(looks) == 2:         # the first is for the question
                 self.recording("v", NOW)
