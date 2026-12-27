@@ -1,0 +1,175 @@
+"""The clock of a job: which moment a date and time is, when a day begins and which hours it has,
+and how a moment is written.
+
+All of it is reckoned from one function, `Clock.offset`, which says how far the clock is from UTC at
+a moment. Clocks are put forward and back, so a day can have 23 or 25 hours, and a time on the clock
+can be no moment or two:
+
+- One that comes twice is never written without its offset, and is refused where somebody types it
+  without one. A command that deletes by the wrong one of two hours takes what was to be kept.
+- One that the day has not is read by the offset that held before the change, as Python does it.
+  What is printed for it then is the time that the clock did show.
+- A day begins with the first moment at which the clock shows its date. That is no midnight where
+  the clock is put forward over it, and the first of two where midnight comes twice.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from itertools import pairwise
+from typing import Callable
+
+from jobos.server import timeline
+
+FURTHEST = 15 * 3600
+"""No clock is further from UTC than this, and none is changed twice within twice that time. So the
+offsets this long before and after a date and time, read as if it were UTC, are the only two by
+which it can be shown."""
+
+_1970 = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _utc(seconds: float) -> datetime:
+    """A moment by UTC. It is counted from 1970, because `datetime.fromtimestamp` refuses some
+    moments on Windows. Raises `ValueError` for one before the year 1 or after the year 9999."""
+    try:
+        return _1970 + timedelta(seconds=seconds)
+    except OverflowError:
+        raise ValueError(f"no calendar has a day for the moment {seconds}") from None
+
+
+def _signed(offset: int) -> str:
+    """An offset as it stands behind a time, `+HH:MM`, and with its seconds where it has any."""
+    return _1970.replace(tzinfo=timezone(timedelta(seconds=offset))).isoformat()[19:]
+
+
+@dataclass(frozen=True)
+class Hour:
+    """An hour of a day. It ends where the next one begins, and the last one with the day."""
+
+    start: int
+    name: str           # "0" to "23", with the offset behind one that comes twice on the day
+
+
+@dataclass(frozen=True)
+class Clock:
+    """A clock for the times of a job. Moments are seconds since 1970."""
+
+    job: str
+    name: str | None                    # the job's time zone as it was set, None without one
+    known: bool                         # whether this computer knows the rules of that zone
+    offset: Callable[[float], int]      # seconds from UTC at a moment: by the rules of the zone,
+                                        # or by this computer's own clock
+
+    def at(self, seconds: float) -> datetime:
+        """The date and time that the clock shows at a moment, with the offset of that moment."""
+        return _utc(seconds).astimezone(timezone(timedelta(seconds=self.offset(seconds))))
+
+    def date(self, seconds: float) -> date:
+        return self.at(seconds).date()
+
+    def moments(self, wall: int) -> list[int]:
+        """When the clock shows a date and time, which is given in seconds as if it were UTC. That
+        is one moment for most, none where the clock is put forward over it, and two in the order
+        of time where it comes twice."""
+        offsets = dict.fromkeys((self.offset(wall - FURTHEST), self.offset(wall + FURTHEST)))
+        return [wall - offset for offset in offsets if self.offset(wall - offset) == offset]
+
+    def written(self, seconds: float, form: str = "%Y-%m-%d %H:%M:%S", sure: bool = False) -> str:
+        """A moment as it is printed. Its offset stands behind a time that comes twice, and with
+        `sure` behind every time."""
+        offset = self.offset(seconds)
+        twice = len(self.moments(int(seconds) + offset)) > 1
+        return self.at(seconds).strftime(form) + (f" {_signed(offset)}" if sure or twice else "")
+
+    def moment(self, text: str, sure: bool = False) -> float:
+        """The moment that a person typed: seconds since 1970, or a date and time by this clock or
+        with an offset of its own. It is a whole number unless a fraction was typed, also `.000`,
+        and then one to the thousandth (`timeline.frame` tells the two apart). Raises `ValueError`
+        with a sentence for every other text, and for a time that comes twice.
+
+        With `sure` a date and time without an offset is refused as well where the job has a zone
+        whose rules this computer does not know, instead of being read by another clock."""
+        try:
+            return timeline.moment(text)
+        except ValueError:
+            pass
+        try:
+            typed = datetime.fromisoformat(text)
+        except ValueError:
+            raise ValueError(f"not a moment: {text} (try 2026-03-14T10:17:30)") from None
+        exact = "." in text or "," in text
+        whole = typed.replace(microsecond=0)
+        if typed.tzinfo is not None:
+            found = (whole - _1970) // timedelta(seconds=1)
+        elif sure and self.name is not None and not self.known:
+            raise ValueError(f"this computer does not know the rules of {self.name}, so a time "
+                             "needs its offset here, as in 2026-03-14T10:15+00:00")
+        else:
+            found = self._shown(whole, typed.isoformat(
+                timespec="milliseconds" if exact else "seconds" if typed.second else "minutes"))
+        return round(found + typed.microsecond / 1_000_000, 3) if exact else found
+
+    def _shown(self, typed: datetime, text: str) -> int:
+        """The one moment at which the clock shows a date and time. `text` is how a refusal repeats
+        it."""
+        wall = (typed.replace(tzinfo=timezone.utc) - _1970) // timedelta(seconds=1)
+        moments = self.moments(wall)
+        if len(moments) > 1:
+            day, _, time = text.partition("T")
+            whose = f"{self.job}'s clock" if self.known else "this computer's clock"
+            first, second = (text + _signed(wall - moment) for moment in moments)
+            raise ValueError(f"{time} comes twice on {day} by {whose}: write {first} for the "
+                             f"first or {second} for the second")
+        return moments[0] if moments else wall - self.offset(wall - FURTHEST)
+
+    def day(self, day: date) -> tuple[int, int]:
+        """The first second of a day, and that of the next one."""
+        wall = (day - _1970.date()).days * 86400        # its 0:00 as if it were UTC
+        return self._begins(wall), self._begins(wall + 86400)
+
+    def _begins(self, wall: int) -> int:
+        """The first moment of the day whose 0:00 is `wall`."""
+        moments = self.moments(wall)
+        if moments:
+            return moments[0]
+        # The clock was put forward over midnight, and the day begins with that change. Midnight
+        # would lie before the change by the later offset, and not before it by the earlier one.
+        return self._turn(wall - self.offset(wall + FURTHEST), wall - self.offset(wall - FURTHEST))
+
+    def hours(self, day: date) -> list[Hour]:
+        """The hours of a day in the order of time: 24, one less where one is left out and one more
+        where one comes twice. An hour begins with the day, where the clock shows a full hour, and
+        where it is put forward or back, and is called by what the clock shows then."""
+        first, last = self.day(day)
+        found = []
+        for begin, end in pairwise([first, *self.turns(first, last), last]):
+            offset = self.offset(begin)
+            full = begin + -(begin + offset) % 3600     # the first full hour that is shown then
+            found += [((start + offset) // 3600 % 24, start, offset)
+                      for start in sorted({begin, *range(full, end, 3600)})]
+        times = Counter(hour for hour, _, _ in found)
+        return [Hour(start, f"{hour} {_signed(offset)}" if times[hour] > 1 else str(hour))
+                for hour, start, offset in found]
+
+    def turns(self, first: int, last: int) -> list[int]:
+        """The moments between two others at which the offset becomes another, in the order of
+        time. A change at `first` or at `last` cuts nothing in between and is none of them."""
+        steps = [*range(first, last, 2 * FURTHEST), last]
+        found = [self._turn(begin, end) for begin, end in pairwise(steps)
+                 if self.offset(begin) != self.offset(end)]
+        return [turn for turn in found if turn < last]
+
+    def _turn(self, first: int, last: int) -> int:
+        """The first moment after `first` with another offset than the one there. `last` has
+        another."""
+        before = self.offset(first)
+        while last - first > 1:
+            middle = (first + last) // 2
+            if self.offset(middle) == before:
+                first = middle
+            else:
+                last = middle
+        return last
