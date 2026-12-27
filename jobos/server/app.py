@@ -46,6 +46,13 @@ For the owner, with the owner token and from this computer only:
                                               report the card on which an agent works on it
     GET  /v1/owner/jobs/<job>/reader          how the reading of chats goes on each computer,
                                               and the newest events of the job's readers
+    GET  /v1/owner/jobs/<job>/search?words=...
+                                              when words stood on the recorded screens, the newest
+                                              place first
+    GET  /v1/owner/jobs/<job>/activity?start=...&end=...
+                                              what stood on the screens in a stretch of time, in
+                                              one text
+    GET  /v1/owner/jobs/<job>/text            how far the recorded screens are read
     POST /v1/owner/stop                       end the server
     GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its
                                               sound, as an MP4 file
@@ -60,8 +67,8 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
     POST /v1/page/session          exchange a ticket for a page key
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
-timeline, frame, play, meetings, transcripts, tasks and the state of its readers, and nothing
-else.
+timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search and how
+far its screens are read, and nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
@@ -104,6 +111,7 @@ from jobos.server import meetings, transcribe
 from jobos.server import notes
 from jobos.server import page
 from jobos.server import tasks, tasks_api
+from jobos.server import text_api
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
 
@@ -126,6 +134,7 @@ LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
+_SEARCH = re.compile(r"(/search\?).*")
 
 # How refusals of the records and of the archive are answered.
 _STATUS = {
@@ -426,6 +435,13 @@ def _number(query: dict[str, list[str]], key: str) -> int | None:
         raise Refusal(400, "bad_query", f"{key} is a whole number") from None
 
 
+def _logged(text: str) -> str:
+    """An address, or a line that has one, as the log gets it. What follows the `?` of an address
+    that ends in `/search` is left out: these are words that somebody looks for on recorded screens.
+    It is left out up to the end, because an address that was not written right can hold blanks."""
+    return _SEARCH.sub(r"\1", text)
+
+
 def _bearer(authorization: str | None) -> str:
     scheme, _, token = (authorization or "").partition(" ")
     return token.strip() if scheme.lower() == "bearer" else ""
@@ -474,7 +490,8 @@ class Handler(BaseHTTPRequestHandler):
             status = refused.status
             body = {"error": refused.code, "message": str(refused), **refused.more}
         except (StoreError, ArchiveError, timeline.TimelineError,
-                meetings.MeetingsError, notes.NotesError, tasks.TasksError) as error:
+                meetings.MeetingsError, notes.NotesError, tasks.TasksError,
+                text_api.TextError) as error:
             status = _STATUS.get(error.code, 400)
             body = {"error": error.code, "message": str(error), **getattr(error, "more", {})}
             if getattr(error, "received", None) is not None:
@@ -484,11 +501,11 @@ class Handler(BaseHTTPRequestHandler):
                 # The disk is full, or the archive or the records cannot be written. A client
                 # keeps what it sent and tries again later. Of the records this is said to a
                 # request that writes: one that reads had nothing to store.
-                log.error("%s %s failed: %s", method, self.path, error)
+                log.error("%s %s failed: %s", method, _logged(self.path), error)
                 status, body = 507, {"error": "storage",
                                      "message": "the server could not store this"}
             else:
-                log.exception("%s %s failed", method, self.path)
+                log.exception("%s %s failed", method, _logged(self.path))
                 status, body = 500, {"error": "server",
                                      "message": "the server failed on this request"}
         if self._unread:
@@ -610,6 +627,10 @@ class Handler(BaseHTTPRequestHandler):
             answer = tasks_api.owner(self, method, path, url.query)
             if answer is not None:
                 return answer
+            # The words of its recorded screens: `jobos.server.text_api` answers all of it.
+            answer = text_api.owner(self, method, path, url.query)
+            if answer is not None:
+                return answer
             # The page, from here to the end: `jobos.server.page` answers all of it. These
             # two are the owner's as those above are, and a page key reads the second.
             if (method, path) == ("POST", "/v1/owner/page-ticket"):
@@ -654,13 +675,20 @@ class Handler(BaseHTTPRequestHandler):
         The same report is made of a peer that falls silent in the head of a request, or
         that does not take its answer. Nothing is written of these either, as `_handle`
         writes nothing of a peer that falls silent in the body of a request.
+
+        Of a request for a search that the library refused it is written that this was so and not
+        why: its sentence can repeat a word of the address without the address. The line of the
+        request comes next in the log and has the status.
         """
         if any(isinstance(arg, TimeoutError) for arg in args):
             return
+        if _SEARCH.search(self.requestline):
+            format, args = "a search could not be read", ()
         super().log_error(format, *args)
 
     def log_message(self, format: str, *args: Any) -> None:
-        log.info("%s %s", self.address_string(), format % args)
+        log.info("%s %s", self.address_string(),
+                 format % tuple(_logged(arg) if isinstance(arg, str) else arg for arg in args))
 
 
 class _Counted:

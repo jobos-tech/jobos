@@ -240,7 +240,10 @@ class Files(unittest.TestCase):
         (block,) = re.findall(r"const ADDRESSES = \{(.*?)\};", self.script, re.DOTALL)
         named = dict(re.findall(r'(\w+): "([^"]*)"', block))
         self.assertEqual(named.pop("session"), "/v1/page/session")
-        self.assertEqual(len(named), len(page.READS),
+        # The server answers these two for the page, and nothing on the page asks for them yet.
+        later = ("/v1/owner/jobs/acme/search", "/v1/owner/jobs/acme/text")
+        self.assertTrue(all(page.reads("GET", address) for address in later))
+        self.assertEqual(len(named) + len(later), len(page.READS),
                          "one address for each kind on the list")
         for name, address in named.items():
             for part, value in PARTS.items():

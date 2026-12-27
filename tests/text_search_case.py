@@ -1,16 +1,21 @@
-"""Records whose recordings and words a test chooses, for the tests of `jobos.server.text_search`.
+"""Records whose recordings and words a test chooses, for the tests of `jobos.server.text_search`
+and of the requests and the commands that ask it.
 
 A recording is written by the `Store` and by its `Texts`, and a stretch is deleted by
 `jobos.server.deletion`, so the tests ask of records as a server has them."""
 
 import functools
+import http.client
+import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from jobos import ring
 from jobos.server import deletion, meetings, text_search, transcribe
+from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 
@@ -18,6 +23,7 @@ T0 = 1773496800  # 2026-03-14 14:00:00 UTC, the start of a period
 P = ring.PERIOD
 ENGINE = "example 1.0"
 SIZE = [1920, 1080]
+OWNER = "owner-token-for-tests"
 
 WAITS, FAILED = "waits", "failed"
 """What stands in the place of a picture's lines where it was not read yet, and where its reading
@@ -128,3 +134,29 @@ class Case(unittest.TestCase):
         """From when to when the places are, in seconds after 14:00, the newest first."""
         return [(round(place["from"] - T0, 3), round(place["to"] - T0, 3))
                 for place in self.places(question, **more)]
+
+
+class Served(Case):
+    """These records behind a real listener on a free loopback port."""
+
+    def setUp(self):
+        super().setUp()
+        self.service = Service(self.store, Archive(self.root / "data"), OWNER,
+                               clock=self.store.clock)
+        server = make_server(self.service)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.address = server.server_address[:2]
+
+    def ask(self, path: str, token: str | None = OWNER, method: str = "GET",
+            headers: dict | None = None) -> tuple[int, dict, dict]:
+        """One request. Returns the status, the answer and the answer's headers."""
+        sent = dict(headers or {}, **({"Authorization": f"Bearer {token}"} if token else {}))
+        connection = http.client.HTTPConnection(*self.address, timeout=60)
+        try:
+            connection.request(method, path, headers=sent)
+            response = connection.getresponse()
+            return response.status, json.loads(response.read()), dict(response.headers)
+        finally:
+            connection.close()

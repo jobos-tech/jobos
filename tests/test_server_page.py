@@ -116,13 +116,14 @@ class Tickets(unittest.TestCase):
                      "::1:8760", "127.0.0.1:8760, example.com"):
             self.assertFalse(page.is_local("127.0.0.1", False, host, 8760), host)
 
-    def test_a_key_reads_ten_kinds_of_address_and_nothing_else(self):
+    def test_a_key_reads_twelve_kinds_of_address_and_nothing_else(self):
         allowed = ["/v1/owner/jobs", "/v1/owner/clients", "/v1/owner/jobs/acme/timeline",
                    "/v1/owner/jobs/acme/frame", "/v1/owner/jobs/acme/play",
                    "/v1/owner/jobs/acme/meetings",
                    "/v1/owner/jobs/acme/meetings/20260314T1015-ab12",
                    "/v1/owner/jobs/acme/tasks", "/v1/owner/jobs/acme/tasks/12",
-                   "/v1/owner/jobs/acme/reader"]
+                   "/v1/owner/jobs/acme/reader", "/v1/owner/jobs/acme/search",
+                   "/v1/owner/jobs/acme/text"]
         self.assertEqual(len(page.READS), len(allowed))
         for path in allowed:
             self.assertTrue(page.reads("GET", path), path)
@@ -130,6 +131,7 @@ class Tickets(unittest.TestCase):
                 self.assertFalse(page.reads(method, path), (method, path))
         for path in ("/", "/v1/owner", "/v1/owner/", "/v1/owner/jobs/", "/v1/owner/jobs/acme",
                      "/v1/owner/jobs/acme/segments", "/v1/owner/jobs/acme/notes",
+                     "/v1/owner/jobs/acme/activity", "/v1/owner/jobs/acme/search/",
                      "/v1/owner/jobs/acme/timeline/", "/v1/owner/jobs/acme/frame/x",
                      "/v1/owner/jobs/acme/meetings/one/two", "/v1/owner/jobs//timeline",
                      "/v1/owner/jobs/a/b/timeline", "/v1/owner/clients/c_0123456789ab",
