@@ -495,7 +495,8 @@ class TheQuestion(Deletes):
         self.assertEqual(self.question, (
             f"This deletes what this computer recorded from {self.at(T0 + 300)} to now: 6 "
             "recordings here (12.0 KB), and on its server (Acme Ltd) the recordings of that time, "
-            "the transcripts of the meetings in it and what the agent wrote about those meetings. "
+            "the words read from them, the transcripts of the meetings in it and what the agent "
+            "wrote about those meetings. "
             "Whole recordings of five minutes are deleted, so it begins earlier than you asked. "
             "It cannot be undone. Go on? [y/N] "))
 

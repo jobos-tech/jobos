@@ -12,6 +12,10 @@ while the meeting had another beginning or another end. Those meetings are looke
 the sound that is left, and one that is still found has its transcript made anew. Meetings of
 other times are not touched.
 
+The words that were read on the screens go with the rows of their recordings. Where one of these
+recordings is being read, the process that reads it is ended, and the pictures that it was given
+go (`text_pass.Pass.forget`).
+
 Last go the pictures that were made of these recordings and lie outside of the archive: those
 that the job's agent looked at, where it runs under the server's account, the one that
 `jobos setup` showed, and what a server that was killed had made to be played.
@@ -57,7 +61,7 @@ from typing import Any, Callable
 
 from jobos import files, ring
 from jobos.hermes_plugin.tools import pictures_dir
-from jobos.server import meetings, play, timeline
+from jobos.server import meetings, play, text_pass, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Client, Store, StoreError
 
@@ -307,17 +311,20 @@ class Deletions:
 
     `watch` is the server's pass for meetings, with what makes the transcripts, `state` the
     directory where `jobos setup` leaves its picture, and `hours` for how long back a recorded
-    computer may ask (0: not at all).
+    computer may ask (0: not at all). `reader` is the pass that has the words on the screens read,
+    None where none does.
     """
 
     def __init__(self, store: Store, archive: Archive, watch: meetings.Pass, state: Path,
-                 hours: int = CLIENT_HOURS, clock: Callable[[], float] = time.time):
+                 hours: int = CLIENT_HOURS, clock: Callable[[], float] = time.time,
+                 reader: text_pass.Pass | None = None):
         self.store = store
         self.archive = archive
         self.watch = watch
         self.state = state
         self.hours = hours
         self.clock = clock
+        self.reader = reader
 
     # What is asked
 
@@ -527,6 +534,8 @@ class Deletions:
         work = [*(("child", meeting["client"], meeting["id"]) for meeting in plan.meetings),
                 *(("meetings", client, json.dumps(span)) for client, span in plan.judged.items()),
                 *(("transcript", meeting["client"], meeting["id"]) for meeting in plan.meetings),
+                # Before the files go: Windows deletes none that the process has open.
+                *([("reading", None, None)] if plan.rows else []),
                 *(("recording", row["client"], row["name"]) for row in plan.rows),
                 *(("rest", client, None) for client in covered),
                 *([("pictures", None, json.dumps(plan.reach))] if plan.rows else [])]
@@ -629,6 +638,16 @@ class Deletions:
             pass                # what is left is no meeting
         return self.watch.maker.forget(made["job"], meeting)
 
+    def _reading(self, made: dict, _: None, __: None) -> bool:
+        """The process that reads the words on the screens, where it is at work on one of the
+        removed recordings, and the pictures that it was given."""
+        if self.reader is None:
+            return True
+        with self.store.transaction() as db:
+            gone = {(row["client"], row["name"]) for row in db.execute(
+                "SELECT client, name FROM deleted WHERE deletion = ?", (made["number"],))}
+        return self.reader.forget(gone)     # once the transaction is over, as it asks
+
     def _recording(self, made: dict, client: str, name: str) -> bool:
         try:
             with self.archive.locked(client, name):
@@ -718,8 +737,8 @@ _UNDER_THE_LOCK = {"child": Deletions._child, "meetings": Deletions._meetings,
                    "transcript": Deletions._transcript}
 """The kinds of work that are done under the lock of the pass for meetings."""
 
-_AFTER_IT = {"recording": Deletions._recording, "rest": Deletions._rest,
-             "pictures": Deletions._pictures}
+_AFTER_IT = {"reading": Deletions._reading, "recording": Deletions._recording,
+             "rest": Deletions._rest, "pictures": Deletions._pictures}
 """Those that are done after it was given back."""
 
 

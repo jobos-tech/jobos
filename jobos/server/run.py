@@ -422,7 +422,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     reader.begin()
     service.deletions = deletion.Deletions(
         store, service.archive, finder, dirs.state,
-        configured.get("client_delete_hours", deletion.CLIENT_HOURS))
+        configured.get("client_delete_hours", deletion.CLIENT_HOURS), reader=reader)
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted.
     service.deletions.finish(stop)

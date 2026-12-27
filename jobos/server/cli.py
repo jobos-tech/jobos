@@ -580,7 +580,7 @@ def _planned(answer: dict, args: argparse.Namespace, first: int, last: int) -> l
     else:
         lines = [f"This deletes what {computer or 'was'} recorded for {args.job} from "
                  f"{_span(removed['from'], removed['to'])}: "
-                 f"{_recordings(answer['recordings'], answer['bytes'])}."]
+                 f"{_with_words(answer['recordings'], answer['bytes'])}."]
         wider = ["begins earlier"] * (removed["from"] < first)
         wider += ["ends later"] * (removed["to"] > last)
         if wider:
@@ -638,7 +638,7 @@ def _deleted(answer: dict) -> str:
     if answer["removed"] is None:
         return ("Deleted: the server had no recording of that time, and turns away what comes of "
                 "it later.")
-    said = [f"Deleted: {_recordings(answer['recordings'], answer['bytes'])} from "
+    said = [f"Deleted: {_with_words(answer['recordings'], answer['bytes'])}, from "
             f"{_span(answer['removed']['from'], answer['removed']['to'])}"]
     if answer["meetings"]:
         said.append("1 meeting loses its transcript" if answer["meetings"] == 1 else
@@ -705,6 +705,11 @@ def _counted(count: int, noun: str) -> str:
 
 def _recordings(count: int, size: int) -> str:
     return f"{_counted(count, 'recording')} ({_megabytes(size)})"
+
+
+def _with_words(count: int, size: int) -> str:
+    """Recordings that are deleted: what was read on their screens goes with them."""
+    return f"{_recordings(count, size)} and the words read from {'it' if count == 1 else 'them'}"
 
 
 def _columns(rows: list[tuple[str, ...]]) -> list[str]:

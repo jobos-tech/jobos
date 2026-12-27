@@ -106,7 +106,8 @@ class ThePlan(CommandCase):
         """The plan as it is printed."""
         gone = (T0 + 8 * P, T0 + 15 * P - 1)
         lines = [
-            f"This deletes what was recorded for acme from {span(*gone)}: 8 recordings (2.0 MB).",
+            f"This deletes what was recorded for acme from {span(*gone)}: 8 recordings (2.0 MB) "
+            "and the words read from them.",
             f"Whole recordings of five minutes are deleted, so it {wider} than you asked.",
             *sorted([
                 f"  laptop ({self.client.id})  {span(*gone)}  7 recordings (0.0 MB)",
@@ -172,7 +173,7 @@ class ThePlan(CommandCase):
                 status, out, err = self.deletes(*self.words, keyboard=Keyboard(typed))
                 self.assertEqual((status, err), (0, ""))
                 if typed == "y":
-                    said = (f"Deleted: 8 recordings (2.0 MB) from "
+                    said = ("Deleted: 8 recordings (2.0 MB) and the words read from them, from "
                             f"{span(T0 + 8 * P, T0 + 15 * P - 1)}; 2 meetings lose their "
                             "transcripts; 1 record is deleted.\n")
                 else:
@@ -223,8 +224,9 @@ class ThePlan(CommandCase):
                 gone = span(T0 + 8 * P + 3, T0 + 9 * P)
                 self.assertTrue(out.startswith(
                     f"This deletes what tower recorded for acme from {gone}: 1 recording "
-                    "(2.0 MB).\nWhole recordings of five minutes are deleted, so it begins earlier "
-                    f"than you asked.\n  tower ({self.other.id})  {gone}  1 recording"), out)
+                    "(2.0 MB) and the words read from it.\nWhole recordings of five minutes are "
+                    "deleted, so it begins earlier than you asked.\n"
+                    f"  tower ({self.other.id})  {gone}  1 recording"), out)
                 self.assertNotIn("laptop", out)
         status, out, err = self.deletes(*self.words, "--client", "tablet", "--yes")
         self.assertEqual((status, out), (1, ""))
@@ -259,7 +261,8 @@ class ThePlan(CommandCase):
                     self.assertTrue(between, out)
                     self.assertTrue(again.startswith(
                         "This deletes what was recorded for acme from "
-                        f"{span(T0 + 8 * P, T0 + 15 * P + 7)}: 9 recordings (2.0 MB).\n"
+                        f"{span(T0 + 8 * P, T0 + 15 * P + 7)}: 9 recordings (2.0 MB) and the "
+                        "words read from them.\n"
                         "Whole recordings of five minutes are deleted, so it begins earlier and "
                         "ends later than you asked.\n"), again)
                     self.assertTrue(again.endswith("Go on? [y/N] Nothing was deleted.\n"))
@@ -409,7 +412,8 @@ class TheStretch(CommandCase):
                 _, out, _ = self.deletes(*self.stretch(first, last), keyboard=Keyboard("n"))
                 self.assertTrue(out.startswith(
                     f"This deletes what was recorded for acme from {span(T0 + 10, T0 + 20)}: 1 "
-                    f"recording (0.0 MB).\n  laptop ({self.client.id})  "
+                    "recording (0.0 MB) and the words read from it.\n"
+                    f"  laptop ({self.client.id})  "
                     f"{span(T0 + 10, T0 + 20)}  1 recording (0.0 MB)\n"), out)
 
     def test_a_stretch_over_midnight_is_shown_with_both_days(self):
