@@ -678,59 +678,102 @@ class Deletions:
         """What was made of the removed recordings outside of the archive."""
         first, last = json.loads(reach)
         gone = play.left(made["job"], first, last)
-        for path in (*_looked_at(made["job"], first, last),
-                     *_shown_by_setup(self.state, made["job"], first, last)):
+        for look, given in ((_looked_at, self.clock()), (_shown_by_setup, self.state)):
             try:
-                files.remove(path)
+                pictures, every_one = look(made["job"], first, last, given)
             except OSError as error:
-                log.warning("the picture %s stays for now: it could not be removed (%s)", path,
+                # That does not say that nothing is there, so the next look has to.
+                log.warning("the pictures of deleted recordings could not be looked for: %s",
                             error)
-                gone = False
+                pictures, every_one = [], False
+            gone = gone and every_one
+            for path in pictures:
+                try:
+                    files.remove(path)
+                except OSError as error:
+                    log.warning("the picture %s stays for now: it could not be removed (%s)",
+                                path, error)
+                    gone = False
         return gone
 
 
-def _looked_at(job: str, first: int, last: int) -> list[Path]:
+WRITING_SECONDS = 60
+"""For how long after its last change a picture that has no name yet is left to the agent's tool
+that writes it."""
+
+
+def _looked_at(job: str, first: int, last: int, now: float) -> tuple[list[Path], bool]:
     """The pictures of the job that an agent of this account looked at and that may show what was
     recorded between the two moments, whatever computer they are named after, with what a write
     of one that was cut off left. The agent's plugin removes them itself a day later, when it
-    writes the next one.
+    writes the next one. Returns them, and whether that is every one.
 
     A picture is named after the moment that was asked for, and is of a recording that began up to
     `ring.LATE_SECONDS` later where none was being written then. Nothing is taken from a directory
     that is not this account's: others can write to the temporary directory, and one that they
     made first could lead to any place.
+
+    The agent's tool writes a picture under a name that ends in `.tmp` and then gives it its own.
+    One that it can still be writing is left to it, and is not among those that are returned: the
+    next look finds it under either name.
     """
     where = pictures_dir() / job
     if os.name == "posix":
         for directory in (where.parent, where):
             try:
                 found = os.lstat(directory)
-            except OSError:
-                return []
+            except (FileNotFoundError, NotADirectoryError):
+                return [], True
             if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
-                return []
-    shown = []
-    for path in where.glob("*"):
+                return [], True
+    shown, every_one = [], True
+    for path in _inside(where):
         named = _PICTURE.fullmatch(path.name)
-        if path.suffix == ".tmp" or (
+        if path.suffix == ".tmp" and _is_being_written(path, now):
+            every_one = False
+        elif path.suffix == ".tmp" or (
                 named and first - ring.LATE_SECONDS <= int(named[1]) <= last):
             shown.append(path)
-    return shown
+    return shown, every_one
 
 
-def _shown_by_setup(state: Path, job: str, first: int, last: int) -> list[Path]:
+def _inside(directory: Path) -> list[Path]:
+    """What lies in a directory, and nothing where there is no such directory. Every other error
+    is raised: it does not say that nothing is there."""
+    try:
+        return [directory / name for name in os.listdir(directory)]
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
+def _is_being_written(path: Path, now: float) -> bool:
+    """Whether the agent's tool can still be writing a picture. It can where the system does not
+    say when that changed last, as where the picture has got its own name since."""
+    try:
+        return now - os.lstat(path).st_mtime <= WRITING_SECONDS
+    except OSError:
+        return True
+
+
+def _shown_by_setup(job: str, first: int, last: int, state: Path) -> tuple[list[Path], bool]:
     """The picture of the job's first recording that `jobos setup` left in the state directory,
-    where that recording began between the two moments. Its name has the moment as this computer's
-    clock showed it, and a clock that was set back shows some moments twice."""
+    where that recording began between the two moments, with what a write of it that was cut off
+    left beside it. Its name has the moment as this computer's clock showed it, and a clock that
+    was set back shows some moments twice. Returns them, and that this is every one."""
+    # Until a picture is whole, `files.write_atomic` has one more part behind its name.
+    picture = re.compile(rf"{re.escape(job)}-([0-9]{{8}}T[0-9]{{6}})\.jpg(?:\.[^.]+\.tmp)?")
     shown = []
-    for path in state.glob(f"{job}-*.jpg"):
-        try:
-            named = datetime.strptime(path.stem.removeprefix(f"{job}-"), "%Y%m%dT%H%M%S")
-        except ValueError:
+    for path in _inside(state):
+        named = picture.fullmatch(path.name)
+        if not named:
             continue        # of another job, whose name begins as this one, or no such picture
-        if any(first <= named.replace(fold=fold).timestamp() <= last for fold in (0, 1)):
+        try:
+            began = datetime.strptime(named[1], "%Y%m%dT%H%M%S")
+        except ValueError:
+            continue        # there is no such moment
+        if any(first <= began.replace(fold=fold).timestamp() <= last for fold in (0, 1)):
             shown.append(path)
-    return shown
+    return shown, True
 
 
 _UNDER_THE_LOCK = {"child": Deletions._child, "meetings": Deletions._meetings,

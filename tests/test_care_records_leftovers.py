@@ -61,6 +61,7 @@ class PicturesOfTheAgent(LeftoverCase):
         self.deliver(self.client, T0, T0 + 299)
         half = self.looked(T0).with_name(f"screen-{T0 + 40 * P}.123.tmp")
         half.write_bytes(b"half a picture")
+        os.utime(half, (self.now - 3600,) * 2)      # no tool is writing it any more
         self.delete(T0 + 10, T0 + 20)
         self.assertEqual(self.there(half), [])
 
