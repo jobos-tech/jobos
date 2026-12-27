@@ -75,7 +75,9 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     frame.add_argument("job")
     frame.add_argument("--at", metavar="WHEN",
                        help="the moment: 2026-03-14T10:17:30 in this computer's time, or seconds "
-                            "since 1970 (default: the start of the newest recording)")
+                            "since 1970; with a fraction, as in 2026-03-14T10:17:30.204, the exact "
+                            "moment of a picture whose words were read (default: the start of the "
+                            "newest recording)")
     frame.add_argument("--client", metavar="COMPUTER",
                        help="which computer, by its name or its identifier, when several "
                             "recorded at that moment")
@@ -314,7 +316,7 @@ def _frame(args: argparse.Namespace) -> int:
                 # whatever another of them recorded around the same time.
                 clients = [newest["client"]]
         else:
-            at = _moment(args.at)
+            at = _moment(args.at, exact=True)
         try:
             picture = timeline.frame(store, Archive(dirs.data), args.job, at, clients, args.width,
                                      str(run.command_settings(dirs).get("ffmpeg")
@@ -374,19 +376,24 @@ def _several(identifiers: list[str], paired: list) -> str:
             f"apart: {listed}. Give the identifier of one with --client.")
 
 
-def _moment(text: str) -> int:
+def _moment(text: str, exact: bool = False) -> float:
     """Seconds since 1970 for a moment given as that number or as a date and time. A time
-    without an offset is this computer's own time."""
+    without an offset is this computer's own time.
+
+    They are whole seconds, and a time loses its fraction. With `exact`, which is for the picture
+    of a moment, a number may have one too, and one that is written, also `.000`, makes the answer
+    a `float` that keeps it to the thousandth (`timeline.frame` says what the two ask for)."""
     try:
-        return int(text)
+        return timeline.moment(text) if exact else int(text)
     except ValueError:
         pass
     try:
-        return int(datetime.fromisoformat(text).astimezone().timestamp())
+        seconds = datetime.fromisoformat(text).astimezone().timestamp()
     except (ValueError, OSError, OverflowError):
         # The last two are for a time that the system cannot reckon with, as one before the
         # second day of 1970 on Windows.
         raise ValueError(f"not a moment: {text} (try 2026-03-14T10:17:30)") from None
+    return round(seconds, 3) if exact and ("." in text or "," in text) else int(seconds)
 
 
 def _local(seconds: float) -> datetime:

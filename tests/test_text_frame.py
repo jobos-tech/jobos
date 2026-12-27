@@ -1,28 +1,35 @@
 """The picture of a moment at which a picture was read for its words is that very picture: by the
-owner's request `frame`, and by `timeline.frame` behind it.
+owner's request `frame`, by `jobos server frame`, and by `timeline.frame` behind both.
 
 The recordings are made by ffmpeg, and every picture in them is another one. What was read is
 entered as the reading itself does it (`Texts.write`), with the moments and the pictures that
 `text_pass.get_out` gets out of a file: they are what a recognizer is given. No recognizer runs.
 """
 
+import argparse
+import contextlib
 import functools
 import hashlib
 import http.client
+import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 from urllib.parse import urlencode
 
-from jobos import ring
+from jobos import cli, ring
+from jobos.client import cli as client_cli
+from jobos.server import cli as server_cli
 from jobos.server import retention, screen_text, text_pass, timeline
 from tests import care_records_case
-from tests.care_records_case import P, T0, WAIT
+from tests.care_records_case import NOW, P, T0, WAIT
 
 FFMPEG = shutil.which("ffmpeg")
 DAY = 86400
@@ -359,6 +366,114 @@ class WhatAtCannotBe(Case):
         for at in (T0, T0 + 0.5):
             with self.assertRaisesRegex(TypeError, "a collection of client identifiers"):
                 timeline.frame(self.store, self.archive, "acme", at, self.laptop.id)
+
+
+@unittest.skipUnless(FFMPEG, "needs ffmpeg")
+class ByTheCommand(Recorded):
+    """`jobos server frame`, which reads the records itself."""
+
+    def command(self, at: str, *words) -> bytes | str:
+        """The picture that the command writes for a moment, or its complaint. What it prints is
+        kept in `said`."""
+        target, out, err = self.tmp / "picture.jpg", io.StringIO(), io.StringIO()
+        target.unlink(missing_ok=True)
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp)}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = cli.main(["server", "frame", "acme", f"--at={at}", "-o", str(target), *words])
+        self.said = out.getvalue()
+        self.assertEqual((status, target.exists()), (0, True) if not err.getvalue() else (1, False))
+        return target.read_bytes() if status == 0 else err.getvalue()
+
+    def written(self, at: int, fraction: str) -> list[str]:
+        """The ways in which a person can write the moment that lies so far after the second
+        `at`."""
+        here, utc = datetime.fromtimestamp(at), datetime.fromtimestamp(at, timezone.utc)
+        return [f"{at}{fraction}", f"{here:%Y-%m-%dT%H:%M:%S}{fraction}",
+                f"{here:%Y-%m-%d %H:%M:%S}{fraction}", f"{utc:%Y-%m-%dT%H:%M:%S}{fraction}+00:00",
+                f"{utc:%Y%m%dT%H%M%S}{fraction.replace('.', ',')}Z"]
+
+    def test_an_exact_moment_gives_the_picture_that_was_read_however_it_is_written(self):
+        one, _ = self.overlap()
+        at = EARLIER + 10
+        for text in self.written(at, ".026"):
+            self.assertEqual(self.command(text), one.pictures[2], text)
+            self.assertIn(f"  ({datetime.fromtimestamp(at):%Y-%m-%d %H:%M:%S})\n", self.said)
+        for text in self.written(at, ""):
+            self.assertEqual(self.command(text), self.cut(self.laptop, LATER, 2), text)
+
+    def test_a_fraction_of_nothing_is_one(self):
+        one, _ = self.overlap(EVEN)
+        for text in self.written(EARLIER + 10, ".000"):
+            self.assertEqual(self.command(text), one.pictures[2], text)
+        for text in self.written(EARLIER + 10, ""):
+            self.assertEqual(self.command(text), self.cut(self.laptop, LATER, 2), text)
+
+    def test_a_fraction_is_rounded_to_the_thousandth(self):
+        one, _ = self.overlap()
+        for fraction, there in ((".025501", True), (".026499", True), (".025499", False),
+                                (".026501", False)):
+            for text in self.written(EARLIER + 10, fraction):
+                self.assertEqual(self.command(text) == one.pictures[2], there, text)
+        # The second that is printed is that of the moment.
+        for text in self.written(EARLIER + 9, ".999600"):
+            self.command(text)
+            self.assertIn(f"  ({datetime.fromtimestamp(EARLIER + 10):%Y-%m-%d %H:%M:%S})\n",
+                          self.said, text)
+
+    def test_the_file_is_named_after_the_whole_second(self):
+        self.overlap()
+        with contextlib.chdir(self.tmp), mock.patch.dict(os.environ, {
+                "JOBOS_HOME": str(self.tmp)}), contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(cli.main(["server", "frame", "acme", "--at",
+                                       f"{EARLIER + 10}.026"]), 0)
+        name = f"acme-{datetime.fromtimestamp(EARLIER + 10):%Y%m%dT%H%M%S}.jpg"
+        self.assertTrue(said.getvalue().startswith(f"{name}  ("), said.getvalue())
+        self.assertTrue((self.tmp / name).exists())
+
+    def test_what_it_says_of_two_computers_and_of_a_file_that_is_not_kept(self):
+        mine, _ = self.overlap(EVEN)
+        tower = self.paired("tower")
+        self.recorded(tower, EARLIER, movie(EVEN, "hflip"), EARLIER + 10, read=(1,))
+        self.assertEqual(self.command(f"{EARLIER + 10}.000"), mine.pictures[2])
+        said = [f"jobos: more than one computer was recorded then: {names}. Name one with "
+                "--client.\n" for names in ("laptop, tower", "tower, laptop")]
+        for at in (f"{EARLIER + 5}.000", f"{EARLIER + 10}"):
+            self.assertIn(self.command(at), said, at)
+        self.assertEqual(self.command(f"{EARLIER + 5}.000", "--client", "laptop"),
+                         mine.pictures[1])
+        retention.prune(self.store, self.archive, 1, T0 + P + DAY + 10)
+        self.assertEqual(self.command(f"{EARLIER + 10}.000"), f"jobos: {PRUNED[2]}\n")
+
+
+class ByTheOtherCommands(unittest.TestCase):
+    """What else reads a moment reads whole seconds, and nothing else."""
+
+    def test_the_stretch_of_a_deletion_is_one_of_whole_seconds(self):
+        here = [f"{datetime.fromtimestamp(at):%Y-%m-%dT%H:%M:%S}" for at in (T0, T0 + 60)]
+        for first, last in ((T0, T0 + 60), here, [f"{at}.000" for at in here],
+                            [f"{at}.9996" for at in here]):
+            asked = argparse.Namespace(last=None, day=None, begin=str(first), end=str(last))
+            for found in (server_cli._asked_stretch(asked, NOW), client_cli._stretch(asked, NOW)):
+                self.assertEqual(found, (T0, T0 + 60), first)
+                self.assertEqual([type(at) for at in found], [int, int], first)
+
+    def test_a_number_with_a_fraction_names_none(self):
+        for text in (f"{T0}.5", f"{T0}.000"):
+            asked = argparse.Namespace(last=None, day=None, begin=text, end=None)
+            for reads in (server_cli._asked_stretch, client_cli._stretch):
+                with self.assertRaises(ValueError) as refused:
+                    reads(asked, NOW)
+                self.assertEqual(str(refused.exception),
+                                 f"not a moment: {text} (try 2026-03-14T10:17:30)")
+
+    def test_what_is_no_moment_is_none_for_a_picture_either(self):
+        for text in ("teatime", "", "nan", "inf", "-inf", "1e300", "1000000000000.5", "1.2.3",
+                     "2026-03-14T10:17:61.5", "10:17:30.204"):
+            for exact in ({}, {"exact": True}):
+                with self.assertRaises(ValueError) as refused:
+                    server_cli._moment(text, **exact)
+                self.assertEqual(str(refused.exception),
+                                 f"not a moment: {text} (try 2026-03-14T10:17:30)")
 
 
 if __name__ == "__main__":
