@@ -13,12 +13,14 @@ that holds it:
   sound goes on.
 
 The file is made for a player that has all of it: the index stands at its beginning. It is
-written to the system's temporary directory and belongs to whoever asked for it, who
-removes it. Nothing that is made here is kept, so no copy of a recording can outlive the
-recording itself. A server that ends has `stop` end the programs that are still making a
-file and remove every file that was made and is still there; a server that is killed
-outright leaves the file that it was making. The name of a file says when its recording
-began, so that whoever deletes a recording can have such a file removed (`left`).
+written to a directory of the server's own, below its state directory, and belongs to whoever
+asked for it, who removes it. Nothing that is made here is kept, so that no copy of a recording
+outlives the recording itself. A server that ends has `stop` end the programs that are still
+making a file and remove every file that was made and is still there. What stays all the same,
+because a server was killed outright or because Windows removes no file that a program has open,
+goes when a server starts again (`begin`). The name of a file says of which job its recording is
+and when that began, so that whoever deletes a recording knows whether a file made of it is still
+there (`left`).
 
 A paired computer decides what bytes an archived file holds. Every file is therefore given
 to `ffmpeg` and to `ffprobe` as Matroska and as a local file (`archive.ffmpeg_input`), each
@@ -78,8 +80,8 @@ once in 6,500 runs on a busy computer, until `PLAY_SECONDS` were over."""
 
 _slots = threading.BoundedSemaphore(AT_ONCE)
 
-# What was started and made here and has not been seen to end or to be removed, so that
-# `stop` can end and remove all of it.
+# The programs that were started here and have not been seen to end, and the files that are
+# being made or sent, so that `stop` can end the ones and remove the others.
 _lock = threading.Lock()
 _programs: set[subprocess.Popen] = set()
 _files: set[Path] = set()
@@ -89,7 +91,17 @@ it."""
 
 _UNWANTED = "nobody waits for the recording any more"
 
-_NAME = re.compile(r"jobos-play-([0-9]+)-.*\.mp4")
+_where: Path | None = None
+"""The directory in which the files are made. A server that starts says which it is (`begin`), so
+that nobody who asks for a recording has to. None in a program that is no server, where nothing is
+made."""
+
+_NAME = re.compile(r"jobos-play-(.+)-([0-9]+)-[^-]+\.mp4")
+"""How a file is named: the job, the moment at which its picture recording began, and characters
+that tell it from others, none of which is a hyphen."""
+
+_OF_AN_EARLIER_JOBOS = "jobos-play-*.mp4"
+"""How the files were named that an earlier JobOS made in the system's temporary directory."""
 
 
 @dataclass(frozen=True)
@@ -103,6 +115,61 @@ class Recording:
     """How long it is."""
     at: float
     """The second of the file at which the moment asked for lies."""
+
+
+def begin(state: Path) -> None:
+    """For a server that starts, before it answers anybody: have the files made in a directory
+    below its state directory `state`, and remove everything that an earlier server left there.
+
+    What such a file is of can have been deleted since, by a deletion that was done before the
+    file was left. So none is kept, whatever the records say. An earlier JobOS made the files in
+    the system's temporary directory, where nobody else looks for them any more: those of this
+    account go as well. One that cannot be removed now is said in the log, and the next start
+    tries it again.
+    """
+    global _where
+    # Written in one way: `left` knows the files that are in use by their paths.
+    _where = Path(os.path.abspath(state)) / "play"
+    try:
+        old = [path for path in Path(tempfile.gettempdir()).glob(_OF_AN_EARLIER_JOBOS)
+               if _of_this_account(path)]
+    except OSError:
+        old = []            # there is no such directory, or nobody can look into it
+    for path in (*(_there() or ()), *old):
+        _drop(path)
+
+
+def _there() -> list[Path] | None:
+    """What lies in the directory in which the files are made. None where the system does not say
+    it, which stands in the log then."""
+    try:
+        return [_where / name for name in sorted(os.listdir(_where))] if _where else []
+    except FileNotFoundError:
+        return []           # nothing was made yet
+    except OSError as error:
+        log.warning("%s, in which recordings are made to be played, cannot be looked into: %s",
+                    _where, error)
+        return None
+
+
+def _of_this_account(path: Path) -> bool:
+    """Whether a file in the temporary directory is this account's. On Windows each account has a
+    directory of its own there."""
+    try:
+        return os.name != "posix" or os.lstat(path).st_uid == os.getuid()
+    except OSError:
+        return False        # it has gone since
+
+
+def _drop(path: Path) -> bool:
+    """Remove a file that nobody here makes or sends. Returns whether it is gone. One that cannot
+    be removed now, as a file that another program has open on Windows, is said in the log."""
+    try:
+        files.remove(path)
+    except OSError as error:
+        log.warning("a recording that was made to be played stays at %s: %s", path, error)
+        return False
+    return True
 
 
 def recording(store: Store, archive: Archive, job: str, at: int,
@@ -166,10 +233,12 @@ def _made(store: Store, archive: Archive, job: str, segment: dict, ffmpeg: str,
         streams = _streams(path, programs.ffprobe_for(ffmpeg))
         if streams:
             sounds.append((path, sound["start"] - segment["start"], streams))
+    where = files.private_dir(_where)
     with _lock:
         # Made and noted in one step: `left` takes a file that is not noted for one that nobody
         # here has made.
-        handle, name = tempfile.mkstemp(prefix=f"jobos-play-{segment['start']}-", suffix=".mp4")
+        handle, name = tempfile.mkstemp(prefix=f"jobos-play-{job}-{segment['start']}-",
+                                        suffix=".mp4", dir=where)
         target = Path(name)
         _files.add(target)
     os.close(handle)
@@ -308,32 +377,36 @@ def run(command: list[str], gone: Callable[[], bool] | None = None) -> int:
 
 
 def remove(path: Path | str) -> None:
-    """Remove a file that `recording` made, which is then none of those that `stop`
-    removes. Whoever was given the file calls this once it is sent or not wanted."""
-    files.remove(path)
-    with _lock:
-        _files.discard(Path(path))
+    """Remove a file that `recording` made. Whoever was given the file calls this once it is sent
+    or not wanted. It is in use no longer then, also where it could not be removed, as Windows
+    removes none that a program has open: `left` takes such a file, or the next start."""
+    try:
+        files.remove(path)
+    finally:
+        with _lock:
+            _files.discard(Path(path))
 
 
-def left(first: int, last: int) -> bool:
-    """Remove the files that a server which was killed left, where they may hold something that
-    was recorded from the moment `first` up to and including `last`: the picture recording of
-    one began in time for that, or the sound that was laid under it did. What is being made or
-    sent here is not touched, and goes when it was sent. Returns whether all of them are
-    gone; one that cannot be removed now is said in the log."""
-    there = list(Path(tempfile.gettempdir()).glob("jobos-play-*.mp4"))
+def left(job: str, first: int, last: int) -> bool:
+    """Whether no file is there any more that was made of a recording of `job` and may hold
+    something that was recorded from the moment `first` up to and including `last`: the picture
+    recording of one began in time for that, or the sound that was laid under it did.
+
+    One that nobody here uses is removed. One that is being made or sent is not taken from its
+    request, which removes it when it is over, and until then the answer is no. It is no as well
+    where a file cannot be removed now or the directory cannot be looked into, and the log says
+    which."""
+    there = _there()
     with _lock:
-        ours = set(_files)
-    gone = True
-    for path in there:
+        # Read after the look: a file that is made between the two is in use and not left over.
+        used = set(_files)
+    gone = there is not None
+    for path in there or ():
         named = _NAME.fullmatch(path.name)
-        if (named is None or path in ours
-                or not ring.may_hold(int(named[1]), None, first, last + 1)):
+        if (named is None or named[1] != job
+                or not ring.may_hold(int(named[2]), None, first, last + 1)):
             continue
-        try:
-            files.remove(path)
-        except OSError as error:
-            log.warning("a recording that was made to be played stays at %s: %s", path, error)
+        if path in used or not _drop(path):
             gone = False
     return gone
 

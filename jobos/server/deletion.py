@@ -677,7 +677,7 @@ class Deletions:
     def _pictures(self, made: dict, _: None, reach: str) -> bool:
         """What was made of the removed recordings outside of the archive."""
         first, last = json.loads(reach)
-        gone = play.left(first, last)
+        gone = play.left(made["job"], first, last)
         for path in (*_looked_at(made["job"], first, last),
                      *_shown_by_setup(self.state, made["job"], first, last)):
             try:

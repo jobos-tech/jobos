@@ -360,9 +360,7 @@ class Recordings(Case):
         self.anew()
         self.old, self.new = (self.film(key, begin, seconds) for (key, begin), seconds in (
             (OLD, 304), (NEW, 4)))
-        work = self.root / "work"
-        work.mkdir()
-        self.enterContext(mock.patch.object(tempfile, "tempdir", str(work)))
+        self.enterContext(mock.patch.object(play, "_where", self.root / "work"))
 
     def film(self, key, begin, seconds):
         path = self.archive.path("acme", self.who[key], ring.segment_name("v", moment(begin)))

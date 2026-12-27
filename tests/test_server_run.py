@@ -727,8 +727,7 @@ class Playing(Case):
 
     def setUp(self):
         super().setUp()
-        self.work, self.began = Path(self.home) / "work", Path(self.home) / "began"
-        self.work.mkdir()
+        self.work, self.began = self.dirs.state / "play", Path(self.home) / "began"
         self.began.mkdir()
         script = Path(self.home) / "slow.py"
         script.write_text(SLOW, encoding="utf-8")
@@ -752,8 +751,6 @@ class Playing(Case):
             remove(path)
 
         for patch in (
-                # The file is made where the test can see what is left of it.
-                mock.patch.object(tempfile, "tempdir", str(self.work)),
                 mock.patch.object(play, "command", lambda ffmpeg, picture, sounds, target: [
                     sys.executable, str(script), str(self.began), str(target)]),
                 mock.patch.object(play.subprocess, "Popen", started),

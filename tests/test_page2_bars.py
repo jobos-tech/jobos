@@ -30,7 +30,7 @@ from unittest import mock
 from urllib.parse import parse_qsl, urlsplit
 
 from jobos import ring
-from jobos.server import deletion, meetings, page, timeline, transcribe
+from jobos.server import deletion, meetings, page, play, timeline, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -214,7 +214,9 @@ class Driven(unittest.TestCase):
         for stand_in in (
                 mock.patch.object(page, "file", lambda name: served(name) + (
                     lines if name == "page.js" else b"")),
-                mock.patch.object(timeline, "cut_frame", cls.cut)):
+                mock.patch.object(timeline, "cut_frame", cls.cut),
+                # As `play.begin` tells a server that starts where it makes a recording to play.
+                mock.patch.object(play, "_where", cls.root / "play")):
             stand_in.start()
             cls.addClassCleanup(stand_in.stop)
         cls.load()

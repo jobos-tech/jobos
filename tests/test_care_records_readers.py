@@ -46,6 +46,9 @@ class Readers(Case):
 
     def setUp(self):
         super().setUp()
+        patch = mock.patch.object(play, "_where", self.state / "play")
+        patch.start()
+        self.addCleanup(patch.stop)
         self.client = self.paired()
         self.listening()
 

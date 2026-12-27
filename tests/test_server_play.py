@@ -149,7 +149,7 @@ class PlayCase(unittest.TestCase):
         # Whatever is made for playing is made here, so that a test can see what is left.
         self.work = self.root / "work"
         self.work.mkdir()
-        patch = mock.patch.object(tempfile, "tempdir", str(self.work))
+        patch = mock.patch.object(play, "_where", self.work)
         patch.start()
         self.addCleanup(patch.stop)
         # What `play` knows that it started and made is this test's alone.
@@ -747,7 +747,7 @@ class Stopping(PlayCase):
             except PermissionError:
                 self.fail("`stop` gave up at the file that it could not remove")
         self.assertEqual(self.left(), [first.path.name], second.path.name)
-        self.assertEqual(play._files, {first.path}, "it is still one to remove")
+        self.assertEqual(play._files, set(), "nobody uses it, and the next start removes it")
         self.assertEqual(len(logs.output), 1)
         self.assertIn(str(first.path), logs.output[0])
 

@@ -424,7 +424,9 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         store, service.archive, finder, dirs.state,
         configured.get("client_delete_hours", deletion.CLIENT_HOURS), reader=reader)
     # What a server that was ended in the middle of a deletion left of it goes before anybody
-    # is answered: until then a reader could be given what a person had deleted.
+    # is answered: until then a reader could be given what a person had deleted. The files that
+    # an earlier server made to be played go first, whatever they are of.
+    play.begin(dirs.state)
     service.deletions.finish(stop)
     thread = threading.Thread(target=server.serve_forever, args=(0.2,), daemon=True)
     thread.start()

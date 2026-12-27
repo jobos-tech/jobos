@@ -1,6 +1,5 @@
 """What was made of the recordings outside of the archive: the pictures that an agent looked at, the
-picture that the setup showed, and what was made to be played and left by a server that was
-killed."""
+picture that the setup showed, and what was made to be played."""
 
 import os
 import unittest
@@ -18,6 +17,12 @@ class LeftoverCase(Case):
     def setUp(self):
         super().setUp()
         self.client = self.paired()
+        # Where a server makes what is to be played, as `play.begin` tells it.
+        self.play = self.state / "play"
+        self.play.mkdir()
+        patch = mock.patch.object(play, "_where", self.play)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def there(self, *paths) -> list[str]:
         """The names of those of these files that are there."""
@@ -135,15 +140,15 @@ class Twice(datetime):
 
 class MadeToBePlayed(LeftoverCase):
     def left(self, start: int | str) -> Path:
-        """A file as a server that was killed leaves it."""
-        path = self.temp / f"jobos-play-{start}-a1b2c3d4.mp4"
+        """A file that nobody uses, as one that could not be removed when it was sent."""
+        path = self.play / f"jobos-play-acme-{start}-a1b2c3d4.mp4"
         path.write_bytes(b"a recording")
         return path
 
-    def test_what_a_killed_server_left_of_a_removed_recording_goes(self):
+    def test_what_nobody_uses_any_more_goes_with_its_recording(self):
         self.deliver(self.client, T0, T0 + 299)
         gone, kept = self.left(T0), [self.left(T0 + 2 * P), self.left(T0 - 2 * P)]
-        other = self.temp / "jobos-play-a1b2c3d4.mp4"       # it does not say of what it was made
+        other = self.play / "jobos-play-a1b2c3d4.mp4"       # it does not say of what it was made
         other.write_bytes(b"a recording")
         self.assertEqual(self.delete(T0 + 10, T0 + 20)["unfinished"], 0)
         self.assertEqual(self.there(gone, *kept, other), [path.name for path in (*kept, other)])
@@ -156,11 +161,11 @@ class MadeToBePlayed(LeftoverCase):
         self.delete(T0 + 10, T0 + 20)
         self.assertEqual(self.there(made), [])
 
-    def test_one_that_is_being_sent_stays(self):
+    def test_one_that_is_being_sent_stays_and_the_deletion_with_it(self):
         self.deliver(self.client, T0, T0 + 299)
         sent = self.left(T0)
         with mock.patch.object(play, "_files", {sent}):
-            self.assertEqual(self.delete(T0 + 10, T0 + 20)["unfinished"], 0)
+            self.assertEqual(self.delete(T0 + 10, T0 + 20)["unfinished"], 1)
         self.assertEqual(self.there(sent), [sent.name])
 
     def test_a_file_is_named_after_the_start_of_its_recording_and_known_from_the_first(self):
@@ -178,8 +183,8 @@ class MadeToBePlayed(LeftoverCase):
             answer = play.recording(self.store, self.archive, "acme", T0 + 2)
         self.addCleanup(play.remove, answer.path)
         self.assertEqual(answer.path, made[0], name)
-        self.assertRegex(made[0].name, rf"^jobos-play-{T0}-.+\.mp4$")
-        self.assertEqual(made[0].parent, self.temp)
+        self.assertRegex(made[0].name, rf"^jobos-play-acme-{T0}-.+\.mp4$")
+        self.assertEqual(made[0].parent, self.play)
         self.delete(T0 + 10, T0 + 20)
         self.assertTrue(made[0].exists(), "it is still being sent")
 
@@ -194,7 +199,7 @@ class NotRemoved(LeftoverCase):
                 start = T0 + 2 * P * number
                 self.deliver(self.client, start, start + 299)
                 three = [self.state / f"acme-{setup._shown(start, '%Y%m%dT%H%M%S')}.jpg",
-                         self.temp / f"jobos-play-{start}-a1b2.mp4",
+                         self.play / f"jobos-play-acme-{start}-a1b2.mp4",
                          tools._keep(b"a picture", "acme", start + 5, None)]
                 for path in three[:2]:
                     path.write_bytes(b"left there")
