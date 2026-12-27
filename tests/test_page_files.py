@@ -26,9 +26,21 @@ from jobos.server import page
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ROOT / "jobos" / "server" / "pagefiles"
-NAMES = ["clock.js", "common.js", "index.html", "page.css", "page.js", "tasks.js", "timeline.js"]
+
+# How many bytes each file of the page has, rounded up to the next thousand. Whoever changes a file
+# beyond its line writes the new number there, so that somebody notices when the page grows. No
+# line has room in advance.
+SIZES = {
+    "clock.js": 4_000,
+    "common.js": 10_000,
+    "index.html": 5_000,
+    "page.css": 16_000,
+    "page.js": 28_000,
+    "tasks.js": 18_000,
+    "timeline.js": 28_000,
+}
+NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
-LIMIT = 120_000
 
 # What stands for the parts of an address that the script fills in.
 PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12", "{task}": "12"}
@@ -240,7 +252,14 @@ class Files(unittest.TestCase):
         for name in NAMES:
             with self.subTest(file=name):
                 self.assertNotIn("\x00", read(name))
-        self.assertLess(sum((FILES / name).stat().st_size for name in NAMES), LIMIT)
+
+    def test_each_is_as_large_as_its_line_says(self):
+        """Measured with line ends of one byte, as the repository keeps them. A checkout on Windows
+        can have longer ones."""
+        for name, size in SIZES.items():
+            with self.subTest(file=name):
+                measured = len(read(name).encode("utf-8"))
+                self.assertEqual(size, (measured + 999) // 1000 * 1000, f"{measured} bytes")
 
     def test_no_file_names_another_host(self):
         for name in NAMES:
