@@ -3,14 +3,13 @@
 
 import argparse
 import http.client
-import json
 import os
 import shutil
 import threading
 import unittest
 from unittest import mock
 
-from jobos import paths
+from jobos import files, paths
 from jobos.client import cli as client_cli
 from jobos.client import pairing
 from jobos.server import cli, deletion, run, text_pass
@@ -226,7 +225,7 @@ class AServerThatEnds(Deleting):
 
     def answers(self, within: float = 0.3) -> bool:
         """Whether the server that starts answers a request within so many seconds."""
-        port = json.loads((self.state / "server.json").read_text())["port"]
+        port = files.read_json(self.state / "server.json")["port"]
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=within)
         try:
             connection.request("GET", "/v1/health")

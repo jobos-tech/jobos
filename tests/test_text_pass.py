@@ -1112,7 +1112,7 @@ class WithProcesses(Records):
         for file in self.tmp.rglob("*"):
             if (file.is_file() and file != self.packages.root / "script"
                     and not file.name.endswith("-shm")):
-                self.assertNotIn(words.encode(), file.read_bytes(), str(file))
+                self.assertNotIn(words.encode(), files.patiently(file.read_bytes), str(file))
 
 
 class Processes(WithProcesses):
@@ -1170,8 +1170,9 @@ class Processes(WithProcesses):
 
     def test_nor_is_what_it_raises_over_the_known_words(self):
         self.script(probe="raises")
-        self.runs()
+        thread = self.runs()
         self.until(lambda: self.texts.state(), "the reading's state is not written")
+        self.ended(thread)      # which would try again and again, each time in a new directory
         self.assertEqual(self.texts.state()["sentence"],
                          "scripted failed on the picture that JobOS tries it with: ValueError.")
         self.assertEqual(self.said.of("not read"), [

@@ -281,7 +281,7 @@ class TheEngine(Case):
                                          30000: "the screen at 30000"})
         self.assertIsNone(self.ended()["broken"])
         for path in self.work.iterdir():
-            self.assertNotIn(SCREEN, path.read_text(encoding="utf-8"), path.name)
+            self.assertNotIn(SCREEN, files.patiently(path.read_text, "utf-8"), path.name)
 
     def test_a_screen_without_words_is_read_and_has_none(self):
         self.lines = lambda at: []
