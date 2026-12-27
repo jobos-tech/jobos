@@ -1,6 +1,7 @@
-"""What a page key reads for the page's view of tasks: the list of a job's tasks, one task,
-and the state of the job's readers, each with `GET` and from this computer. It makes none of
-the requests that change a task. Asked of a real listener, as the page asks."""
+"""What a page key asks for the page's view of tasks. It reads the list of a job's tasks, one
+task, and the state of the job's readers, each with `GET` and from this computer. Of the requests
+that change a task it makes the one that dismisses it (`tests/test_page_changes.py`). Asked of a
+real listener, as the page asks."""
 
 import unittest
 
@@ -79,18 +80,22 @@ class WithAPageKey(served.OwnerCase):
         self.refused((401, "unauthorized"), "POST", "/v1/reader/pass", {"source": "teams"},
                      token=self.key)
 
-    def test_the_key_still_makes_none_of_the_three_requests_that_change_a_task(self):
+    def test_of_the_three_requests_that_change_a_task_the_key_makes_the_one_that_dismisses_it(self):
         one = f"{TASKS}/{self.task}"
-        for what, body in (("draft", {"text": "Written by another."}),
-                           ("close", {"why": "dismissed"}),
-                           ("card", {"card": "card-9", "state": "working"})):
-            for method in ("POST", "PUT", "GET"):
+        page_of_the_server = {"Origin": f"http://127.0.0.1:{self.server.server_address[1]}"}
+        for what, body, methods in (
+                ("draft", {"text": "Written by another."}, ("POST", "PUT", "GET")),
+                ("close", {"why": "dismissed"}, ("PUT", "GET")),
+                ("card", {"card": "card-9", "state": "working"}, ("POST", "PUT", "GET"))):
+            for method in methods:
                 self.unchanged(self.task, self.refused, (403, "page_reads"), method,
                                f"{one}/{what}", None if method == "GET" else body,
-                               token=self.key)
+                               token=self.key, headers=page_of_the_server)
         self.assertEqual(self.one(self.task)["state"], "new")
-        self.assertEqual(self.change(self.task, "close", {"why": "dismissed"})[0], 200,
-                         "the owner closes it as before")
+        status, answer = self.change(self.task, "close", {"why": "dismissed"}, token=self.key,
+                                     headers=page_of_the_server)
+        self.assertEqual((status, answer["task"]["why"]), (200, "dismissed"))
+        self.assertEqual(self.change(self.task, "draft", {"text": "Too late."})[0], 409)
 
 
 if __name__ == "__main__":

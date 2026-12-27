@@ -75,7 +75,9 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search and how
-far its screens are read, and nothing else.
+far its screens are read. One that may change something closes a task as well, from the server's
+own page alone, which `Origin` has to name, and with `{"why": "dismissed"}` as its whole body. It
+opens nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
@@ -504,6 +506,8 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self, method: str) -> None:
         self._unread = self._length()
         self.of_page = False        # set by `page` for a request that it answers
+        self.way = "program"        # which way a change was made; `page.admits` sets "page"
+        self.sent: dict | None = None       # the body, where `page.admits` has read it
         try:
             if self.headers.get("Transfer-Encoding"):
                 # Without a length there is no telling where this request ends.
@@ -613,7 +617,7 @@ class Handler(BaseHTTPRequestHandler):
                 # what the listener is bound to where it listens on every address.
                 return 200, service.proof(parse_qs(url.query), self.client_address[0],
                                           forwarded, *self.connection.getsockname()[:2])
-            # A page key is let through to what it may read, and refused for all else.
+            # A page key is let through to what it may read or change, and refused for all else.
             if not page.admits(self, method, path, forwarded):
                 service.owner(authorization, self.client_address[0], forwarded)
             if (method, path) == ("GET", "/v1/owner/jobs"):
@@ -677,6 +681,11 @@ class Handler(BaseHTTPRequestHandler):
             return 0
 
     def _json(self, most: int = MAX_JSON_BYTES) -> dict:
+        """The body of the request, which has to be a JSON object of `most` bytes at the most.
+        Where `page.admits` has read the body, it is the one that was held against the page's
+        list, and nothing is read here."""
+        if self.sent is not None:
+            return self.sent
         if self._unread > most:
             raise Refusal(413, "too_large", f"this request is at most {most // 1024} KiB")
         data = self.rfile.read(self._unread)

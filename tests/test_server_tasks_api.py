@@ -828,13 +828,15 @@ class Readers(OwnerCase):
 
 class WhoMayAskAsTheOwner(OwnerCase):
     def requests(self, identifier):
-        """A request to each of the six addresses, with whether a page key may make it."""
+        """A request to each of the six addresses, with the word that refuses it to a page key,
+        and None where the key reads. The page may close a task, and its browser names it as the
+        origin of that request, which nothing here does."""
         one = f"{TASKS}/{identifier}"
-        return (("GET", TASKS, None, True), ("GET", one, None, True),
-                ("POST", f"{one}/draft", {"text": "Written by another."}, False),
-                ("POST", f"{one}/close", {"why": "dismissed"}, False),
-                ("POST", f"{one}/card", {"card": "card-9", "state": "working"}, False),
-                ("GET", READER, None, True))
+        return (("GET", TASKS, None, None), ("GET", one, None, None),
+                ("POST", f"{one}/draft", {"text": "Written by another."}, "page_reads"),
+                ("POST", f"{one}/close", {"why": "dismissed"}, "other_origin"),
+                ("POST", f"{one}/card", {"card": "card-9", "state": "working"}, "page_reads"),
+                ("GET", READER, None, None))
 
     def test_every_address_is_the_owners_on_this_computer(self):
         identifier = self.filed()
@@ -847,11 +849,11 @@ class WhoMayAskAsTheOwner(OwnerCase):
                 self.unchanged(identifier, self.refused, refusal, method, path, body,
                                token=token, headers=headers)
 
-    def test_a_page_key_reads_the_list_one_task_and_the_readers_state_and_changes_nothing(self):
+    def test_a_page_key_reads_there_and_changes_nothing_without_the_origin_of_its_page(self):
         identifier = self.filed()
         key = self.page_key()
-        for method, path, body, reads in self.requests(identifier):
-            if reads:
+        for method, path, body, refusal in self.requests(identifier):
+            if refusal is None:
                 status, answer = self.ask(method, path, token=key)
                 self.assertEqual((status, answer), self.ask(method, path), path)
                 self.assertEqual(status, 200)
@@ -861,8 +863,8 @@ class WhoMayAskAsTheOwner(OwnerCase):
                     self.unchanged(identifier, self.refused, (403, "page_reads"), other, path,
                                    {"text": "Written by another."}, token=key)
             else:
-                self.unchanged(identifier, self.refused, (403, "page_reads"), method, path,
-                               body, token=key)
+                self.unchanged(identifier, self.refused, (403, refusal), method, path, body,
+                               token=key)
         for path in (f"{TASKS}/{identifier}/draft", f"{TASKS}/{identifier}/close",
                      f"{TASKS}/{identifier}/card", f"{TASKS}/", f"{READER}/"):
             self.refused((403, "page_reads"), "GET", path, token=key)

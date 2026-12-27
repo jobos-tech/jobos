@@ -91,7 +91,8 @@ def delivery(handler, client) -> tuple[int, dict]:
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
     """Answer a request to one of the owner's six addresses of tasks, and None for any
     other request. The listener has let the request through its gate for the owner's
-    addresses before, and a page key through to what `jobos.server.page` lets it read.
+    addresses before, and a page key through to what `jobos.server.page` lets it read and
+    change.
     """
     store = handler.service.store
     kept = store.tasks

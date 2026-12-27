@@ -24,15 +24,20 @@ person who shows the screen to others. The kind is decided with the ticket, for 
 server page --read-only` asks with `read_only`. The exchange says which kind the key is, and
 it stays that for as long as it is good.
 
-A page key of either kind reads the addresses in `READS` and nothing else, whatever the
-method and the address: what the page shows of a job. There is nothing yet that the first
-kind can change. Tickets and keys are held in memory alone, as their SHA-256, so a server
-that starts again knows none of them, and they are compared in constant time.
+A page key opens what stands on one of two lists and nothing else, whatever the method and
+the address. `READS` has what the page shows of a job, each with `GET`. `CHANGES` has what a
+key of the first kind may change, each with `POST` and with the body that the page may send:
+an address alone would grant more than the page offers. The owner token and the commands
+are bound by neither list. Tickets and keys are held in memory alone, as their SHA-256, so
+a server that starts again knows none of them, and they are compared in constant time.
 
 The page is served, a ticket is exchanged and a key is honored only for a browser on this
 computer: the peer is a loopback address, no proxy passed the request on, and the request
 names the server by a loopback name with the server's own port in `Host`. The last holds
-off a page of another site whose name was made to resolve to this computer.
+off a page of another site whose name was made to resolve to this computer. A change has to
+come from the server's own page besides, which the browser says in `Origin`. The key is a
+bearer token and never a cookie: a cookie belongs to a host and not to a port, so a browser
+would send it to any other program that listens on this computer.
 
 No answer carries a header that lets a page of another origin read it, and every answer
 to the page carries `HEADERS`.
@@ -54,6 +59,7 @@ import shutil
 import socket
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -88,6 +94,24 @@ timeline, the screen at a moment, a recording to play, a job's meetings and one 
 transcript, a job's tasks and one task, the state of a job's readers, when words stood on a
 job's screens, and how far these are read. This is the whole list, and the one place where it
 is held."""
+
+
+@dataclass(frozen=True)
+class Change:
+    """One request that a page key may make with `POST`, and the body that it may send there."""
+
+    path: re.Pattern
+    keys: tuple[str, ...]               # the keys that the body may have
+    exactly: dict | None = None         # the one body that is taken, where there is only one
+    most: int = 64 * 1024               # how many bytes the body may have
+
+
+CHANGES = (
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/close"), ("why",), {"why": "dismissed"}),
+)
+"""What a page key that may change something can ask, each with `POST`: a task is dismissed. This
+is the whole list, and the one place where it is held. An address or a body that is not here is
+refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program
@@ -242,6 +266,20 @@ def local(peer: str, forwarded: bool, host: str | None, port: int) -> None:
                              "computer only, under the address that `jobos server page` prints")
 
 
+_ORIGIN = re.compile(r"([a-z][a-z0-9+.-]*)://(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::([0-9]{1,5}))?")
+_PORTS = {"http": 80, "https": 443}
+
+
+def origin(text: str) -> tuple[str, str, int] | None:
+    """The scheme, the host and the port of an origin, such as `http://127.0.0.1:8760`, in the
+    form in which two of them are compared: in lower case, and with the port that the scheme
+    stands for where none is written, because a browser leaves that one out. None for a text that
+    is no origin, as `null` is, which a browser sends for a page that has none."""
+    found = _ORIGIN.fullmatch(text.lower())
+    port = found and (found[3] or _PORTS.get(found[1]))
+    return (found[1], found[2], int(port)) if port else None
+
+
 def _app():
     # The listener imports this module, so it is looked up when it is needed.
     from jobos.server import app
@@ -262,17 +300,46 @@ def admits(handler, method: str, path: str, forwarded: bool) -> bool:
     """Whether a request to one of the owner's addresses comes with a page key and is let
     through for it. False for a request without one, which is then the owner's to make
     or nobody's. A request that does come with a page key and is not one the key allows
-    is refused here, so that a key never reaches anything but its list.
+    is refused here, so that a key never reaches anything but its lists.
+
+    The checks stand in their order, and the first that fails answers. A read is asked for
+    nothing more than that it came from this computer. A change that is let through leaves its
+    body in `handler.sent`, where `Handler._json` finds it, so that the request works with the
+    very body that was checked, and `handler.way` says that the page made it.
     """
+    access = handler.service.page
     bearer = _app()._bearer(handler.headers.get("Authorization"))
-    if not handler.service.page.holds(bearer):
+    if not access.holds(bearer):
         return False
     handler.of_page = True
     _local(handler, forwarded)
-    if not reads(method, path):
-        raise _app().Refusal(403, "page_reads", "a page key reads what the page shows and "
-                                                "nothing else")
+    if reads(method, path):
+        return True
+    entry = next((entry for entry in CHANGES if entry.path.fullmatch(path)), None)
+    if method != "POST" or entry is None:
+        raise Refused(403, "page_reads", "a page key opens what the page shows and changes, and "
+                                         "nothing else")
+    if not access.may_change(bearer):
+        raise Refused(403, "read_only", "this browser was signed in with `jobos server page "
+                                        "--read-only`, which changes nothing")
+    # `Host` is a loopback name with the server's own port here, which `_local` has seen to.
+    if origin(handler.headers.get("Origin") or "") != origin(f"http://{handler.headers['Host']}"):
+        raise Refused(403, "other_origin", "a change is taken from the server's own page only")
+    handler.sent = _allowed(entry, handler._json(entry.most))
+    handler.way = "page"
     return True
+
+
+def _allowed(entry: Change, body: dict) -> dict:
+    """The body of a change from the page, which is refused where its entry does not allow it."""
+    others = sorted(set(body) - set(entry.keys))
+    if entry.exactly is not None and body != entry.exactly:
+        takes = f"`{json.dumps(entry.exactly)}` and nothing else"
+    elif others:
+        takes = f"{', '.join(entry.keys)} and not: {', '.join(others)}"
+    else:
+        return body
+    raise Refused(403, "page_sends", f"from the page this request takes {takes}")
 
 
 def ticket(handler) -> dict:
