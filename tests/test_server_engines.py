@@ -635,7 +635,7 @@ class Packaging(unittest.TestCase):
     def test_the_recognizer_is_an_optional_group_and_no_dependency(self):
         project = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml")
                                 .read_text(encoding="utf-8"))["project"]
-        self.assertEqual(project["dependencies"], ["tzdata; sys_platform == 'win32'"])
+        self.assertEqual(project["dependencies"], ["tzdata"])
         self.assertEqual(project["optional-dependencies"], {"transcribe": ["faster-whisper"]})
 
 

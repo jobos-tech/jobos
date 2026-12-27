@@ -16,9 +16,11 @@ can be no moment or two:
 - A day begins with the first moment at which the clock shows its date. That is no midnight where
   the clock is put forward over it, and the first of two where midnight comes twice.
 
-A time zone is known by its name in the IANA database (`checked`). Python has the rules of the zones
-from the system's copy of it, or from the package `tzdata`, which JobOS brings with it on Windows. A
-Linux container can have neither, and then JobOS knows `UTC` alone.
+A time zone is known by its name in the IANA database (`checked`). Python has the rules of a zone
+from the system's copy of it or, where that lacks the name, from the package `tzdata`, which is
+installed with JobOS. Windows has no copy for it, and some systems leave out the older names, which
+a browser can still give. A JobOS that runs from a checkout can have neither, and then it knows
+`UTC` alone.
 """
 
 from __future__ import annotations

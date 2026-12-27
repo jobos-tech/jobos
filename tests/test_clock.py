@@ -5,6 +5,7 @@ has that runs it."""
 
 import contextlib
 import struct
+import sys
 import tempfile
 import time
 import unittest
@@ -377,6 +378,33 @@ def zones(files):
             zoneinfo.ZoneInfo.clear_cache()
 
 
+@contextlib.contextmanager
+def package(files):
+    """The package `tzdata` is installed here and has these files, each by its name. Python finds
+    them in the way in which it finds those of the real one, which is out of reach meanwhile."""
+    def forget():
+        return {name: sys.modules.pop(name) for name in list(sys.modules)
+                if name.partition(".")[0] == "tzdata"}
+
+    with tempfile.TemporaryDirectory() as root:
+        held = Path(root, "tzdata", "zoneinfo")
+        for name, content in files.items():
+            Path(held, name).parent.mkdir(parents=True, exist_ok=True)
+            Path(held, name).write_bytes(content)
+        for directory in {held.parent, held, *(Path(held, name).parent for name in files)}:
+            Path(directory, "__init__.py").touch()
+        Path(held.parent, "zones").write_text("\n".join(files), encoding="utf-8")
+        installed = forget()
+        try:
+            with mock.patch.object(sys, "path", [root, *sys.path]):
+                zoneinfo.ZoneInfo.clear_cache()
+                yield
+        finally:
+            zoneinfo.ZoneInfo.clear_cache()
+            forget()
+            sys.modules.update(installed)
+
+
 def own_clock(case):
     """This computer's own clock is that of a case, and the system refuses to give a local time
     before 1970, as Windows does."""
@@ -440,6 +468,17 @@ class TheNameOfAZone(unittest.TestCase):
         for name in (NOBODYS_ZONE, NOBODYS_ZONE.swapcase()):
             self.assertEqual(checked(name), (NOBODYS_ZONE, True))
 
+    def test_a_name_that_the_system_lacks_and_the_package_has_is_taken(self):
+        """Some systems leave the older names of zones out of their database, and a browser can give
+        one of those."""
+        with zones({"Nowhere/Town": zone_file(FORWARD)}):
+            self.refused(checked, "Nowhere/Old_Town")
+            with package({"Nowhere/Old_Town": zone_file(FORWARD)}):
+                for name in ("Nowhere/Old_Town", "nowhere/old_town"):
+                    self.assertEqual(checked(name), ("Nowhere/Old_Town", True))
+                self.assertEqual(checked("Nowhere/Town"), ("Nowhere/Town", True))
+                self.refused(checked, "Nowhere/Village")
+
     def test_without_a_database_a_name_is_kept_as_it_was_given_and_its_rules_are_not_known(self):
         with database():
             for name in ("Nowhere/Town", "nowhere/town"):
@@ -496,6 +535,28 @@ class TheClockOfAJob(unittest.TestCase):
             self.assertEqual(by.said(), "Times are acme's clock, UTC.")
             self.assertIsNone(by.lacking())
         asked.assert_not_called()
+
+    def test_a_zone_has_the_rules_of_the_system_and_those_of_the_package_where_it_lacks_them(self):
+        with zones({"Nowhere/Town": zone_file(FORWARD)}), \
+                package({"Nowhere/Town": zone_file(BACK), "Nowhere/Old_Town": zone_file(BACK)}):
+            for name, case in (("Nowhere/Town", FORWARD), ("Nowhere/Old_Town", BACK)):
+                with self.subTest(name=name):
+                    by = self.given(name)
+                    self.assertEqual((by.known, by.lacking()), (True, None))
+                    self.assertEqual([by.offset(case.change - 1), by.offset(case.change)],
+                                     [case.before, case.after])
+
+    def test_on_a_system_without_a_database_the_package_is_one(self):
+        with own_clock(FORWARD), zones({}), package({"Nowhere/Town": zone_file(BACK)}):
+            self.store.job_settings.change("acme", {"zone": "nowhere/town"}, "command")
+            by = of(self.store, "acme")
+            self.assertEqual((by.name, by.known, by.lacking()), ("Nowhere/Town", True, None))
+            self.assertEqual(by.written(BACK.change), BACK.written(BACK.change))
+            by = self.given("Nowhere/Village")
+            self.assertGoesByThisComputer(by, FORWARD)
+            self.assertEqual((by.said(), by.lacking()),
+                             ("Times are this computer's clock: its database of time zones does "
+                              "not have Nowhere/Village.", None))
 
     @DATABASE
     def test_a_zone_of_the_system_is_on_the_right_side_of_utc(self):
