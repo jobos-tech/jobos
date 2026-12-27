@@ -291,6 +291,11 @@ unless it is started with `creationflags=subprocess.CREATE_NO_WINDOW`.
 **On its own account.** The threads and the child processes that a pass starts are its own to
 end before `run` returns. A thread that goes on can keep the server's process from ending.
 
+**With the libraries that it brings.** ONNX Runtime, which many recognizers bring, reports to its
+maker unless `ORT_DISABLE_TELEMETRY=1` is in the environment when it is loaded. JobOS sets that for
+its own recognizers and not for a pass, so a pass that uses the library sets it before it imports
+it.
+
 ## What is promised, and what is not
 
 - **What this document describes is what a pass can build on**, and it may change until JobOS
