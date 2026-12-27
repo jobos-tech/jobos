@@ -547,8 +547,13 @@ class EveryAddress(PageCase):
 
     READS = {"/v1/owner/jobs", "/v1/owner/clients", *(f"/v1/owner/jobs/acme/{kind}" for kind in (
         "timeline", "frame", "play", "meetings", "meetings/1", "tasks", "tasks/1", "reader",
-        "search", "text", "changes", "settings"))}
-    CHANGES = {f"{TASKS}/1/close", "/v1/owner/jobs/acme/settings"}
+        "search", "text", "changes", "settings",
+        "variables",
+    ))}
+    CHANGES = {
+        f"{TASKS}/1/close", "/v1/owner/jobs/acme/settings",
+        *(f"/v1/owner/jobs/acme/variables{what}" for what in ("", "/remove", "/value")),
+    }
     PROOF = "/v1/owner/proof"
     """What asks nobody for a token: a program learns by it whether to send one."""
 

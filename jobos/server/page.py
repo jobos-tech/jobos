@@ -90,12 +90,13 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/text",
     r"/v1/owner/jobs/[^/]+/changes",
     r"/v1/owner/jobs/[^/]+/settings",
+    r"/v1/owner/jobs/[^/]+/variables",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
 transcript, a job's tasks and one task, the state of a job's readers, when words stood on a
-job's screens, how far these are read, what was changed of a job, and its settings. This is the
-whole list, and the one place where it is held."""
+job's screens, how far these are read, what was changed of a job, its settings, and the variables
+of a job without their values. This is the whole list, and the one place where it is held."""
 
 
 @dataclass(frozen=True)
@@ -111,10 +112,17 @@ class Change:
 CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/close"), ("why",), {"why": "dismissed"}),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/settings"), ("revision", "settings")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/variables"),
+           ("environment", "name", "value", "description", "revision"), most=96 * 1024),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/variables/remove"),
+           ("environment", "name", "revision")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/variables/value"), ("environment", "name")),
 )
-"""What a page key that may change something can ask, each with `POST`: a task is dismissed, and
-settings of a job are set or cleared. This is the whole list, and the one place where it is held. An
-address or a body that is not here is refused."""
+"""What a page key that may change something can ask, each with `POST`: a task is dismissed,
+settings of a job are set or cleared, and a variable of a job is set or removed. The value of a
+variable is asked for here too, although that changes nothing: a key that only looks is given to a
+page which others see, and is given no value. This is the whole list, and the one place where it is
+held. An address or a body that is not here is refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program

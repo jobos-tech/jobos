@@ -49,6 +49,10 @@ VALUE_BYTES = 12 * 1024
 DESCRIPTION_LIMIT = 500
 """How many characters a description has at the most."""
 
+BODY_BYTES = 96 * 1024
+"""How long a request that changes a variable may be. A value of control characters has six
+characters of JSON for each of its bytes, and the description comes on top."""
+
 SETTLE_SECONDS = 2
 """How long a change waits for a program that reads the records and so keeps a value that went in
 their log. The server answers nobody else meanwhile."""
@@ -81,6 +85,8 @@ CREATE TABLE IF NOT EXISTS variables (
 
 _OTHERS = stat.S_IRWXG | stat.S_IRWXO
 """What a mode says of the accounts that a file does not belong to."""
+
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/variables(?:/(remove|value))?")
 
 
 def install(connection: sqlite3.Connection) -> None:
@@ -466,3 +472,58 @@ class Variables:
         db.execute("DELETE FROM variables")
         for row in rows:
             db.execute(f"INSERT INTO variables VALUES ({', '.join('?' * len(row))})", tuple(row))
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer the four requests for the variables of a job, and None for any other. The listener has
+    let the request through its gate for the owner's addresses before, and a page key through to
+    what `jobos.server.page` lets it read and change.
+
+        GET  .../variables          `{"environments", "unsettled"}`: `Variables.listed`, and whether
+                                    a value that went can still be read in the log of the records
+        POST .../variables          add or change one (`Variables.set`): `{"outcome", "narrowed",
+                                    "environments"}`, with 201 for one that was added. `value` or
+                                    `description` may be left out and stays then
+        POST .../variables/remove   remove one: `{"environments"}`
+        POST .../variables/value    `{"value", "revision"}` of exactly the one that is named
+
+    A value is asked for with a body, because the listener logs the address of a request. The answer
+    is sent as one of the page, whoever asks, so that nothing on its way keeps a copy.
+    """
+    match = _ADDRESS.fullmatch(path)
+    what = match and match[2]
+    if not match or method != "POST" and (method != "GET" or what):
+        return None
+    store = handler.service.store
+    kept = store.variables
+    if what == "value":
+        handler.of_page = True
+    job = store.job(match[1])["slug"]
+    if method == "GET":
+        return 200, {"environments": kept.listed(job), "unsettled": store.unsettled()}
+    if what == "value":
+        body = _body(handler, "environment", "name")
+        value, revision = kept.value(job, body.get("environment"), body.get("name"))
+        return 200, {"value": value, "revision": revision}
+    if what == "remove":
+        body = _body(handler, "environment", "name", "revision")
+        kept.remove(job, body.get("environment"), body.get("name"), handler.way,
+                    body.get("revision"))
+        return 200, {"environments": kept.listed(job)}
+    body = _body(handler, "environment", "name", "value", "description", "revision",
+                 most=BODY_BYTES)
+    outcome = kept.set(job, body.get("environment"), body.get("name"), handler.way,
+                       body.get("revision"), body.get("value"), body.get("description"))
+    return 201 if outcome == "added" else 200, {
+        "outcome": outcome, "narrowed": kept.narrowed(), "environments": kept.listed(job)}
+
+
+def _body(handler, *named: str, **most: int) -> dict:
+    """The body of a request. A key that it does not name is refused, so that one that is spelled
+    wrong is noticed, and one that is left out is for the rules to miss."""
+    body = handler._json(**most)
+    others = sorted(set(body) - set(named))
+    if others:
+        raise Refused(400, "bad_request", f"this request takes {', '.join(named)} and not: "
+                                          f"{', '.join(others)}")
+    return body

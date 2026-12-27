@@ -76,6 +76,13 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/page-ticket                a ticket that signs a browser in to the page; with
                                               `{"read_only": true}` one whose key changes
                                               nothing
+    GET  /v1/owner/jobs/<job>/variables       the environment variables of a job, by environment
+                                              and without their values
+    POST /v1/owner/jobs/<job>/variables       add a variable, or change its value or description
+    POST /v1/owner/jobs/<job>/variables/remove
+                                              remove a variable
+    POST /v1/owner/jobs/<job>/variables/value
+                                              the value of one variable, which the body names
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
@@ -85,9 +92,11 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search, how far
-its screens are read, what was changed of it and its settings. One that may change something closes
-a task as well, with `{"why": "dismissed"}` as the whole body, and saves settings of a job. Both are
-taken from the server's own page alone, which `Origin` has to name. It opens nothing else.
+its screens are read, what was changed of it, its settings and the list of its variables, which
+has no value. One that may change something closes a task as well, with `{"why": "dismissed"}` as
+the whole body, saves settings of a job, and changes and removes a variable and is given its value.
+All of these are taken from the server's own page alone, which `Origin` has to name. A page key
+opens nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
@@ -133,6 +142,7 @@ from jobos.server import tasks, tasks_api
 from jobos.server import text_api
 from jobos.server import changes
 from jobos.server import job_settings
+from jobos.server import variables
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -169,13 +179,13 @@ _STATUS = {
 }
 
 
-OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner)
+OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
-changed of it, and for its settings and its clock. Each takes the handler, the method, the path and
-the query of a request that was let through. It gives the status and the body of the answer, or None
-for a request that is not its own, and the first answer holds. A refusal is raised, as `Refused`
-where the module has no error of its own."""
+changed of it, for its settings and its clock, and for its variables. Each takes the handler, the
+method, the path and the query of a request that was let through. It gives the status and the body
+of the answer, or None for a request that is not its own, and the first answer holds. A refusal is
+raised, as `Refused` where the module has no error of its own."""
 
 
 class Refusal(Exception):

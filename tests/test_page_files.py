@@ -279,10 +279,15 @@ class Files(unittest.TestCase):
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = ("/v1/owner/jobs/acme/search", "/v1/owner/jobs/acme/text",
                  "/v1/owner/jobs/acme/changes",
-                 "/v1/owner/jobs/acme/settings")
+                 "/v1/owner/jobs/acme/settings",
+                 "/v1/owner/jobs/acme/variables",
+                 )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
             "/v1/owner/jobs/acme/settings",
+            "/v1/owner/jobs/acme/variables",
+            "/v1/owner/jobs/acme/variables/remove",
+            "/v1/owner/jobs/acme/variables/value",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}
