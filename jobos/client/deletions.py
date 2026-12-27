@@ -180,9 +180,11 @@ def _is_whole(one: object) -> bool:
 def as_they_stand(dirs: paths.Dirs) -> list[Deletion]:
     """`entries` for a person who asks now, with `here` as a look at the recordings answers it. The
     entry says what was so when the deletion was last gone on with, and its recordings can have
-    gone since: `jobos client leave --delete-recordings` deletes every one in the ring."""
-    return [replace(entry, here=entry.here and bool(
-                held(dirs, entry.first, entry.last, entry.shut)))
+    gone since: `jobos client leave --delete-recordings` deletes every one in the ring. Where the
+    ring is not found, no look answers it, and what the entry says stands."""
+    unknown = pairing.ring_unknown(dirs)
+    return [replace(entry, here=entry.here and (unknown is not None or bool(
+                held(dirs, entry.first, entry.last, entry.shut))))
             for entry in entries(dirs)]
 
 
@@ -291,10 +293,14 @@ class Cleared:
     entry: Deletion
     """The deletion as it stands now."""
     removed: list[Held]
+    """Those that this program removed, and none that had gone by another road."""
     kept: list[Held]
     """Those that a writer may have open."""
     failed: list[tuple[Held, OSError]]
     """Those that the system did not remove, each with its error."""
+    unknown: str | None = None
+    """Why nobody can tell what is still here, where the ring is not found
+    (`pairing.ring_unknown`)."""
     paused: bool = False
     """Whether recording was paused for it. That pause goes on where something is kept, and has
     ended otherwise. The person can have ended it before, or made it their own."""
@@ -426,21 +432,27 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     says so, and it was not so before (`Deletion.shut`), the newest recording of each track counts
     to the end of its period and is kept: whoever writes it goes on writing, on some systems into a
     file that has no name any more. It stays covered by the entry.
+
+    What is left is what a second look finds. Another program can have moved a recording since the
+    first, as pairing a computer anew does. Where the ring is not found, neither look tells
+    anything, and the entry stays as it is for whoever finds it.
     """
     closed = closed or entry.shut
-    found = held(dirs, entry.first, entry.last, closed)
-    kept = [one for one in found if one.ended is None and not closed]
     removed, failed = [], []
-    for one in found:
-        if one not in kept:
-            try:
-                files.remove(one.path)
+    for one in held(dirs, entry.first, entry.last, closed):
+        if one.ended is None and not closed:
+            continue
+        try:
+            if files.remove(one.path):
                 removed.append(one)
-            except OSError as error:
-                failed.append((one, error))
+        except OSError as error:
+            failed.append((one, error))
     _forget_the_gone(dirs)
-    entry = note(dirs, entry, here=bool(kept or failed), shut=not kept)
-    return Cleared(entry, removed, kept, failed)
+    left, unknown = held(dirs, entry.first, entry.last, closed), pairing.ring_unknown(dirs)
+    kept = [one for one in left if one.ended is None and not closed]
+    entry = note(dirs, entry, here=bool(left) or unknown is not None,
+                 shut=entry.shut or not kept and unknown is None)
+    return Cleared(entry, removed, kept, failed, unknown)
 
 
 def _forget_the_gone(dirs: paths.Dirs) -> None:
@@ -561,7 +573,7 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
                 run.log.info("the server has carried out a deletion that had waited"
                              if entry.request == DONE else
                              f"the server refuses a deletion for good ({entry.reason})")
-    _end_a_pause_left_behind(dirs)
+    _end_a_pause_left_behind(dirs, closed)
     if any(entry.over(time.time()) for entry in entries(dirs)):
         with _alone(dirs):
             _write(dirs, entries(dirs))
@@ -579,14 +591,15 @@ def _at_work(entry: Deletion) -> bool:
     return 0 <= time.time() - entry.asked < AT_WORK_SECONDS
 
 
-def _end_a_pause_left_behind(dirs: paths.Dirs) -> None:
+def _end_a_pause_left_behind(dirs: paths.Dirs, closed: bool) -> None:
     """End the pause that a deletion has made, where nothing waits for it any more: its command is
-    gone, and the recorder has closed every recording of the stretch or none is left. The pause of a
-    deletion that is not in the list ends as well: that one is done, or its entry was lost. The flag
-    is read before the list, because a command writes its entry down before it pauses."""
+    gone, and the recorder has closed its files, or every recording of the stretch before, or none
+    is left. The pause of a deletion that is not in the list ends as well: that one is done, or its
+    entry was lost. The flag is read before the list, because a command writes its entry down before
+    it pauses."""
     whose = pairing.whose_pause(dirs)
     if not pauses(whose):
         return
     entry = next((one for one in entries(dirs) if one.id == whose), None)
-    if entry is None or not _at_work(entry) and (entry.shut or not entry.here):
+    if entry is None or not _at_work(entry) and (closed or entry.shut or not entry.here):
         pairing.end_pause_of(dirs, whose)

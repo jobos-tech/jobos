@@ -88,10 +88,11 @@ def moment(at: float, now: float) -> str:
     return time.strftime("%H:%M:%S" if there[:3] == today[:3] else "%Y-%m-%d %H:%M:%S", there)
 
 
-def undeleted(kept: list[Deletion], now: float) -> list[str]:
+def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> list[str]:
     """A sentence for each thing that is not done of the deletions in `kept`: the server has not
     taken the request yet, it has refused it for good, for as long as that is kept, or something
-    of the stretch is still on this computer."""
+    of the stretch is still on this computer. `unknown` is why the last cannot be told, where the
+    ring is not found (`pairing.ring_unknown`)."""
     said = []
     for one in kept:
         what = (f"what this computer recorded from {moment(one.first, now)} to "
@@ -102,7 +103,11 @@ def undeleted(kept: list[Deletion], now: float) -> list[str]:
                         "itself.")
         elif one.request == CLOSED and not one.over(now):
             said.append(f"The server at {one.server} has not deleted {what}{one.refusal()}")
-        if one.here:
+        if one.here and unknown is not None:
+            said.append(f"A deletion is not finished: {what} can still be on it, because its ring "
+                        f"is not found now. {unknown} Nothing of it is sent, and the recorder "
+                        "deletes it once it finds the ring, while it runs.")
+        elif one.here:
             said.append(f"A deletion is not finished: something of {what} is still on this "
                         "computer. Nothing of it is sent, and the recorder deletes it as soon as "
                         "it can, while it runs.")

@@ -11,6 +11,7 @@ pairing, so that a later pairing can tell whether what is still in the ring is i
 
 from __future__ import annotations
 
+import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -75,11 +76,48 @@ def ring_dir(dirs: paths.Dirs) -> Path:
     """The ring: where the recorder writes its segments and the uploader finds them.
 
     The recorder's settings file may name another place than the default, and whoever reads
-    the ring has to look where the recorder writes.
+    the ring has to look where the recorder writes. Where that file is damaged, or names no path,
+    this is the default place, and the recordings may lie elsewhere (`ring_unknown`).
     """
-    named = files.read_json(dirs.config / "recorder.json")
-    root = named.get("root") if isinstance(named, dict) else None
-    return Path(root) if root else dirs.data / "ring"
+    settings, _why = _recorder_settings(dirs)
+    root = settings.get("root")
+    return Path(root) if isinstance(root, str) and root else dirs.data / "ring"
+
+
+def ring_unknown(dirs: paths.Dirs) -> str | None:
+    """Why it cannot be told whether the recordings of this computer are in `ring_dir`, in
+    sentences that end with what the person can do. None where it can.
+
+    It cannot where the recorder's settings file is damaged, where it does not name the ring by
+    its whole path, and where the directory that it names is not there. A path that is not whole
+    is taken from the directory that the recorder was started in, which another program does not
+    know. The default ring that is not there is one into which nothing was recorded.
+    """
+    settings, why = _recorder_settings(dirs)
+    if why is not None or "root" not in settings:
+        return why
+    root, file = settings["root"], dirs.config / "recorder.json"
+    if not isinstance(root, str) or not Path(root).is_absolute():
+        return (f"`root` in {file} does not name a directory by its whole path. Correct the "
+                "setting.")
+    if not os.path.isdir(root):
+        return (f"The directory that `root` in {file} names is not there: {root}. Attach the "
+                "volume that it is on, or correct the setting.")
+    return None
+
+
+def _recorder_settings(dirs: paths.Dirs) -> tuple[dict, str | None]:
+    """What the recorder's settings file holds, and why it holds no settings. Without such a file
+    there are none and no reason. One that the system refuses raises its `OSError`, and the command
+    ends with the name of the file."""
+    path, nothing = dirs.config / "recorder.json", object()
+    settings = files.read_json(path, default=nothing)
+    if settings is nothing and not os.path.exists(path):
+        return {}, None
+    if not isinstance(settings, dict):
+        return {}, (f"{path}, which can name another directory for the recordings, does not hold a "
+                    "JSON object. Correct the file.")
+    return settings, None
 
 
 def recorded_for_file(dirs: paths.Dirs) -> Path:
