@@ -346,15 +346,15 @@ ANSWERS = (
 """Where the answer is no: what was asked for is not there, or an argument cannot be read."""
 
 
-class BothWays(Case):
-    """The tools in the two ways in which an agent has them, with the same settings, beside one
-    listener that answers as a test tells it to."""
+class Beside(Case):
+    """The plugin's tools beside a listener that answers as a test tells it to."""
 
     def setUp(self):
         super().setUp()
-        self.home.mkdir()
+        self.where = self.tmp / "temp"      # the temporary directory of whoever has the tools
+        self.where.mkdir()
         self.answers = {}
-        listener = StandIn(self, holder(TOKEN), other=self.answer)
+        self.listener = listener = StandIn(self, holder(TOKEN), other=self.answer)
         stranger = StandIn(self, STRANGERS["a wrong proof"])
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -373,8 +373,6 @@ class BothWays(Case):
             self.names[name] = str(file)
         self.settings = {"job": "acme", "server": "http://127.0.0.1:9", "token_file": str(token),
                          "state_file": self.names["running"]}
-        self.agent = self.program(start=("-c", TOLD))
-        self.screens = self.agent.where / "jobos-screens"
         # The plugin keeps what it read of a meeting for as long as its process lives, and a
         # test is a process of its own to the plugin.
         tools.READ.clear()
@@ -391,24 +389,39 @@ class BothWays(Case):
             return 200, {"clients": []}
         return refusal(404, "not_found", "there is nothing at this address")
 
-    def ask(self, name, args, today=TODAY, **change):
+    def by_the_plugin(self, name, args, today=TODAY, **change):
         """What a tool answers with these arguments, on the day `today` and with settings that
-        are changed so: by the plugin and by `jobos mcp`, and whether the result of the latter is
-        marked as an error."""
+        are changed so."""
         class Clock(date):
             @classmethod
             def today(cls):
                 return cls.fromisoformat(today)
 
-        settings = self.settings | change
-        with (mock.patch.object(tempfile, "tempdir", str(self.agent.where)),
+        with (mock.patch.object(tempfile, "tempdir", str(self.where)),
               mock.patch.object(tools, "date", Clock)):
-            by_the_plugin = registered(settings)[name][2](args, task_id="t1", session_id="s1")
-        (self.home / "told.json").write_text(json.dumps({"settings": settings, "today": today}),
-                                             encoding="utf-8")
+            return json.loads(registered(self.settings | change)[name][2](
+                args, task_id="t1", session_id="s1"))
+
+
+class BothWays(Beside):
+    """The tools in the two ways in which an agent has them, with the same settings and one
+    temporary directory."""
+
+    def setUp(self):
+        super().setUp()
+        self.home.mkdir()
+        self.agent = self.program(start=("-c", TOLD))
+        self.where = self.agent.where
+        self.screens = self.where / "jobos-screens"
+
+    def ask(self, name, args, today=TODAY, **change):
+        """What a tool answers by the plugin and by `jobos mcp`, and whether the result of the
+        latter is marked as an error."""
+        by_the_plugin = self.by_the_plugin(name, args, today, **change)
+        (self.home / "told.json").write_text(
+            json.dumps({"settings": self.settings | change, "today": today}), encoding="utf-8")
         result = self.agent.ask("tools/call", {"name": name, "arguments": args})["result"]
-        return (json.loads(by_the_plugin), json.loads(result["content"][0]["text"]),
-                result["isError"])
+        return by_the_plugin, json.loads(result["content"][0]["text"]), result["isError"]
 
     def hold(self, row, failed):
         """Hold both answers of a row's tool to the row, and to whether JobOS `failed`."""

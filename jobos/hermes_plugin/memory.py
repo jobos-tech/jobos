@@ -13,7 +13,7 @@ import time
 from urllib.parse import quote
 
 from . import tools
-from .tools import Failed, No, Server, answering
+from .tools import Failed, No, Server, answering, server_of
 
 KINDS = ("brief", "meeting", "day", "fact", "document")
 """The kinds of note that the server keeps."""
@@ -82,7 +82,7 @@ def recall(settings: dict, args: dict) -> dict:
         if not 1 <= days <= 366:
             raise No("`days` is a whole number from 1 to 366.")
         since = int(time.time()) - days * 24 * 3600
-    server = Server(settings)
+    server = server_of(settings)
     found = json.loads(server.about_job(
         "notes", words=str(args.get("words") or "").strip() or None, kind=kind, since=since,
         limit=LISTED))
@@ -124,7 +124,7 @@ def _whole(settings: dict, identifier: str, args: dict) -> dict:
     part = tools._number(args.get("part") or 1)
     if part < 1:
         raise No("`part` is a whole number, 1 or more.")
-    note = _note(Server(settings), identifier)
+    note = _note(server_of(settings), identifier)
     if note is None:
         raise _no_note(identifier)
     cut = tools.parts(note["text"].split("\n"), tools.PART_CHARACTERS)
@@ -163,7 +163,7 @@ def remember(settings: dict, args: dict) -> dict:
         note["day"] = tools._days({"day": args.get("day")}, tools.date.today())[1].isoformat()
     elif str(args.get("id") or "").strip():
         note["id"] = str(args["id"]).strip()
-    server = Server(settings)
+    server = server_of(settings)
     if kind == "meeting":
         # The record names the sound that its transcript was made from: the server can then
         # tell a record of the meeting as it is now from one that was written before its

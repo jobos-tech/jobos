@@ -20,6 +20,7 @@ import re
 import secrets
 import stat
 import tempfile
+import threading
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -34,6 +35,14 @@ NEWEST_DAYS = 2
 
 KEEP_SECONDS = 24 * 3600
 """How long a picture stays in the directory for pictures before a later call removes it."""
+
+ASK_AGAIN_SECONDS = 60
+"""For how long the server is not asked again what was deleted of a job."""
+
+PERIOD, LATE_SECONDS = 300, 10
+"""A recording ends with its period, at a multiple of `PERIOD` seconds since 1970, or up to
+`LATE_SECONDS` later, once that of the next period has begun. Both numbers are those of
+`jobos.ring`, which this directory cannot import where Hermes has it."""
 
 SILENT_SECONDS = 180
 """A paired computer reports once a minute. What one said longer ago than this is no longer
@@ -441,6 +450,14 @@ def job_of(settings: dict) -> str:
     return Server._job(settings)
 
 
+def server_of(settings: dict) -> Server:
+    """The server, for a tool that begins its work. By then the pictures are gone that the agent
+    looked at and that a person had deleted since (`_drop_deleted`)."""
+    server = Server(settings)
+    _drop_deleted(server)
+    return server
+
+
 def _ended(client: dict) -> bool:
     """Whether the pairing of this client has ended."""
     return bool(client.get("revoked_at") or client.get("left_at"))
@@ -505,7 +522,7 @@ def state(status: object, age: float | None) -> str | None:
 
 @answering
 def computers(settings: dict, args: dict) -> dict:
-    server = Server(settings)
+    server = server_of(settings)
     server.check_job()
     now = time.time()
     listed = []
@@ -526,7 +543,7 @@ def computers(settings: dict, args: dict) -> dict:
 @answering
 @dated
 def timeline(settings: dict, args: dict, today: date) -> dict:
-    server = Server(settings)
+    server = server_of(settings)
     first, last, start, end = _days(args, today)
     # A stretch is named after its computer, also when the pairing it was recorded under
     # has ended since.
@@ -544,7 +561,7 @@ def timeline(settings: dict, args: dict, today: date) -> dict:
 
 @answering
 def screen(settings: dict, args: dict) -> dict:
-    server = Server(settings)
+    server = server_of(settings)
     pairings = _client(server, args.get("computer"))
     chosen = [found["id"] for found in pairings] if pairings else None
     width = args.get("width")
@@ -632,6 +649,21 @@ def pictures_dir() -> Path:
     return Path(tempfile.gettempdir()) / "jobos-screens"
 
 
+SHORT_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+"""What the server takes for the short name of a job."""
+
+PICTURE = re.compile(r"[A-Za-z0-9_-]+-([0-9]+)\.jpg")
+"""The name that `_keep` gives a picture, with the moment that was asked for."""
+
+
+def _own(where: Path) -> bool:
+    """Whether a directory is this account's. Other accounts can write to the temporary directory
+    too, and one of them can have made a directory or a link of this name first. Windows gives
+    each account a temporary directory of its own. Raises `OSError` where nothing is there."""
+    found = os.lstat(where)
+    return os.name != "posix" or (stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid())
+
+
 def _keep(picture: bytes, job: str, at: int, client: str | None, mcp: bool = False) -> Path:
     """Write a picture where the agent's image tool can read it, and drop the old ones.
 
@@ -643,9 +675,9 @@ def _keep(picture: bytes, job: str, at: int, client: str | None, mcp: bool = Fal
     and not rewritten: rewriting is what makes two names one. `mcp` says that `jobos mcp`
     serves the tools, for the sentence that refuses a job.
     """
-    # A short name is what the server takes for one. An identifier is `c_` and hexadecimal
-    # digits when the server makes it; any letters, digits, `-` and `_` are safe in a name.
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", job):
+    # An identifier is `c_` and hexadecimal digits when the server makes it; any letters, digits,
+    # `-` and `_` are safe in a name.
+    if not SHORT_NAME.fullmatch(job):
         raise Failed(f"The setting `job` is {job!r}, which is not the short name of a job "
                      "(lower-case letters, digits and hyphens), so no picture is written "
                      f"under it. Set this agent's job {_job_set(mcp)}")
@@ -655,13 +687,10 @@ def _keep(picture: bytes, job: str, at: int, client: str | None, mcp: bool = Fal
     limit = time.time() - KEEP_SECONDS
     for where in (pictures_dir(), pictures_dir() / job):
         where.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not _own(where):     # whoever made it would be handed the job's screens
+            raise Failed(f"{where} is not a directory of this account, so no picture is "
+                         "written there. Remove it, or have its owner remove it.")
         if os.name == "posix":
-            # Other accounts can write to the temporary directory. A directory or a link of
-            # this name that one of them made first would hand it the job's screens.
-            found = os.lstat(where)
-            if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
-                raise Failed(f"{where} is not a directory of this account, so no picture is "
-                             "written there. Remove it, or have its owner remove it.")
             os.chmod(where, 0o700)
         # Old pictures go from the job's directory, and from the one above it, where a
         # plugin of an earlier version wrote the pictures of every job.
@@ -676,6 +705,81 @@ def _keep(picture: bytes, job: str, at: int, client: str | None, mcp: bool = Fal
     temporary.write_bytes(picture)
     os.replace(temporary, path)
     return path
+
+
+ASKED: dict[Path, float] = {}
+"""When this process last asked what was deleted of a job, by the directory of the job's pictures.
+The clock is `time.monotonic`."""
+
+ASKING = threading.Lock()
+"""Held while a call sees whether it is the one that asks. Calls can run beside each other."""
+
+
+def _drop_deleted(server: Server) -> None:
+    """Remove the pictures of the job that may show what a person had deleted.
+
+    The server does so itself at the deletion (`_looked_at` in `jobos.server.deletion`), where it
+    has the account and the temporary directory of the agent. Hermes gives its tools a temporary
+    directory of their own. Which pictures go is the rule of that function: those of the moments
+    from `LATE_SECONDS` before the first recording that was removed to the end of the last,
+    whatever computer they are named after, and what a write that was cut off left. The seconds
+    before count because a moment at which nothing was being recorded has the picture of the
+    recording that follows. A picture too many costs the agent one more request.
+
+    A deletion counts from the moment it was asked for, whatever its state: the stretch is to go.
+    The server is asked only where there is a picture, and once in `ASK_AGAIN_SECONDS` at most.
+    Where it does not say what was deleted nothing goes, and the tool does its work all the same.
+    """
+    there = _pictures(server.job)
+    if not there or not _turn(pictures_dir() / server.job):
+        return
+    try:
+        made = json.loads(server.about_job("deletions"))["deletions"]
+        # In the list a recording whose end is not known ends with its period, although it may
+        # have gone on for `LATE_SECONDS`, and the list does not say which ones these are. So a
+        # stretch that ended within the first of those seconds is taken to the last of them.
+        stretches = [(gone["from"] - LATE_SECONDS,
+                      max(gone["to"], gone["to"] // PERIOD * PERIOD + LATE_SECONDS))
+                     for gone in (one["removed"] for one in made) if gone is not None]
+    except Exception:       # no answer, or one that is not what a server gives
+        return
+    for path, at in there.items():
+        if any(at is None or first <= at <= last for first, last in stretches):
+            try:
+                path.unlink()
+            except OSError:
+                pass        # another call was first, or a program has it open: the next time
+
+
+def _pictures(job: str) -> dict[Path, int | None]:
+    """The pictures of a job that are there, each with the moment that was asked for, and with
+    None what a write that was cut off left. There are none in a directory that is not this
+    account's, and none for a text that is no job's short name: it could lead to any place."""
+    if not SHORT_NAME.fullmatch(job):
+        return {}
+    where = pictures_dir() / job
+    try:
+        if not _own(where.parent) or not _own(where):
+            return {}
+    except OSError:
+        return {}
+    there = {}
+    for path in where.glob("*"):
+        named = PICTURE.fullmatch(path.name)
+        if named or path.suffix == ".tmp":
+            there[path] = int(named[1]) if named else None
+    return there
+
+
+def _turn(where: Path) -> bool:
+    """Whether the call that asks this is to ask the server what was deleted of the job whose
+    pictures are in `where`. From then on the server counts as asked."""
+    with ASKING:
+        before, now = ASKED.get(where), time.monotonic()
+        if before is not None and now - before < ASK_AGAIN_SECONDS:
+            return False
+        ASKED[where] = now
+        return True
 
 
 # Meetings and their transcripts
@@ -732,7 +836,7 @@ def _meeting(meeting: dict, names: dict) -> dict:
 @answering
 @dated
 def meetings(settings: dict, args: dict, today: date) -> dict:
-    server = Server(settings)
+    server = server_of(settings)
     first, last, start, end = _days(args, today)
     names = {client.get("id"): client.get("name") for client in server.clients()}
     found = json.loads(server.about_job("meetings", start=start, end=end))["meetings"]
@@ -791,7 +895,7 @@ def transcribed(server: Server, identifier: str) -> dict:
 
 @answering
 def transcript(settings: dict, args: dict) -> dict:
-    server = Server(settings)
+    server = server_of(settings)
     identifier = named_meeting(args)
     part = _number(args.get("part") or 1)
     if part < 1:
