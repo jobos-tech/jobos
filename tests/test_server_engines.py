@@ -426,7 +426,7 @@ class FasterWhisper(unittest.TestCase):
         always = {"vad_filter": True, "vad_parameters": {"min_silence_duration_ms": 2000},
                   "word_timestamps": True}
         self.assertEqual([(name, kwargs) for name, _, kwargs in self.calls], [
-            ("model", {"device": "cpu", "compute_type": "int8"}),
+            ("model", {"device": "cpu", "compute_type": "int8", "local_files_only": True}),
             ("transcribe", {"language": "en", "initial_prompt": "Acme, Globex", **always}),
             # The model is loaded once for both sides. Without a language the package
             # decides, and without words it is told nothing.

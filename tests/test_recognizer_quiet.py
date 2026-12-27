@@ -1,9 +1,11 @@
 """That a recognizer tells nobody that it is used.
 
 The library with which `faster-whisper` finds the voices reports to its maker, unless a
-variable of the environment has turned that off before the library is loaded. No library runs
-here. Stand-ins take the place of everything that JobOS loads or starts to recognize speech, and
-each notes what the variable was at the moment it was imported, made or started.
+variable of the environment has turned that off before the library is loaded. And the package
+asks the publisher of its model for the newest revision at every load, unless it is told to use
+the files that are here. No library runs here. Stand-ins take the place of everything that JobOS
+loads or starts to recognize speech, and each notes what the variable was at the moment it was
+imported, made or started, or how its model was asked for.
 """
 
 import json
@@ -16,6 +18,7 @@ from unittest import mock
 
 from jobos.server import engines
 from tests import test_server_engine_packages as packaged
+from tests import test_server_engines as built_in
 from tests import test_server_transcribe as transcripts
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -210,6 +213,97 @@ class ReportsOfTheChild(transcripts.MakerCase):
         heard = [["asked", "1"], ["started", "1"]]
         self.assertEqual(self.noted_by(start + 2 * later, engine="stand-in"),
                          [["imported", "1"], ["made", "1"]] * 2 + heard * 2)
+
+
+FORM = {"device": "cpu", "compute_type": "int8"}
+"""How the package is asked for a model that it may fetch from the publisher."""
+
+HERE = FORM | {"local_files_only": True}
+"""How it is asked for one that is to be on this computer. It asks nobody then."""
+
+
+class Publisher(unittest.TestCase):
+    """How often the package is asked for the model, and whether it may ask the model's
+    publisher. A stand-in of the package notes each load."""
+
+    def setUp(self):
+        self.stand_ins = StandIns(self)
+        self.calls = []
+
+    def package(self, *ends):
+        """Put a stand-in for the package in its place whose loads end as `ends` says, one after
+        the other: with the error that is given, or with a model for None. A load that the test
+        did not foresee fails the test."""
+        package, ends = built_in.stand_in_package(self.calls), list(ends)
+
+        class WhisperModel(package.WhisperModel):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                if not ends:
+                    raise AssertionError("the model was loaded more often than foreseen")
+                error = ends.pop(0)
+                if error is not None:
+                    raise error
+
+        package.WhisperModel = WhisperModel
+        sys.modules["faster_whisper"] = package
+
+    def loads(self):
+        """The model that each load asked for, and how."""
+        return [(*args, kwargs) for name, args, kwargs in self.calls if name == "model"]
+
+    def test_a_model_that_is_on_this_computer_is_loaded_once_and_from_there(self):
+        self.package(None)
+        engine = engines.FasterWhisper({})
+        for _ in range(2):
+            self.assertEqual(len(engine.transcribe(self.stand_ins.sound)), 2)
+        self.assertEqual(self.loads(), [("small", HERE)])
+
+    def test_a_load_from_this_computer_that_fails_is_followed_by_one_that_may_fetch(self):
+        """Whatever the first load ends in. A model that was never fetched is not found, and one
+        whose fetch was cut off is found and cannot be read: what is said then is the business
+        of the package and of the libraries that it loads."""
+        for error in (FileNotFoundError("no snapshot of the model on this computer"),
+                      RuntimeError("Unable to open file 'model.bin'"), ValueError("damaged"),
+                      ImportError("a library of the model"), MemoryError()):
+            with self.subTest(error=error):
+                self.calls.clear()
+                self.package(error, None)
+                heard = engines.FasterWhisper({}).transcribe(self.stand_ins.sound)
+                self.assertEqual([piece["text"] for piece in heard], [" Good morning.", " Yes."])
+                self.assertEqual(self.loads(), [("small", HERE), ("small", FORM)])
+
+    def test_what_the_second_load_raises_is_what_is_raised(self):
+        second = OSError("the publisher could not be reached")
+        self.package(RuntimeError("Unable to open file 'model.bin'"), second)
+        with self.assertRaises(OSError) as caught:
+            engines.FasterWhisper({}).transcribe(self.stand_ins.sound)
+        self.assertIs(caught.exception, second)
+        self.assertIsNone(second.__context__, "it is not said to come from the first one")
+        self.assertEqual(self.loads(), [("small", HERE), ("small", FORM)])
+
+    def test_a_load_that_is_interrupted_is_not_followed_by_another(self):
+        self.package(KeyboardInterrupt())
+        with self.assertRaises(KeyboardInterrupt):
+            engines.FasterWhisper({}).transcribe(self.stand_ins.sound)
+        self.assertEqual(self.loads(), [("small", HERE)])
+
+    def test_a_package_that_cannot_be_imported_is_said_and_no_model_is_loaded(self):
+        (self.stand_ins.root / "faster_whisper.py").write_text(
+            WHISPER.replace('note("imported")', 'note("imported")\nraise OSError("no library")'),
+            encoding="utf-8")
+        self.stand_ins.anew(None)
+        with self.assertRaises(engines.EngineError) as caught:
+            engines.FasterWhisper({}).transcribe(self.stand_ins.sound)
+        self.assertEqual(str(caught.exception), "The speech recognition is installed and could "
+                                                "not be loaded: OSError: no library.")
+        self.assertEqual(self.stand_ins.noted(), [["imported", "1"]], "it is imported once")
+
+    def test_a_model_that_is_a_directory_is_loaded_from_there(self):
+        model = str(self.stand_ins.root / "a-model")
+        self.package(None)
+        engines.FasterWhisper({"model": model}).transcribe(self.stand_ins.sound)
+        self.assertEqual(self.loads(), [(model, HERE)])
 
 
 if __name__ == "__main__":

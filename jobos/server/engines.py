@@ -16,7 +16,8 @@ An engine is an object with
 - `faster-whisper` uses the Python package of that name. It is the one part of JobOS that
   needs a package outside the standard library, so the package is imported only here and
   only when a transcript is made; JobOS runs without it and then says how to install it.
-  The first transcript downloads the model into the package's own cache.
+  The first transcript fetches the model from its publisher into the package's own cache,
+  and nobody is asked for it after that.
 - `command` runs a program that is named in the settings, which lets any recognizer be
   plugged in without a change to JobOS. The program gets two arguments, the path of the
   sound file and the language code (empty where none is set), and prints the list above
@@ -531,6 +532,28 @@ class FasterWhisper:
                      f"`{cls.RUNTIME}` installs.")
         return said
 
+    def _load(self, make: Callable[..., Any]) -> Any:
+        """The model of the settings, as `make`, the package's class for one, loads it: from the
+        files on this computer, and fetched from its publisher only where that fails.
+
+        A load that may fetch the model asks the publisher which revision is the newest, every
+        time and also for a model that is here. A load from the files that are here asks nobody,
+        as long as the model has a `tokenizer.json`: the package fetches one that is missing,
+        whatever it was told.
+
+        Whatever error the first load ends in, one that may fetch follows, and what that one
+        raises is raised. The kind of the error says too little to go by: a model that was never
+        fetched is not found, but one whose fetch was cut off can be found, and the library that
+        cannot read it raises an error of its own.
+        """
+        form = {"device": "cpu", "compute_type": "int8"}
+        try:
+            return make(self.model, local_files_only=True, **form)
+        except Exception:
+            pass
+        # Not inside the `except`, where the error still holds what the first load had read.
+        return make(self.model, **form)
+
     def transcribe(self, path: Path | str, language: str | None = None,
                    words: list[str] | None = None) -> list[dict]:
         if self._loaded is None:
@@ -539,7 +562,7 @@ class FasterWhisper:
                 from faster_whisper import WhisperModel
             except (ImportError, OSError) as error:
                 raise EngineError(self.unloaded(error)) from None
-            self._loaded = WhisperModel(self.model, device="cpu", compute_type="int8")
+            self._loaded = self._load(WhisperModel)
         # The words go in as text that is said to have come before, which is how this
         # recognizer is told that a name exists and how it is written.
         heard, _ = self._loaded.transcribe(
