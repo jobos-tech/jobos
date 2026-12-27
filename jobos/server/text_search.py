@@ -1,7 +1,15 @@
 """Questions about the words that stood on the recorded screens.
 
-The words are in the server's records (`jobos.server.screen_text`). `search` finds the places at
-which words stood on a screen, the newest first. Nothing of an answer is stored.
+The words are in the server's records (`jobos.server.screen_text`), and nothing of an answer is
+stored. Four functions answer:
+
+- `search` finds the places at which words stood on a screen, the newest first.
+- `reading` says what a stretch of time holds and what is missing in it, so that nobody takes an
+  empty answer for "it was never on the screen".
+- `progress` counts the recordings of a stretch by how far their reading is.
+- `asked` gathers what the text of a stretch is made of (`digest.tell`).
+
+What they rest on:
 
 - A *picture* stands for a stretch of time. The pictures of a pairing go by where their stretches
   begin. A recorder begins a file before it ends the one before, so two recordings can overlap by
@@ -12,13 +20,15 @@ which words stood on a screen, the newest first. Nothing of an answer is stored.
   recording that is not read or was given up, at a time that was deleted, and where no recording
   begins within `ring.LATE_SECONDS` after one that ended. A picture that still waits for its reading
   ends nothing (`_places`).
+- A *computer* is all its pairings, under the one that stands for it (`timeline.computers`).
 
 Each pairing is gone through from its newest recording back, and no farther than the answer needs.
 The lock of the records is held for one statement at a time, because every delivery needs it as
 well: for a window of recordings, whether they have the words or not, and for each recording that is
 opened. So the records can change while a question is answered.
 
-Moments are in seconds since 1970, and the pictures' have thousandths.
+Moments are in seconds since 1970, and the pictures' have thousandths. A stretch goes from its
+first moment up to its last, which is not part of it. No function here reads a clock.
 """
 
 from __future__ import annotations
@@ -31,9 +41,10 @@ import re
 from typing import Collection, Iterable, Iterator
 
 from jobos import ring
-from jobos.server import digest, notes, screen_text, timeline
-from jobos.server.screen_text import REACH, Texts
-from jobos.server.store import Store
+from jobos.server import (digest, engines, meetings, notes, screen_text, text_engines,
+                          timeline)
+from jobos.server.screen_text import DAY, REACH, Texts
+from jobos.server.store import Client, Store
 
 GIVEN, MOST = 20, 100
 """How many places an answer has where the question does not say, and how many it can ask for."""
@@ -48,6 +59,9 @@ LINES = 3
 AROUND = 3600
 """How many seconds before and after a moment have the pictures from which the desktop's own lines
 are learned, such as a panel (`digest`)."""
+
+BACK_DAYS = 7
+"""How many days back recordings are read where `screen_text.back_days` does not say."""
 
 LATEST = 32_503_680_000
 """The beginning of the year 3000. Windows has no date for a moment much later than this."""
@@ -118,6 +132,99 @@ def search(store: Store, job: str, question: str, start: float | None = None,
                 if len(places) > limit else None}
 
 
+def reading(store: Store, job: str, settings: dict, start: float | None = None,
+            end: float | None = None, clients: Collection[str] | None = None) -> dict:
+    """What the stretch from `start` to `end` holds of the screens of a job, or all that was ever
+    recorded where neither is given. `clients` narrows it to these pairings.
+
+    `engine` is what the words are read with, by the records, and None where nothing was read yet.
+    `sentence` says what keeps them from being read: by the `settings` of the server, that the
+    reading is turned off or that its engine is missing, and else what the server noted when the
+    engine failed. It is None where nothing does.
+
+    `computers` are all that were asked for, by their identifiers. Each has `client`; `skipped`,
+    whether the settings leave its screens out; and six lists of stretches, each a pair of its ends,
+    in the order of time and cut to what was asked (`_held`). `read_from` and `read_to` are the
+    first and the last moment that was read whole or in part, None where nothing was. What is
+    missing between the two, the lists say.
+    """
+    state = store.screen_text.state()
+    skipped = text_engines.skipped(settings, store.clients())
+    computers = []
+    for computer, pairings in _computers(store, job, clients):
+        held = _held(store, job, pairings, start, end)
+        read = [*held["read"], *held["in_part"]]
+        computers.append({"client": computer.id, "skipped": computer.id in skipped, **held,
+                          "read_from": min((begins for begins, _ in read), default=None),
+                          "read_to": max((ends for _, ends in read), default=None)})
+    return {"engine": state["engine"] if state else None,
+            "sentence": text_engines.choose(settings)[1] or (state["sentence"] if state else None),
+            "computers": computers}
+
+
+def progress(store: Store, job: str, settings: dict, now: float, start: float | None = None,
+             end: float | None = None, clients: Collection[str] | None = None) -> dict:
+    """How far the reading of a stretch is, in numbers: `reading` for the stretch, and `computers`,
+    each with `client` and how many of its picture recordings there are. Where neither `start` nor
+    `end` is given, it is about the days that are read by themselves, up to `now`.
+
+    `recordings` is all of them, and each is one of `read`, `in_part`, `waiting`, `passed_over` and
+    `failed`. One is passed over that is not read and will not be: it began longer ago than
+    `screen_text.back_days` or `keep_days` say, its file was deleted for its age, or its computer is
+    not read. `wordless` is how many have no word on the pictures that were read.
+    """
+    back, keep = _days(settings, "back_days") or BACK_DAYS, _days(settings, "keep_days")
+    if start is None and end is None:
+        start = int(now) - DAY * back
+    skipped = text_engines.skipped(settings, store.clients())
+    computers = []
+    for computer, pairings in _computers(store, job, clients):
+        numbers = dict.fromkeys(("recordings", "read", "in_part", "waiting", "passed_over",
+                                 "failed", "wordless"), 0)
+        for one in store.screen_text.recordings(job, start, end, pairings):
+            state = one["state"]
+            if state == "unread":
+                passed = (one["pruned"] or one["client"] in skipped
+                          or one["start"] < now - DAY * min(back, keep or back))
+                state = "passed_over" if passed else "waiting"
+            numbers["recordings"] += 1
+            numbers[state] += 1
+            numbers["wordless"] += one["wordless"]
+        computers.append({"client": computer.id, **numbers})
+    return {"reading": reading(store, job, settings, start, end, clients), "computers": computers}
+
+
+def asked(store: Store, job: str, settings: dict, start: float, end: float, now: float,
+          offset: int = 0, clients: Collection[str] | None = None) -> dict:
+    """What `digest.tell` makes its text of, for the stretch from `start` to `end`: it says what is
+    in it. `offset` is the asker's distance from UTC in minutes.
+
+    The `meetings` of a computer are those that overlap the stretch, as `meetings.shown` gives them.
+    `around` has the pictures of the `AROUND` seconds before the stretch and after it.
+    """
+    missing = engines.choose(settings)[1]
+    # The records give the meetings that begin in a stretch, so those of the day before are asked
+    # for as well.
+    there = [meetings.shown(meeting, missing) for meeting in store.meetings(job, start - DAY, end)
+             if meeting["end"] > start]
+    computers = []
+    for computer, pairings in _computers(store, job, clients):
+        held = _held(store, job, pairings, start, end)
+        pictures: list[dict] = []
+        around: list[dict] = []
+        for picture in _read(store.screen_text, job, pairings, start - AROUND, end + AROUND):
+            inside = picture["to"] > start and picture["from"] < end
+            (pictures if inside else around).append(picture)
+        computers.append({
+            "client": computer.id, "name": computer.name,
+            **{name: held[name] for name in ("recorded", "deleted", "unread", "failed")},
+            "pictures": pictures, "around": around,
+            "meetings": [meeting for meeting in there if meeting["client"] in pairings]})
+    return {"start": start, "end": end, "now": now, "offset": offset, "computers": computers}
+
+
+# What was asked for
+
 def _kept(word: str) -> str:
     """A word as the records can hold it. Half of a surrogate pair is no character: SQLite takes no
     text that has one, and `Texts` keeps a question mark in its place."""
@@ -131,6 +238,81 @@ def _begun(after: str | None) -> dict[str, float]:
     if not _NEXT.fullmatch(after):
         raise TextError("bad_query", "`next` is a word that an answer to the same search gave")
     return {client: int(at) / 1000 for client, at in (one.split(":") for one in after.split(","))}
+
+
+def _days(settings: dict, key: str) -> int:
+    """A number of days in the settings of the reading, 0 where it is not set or is none."""
+    days = text_engines.options(settings).get(key)
+    return days if type(days) is int and days > 0 else 0
+
+
+def _computers(store: Store, job: str,
+               clients: Collection[str] | None) -> list[tuple[Client, list[str]]]:
+    """The computers of a job that were asked for, by their identifiers: for each the pairing that
+    stands for it, and the identifiers of those of its pairings that were asked for."""
+    paired = {client.id: client for client in store.clients() if client.job == job}
+    together: dict[str, list[str]] = {}
+    for client, computer in timeline.computers(paired.values()).items():
+        if clients is None or client in clients:
+            together.setdefault(computer, []).append(client)
+    return [(paired[computer], together[computer]) for computer in sorted(together)]
+
+
+# What a stretch holds
+
+def _held(store: Store, job: str, pairings: list[str], start: float | None,
+          end: float | None) -> dict[str, list[list[float]]]:
+    """The stretches of one computer between `start` and `end`, by what became of them. Those of a
+    list that lie no more than `ring.LATE_SECONDS` apart are one.
+
+    `recorded`  its screen was recorded.
+    `deleted`   what was recorded was deleted at a person's word, and nothing was recorded since.
+    `read`, `in_part`, `unread`, `failed`
+                how the reading of what was recorded stands (`Texts.recordings`). No two of these
+                four overlap. The file of a period goes on for some seconds after the next one was
+                begun, and those seconds count for the next one alone. A short recording that stands
+                otherwise parts the ones beside it.
+    """
+    recordings = store.screen_text.recordings(job, start, end, pairings)
+    gone = _deleted(store, job)
+    recorded = _joined((one["start"], one["end"]) for one in recordings)
+    held = {"recorded": recorded,
+            "deleted": _without(_joined(sorted(
+                lost for pairing in pairings for lost in gone.get(pairing, []))), recorded),
+            "read": [], "in_part": [], "unread": [], "failed": []}
+    following = [*(one["start"] for one in recordings[1:]), math.inf]
+    for state, those in itertools.groupby(zip(recordings, following),
+                                          key=lambda one: one[0]["state"]):
+        held[state] += _joined((one["start"], min(one["end"], begins)) for one, begins in those)
+    first, last = (-math.inf if start is None else start), (math.inf if end is None else end)
+    return {name: [[max(first, begins), min(last, ends)] for begins, ends in stretches
+                   if max(first, begins) < min(last, ends)]
+            for name, stretches in held.items()}
+
+
+def _joined(stretches: Iterable[tuple[int, int]]) -> list[list[int]]:
+    """These stretches, which come by where they begin, with those as one that overlap or lie no
+    more than `ring.LATE_SECONDS` apart."""
+    found: list[list[int]] = []
+    for begins, ends in stretches:
+        if found and begins - found[-1][1] <= ring.LATE_SECONDS:
+            found[-1][1] = max(found[-1][1], ends)
+        else:
+            found.append([begins, ends])
+    return found
+
+
+def _without(stretches: list[list[int]], others: list[list[int]]) -> list[list[int]]:
+    """What is left of `stretches` where `others` are taken out. No two of a list overlap, and both
+    are in the order of time."""
+    left = []
+    for begins, ends in stretches:
+        for first, last in others:
+            if begins < last and first < ends:
+                left.append([begins, first])
+                begins = last
+        left.append([begins, ends])
+    return [[begins, ends] for begins, ends in left if begins < ends]
 
 
 def _deleted(store: Store, job: str) -> dict[str, list[tuple[int, int]]]:
