@@ -276,11 +276,12 @@ Each step of the setup is a command of its own. With the server and the recorder
    computer's clock, and when the recorder tries again: `The server at http://192.0.2.10:8760 has
    not answered since 2026-03-14 10:20. What is recorded waits in the ring until it does, and the
    recorder tries again at 2026-03-14 10:26.` It tries at least every minute, so a server that is
-   back is known to be there within one. Where the server answers and refuses, as one whose disk is
-   full, the line gives the server's own words: `The server at http://192.0.2.10:8760 has refused
-   the recordings since 2026-03-14 10:20 and says: the server could not store this.` The recorder
-   then waits longer after each refusal, up to five minutes. The line is gone once the server has
-   taken a recording or this computer's report again.
+   back is known to be there within one. Where the server answers and refuses, as one whose disk
+   has too little room, the line gives the server's own words: `The server at
+   http://192.0.2.10:8760 has refused the recordings since 2026-03-14 10:20 and says: the server
+   takes this recording when there is more room: 3.1 GB are free on its disk, and it keeps 5 GB
+   free.` The recorder then waits longer after each refusal, up to five minutes. The line is gone
+   once the server has taken a recording or this computer's report again.
 
 4. A recording is closed every five minutes on the clock and delivered shortly after. After the
    first one, the server can say when the job was recorded and show its screen at a moment:
@@ -968,6 +969,9 @@ c_4998dbfd0ef1  acme             linux    laptop                   reported 40 s
 c_2b34b9d951f5  acme             linux    laptop                   ended 2026-03-14 (left)
 ```
 
+Where the server takes no recordings because its disk has too little room, a line under the list
+says so ([What is recorded, and where it goes](#what-is-recorded-and-where-it-goes)).
+
 Where several computers of a job were recording at the same moment, `jobos server frame JOB
 --client NAME` says whose screen is meant. A computer that had stopped before that moment is not
 asked about. A name stands for the computer across its pairings: a computer that ended its pairing
@@ -976,14 +980,13 @@ the recordings of one pairing end and those of the next begin, the picture comes
 has the moment. Where the name cannot decide, because two computers share it or two of its pairings
 recorded at the same time, the command lists the identifiers, and `--client` takes one of them.
 
-A computer records for one job at a time. `jobos client leave` ends its pairing on both sides:
-the computer tells its server, which lists the pairing as ended from then on (`left`) and takes
-nothing more from that computer, and then forgets the server and the switch of the reader of your
-chats. It can then be paired for another job or with another server. A computer that cannot reach
-its server leaves all the same and says
-that the server could not be told; `jobos server revoke` then ends the pairing on the server
-(`revoked`). A server that answers that it does not know the computer has no pairing left to end,
-and the command says that instead.
+A computer records for one job at a time. `jobos client leave` ends its pairing on both sides: the
+computer tells its server, which lists the pairing as ended from then on (`left`) and takes nothing
+more from that computer, and then forgets the server and the switch of the reader of your chats. It
+can then be paired for another job or with another server. A computer that cannot reach its server
+leaves all the same and says that the server could not be told; `jobos server revoke` then ends the
+pairing on the server (`revoked`). A server that answers that it does not know the computer has no
+pairing left to end, and the command says that instead.
 
 Before it ends the pairing, `jobos client leave` has the recordings delivered that were not sent
 yet, and says so. A recorder that runs closes what it is recording, as after `jobos client pause`,
@@ -1342,17 +1345,16 @@ in two more files beside it.
 The owner token is the key to everything the server keeps: whoever holds it can ask the server for
 the recordings, the pictures of the screen, the transcripts, the notes and the chats of every job.
 JobOS makes it the first time it is needed and keeps it in the file `owner-token` in the `config`
-directory,
-which only your account can read. The commands of JobOS and the Hermes plugin read it there, the
-server gives it to the passes of packages that its settings name, and the server takes it only from
-a program on its own computer. Another account on the same computer cannot read the file. It can run
-a program that listens where the server is expected, so before JobOS sends the token anywhere it
-asks the listener to show that it already holds the token, and sends nothing to one that cannot.
-What such a program can still do is stand in the server's way: no server can start on a port that it
-holds, and where a command or a tool finds it in the server's place, it says that what answers there
-did not show that it holds the owner token. A program that runs under your own account can read the
-file as JobOS does, and so can an administrator of the computer. Keep that in mind on a computer
-that you share.
+directory, which only your account can read. The commands of JobOS and the Hermes plugin read it
+there, the server gives it to the passes of packages that its settings name, and the server takes
+it only from a program on its own computer. Another account on the same computer cannot read the
+file. It can run a program that listens where the server is expected, so before JobOS sends the
+token anywhere it asks the listener to show that it already holds the token, and sends nothing to
+one that cannot. What such a program can still do is stand in the server's way: no server can start
+on a port that it holds, and where a command or a tool finds it in the server's place, it says that
+what answers there did not show that it holds the owner token. A program that runs under your own
+account can read the file as JobOS does, and so can an administrator of the computer. Keep that in
+mind on a computer that you share.
 
 Where the records cannot be used, a command of `jobos server` ends with one line that names the
 file and says why: that a newer JobOS wrote it, that it has no schema number that this JobOS can
@@ -1393,6 +1395,37 @@ keeps video for good. A value that is not a whole number of days keeps the serve
 with a line that names the setting. What was recorded in a stretch of time, sound and picture, is
 deleted at your word ([Deleting a stretch](#deleting-a-stretch)).
 
+The server stops taking recordings before its disk is full, so that the other programs on that disk
+can go on. It keeps 5 gigabytes free, or as many as `min_free_gb` in `server.json` says, a whole
+number:
+
+```
+{"min_free_gb": 20}
+```
+
+A recording that would leave less is not taken. The computer that sent it keeps it in its ring and
+tries again, and `jobos client status` there gives the server's reason. `jobos server clients` says
+it after its list, and the server's page above the bars:
+
+```
+The server takes no recordings now: 3.1 GB are free on its disk, and it keeps 5 GB free. It goes on by itself when there is more room.
+```
+
+The server deletes nothing to make room. Delete something else on that disk, or have
+`keep_video_days` delete older video. Once there is room, each recorder begins within five minutes
+to deliver what it kept. A ring has limits of its own, `max_bytes` and `min_free_bytes` in the
+`recorder.json` of its computer: with about 40 gigabytes in it, or with less than about two left on
+its disk, a recorder deletes its oldest recordings, also those that the server does not have.
+
+Where one computer is both the server and a recorder, the reserve does not stay free. The server
+stops taking recordings at its 5 gigabytes, and the recorder goes on writing to the same disk, down
+to its own two. From there on it deletes its oldest recordings, whether the server has them or not.
+A server that keeps every recording comes to that point one day, and `keep_video_days` puts it off.
+
+Only recordings are held back. The server writes its records, transcripts and notes whatever room
+there is, and other programs write on the disk as well. With `0` the server takes recordings until
+the disk is full. The server reads the setting when it starts.
+
 A `server.json` that cannot be read as settings keeps the server from starting too: a file that
 is not JSON, for which the line names the file and the line and column at which reading stopped,
 a file that is JSON and not an object, and a file that is not text in UTF-8. The line says to
@@ -1400,13 +1433,13 @@ correct the file or to remove it; without the file the server runs with no setti
 your account may not read keeps the server from starting as well, with a line that names the file
 and what the system says of it.
 
-A setting whose value is not of its kind keeps the server from starting as well. `listen`, `url` and
-`ffmpeg`, which names the ffmpeg program where it is not on the `PATH`, are text in double quotes.
-`transcribe` is an object, and in it `engine`, `model` and `language` are text, `words` is a list
-of texts, and `command` is a list of texts that begins with the program. `passes` is an object, and
-so is the value of every key in it. `client_delete_hours` is a whole number, from 0 on. The line
-names the setting and shows how it is written. For a port
-that was written as a number, `{"listen": 8760}`, it reads:
+A setting whose value is not of its kind keeps the server from starting as well. `listen`, `url`
+and `ffmpeg`, which names the ffmpeg program where it is not on the `PATH`, are text in double
+quotes. `transcribe` is an object, and in it `engine`, `model` and `language` are text, `words` is
+a list of texts, and `command` is a list of texts that begins with the program. `passes` is an
+object, and so is the value of every key in it. `client_delete_hours` and `min_free_gb` are whole
+numbers, from 0 on. The line names the setting and shows how it is written. For a port that was
+written as a number, `{"listen": 8760}`, it reads:
 
 ```
 jobos: the settings file /home/you/.config/jobos/server.json holds 8760 as the setting listen, which is written as text in double quotes, such as "127.0.0.1:8760"; correct the file or remove the setting
