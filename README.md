@@ -1809,6 +1809,14 @@ are without `--home DIR`: add it to each that is meant for the second copy.
 
 ### Deleting a stretch
 
+**Under repair.** In the ordinary case a deletion removes the recordings of a stretch on the server
+and on the recorded computer, and with them their rows in the server's records and the words that
+were read from them. There are cases in which something of the stretch can stay: a file that a
+program had open at that moment, a recording that was being delivered a second time, and a record
+that an agent writes of a meeting while the deletion works. There is also one in which recording
+stays paused after the command was cut off. The repairs are being built. Until they are in and this
+paragraph is gone, do not take a deletion as proof that everything of a stretch is gone.
+
 A private call, a password on the screen, a day that was not work: what was recorded in a stretch
 of time can be taken back, by the owner of the server for a job, and at a recorded computer for
 what that computer recorded. On the server's computer:
