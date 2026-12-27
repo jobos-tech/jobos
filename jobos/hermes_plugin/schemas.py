@@ -2,8 +2,8 @@
 
 DAY = ("The day, as YYYY-MM-DD. Leave it out for today: this computer's clock decides, and a "
        "conversation can be older than the day.")
-"""What the tools that list a day say of it. A model that fills today in takes the date on which
-its conversation began."""
+"""What the tools that take a day say of it. A model that fills today in takes the date on which its
+conversation began."""
 
 COMPUTER = ("Only this computer, by its name as jobos_computers gives it. Default: every computer "
             "of the job. Where an error lists identifiers, give one of them instead.")
@@ -314,7 +314,7 @@ REMEMBER = {
             },
             "day": {
                 "type": "string",
-                "description": "For kind `day`: the day, as YYYY-MM-DD. Default: today.",
+                "description": "For kind `day`: " + DAY[0].lower() + DAY[1:],
             },
             "id": {
                 "type": "string",

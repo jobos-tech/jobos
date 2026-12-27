@@ -609,11 +609,14 @@ class Today(BothWays):
         self.assertEqual((answer["today"], answer["to_day"]), ("2026-03-14", "2026-03-14"))
 
     def test_the_model_is_told_to_leave_today_out(self):
-        for name, _ in self.LISTS:
+        """Also of the record of a day: a model that fills today in writes the record of the day on
+        which its conversation began anew."""
+        for name, begins in (("jobos_timeline", "The day"), ("jobos_meetings", "The day"),
+                             ("jobos_remember", "For kind `day`: the day")):
             with self.subTest(tool=name):
                 day = registered({})[name][1]["parameters"]["properties"]["day"]
                 self.assertEqual(day["description"],
-                                 "The day, as YYYY-MM-DD. Leave it out for today: this "
+                                 f"{begins}, as YYYY-MM-DD. Leave it out for today: this "
                                  "computer's clock decides, and a conversation can be older "
                                  "than the day.")
 

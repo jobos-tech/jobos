@@ -3,7 +3,9 @@ moments: beside a stand-in for the server, and beside the real listener, which t
 hour of `tests/text_digest_hour.py`."""
 
 import json
+import re
 import unittest
+from datetime import datetime
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import schemas, words
@@ -12,6 +14,7 @@ from tests import text_digest_hour
 from tests.test_hermes_plugin import local
 from tests.test_hermes_plugin_answers import (CLIENTS, JOB, LAPTOP, NO_MOMENT, TOWER, Beside,
                                               BothWays, Row)
+from tests.test_hermes_plugin_evening import SKILL
 from tests.test_hermes_plugin_words import (JUNE, BesideTheServer, Noting, T, clock_at,
                                             clock_on_utc, needs_a_clock_of_its_own)
 from tests.test_hermes_plugin_words_note import HOUR, LAST, OFF, computer, nothing, reading
@@ -253,6 +256,27 @@ class InBothWays(Noting, BothWays):
                   for tool in self.agent.ask("tools/list")["result"]["tools"]}
         for name in ("jobos_activity", "jobos_search"):
             self.assertEqual(listed[name], {"readOnlyHint": True})
+
+
+@needs_a_clock_of_its_own
+class TheDailyPass(Told):
+    def test_the_day_that_its_skill_asks_for_is_taken_to_its_last_second(self):
+        """From midnight up to now, also on the longest day, on which the clock is set back."""
+        [begins] = re.findall(r"`from` is that date with `(T[0-9:]+)`",
+                              " ".join(SKILL.read_text(encoding="utf-8").split()))
+        for clock, day, seconds in ((clock_on_utc, "2026-10-25", 24 * HOUR - 1),
+                                    (clocks_that_change, "2026-10-25", 25 * HOUR - 1),
+                                    (clocks_that_change, "2026-03-29", 23 * HOUR - 1)):
+            with self.subTest(clock=clock.__name__, day=day), clock():
+                last = int(datetime.fromisoformat(day + "T23:59:59").timestamp())
+                with clock_at(lambda: last):
+                    del self.queries[:]
+                    answer = self.activity(**{"from": day + begins})
+                self.assertEqual((answer.get("from"), answer.get("to")),
+                                 (day + "T00:00:00", day + "T23:59:59"))
+                [query] = self.asked("activity")
+                self.assertEqual((query["start"], query["end"]),
+                                 ([str(last - seconds)], [str(last)]))
 
 
 @needs_a_clock_of_its_own
