@@ -14,8 +14,10 @@ record of changes (`jobos.server.changes`), which never comes twice. Each is one
 its line there. A value that went is in no file of the records once their log was emptied, which
 follows the change (`jobos.server.store.Store.settle`).
 
-A value leaves here where that one value or an environment is asked for, and nowhere else. No list,
-no sentence and no line of the record holds any of one. They name the variable and the rule.
+The values lie in the file of the records as they were written. Before one is written there, the
+directory and the files of the records are closed to the other accounts of the computer. A value
+leaves here where that one value or an environment is asked for, and nowhere else. No list, no
+sentence and no line of the record holds any of one. They name the variable and the rule.
 
 The variables of an environment can come from a file of lines `NAME=value` and be written as one.
 `read` gives what such a file holds and `Variables.take` imports it, all or nothing. `written` gives
@@ -25,11 +27,16 @@ the text of a file.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
+import os
 import re
 import sqlite3
+import stat
+from pathlib import Path
 from typing import Any
 
+from jobos import files
 from jobos.server import changes
 from jobos.server.refused import Refused
 
@@ -70,6 +77,10 @@ CREATE TABLE IF NOT EXISTS variables (
     PRIMARY KEY (job, environment, name)
 );
 """
+
+
+_OTHERS = stat.S_IRWXG | stat.S_IRWXO
+"""What a mode says of the accounts that a file does not belong to."""
 
 
 def install(connection: sqlite3.Connection) -> None:
@@ -229,6 +240,7 @@ class Variables:
 
     def __init__(self, store):
         self._store = store
+        self._narrowed = False
 
     # Reading
 
@@ -401,8 +413,41 @@ class Variables:
             raise _other_spelling(name, other["name"], other["environment"])
         return "added"
 
+    def narrowed(self) -> bool:
+        """Whether other accounts of this computer could use the directory of the records until a
+        value was written, which closed it to them. It is told once, to who asks first."""
+        told, self._narrowed = self._narrowed, False
+        return told
+
+    def _close_to_others(self) -> None:
+        """Take from the other accounts of this computer what they may do with the directory of the
+        records and with the files in it that hold a value, of which SQLite makes two anew at times
+        and gives them the rights of the main one.
+
+        JobOS makes the directory for its own account alone, but leaves one that was there as it is.
+        The main file is made for every account to read, which the closed directory keeps them from.
+        So `narrowed` tells of the directory alone. Windows is left as it is: a mode says nothing
+        there.
+
+        Raises `OSError` for what cannot be closed. No value is written then.
+        """
+        if files.WINDOWS:
+            return
+        records = self._store.path
+        for path in (records.parent, records, Path(f"{records}-wal"), Path(f"{records}-shm")):
+            with contextlib.suppress(FileNotFoundError):    # records without a log have none
+                mode = stat.S_IMODE(os.stat(path).st_mode)
+                if mode & _OTHERS:
+                    os.chmod(path, mode & ~_OTHERS)
+                    if os.stat(path).st_mode & _OTHERS:
+                        raise PermissionError(
+                            errno.EPERM, "other accounts of this computer can use it too, and the "
+                                         "disk keeps no rights of files", str(path))
+                    self._narrowed = self._narrowed or path == records.parent
+
     def _write(self, db: sqlite3.Connection, job: str, environment: str, name: str, way: str,
                outcome: str, value: str, description: str) -> None:
+        self._close_to_others()     # each time, since the files can have been opened up again
         now = self._store.clock()
         revision = changes.made(db, now, way, f"variable_{outcome}", job, f"{environment}/{name}")
         db.execute("INSERT OR REPLACE INTO variables (job, environment, name, value, description, "

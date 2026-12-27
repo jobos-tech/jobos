@@ -2,13 +2,17 @@
 value, and how the records keep them."""
 
 import contextlib
+import errno
+import os
 import sqlite3
+import stat
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from jobos import files, paths
 from jobos.server import changes, variables
 from jobos.server.refused import Refused
 from tests import test_changes
@@ -475,6 +479,113 @@ class OneSpelling(VariablesCase):
         self.hears(second, self.SAYS.format("db_host", "DB_HOST", "dev"))
         self.assertEqual((first.wait(60), second.wait(60)), (0, 0))
         self.assertEqual(self.names(), [("default", []), ("dev", ["DB_HOST"])])
+
+
+@unittest.skipIf(files.WINDOWS, "Windows has no modes of files")
+class ClosedToOtherAccounts(VariablesCase):
+    """What the other accounts of the computer may do with the directory of the records, the main
+    file, and the log and its index beside it."""
+
+    CLOSED = [0o700, 0o600, 0o600, 0o600]
+
+    def setUp(self):
+        super().setUp()
+        self.held = [self.path.parent, self.path, *(Path(f"{self.path}{end}")
+                                                    for end in ("-wal", "-shm"))]
+
+    def rights(self):
+        return [stat.S_IMODE(os.stat(path).st_mode) for path in self.held]
+
+    def open_up(self, directory=0o755, file=0o644):
+        for path in self.held:
+            os.chmod(path, directory if path.is_dir() else file)
+
+    def import_one(self, name, value, **more):
+        return self.variables.take("acme", "dev", [{"line": 1, "name": name, "value": value}],
+                                   "command", {name: self.revision(name)}, **more)
+
+    def test_the_files_are_closed_to_other_accounts_before_the_first_value(self):
+        """And before every later one, since they can have been opened up again."""
+        seen = []
+        self.store._connection.set_trace_callback(
+            lambda statement: "the-value" in statement and seen.append(self.rights()))
+        for change in (lambda: self.set("DB_HOST", "the-value-1"),
+                       lambda: self.set("DB_HOST", "the-value-2", revision=1),
+                       lambda: self.import_one("QUERY", "the-value-3"),
+                       lambda: self.import_one("QUERY", "the-value-4")):
+            self.open_up()
+            change()
+            self.assertTrue(seen, "a value was written")
+            self.assertEqual([rights for rights in seen if rights != self.CLOSED], [])
+            seen.clear()
+            self.assertEqual(self.rights(), self.CLOSED)
+
+    def test_the_two_files_that_sqlite_makes_anew_have_the_rights_of_the_main_one(self):
+        self.open_up()
+        self.set("DB_HOST", "one")
+        self.store.close()
+        for path in self.held[2:]:
+            path.unlink(missing_ok=True)
+        self.addCleanup(os.umask, os.umask(0))
+        store = self.opened()
+        self.assertEqual(self.rights(), self.CLOSED)
+        self.assertEqual(store.variables.value("acme", "dev", "DB_HOST"), ("one", 1))
+
+    def test_a_directory_that_was_open_is_told_once(self):
+        for number, (directory, told) in enumerate((
+                (0o700, False), (0o755, True), (0o700, False), (0o710, True), (0o702, True))):
+            self.open_up(directory)
+            self.set("DB_HOST", str(number), revision=self.revision("DB_HOST"))
+            self.assertEqual(self.rights(), self.CLOSED)
+            self.assertIs(self.variables.narrowed(), told, oct(directory))
+            self.assertIs(self.variables.narrowed(), False, "once")
+
+    def test_what_writes_no_value_leaves_the_rights_as_they_are(self):
+        self.set("DB_HOST", "one")
+        self.open_up()
+        self.assertEqual(self.set("DB_HOST", "one", revision=1), "same")
+        self.assertEqual(self.import_one("DB_HOST", "two", dry=True)["changed"], ["DB_HOST"])
+        self.refused((409, "changed_since"), self.set, "DB_HOST", "two")
+        self.assertEqual(self.rights(), [0o755, 0o644, 0o644, 0o644])
+        self.assertIs(self.variables.narrowed(), False)
+
+    def test_no_value_is_written_where_the_files_cannot_be_closed_but_one_is_removed_there(self):
+        """The records can be another account's, and there are disks that keep no rights of files:
+        some refuse to change them, and some do as if they had."""
+        self.set("DB_HOST", "one")
+        for closes, says in (
+                (mock.Mock(side_effect=PermissionError(errno.EPERM, "Not permitted", "/x")),
+                 "/x cannot be used: Not permitted"),
+                (mock.Mock(), f"{self.path.parent} cannot be used: other accounts of this computer "
+                              "can use it too, and the disk keeps no rights of files")):
+            self.open_up()
+            before = self.rows()
+            with mock.patch.object(os, "chmod", closes):
+                for change in (lambda: self.set("DB_HOST", "two", revision=1),
+                               lambda: self.set("QUERY", "x"),
+                               lambda: self.import_one("DB_HOST", "two")):
+                    with self.assertRaises(PermissionError) as caught:
+                        change()
+                    self.assertEqual(paths.refused(caught.exception), says)
+                    self.assertEqual(self.rows(), before)
+            self.assertIs(self.variables.narrowed(), False)
+        with mock.patch.object(os, "chmod", closes):
+            self.variables.remove("acme", "dev", "DB_HOST", "page", 1)
+        self.assertEqual(self.names(), [("default", [])])
+
+    def test_records_without_a_log_are_closed_too(self):
+        self.store._connection.execute("PRAGMA journal_mode = DELETE")
+        self.held = self.held[:2]
+        self.open_up()
+        self.set("DB_HOST", "one")
+        self.assertEqual(self.rights(), self.CLOSED[:2])
+
+    def test_on_windows_nothing_is_changed_and_nothing_is_told(self):
+        self.open_up()
+        with mock.patch.object(files, "WINDOWS", True):
+            self.set("DB_HOST", "one")
+        self.assertEqual(self.rights(), [0o755, 0o644, 0o644, 0o644])
+        self.assertIs(self.variables.narrowed(), False)
 
 
 class OlderRecords(VariablesCase):
