@@ -11,7 +11,7 @@ import math
 import subprocess
 import time
 from pathlib import Path
-from typing import Collection, Iterable
+from typing import Collection, Iterable, Iterator
 
 from jobos import programs, ring
 from jobos.server.archive import Archive, ffmpeg_input
@@ -221,9 +221,10 @@ def holding(store: Store, job: str, at: int,
     calling code and raises `TypeError`: a text is a collection too, and would choose every
     client whose identifier is a part of it.
 
-    The picture of a moment (`frame`) and the recording that is played from it
+    The picture of a second (`frame`) and the recording that is played from it
     (`play.recording`) are both taken from these segments, so the two agree on the computer
-    and on the file that are meant.
+    and on the file that are meant. The picture of an exact moment can be of another file, the
+    one in which it was read, which shows the same seconds.
     """
     if isinstance(clients, str):
         raise TypeError("clients is a collection of client identifiers, as a list of one "
@@ -278,7 +279,59 @@ def holding(store: Store, job: str, at: int,
     return files
 
 
-def frame(store: Store, archive: Archive, job: str, at: int,
+def moment(text: str) -> float:
+    """The moment that a text names for `frame`, in seconds since 1970: a whole number as it is,
+    and one with a fraction as a `float`, rounded to the thousandth. Raises `ValueError` for any
+    other text, and for a number with a fraction that has more than `END_DIGITS` digits before
+    it."""
+    try:
+        return int(text)
+    except ValueError:
+        exact = float(text)
+    if not abs(exact) < 10 ** END_DIGITS:       # which `nan` is not either
+        raise ValueError(f"not a moment: {text}")
+    return round(exact, 3)
+
+
+def _read_at(store: Store, job: str, at: float,
+             clients: Collection[str] | None) -> dict | None:
+    """The segment in which a picture was read for its words at exactly the moment `at`, for
+    the pairings `clients` or without them for every one. None where there is none, and where
+    two computers have one each: the moment does not say then whose screen is meant.
+
+    Two files of one computer can have one each as well, the last picture of the one and the
+    first of the next. It is the file that began first then (`screen_text.Texts.source`).
+    """
+    read = store.screen_text.source(job, at, clients)
+    if read is None:
+        return None
+    stands = computers(store.clients())
+    others = [client for client, computer in stands.items()
+              if computer != stands[read[0]] and (clients is None or client in clients)]
+    if store.screen_text.source(job, at, others) is not None:
+        return None
+    return store.segment(*read)
+
+
+def _files(store: Store, job: str, at: float,
+           clients: Collection[str] | None) -> Iterator[dict]:
+    """The segments that are asked for the picture of the moment `at`, one after the other.
+
+    For a whole second they are those of `holding`. For an exact moment the one in which a
+    picture was read then comes before them. `holding` need not name it: of two files that
+    overlap it takes the one that began later, and it takes a recording for stopped at the end
+    that its computer reported, after which a picture can still have been taken.
+
+    `holding` is asked for the second in which the moment lies. A reported end is a whole
+    second too, and the recording may have gone on until that second was over.
+    """
+    read = None if isinstance(at, int) else _read_at(store, job, at, clients)
+    if read is not None:
+        yield read
+    yield from holding(store, job, math.floor(at), clients)
+
+
+def frame(store: Store, archive: Archive, job: str, at: float,
           clients: Collection[str] | None = None, width: int | None = None,
           ffmpeg: str = "ffmpeg") -> bytes:
     """The screen of the job's computer at the moment `at`, as a JPEG.
@@ -289,8 +342,14 @@ def frame(store: Store, archive: Archive, job: str, at: int,
     follow those of another there, it can be of either. A file that the server has deleted,
     because video is kept for a limited time, is answered with the error `not_kept`, and so
     is a moment of a stretch that a person had deleted (`absent`).
+
+    An `int` asks for a second, and a `float` for an exact moment, to the thousandth of a
+    second. One that ends in `.0` is exact as well, because the pictures that are read mostly
+    lie on a whole second of their file. Where a picture was read for its words at exactly the
+    moment (`screen_text`), the answer is that very picture, or `not_kept` where the server has
+    deleted its file.
     """
-    for segment in holding(store, job, at, clients):
+    for segment in _files(store, job, at, clients):
         if segment["pruned_at"] is not None:
             raise TimelineError("not_kept", "the picture of that time is no longer kept; "
                                 "the server's setting keep_video_days says for how many "
@@ -299,7 +358,7 @@ def frame(store: Store, archive: Archive, job: str, at: int,
         picture = cut_frame(path, at - segment["start"], width, ffmpeg)
         if picture:
             return picture
-    raise absent(store, job, at, clients, "the recording had stopped by that moment")
+    raise absent(store, job, math.floor(at), clients, "the recording had stopped by that moment")
 
 
 def cut_frame(path: Path, offset: float, width: int | None, ffmpeg: str) -> bytes:

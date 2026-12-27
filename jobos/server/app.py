@@ -22,8 +22,12 @@ For the owner, with the owner token and from this computer only:
                                               `after`, those above that arrival in the order
                                               of their arrival, `limit` of them at most
     GET  /v1/owner/jobs/<job>/timeline        stretches of recording
-    GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; `client`,
-                                              once or more, names the pairings to look in
+    GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG: at a whole
+                                              second, or with a fraction such as `.204` or
+                                              `.000` at exactly that moment, which gives the
+                                              picture that was read then for its words;
+                                              `client`, once or more, names the pairings to
+                                              look in
     GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each
                                               with whether the job's notes hold a record
                                               of it
@@ -367,9 +371,13 @@ class Service:
 
     def frame(self, job: str, query: dict[str, list[str]]) -> bytes:
         self.store.job(job)
-        at = _number(query, "at")
-        if at is None:
+        if "at" not in query:
             raise Refusal(400, "bad_query", "at, the moment in seconds since 1970, is required")
+        try:
+            at = timeline.moment(query["at"][0])
+        except ValueError:
+            raise Refusal(400, "bad_query", "at is a number of seconds since 1970, such as "
+                                            "1773496890 or 1773496890.204") from None
         width = _number(query, "width")
         if width is not None and not 16 <= width <= 7680:
             raise Refusal(400, "bad_query", "width is between 16 and 7680 pixels")
