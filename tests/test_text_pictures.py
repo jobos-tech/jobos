@@ -77,14 +77,12 @@ class WhatIsChecked(InADirectory):
 
 class HowItIsRun(InADirectory):
     def test_ffmpeg_is_the_one_of_the_settings_and_is_given_the_file_as_a_recording(self):
-        """And nothing of what it prints is kept: a message can name what the file holds."""
-        with mock.patch.object(text_pass.subprocess, "run") as run:
+        """`engines.run` starts it, so that it ends with the process that waits for it."""
+        with mock.patch.object(text_pass.engines, "run") as run:
             self.assertIsNone(text_pass.get_out(self.root / "v.mkv", self.root, "/a/place/ffmpeg"))
-        [[command], given] = run.call_args
+        [[command], _] = run.call_args
         self.assertEqual(command[0], "/a/place/ffmpeg")
         self.assertIn(" ".join(ffmpeg_input(self.root / "v.mkv")), " ".join(command))
-        self.assertEqual({given[name] for name in ("stdin", "stdout", "stderr")},
-                         {subprocess.DEVNULL})
 
     def test_an_ffmpeg_that_is_not_there_is_no_fault_of_the_recording(self):
         with self.assertRaises(OSError):

@@ -19,12 +19,12 @@ where it is.
 
 from __future__ import annotations
 
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from jobos import programs
+from jobos.server import engines
 from jobos.server.archive import ffmpeg_input
 
 KEPT = 80
@@ -77,24 +77,22 @@ def get_out(path: Path, directory: Path, ffmpeg: str) -> Pictures | None:
     passed over, so that a file of key frames alone gives no more pictures than any other.
 
     Raises OSError where ffmpeg cannot be started, which is no fault of the recording. What ffmpeg
-    prints goes nowhere, and its status is not asked for: of a file that was cut off by a loss of
-    power it gives the pictures that are there, and complains.
+    prints is dropped, and its status is not asked for: of a file that was cut off by a loss of
+    power it gives the pictures that are there, and complains. `engines.stop_children` ends it.
     """
     keys = ("[0:v:0]select='isnan(prev_selected_t)+gte(t-prev_selected_t,4)',split[a][b];"
             "[b]scale=ceil(iw/12):ceil(ih/12):flags=area,format=gray,split[c][d]")
     each = ("-frames:v", str(KEPT), "-fps_mode", "passthrough", "-threads", "1")
     # The name of the pictures is a pattern to ffmpeg, in which a percent sign is written twice.
     pictures = str(directory).replace("%", "%%")
-    subprocess.run(
+    engines.run(
         [programs.find(ffmpeg) or ffmpeg, "-v", "error", "-nostdin", "-filter_complex_threads",
          "1", "-threads", "1", "-skip_frame", "nokey", *ffmpeg_input(path),
          "-filter_complex", keys,
          "-map", "[a]", *each, "-c:v", "mjpeg", "-q:v", "4", str(Path(pictures, "%03d.jpg")),
          "-map", "[c]", *each, "-f", "rawvideo", str(directory / "small.gray"),
          "-map", "[d]", *each, "-enc_time_base", "1:1000000", "-f", "framecrc",
-         str(directory / "times.txt")],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        **programs.quiet())
+         str(directory / "times.txt")])
     return _got_out(directory)
 
 
