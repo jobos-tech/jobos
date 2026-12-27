@@ -12,7 +12,8 @@ Who did what, it leaves to its reader. The text is made of these:
 
 - A *scene* is a run of pictures that show much the same (`_scenes`).
 - The *desktop's own* lines stand there whatever window is in front, as a panel with its clock does
-  (`_desktop`). They are told nowhere.
+  (`_desktop`). They are told nowhere. A stretch of some minutes has too few windows to tell them
+  by, so they are learned from the time around it as well, of which nothing else is used.
 - A *row* is what stands side by side on the screen (`_rows`). So a menu is one row and not eight,
   and a table comes back in its rows.
 - The *title* of a scene is the topmost row of its first picture. That is mostly the title of a
@@ -139,7 +140,10 @@ def tell(asked: dict, room: int = ROOM) -> str:
       `lines` (`screen_text.Texts.recording`);
     - `recorded`, `deleted`, `unread` and `failed`, each a list of stretches as pairs of their ends,
       in the order of time and cut to what was asked;
-    - `meetings`, as `meetings.shown` gives them.
+    - `meetings`, as `meetings.shown` gives them;
+    - `around`, which can be missing: those of its pictures that were read and whose stretches lie
+      shortly before or after what was asked, in the form and the order of `pictures`. The
+      desktop's own lines are learned from them as well, and nothing is told of them.
 
     With several computers each has its name as a heading and the same room. No more than
     `COMPUTERS` of them are told, those that were recorded for the longest time, and a last row
@@ -151,7 +155,7 @@ def tell(asked: dict, room: int = ROOM) -> str:
         ends - begins for begins, ends in computer["recorded"]))[:COMPUTERS]
     computers = [computer for computer in asked["computers"]
                  if any(computer is one for one in longest)]
-    entries = [_entries(computer["pictures"], asked["start"], asked["end"])
+    entries = [_entries(computer, asked["start"], asked["end"])
                for computer in computers]
     _share(entries)
     last, others = [], len(asked["computers"]) - len(computers)
@@ -288,12 +292,19 @@ def _title(rows: list[_Row]) -> str:
     return rows[0].text if rows else NO_WORDS
 
 
-def _entries(pictures: list[dict], start: float, end: float) -> list[_Entry]:
+def _entries(computer: dict, start: float, end: float) -> list[_Entry]:
     """The entries of one computer, cut to the stretch from `start` to `end`, before anything is
     told of them. A scene goes into the entry of the one before it where it has the same title and
-    begins no more than `APART` seconds later."""
+    begins no more than `APART` seconds later.
+
+    The desktop's own lines come from the scenes of the stretch and of the time around it, in one
+    order of time: a window that stood there before the stretch began is one scene with what the
+    stretch shows of it.
+    """
+    pictures, around = computer["pictures"], computer.get("around")
     scenes = _scenes(pictures)
-    desktop = _desktop(scenes)
+    desktop = _desktop(_scenes(sorted([*around, *pictures], key=lambda picture: picture["from"]))
+                       if around else scenes)
     entries: list[_Entry] = []
     for scene in scenes:
         seen = [(picture, _rows(picture["lines"], desktop)) for picture in scene]
