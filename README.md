@@ -39,7 +39,7 @@ exist so far.
 
 | System | Besides ffmpeg | Tried on |
 |---|---|---|
-| Linux with X11 | `pactl`, `xdpyinfo` | Debian 13 with Xfce, before the recorder took ten pictures a second |
+| Linux with X11 | `pactl`, `xdpyinfo` | Debian 13 with Xfce |
 | Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, and no other Wayland desktop |
 | Windows | nothing | Windows 11, without a graphics chip |
 | macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](helpers/macos/README.md)) | macOS 27.2 on Apple silicon |
@@ -522,14 +522,15 @@ on yours:
 ssh -L 8760:127.0.0.1:8760 SERVER
 ```
 
-The page was tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME, in
-Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a
+The page was tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME,
+in Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a
 moment that was clicked, the recording played from there, and a meeting with its transcript beside
-the player. In Chrome on macOS all of this but the meeting was tried. What the page has gained
-since, such as one bar for a computer that was paired again, a recording that plays on over the new
-pairing, and the step of ten minutes with Shift, has run in Chrome and Firefox without a window,
-against recordings that were made for the test. The page has not been tried through a forwarded
-port.
+the player. In Chrome on macOS all of this but the meeting was tried. In that Firefox the bar of a
+computer that was paired several times, the keys of a bar, a link to a moment that was kept from
+before, and a recording that plays on into the next one were tried as well, before the repair that
+leaves a key with Alt, Ctrl or the command key to the browser. What the page has gained since, such
+as a recording that plays on over a new pairing, has run without a window only, against recordings
+that were made for the test. The page has not been tried through a forwarded port.
 
 ## Meetings and transcripts
 
@@ -659,8 +660,9 @@ ends with status 1. Install it anew.
 
 [`examples/jobos-engine-fixed`](examples/jobos-engine-fixed) is a whole package in two files to
 copy from. It recognizes nothing: of each side of a meeting it says the same few words, where the
-sound of that side begins. It was installed with uv beside a JobOS on Debian 13 and on macOS 27.2.
-The interface between JobOS and an engine may change until JobOS has a first release.
+sound of that side begins. It was installed with uv beside a JobOS on Debian 13 and on macOS 27.2,
+before the repair after which JobOS reads what each installed package registers by itself. The
+interface between JobOS and an engine may change until JobOS has a first release.
 
 A package can also add a pass: work that the server does with the recordings as they arrive, beside
 finding meetings and making transcripts. The package names it in the entry-point group
@@ -676,9 +678,10 @@ settings name. A pass runs with the server's rights, sees every recording of eve
 the owner token, so install one as you would install any program that you give those rights.
 [`docs/passes.md`](docs/passes.md) says how a pass is written, and
 [`examples/jobos-pass-minutes`](examples/jobos-pass-minutes) is a whole package to copy from: it
-keeps how many minutes were recorded for each job on each day. The interface between JobOS and a
-pass may change until JobOS has a first release, and no pass of a package has been installed beside
-a real JobOS yet.
+keeps how many minutes were recorded for each job on each day. It was installed with uv beside a
+JobOS on Debian 13, before the same repair, and counted the recordings that the server had and
+those that arrived afterward. No pass has been tried on macOS or Windows. The interface between
+JobOS and a pass may change until JobOS has a first release.
 
 ## Tasks
 
@@ -1521,10 +1524,12 @@ those of your account: it can see the screen, hear the microphone and what the c
 read and send your files, whatever it was made for. So install one as you would install any program
 that you give those rights. [`docs/capture.md`](docs/capture.md) says how a capture module is
 written, and [`examples/jobos-capture-pattern`](examples/jobos-capture-pattern) is a whole package
-to copy from: it records a test picture and a tone. The interface between the recorder and a capture
-module may change until JobOS has a first release. The example has recorded for some seconds in the
-tests of JobOS on Linux. No capture module of a package has been installed beside a real JobOS yet,
-and none has been tried on macOS or Windows.
+to copy from: it records a test picture and a tone. It was installed with uv beside a JobOS on
+Debian 13 and recorded in a second copy of JobOS that knew nothing of a desktop, and the server
+showed and played its picture and its tone. That was before two repairs: JobOS now reads what each
+installed package registers by itself, and the recorder itself holds every module to the pairing
+and the pause. No capture module of a package has been tried on macOS or Windows. The interface
+between the recorder and a capture module may change until JobOS has a first release.
 
 `jobos --home DIR` before any command, like the variable `JOBOS_HOME`, puts the three directories
 under `DIR`. That is how a second, separate copy of JobOS runs on one account. It has a pairing,
