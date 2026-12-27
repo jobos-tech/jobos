@@ -10,9 +10,10 @@ An engine, as `choose` gives it out, is an object with
                 "left": x, "top": y, "width": w, "height": h}` with whole numbers in pixels
                 of the picture; an empty list for a picture without words
 
-The names `rapidocr` and `tesseract` are kept for engines of JobOS itself. A Python package
-adds an engine by naming it in the entry-point group `jobos.text_engines`, in its
-`pyproject.toml` for one:
+`rapidocr` is built in and is used where the settings name no engine: the Python package of that
+name with `onnxruntime`. JobOS brings neither and says how to install them. The name `tesseract`
+is kept for a second engine of JobOS itself. A Python package adds an engine by naming it in the
+entry-point group `jobos.text_engines`, in its `pyproject.toml` for one:
 
     [project.entry-points."jobos.text_engines"]
     fixed-lines = "jobos_text_engine_fixed:FixedLines"
@@ -47,8 +48,11 @@ an engine read a picture whose words are known before the first picture of a rec
 
 from __future__ import annotations
 
+import hashlib
 import importlib.resources
+import importlib.util
 import logging
+import math
 import operator
 import os
 import re
@@ -74,6 +78,15 @@ OFF = "off"
 BUILT_IN = ("rapidocr", "tesseract")
 """The names of the engines of JobOS itself. The first is used where the settings name none."""
 
+MEASURED = "3.10.1"
+"""The version of the package `rapidocr` that JobOS is made for. How well it reads and what that
+costs was measured with it, and its settings, the names of its models and the place of its list
+of checksums are those that `Rapidocr` knows."""
+
+PACKAGES = (f"rapidocr=={MEASURED}", "onnxruntime")
+"""What `Rapidocr` needs, as an installer is given it. The package `rapidocr` can run its models
+with several libraries and requires none of them."""
+
 PROBE = "probe.jpg"
 """The picture with known words, a file beside this module."""
 
@@ -93,6 +106,11 @@ class EngineError(Exception):
     """A recognizer that does not work, or that failed on a picture. Its text is one sentence for
     a person. For an error that the engine's own code raised it names the kind of that error and
     never holds its text, and it holds nothing that a program printed."""
+
+
+class _Broken(Exception):
+    """A built-in engine that does not work, for a reason that JobOS has a sentence for. Its text
+    is that sentence."""
 
 
 class _Form(Exception):
@@ -161,9 +179,58 @@ def _lines(given: object, width: int, height: int) -> list[dict]:
 
 
 class Engine:
-    """An engine as `choose` gives it out: under the name of the registry, whatever name the
-    package's own object has, and with a `read` whose answer is checked and which raises nothing
-    but `EngineError`."""
+    """An engine as `choose` gives it out, with a `read` whose answer is checked and which raises
+    nothing but `EngineError`. The built-in engines are classes made from this one, and
+    `Packaged` is the engine of a package."""
+
+    name: str
+    model: str | None = None
+
+    def missing(self) -> str | None:
+        raise NotImplementedError
+
+    def _given(self, path: Path) -> object:
+        """What the recognizer returns for the picture at `path`, not yet checked."""
+        raise NotImplementedError
+
+    def unfit(self) -> str | None:
+        """Why the engine is not to be used although it has read a picture, as one sentence;
+        None where nothing speaks against it. It is asked after such a reading."""
+        return None
+
+    def read(self, path: Path | str) -> list[dict]:
+        return self._read(Path(path), "a picture")
+
+    def _read(self, path: Path, picture: str) -> list[dict]:
+        """The lines in the picture at `path`, which the sentence of a failure calls
+        `picture`."""
+        try:
+            return self._answer(path)
+        except _Broken as broken:
+            said = str(broken)
+        except _Form as wrong:
+            said = (f"{self.name} gave something else than a list of lines, each with `text`, "
+                    f"`left`, `top`, `width` and `height`: {wrong}.")
+        except BaseException as error:
+            said = f"{self.name} failed on {picture}: {type(error).__name__}."
+        # Raised out here, the sentence does not carry the error with it that it stands for.
+        raise EngineError(said)
+
+    def _answer(self, path: Path) -> list[dict]:
+        width, height = size(path)
+        there = set(os.listdir(path.parent))
+        try:
+            given = self._given(path)
+        finally:
+            for name in os.listdir(path.parent):
+                if name.startswith(path.name) and name not in there:
+                    _remove(path.with_name(name))
+        return _lines(given, width, height)
+
+
+class Packaged(Engine):
+    """An engine of an installed package: under the name of the registry, whatever name the
+    package's own object has."""
 
     def __init__(self, entry: engines.Entry, made: Any):
         self.name = entry.name
@@ -180,32 +247,8 @@ class Engine:
                                     f"missing: {engines._said(error)}")
         return str(missing) if missing else None
 
-    def read(self, path: Path | str) -> list[dict]:
-        return self._read(Path(path), "a picture")
-
-    def _read(self, path: Path, picture: str) -> list[dict]:
-        """The lines in the picture at `path`, which the sentence of a failure calls
-        `picture`."""
-        try:
-            return self._answer(path)
-        except _Form as wrong:
-            said = (f"{self.name} gave something else than a list of lines, each with `text`, "
-                    f"`left`, `top`, `width` and `height`: {wrong}.")
-        except BaseException as error:
-            said = f"{self.name} failed on {picture}: {type(error).__name__}."
-        # Raised out here, the sentence does not carry the error with it that it stands for.
-        raise EngineError(said)
-
-    def _answer(self, path: Path) -> list[dict]:
-        width, height = size(path)
-        there = set(os.listdir(path.parent))
-        try:
-            given = self._made.read(path)
-        finally:
-            for name in os.listdir(path.parent):
-                if name.startswith(path.name) and name not in there:
-                    _remove(path.with_name(name))
-        return _lines(given, width, height)
+    def _given(self, path: Path) -> object:
+        return self._made.read(path)
 
 
 def _remove(path: Path) -> None:
@@ -215,6 +258,153 @@ def _remove(path: Path) -> None:
         files.remove(path)
     except OSError:
         pass
+
+
+# The built-in engines
+
+def _with_line(said: str, anew: str | None = None) -> str:
+    """`said`, then the line that installs `PACKAGES` (`engines.line_for`), then what a person
+    has to know before they run it, where there is something to know."""
+    line = engines.line_for(*PACKAGES, anew=anew)
+    return " ".join(filter(None, [said, line, engines._left_out(), engines.before_install()]))
+
+
+def _version(package: str) -> str | None:
+    """The version of an installed package, None where its metadata does not say it."""
+    from importlib import metadata      # imported here, because that takes long
+    try:
+        return metadata.version(package)
+    except Exception:
+        return None
+
+
+class Rapidocr(Engine):
+    """The Python package `rapidocr`, which finds the lines in a picture with one network and
+    reads each with another, on the processor.
+
+    It runs with the settings with which it was measured, which are the package's own but for
+    two. It gets one thread. And it does not look for lines that stand upside down, because that
+    step takes upright lines of a screen for such ones and turns them, and they are then dropped
+    as unreadable.
+
+    Three things are seen to here:
+
+    - The package brings its models and has a list of their checksums. One that is missing or
+      damaged it fetches from the network as soon as it is asked to load it. So the models are
+      held against that list first, and where they are not whole the package is not even imported.
+    - After the picture with known words the loaded models are asked how many threads they take
+      (`unfit`).
+    - The package makes a picture smaller that is wider than `WIDEST`. A screen of twice the
+      density loses nothing by that, but the letters of two screens side by side would be left
+      with half their size. So a picture that is more than twice as wide as it is high is read in
+      pieces. A word that lies across the edge of two pieces can be lost.
+    """
+
+    name = BUILT_IN[0]
+
+    SETTINGS = {"EngineConfig.onnxruntime.intra_op_num_threads": 1,
+                "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+                "Global.log_level": "error"}
+
+    MODELS = ("PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx")
+    """The models that the package loads with these settings: the one that finds the lines and
+    the one that reads them. They lie in its directory `models`."""
+
+    CHECKSUMS = "default_models.yaml"
+    """The package's list, a file in its directory. For each model it has the address that the
+    model is fetched from, which ends with the name of the model's file, and on the next line
+    the checksum."""
+
+    WIDEST = 2000
+    """The greatest width in pixels at which the package leaves a picture as large as it is."""
+
+    def __init__(self, settings: dict):
+        self.model = _version(self.name)
+        self._loaded: Any = None
+
+    def missing(self) -> str | None:
+        if engines._importable("rapidocr") and engines._importable("onnxruntime"):
+            return None
+        return _with_line("No text recognition is installed. Install it with:")
+
+    def _whole(self) -> bool:
+        """Whether each of the package's models is as the package's own list has it. Where the
+        list or a model is not where it is known to be, that cannot be told, and the answer is
+        no."""
+        try:
+            [package] = importlib.util.find_spec("rapidocr").submodule_search_locations
+            listed = re.findall(r"^ +model_dir: \S+/(\S+)\n +SHA256: (\w+)$",
+                                Path(package, self.CHECKSUMS).read_text(encoding="utf-8"),
+                                re.MULTILINE)
+            for name in self.MODELS:
+                with open(Path(package, "models", name), "rb") as model:
+                    if (name, hashlib.file_digest(model, "sha256").hexdigest()) not in listed:
+                        return False
+            return True
+        except Exception:
+            return False
+
+    def _load(self) -> Any:
+        """The package's recognizer, which loads a model when it first needs it."""
+        if not self._whole():
+            raise _Broken(_with_line(f"The models of {named(self)} are not whole: install it "
+                                     "again with:", anew="rapidocr"))
+        try:
+            import cv2
+            from rapidocr import RapidOCR
+            cv2.setNumThreads(1)
+            return RapidOCR(params=self.SETTINGS)
+        except (Exception, SystemExit) as error:
+            raise _Broken(f"{named(self)} is installed and could not be loaded: "
+                          f"{engines._said(error)}")
+
+    def _given(self, path: Path) -> list[dict]:
+        if self._loaded is None:
+            self._loaded = self._load()
+        width, height = size(path)
+        if width <= 2 * height:
+            return self._seen(str(path), 0)
+        import cv2
+        import numpy
+        # From the bytes, since OpenCV does not open every name that a file can have on Windows.
+        picture = cv2.imdecode(numpy.frombuffer(path.read_bytes(), numpy.uint8),
+                               cv2.IMREAD_COLOR)
+        count = max(2, math.ceil(width / self.WIDEST))
+        edges = [width * edge // count for edge in range(count + 1)]
+        return [line for left, right in zip(edges, edges[1:])
+                for line in self._seen(picture[:, left:right], left)]
+
+    def _seen(self, picture: Any, left: int) -> list[dict]:
+        """The lines that the package finds in a picture, or in the piece of one that begins at
+        `left`, each with the smallest box that holds its four corners."""
+        out = self._loaded(picture, use_cls=False)
+        found = []
+        for corners, text in zip(out.boxes, out.txts) if out.boxes is not None else ():
+            across, down = zip(*corners)
+            x, y = math.floor(min(across)), math.floor(min(down))
+            found.append({"text": text, "left": left + x, "top": y,
+                          "width": math.ceil(max(across)) - x,
+                          "height": math.ceil(max(down)) - y})
+        return found
+
+    def unfit(self) -> str | None:
+        """Says so where one of the two models may take more than one thread, or cannot be asked,
+        as in another version of the package."""
+        try:
+            for part in (self._loaded.text_det, self._loaded.text_rec):
+                taken = part.session.session.get_session_options()
+                if (taken.intra_op_num_threads, taken.inter_op_num_threads) != (1, 1):
+                    break
+            else:
+                return None
+        except AttributeError:
+            pass
+        return _with_line(f"{named(self)} does not keep to one thread, so JobOS does not use it. "
+                          f"JobOS is made for rapidocr {MEASURED}; install that with:")
+
+
+ENGINES = {Rapidocr.name: Rapidocr}
+"""The built-in engines, by their names. Each is made with the whole of the server's settings."""
 
 
 # The registry
@@ -247,7 +437,8 @@ def _unused(name: str, packages: list[str]) -> str | None:
 
 def _registry() -> list[engines.Entry]:
     """The registry, read anew. What cannot be read of it is said in the log."""
-    entries = [engines.Entry(name, engines.BUILT_IN) for name in BUILT_IN]
+    entries = [engines.Entry(name, engines.BUILT_IN, make=ENGINES.get(name))
+               for name in BUILT_IN]
     found, unread = [], None
     try:
         try:
@@ -281,7 +472,7 @@ def registered() -> list[engines.Entry]:
         return _known.entries
 
 
-def _made(entry: engines.Entry, given: dict) -> tuple[Engine | None, str | None]:
+def _made(entry: engines.Entry, given: dict) -> tuple[Packaged | None, str | None]:
     """The engine of a package's entry, or None and the sentence that says how it is broken.
     Whatever the package's code raises is caught, since it is not ours: also `SystemExit`, with
     which a module can end the server's process when it is imported."""
@@ -294,7 +485,7 @@ def _made(entry: engines.Entry, given: dict) -> tuple[Engine | None, str | None]
         made = make(given)
         lacks = [f"no method `{method}`" for method in ("missing", "read")
                  if not callable(getattr(made, method, None))]
-        engine = None if lacks else Engine(entry, made)
+        engine = None if lacks else Packaged(entry, made)
     except (Exception, SystemExit) as error:
         return None, _warn(entry.name, f"{who} could not be made: {engines._said(error)}")
     if lacks:
@@ -303,7 +494,7 @@ def _made(entry: engines.Entry, given: dict) -> tuple[Engine | None, str | None]
     return engine, None
 
 
-def _load(entry: engines.Entry, given: dict) -> tuple[Engine | None, str | None]:
+def _load(entry: engines.Entry, given: dict) -> tuple[Packaged | None, str | None]:
     """What `_made` gave for the entry when it was first chosen in this process: an engine is
     imported and made once, and one that is broken is not tried again."""
     with _known.lock:
@@ -336,9 +527,9 @@ def choose(settings: dict) -> tuple[Engine | None, str | None]:
                       "the server started is found when the server is started again.")
     if entry.unused:
         return None, f"The setting `screen_text.engine` is {name!r}. {entry.unused}"
-    if entry.point is None:
+    if not entry.make and not entry.point:
         return None, f"The text recognition {name} is not installed."
-    engine, broken = _load(entry, given)
+    engine, broken = (entry.make(settings), None) if entry.make else _load(entry, given)
     if engine is None:
         return None, broken
     missing = engine.missing()
@@ -355,7 +546,8 @@ def named(engine: Engine) -> str:
 
 def prove(engine: Engine, directory: Path | str) -> None:
     """Have the engine show that it works on this computer: that it reads one at least of the
-    words in the picture that JobOS brings. Raises `EngineError` where it does not.
+    words in the picture that JobOS brings, and that a built-in one then holds what it has to
+    (`Engine.unfit`). Raises `EngineError` where it does not.
 
     The picture is copied into `directory`, the working directory of the process that reads, and
     the copy is removed again.
@@ -374,17 +566,24 @@ def prove(engine: Engine, directory: Path | str) -> None:
     if KNOWN.isdisjoint(re.findall(r"\w+", " ".join(line["text"] for line in lines).lower())):
         raise EngineError(f"{engine.name} is installed, and reads none of the words in the "
                           "picture that JobOS tries it with.")
+    unfit = engine.unfit()
+    if unfit:
+        raise EngineError(unfit)
 
 
 def environment() -> dict[str, str]:
     """The variables that a process which reads pictures has in its environment from its start,
     because a library reads them when it is loaded.
 
-    The libraries that count their own threads get one. And a library that would fetch something
-    is sent to a proxy at which nobody listens, for every address: this is a second guard, beside
-    what each built-in engine does itself so that nothing is fetched.
+    The libraries that count their own threads get one. ONNX Runtime, which runs the models of
+    `rapidocr`, is told not to report its use to its maker: without that its published builds
+    send such reports from a thread of their own, and keep an identifier of the computer below
+    the person's home directory (the file `Privacy.md` in its package). And a library that would
+    fetch something is sent to a proxy at which nobody listens, for every address: this is a
+    second guard, beside what each built-in engine does itself so that nothing is fetched.
     """
-    one = ("OMP_NUM_THREADS", "OMP_THREAD_LIMIT", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+    one = ("OMP_NUM_THREADS", "OMP_THREAD_LIMIT", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+           "ORT_DISABLE_TELEMETRY")
     proxies = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
     return (dict.fromkeys(one, "1") | {"NO_PROXY": "", "no_proxy": ""}
             | {name: NOBODY for proxy in proxies for name in (proxy, proxy.lower())})

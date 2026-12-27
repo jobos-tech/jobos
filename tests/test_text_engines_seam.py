@@ -788,11 +788,12 @@ class WhatIsNotRead(unittest.TestCase):
 
 
 class Environment(unittest.TestCase):
-    def test_one_thread_and_a_proxy_at_which_nobody_listens(self):
+    def test_one_thread_no_reports_and_a_proxy_at_which_nobody_listens(self):
         nobody = "http://127.0.0.1:9"
         self.assertEqual(text_engines.environment(), {
             "OMP_NUM_THREADS": "1", "OMP_THREAD_LIMIT": "1", "OPENBLAS_NUM_THREADS": "1",
-            "MKL_NUM_THREADS": "1", "HTTP_PROXY": nobody, "HTTPS_PROXY": nobody,
+            "MKL_NUM_THREADS": "1", "ORT_DISABLE_TELEMETRY": "1",
+            "HTTP_PROXY": nobody, "HTTPS_PROXY": nobody,
             "ALL_PROXY": nobody, "http_proxy": nobody, "https_proxy": nobody, "all_proxy": nobody,
             "NO_PROXY": "", "no_proxy": ""})
 
