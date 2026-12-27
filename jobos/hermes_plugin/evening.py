@@ -7,6 +7,13 @@ that skill and, each time Hermes loads the plugin, brings one cron job of Hermes
 with the setting: the job is made, given another time, paused or resumed, and where nothing
 differs nothing is written. More than one job of the name is brought back to one.
 
+Hermes gives up a plugin whose `register` is not back within `plugins.load_timeout_seconds`,
+which is ten by default. Its gateway waits for that load while it reads its own settings, and
+holds a lock meanwhile that every call about cron jobs takes as well. A plugin that asks for its
+jobs in `register` waits there until it is given up, and that gateway has none of its tools. So
+`register` waits for nothing: it registers the skill, and starts a thread, `jobos-evening`, that
+brings the job in line. The thread can wait until the load is over, and nothing waits for it.
+
 A run ends with a message for the person, and Hermes sends it where the job has a delivery.
 The setting `deliver` names one. Where it is empty the job keeps what it has: a person can
 have named a delivery with Hermes's own command.
@@ -23,9 +30,11 @@ warning that says what could not be done.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -108,20 +117,53 @@ def is_between_runs(job: dict) -> bool:
 
 
 def arrange(ctx) -> None:
-    """Bring the cron job in line with the setting, and register the skill. Never raises.
+    """Register the skill, and start the thread that brings the cron job in line. This is what
+    `register` does for the daily pass. It waits for nothing and never raises.
 
-    A pass that is off is paused before the skill is registered, so that it is off whatever
-    comes of the skill. A job is made only after the skill is registered: a job without its
-    skill would run a prompt that points at nothing. Where Hermes holds more than one job
-    of the pass's name, a time brings them back to one before that one is brought in line.
+    The skill cannot wait for the thread: a run of the job is given it by its name right after
+    the load. The thread runs in a copy of the context that `register` is called in, because
+    Hermes keeps there which agent's home it works for, and a thread that a plugin starts does
+    not have that by itself.
+
+    The thread does its work once, and the next load is the next attempt. It keeps no process
+    alive. One that ends before the thread is done leaves the job as it was until the next
+    load, and one that ends between the removal of an earlier version's job and the making of
+    the new one leaves none until the next load, which makes it.
+    """
+    skilled = False
+    try:
+        ctx.register_skill(SKILL, Path(__file__).parent / "skills" / SKILL / "SKILL.md")
+        skilled = True
+    except Exception as error:
+        could_not("register the skill jobos:evening", error)
+    try:
+        threading.Thread(target=contextvars.copy_context().run, args=(bring_in_line, ctx, skilled),
+                         name=NAME, daemon=True).start()
+    except Exception as error:
+        could_not(f"start the thread that brings the cron job {NAME} in line", error)
+
+
+def could_not(do: str, error: Exception) -> None:
+    """The warning in which everything ends that fails here."""
+    log.warning("The JobOS plugin could not %s (%s: %s). Its tools work all the same.",
+                do, type(error).__name__, error)
+
+
+def bring_in_line(ctx, skilled: bool) -> None:
+    """Bring the cron job in line with the setting. This is the work of the thread, and every
+    call about cron jobs is made here. Never raises.
+
+    `skilled` says whether the skill is registered. A pass that is off is paused whatever came
+    of the skill. A job is made only with it: a job without its skill would run a prompt that
+    points at nothing. Where Hermes holds more than one job of the pass's name, a time brings
+    them back to one before that one is brought in line.
     """
     doing = "tell whether a scheduled run is executing"
     try:
         run = getattr(ctx, "current_cron_execution", None)
         wanted = None
         # Hermes loads the plugins again for every run of a job. Inside a run the job is
-        # left as it is, since making one is refused there, and the skill alone is
-        # registered: the run is given it by its name.
+        # left as it is, since making one is refused there.
         if run is None or run() is None:
             doing = "read the setting `evening`"
             setting = ctx.get_config("evening", default="")
@@ -136,9 +178,7 @@ def arrange(ctx) -> None:
                 for job in ctx.cron.list_jobs():
                     if job["name"] == NAME and job["state"] != "paused":
                         ctx.cron.pause(job["id"], reason=PAUSED)
-        doing = "register the skill jobos:evening"
-        ctx.register_skill(SKILL, Path(__file__).parent / "skills" / SKILL / "SKILL.md")
-        if wanted is None:          # a run of a job, or a pass that is off
+        if wanted is None or not skilled:   # a run of a job, a pass that is off, or no skill
             return
         doing = "read the setting `deliver`"
         # As text and without spaces around it, which is how Hermes keeps a delivery. Any
@@ -189,5 +229,4 @@ def arrange(ctx) -> None:
             doing = f"resume the cron job {NAME}"
             ctx.cron.resume(job["id"])
     except Exception as error:      # the tools are registered whatever happens here
-        log.warning("The JobOS plugin could not %s (%s: %s). Its tools work all the same.",
-                    doing, type(error).__name__, error)
+        could_not(doing, error)

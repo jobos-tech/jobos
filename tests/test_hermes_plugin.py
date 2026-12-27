@@ -22,6 +22,7 @@ from jobos.server import retention, run
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 from tests.proof_stand_in import proof
+from tests.test_hermes_plugin_evening import load
 
 FFMPEG = shutil.which("ffmpeg")
 MANIFEST = Path(hermes_plugin.__file__).with_name("plugin.yaml")
@@ -138,7 +139,7 @@ class Manifest(unittest.TestCase):
 
     def test_it_declares_the_tools_that_are_registered(self):
         context = Context({})
-        hermes_plugin.register(context)
+        load(context)
         self.assertEqual(self.under("provides_tools"), list(context.tools))
         self.assertEqual({toolset for toolset, _, _ in context.tools.values()}, {"jobos"})
         for name, (_, schema, _) in context.tools.items():
@@ -162,7 +163,7 @@ class Manifest(unittest.TestCase):
     def test_no_tool_takes_a_job(self):
         """One agent serves one job. A tool that took a job as an argument would reach others."""
         context = Context({})
-        hermes_plugin.register(context)
+        load(context)
         self.assertIn("jobos_screen", context.tools)
         for _, schema, _ in context.tools.values():
             self.assertNotIn("job", schema["parameters"]["properties"], schema["name"])
@@ -221,7 +222,7 @@ class Tools(unittest.TestCase):
 
     def call(self, name, settings=None, **args):
         context = Context(self.settings if settings is None else settings)
-        hermes_plugin.register(context)
+        load(context)
         # Hermes passes what it knows of the call as keywords.
         answer = context.tools[name][2](args, task_id="t1", session_id="s1")
         self.assertIsInstance(answer, str)
@@ -627,7 +628,7 @@ class Tools(unittest.TestCase):
 
     def test_the_settings_are_read_at_every_call(self):
         context = Context(dict(self.settings))
-        hermes_plugin.register(context)
+        load(context)
         handler = context.tools["jobos_computers"][2]
         self.assertEqual(json.loads(handler({}))["job"], "acme")
         context.settings["job"] = "globex"
@@ -774,7 +775,7 @@ class Wired(unittest.TestCase):
 
     def call(self, name, change, **args):
         context = Context(self.settings | change)
-        hermes_plugin.register(context)
+        load(context)
         return json.loads(context.tools[name][2](args))
 
 
@@ -854,7 +855,7 @@ class WhereTheServerListens(Wired):
     def test_host_and_port_are_read_from_the_file_at_every_call(self):
         self.wrote()
         context = Context(self.settings)
-        hermes_plugin.register(context)
+        load(context)
         handler = context.tools["jobos_computers"][2]
         self.assertEqual(json.loads(handler({})), self.ANSWERED)
         self.assertEqual(self.asked_at(), {("127.0.0.1", 8899)},
@@ -1012,7 +1013,7 @@ class BesideTheTools(Wired):
 
     def test_settings_that_cannot_be_read_are_told_in_an_error_and_nothing_is_sent(self):
         context = Context(self.settings)
-        hermes_plugin.register(context)
+        load(context)
         context.get_config = mock.Mock(side_effect=OSError("config.yaml cannot be read"))
         for name, args in EVERY_TOOL:
             with self.subTest(tool=name):
@@ -1034,7 +1035,7 @@ class BesideTheTools(Wired):
             side_effect=TypeError("unexpected keyword argument 'position'"))
         with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
             try:
-                hermes_plugin.register(context)
+                load(context)
             except Exception as error:
                 self.fail(f"`register` raised {error!r}")
         self.assertEqual([record.getMessage() for record in logged.records], [

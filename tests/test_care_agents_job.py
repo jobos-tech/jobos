@@ -7,9 +7,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from jobos import hermes_plugin
 from jobos.hermes_plugin import evening
-from tests.test_hermes_plugin_evening import Context, Cron
+from tests.test_hermes_plugin_evening import Context, Cron, load
 
 
 class Kept(Cron):
@@ -50,7 +49,7 @@ class Loads(unittest.TestCase):
         with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
             evening.log.warning("the first, so that there is one")
             loaded = Context({"evening": setting}, self.cron)
-            hermes_plugin.register(loaded)
+            load(loaded)
         self.assertEqual(len(loaded.tools), 7, "the tools are not registered")
         made = [("made", given) for method, given in self.cron.calls
                 if method == "ensure_named" and set(self.cron.jobs) - before]

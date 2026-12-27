@@ -11,12 +11,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobos import files, hermes_plugin, ring
+from jobos import files, ring
 from jobos.hermes_plugin import schemas, tools
 from jobos.server import transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests.test_hermes_plugin_evening import load
 
 P = ring.PERIOD
 
@@ -46,7 +47,7 @@ def local(seconds, form="%Y-%m-%dT%H:%M:%S"):
 class Declared(unittest.TestCase):
     def test_the_two_tools_are_registered_with_what_the_model_reads_of_them(self):
         context = Context({})
-        hermes_plugin.register(context)
+        load(context)
         for name, schema in (("jobos_meetings", schemas.MEETINGS),
                              ("jobos_transcript", schemas.TRANSCRIPT)):
             toolset, registered, _ = context.tools[name]
@@ -136,7 +137,7 @@ class Tools(unittest.TestCase):
 
     def call(self, name, settings=None, **args):
         context = Context(self.settings if settings is None else settings)
-        hermes_plugin.register(context)
+        load(context)
         # Hermes passes what it knows of the call as keywords.
         answer = context.tools[name][2](args, task_id="t1", session_id="s1")
         self.assertIsInstance(answer, str)

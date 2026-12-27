@@ -12,6 +12,7 @@ from jobos import files, hermes, hermes_plugin, paths, ring
 from jobos.server import run, transcribe
 from jobos.server.store import Store
 from tests import test_hermes_plugin as plugin
+from tests.test_hermes_plugin_evening import load
 from tests.test_mcp_frame import Case
 
 FURTHER = '''
@@ -37,7 +38,7 @@ def registered(settings):
     """What the plugin registers with a Hermes that gives it these settings, by the names of
     the tools: the toolset, the schema and the handler of each."""
     context = plugin.Context(settings)
-    hermes_plugin.register(context)
+    load(context)
     return context.tools
 
 

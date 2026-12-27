@@ -5,6 +5,7 @@ pass, and that the skill's file reaches an agent."""
 import itertools
 import re
 import tempfile
+import threading
 import tomllib
 import unittest
 import unittest.mock
@@ -164,6 +165,22 @@ class InARun(Context):
         return {"job_id": "0123456789ab"}       # Hermes gives an object that describes the run
 
 
+def settled():
+    """Wait until every thread in which the plugin brings its cron job in line has ended."""
+    for thread in threading.enumerate():
+        if thread.name == "jobos-evening":
+            thread.join(10)
+            if thread.is_alive():
+                raise AssertionError("the thread of the plugin did not end")
+
+
+def load(context):
+    """Have Hermes load the plugin with this context, and wait until the plugin has brought its
+    cron job in line, which it does in a thread of its own once `register` is back."""
+    hermes_plugin.register(context)
+    settled()
+
+
 class Job(unittest.TestCase):
     """The cron job `jobos-evening`, across the starts of Hermes that a test makes."""
 
@@ -181,9 +198,9 @@ class Job(unittest.TestCase):
         loaded = context({"evening": setting}, self.cron)
         if quiet:
             with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
-                hermes_plugin.register(loaded)
+                load(loaded)
         else:
-            hermes_plugin.register(loaded)
+            load(loaded)
         self.assertEqual(len(loaded.tools), 7, "the tools are not registered")
         return loaded
 
@@ -642,7 +659,7 @@ class Skill(unittest.TestCase):
 
     def test_every_tool_it_names_is_a_tool_of_the_plugin(self):
         context = Context({})
-        hermes_plugin.register(context)
+        load(context)
         named = set(re.findall(r"jobos_\w+", self.text))
         self.assertEqual(named - set(context.tools), set())
         self.assertLessEqual({"jobos_meetings", "jobos_transcript", "jobos_remember",

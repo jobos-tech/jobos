@@ -18,10 +18,10 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
-from jobos import hermes_plugin
 from jobos.hermes_plugin import memory, schemas, section, tools
 from tests.proof_stand_in import shown
 from tests.test_hermes_plugin import Wire
+from tests.test_hermes_plugin_evening import load
 
 KINDS = ("brief", "meeting", "day", "fact", "document")
 
@@ -326,7 +326,7 @@ class Context:
 class Declared(unittest.TestCase):
     def setUp(self):
         self.context = Context({})
-        hermes_plugin.register(self.context)
+        load(self.context)
 
     def test_the_two_tools_are_registered_with_what_the_model_reads_of_them(self):
         for name, schema in (("jobos_recall", schemas.RECALL),
@@ -380,7 +380,7 @@ class Memory(unittest.TestCase):
 
     def call(self, name, settings=None, **args):
         context = Context(self.settings if settings is None else settings)
-        hermes_plugin.register(context)
+        load(context)
         # Hermes passes what it knows of the call as keywords.
         answer = context.tools[name][2](args, task_id="t1", session_id="s1")
         self.assertIsInstance(answer, str)
@@ -1031,7 +1031,7 @@ class Scheduled(Memory):
     def setUp(self):
         super().setUp()
         self.context = Telling(self.settings)
-        hermes_plugin.register(self.context)
+        load(self.context)
 
     def remember(self, run, **args):
         """What `jobos_remember` answers while Hermes says `run` of a run that executes."""
@@ -1111,14 +1111,14 @@ class Section(Memory):
 
     def section(self, settings=None):
         context = Context(self.settings if settings is None else settings)
-        hermes_plugin.register(context)
+        load(context)
         text, self.took = context.section()
         self.assertIsInstance(text, str)
         return text
 
     def test_it_is_one_section_of_the_system_prompt_after_the_memory(self):
         context = Context(self.settings)
-        hermes_plugin.register(context)
+        load(context)
         self.assertEqual(list(context.sections), ["jobos-job"])
         content, position = context.sections["jobos-job"]
         self.assertEqual(position, "after_memory")
@@ -1327,7 +1327,7 @@ class Section(Memory):
 
     def test_it_never_raises(self):
         context = Context(self.settings)
-        hermes_plugin.register(context)
+        load(context)
         for patched, expected in (
                 (mock.patch.object(context, "get_config", side_effect=RuntimeError("a fault")),
                  ""),
@@ -1351,7 +1351,7 @@ class Section(Memory):
             cron=types.SimpleNamespace(list_jobs=lambda: []))
         try:
             with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
-                hermes_plugin.register(older)
+                load(older)
         except Exception as error:
             self.fail(f"`register` raised {error!r}")
         self.assertEqual(len(tools_of), 7)
@@ -1466,12 +1466,12 @@ class Token(unittest.TestCase):
 
     def call(self, name, change, **args):
         context = Context(self.settings | change)
-        hermes_plugin.register(context)
+        load(context)
         return json.loads(context.tools[name][2](args))
 
     def section(self, change):
         context = Context(self.settings | change)
-        hermes_plugin.register(context)
+        load(context)
         return context.section()[0]
 
     def test_the_section_asks_for_the_brief_where_the_tools_ask(self):

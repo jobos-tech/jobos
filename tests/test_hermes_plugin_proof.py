@@ -17,13 +17,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import hermes_plugin
 from jobos.hermes_plugin import tools
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 from tests.proof_stand_in import STRANGERS, StandIn, holder, passing_on, proof
 from tests.test_hermes_plugin import EVERY_TOOL, Context
+from tests.test_hermes_plugin_evening import load
 
 TOKEN = "the-owner-token-of-these-tests"
 ANSWERED = {"job": "acme", "computers": []}
@@ -97,7 +97,7 @@ class Case(unittest.TestCase):
     def said(self, name, settings, **args):
         """The whole answer of a tool, as the text that Hermes is given."""
         context = Context(settings)
-        hermes_plugin.register(context)
+        load(context)
         # Hermes passes what it knows of the call as keywords.
         answer = context.tools[name][2](args, task_id="t1", session_id="s1")
         self.assertIsInstance(answer, str)

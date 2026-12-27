@@ -15,12 +15,13 @@ import time
 import unittest
 from pathlib import Path
 
-from jobos import files, hermes_plugin, ring
+from jobos import files, ring
 from jobos.hermes_plugin import memory, section, tools
 from jobos.server import notes, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests.test_hermes_plugin_evening import load
 from tests.test_hermes_plugin_memory import Context
 
 P = ring.PERIOD
@@ -71,7 +72,7 @@ class Memory(unittest.TestCase):
 
     def call(self, name, settings=None, **args):
         context = Context(self.settings if settings is None else settings)
-        hermes_plugin.register(context)
+        load(context)
         # Hermes passes what it knows of the call as keywords.
         answer = context.tools[name][2](args, task_id="t1", session_id="s1")
         self.assertIsInstance(answer, str)
@@ -335,7 +336,7 @@ class Section(Memory):
     def section(self):
         """The plugin's section, as Hermes asks for it when a session begins."""
         context = Context(self.settings)
-        hermes_plugin.register(context)
+        load(context)
         return context.section()[0]
 
     def test_the_section_names_the_job_and_gives_the_brief_the_person_set(self):

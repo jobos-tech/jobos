@@ -15,7 +15,7 @@ from jobos import cli, hermes, hermes_plugin
 from jobos.hermes_plugin import evening
 from tests import test_care_agents_job as jobs
 from tests import test_hermes_install as their
-from tests.test_hermes_plugin_evening import SKILL, Context, Cron, InARun
+from tests.test_hermes_plugin_evening import SKILL, Context, Cron, InARun, load
 
 FORMS = ("telegram", "telegram:123456", "telegram:-100123:17585", "discord:#engineering", "inbox",
          "bot-chat", "bot-chat:acme-agent", "origin", "all", "telegram,discord")
@@ -147,7 +147,7 @@ class Command(Option):
             """Install with these options and start Hermes. Returns the job's delivery."""
             self.said(*words)
             with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
-                hermes_plugin.register(Context(self.set_to(), cron))
+                load(Context(self.set_to(), cron))
             return [job["deliver"] for job in cron.jobs.values()]
 
         self.assertEqual(start("--deliver", "telegram"), [], "there is no pass without a time")
@@ -163,13 +163,13 @@ class Command(Option):
         somebody says `off`."""
         cron = Cron()
         self.said("--evening", "18:30")
-        hermes_plugin.register(Context(self.set_to(), cron))
+        load(Context(self.set_to(), cron))
         [job] = cron.jobs.values()
         job["deliver"] = "telegram"             # `hermes cron edit ... --deliver telegram`
-        hermes_plugin.register(Context(self.set_to(), cron))
+        load(Context(self.set_to(), cron))
         self.assertEqual(job["deliver"], "telegram")
         self.said("--deliver", "off")
-        hermes_plugin.register(Context(self.set_to(), cron))
+        load(Context(self.set_to(), cron))
         self.assertEqual((job["deliver"], list(cron.jobs.values())), ("local", [job]))
 
 
@@ -187,7 +187,7 @@ class Delivery(unittest.TestCase):
         loaded = context(settings, self.cron)
         with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
             evening.log.warning("the first, so that there is one")
-            hermes_plugin.register(loaded)
+            load(loaded)
         self.assertEqual([each.getMessage() for each in logged.records[1:]], list(warns))
         self.assertEqual(len(loaded.tools), 7, "the tools are not registered")
         self.asked = list(self.cron.calls)
@@ -278,7 +278,7 @@ class Delivery(unittest.TestCase):
                 old |= {"last_run_at": (now + ended).isoformat(),
                         "next_run_at": (now + following).isoformat()}
                 with mock.patch.object(evening.log, "warning"):     # that it is made anew
-                    hermes_plugin.register(Context(
+                    load(Context(
                         {"evening": "18:30"} | ({} if setting is ... else {"deliver": setting}),
                         self.cron))
                 self.assertNotEqual(self.job()["id"], old["id"])

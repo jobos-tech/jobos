@@ -34,6 +34,9 @@ given the settings, with `scheduled` beside them, and the arguments, and returns
 
 
 def register(ctx) -> None:
+    """Register the tools, the section of the system prompt and the daily pass. Hermes calls this
+    when it loads the plugin, and goes on without a plugin that is not back in time. So nothing
+    here waits for Hermes: what has to ask it something does so later (see `evening`)."""
     def settings() -> dict:
         # Read at every call, so that a change of the settings needs no restart.
         return {key: ctx.get_config(key, default=default) for key, default in SETTINGS.items()}

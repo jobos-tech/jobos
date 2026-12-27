@@ -18,7 +18,7 @@ from jobos import cli, hermes, hermes_plugin, paths
 from jobos.server import run, running
 from jobos.server.store import SCHEMA, Store, StoreError
 from tests.test_hermes_plugin_evening import Context as Loaded
-from tests.test_hermes_plugin_evening import Cron
+from tests.test_hermes_plugin_evening import Cron, load
 
 FAKE = '''"""A stand-in for `hermes`: it answers the four things `jobos hermes install` asks.
 
@@ -226,7 +226,7 @@ class Install(unittest.TestCase):
         def start():
             loaded = Loaded(self.set_to(), cron)
             with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
-                hermes_plugin.register(loaded)
+                load(loaded)
             return [(job["schedule"], job["state"]) for job in cron.jobs.values()]
 
         self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
@@ -298,7 +298,7 @@ class Install(unittest.TestCase):
         self.assertTrue(ready.wait(10))
         settings, handlers = self.set_to(), {}
         self.assertEqual(settings["job"], '"off"')
-        hermes_plugin.register(types.SimpleNamespace(
+        load(types.SimpleNamespace(
             get_config=lambda key, default=None: settings.get(key, default),
             register_tool=lambda name, toolset, schema, handler: handlers.update({name: handler}),
             register_skill=lambda name, path: None,
@@ -320,7 +320,7 @@ class Install(unittest.TestCase):
         settings, handlers = self.set_to(), {}
         self.assertNotEqual(settings["server"],
                             f"http://127.0.0.1:{running.find(self.dirs)['port']}")
-        hermes_plugin.register(types.SimpleNamespace(
+        load(types.SimpleNamespace(
             get_config=lambda key, default=None: settings.get(key, default),
             register_tool=lambda name, toolset, schema, handler: handlers.update({name: handler}),
             register_skill=lambda name, path: None,
@@ -332,7 +332,7 @@ class Install(unittest.TestCase):
         """The sentence that names the tools is made from the plugin's own list, so that it
         names a tool that is added to the plugin without a change to the command."""
         registered = []
-        hermes_plugin.register(types.SimpleNamespace(
+        load(types.SimpleNamespace(
             get_config=lambda key, default=None: default,
             register_tool=lambda name, **more: registered.append(name),
             register_skill=lambda name, path: None,
