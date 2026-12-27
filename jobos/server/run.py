@@ -430,6 +430,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     play.begin(dirs.state)
     service.deletions.finish(stop)
     maker.sweep()
+    store.settle()      # what was replaced goes out of a log that could not be emptied before
     thread = threading.Thread(target=server.serve_forever, args=(0.2,), daemon=True)
     thread.start()
     keeper = retention.start(store, service.archive, keep_days, stop)

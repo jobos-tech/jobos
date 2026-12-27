@@ -11,7 +11,8 @@ both have a name its own counts.
 A value is kept exactly as it was given, and no earlier one is kept. So a change and a removal name
 the revision of the variable that the person was shown: the number of the last line about it in the
 record of changes (`jobos.server.changes`), which never comes twice. Each is one transaction with
-its line there.
+its line there. A value that went is in no file of the records once their log was emptied, which
+follows the change (`jobos.server.store.Store.settle`).
 
 A value leaves here where that one value or an environment is asked for, and nowhere else. No list,
 no sentence and no line of the record holds any of one. They name the variable and the rule.
@@ -40,6 +41,10 @@ VALUE_BYTES = 12 * 1024
 
 DESCRIPTION_LIMIT = 500
 """How many characters a description has at the most."""
+
+SETTLE_SECONDS = 2
+"""How long a change waits for a program that reads the records and so keeps a value that went in
+their log. The server answers nobody else meanwhile."""
 
 # Letters and digits of ASCII alone: every system takes a name of them, and `\w` would let through
 # those of every script.
@@ -305,6 +310,11 @@ class Variables:
                 self._write(db, job, environment, name, way, outcome,
                             held["value"] if value is None else value,
                             held["description"] if description is None else description)
+            went = outcome == "changed" and value not in (None, held["value"])
+            if went:
+                self._renew(db)
+        if went:
+            self._store.settle(SETTLE_SECONDS)
         return outcome
 
     def remove(self, job: str, environment: str, name: str, way: str, revision: int) -> None:
@@ -322,6 +332,8 @@ class Variables:
                          f"{environment}/{name}")
             db.execute("DELETE FROM variables WHERE job = ? AND environment = ? AND name = ?",
                        (job, environment, name))
+            self._renew(db)
+        self._store.settle(SETTLE_SECONDS)
 
     def take(self, job: str, environment: str, entries: list[dict], way: str,
              seen: dict[str, int], dry: bool = False) -> dict:
@@ -361,6 +373,11 @@ class Variables:
                     writes.append((name, way, outcome, value, held["description"]))
             for write in writes:
                 self._write(db, job, environment, *write)
+            went = bool(told["changed"]) and not dry
+            if went:
+                self._renew(db)
+        if went:
+            self._store.settle(SETTLE_SECONDS)
         return told
 
     def _outcome(self, job: str, environment: str, name: str, held: dict, revision: int,
@@ -391,3 +408,16 @@ class Variables:
         db.execute("INSERT OR REPLACE INTO variables (job, environment, name, value, description, "
                    "changed_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?)",
                    (job, environment, name, value, description, now, revision))
+
+    @staticmethod
+    def _renew(db: sqlite3.Connection) -> None:
+        """Write every row of the table anew, in the transaction in which a value went.
+
+        SQLite overwrites the row that it deletes (`secure_delete`). It also moves rows from page to
+        page when others come and go, and what it leaves of a moved one in the unused part of a page
+        is overwritten by nothing. When the whole table is emptied, each of its pages is.
+        """
+        rows = db.execute("SELECT * FROM variables").fetchall()
+        db.execute("DELETE FROM variables")
+        for row in rows:
+            db.execute(f"INSERT INTO variables VALUES ({', '.join('?' * len(row))})", tuple(row))

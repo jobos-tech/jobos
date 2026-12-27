@@ -426,13 +426,47 @@ class Store:
         with self._lock:
             return self._connection.execute(query, values).fetchone()
 
-    def settle(self) -> None:
+    def settle(self, seconds: float | None = None) -> bool:
         """Have everything that was written reach the records' own file, and empty the log that
-        SQLite writes beside it first, in which what was deleted since can still be read. Where
-        another program reads the records for so long that SQLite gives up waiting for it, or
-        the disk has no room, SQLite does this by itself later."""
-        with self._lock, contextlib.suppress(sqlite3.Error):
-            self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        SQLite writes beside it first, in which what was replaced or deleted since can still be
+        read. Returns whether the log was emptied.
+
+        It is not where the disk has no room, or where another program goes on reading the
+        records for longer than this waits for it: `seconds`, or as long as every statement
+        waits. Nobody else is answered meanwhile. That is noted (`unsettled`). The next call of
+        this tries again, and so does the server when it starts, and takes the note away.
+        """
+        with self._lock:
+            noted, emptied = None, False
+            with contextlib.suppress(sqlite3.Error):
+                noted = self._one("SELECT value FROM meta WHERE key = 'unsettled'")
+                [usual] = self._connection.execute("PRAGMA busy_timeout").fetchone()
+                if seconds is not None:
+                    self._connection.execute(f"PRAGMA busy_timeout = {round(seconds * 1000)}")
+                try:
+                    # The first of three numbers is 1 where a reader kept the log as it is.
+                    [kept, *_] = self._connection.execute(
+                        "PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                    emptied = not kept
+                finally:
+                    self._connection.execute(f"PRAGMA busy_timeout = {usual}")
+            with contextlib.suppress(sqlite3.Error):
+                if not emptied:
+                    with self._write() as db:
+                        db.execute("INSERT OR REPLACE INTO meta (key, value) "
+                                   "VALUES ('unsettled', ?)", (secrets.token_hex(8),))
+                elif noted:
+                    # This one note alone: another process can have written one since, of what it
+                    # put into the log after it was emptied here.
+                    with self._write() as db:
+                        db.execute("DELETE FROM meta WHERE key = 'unsettled' AND value = ?",
+                                   tuple(noted))
+            return emptied
+
+    def unsettled(self) -> bool:
+        """Whether something that was replaced or deleted can still be read beside the records,
+        because their log could not be emptied since (`settle`)."""
+        return self._one("SELECT 1 FROM meta WHERE key = 'unsettled'") is not None
 
     def close(self) -> None:
         with self._lock:
