@@ -6,7 +6,8 @@ agent writes them through the owner's addresses. There are five kinds:
 
     brief      what the job is about, in the person's own words. A job has one.
     meeting    the record of one meeting. A meeting has one, and it names the `input` of
-               the meeting that it was made from (`jobos.server.meetings.shown`).
+               the meeting that it was made from (`jobos.server.meetings.shown`). It is
+               written only while the transcript made from that `input` is in force.
     day        the record of one day. A day has one.
     fact       something that holds for the job. Any number.
     document   a text the person added. Any number.
@@ -121,7 +122,7 @@ _SPACE = re.compile(r"\s+")
 
 class NotesError(Exception):
     """A request the notes do not allow. `code` is a stable word for the caller: `bad_note`,
-    `bad_query`, `no_note`, `no_meeting` or `other_kind`."""
+    `bad_query`, `no_note`, `no_meeting`, `stale` or `other_kind`."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -278,20 +279,29 @@ class Notes:
         in what: a kind that is none of the five, a key that its kind does not take, a key
         that is missing, a value that is not text, a title that is empty, longer than
         `TITLE_LIMIT` characters or not on one line, a text that is empty or longer than
-        `TEXT_LIMIT` characters, and a NUL in either. `no_meeting` refuses the note of a
-        meeting that the job does not have, which is asked in the transaction that writes.
-        `no_note` refuses an `id` that no note of the job has, and `other_kind` one whose
-        note is of another kind than the body says. The `input` is stored as it is given
-        and is not held against the meeting's own.
+        `TEXT_LIMIT` characters, and a NUL in either. `no_note` refuses an `id` that no note
+        of the job has, and `other_kind` one whose note is of another kind than the body says.
+
+        `no_meeting` refuses the note of a meeting that the job does not have, and `stale` one
+        whose `input` is not that of a transcript which is ready. Both are asked in the
+        transaction that writes. A deletion takes a transcript out of force in the transaction
+        that takes the recordings out, so an agent that has read what was said and writes its
+        record of it afterward does not bring that back.
         """
         note = _checked(body)
         kind = note["kind"]
         with self._write() as db:
-            if kind == "meeting" and db.execute(
-                    "SELECT 1 FROM meetings WHERE job = ? AND id = ?",
-                    (job, note["meeting"])).fetchone() is None:
-                raise NotesError("no_meeting", f"the job {job} has no meeting "
-                                               f"{note['meeting']}")
+            if kind == "meeting":
+                meeting = db.execute("SELECT state, sound FROM meetings WHERE job = ? AND id = ?",
+                                     (job, note["meeting"])).fetchone()
+                if meeting is None:
+                    raise NotesError("no_meeting", f"the job {job} has no meeting "
+                                                   f"{note['meeting']}")
+                if (meeting["state"], meeting["sound"]) != ("ready", note["input"]):
+                    raise NotesError(
+                        "stale", f"the transcript of the meeting {note['meeting']} was made anew "
+                        "or is being made anew since this record was written from it; read the "
+                        "transcript again and write the record from that")
             held = self._held(db, job, note)
             now = self.clock()
             if held is None:

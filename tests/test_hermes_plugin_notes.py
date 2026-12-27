@@ -287,28 +287,26 @@ class Records(Memory):
         self.assertEqual(len(self.call("jobos_recall", kind="meeting")["notes"]), 1)
 
     def test_a_record_names_the_sound_of_the_transcript_that_the_agent_read(self):
-        """More of a meeting's sound can arrive, and its transcript be made again, between
-        the reading of the transcript and the writing of the record. The record is then one
-        of the meeting as it was, and the next pass writes it anew."""
+        """More of a meeting's sound can arrive, or a part of it be deleted, and its transcript
+        be made again, between the reading of the transcript and the writing of the record. The
+        record is then one of the meeting as it was, and the server refuses it."""
         meeting = self.meeting()
         read = self.call("jobos_transcript", meeting=meeting)
         self.assertIn("them: Good morning.", read.get("text", read))
         self.assertEqual(self.meeting(LATER_SOUND), meeting)
         self.assertEqual(self.listed()["transcript"], "ready")
 
-        written = self.call("jobos_remember", kind="meeting", meeting=meeting,
+        refused = self.call("jobos_remember", kind="meeting", meeting=meeting,
                             title="The weekly review", text="The sensors come on the fourth.")
-        self.assertEqual((written.get("error"), written.get("meeting")), (None, meeting))
-        self.assertEqual(self.kept(written["id"])["input"], SOUND)
-        told = self.listed()
-        self.assertEqual((told["record"], told["record_id"]), ("older", written["id"]))
+        self.assertEqual(refused.get("code"), "stale")
+        self.assertIn("read the transcript again", refused["error"])
+        self.assertEqual(self.listed()["record"], "none")
 
         # The transcript is read again, and the record that is written then is current.
         self.assertNotIn("error", self.call("jobos_transcript", meeting=meeting))
-        self.now += 60
-        again = self.call("jobos_remember", kind="meeting", meeting=meeting,
-                          title="The weekly review", text="The sensors come on the fifth.")
-        self.assertEqual((again.get("id"), again.get("replaced")), (written["id"], True))
+        written = self.call("jobos_remember", kind="meeting", meeting=meeting,
+                            title="The weekly review", text="The sensors come on the fifth.")
+        self.assertEqual((written.get("error"), written.get("replaced")), (None, False))
         self.assertEqual(self.kept(written["id"])["input"], LATER_SOUND)
         self.assertEqual(self.listed()["record"], "current")
 

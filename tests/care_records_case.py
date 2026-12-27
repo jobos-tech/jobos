@@ -188,7 +188,10 @@ class Case(unittest.TestCase):
         return document, words
 
     def written(self, kind: str, title: str, job: str = "acme", **more) -> dict:
-        """A note of the job."""
+        """A note of the job. That of a meeting is written from its transcript, so this has the
+        records say that the transcript is ready."""
+        if kind == "meeting":
+            self.assertTrue(self.store.mark_meeting(job, more["meeting"], "ready"))
         return self.store.notes.write(job, {"kind": kind, "title": title, "text": "What was "
                                             "said.", **more})[0]
 

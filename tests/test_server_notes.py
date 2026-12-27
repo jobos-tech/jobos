@@ -23,7 +23,8 @@ NEXT_MEETING = "20260315T0900-ab12"
 INPUT, LATER_INPUT = "3f" * 32, "9a" * 32
 DAY = "2026-03-14"
 
-MEETINGS = "CREATE TABLE meetings (job TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (job, id))"
+MEETINGS = ("CREATE TABLE meetings (job TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, "
+            "sound TEXT NOT NULL, PRIMARY KEY (job, id))")
 """As much of the store's table of meetings as the notes ask of it."""
 
 WHOLE = {"id", "kind", "title", "text", "characters", "meeting", "input", "day", "created",
@@ -103,7 +104,8 @@ def document(text="How anvils are tested.", title="handbook.txt", **more):
 
 class NotesCase(unittest.TestCase):
     """Notes over a plain SQLite file, opened as the server's store opens its own. The jobs
-    `acme` and `globex` both have a meeting of the same identifier."""
+    `acme` and `globex` both have a meeting of the same identifier. The transcript of each
+    meeting is ready, and was made from `INPUT`."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -116,15 +118,20 @@ class NotesCase(unittest.TestCase):
         # Nothing here has to outlast a power cut, and waiting for the disk is most of the time.
         self.connection.execute("PRAGMA synchronous = OFF")
         self.connection.execute(MEETINGS)
-        for job in ("acme", "globex"):
-            self.connection.execute("INSERT INTO meetings VALUES (?, ?)", (job, MEETING))
-        self.connection.execute("INSERT INTO meetings VALUES ('acme', ?)", (NEXT_MEETING,))
+        for job, identifier in (("acme", MEETING), ("globex", MEETING), ("acme", NEXT_MEETING)):
+            self.connection.execute("INSERT INTO meetings VALUES (?, ?, 'ready', ?)",
+                                    (job, identifier, INPUT))
         notes_module.install(self.connection)
         self.clock = Clock()
         self.notes = Notes(self.connection, threading.RLock(), clock=self.clock)
 
     def write(self, body, job="acme"):
         return self.notes.write(job, body)
+
+    def made_anew(self, sound):
+        """The transcript of the meeting of `acme` was made anew, from this sound."""
+        self.connection.execute("UPDATE meetings SET sound = ? WHERE job = 'acme' AND id = ?",
+                                (sound, MEETING))
 
     def later(self, seconds=60):
         self.clock.now += seconds
@@ -181,6 +188,7 @@ class Writing(NotesCase):
                 added, replaced = self.write(first)
                 self.assertFalse(replaced)
                 self.clock.now = T0 + 60
+                self.made_anew(second.get("input", INPUT))
                 again, replaced = self.write(second)
                 self.assertTrue(replaced)
                 self.assertEqual((again["id"], again["created"], again["changed"]),
@@ -253,6 +261,7 @@ class Writing(NotesCase):
                 self.assertIn("input", said)
         self.assertEqual(self.rows(), [])
         for right in ("0" * 64, "f" * 64, "0123456789abcdef" * 4):
+            self.made_anew(right)
             self.assertEqual(self.write(meeting(input=right))[0]["input"], right)
 
     def test_a_day_is_a_date_that_exists(self):
@@ -760,6 +769,7 @@ class Marking(NotesCase):
         self.assertEqual(self.marks(self.shown()), [("current", note["id"])])
         self.assertEqual(self.marks(self.shown(input=LATER_INPUT)), [("older", note["id"])])
         self.later()
+        self.made_anew(LATER_INPUT)
         self.write(meeting(input=LATER_INPUT))
         self.assertEqual(self.marks(self.shown(input=LATER_INPUT)), [("current", note["id"])])
         self.assertEqual(self.marks(self.shown()), [("older", note["id"])])
@@ -783,6 +793,7 @@ class Marking(NotesCase):
         theirs, _ = self.write(meeting(), job="globex")
         self.assertEqual(self.marks(self.shown()), [("none", None)])
         self.assertEqual(self.marks(self.shown(), job="globex"), [("current", theirs["id"])])
+        self.made_anew(LATER_INPUT)
         ours, _ = self.write(meeting(input=LATER_INPUT))
         self.assertEqual(self.marks(self.shown()), [("older", ours["id"])])
         self.assertEqual(self.marks(self.shown(), job="globex"), [("current", theirs["id"])])
@@ -860,12 +871,14 @@ class InTheRecords(unittest.TestCase):
         return store
 
     def with_a_meeting(self):
-        """Records with the job `acme`, a paired computer and one meeting."""
+        """Records with the job `acme`, a paired computer and one meeting, whose transcript is
+        ready."""
         store = self.open()
         store.add_job("acme", "Acme Ltd")
         client, _ = store.pair(store.invite("acme"), "laptop", "linux")
         [identifier] = store.set_meetings("acme", client.id, int(T0), [
             {"start": int(T0), "end": int(T0) + 900, "sound": INPUT}])["added"]
+        store.mark_meeting("acme", identifier, "ready")
         return store, client, identifier
 
     def without_notes(self, schema):

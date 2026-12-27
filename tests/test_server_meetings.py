@@ -666,11 +666,11 @@ class Home(unittest.TestCase):
         files.write_json(self.dirs.config / "server.json", self.settings)
 
     def meeting(self, start, periods=3, client=None, sound="0" * 16):
-        """A meeting put into the records as a pass would."""
+        """A meeting put into the records as a pass would, or given other sound."""
         client = client or self.laptop
         done = self.store.set_meetings(client.job, client.id, start, [
             {"start": start, "end": start + periods * P, "sound": sound}])
-        return done["added"][0]
+        return (done["added"] + done["changed"])[0]
 
     def an_ffprobe(self):
         """A computer on which every program is found, whatever is installed where the
@@ -747,23 +747,26 @@ class Commands(Home):
         then, now = "3f" * 32, "9a" * 32
         without = self.meeting(T0)
         current = self.meeting(T0 + 10 * P, sound=then)
-        older = self.meeting(T0 + 20 * P, sound=now)
+        older = self.meeting(T0 + 20 * P, sound=then)
+        for meeting in (current, older):
+            self.store.mark_meeting("acme", meeting, "ready")
         notes = {meeting: self.store.notes.write("acme", {
             "kind": "meeting", "title": "What was said", "text": "Little.",
             "meeting": meeting, "input": then})[0]["id"] for meeting in (current, older)}
+        self.assertEqual(self.meeting(T0 + 20 * P, sound=now), older)
         code, out, err = self.run_command("server", "meetings", "acme")
         self.assertEqual((code, err), (0, ""))
         first, second, third = out.splitlines()
         self.assertTrue(first.endswith("waiting for its transcript"), first)
         self.assertNotIn("record", first)
         self.assertTrue(second.startswith(current), second)
-        self.assertTrue(second.endswith(f"waiting for its transcript  record {notes[current]}"),
-                        second)
+        self.assertTrue(second.endswith(f"transcript ready  record {notes[current]}"), second)
         self.assertTrue(third.startswith(older), third)
         self.assertTrue(third.endswith(f"waiting for its transcript  record {notes[older]}, "
                                        "written before the meeting's sound changed"), third)
         # The record of a long meeting follows what is said of its length.
         long = self.meeting(T0 + 40 * P, periods=20, sound=then)
+        self.store.mark_meeting("acme", long, "ready")
         self.store.notes.write("acme", {"kind": "meeting", "title": "A long one",
                                         "text": "Much.", "meeting": long, "input": then})
         _, out, _ = self.run_command("server", "meetings", "acme")

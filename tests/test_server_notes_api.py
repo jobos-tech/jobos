@@ -130,11 +130,14 @@ class AddressCase(unittest.TestCase):
         return [note["title"] for note in self.listed(query, job)["notes"]]
 
     def meeting(self, client=None, start=T0, sound=INPUT):
-        """A meeting put into the records as a pass would, or given other sound."""
+        """A meeting put into the records as a pass would, or given other sound. Its transcript
+        is ready."""
         client = client or self.laptop
         done = self.store.set_meetings(client.job, client.id, start, [
             {"start": start, "end": start + 900, "sound": sound}])
-        return (done["added"] + done["changed"])[0]
+        [identifier] = done["added"] + done["changed"]
+        self.store.mark_meeting(client.job, identifier, "ready")
+        return identifier
 
     def of_meeting(self, identifier, text="The week was planned.", **more):
         return {"kind": "meeting", "title": "Weekly planning", "text": text,
@@ -192,7 +195,8 @@ class Writing(AddressCase):
         self.assertEqual((status, answer["replaced"]), (201, False))
         added = answer["note"]
         self.assertEqual((added["meeting"], added["input"], added["day"]), (ours, INPUT, None))
-        # The input is stored as it is given, whatever the meeting's own is.
+        # The transcript is made anew from other sound, and the record is written from that.
+        self.assertEqual(self.meeting(sound=LATER_INPUT), ours)
         self.clock.now += 60
         status, answer = self.ask("POST", NOTES, self.of_meeting(ours, "The month was planned.",
                                                                  input=LATER_INPUT))
@@ -485,12 +489,12 @@ class Marks(AddressCase):
         status, answer = self.ask("GET", "/v1/owner/jobs/acme/meetings")
         self.assertEqual(answer, {"meetings": [{
             "id": identifier, "client": self.laptop.id, "start": T0, "end": T0 + 900,
-            "long": False, "transcript": "waiting", "reason": None, "input": INPUT,
+            "long": False, "transcript": "ready", "reason": None, "input": INPUT,
             "record": "none", "note": None}]})
         self.assertEqual(self.marks(), [("none", None)])
         note = self.written(self.of_meeting(identifier))
         self.assertEqual(self.marks(), [("current", note["id"])])
-        # The meeting gets other sound: a segment arrived late, and its transcript is due
+        # The meeting gets other sound: a segment arrived late, and its transcript is made
         # again. The record was made from what the meeting had before.
         self.assertEqual(self.meeting(sound=LATER_INPUT), identifier)
         self.assertEqual(self.marks(), [("older", note["id"])])
@@ -499,15 +503,17 @@ class Marks(AddressCase):
         self.assertEqual(self.ask("POST", f"{NOTES}/{note['id']}/remove")[0], 200)
         self.assertEqual(self.marks(), [("none", None)])
 
-    def test_a_record_of_an_input_that_the_meeting_never_had_is_an_older_one(self):
+    def test_a_record_of_an_input_that_the_meeting_never_had_is_refused(self):
         identifier = self.meeting()
-        note = self.written(self.of_meeting(identifier, input=LATER_INPUT))
-        self.assertEqual(self.marks(), [("older", note["id"])])
+        self.refused((409, "stale"), "POST", NOTES,
+                     self.of_meeting(identifier, input=LATER_INPUT))
+        self.assertEqual(self.marks(), [("none", None)])
 
     def test_each_meeting_of_the_list_has_its_own_mark(self):
         first, second, third = (self.meeting(start=T0 + number * 3600) for number in range(3))
         note = self.written(self.of_meeting(second))
-        old = self.written(self.of_meeting(third, input=LATER_INPUT))
+        old = self.written(self.of_meeting(third))
+        self.assertEqual(self.meeting(start=T0 + 2 * 3600, sound=LATER_INPUT), third)
         self.written(day())
         self.written(fact())
         self.assertEqual(self.marks(), [("none", None), ("current", note["id"]),
@@ -534,7 +540,8 @@ class Marks(AddressCase):
         theirs = self.written(self.of_meeting(identifier), job="globex")
         self.assertEqual(self.marks(), [("none", None)])
         self.assertEqual(self.marks("globex"), [("current", theirs["id"])])
-        ours = self.written(self.of_meeting(identifier, input=LATER_INPUT))
+        ours = self.written(self.of_meeting(identifier))
+        self.assertEqual(self.meeting(sound=LATER_INPUT), identifier)
         self.assertEqual(self.marks(), [("older", ours["id"])])
         self.assertEqual(self.marks("globex"), [("current", theirs["id"])])
         self.assertEqual(self.ask("POST", f"{NOTES}/{ours['id']}/remove")[0], 200)

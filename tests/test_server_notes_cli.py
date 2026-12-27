@@ -85,9 +85,12 @@ class CommandCase(unittest.TestCase):
         self.kept.clock = lambda: moment
 
     def a_meeting(self, job="acme"):
+        """A meeting whose transcript is ready."""
         client, _ = self.store.pair(self.store.invite(job), "laptop", "linux")
-        return self.store.set_meetings(job, client.id, T0, [
-            {"start": T0, "end": T0 + 900, "sound": INPUT}])["added"][0]
+        [identifier] = self.store.set_meetings(job, client.id, T0, [
+            {"start": T0, "end": T0 + 900, "sound": INPUT}])["added"]
+        self.store.mark_meeting(job, identifier, "ready")
+        return identifier
 
 
 class Brief(CommandCase):
