@@ -75,6 +75,26 @@ def answering(handler):
     return handle
 
 
+def dated(handler):
+    """A handler whose every answer says which day it is, in `today`. The clock is read once, and
+    `handler` is given the day for a `day` that is left out.
+
+    A model knows the date on which its conversation began, and a conversation can be older than
+    the day.
+    """
+
+    def handle(settings: dict, args: dict) -> dict:
+        today = date.today()
+        said = {"today": today.isoformat()}
+        try:
+            return said | handler(settings, args, today)
+        except No as no:
+            no.more |= said
+            raise
+
+    return handle
+
+
 class Server:
     """The JobOS server on this computer, asked as the owner, for one job.
 
@@ -483,9 +503,10 @@ def computers(settings: dict, args: dict) -> dict:
 
 
 @answering
-def timeline(settings: dict, args: dict) -> dict:
+@dated
+def timeline(settings: dict, args: dict, today: date) -> dict:
     server = Server(settings)
-    first, last, start, end = _days(args)
+    first, last, start, end = _days(args, today)
     # A stretch is named after its computer, also when the pairing it was recorded under
     # has ended since.
     names = {client.get("id"): client.get("name") for client in server.clients(ended=True)}
@@ -650,14 +671,14 @@ does not have to carry a digest from the one tool to the other. One entry stays 
 meeting that was read, for as long as the process lives."""
 
 
-def _days(args: dict) -> tuple[date, date, int, int]:
+def _days(args: dict, today: date) -> tuple[date, date, int, int]:
     """The days the arguments `day` and `days` ask for: the first and the last, and the
-    moments at which the first begins and the last ends."""
+    moments at which the first begins and the last ends. A `day` that is left out is `today`."""
     count = _number(args.get("days") or 1)
     if not 1 <= count <= 31:
         raise No("`days` is a whole number from 1 to 31.")
     try:
-        last = date.fromisoformat(str(args["day"]).strip()) if args.get("day") else date.today()
+        last = date.fromisoformat(str(args["day"]).strip()) if args.get("day") else today
         first, midnight = last - timedelta(days=count - 1), datetime.min.time()
         start = int(datetime.combine(first, midnight).astimezone().timestamp())
         end = int(datetime.combine(last + timedelta(days=1), midnight).astimezone().timestamp())
@@ -687,9 +708,10 @@ def _meeting(meeting: dict, names: dict) -> dict:
 
 
 @answering
-def meetings(settings: dict, args: dict) -> dict:
+@dated
+def meetings(settings: dict, args: dict, today: date) -> dict:
     server = Server(settings)
-    first, last, start, end = _days(args)
+    first, last, start, end = _days(args, today)
     names = {client.get("id"): client.get("name") for client in server.clients()}
     found = json.loads(server.about_job("meetings", start=start, end=end))["meetings"]
     return {"job": server.job, "from_day": first.isoformat(), "to_day": last.isoformat(),

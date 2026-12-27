@@ -160,7 +160,7 @@ def remember(settings: dict, args: dict) -> dict:
     if kind == "meeting":
         identifier = tools.named_meeting(args)
     elif kind == "day":
-        note["day"] = tools._days({"day": args.get("day")})[1].isoformat()
+        note["day"] = tools._days({"day": args.get("day")}, tools.date.today())[1].isoformat()
     elif str(args.get("id") or "").strip():
         note["id"] = str(args["id"]).strip()
     server = Server(settings)

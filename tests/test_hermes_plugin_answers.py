@@ -7,7 +7,7 @@ import os
 import socket
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from typing import NamedTuple
 from unittest import mock
 
@@ -23,18 +23,30 @@ TOKEN = "the-owner-token-of-tests"
 JOB = "/v1/owner/jobs/acme"
 CLIENTS = "/v1/owner/clients"
 
+TODAY = "2026-03-14"
+"""The day that it is for both ways, unless a test says another."""
+
 TOLD = '''
 import json, os, sys
+from datetime import date
 from pathlib import Path
 from jobos import cli, hermes
+from jobos.hermes_plugin import tools
 
-def told(dirs, job):
+def told():
     return json.loads((Path(os.environ["JOBOS_HOME"]) / "told.json").read_text(encoding="utf-8"))
 
-hermes.settings = told
+class Clock(date):
+    @classmethod
+    def today(cls):
+        return cls.fromisoformat(told()["today"])
+
+tools.date = Clock
+hermes.settings = lambda dirs, job: told()["settings"]
 sys.exit(cli.main())
 '''
-"""The program, with the settings that a test wrote into a file in the place of JobOS's own."""
+"""The program, with the settings and the day that a test wrote into a file, in the place of
+JobOS's own and of the clock's."""
 
 LAPTOP = {"id": "c_1", "name": "laptop", "job": "acme", "revoked_at": None, "left_at": None}
 TOWER = LAPTOP | {"id": "c_2", "name": "tower"}
@@ -358,13 +370,21 @@ class BothWays(Case):
             return 200, {"clients": []}
         return refusal(404, "not_found", "there is nothing at this address")
 
-    def ask(self, name, args, **change):
-        """What a tool answers with these arguments and with settings that are changed so: by the
-        plugin and by `jobos mcp`, and whether the result of the latter is marked as an error."""
+    def ask(self, name, args, today=TODAY, **change):
+        """What a tool answers with these arguments, on the day `today` and with settings that
+        are changed so: by the plugin and by `jobos mcp`, and whether the result of the latter is
+        marked as an error."""
+        class Clock(date):
+            @classmethod
+            def today(cls):
+                return cls.fromisoformat(today)
+
         settings = self.settings | change
-        with mock.patch.object(tempfile, "tempdir", str(self.agent.where)):
+        with (mock.patch.object(tempfile, "tempdir", str(self.agent.where)),
+              mock.patch.object(tools, "date", Clock)):
             by_the_plugin = registered(settings)[name][2](args, task_id="t1", session_id="s1")
-        (self.home / "told.json").write_text(json.dumps(settings), encoding="utf-8")
+        (self.home / "told.json").write_text(json.dumps({"settings": settings, "today": today}),
+                                             encoding="utf-8")
         result = self.agent.ask("tools/call", {"name": name, "arguments": args})["result"]
         return (json.loads(by_the_plugin), json.loads(result["content"][0]["text"]),
                 result["isError"])
@@ -377,9 +397,12 @@ class BothWays(Case):
         for name, args in EVERY_TOOL if row.tool == "every" else ((row.tool, row.args),):
             with self.subTest(row.when, tool=name, args=args):
                 by_the_plugin, by_mcp, marked = self.ask(name, args, **settings)
+                beside = {"failed": True} if failed else {}
+                if name in ("jobos_timeline", "jobos_meetings") and not failed:
+                    beside = {"today": TODAY}
                 for answer in (by_the_plugin, by_mcp):
                     self.said(answer.pop("error", None), row.said)
-                    self.assertEqual(answer, ({"failed": True} if failed else {}) | row.more)
+                    self.assertEqual(answer, beside | row.more)
                 self.assertIs(marked, failed)
 
     def said(self, text, expected):
@@ -416,7 +439,8 @@ class WhichOfTheTwo(BothWays):
                 ("jobos_timeline", {"day": "1960-01-01"}, NO_DAY.format("1960-01-01")),
                 ("jobos_meetings", {"day": "1960-01-01"}, NO_DAY.format("1960-01-01"))):
             with self.subTest(tool=name), mock.patch.object(tools, "datetime", OnWindows):
-                self.assertEqual(json.loads(handlers[name][2](args)), {"error": said})
+                answer = json.loads(handlers[name][2](args))
+                self.assertEqual((answer["error"], "failed" in answer), (said, False))
 
     def test_a_transcript_that_was_made_again_while_it_was_read(self):
         turns = [{"start": MEETING["start"], "end": MEETING["end"], "side": "me",
@@ -497,6 +521,62 @@ class WithoutARecording(BothWays):
                       "and says so in `note`, and is no error; jobos_timeline says when there are "
                       "recordings.", said)
         self.assertNotIn("gives an error", said)
+
+
+class Today(BothWays):
+    """A model knows the date on which its conversation began, which can be another one by now.
+    So the two tools that take a day say which day it is."""
+
+    LISTS = (("jobos_timeline", "stretches"), ("jobos_meetings", "meetings"))
+
+    def setUp(self):
+        super().setUp()
+        self.answers = {JOB + "/timeline": (200, {"stretches": []}),
+                        JOB + "/meetings": (200, {"meetings": []})}
+
+    def test_every_answer_says_it_by_the_clock_that_decides_a_day_that_is_left_out(self):
+        for today, before in (("2026-03-14", "2026-03-13"), ("2026-03-15", "2026-03-14")):
+            for args, first, last in (({}, today, today), ({"day": ""}, today, today),
+                                      ({"days": 2}, before, today),
+                                      ({"day": "2026-03-14"}, "2026-03-14", "2026-03-14"),
+                                      ({"day": "2026-03-01", "days": 3}, "2026-02-27",
+                                       "2026-03-01")):
+                for name, listed in self.LISTS:
+                    with self.subTest(today=today, tool=name, args=args):
+                        told = {"today": today, "job": "acme", "from_day": first,
+                                "to_day": last, listed: []}
+                        self.assertEqual(self.ask(name, args, today=today), (told, told, False))
+
+    def test_it_is_told_to_whoever_gives_a_word_for_a_day(self):
+        for today in ("2026-03-14", "2026-03-15"):
+            for name, _ in self.LISTS:
+                with self.subTest(today=today, tool=name):
+                    told = {"today": today, "error": NO_DAY.format("yesterday")}
+                    self.assertEqual(self.ask(name, {"day": "yesterday"}, today=today),
+                                     (told, told, False))
+
+    def test_the_clock_is_read_once_for_an_answer(self):
+        """Midnight can pass while the server is asked, and the day that is left out would then
+        be another one than the answer calls today."""
+        days = iter(("2026-03-14", "2026-03-15"))
+
+        class Midnight(date):
+            @classmethod
+            def today(cls):
+                return cls.fromisoformat(next(days))
+
+        with mock.patch.object(tools, "date", Midnight):
+            answer = json.loads(registered(self.settings)["jobos_timeline"][2]({}))
+        self.assertEqual((answer["today"], answer["to_day"]), ("2026-03-14", "2026-03-14"))
+
+    def test_the_model_is_told_to_leave_today_out(self):
+        for name, _ in self.LISTS:
+            with self.subTest(tool=name):
+                day = registered({})[name][1]["parameters"]["properties"]["day"]
+                self.assertEqual(day["description"],
+                                 "The day, as YYYY-MM-DD. Leave it out for today: this "
+                                 "computer's clock decides, and a conversation can be older "
+                                 "than the day.")
 
 
 if __name__ == "__main__":

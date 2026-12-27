@@ -1,5 +1,10 @@
 """What the model reads about the tools."""
 
+DAY = ("The day, as YYYY-MM-DD. Leave it out for today: this computer's clock decides, and a "
+       "conversation can be older than the day.")
+"""What the tools that list a day say of it. A model that fills today in takes the date on which
+its conversation began."""
+
 COMPUTERS = {
     "name": "jobos_computers",
     "description": (
@@ -25,7 +30,7 @@ TIMELINE = {
         "properties": {
             "day": {
                 "type": "string",
-                "description": "The day, as YYYY-MM-DD. Default: today.",
+                "description": DAY,
             },
             "days": {
                 "type": "integer",
@@ -91,7 +96,7 @@ MEETINGS = {
         "properties": {
             "day": {
                 "type": "string",
-                "description": "The day, as YYYY-MM-DD. Default: today.",
+                "description": DAY,
             },
             "days": {
                 "type": "integer",
