@@ -60,7 +60,7 @@ class Document(Computer):
         self.assertIn("`Installed as before:`", flat(self.readme))
 
     def test_the_command_takes_every_form_in_which_it_is_written(self):
-        for document in ("README.md", "ARCHITECTURE.md"):
+        for document in ("README.md", "ARCHITECTURE.md", "helpers/macos/README.md"):
             text = flat((ROOT / document).read_text(encoding="utf-8"))
             forms = set(re.findall(r"`(jobos (?:--home DIR )?update[^`]*)`", text))
             self.assertTrue(forms, document)

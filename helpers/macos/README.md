@@ -36,9 +36,10 @@ in the Applications directory of your account. The directory is made if it is no
 nothing needs an administrator's rights. `jobos setup` offers the same build where the
 application is missing, and `jobos client check` says whether it is there.
 
-The command builds the sources of the JobOS that is installed. Nothing builds the application
-anew when JobOS is updated: run the command again for that. It replaces the application as a
-whole, and an application that is there stays as it was when the build fails.
+The command builds the sources of the JobOS that is installed. `jobos update` builds the
+application again where JobOS has not noted that it was made from the installed sources. After an
+update by other means, `jobos update --finish` or this command does it. The command replaces the
+application as a whole, and an application that is there stays as it was when the build fails.
 
 It replaces no application while a recorder runs, because a running recorder loses the screen once
 another application is in the place of the one it works through. `jobos client stop` ends the
