@@ -117,6 +117,7 @@ from jobos.server import page
 from jobos.server import tasks, tasks_api
 from jobos.server import text_api
 from jobos.server.archive import Archive, ArchiveError
+from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
 
 log = logging.getLogger("jobos.server")
@@ -149,6 +150,14 @@ _STATUS = {
     "bad_note": 400, "bad_query": 400, "no_note": 404, "other_kind": 409, "stale": 409,
     "bad_request": 400, "not_found": 404, "not_allowed": 409,
 }
+
+
+OWNERS = (tasks_api.owner, text_api.owner)
+"""The functions of other modules that answer the owner's addresses, in the order in which they are
+asked: for a job's tasks and its readers, and for the words of its recorded screens. Each takes the
+handler, the method, the path and the query of a request that was let through. It gives the status
+and the body of the answer, or None for a request that is not its own, and the first answer holds.
+A refusal is raised, as `Refused` where the module has no error of its own."""
 
 
 class Refusal(Exception):
@@ -505,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         except Refusal as refusal:
             status, body = refusal.status, refusal.body
-        except deletion.DeletionError as refused:
+        except (Refused, deletion.DeletionError) as refused:
             status = refused.status
             body = {"error": refused.code, "message": str(refused), **refused.more}
         except (StoreError, ArchiveError, timeline.TimelineError,
@@ -642,14 +651,10 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, {"deletions": deletion.listed(service.store, match.group(1))}
             if method == "POST" and match:
                 return 200, service.deletions.by_owner(match.group(1), self._json())
-            # A job's tasks and its readers: `jobos.server.tasks_api` answers all of it.
-            answer = tasks_api.owner(self, method, path, url.query)
-            if answer is not None:
-                return answer
-            # The words of its recorded screens: `jobos.server.text_api` answers all of it.
-            answer = text_api.owner(self, method, path, url.query)
-            if answer is not None:
-                return answer
+            for owner in OWNERS:
+                answer = owner(self, method, path, url.query)
+                if answer is not None:
+                    return answer
             # The page, from here to the end: `jobos.server.page` answers all of it. These
             # two are the owner's as those above are, and a page key reads the second.
             if (method, path) == ("POST", "/v1/owner/page-ticket"):
