@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos.client.reader import plan as reader_plan
+from jobos.server import changes as changes_module
 from jobos.server import tasks as tasks_module
 from jobos.server.tasks import Tasks, TasksError
 
@@ -113,6 +114,11 @@ class TasksCase(unittest.TestCase):
         self.clock = Clock()
         self.connection = self.open()
         tasks_module.install(self.connection)
+        # Closing a task on request leaves a line in the record of changes, which is of a job that
+        # the records have.
+        self.connection.execute("CREATE TABLE jobs (slug TEXT PRIMARY KEY)")
+        self.connection.execute("INSERT INTO jobs VALUES ('acme'), ('globex')")
+        changes_module.install(self.connection)
         self.tasks = Tasks(self.connection, threading.RLock(), clock=self.clock)
 
     def open(self, timeout=30):
@@ -137,8 +143,10 @@ class TasksCase(unittest.TestCase):
         return self.tasks.file(job, client, delivery(*reads, **more))
 
     def tables(self):
+        """The tables of the tasks, without the two that stand beside them here."""
         rows = self.connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
-                                       "AND name NOT LIKE 'sqlite_%' ORDER BY name")
+                                       "AND name NOT LIKE 'sqlite_%' "
+                                       "AND name NOT IN ('jobs', 'changes') ORDER BY name")
         return [row["name"] for row in rows]
 
     def count(self, table, job="acme"):

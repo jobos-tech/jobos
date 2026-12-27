@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Collection
 
-from jobos.server import matching, notes, screen_text, tasks
+from jobos.server import changes, matching, notes, screen_text, tasks
 
 SCHEMA = 5
 
@@ -309,6 +309,7 @@ class Store:
         self.notes = notes.Notes(self._connection, self._lock, clock)
         self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered)
         self.screen_text = screen_text.Texts(self._connection, self._lock, clock)
+        self.changes = changes.Changes(self._connection, self._lock)
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
@@ -348,6 +349,7 @@ class Store:
             notes.install(db)
             tasks.install(db)
             screen_text.install(db)
+            changes.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))

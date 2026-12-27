@@ -114,6 +114,8 @@ KEPT = {
     "readers": "how the readers of the chats are doing",
     "reader_events": "as `readers`",
     "reader_since": "as `readers`",
+    "changes": "what was changed on the page or by a command, by its name; it holds nothing of a "
+               "recording",
     "deletions": "what was deleted, when and at whose word",
     "deletion_work": "what a deletion has left to do; none of it stays when it is done",
     "deleted": "the names of the removed recordings, which turn a later delivery away",

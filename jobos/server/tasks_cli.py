@@ -161,7 +161,7 @@ def _dismiss(args: argparse.Namespace) -> int:
         # whether this request closed it. So the task is looked at first.
         task = store.tasks.task(args.job, args.task)
         if task["state"] != "closed":
-            task = store.tasks.close(args.job, args.task, "dismissed", args.note)
+            task = store.tasks.close(args.job, args.task, "dismissed", args.note, "command")
             _say(f"Dismissed this task of {args.job}:")
             _say(_summary(task))
             return 0

@@ -118,7 +118,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
             return 201, {"draft": kept.draft(job, identifier, body.get("text"))}
         if change == "close":
             return 200, {"task": kept.close(job, identifier, body.get("why"),
-                                            body.get("note", ""))}
+                                            body.get("note", ""), handler.way)}
         return 200, {"task": kept.card(job, identifier, body.get("card"), body.get("state"),
                                        body.get("note", ""))}
     return None

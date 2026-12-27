@@ -59,6 +59,8 @@ import threading
 import time
 from typing import Any, Callable
 
+from jobos.server import changes
+
 SOURCES = ("teams",)
 """The applications a reader delivers from."""
 
@@ -690,7 +692,8 @@ class Tasks:
             db.execute("UPDATE tasks SET state = 'ready' WHERE id = ?", (task["id"],))
             return _draft(db.execute("SELECT * FROM drafts WHERE id = ?", (made,)).fetchone())
 
-    def close(self, job: str, identifier: int | str, why: str, note: str = "") -> dict:
+    def close(self, job: str, identifier: int | str, why: str, note: str = "",
+              way: str = "program") -> dict:
         """Close a task on request. -> the task.
 
         `dismissed` is the person's word and closes a task in any open state. `no_reply` is the
@@ -699,6 +702,10 @@ class Tasks:
         that is not empty becomes the task's note; one of more than `NOTE_LIMIT` characters
         is refused with `bad_request`, in a sentence that says how long it is and how long it
         may be.
+
+        A task that is closed here leaves a line in the record of what was changed, in the same
+        transaction. `way` is the way by which the request came, as that record names it
+        (`jobos.server.changes`).
         """
         if not isinstance(why, str) or why not in CLOSINGS:
             raise TasksError("bad_request", "why must be one of: " + ", ".join(CLOSINGS))
@@ -711,7 +718,9 @@ class Tasks:
                                                     "so it cannot be closed as no_reply")
                 if note:
                     db.execute("UPDATE tasks SET note = ? WHERE id = ?", (note, task["id"]))
-                self._close(db, task["id"], why, self.clock())
+                at = self.clock()
+                self._close(db, task["id"], why, at)
+                changes.made(db, at, way, "task_closed", job, str(task["id"]))
             return _task(self._found(job, identifier))
 
     def _close(self, db, identifier: int, why: str, at: float) -> None:
