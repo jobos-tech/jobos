@@ -242,13 +242,15 @@ stay, and a stream that cannot be told is left as it is, as is a process that ha
 ### Store and forward
 
 The uploader sends each segment to the server once the recorder has closed it, verifies that the
-server has the same bytes (SHA-256), and only then lets the ring prune it. A computer that cannot
-reach its server keeps recording into the ring up to its size limit and catches up when the server
-is reachable again. The client always dials out; the server never opens a connection to a client,
-so a client needs no open port, no tunnel and no inbound firewall rule. The server says that it
-has a segment only while the file lies in its archive with the size that its index holds, and an
-upload whose last piece arrived in a request that did not finish is completed when the client
-next asks where it stands.
+server has the same bytes (SHA-256), and only then removes it from the ring. A computer that cannot
+reach its server keeps recording into the ring and catches up when the server is reachable again.
+The ring has two limits: 40 GiB of its own (`max_bytes`), and 2 GiB that are to stay free on its
+disk (`min_free_bytes`). Beyond either of them the recorder deletes the oldest segments, delivered
+or not. The client always dials out; the server never opens a connection to a client, so a client
+needs no open port, no tunnel and no inbound firewall rule. The server says that it has a segment
+only while the file lies in its archive with the size that its index holds, and an upload whose last
+piece arrived in a request that did not finish is completed when the client next asks where it
+stands.
 
 The newest file of a track may still be open in its writer, so the uploader leaves it alone until it
 has been still for a minute. While recording is paused it need not wait: once a status that the
@@ -495,16 +497,17 @@ writes a client of their own. The other two are those of the reader ([The reader
 which the document does not describe yet.
 
 A client token cannot read a recording, a transcript or a message. It is a credential for
-delivering, not for reading. Of what other computers delivered it is told one thing, the
-plan of a reader. That says of each conversation of the client's job how its reading
+delivering, and for deleting what its own pairing delivered of the last 24 hours ([Deleting a
+stretch](#deleting-a-stretch)), not for reading. Of what other computers delivered it is told one
+thing, the plan of a reader. That says of each conversation of the client's job how its reading
 stands, such as when it was read last and the identifier of its newest message, and which
-conversations have a task that is being worked on or has a draft. It holds no word of what
-was said. What is under `/v1/owner/` is answered only for a request whose connection comes
-from a loopback address and that has neither a `Forwarded` nor an `X-Forwarded-For`
-header, and only for one that carries the owner token, with two exceptions: a page key
-reads what the page shows ([The page](#the-page)), and one address asks for no token. So
-the owner API is for programs on the server's own computer: a person on another computer
-reaches JobOS through Hermes, whose own sign-in protects it.
+conversations have a task that is being worked on or has a draft. It holds no word of what was said.
+What is under `/v1/owner/` is answered only for a request whose connection comes from a loopback
+address and that has neither a `Forwarded` nor an `X-Forwarded-For` header, and only for one that
+carries the owner token, with two exceptions: a page key reads what the page shows ([The
+page](#the-page)), and one address asks for no token. So the owner API is for programs on the
+server's own computer: a person on another computer reaches JobOS through Hermes, whose own sign-in
+protects it.
 
 The address that asks for no token is `GET /v1/owner/proof?nonce=N`. The owner token opens every
 job's recordings and is sent over plain HTTP on the server's computer. A program of another
@@ -627,16 +630,18 @@ Uploaded segments go to `jobs/<job>/recordings/<client>/<day>/` in the server's 
 a row per segment goes into a SQLite index. Raw recordings are the source of truth for what was
 recorded: every transcript and derived view can be rebuilt from them. The index also holds what
 no recording says: the jobs, the pairings, the order in which the segments arrived, which pictures
-were deleted for their age, and what a person had deleted. It does not stand in for a file: a
-segment whose file is gone from the archive is taken again when its client offers it.
+were deleted for their age, what a person had deleted, the notes, and what a reader delivered of the
+person's chats. It does not stand in for a file: a segment whose file is gone from the archive is
+taken again when its client offers it.
 
 The order of arrival is a number in the segment's row, its arrival, which is larger than every
 number that was given before. A segment that is delivered again replaces its row and gets a new
 one. So a program that keeps the last number it has seen can ask for what is new since. The time
 of the delivery does not tell that: two segments can have the same one, and a clock can be set
 back.
-What a pass that a package adds derives from the recordings lies in `passes/<pass>/` beside
-`jobs`. JobOS makes that directory and leaves what is in it to the pass.
+
+What a pass that a package adds derives from the recordings lies in `passes/<pass>/` beside `jobs`.
+JobOS makes that directory and leaves what is in it to the pass.
 
 How long video is kept is a setting of the server, `keep_video_days` (video is large; sound and
 text are not). Where it is set, a pass in the running server, at its start and then once an hour,
@@ -665,9 +670,10 @@ goes on from there, and nothing is deleted to make room. The reserve holds back 
 index, the transcripts and the notes are written as before, and other programs write on the disk
 too, so it can still fill, and a piece that cannot be written then is refused with `storage`.
 
-A recorder on the same disk has a limit of its own, which is smaller: it writes on until 2 GiB are
-free (`min_free_bytes`) and deletes the oldest segments of its ring from there, delivered or not. So
-on a computer that is both, the reserve does not stay free.
+A recorder on the same disk has a limit of its own, which is smaller ([Store and
+forward](#store-and-forward)): it writes on until 2 GiB are free, and from there it deletes the
+oldest segments of its ring, delivered or not. So on a computer that is both, the reserve does not
+stay free.
 
 `jobos server clients` and the page say when the server takes no segments for this reason. Each
 works it out when it is asked, from the free room and the setting, and nothing is stored for it.
@@ -726,8 +732,8 @@ may hold a moment of the stretch. A recording whose end was not reported may rea
 the end of its period and is taken to. Whole recordings go, so more is removed than was asked for.
 The owner is shown it first, and where more would go by the time the deletion is confirmed, nothing
 is deleted and the answer is the new plan. A computer is taken at its word only for a stretch that
-began within the last 24 hours, or as many as `client_delete_hours` says; with `0` only the owner
-deletes.
+began within the last 24 hours, or as many as `client_delete_hours` says. Ten minutes more are let
+pass, because a request takes time to arrive. With `0` only the owner deletes.
 
 The rows of the recordings are deleted and no mark is left on them: when and how much a computer
 recorded is part of what the person deletes, and a reader of the records needs no condition that one
@@ -754,6 +760,10 @@ another beginning or end is found as well. SQLite overwrites what is deleted fro
 and the log that it keeps beside that file is emptied, so the text of a deleted record stays in
 neither.
 
+These stay on the server: the record of a day, unless the owner has it deleted as well, the brief,
+the facts and the documents, what a reader delivered of the person's chats, with the tasks and the
+drafts, and the server's log, which names a meeting by its first minute.
+
 A deletion does not reach what has left the server: what an agent or its model provider kept of an
 answer, a copy that a person made, a backup, and what a pass of a package derived. Copies of the
 records file that lie beside it are named to the owner. Of the pictures that the job's agent looked
@@ -779,6 +789,8 @@ the order they are being built:
 4. **Tasks**: what the person owes whom, as a queue an agent can work on. Each message that somebody
    else sent in the chats that a reader delivered is one task ([The reader](#the-reader)). Nothing
    is made of a meeting, and nothing drafts a reply yet.
+5. **The words on the screens**: the text that the recorded pictures show. Its parts are built, and
+   nothing calls them yet ([The words on the screens](#the-words-on-the-screens)).
 
 Speech recognition runs on the server's computer, with the engine that the person installed or
 named there. JobOS itself calls no model. Where a model is needed, as for the record of a
@@ -1014,8 +1026,9 @@ and the meetings.
   meetings stand between the windows, so that what is missing is not taken for an idle hour.
 
 The text has 12,000 characters at most, whatever the length of the stretch, and always covers the
-whole of it. The room is given out in an order: a part for each computer, up to a quarter of it for
-the times of which nothing was read and the meetings, up to half of it for these and the titles
+whole of it. It tells six computers at most, those that were recorded the longest, and counts the
+others. The room is given out in an order: an equal part for each computer, up to a quarter of it
+for the times of which nothing was read and the meetings, up to half of it for these and the titles
 together, and the rest for the rows, 120 characters for each title before any has more. What is left
 out is counted where it would stand.
 
@@ -1460,10 +1473,11 @@ Five things are added without changing JobOS:
   is loaded, and `jobos server engines` lists what is registered.
 - **Engines for text.** What reads the words out of a picture of the screen is an interface too
   ([The words on the screens](#the-words-on-the-screens)). A Python package names an engine in the
-  entry-point group `jobos.text_engines`, under the rules of the group for speech, and the setting
-  `screen_text.engine` is there to choose one by the entry's name. Nothing reads a recording yet, so
-  the setting has no effect, and no command lists what is registered.
-  [`examples/jobos-text-engine-fixed`](examples/jobos-text-engine-fixed) is a package to copy from.
+  entry-point group `jobos.text_engines`, under the rules of the group for speech, and the module of
+  the engines takes the one that the setting `screen_text.engine` names. Nothing calls that module
+  yet, so the setting has no effect, the server does not check what it holds, and no command lists
+  what is registered. [`examples/jobos-text-engine-fixed`](examples/jobos-text-engine-fixed) is a
+  package to copy from.
 - **Passes.** A pass is further work with the recordings, beside the pipelines of JobOS. A Python
   package names it in the entry-point group `jobos.passes`, and the setting `passes` names those
   that run, each with options of its own. The server runs each in a thread and gives it the
@@ -1487,12 +1501,13 @@ change until a first release.
 **The client pushes; the server does not pull.** The alternative is a server that logs in to each
 client and fetches what it needs. That needs a reachable address and a remote login on every
 recorded computer, which means a tunnel and a privileged service there. Pushing needs neither, works
-from behind any router, and reduces what a stolen client credential can do to delivering, and to
-asking for the plan of a reader ([Listener and tokens](#listener-and-tokens)), which says how the
-reading of the job's chats stands. Its cost is that everything is transferred. With the defaults, at
-1920 by 1080 pixels and ten pictures a second at most, eight hours of video come to a third of a
-gigabyte for a still screen, and to about three gigabytes for a desk at work, on Debian 13 with
-GNOME on Wayland, where x264 encodes. On macOS 27.2, where VideoToolbox does, a still screen with a
+from behind any router, and reduces what a stolen client credential can do to delivering, to
+deleting what its pairing delivered of the last 24 hours, to ending that pairing, and to asking for
+the plan of a reader ([Listener and tokens](#listener-and-tokens)), which says how the reading of
+the job's chats stands. Its cost is that everything is transferred. With the defaults, at 1920 by
+1080 pixels and ten pictures a second at most, eight hours of video come to a third of a gigabyte
+for a still screen, and to about three gigabytes for a desk at work, on Debian 13 with GNOME on
+Wayland, where x264 encodes. On macOS 27.2, where VideoToolbox does, a still screen with a
 photograph as its background comes to three quarters of a gigabyte. These were two machines, both
 virtual, and each figure is worked out from ten minutes of recording or more. The desk was made for
 the measurement: a terminal that prints, a text that is scrolled and a window that changes. No desk

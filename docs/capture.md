@@ -391,8 +391,9 @@ is killed after five seconds: its file lacks its last seconds, its length and it
 feeder is the better way there. How the built-in module does the four things is in
 `jobos/client/recorder/windows.py`.
 
-All of this is said from how the recorder is written. A module of a package has recorded on
-Linux, in the tests of JobOS, and has not been tried on Windows or macOS yet.
+All of this is said from how the recorder is written. The example module has recorded on Linux, in
+the tests of JobOS and for half an hour beside an installed JobOS on Debian 13. No module of a
+package has been tried on Windows or macOS yet.
 
 ## What is promised
 
