@@ -1209,7 +1209,7 @@ time set removes every job of the name but the first and says in a warning how m
 Scheduled jobs run only while Hermes's gateway runs: `hermes cron status` says whether it does, and
 `hermes gateway install` has it start by itself. On Linux that command also turns on lingering for
 the account: a JobOS server or a recorder that starts at login starts with the computer from then
-on ([Starting at login](#starting-at-login)).
+on ([Starting at login](#starting-at-login)). `hermes gateway uninstall` leaves lingering on.
 
 ```
 jobos hermes install acme --evening 18:30 --deliver telegram
@@ -1229,7 +1229,9 @@ run is written to a file under `cron/output` in the agent's home.
 `--deliver off` ends the messages: the pass goes on, and its answer is only written to the file. No
 other word does that; `none` is taken for a target. As long as you have never used `--deliver`, the
 job keeps a delivery that you gave it with Hermes's own command. Once you have, each start of the
-gateway gives the job what `--deliver` said last.
+gateway gives the job what `--deliver` said last. Hermes ends each message with a line on how to
+stop the job. A job that is paused in that way stays paused, and one that is removed is made again,
+as said above.
 
 A run of the pass has the plugin's tools and no others: a session that reads what other people said
 in meetings has no terminal, no files and none of the tools of your MCP servers. Its steps are a
