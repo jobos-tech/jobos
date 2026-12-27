@@ -1219,10 +1219,11 @@ has the day's record sent to you when the pass is done: a message in a few lines
 meetings, what came of each and what is open. The target is written as `hermes cron create
 --deliver` takes it: a platform's home channel such as `telegram`, one chat such as
 `telegram:123456`, `inbox` for the Inbox of Hermes's Desktop and Web applications, or several of
-them with a comma between. JobOS does not check that your agent can reach it. `hermes cron runs
-ID`, with the job's identifier from `hermes cron list`, shows what became of each message. A day
-that holds nothing to record brings none. Without a delivery the answer of a run is written to a
-file under `cron/output` in the agent's home.
+them with a comma between. In a terminal nothing tells you that a message for `inbox` is there;
+`hermes sessions list --source cron` lists it. JobOS does not check that your agent can reach the
+target. `hermes cron runs ID`, with the job's identifier from `hermes cron list`, shows what became
+of each message. A day that holds nothing to record brings none. Without a delivery the answer of a
+run is written to a file under `cron/output` in the agent's home.
 
 `--deliver` can be given without a time, and an install without it leaves the delivery as it was.
 `--deliver off` ends the messages: the pass goes on, and its answer is only written to the file. No
