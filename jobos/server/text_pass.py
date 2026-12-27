@@ -588,8 +588,8 @@ class Pass:
         self._taken: dict | None = None     # what was taken over of it last
         self._stage: dict | None = None     # the stage in which it was seen last,
         self._looks = 0                     # and at how many looks
-        # Whose pictures the working directory may hold, None where nobody knows, and whether it
-        # could not be removed when it had to be.
+        # Whose pictures the working directory holds or held last, None where this server has made
+        # none, and whether it could not be removed when it had to be.
         self._whose: tuple[str, str] | None = None
         self._stays = False
         # Before these moments no child is started, the records are not asked whether a second go
@@ -752,8 +752,6 @@ class Pass:
             # ending after that.
             ended = self.child.poll() is not None or (self.work / OUTCOME).exists()
             late = not ended and self._is_late()
-            if ended or late:
-                end_child(self.child)       # before the last look at what it has read
             wanted = self._take_over()
             if wanted and not ended and not late:
                 self._give_way()
@@ -882,17 +880,19 @@ class Pass:
         return rest_after(self.clock() - stage["since"], self.share) if stage else 0.0
 
     def _remove(self) -> bool:
-        """Remove the working directory. Returns whether it is gone. Where something in it is held
-        open, as can be on Windows, it stays, which the log says once, and every look tries it
-        again."""
+        """Remove the working directory. Returns whether it is gone. For a moment after a program
+        has ended Windows can refuse to remove what it had open, which is waited out. Where
+        something is held open for longer the directory stays, which the log says once, and every
+        look tries it again."""
         shutil.rmtree(self.work, ignore_errors=True)
+        if os.path.lexists(self.work):
+            with contextlib.suppress(OSError):
+                files.patiently(shutil.rmtree, self.work)
         stays = os.path.lexists(self.work)
         if stays and not self._stays:
             log.warning("%s, in which the pictures of a recording were read, stays for now: it "
                         "could not be removed", self.work)
         self._stays = stays
-        if not stays:
-            self._whose = None
         return not stays
 
     def _count(self) -> None:

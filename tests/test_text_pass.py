@@ -663,6 +663,38 @@ class WhatCannotBeRemoved(Reading):
 
     SAYS = "in which the pictures of a recording were read, stays for now: it could not be removed"
 
+    @contextlib.contextmanager
+    def held(self, times: int = 10 ** 6):
+        """Have the next so many attempts to remove the directory refused, as Windows does it.
+        Gives the list of them, each with whether it was to pass over what cannot be removed."""
+        real, refused = shutil.rmtree, []
+
+        def rmtree(path, ignore_errors=False):
+            if len(refused) >= times:
+                real(path, ignore_errors)
+                return
+            refused.append(ignore_errors)
+            if not ignore_errors:
+                raise PermissionError(13, "in use", str(path))
+
+        with mock.patch.object(shutil, "rmtree", rmtree), \
+                mock.patch.object(files, "WINDOWS", True), mock.patch.object(files.time, "sleep"):
+            yield refused
+
+    def test_what_is_refused_for_a_moment_is_waited_out(self):
+        """So it can be after the end of a program that had a file open. A person who deletes would
+        hear that something is left, and a server that ends would leave the pictures behind."""
+        said, name = Said(self), self.recorded()
+        for ends in (lambda: self.assertTrue(self.reading.forget([(self.studio.id, name)])),
+                     self.reading.end):
+            self.looks()
+            self.assertTrue(self.work.exists())
+            with self.held(5) as refused:
+                ends()
+            self.assertEqual(len(refused), 5)
+            self.assertFalse(self.work.exists())
+        self.assertEqual(said.lines, [])
+
     def test_it_is_tried_again_at_each_look_and_said_once_and_nothing_is_begun_meanwhile(self):
         said = Said(self)
         self.recorded()
@@ -670,9 +702,9 @@ class WhatCannotBeRemoved(Reading):
         self.looks()
         self.child.reads((0, "read"), chosen=((0, 0, 10000, 1),))
         self.child.is_done()
-        with mock.patch.object(shutil, "rmtree") as removes:
+        with self.held() as refused:
             self.looks(4)
-            self.assertEqual(removes.call_count, 4)
+        self.assertEqual(refused.count(True), 4)
         self.assertEqual(said.lines, [f"WARNING {self.work}, {self.SAYS}"])
         self.assertEqual(len(self.started), 1)
         self.looks()
@@ -732,6 +764,23 @@ class Forgetting(Reading):
             self.assertFalse(self.reading.forget([self.other]))
         self.assertTrue(self.reading.forget([self.other]))
         self.assertFalse(self.work.exists())
+
+    def test_a_look_that_waited_for_it_has_nothing_to_look_after(self):
+        lock = self.reading.lock
+
+        @contextlib.contextmanager
+        def later():
+            self.reading.lock = lock
+            self.assertTrue(self.reading.forget([self.mine]))
+            with lock:
+                yield
+
+        self.child.reads((0, "read"))
+        self.reading.lock = later()
+        with mock.patch.object(self.texts, "due", return_value=None):
+            self.looks()
+        self.assertTrue(self.started[0].was_ended)
+        self.assertEqual(self.rows(), [])
 
     def test_it_waits_for_a_process_that_is_being_started_and_ends_it(self):
         self.reading.end()
