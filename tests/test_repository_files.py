@@ -1,4 +1,5 @@
-"""The files that a public repository has for its readers: how to report a weakness.
+"""The files that a public repository has for its readers: how to report a weakness, and how to
+report a fault or offer a change.
 
 They are prose for strangers, so what is held here is what would mislead one: a link that leads
 nowhere, an address that takes no private report, and a promise that nobody made.
@@ -9,12 +10,12 @@ import unittest
 from pathlib import Path
 
 from tests.test_agent_install import headings
-from tests.test_readme import README
+from tests.test_readme import README, fenced
 
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = re.search(r"^git clone (https://\S+)$", README, re.MULTILINE)[1]
 PRIVATE_FORM = f"{REPOSITORY}/security/advisories/new"
-PAGES = ("SECURITY.md",)
+PAGES = ("SECURITY.md", "CONTRIBUTING.md")
 
 
 def read(name):
@@ -62,6 +63,29 @@ class Security(unittest.TestCase):
         known = " ".join(read("SECURITY.md").split("\n## What is known\n")[1].split())
         self.assertIn("is not encrypted yet", known)
         self.assertIn("needs no report", known)
+
+
+class Contributing(unittest.TestCase):
+    def test_the_command_for_the_tests_is_the_one_that_the_workflow_runs(self):
+        """Without `-v`, which has the log of the workflow name every test."""
+        runs = re.findall(r"^ *- run: python (-.*unittest.*)$", read(".github/workflows/tests.yml"),
+                          re.MULTILINE)
+        self.assertTrue(runs)
+        self.assertEqual({f"python3 {words.removesuffix(' -v')}" for words in runs},
+                         {line.strip() for line in fenced(read("CONTRIBUTING.md"))[0]})
+
+    def test_credit_is_given_in_a_commit_message_and_no_file_is_kept_for_it(self):
+        text = " ".join(read("CONTRIBUTING.md").split())
+        for rule in ("Credit is given in commit messages, and no file of the repository names a "
+                     "person.",
+                     "ends with a line `Reported-by:` and the name of whoever reported it",
+                     "ends with a line `Co-authored-by:` and that person's name",
+                     "by a name, by a handle or not at all",
+                     "Nobody is named who has not said how."):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
+        kept = re.compile(r"(?i)(thanks|authors|contributors|credits|maintainers)\b")
+        self.assertEqual(sorted(path.name for path in ROOT.iterdir() if kept.match(path.name)), [])
 
 
 if __name__ == "__main__":
