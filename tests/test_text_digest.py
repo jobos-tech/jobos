@@ -129,6 +129,11 @@ class Scenes(Case):
                   "14:00:00 to 14:01:00  Notes", "  = one", "14:01:00 to 14:03:00  (no words)",
                   "14:03:00 to 14:04:00  Notes")
 
+    def test_screens_without_words_are_one_scene_over_pictures_that_wait(self):
+        self.told(asked(shot(0, 60, of="v-20260314T140000.mkv"),
+                        shot(200, 260, of="v-20260314T140000.mkv")),
+                  "14:00:00 to 14:04:20  (no words)")
+
     def test_a_scene_goes_on_over_sixty_seconds_and_not_over_sixty_one(self):
         first = shot(0, 100.5, "first", "the same in both")
         self.assertEqual(titles(first, shot(160.5, 200, "second", "the same in both")), ["first"])
@@ -230,6 +235,14 @@ class TheDesktopsOwn(Case):
         own = [[line("Files", 4, 0)], [line("Files", 9, 6)], [line("files", 0, 0)], []]
         self.assertEqual(titles(*desk(*own)), [title for title, _ in WINDOWS[:4]])
 
+    def test_a_line_that_is_near_to_two_places_is_dropped_where_either_is_the_desktops(self):
+        """It is twenty pixels from the one place to the other, and ten from each to the line."""
+        first, *others, last = desk([line("Files", 4, 0)], *[[line("Files", 4, 20)]] * 4,
+                                    windows=5)
+        again = shot(300, 360, line("Files", 4, 10), *last["lines"][1:])
+        self.assertNotIn("Files", digest.tell(asked(first, *others, last, again)).split(
+            WINDOWS[1][0])[1])
+
     def test_the_digits_of_a_line_with_a_time_of_day_do_not_count(self):
         for forms, dropped in (
                 (("9:58", "9:59", "10:00", "10:01"), True),
@@ -264,6 +277,10 @@ class Rows(Case):
     def test_the_first_line_of_a_row_is_what_the_others_are_held_against(self):
         self.assertEqual(self.rows(line("one", 100, 100), line("two", 109, 300),
                                    line("three", 118, 500)), ["one | two", "three"])
+
+    def test_of_two_lines_at_one_height_the_left_one_is_the_first(self):
+        self.assertEqual(self.rows(line("two", 100, 300, 40), line("one", 100, 100, 18),
+                                   line("three", 112, 500, 40)), ["one | two", "three"])
 
     def test_the_lines_of_a_row_are_told_from_left_to_right(self):
         self.assertEqual(self.rows(line("three", 100, 500), line("one", 106, 100),
@@ -387,10 +404,10 @@ class WhatIsToldOfAnEntry(Case):
                           *([] if same else ["  = The count"]), "  = Archive",
                           "  + The count began")
 
-    def test_a_row_stands_where_its_leftmost_line_does(self):
+    def test_a_row_begins_where_its_leftmost_line_does_and_is_as_high_as_its_topmost(self):
         self.told(asked(*self.typed("The count"),
-                        shot(10, 20, line("Notes", 0), line("began", 298, 200),
-                             line("The count", 300, 100), line("Archive", 900))),
+                        shot(10, 20, line("Notes", 0), line("began", 306, 200),
+                             line("The count", 314, 100), line("Archive", 900))),
                   "14:00:00 to 14:00:20  Notes", "  = Archive", "  + The count | began")
 
     def test_a_line_that_moves_while_it_is_typed_is_held_against_where_it_was_last(self):
@@ -425,6 +442,10 @@ class WhatIsToldOfAnEntry(Case):
         self.told(asked(*self.typed("Row 1 of 90", "Row 5 of 90", "Row 57 of 90", "Row 5 of 90")),
                   "14:00:00 to 14:00:40  Notes", "  = Row 1 of 90", "  = Archive",
                   "  + Row 5 of 90", "  + Row 57 of 90")
+
+    def test_a_number_that_gets_one_more_digit_is_taken_for_a_line_that_grows(self):
+        self.told(asked(*self.typed("Inbox 1", "Inbox 12", "Inbox 13")),
+                  "14:00:00 to 14:00:30  Notes", "  = Archive", "  + Inbox 12", "  + Inbox 13")
 
     def test_a_table_that_is_scrolled_has_each_of_its_rows_once(self):
         def table(first: int) -> list[dict]:
@@ -495,6 +516,12 @@ class WhatIsNotWords(Case):
                           (T0 + 300.0, [""])):
             with self.subTest(now=now):
                 self.told({**asked(computers=[one]), "now": now}, *rows)
+
+    def test_a_recording_that_begins_after_now_ends_the_time_before_it_at_now(self):
+        """The clock of a computer can be ahead of the server's."""
+        self.told({**asked(computers=[computer(recorded=[self.stretch(0, 600),
+                                                         self.stretch(1500, 1800)])]),
+                   "now": T0 + 1200.0}, f"14:10:00 to 14:20:00  {NONE}")
 
     def test_a_stretch_that_has_not_begun_yet_has_no_text(self):
         self.told({**asked(computers=[computer(recorded=[])]), "now": T0 - 60.0}, "")

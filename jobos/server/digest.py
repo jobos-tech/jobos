@@ -23,6 +23,10 @@ Who did what, it leaves to its reader. The text is made of these:
   with a `+`.
 - Beside the words stand the times for which there are none, and the meetings (`_aside`).
 
+The text has no more characters than its reader can take, however long the stretch is. So it always
+covers the whole stretch and gets coarser with its length: `_part` says in what order the room is
+given out. What is left out is counted where it would stand.
+
 Texts are compared as the search compares them (`notes.compared`). Everything here is a function of
 its arguments: it reads no records, no file and no clock.
 """
@@ -39,7 +43,23 @@ from jobos.server import notes
 from jobos.server.screen_text import MOVED
 
 ROOM = 12000
-"""How many characters the text is to have at most where the caller names no other number."""
+"""How many characters the text has at most where the caller names no other number."""
+
+COMPUTERS = 6
+"""How many computers are told at most."""
+
+TITLE = 80
+"""How many characters of a title are told at most."""
+
+ROW = 200
+"""How many characters of a row are told at most."""
+
+SHARE = 120
+"""How many characters each entry gets for its rows before any gets more."""
+
+COUNT = 18
+"""How many characters an entry sets aside for the row that counts what is left out of it: as many
+as that row has with its line feed where it counts 99,999."""
 
 APART = 60
 """How many seconds may lie between two pictures of one scene, and between two scenes of one
@@ -69,6 +89,11 @@ class _Row:
     lines: list[int]
     mark: str = "+"
 
+    @property
+    def told(self) -> str:
+        """The row as the text has it."""
+        return f"  {self.mark} {_cut(self.text, ROW)}"
+
 
 @dataclass
 class _Entry:
@@ -84,8 +109,25 @@ class _Entry:
     told: dict[str, int] = field(default_factory=dict)
 
 
+@dataclass
+class _Timed:
+    """What the text tells at its time: an entry, or something beside the words, for which `entry`
+    is None. `head` is its row, and `below` are the rows that follow it. `until` is the time at
+    which it ended, and `day` the date on which it began, or None where the stretch has one day."""
+
+    begins: float
+    lasted: float
+    day: str | None
+    until: str
+    head: str
+    entry: _Entry | None
+    below: list[str] = field(default_factory=list)
+    left_out: bool = False
+
+
 def tell(asked: dict, room: int = ROOM) -> str:
-    """What stood on the screens in the stretch that was asked about.
+    """What stood on the screens in the stretch that was asked about, in `room` characters at most,
+    counted on the whole text with its line feeds.
 
     `asked` has the stretch, from `start` to `end`; `now`, after which nothing is missing yet; and
     `offset`, the distance of the asker's clock from UTC in minutes. All moments are in seconds
@@ -99,20 +141,30 @@ def tell(asked: dict, room: int = ROOM) -> str:
       in the order of time and cut to what was asked;
     - `meetings`, as `meetings.shown` gives them.
 
-    With several computers each has its name as a heading. Nothing of `asked` is changed.
-
-    The whole text is given, also where it has more than `room` characters.
+    With several computers each has its name as a heading and the same room. No more than
+    `COMPUTERS` of them are told, those that were recorded for the longest time, and a last row
+    counts the others. A room that is too small for the rows that count ends the text early, and one
+    of a thousand characters for each computer that is told is large enough. Nothing of `asked` is
+    changed.
     """
-    computers = asked["computers"]
+    longest = sorted(asked["computers"], key=lambda computer: -sum(
+        ends - begins for begins, ends in computer["recorded"]))[:COMPUTERS]
+    computers = [computer for computer in asked["computers"]
+                 if any(computer is one for one in longest)]
     entries = [_entries(computer["pictures"], asked["start"], asked["end"])
                for computer in computers]
     _share(entries)
-    rows = []
-    for computer, of_it in zip(computers, entries):
-        if len(computers) > 1:
-            rows.append(f"{computer['name']}:")
-        rows += _written(asked, _aside(asked, computer), of_it)
-    return "\n".join(rows)
+    last, others = [], len(asked["computers"]) - len(computers)
+    if others:
+        last.append("(1 more computer: ask for it by its name)" if others == 1 else
+                    f"({others} more computers: ask for one by its name)")
+    # A line feed stands before the last row and between two computers.
+    free = room - sum(len(row) + 1 for row in last) - (len(computers) - 1)
+    text = "\n".join([*(_part(asked, computer, of_it, free // len(computers))
+                        for computer, of_it in zip(computers, entries)), *last])
+    while text and len(text) > room:
+        text = text.rpartition("\n")[0]
+    return text
 
 
 def heading(pictures: list[dict], at: float) -> dict:
@@ -182,30 +234,30 @@ def _placed(line: dict) -> tuple[str, tuple[int, int, int, int]]:
     return text, (left, top, left + line["width"], top + line["height"])
 
 
-def _desktop(scenes: list[list[dict]]) -> set[tuple[str, tuple[int, int, int, int]]]:
-    """The desktop's own lines, as `_placed` gives them: those that stand at one place in at least
-    three of four scenes. With fewer than four scenes nothing tells them from a window's lines.
+def _desktop(scenes: list[list[dict]]) -> dict[str, list[tuple[int, int, int, int]]]:
+    """Where the desktop's own lines stand: for each text, as `_placed` gives it, the places that
+    have a line with it in at least three of four scenes. With fewer than four scenes nothing tells
+    the desktop's lines from a window's.
 
-    A line stands at the place of the first one that was seen with its text and near to it.
+    A place is where the first line was seen that is near to no earlier place of its text, and a
+    line that is near to several places counts for the first of them.
     """
     if len(scenes) < 4:
-        return set()
-    places: dict[str, list[tuple]] = {}
+        return {}
+    places: dict[str, list[tuple[tuple[int, int, int, int], set[int]]]] = {}
     for number, scene in enumerate(scenes):
         for text, box in dict.fromkeys(_placed(line) for picture in scene
                                        for line in picture["lines"]):
             known = places.setdefault(text, [])
-            place = next((place for place in known if _near(place[0], box)), None)
-            if place is None:
-                known.append(place := (box, set(), set()))
-            _, standing, lines = place
+            standing = next((standing for place, standing in known if _near(place, box)), None)
+            if standing is None:
+                known.append((box, standing := set()))
             standing.add(number)
-            lines.add((text, box))
-    return {line for known in places.values() for _, standing, lines in known
-            if 4 * len(standing) >= 3 * len(scenes) for line in lines}
+    return {text: [place for place, standing in known if 4 * len(standing) >= 3 * len(scenes)]
+            for text, known in places.items()}
 
 
-def _rows(lines: list[dict], desktop: set[tuple]) -> list[_Row]:
+def _rows(lines: list[dict], desktop: dict[str, list[tuple[int, int, int, int]]]) -> list[_Row]:
     """The rows of a picture from the top, without the desktop's own lines.
 
     A line belongs to the row before it where its top lies no farther below that of the row's first
@@ -215,7 +267,8 @@ def _rows(lines: list[dict], desktop: set[tuple]) -> list[_Row]:
     for place in sorted(range(len(lines)),
                         key=lambda place: (lines[place]["top"], lines[place]["left"])):
         line = lines[place]
-        if desktop and _placed(line) in desktop:
+        text, box = _placed(line)
+        if any(_near(own, box) for own in desktop.get(text, ())):
             continue
         first = lines[rows[-1][0]] if rows else None
         if first and 2 * (line["top"] - first["top"]) <= min(line["height"], first["height"]):
@@ -264,7 +317,7 @@ def _share(computers: list[list[_Entry]]) -> None:
     told: set[str] = set()
     views = heapq.merge(*([(picture, rows, entry) for entry in entries
                            for picture, rows in entry.seen] for entries in computers),
-                        key=lambda view: (view[0]["from"], view[0]["at"]))
+                        key=lambda view: view[0]["from"])
     for picture, rows, entry in views:
         texts = [notes.compared(row.text) for row in rows]
         for text, row in zip(texts, rows):
@@ -308,7 +361,7 @@ def _aside(asked: dict, computer: dict) -> list[tuple[float, float, str]]:
     for begins, ends in sorted([*computer["recorded"], *computer["deleted"], [end, end]]):
         if min(begins, end) - at > ring.LATE_SECONDS:
             found.append((at, min(begins, end), "no recording of the screen"))
-        at = max(at, ends)
+        at = ends
     for kind, words in (("deleted", "deleted"), ("unread", "recorded, not read"),
                         ("failed", "recorded, could not be read")):
         found += [(begins, ends, words) for begins, ends in computer[kind]]
@@ -317,23 +370,141 @@ def _aside(asked: dict, computer: dict) -> list[tuple[float, float, str]]:
                     for meeting in computer["meetings"]]
 
 
-# The text
+# The text and its room
 
-def _written(asked: dict, aside: list[tuple[float, float, str]],
-             entries: list[_Entry]) -> list[str]:
-    """The rows of the text for one computer, in the order of time. Where the stretch has more than
-    one day, the date stands before what is told first of each."""
-    def local(moment: float, form: str) -> str:
-        return time.strftime(form, time.gmtime(moment + 60 * asked["offset"]))
+def _part(asked: dict, computer: dict, entries: list[_Entry], room: int) -> str:
+    """What the text has of one computer, in the order of time. Where the stretch has more than one
+    day, the date stands before what is told first of each. The room is given out in this order:
 
-    several = local(asked["start"], "%Y-%m-%d") != local(asked["end"] - 1, "%Y-%m-%d")
-    told = [(begins, ends, f"({words})", []) for begins, ends, words in aside]
-    told += [(entry.begins, entry.ends, entry.title, entry.rows) for entry in entries]
-    rows, day = [], None
-    for begins, ends, title, below in sorted(told, key=lambda one: one[0]):
-        if several and local(begins, "%Y-%m-%d") != day:
-            day = local(begins, "%Y-%m-%d")
+    - A quarter of it at most goes to the rows beside the words, the longest stretches first.
+    - Half of it at most goes to these and the heads of the entries together, with the name of the
+      computer and the dates. Where the heads need more, the entries that lasted the shortest are
+      left out, one after the other, and of two alike the later one.
+    - The rows of the entries get what is left (`_give_out`).
+
+    What is left out has a row that counts it: at the top for the rows beside the words, and at its
+    time for the entries. The room of these rows comes out of the same share.
+    """
+    several = _local(asked, asked["start"], "%Y-%m-%d") != _local(asked, asked["end"] - 1,
+                                                                  "%Y-%m-%d")
+
+    def timed(begins: float, ends: float, said: str, entry: _Entry | None = None) -> _Timed:
+        since, until = _local(asked, begins, "%H:%M:%S"), _local(asked, ends, "%H:%M:%S")
+        return _Timed(begins, ends - begins, _local(asked, begins, "%Y-%m-%d") if several else None,
+                      until, f"{since} to {until}  {said}", entry)
+
+    top = [f"{computer['name']}:"] if len(asked["computers"]) > 1 else []
+    beside = sorted((timed(begins, ends, f"({words})")
+                     for begins, ends, words in _aside(asked, computer)),
+                    key=lambda one: (-one.lasted, one.begins))
+    told = _fitting([one.head for one in beside], room // 4)
+    if told < len(beside):
+        told = _fitting([one.head for one in beside],
+                        room // 4 - len(_not_listed(len(beside))) - 1)
+        top.append(_not_listed(len(beside) - told))
+
+    heads = [timed(entry.begins, entry.ends, _cut(entry.title, TITLE), entry) for entry in entries]
+    everything = sorted([*beside[:told], *heads], key=lambda one: one.begins)
+    lasting = sorted(heads, key=lambda one: -one.lasted)
+    # A head has 23 characters or more and a line feed. No half has room for more heads than this.
+    most = max(0, room // 2 + 1) // 24
+    for one in lasting[most:]:
+        one.left_out = True
+    del lasting[most:]
+    while lasting and len("\n".join(_laid(top, everything))) > room // 2:
+        lasting.pop().left_out = True
+
+    _give_out([one for one in heads if not one.left_out],
+              room - len("\n".join(_laid(top, everything))))
+    return "\n".join(_laid(top, everything))
+
+
+def _local(asked: dict, moment: float, form: str) -> str:
+    """A moment by the clock of the one who asks."""
+    return time.strftime(form, time.gmtime(moment + 60 * asked["offset"]))
+
+
+def _cut(text: str, most: int) -> str:
+    return text if len(text) <= most else text[:most - 3] + "..."
+
+
+def _not_listed(number: int) -> str:
+    """The row that counts what is left out of the rows beside the words."""
+    if number == 1:
+        return "(1 more time without words or with a meeting is not listed)"
+    return f"({number} more times without words or with a meeting are not listed)"
+
+
+def _more(number: int) -> str:
+    """The row that counts what is left out of an entry."""
+    return f"  {number} more row{'s' if number > 1 else ''}"
+
+
+def _fitting(rows: list[str], room: int) -> int:
+    """How many of the rows, from the first one on, `room` characters hold, each with a line
+    feed."""
+    for number, row in enumerate(rows):
+        room -= len(row) + 1
+        if room < 0:
+            return number
+    return len(rows)
+
+
+def _laid(top: list[str], everything: list[_Timed]) -> list[str]:
+    """The rows of a part: `top` first, and then what is told at its time. Entries that are left out
+    one after the other are counted in one row."""
+    rows, day, others = [*top], None, 0
+    for one in everything:
+        others = others + 1 if one.left_out else 0
+        row = f"  ({others} shorter until {one.until})" if others else one.head
+        if others > 1:
+            rows[-1] = row
+            continue
+        if one.day != day:
+            day = one.day
             rows.append(day)
-        rows.append(f"{local(begins, '%H:%M:%S')} to {local(ends, '%H:%M:%S')}  {title}")
-        rows += [f"  {mark} {row.text}" for mark in "=+" for row in below if row.mark == mark]
+        rows += [row, *one.below]
     return rows
+
+
+def _give_out(entries: list[_Timed], room: int) -> None:
+    """Give the entries the rows below their heads, in `room` characters for all of them.
+
+    Each has the `COUNT` first of all. That is less than a head has, and the heads took no more than
+    half of the room, so there is enough for all. Then, from the first entry on and as far as the
+    room goes, each gets up to `SHARE` characters. What is left goes in equal parts to those that
+    have more to tell.
+    """
+    needs = [sum(len(row.told) + 1 for row in one.entry.rows) for one in entries]
+    gets = [min(need, COUNT) for need in needs]
+    room -= sum(gets)
+    for place, need in enumerate(needs):
+        more = min(min(need, SHARE) - gets[place], room)
+        gets[place] += more
+        room -= more
+    part, wants = 0, sorted(need - got for need, got in zip(needs, gets))
+    for place, want in enumerate(wants):
+        part = room // (len(wants) - place)
+        if want > part:
+            break
+        room -= want
+    for one, got in zip(entries, gets):
+        one.below = _chosen(one.entry.rows, got + part)
+
+
+def _chosen(rows: list[_Row], room: int) -> list[str]:
+    """What is told of an entry in `room` characters: the rows that came later before those that
+    stood there first, the longer before the shorter, and of two alike the later one. A row that
+    does not fit is passed over. They stand in the order in which they were seen, those of the first
+    picture first, and a last row counts those that are left out."""
+    if sum(len(row.told) + 1 for row in rows) > room:
+        room -= COUNT
+    chosen = set()
+    for place in sorted(range(len(rows)), key=lambda place: (
+            rows[place].mark == "=", -len(rows[place].told), -place)):
+        if len(rows[place].told) + 1 <= room:
+            chosen.add(place)
+            room -= len(rows[place].told) + 1
+    told = [rows[place].told for mark in "=+" for place in sorted(chosen)
+            if rows[place].mark == mark]
+    return told if len(told) == len(rows) else [*told, _more(len(rows) - len(told))]
