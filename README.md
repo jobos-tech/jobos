@@ -44,7 +44,9 @@ exist so far.
 | Windows | nothing | Windows 11, without a graphics chip |
 | macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](helpers/macos/README.md)) | macOS 27.2 on Apple silicon |
 
-Each was tried in a virtual machine with one screen and without a real microphone.
+Each was tried in a virtual machine with one screen and without a real microphone. On Windows and
+on macOS that was before the recorder itself held every capture module to the pairing and the
+pause.
 
 `jobos client check` lists each of these as found or missing on the computer it runs on. For a
 missing one it names the Debian and Ubuntu package that brings it, for ffmpeg the command that
