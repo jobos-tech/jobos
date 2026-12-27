@@ -220,23 +220,24 @@ class WhatIsRemoved(support.Computer):
                          "and the stretch goes on")
         done = deletions.clear(self.dirs, done.entry, closed=True)
         self.assertEqual((self.in_the_ring(), done.kept, done.failed), ([], [], []))
-        self.assertEqual((done.entry.here, done.entry.last), (False, NOW),
-                         "it ends where the files do")
+        self.assertFalse(done.entry.here)
 
     def test_a_stretch_whose_end_is_known_keeps_it(self):
         self.recording("v", T0)
         entry = self.deletion(T0, T0 + 60)
         self.assertEqual(deletions.clear(self.dirs, entry, closed=True).entry.last, T0 + 60)
 
-    def test_a_stretch_to_the_present_ends_where_nothing_is_kept_of_it(self):
-        """No file is open that holds a moment of it, so no writer had to be waited for."""
+    def test_it_writes_no_end_of_a_stretch_to_the_present(self):
+        """The command that asked does, or whoever goes on with the deletion in its place, before
+        anything is removed."""
         self.recording("v", T0)
-        entry = self.deletion(T0 + 600, None)
-        self.assertEqual(deletions.clear(self.dirs, entry, closed=False).entry.last, NOW)
+        entry = self.deletion(T0, None)
+        for closed in (False, True):
+            self.assertIsNone(deletions.clear(self.dirs, entry, closed=closed).entry.last)
 
     def test_one_that_is_in_use_is_named_and_stays_to_be_removed(self):
         used, other = self.recording("v", T0), self.recording("v", T0 + 300)
-        entry = self.deletion(T0, None)
+        entry = self.deletion(T0, NOW)
         with self.in_use(used):
             done = deletions.clear(self.dirs, entry, closed=True)
         [(one, error)] = done.failed

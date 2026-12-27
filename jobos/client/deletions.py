@@ -85,7 +85,9 @@ class Deletion:
     first: int
     last: int | None
     """The stretch that was asked for, in seconds since 1970: from the second `first` up to and
-    not including `last`. None for one that reaches to the present, until its end is known."""
+    not including `last`. None for one that reaches to the present, until its command has seen where
+    it ends. Where the command is gone before that, it ends at the moment `asked` (`_with_its_end`).
+    An end that is written down stays (`note`)."""
     asked: int
     """When it was asked for, by this computer's clock."""
     server: str | None = None
@@ -207,11 +209,15 @@ def pauses(whose: str | None) -> bool:
 
 def note(dirs: paths.Dirs, entry: Deletion, **changed) -> Deletion:
     """Change these fields of `entry`, and return it as it is now. What another program has
-    changed of it since it was read stays. An entry that is kept no longer is not brought back,
-    and one of which nothing is left to do or to say is dropped."""
+    changed of it since it was read stays, and so does the end of its stretch once there is one:
+    the server may have been asked for it. An entry that is kept no longer is not brought back, and
+    one of which nothing is left to do or to say is dropped."""
     with _alone(dirs):
         known = entries(dirs)
-        now = replace(next((one for one in known if one.id == entry.id), entry), **changed)
+        stands = next((one for one in known if one.id == entry.id), entry)
+        if stands.last is not None:
+            changed.pop("last", None)
+        now = replace(stands, **changed)
         kept = [now if one.id == entry.id else one for one in known]
         if kept != known:
             _write(dirs, kept)
@@ -355,29 +361,32 @@ def delete(dirs: paths.Dirs, first: int, last: int | None,
 
     Where a recorder may be writing a recording of the stretch, recording is paused in the name of
     this deletion until the recorder has closed its files. A pause that is there already is left as
-    it is, and one that was made here ends then, unless the person has made it their own. The
-    recording that begins after it is named by no earlier second than that in which the stretch
-    ends.
+    it is, and one that was made here ends then, unless the person has made it their own.
+
+    A stretch that reaches to now ends where the pause that was made here has closed the files, so
+    that what was recorded while the command waited goes as well. The recording that begins after
+    that pause is named by no earlier second than that. In every other case it ends at the moment
+    of asking.
 
     A recording that the system does not remove, because another program has it open, does not
     keep recording paused: no writer has it open any more. The entry notes that (`Deletion.shut`)
     and covers the recording, and the upload loop removes it once it is free.
 
     A recorder that does not close its files within `CLOSE_SECONDS`, or that is allowed to record
-    again before it has, keeps the newest of each track. The entry stays then with the stretch as
-    it was asked, and so does the pause: nothing of the stretch is delivered, and the upload loop
-    removes it once the files are closed, and ends the pause (`go_on`).
+    again before it has, keeps the newest of each track. The entry stays then, and so does the
+    pause: nothing of the stretch is delivered, and the upload loop removes it once the files are
+    closed, and ends the pause (`go_on`).
     """
     entry = add(dirs, first, last, current)
-    now, found = int(time.time()), held(dirs, first, last)
+    found = held(dirs, first, last)
     maybe_open = any(one.ended is None for one in found)
     waits = being_written(found)
     try:
         paused = waits and pairing.pause_for(dirs, entry.id)
-        if not maybe_open and last is None:
-            # A recorder can begin a file at any moment. That one is not of the stretch.
-            entry = note(dirs, entry, last=now)
-        cleared = clear(dirs, entry, closed=_closed_in_time(dirs) if waits else maybe_open)
+        closed = _closed_in_time(dirs) if waits else maybe_open
+        if last is None:
+            entry = note(dirs, entry, last=int(time.time()) if paused and closed else entry.asked)
+        cleared = clear(dirs, entry, closed)
     except BaseException:
         pairing.end_pause_of(dirs, entry.id)
         raise
@@ -405,7 +414,6 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     is paused and the recorder has closed its files. Where it does not, and was not so before
     (`Deletion.shut`), the newest recording of each track is kept: whoever writes it goes on
     writing, on some systems into a file that has no name any more. It stays covered by the entry.
-    A stretch that reached to the present ends now, unless something was kept for that reason.
     """
     closed = closed or entry.shut
     found = held(dirs, entry.first, entry.last)
@@ -419,10 +427,8 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
             except OSError as error:
                 failed.append((one, error))
     _forget_the_gone(dirs)
-    changed: dict = {"here": bool(kept or failed), "shut": not kept}
-    if entry.last is None and not kept:
-        changed["last"] = int(time.time())
-    return Cleared(note(dirs, entry, **changed), removed, kept, failed)
+    entry = note(dirs, entry, here=bool(kept or failed), shut=not kept)
+    return Cleared(entry, removed, kept, failed)
 
 
 def _forget_the_gone(dirs: paths.Dirs) -> None:
@@ -449,17 +455,17 @@ def ask(dirs: paths.Dirs, entry: Deletion, api: Api) -> Deletion:
 
     Raises `Unreachable`, or `Refused` for a refusal that is not for good. The request waits then
     and is repeated with the same identifier, by which a server that has done it already, and
-    whose answer was lost, knows it. A stretch that reaches to the present is asked for up to now:
-    what is recorded later is not delivered as long as it has no end.
+    whose answer was lost, knows it. It is repeated for the same two moments: the entry has its end
+    before the server hears of it.
     """
-    last = int(time.time()) if entry.last is None else entry.last
+    entry = _with_its_end(dirs, entry)
     try:
-        answer = api.delete(entry.id, entry.first, last)
+        answer = api.delete(entry.id, entry.first, entry.last)
     except Refused as refused:
         if refused.status == 404:
             return _close(dirs, entry, NOT_SERVED)
         if (refused.error not in FOR_GOOD
-                or refused.error == "bad_stretch" and _ends_later_there(dirs, api, last)):
+                or refused.error == "bad_stretch" and _ends_later_there(dirs, api, entry.last)):
             raise
         return _close(dirs, entry, refused.error, " ".join(str(refused).split()).rstrip("."))
     return note(dirs, entry, request=DONE, answer=answer)
@@ -527,11 +533,7 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
         if _at_work(entry):
             continue
         if entry.here:
-            if entry.last is None and not closed and not pairing.paused_flag(dirs).exists():
-                # The command was ended before it had paused the recording, or the person has
-                # ended the pause. What is recorded since then was not asked to be deleted.
-                entry = note(dirs, entry, last=entry.asked)
-            entry = clear(dirs, entry, closed).entry
+            entry = clear(dirs, _with_its_end(dirs, entry), closed).entry
         if entry.request != WAITING:
             continue
         if not entry.of(current):
@@ -551,6 +553,13 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
     if any(entry.over(time.time()) for entry in entries(dirs)):
         with _alone(dirs):
             _write(dirs, entries(dirs))
+
+
+def _with_its_end(dirs: paths.Dirs, entry: Deletion) -> Deletion:
+    """`entry` with the end of its stretch. One that has none yet reached to the present, and its
+    command was ended before it had seen where. It ends when it was asked for: whether recording was
+    paused since then or not, what was recorded afterward was not asked to be deleted."""
+    return entry if entry.last is not None else note(dirs, entry, last=entry.asked)
 
 
 def _at_work(entry: Deletion) -> bool:

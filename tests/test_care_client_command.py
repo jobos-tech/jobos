@@ -113,7 +113,7 @@ class BesideARecorder(Deletes):
         self.assertTrue(self.flag.exists())
         entry = self.entry()
         self.assertEqual((entry.first, entry.last, entry.here, entry.request),
-                         (FIRST, None, True, deletions.DONE), "the stretch is kept as it was asked")
+                         (FIRST, NOW, True, deletions.DONE), "it ends when it was asked for")
         client_run.deliver_the_rest(self.dirs)
         self.assertEqual(sorted(self.server.kept), self.before, "and nothing of them is sent")
 
