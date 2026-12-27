@@ -310,7 +310,8 @@ class InTheRecords(SettingsCase):
         self.assertEqual(self.settings.all("acme")["person"], "Sam")
 
     def test_what_is_there_is_read_once_nobody_else_can_change_it(self):
-        """A command that comes between the request and its transaction is seen by it."""
+        """A command that comes between the request and its transaction is seen by it. By what was
+        there before, the request would have changed nothing and would have passed."""
         begin, other = self.settings._transaction, Store(self.path)
         self.addCleanup(other.close)
 
@@ -320,7 +321,7 @@ class InTheRecords(SettingsCase):
 
         with mock.patch.object(self.settings, "_transaction", once_the_other_is_done), \
                 self.assertRaises(Refused) as caught:
-            self.change({"person": "Pat"}, revision=0)
+            self.change({"person": None}, revision=0)
         self.assertEqual(caught.exception.more, {"settings": {**NONE, "person": "Kim"},
                                                  "switches": [], "revision": 1})
 
