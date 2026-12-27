@@ -74,9 +74,8 @@ BESIDE = ("What was installed beside JobOS, such as the speech recognizer, has t
 names."""
 
 OLDER = ("A server or a recorder that is running goes on with the older version until\n"
-         "it is started again: by `jobos client stop` and `jobos server stop`, and\n"
-         "then by whatever started them, which for a start at login is\n"
-         "`jobos server autostart on` and `jobos client autostart on`.\n"
+         "it is started again. `jobos update --finish` does that for what starts at\n"
+         "login, and brings up to date what else came from the older version.\n"
          "`jobos client status` says when a recorder is not of the installed version.\n")
 """The last words of a run that changed a JobOS which was installed, in the place of the
 command that sets a computer up."""
@@ -849,7 +848,10 @@ class InstallPs1(SecondRun, Stage):
                 done = self.run_script(JOBOS_SOURCE=source)
                 self.assertStopped(done, stopped, ASKED)
                 for part in ("Windows cannot replace a program that\nruns. Nothing was changed.",
-                             "`jobos client stop`", "Task Manager",
+                             "`jobos client stop`",
+                             "close every AI agent that was given `jobos mcp`.\n",
+                             "end the pythonw.exe and\n     python.exe tasks of JobOS in Task "
+                             "Manager.\n",
                              "\n  2. Run the install line again.\n",
                              "`jobos client autostart on`"):
                     self.assertIn(part, done[1])

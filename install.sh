@@ -133,9 +133,8 @@ main() {
     fi
     if [ -n "$had" ] && [ -z "$same" ]; then
         echo "A server or a recorder that is running goes on with the older version until"
-        echo "it is started again: by \`jobos client stop\` and \`jobos server stop\`, and"
-        echo "then by whatever started them, which for a start at login is"
-        echo "\`jobos server autostart on\` and \`jobos client autostart on\`."
+        echo "it is started again. \`jobos update --finish\` does that for what starts at"
+        echo "login, and brings up to date what else came from the older version."
         echo "\`jobos client status\` says when a recorder is not of the installed version."
     fi
     [ -z "$had" ] || return 0

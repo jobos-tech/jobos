@@ -116,8 +116,9 @@
             Write-Host "runs. Nothing was changed. The steps that work:"
             Write-Host ""
             Write-Host '  1. End the recorder and the server with `jobos client stop` and `jobos'
-            Write-Host '     server stop`. Where the `jobos` command no longer answers, end the'
-            Write-Host '     pythonw.exe tasks of JobOS in Task Manager.'
+            Write-Host '     server stop`, and close every AI agent that was given `jobos mcp`.'
+            Write-Host '     Where the `jobos` command no longer answers, end the pythonw.exe and'
+            Write-Host '     python.exe tasks of JobOS in Task Manager.'
             Write-Host "  2. Run the install line again."
             Write-Host '  3. Start both again, which for a start at login is `jobos server'
             Write-Host '     autostart on` and `jobos client autostart on`.'
@@ -168,9 +169,8 @@
         }
         if ($had -and -not $same) {
             Write-Host 'A server or a recorder that is running goes on with the older version until'
-            Write-Host 'it is started again: by `jobos client stop` and `jobos server stop`, and'
-            Write-Host 'then by whatever started them, which for a start at login is'
-            Write-Host '`jobos server autostart on` and `jobos client autostart on`.'
+            Write-Host 'it is started again. `jobos update --finish` does that for what starts at'
+            Write-Host 'login, and brings up to date what else came from the older version.'
             Write-Host '`jobos client status` says when a recorder is not of the installed version.'
         }
         if ($had) { return }

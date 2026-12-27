@@ -162,10 +162,9 @@ class TheSetup(first_runs.Computer):
 
 
 LAST = ("A server or a recorder that is running goes on with the older version until it is "
-        "started again: by `jobos client stop` and `jobos server stop`, and then by whatever "
-        "started them, which for a start at login is `jobos server autostart on` and `jobos "
-        "client autostart on`. `jobos client status` says when a recorder is not of the "
-        "installed version.")
+        "started again. `jobos update --finish` does that for what starts at login, and brings "
+        "up to date what else came from the older version. `jobos client status` says when a "
+        "recorder is not of the installed version.")
 
 
 class AScript:
@@ -189,7 +188,7 @@ class AScript:
         blank = out.rindex("\n\n")
         return " ".join(out[blank:].split())
 
-    def test_a_newer_jobos_is_named_with_the_commands_that_bring_it_into_use(self):
+    def test_a_newer_jobos_is_named_with_the_command_that_brings_it_into_use(self):
         self.stage.install_before(holds="5c4e977")
         said = self.ends(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS="3767854")
         self.assertEqual(said, f"Installed: jobos {INSTALLED} {LAST}")
