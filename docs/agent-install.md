@@ -93,8 +93,8 @@ lines bring what can be missing:
 
 The lines with sudo ask for a password, so the person runs them in a terminal of their own. On
 another Linux the person installs the same programs from the packages of that system. Then check
-again, and go on when nothing is missing. On macOS the helper application still is: the setup builds
-it.
+again, on Windows in a new terminal if ffmpeg is still missing, and go on when nothing is. On macOS
+the helper application may still be missing: the setup builds it.
 
 ## 5. Set the computer up
 
@@ -107,10 +107,10 @@ jobos setup --job Acme --yes --no-wait
 
 It asks nothing itself, but on Wayland and on macOS the system asks the person. Tell them so before
 you run it, and leave the answer to them. GNOME's dialog says that an app wants to share the screen,
-without naming JobOS. macOS asks [for the microphone and for the
-screen](../helpers/macos/README.md#permissions). The command waits some minutes for the answer, so
-let it run for ten. After a no, or no answer, `jobos client allow` has the system ask again. Run it
-once the person wants that.
+without naming JobOS. With one screen that is chosen already, and Share is all it takes. macOS asks
+[for the microphone and for the screen](../helpers/macos/README.md#permissions). The command waits
+some minutes for the answer, so let it run for ten. After a no, or no answer, `jobos client allow`
+has the system ask again. Run it once the person wants that.
 
 For a server on another computer the person runs `jobos setup` in a terminal of their own instead.
 It asks for a line with a code that is not for you to read
