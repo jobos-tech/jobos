@@ -21,7 +21,9 @@ import { SAYS, Trouble, byId, empty, joined, make, put, reveal, sentence } from 
 
 /* The views of the page, in the order of the row of links. The section of the view NAME is the
    element `view-NAME`. `words` are the words of the address that belong to the view, and to no
-   other one. Its file does nothing when it is loaded and exports three functions:
+   other one. `lasting` are those of them that stay when the person chooses another job, because
+   they name nothing of a job, as a day does not. The file of a view does nothing when it is
+   loaded and exports three functions:
 
    init(page)    once, before the first `show`: keep `page`, find the elements of its own section
                  and register every listener on them
@@ -31,8 +33,9 @@ import { SAYS, Trouble, byId, empty, joined, make, put, reveal, sentence } from 
                  empty the section and forget everything. A view that was left before is told
                  this too, because its section still holds what it showed */
 const VIEWS = [
-  { name: "timeline", label: "Timeline", file: "./timeline.js", words: ["day", "client", "at"] },
-  { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"] }
+  { name: "timeline", label: "Timeline", file: "./timeline.js", words: ["day", "client", "at"],
+    lasting: ["day"] },
+  { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] }
 ];
 
 /* Every address this script asks the server for. At the first a ticket is exchanged for a key, and
@@ -74,8 +77,9 @@ const state = {
    functions that hear the answers to the question of every minute. */
 const views = VIEWS.map(function (one) {
   const view = {
-    name: one.name, label: one.label, words: one.words, section: byId("view-" + one.name),
-    link: make("a", "", one.label), module: null, stay: null, heard: null, missed: null
+    name: one.name, label: one.label, words: one.words, lasting: one.lasting,
+    section: byId("view-" + one.name), link: make("a", "", one.label), module: null, stay: null,
+    heard: null, missed: null
   };
   view.loading = loaded(view, import(one.file));
   return view;
@@ -831,10 +835,16 @@ video.addEventListener("error", function () {
   }
 });
 
-/* Another job is shown in the same view. What the words of the address name belongs to the job
-   before, so none of them stays. */
+/* Another job is shown in the same view. Of the words of the address the lasting ones stay, also
+   those of a view that is not shown. The others name something of the job before. */
 byId("job").addEventListener("change", function () {
-  show(byId("job").value, state.view, {});
+  const words = {};
+  views.forEach(function (view) {
+    view.lasting.forEach(function (word) {
+      words[word] = state.words[word];
+    });
+  });
+  show(byId("job").value, state.view, words);
 });
 
 /* The address was changed in this tab: by hand, by a link that was opened in it, or by the

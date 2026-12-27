@@ -22,7 +22,7 @@ SHEETS = sorted(address for address, (name, _) in page.FILES.items() if name.end
 
 # One entry of the list `VIEWS`.
 VIEW = re.compile(r'\{ name: "(\w+)", label: "([^"]+)", file: "\./([\w.]+)",\s*'
-                  r'words: \[([^\]]*)\] \}')
+                  r'words: \[([^\]]*)\],\s*lasting: \[([^\]]*)\] \}')
 
 # A line of a script that begins where no function holds it: an import, a function, a name with
 # its value, and the end of what such a line began.
@@ -41,8 +41,10 @@ def block(name, opening, closing):
 
 
 def views():
-    """The entries of `VIEWS`: name, label, file and words of each."""
-    found = [(name, label, file, re.findall(r'"([^"]*)"', words)) for name, label, file, words
+    """The entries of `VIEWS`: name, label and file of each, its words, and those of them that
+    stay when another job is chosen."""
+    found = [(name, label, file, *(re.findall(r'"([^"]*)"', words) for words in lists))
+             for name, label, file, *lists
              in VIEW.findall(block("page.js", "const VIEWS = [", "\n];"))]
     if len(found) != block("page.js", "const VIEWS = [", "\n];").count("name:"):
         raise AssertionError("an entry of VIEWS that is written in another way")
@@ -85,7 +87,7 @@ class Modules(unittest.TestCase):
             with self.subTest(script=name):
                 self.assertEqual(re.findall(r"\bimport\s*\(.*?\)", code(name)),
                                  ["import(one.file)"] if name == "page.js" else [])
-        for name, label, file, _ in views():
+        for name, label, file, *_ in views():
             with self.subTest(view=name):
                 self.assertIn(f"/page/{file}", page.FILES)
                 self.assertTrue(label[0].isupper(), "what the page calls it")
@@ -93,10 +95,15 @@ class Modules(unittest.TestCase):
 
     def test_no_word_of_the_address_belongs_to_two_views(self):
         """Nor to a view and the page, whose own are the job, the view and the ticket."""
-        words = [word for _, _, _, own in views() for word in own]
+        words = [word for _, _, _, own, _ in views() for word in own]
         self.assertEqual(sorted(words), sorted(set(words)))
         self.assertEqual(set(words) & {"job", "view", "ticket"}, set())
         self.assertLessEqual({"day", "client", "at", "task"}, set(words))
+
+    def test_a_view_lets_only_words_of_its_own_stay_with_another_job(self):
+        for name, _, _, own, lasting in views():
+            with self.subTest(view=name):
+                self.assertLessEqual(set(lasting), set(own))
 
     def test_each_view_has_a_section_of_its_own_that_is_hidden_until_it_is_shown(self):
         sections = {element.attrs["id"]: element.attrs for element in parse().root.walk()
@@ -108,7 +115,7 @@ class Modules(unittest.TestCase):
                 self.assertIn("view", attrs["class"].split())
 
     def test_each_view_exports_its_three_functions_and_no_view_imports_another(self):
-        files = [file for _, _, file, _ in views()]
+        files = [file for _, _, file, *_ in views()]
         for name in SCRIPTS:
             imported = re.findall(r'^import [^;]*? from "\./([^"]+)";', code(name), re.MULTILINE)
             with self.subTest(script=name):
@@ -129,7 +136,7 @@ class Modules(unittest.TestCase):
 
     def test_a_view_does_nothing_when_it_is_loaded(self):
         """Its file holds imports, functions and names. What it does begins with `init`."""
-        for _, _, file, _ in views():
+        for _, _, file, *_ in views():
             text = code(file)
             for line in text.splitlines():
                 if line and not line.startswith(" "):

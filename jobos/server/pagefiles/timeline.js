@@ -110,8 +110,8 @@ export function show(words) {
 }
 
 /* No recording plays on. The day is asked for anew when the view comes into sight again, and the
-   moment is chosen again that the address has kept. With `over` nothing of the job stays, and the
-   next one is shown today. */
+   moment is chosen again that the address has kept. With `over` nothing of the job stays, and
+   which day of the next one is shown, the address says. */
 export function leave(over) {
   state.fresh = true;
   quiet();

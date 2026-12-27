@@ -205,13 +205,28 @@ class Addresses(Viewed):
         new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
     });
 
-    await opened("job=acme&day=2026-03-14&task=" + WHO.task + moment);
-    seen.other = await after(function () {
-      byId("job").value = "globex";
-      byId("job").dispatchEvent(new Event("change"));
-    });
+    /* Another job is chosen in the head, from the timeline and from the tasks. */
+    function job(slug) {
+      return after(function () {
+        byId("job").value = slug;
+        byId("job").dispatchEvent(new Event("change"));
+      });
+    }
+    await opened("job=acme&view=timeline&day=2026-03-14&task=" + WHO.task + moment);
+    seen["other from the timeline"] = await job("globex");
+    seen["its day"] = byId("day").value;
+    seen["its tasks"] = await chosen("Tasks");
+    seen["its open task"] = document.querySelector("#open .whole");
+    await opened("job=acme&view=tasks&day=2026-03-14&task=" + WHO.task + moment);
+    seen["other from the tasks"] = await job("globex");
+    seen["its timeline"] = await chosen("Timeline");
+    seen["its day then"] = byId("day").value;
+    seen["its moment"] = byId("moment").textContent;
+
+    /* An address that names another job. */
+    await opened("job=acme&view=timeline&day=2026-03-14" + moment);
     const today = new Date().toISOString().slice(0, 10);
-    seen.begins = await chosen("Timeline");
+    seen.begins = await opened("job=globex");
     seen.today = [today, new Date().toISOString().slice(0, 10)];
     seen.across = await opened("job=acme&view=timeline&day=2026-03-14");
     """
@@ -282,11 +297,23 @@ class Addresses(Viewed):
         self.assertEqual((self.seen["tomorrow"], self.words("later")),
                          ("2026-03-16", {"job": "acme", "view": "timeline", "day": "2026-03-16"}))
 
-    def test_when_another_job_is_chosen_every_word_goes(self):
-        """The view stays, and the job of the address is the one that was chosen. Its timeline
-        begins with today, whatever day of the other job was shown."""
-        self.shows("other", "tasks")
-        self.assertEqual(self.words("other"), {"job": "globex", "view": "tasks"})
+    def test_when_another_job_is_chosen_the_day_stays_and_every_other_word_goes(self):
+        """The view stays, and the job of the address is the one that was chosen. A day is the
+        calendar's, while a pairing, a moment and a task are of the job before."""
+        for name, view in (("other from the timeline", "timeline"), ("its tasks", "tasks"),
+                           ("other from the tasks", "tasks"), ("its timeline", "timeline")):
+            with self.subTest(step=name):
+                self.shows(name, view)
+                self.assertEqual(self.words(name),
+                                 {"job": "globex", "view": view, "day": "2026-03-14"})
+        for name in ("other from the timeline", "its timeline"):
+            self.assertEqual(self.seen[name]["title"], "globex, Saturday, March 14, 2026")
+        self.assertEqual((self.seen["its day"], self.seen["its day then"]), ("2026-03-14",) * 2)
+        self.assertEqual((self.seen["its moment"], self.seen["its open task"]),
+                         ("No moment is chosen.", None))
+
+    def test_an_address_that_names_another_job_is_read_as_it_stands(self):
+        """Without a day it leads to today, whatever day of the other job was shown."""
         self.shows("begins", "timeline")
         begins = dict(self.words("begins"))
         self.assertIn(begins.pop("day"), self.seen["today"])
@@ -303,7 +330,7 @@ class Addresses(Viewed):
 
     def test_the_title_says_the_day_in_the_timeline_and_the_view_elsewhere(self):
         self.assertEqual([(self.seen[name]["title"], self.seen[name]["tab"])
-                          for name in ("alone", "task", "timeline", "other")],
+                          for name in ("alone", "task", "timeline", "other from the tasks")],
                          [(DAYLONG, "JobOS: Acme Ltd, 2026-03-14"),
                           ("Acme Ltd, Tasks", "JobOS: Acme Ltd, Tasks"),
                           (DAYLONG, "JobOS: Acme Ltd, 2026-03-14"),
