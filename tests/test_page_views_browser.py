@@ -972,12 +972,19 @@ class Late(StoodIn):
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Broken(Viewed):
     """A view whose file is missing, does not parse, lacks one of the three functions, or fails in
-    one of them. Each is tried in a page of its own."""
+    one of them or in what it gave to hear the answers of the minute. Each is tried in a page of its
+    own."""
 
-    # It says that it ran, and once it has failed it is not given the answers of the minute.
-    WHOLE = ("export function init(page) { document.body.id = \"ran\";"
-             " page.minute(function () { throw new Error(\"heard\"); }); }\n"
+    # It says that it ran, and fails when it hears the first answer.
+    MINUTE = ("page.minute(function () { window.hears = (window.hears || 0) + 1;"
+              " throw new Error(\"heard\"); });")
+    WHOLE = ("export function init(page) { document.body.id = \"ran\"; " + MINUTE + " }\n"
              "export function show(words) {}\nexport function leave(over) {}\n")
+
+    # No answer comes to the question that the page asks once the view is shown.
+    UNANSWERED = WHOLE.replace("show(words) {", "show(words) { const asks = window.fetch;"
+                               " window.fetch = function () { window.fetch = asks;"
+                               " return Promise.reject(new TypeError(\"Failed to fetch\")); };")
 
     FAULTS = {
         "missing": ("tasks.js", None),
@@ -990,12 +997,19 @@ class Broken(Viewed):
             "show(words) {", "show(words) { window.shows = (window.shows || 0) + 1; throw words;")),
         "show fails later": ("tasks.js", WHOLE.replace(
             "function show(words) {", "async function show(words) { await null; throw words;")),
-        "leave fails": ("tasks.js", WHOLE.replace(
-            "page.minute(function () { throw new Error(\"heard\"); });", "").replace(
+        "heard fails": ("tasks.js", WHOLE),
+        "heard fails later": ("tasks.js", WHOLE.replace(
+            "minute(function () {", "minute(async function () { await null;")),
+        "missed fails": ("tasks.js", UNANSWERED.replace(
+            MINUTE, "page.minute(null, function (trouble) { throw trouble; });")),
+        "missed fails later": ("tasks.js", UNANSWERED.replace(
+            MINUTE, "page.minute(null, async function (trouble) { await null; throw trouble; });")),
+        "leave fails": ("tasks.js", WHOLE.replace(MINUTE, "").replace(
             "leave(over) {", "leave(over) { throw over;")),
         "the timeline": ("timeline.js", None),
+        "none": ("tasks.js", UNANSWERED.replace(MINUTE, "page.minute(function () {});")),
     }
-    SHOWN = [name for name in FAULTS if name not in ("leave fails", "the timeline")]
+    SHOWN = [name for name in FAULTS if name not in ("leave fails", "the timeline", "none")]
 
     STEPS = """
     function broken(name) {
@@ -1021,6 +1035,7 @@ class Broken(Viewed):
       byId("job").dispatchEvent(new Event("change"));
     });
     seen.shows = window.shows;
+    seen.hears = window.hears || 0;
     """
 
     @classmethod
@@ -1068,7 +1083,16 @@ class Broken(Viewed):
             with self.subTest(fault=fault):
                 self.assertEqual(seen["twice"], seen["view-tasks"])
                 self.assertEqual(seen["other"]["title"], "globex, Tasks")
-        self.assertEqual(self.pages["show fails"]["shows"], 1, "it is not asked again")
+
+    def test_a_view_that_has_failed_is_not_called_any_more(self):
+        """Neither is it shown again, nor does it hear another answer."""
+        self.assertEqual(self.pages["show fails"]["shows"], 1)
+        self.assertEqual({fault: seen["hears"] for fault, seen in self.pages.items()
+                          if seen["hears"]}, {"heard fails": 1, "heard fails later": 1})
+
+    def test_a_view_that_gives_nothing_to_hear_that_no_answer_came_is_whole(self):
+        self.assertNotIn(UNLOADED, self.pages["none"]["view-tasks"]["says"])
+        self.assertNotIn(UNLOADED, self.pages["none"]["twice"]["says"])
 
     def test_a_view_that_fails_when_it_is_left_does_not_keep_the_person_in_it(self):
         """It says so once it is chosen again."""
@@ -1118,7 +1142,7 @@ class BrokenWhilePlaying(Playing):
 
     @classmethod
     def sent(cls, name, data):
-        show = b"export function show(words) {"
+        show = b"function show(words) {"
         assert name != "timeline.js" or data.count(show) == 1
         return data.replace(show, show + b' if (words.at === "1") { throw words; }')
 
@@ -1128,6 +1152,100 @@ class BrokenWhilePlaying(Playing):
                 self.assertEqual(self.seen[name], {
                     "before": before, "says": UNLOADED, "after": [False, False],
                     "views": ["view-tasks"], "listed": 1})
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class BrokenLater(Playing):
+    """The timeline fails in what it gave the player with a recording, at once or behind an
+    `await`, and in what its `show` has begun. Each is tried in a page of its own, on which a
+    moment is shown, then another one, and then a recording is played."""
+
+    MOVED, OVER, FAILED = ("moved: function (second) {", "over: function () {",
+                           "failed: function () {")
+    PLAY, CHOOSE, DRAW = ("async function play(clients, at, after) {",
+                          "async function choose(named, at, held) {", "function draw(stretches) {")
+    FAULTS = {
+        "none": ("", ""),
+        "moved": (MOVED, MOVED + " throw second;"),
+        "moved, later": (MOVED, "moved: async function (second) { await null; throw second;"),
+        "over": (OVER, OVER + " throw client;"),
+        "over, later": (PLAY, PLAY + " if (after) { throw at; }"),
+        "failed": (FAILED, FAILED + " throw client;"),
+        "the day": (DRAW, DRAW + " throw stretches;"),
+        "the first moment": (CHOOSE, CHOOSE + " throw at;"),
+        "another moment": (CHOOSE, CHOOSE + " if (window.another) { throw at; }"),
+    }
+
+    STEPS = """
+    const section = byId("view-timeline");
+    const picture = byId("picture");
+    const video = byId("player");
+    function unloaded() {
+      return section.innerText.indexOf("could not be loaded") >= 0;
+    }
+    function held() {
+      return [picture.hasAttribute("src"), video.hasAttribute("src")];
+    }
+    await until("the picture", function () { return unloaded() || !picture.hidden; });
+    window.another = true;
+    await after(function () {
+      location.hash = location.hash.replace(/at=(\\d+)/, function (found, at) {
+        return "at=" + (Number(at) + 60);
+      });
+    });
+    if (!unloaded()) {
+      byId("play").click();
+      await until("a recording that the browser cannot play", function () {
+        return unloaded() || byId("trouble").textContent;
+      });
+    }
+    if (!unloaded()) {
+      /* The recording is asked for once more. The answer is on its way when the player says how far
+         the first one is and that it has ended. */
+      byId("play").click();
+    }
+    video.dispatchEvent(new Event("timeupdate"));
+    await null;
+    video.dispatchEvent(new Event("ended"));
+    await sleep(500);
+    seen.says = section.innerText.trim();
+    seen.held = held();
+    seen.views = (await chosen("Tasks")).views;
+    seen.listed = document.querySelectorAll("#open .task").length;
+    await chosen("Timeline");
+    seen.again = section.innerText.trim();
+    """
+
+    @classmethod
+    def opened(cls):
+        pages = {}
+        for cls.fault in cls.FAULTS:
+            pages[cls.fault] = super().opened()
+        return pages
+
+    @classmethod
+    def sent(cls, name, data):
+        whole, faulty = (text.encode() for text in cls.FAULTS[cls.fault])
+        if name != "timeline.js" or not whole:
+            return data
+        assert data.count(whole) == 1, whole
+        return data.replace(whole, faulty)
+
+    def test_it_says_so_and_does_nothing_more_and_the_others_work(self):
+        """An answer that comes once the view has failed puts no recording into the player."""
+        for fault in self.FAULTS:
+            if fault != "none":
+                with self.subTest(fault=fault):
+                    self.assertEqual(self.seen[fault], {
+                        "says": UNLOADED, "held": [False, False], "views": ["view-tasks"],
+                        "listed": 1, "again": UNLOADED})
+
+    def test_a_timeline_without_a_fault_stays_whole_through_the_same_steps(self):
+        whole = self.seen["none"]
+        self.assertEqual((whole["held"], whole["views"], whole["listed"]),
+                         ([False, True], ["view-tasks"], 1))
+        for step in ("says", "again"):
+            self.assertNotIn(UNLOADED, whole[step])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

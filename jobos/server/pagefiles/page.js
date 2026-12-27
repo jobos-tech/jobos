@@ -371,7 +371,8 @@ async function renew() {
 }
 
 /* A view whose file is missing or damaged, or whose functions raise an error, says so in the place
-   of all that its section held. The other views and the sign-in do without it. */
+   of all that its section held. The other views and the sign-in do without it. Its functions are
+   those that its file exports, and those that it gives to `page` to be called later. */
 
 /* Keep the module of a view once its file is loaded and has all three functions. */
 async function loaded(view, loading) {
@@ -388,22 +389,35 @@ async function loaded(view, loading) {
   }
 }
 
-/* Call a function of a view, which can also be one that ends later. */
-function called(view, name, argument) {
-  if (view.module) {
-    try {
-      Promise.resolve(view.module[name](argument)).catch(function (error) {
+/* What this script calls in the place of a function of a view. An error in that function, at once
+   or when it ends later, breaks the view, and none of a broken view is called any more. A
+   function that the view did not give is passed over. */
+function guarded(view, call) {
+  return function (argument) {
+    if (view.module && call) {
+      try {
+        Promise.resolve(call(argument)).catch(function (error) {
+          broken(view, error);
+        });
+      } catch (error) {
         broken(view, error);
-      });
-    } catch (error) {
-      broken(view, error);
+      }
     }
-  }
+  };
 }
 
+/* Call a function that the file of a view exports. */
+function called(view, name, argument) {
+  guarded(view, view.module && view.module[name])(argument);
+}
+
+/* The requests of the view end too, so nothing that it still waits for has an effect. */
 function broken(view, error) {
   console.error(error);
-  Object.assign(view, { module: null, heard: null, missed: null });
+  view.module = null;
+  if (view.stay) {
+    view.stay.abort();
+  }
   if (view.section.contains(frame)) {
     /* The frame of the player goes with the section, so nothing has to fit into the window. */
     player.stop();
@@ -519,14 +533,24 @@ function given(view) {
        `missed` is called with the `Trouble`, if it is given. Returns a function that asks the
        question at once. */
     minute: function (heard, missed) {
-      view.heard = heard;
-      view.missed = missed;
+      view.heard = guarded(view, heard);
+      view.missed = guarded(view, missed);
       return function () {
         look();
       };
     },
 
-    player: player
+    /* The player. What a view gives `play` to be told of its recording is called like every other
+       function of the view. */
+    player: Object.assign({}, player, {
+      play: function (blob, recording) {
+        const own = Object.assign({}, recording);
+        ["moved", "over", "failed"].forEach(function (name) {
+          own[name] = guarded(view, recording[name]);
+        });
+        player.play(blob, own);
+      }
+    })
   };
 }
 

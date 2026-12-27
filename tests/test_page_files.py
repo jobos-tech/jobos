@@ -35,7 +35,7 @@ SIZES = {
     "common.js": 10_000,
     "index.html": 5_000,
     "page.css": 16_000,
-    "page.js": 29_000,
+    "page.js": 30_000,
     "tasks.js": 20_000,
     "timeline.js": 28_000,
 }

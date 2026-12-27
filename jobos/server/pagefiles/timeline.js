@@ -94,16 +94,17 @@ export function init(given) {
 
 /* Show the day and the moment that the address names. A moment decides its own date, whatever day
    stands beside it, and has a fraction of three digits at most. An address with neither leads to
-   the day that was shown before, or to today. */
-export function show(words) {
+   the day that was shown before, or to today. It ends once all of that is there, so that the entry
+   module learns of an error on the way. */
+export async function show(words) {
   const at = /^\d{1,12}(\.\d{1,3})?$/.test(words.at || "") ? words.at : null;
   const named = at !== null ? dayOf(Number(at)) : words.day;
   const day = startOf(named) === null ? state.day || dayOf() : named;
   if (state.fresh || day !== state.day) {
-    load(day, words.client, at);
+    await load(day, words.client, at);
   } else if (words.client && at !== null &&
              (words.client !== state.client || at !== state.written)) {
-    choose(words.client, at);
+    await choose(words.client, at);
   } else {
     note();
   }
@@ -178,7 +179,7 @@ async function load(day, client, at) {
   page.say(stretches.length ? "" : SAYS.nothing);
   byId("shown").hidden = false;
   if (client && at !== null && rowOf(client)) {
-    choose(client, at);
+    await choose(client, at);
   } else {
     note();
   }
@@ -616,8 +617,7 @@ async function play(clients, at, after) {
     if (turn === turnOf.screen) {
       const over = after && found instanceof Trouble && found.error === "no_picture";
       if (over && clients.length > 1) {
-        play(clients.slice(1), at, after);
-        return;
+        return play(clients.slice(1), at, after);
       }
       button.disabled = false;
       trouble.textContent = over ? SAYS.ends : sentence(found);
@@ -655,7 +655,7 @@ async function play(clients, at, after) {
     },
     over: function () {
       const next = Math.ceil(played.end);
-      play(askedAfter(client, next), next, played);
+      return play(askedAfter(client, next), next, played);
     },
     failed: function () {
       trouble.textContent = SAYS.unplayable;
