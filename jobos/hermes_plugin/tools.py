@@ -6,7 +6,8 @@ on, with what to do about it where that is known. `failed` stands beside the `er
 JobOS could not do its work, and not where the answer is no (`Failed` and `No`).
 
 Times in arguments and answers are this computer's local time, written as
-`2026-03-14T10:17:30`. The server and Hermes run on the same computer, so that is one clock.
+`2026-03-14T10:17:30`. The server and Hermes run on the same computer, so that is one clock. The
+exact moment of a picture has its thousandths behind the second, `2026-03-14T10:17:30.204`.
 """
 
 from __future__ import annotations
@@ -467,6 +468,16 @@ def _local(seconds: float) -> str:
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def _exactly(moment: str) -> str:
+    """The local time of a moment that is written as the server writes one, in seconds since 1970.
+
+    The thousandths of a picture's moment, as in `1773500295.204`, stand behind the second as they
+    are. `jobos_screen` takes such a text as `at`, and `_moment` and `_in_seconds` make the
+    server's own text of it again, so it leads to that very picture."""
+    seconds, point, thousandths = moment.partition(".")
+    return _local(int(seconds)) + point + thousandths
+
+
 HALVES = "surrogatepass"
 """How an argument is written into an address, whatever it holds. JSON can spell half of a
 surrogate pair, which is no character, and the server finds nothing that has one."""
@@ -485,12 +496,28 @@ def _number(value: object) -> int:
         return 0
 
 
-def _moment(text: str) -> int:
-    """Seconds since 1970 for a local date and time. A time with an offset keeps it."""
+def _moment(text: str, name: str) -> float:
+    """Seconds since 1970 for the local date and time in the argument `name`. A time with an offset
+    keeps it.
+
+    A time that is written without a fraction names a second, and is an `int`. One with a fraction,
+    also with `.000`, names an exact moment, and is a `float`: to the thousandth, without what is
+    written after that. `_in_seconds` tells the server which of the two is meant."""
     try:
-        return int(datetime.fromisoformat(text.strip()).astimezone().timestamp())
+        read = datetime.fromisoformat(text.strip())
+        second = int(read.astimezone().timestamp())
     except UNREADABLE:
-        raise No(f"`at` is {text!r}, which is not a moment like 2026-03-14T10:17:30.") from None
+        raise No(f"`{name}` is {text!r}, which is not a moment like 2026-03-14T10:17:30.") from None
+    if "." in text or "," in text:
+        return second + read.microsecond // 1000 / 1000
+    return second
+
+
+def _in_seconds(at: float) -> str:
+    """A moment that `_moment` read, as the server is asked with it: a second as a whole number, and
+    an exact moment with exactly three decimals. For a second the server gives the first picture
+    from its beginning on, and for an exact moment the picture that was read for its words then."""
+    return str(at) if isinstance(at, int) else f"{at:.3f}"
 
 
 def _dict(value: object) -> dict:
@@ -572,7 +599,7 @@ def screen(settings: dict, args: dict) -> dict:
             raise No("`width` is a whole number of pixels.") from None
     asked = str(args["at"]) if args.get("at") else None
     if asked is not None:
-        at = _moment(asked)
+        at = _moment(asked, "at")
     else:
         since = int(time.time()) - NEWEST_DAYS * 24 * 3600
         pictures = json.loads(server.about_job("segments", track="v", start=since))["segments"]
@@ -589,7 +616,7 @@ def screen(settings: dict, args: dict) -> dict:
             # another of them recorded around the same time.
             chosen = [newest["client"]]
     try:
-        picture = server.about_job("frame", at=at, width=width, client=chosen)
+        picture = server.about_job("frame", at=_in_seconds(at), width=width, client=chosen)
     except No as no:
         if no.more.get("code") == "several_clients":
             raise _several(server, no.more.get("clients", [])) from None
@@ -601,7 +628,7 @@ def screen(settings: dict, args: dict) -> dict:
     # The file is named after the pairing that was asked for. Where a name stands for
     # several pairings and the server took the one that recorded, it is the newest of them.
     path = _keep(picture, server.job, at, chosen[-1] if chosen else None, server.mcp)
-    answer = {"path": str(path), "at": _local(at),
+    answer = {"path": str(path), "at": _exactly(_in_seconds(at)),
               "note": "A JPEG file. Look at it with your image tool."}
     if name is not None:
         answer["computer"] = name
@@ -664,13 +691,14 @@ def _own(where: Path) -> bool:
     return os.name != "posix" or (stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid())
 
 
-def _keep(picture: bytes, job: str, at: int, client: str | None, mcp: bool = False) -> Path:
+def _keep(picture: bytes, job: str, at: float, client: str | None, mcp: bool = False) -> Path:
     """Write a picture where the agent's image tool can read it, and drop the old ones.
 
     The file is `<job>/<client>-<at>.jpg` under `pictures_dir()`: the job's short name, the
     identifier of the pairing, or `screen` where the server chose the computer, and the
-    moment in seconds since 1970. An agent that lists the pictures of its job therefore
-    sees no other job's, and no two computers write the same file. The job and the
+    moment in whole seconds since 1970. An agent that lists the pictures of its job therefore
+    sees no other job's, and no two computers write the same file. Two pictures of one second
+    of a computer do: the later one takes the place of the other. The job and the
     identifier become part of the path as they are. One that is not safe there is refused
     and not rewritten: rewriting is what makes two names one. `mcp` says that `jobos mcp`
     serves the tools, for the sentence that refuses a job.
