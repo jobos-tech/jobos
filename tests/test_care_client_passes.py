@@ -84,6 +84,8 @@ class NothingOfTheStretchIsDelivered(support.Computer):
         done = client_run.deliver_the_rest(self.dirs, budget_seconds=0)
         self.assertEqual((done.sent, done.waiting), ([], len(self.beside)))
 
+    @unittest.skipIf(files.WINDOWS, "Windows removes no file that is open, and the uploader has "
+                                    "a recording open while it sends it")
     def test_a_recording_that_is_deleted_while_it_is_sent_is_not_noted_as_delivered(self):
         """Not even the newest of its track, which is noted as long as it stays in the ring."""
         newest = self.beside[1]

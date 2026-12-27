@@ -83,7 +83,10 @@ class Doing(threading.Thread):
 class Case(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        # A test can end with a child of the maker still at work, which is ended on the way
+        # out. For a moment after that, Windows can refuse to remove the file that the child
+        # printed into.
+        self.addCleanup(files.patiently, tmp.cleanup)
         self.tmp = Path(tmp.name)
         # A deletion looks for pictures in the temporary directory, which here is the test's.
         self.temp = self.tmp / "temp"
