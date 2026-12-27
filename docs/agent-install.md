@@ -48,13 +48,13 @@ Tell the person this, in their own language:
 > logged in, the screen is not locked and recording is not paused. In a call, that includes what the
 > other people say. The recordings go to the server the computer is paired with and to nowhere else:
 > JobOS has no service of its own, and nothing in it sends data to anyone but that server. The
-> server speaks plain HTTP.
+> connection is not encrypted yet: the server speaks plain HTTP.
 
 The README says more under
 [What is recorded, and where it goes](../README.md#what-is-recorded-and-where-it-goes). Add that
 the setup below makes this computer its own server, so the recordings stay on it until the person
-deletes them, and that JobOS starts at every login. Plain HTTP matters where the server is another
-computer: the connection to it is not encrypted yet.
+deletes them, and that JobOS starts at every login. The missing encryption matters where the server
+is another computer.
 
 Then ask, and wait for the answers:
 

@@ -1308,10 +1308,11 @@ client join` says that the computer was not paired and that the code is used up.
 holds a credential with which it can deliver recordings and have those deleted that it delivered,
 within the limits under [Deleting a stretch](#deleting-a-stretch). It can read none.
 
-The server speaks plain HTTP. Use it between computers on a network you trust, or put it behind
-what you already use for Hermes: a private network between your machines, or a reverse proxy that
-adds TLS. A client accepts an `https://` address and checks the certificate, which has not been
-tried against a real proxy yet. A proxy in front of the server has two things to do:
+The connection is not encrypted yet: the server speaks plain HTTP. Use it between computers on a
+network you trust, or put it behind what you already use for Hermes: a private network between your
+machines, or a reverse proxy that adds TLS. A client accepts an `https://` address and checks the
+certificate, which has not been tried against a real proxy yet. A proxy in front of the server has
+two things to do:
 
 - Pass on the addresses of a client, and no others: `/v1/health`, `/v1/pair`, `/v1/status`,
   `/v1/leave`, `/v1/delete`, what is under `/v1/segments/`, and the two for the reader of chats,
