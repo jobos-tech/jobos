@@ -327,7 +327,10 @@ def _frame(args: argparse.Namespace) -> int:
             raise ValueError(_several(error.more["clients"], paired)) from None
     finally:
         store.close()
-    name = f"{args.job}-{_local(at):%Y%m%dT%H%M%S}.jpg"
+    when = _local(at)
+    # An exact moment has its thousandths in the name: two pictures of one second are two files.
+    exact = f".{when.microsecond // 1000:03}" if isinstance(at, float) else ""
+    name = f"{args.job}-{when:%Y%m%dT%H%M%S}{exact}.jpg"
     target = Path(args.output or name)
     try:
         # A picture of the screen is recorded content, and may be written anywhere: it is
@@ -339,7 +342,7 @@ def _frame(args: argparse.Namespace) -> int:
                              f"as {target / name}") from None
         raise ValueError(f"the picture cannot be written to {target}: "
                          f"{error.strerror or error}") from None
-    print(f"{target}  ({_local(at):%Y-%m-%d %H:%M:%S})")
+    print(f"{target}  ({when:%Y-%m-%d %H:%M:%S})")
     return 0
 
 

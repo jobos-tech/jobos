@@ -425,15 +425,47 @@ class ByTheCommand(Recorded):
             self.assertIn(f"  ({datetime.fromtimestamp(EARLIER + 10):%Y-%m-%d %H:%M:%S})\n",
                           self.said, text)
 
-    def test_the_file_is_named_after_the_whole_second(self):
-        self.overlap()
+    def saved(self, *words) -> str:
+        """The name of the file that the command makes where it is given none, as it prints it."""
         with contextlib.chdir(self.tmp), mock.patch.dict(os.environ, {
                 "JOBOS_HOME": str(self.tmp)}), contextlib.redirect_stdout(io.StringIO()) as said:
-            self.assertEqual(cli.main(["server", "frame", "acme", "--at",
-                                       f"{EARLIER + 10}.026"]), 0)
-        name = f"acme-{datetime.fromtimestamp(EARLIER + 10):%Y%m%dT%H%M%S}.jpg"
-        self.assertTrue(said.getvalue().startswith(f"{name}  ("), said.getvalue())
-        self.assertTrue((self.tmp / name).exists())
+            self.assertEqual(cli.main(["server", "frame", "acme", *words]), 0)
+        name, _ = said.getvalue().split("  (")
+        self.assertTrue((self.tmp / name).exists(), name)
+        return name
+
+    def named(self, at: int, fraction: str = "") -> str:
+        return f"acme-{datetime.fromtimestamp(at):%Y%m%dT%H%M%S}{fraction}.jpg"
+
+    def test_two_pictures_of_one_second_are_two_files(self):
+        one, _ = self.overlap()
+        after = self.cut(self.laptop, EARLIER, 5.126)
+        self.assertNotEqual(one.pictures[1], after)
+        for fraction in (".013", ".126"):
+            for text in self.written(EARLIER + 5, fraction):
+                self.assertEqual(self.saved("--at", text), self.named(EARLIER + 5, fraction), text)
+        for fraction, picture in ((".013", one.pictures[1]), (".126", after)):
+            self.assertEqual((self.tmp / self.named(EARLIER + 5, fraction)).read_bytes(), picture,
+                             fraction)
+
+    def test_a_fraction_of_nothing_is_in_the_name_and_a_whole_second_has_none(self):
+        one, _ = self.overlap(EVEN)
+        for fraction in (".000", ""):
+            for text in self.written(EARLIER + 10, fraction):
+                self.assertEqual(self.saved("--at", text), self.named(EARLIER + 10, fraction), text)
+        for fraction, picture in ((".000", one.pictures[2]), ("", self.cut(self.laptop, LATER, 2))):
+            self.assertEqual((self.tmp / self.named(EARLIER + 10, fraction)).read_bytes(), picture,
+                             fraction)
+        self.assertEqual(self.saved(), self.named(LATER), "the start of the newest recording")
+
+    def test_the_name_has_the_moment_to_which_a_fraction_is_rounded(self):
+        self.overlap()
+        for second, fraction, name in (
+                (EARLIER + 5, ".012501", self.named(EARLIER + 5, ".013")),
+                (EARLIER + 5, ".9994", self.named(EARLIER + 5, ".999")),
+                (EARLIER + 5, ".9996", self.named(EARLIER + 6, ".000"))):
+            for text in self.written(second, fraction):
+                self.assertEqual(self.saved("--at", text), name, text)
 
     def test_what_it_says_of_two_computers_and_of_a_file_that_is_not_kept(self):
         mine, _ = self.overlap(EVEN)
