@@ -13,7 +13,9 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import date
 from pathlib import Path
+from unittest import mock
 
 from jobos import files, ring
 from jobos.hermes_plugin import memory, section, tools
@@ -328,6 +330,26 @@ class Records(Memory):
         self.assertNotEqual(other["id"], first["id"])
         self.assertEqual(self.kept(first["id"])["text"], "Two meetings and a release.")
         self.assertEqual(len(self.call("jobos_recall", kind="day")["notes"]), 2)
+
+    def test_the_record_of_today_is_found_as_the_daily_pass_looks_for_it(self):
+        """Of the records of days that were changed in the last day, the one whose `day` is what
+        `jobos_meetings` gave as `today`."""
+        class Clock(date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 3, 14)
+
+        with mock.patch.object(tools, "date", Clock):
+            earlier = self.call("jobos_remember", kind="day", day="2026-03-13", title="13 March",
+                                text="Corrected today.")
+            written = self.call("jobos_remember", kind="day", title="14 March",
+                                text="Two meetings. The release is open.")
+            today = self.call("jobos_meetings", days=14)["today"]
+            listed = self.call("jobos_recall", kind="day", days=1)["notes"]
+        self.assertEqual({note["id"] for note in listed}, {earlier["id"], written["id"]})
+        [record] = [note for note in listed if note["day"] == today]
+        self.assertEqual((record["id"], record["text"]),
+                         (written["id"], "Two meetings. The release is open."))
 
 
 class Section(Memory):

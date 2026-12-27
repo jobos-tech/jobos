@@ -682,6 +682,19 @@ class Skill(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, self.said)
 
+    def test_a_later_pass_on_a_day_keeps_what_the_days_record_holds(self):
+        """A day has one record, and writing it again replaces it. So the record that is there is
+        read before anything else is asked for the new one."""
+        step = self.said.split(" 4. **", 1)[1].split(" 5. **", 1)[0]
+        order = [step.index(words) for words in (
+            "First ask `jobos_recall`", "kind `day`, `days` is 1, and",
+            "the note whose `day` is the date that `jobos_meetings` gave as `today`",
+            "Read it whole, every part", "takes its place",
+            "so it keeps everything of it that is still true and everything that is still open, "
+            "and says what has come since",
+            "Then ask `jobos_timeline`", "Write the day's record with `jobos_remember`")]
+        self.assertEqual(order, sorted(order))
+
     def test_its_lines_are_no_longer_than_the_codes(self):
         self.assertEqual([line for line in self.text.splitlines() if len(line) > 100], [])
 

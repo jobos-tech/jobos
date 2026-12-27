@@ -183,10 +183,12 @@ REMEMBER = {
         "Write a note of this job, which jobos_recall finds later: the record of a meeting "
         "(`meeting`), the record of a day (`day`) or a fact (`fact`: something that holds "
         "for the job and is worth knowing in a later chat). A meeting has one record and a "
-        "day has one: writing it again replaces it. A meeting gets a record once its "
-        "transcript is ready. A fact is a new note each time, unless `id` names the fact it "
-        "replaces. The brief and the documents of a job are the person's to write and this "
-        "tool writes neither, which is a rule of this tool and no wall."
+        "day has one, and writing it again replaces the one that is there. So before you "
+        "write the record of a day, read the one of that day with jobos_recall, kind `day`, "
+        "and keep in the new one what is still true and what is still open. A meeting gets a "
+        "record once its transcript is ready. A fact is a new note each time, unless `id` "
+        "names the fact it replaces. The brief and the documents of a job are the person's to "
+        "write and this tool writes neither, which is a rule of this tool and no wall."
     ),
     "parameters": {
         "type": "object",
