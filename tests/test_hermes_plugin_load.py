@@ -71,8 +71,12 @@ class Load(unittest.TestCase):
     @contextlib.contextmanager
     def loading(self, settings, context=Whole):
         """Load the plugin as Hermes Agent 1.1.1 does while it reads the settings of its gateway:
-        the thread that loads holds the lock, runs `register` on a worker in a copy of its own
-        context, and gives a worker up that is not back in time.
+        the lock is held until the load is over, `register` runs on a worker in a copy of the
+        context of the thread that loads, and a worker that is not back in time is given up.
+
+        The thread that loads holds the lock here, as in `hermes gateway install`. In the
+        gateway itself the main thread holds it and waits for another one that loads. For
+        `register` the two are the same.
 
         The block is the time in which Hermes goes on reading with the lock still held. When it
         ends, the lock is given back and the thread of the plugin has done its work."""
@@ -148,8 +152,8 @@ class Load(unittest.TestCase):
         self.assertEqual(HOME.get(), "of no agent")
 
     def test_the_thread_has_a_name_and_keeps_no_process_alive(self):
-        """Hermes loads on a thread that is no daemon where its limit for a load is 0, and a new
-        thread is what the thread that starts it is."""
+        """Where its limit for a load is 0, Hermes calls `register` on the thread that loads. That
+        can be its main thread, and a thread that is started there is no daemon by itself."""
         self.assertFalse(threading.current_thread().daemon)
         others = set(threading.enumerate())
         with self.lock:
