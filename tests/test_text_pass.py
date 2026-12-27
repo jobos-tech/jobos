@@ -995,6 +995,15 @@ class TheLog(Reading):
         self.now += DAY
         self.looks()
         self.assertEqual(len(self.said.lines), 1, "nothing was read on that day")
+        self.recorded(2)
+        self.looks(10)
+        self.child.reads((0, "read"), chosen=((0, 0, 10000, 1),))
+        self.child.is_done()
+        self.looks()
+        self.now += DAY
+        self.looks()
+        self.assertEqual([said.partition("pictures ")[2] for said in self.said.lines[1:]],
+                         ["read 1, failed 0; recordings read 1, given up 0"])
 
     def test_a_server_that_ends_says_what_it_has_read_of_the_day(self):
         self.looks()
@@ -1223,15 +1232,22 @@ class TheServer(WithProcesses):
 
     def test_it_ends_the_reading_before_it_closes_the_records(self):
         self.script(_001="hangs")
-        there, real = [], Store.close
+        there, closed = [], threading.Event()
+        end, close = text_pass.Pass.end, Store.close
 
-        def close(store):
+        def late(reading):
+            closed.wait(1)      # longer than the rest of the server takes to end
+            end(reading)
+
+        def noted(store):
             there.append((self.reads(), self.work.exists()))
-            real(store)
+            closed.set()
+            close(store)
 
         server, stop = self.serves()
         self.noted("001.jpg")
-        with mock.patch.object(Store, "close", close):
+        with mock.patch.object(text_pass.Pass, "end", late), \
+                mock.patch.object(Store, "close", noted):
             stop.set()
             self.assertTrue(server.ended())
         self.assertEqual((server.error, there), (None, [(False, False)]))
