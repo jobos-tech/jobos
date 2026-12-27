@@ -425,8 +425,9 @@ def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], b
     steps = (
         (("plugins", "disable", PLUGIN), "No plugin named",
          f"The JobOS plugin is switched off in the Hermes agent at {home}, which Hermes notes "
-         f"under `plugins.disabled` in {settings_file}. A session that is started from now on has "
-         f"no JobOS tools, and a gateway that is running has none after {gateway_restart(agent)}.",
+         f"under `plugins.disabled` in {settings_file}. A gateway that is running drops the JobOS "
+         "tools at once, and a session that is started from now on has none. A gateway that still "
+         f"answers with them has none after {gateway_restart(agent)}.",
          f"The JobOS plugin is still switched on in the Hermes agent at {home}, and its files "
          "stay until it is off"),
         (("config", "unset", ENTRY), NOT_SET,
@@ -658,29 +659,36 @@ def _install(args: argparse.Namespace) -> int:
              if isinstance(schema, dict) and "name" in schema]
     print(f"The Hermes agent at {home} has the JobOS tools for {job['name'] or job['slug']}: "
           f"{_in_words(tools)}.")
+    # The gateway goes by what was set once it has loaded the plugin. It does so when the plugin
+    # is switched on, if it runs then, and at its own start. Hermes does not end with an error
+    # where a gateway that is running did not do it, so the restart is named as well.
+    since = "from the gateway's next start on"
     if stays:
         print(f"The plugin is in {target}. It was switched on already and was not switched off "
               f"and on again, because {stays}. A gateway that is running goes on by what it had, "
               f"and has what was set now after {gateway_restart(agent)}.")
     else:
-        print(f"The plugin is in {target}. A session that is started from now on has the tools; "
-              "a gateway that is running has them after `hermes gateway restart`.")
+        since = f"from now on where a gateway runs, and otherwise {since}"
+        print(f"The plugin is in {target}. It was switched {'off and on again' if was_on else 'on'}"
+              ", so a gateway that is running has loaded it with what was set, and a session that "
+              "is started from now on has the tools. A gateway that still answers without them "
+              f"has them after {gateway_restart(agent)}.")
     if evening == "off":
-        print("The daily pass is off, from Hermes's next start.")
+        print(f"The daily pass is off {since}.")
     elif evening is not None:
         status = by_hand(args.profile, "cron status")
         print(f"Every day at {evening} the agent makes the records of the job's meetings and "
-              f"of the day. Hermes makes the cron job `{hermes_plugin.evening.NAME}` for that "
-              "when it next starts a chat or its gateway. Scheduled jobs run only while "
-              f"Hermes's gateway runs: `{status}` says whether it does.")
+              f"of the day. Hermes has the cron job `{hermes_plugin.evening.NAME}` for that "
+              f"{since}. Scheduled jobs run only while Hermes's gateway runs: `{status}` says "
+              "whether it does.")
     is_on = evening not in (None, "off")
     kept = ("The records are kept as notes on the JobOS server, and the answer of a run is "
             "written to a file in the agent's home.")
     if deliver == SENDS_NONE:
-        print(f"From Hermes's next start on, no message is sent when a daily pass is done. {kept}")
+        print(f"No message is sent when a daily pass is done, {since}. {kept}")
     elif deliver is not None:
-        print(f"From Hermes's next start on, the day's record is sent to `{deliver}` when a "
-              "daily pass is done. A day that holds nothing to record brings no message."
+        print(f"The day's record is sent to `{deliver}` when a daily pass is done, {since}. A day "
+              "that holds nothing to record brings no message."
               + ("" if is_on else " A pass runs only where a time is set for it with "
                                   "`--evening HH:MM`."))
     elif is_on:

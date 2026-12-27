@@ -203,14 +203,16 @@ for _name in dir(their.Install):
 
 class Remove(Stock):
     def said(self, home):
-        """What the command prints of an agent that it took everything out of. A gateway that
-        runs can have the plugin loaded, and Hermes keeps the name of what was switched off."""
+        """What the command prints of an agent that it took everything out of. Hermes has a
+        gateway that is running unload what is switched off, which that gateway can refuse, and
+        keeps the name of it."""
         own = (", or, where this agent has a gateway of its own, after `hermes -p acme-agent "
                "gateway restart`" if home == self.named else "")
         return (f"The JobOS plugin is switched off in the Hermes agent at {home}, which Hermes "
-                f"notes under `plugins.disabled` in {home / 'config.yaml'}. A session that is "
-                "started from now on has no JobOS tools, and a gateway that is running has none "
-                f"after `hermes -p default gateway restart`{own}.\n"
+                f"notes under `plugins.disabled` in {home / 'config.yaml'}. A gateway that is "
+                "running drops the JobOS tools at once, and a session that is started from now on "
+                "has none. A gateway that still answers with them has none after `hermes -p "
+                f"default gateway restart`{own}.\n"
                 f"The plugin's settings are out of {home / 'config.yaml'}.\n"
                 f"The daily job `jobos-evening` of the Hermes agent at {home} is removed, and "
                 "with it the answers that Hermes had saved of its runs. This changes none of the "

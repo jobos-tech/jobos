@@ -200,9 +200,9 @@ class Install(unittest.TestCase):
                          sorted(set(hermes_plugin.SETTINGS) - {"deliver"}))
         self.assertIn(
             "Every day at 18:30 the agent makes the records of the job's meetings and of the "
-            "day. Hermes makes the cron job `jobos-evening` for that when it next starts a chat "
-            "or its gateway. Scheduled jobs run only while Hermes's gateway runs: `hermes cron "
-            "status` says whether it does.\n", out)
+            "day. Hermes has the cron job `jobos-evening` for that from now on where a gateway "
+            "runs, and otherwise from the gateway's next start on. Scheduled jobs run only while "
+            "Hermes's gateway runs: `hermes cron status` says whether it does.\n", out)
         self.assertEqual(len(out.splitlines()), 4, "the two lines about the tools, this one, "
                                                    "and the one about the answer of a run")
 
@@ -221,7 +221,8 @@ class Install(unittest.TestCase):
         self.assertEqual(self.set_to()["evening"], "")
         self.assertEqual(self.sets()[-1], ("plugins.entries.jobos.settings.evening", ""))
         self.assertEqual(out.splitlines()[2:],
-                         ["The daily pass is off, from Hermes's next start."])
+                         ["The daily pass is off from now on where a gateway runs, and otherwise "
+                          "from the gateway's next start on."])
         self.assertNotIn("Every day", out)
 
     def test_without_the_option_the_daily_pass_is_left_as_it_is(self):

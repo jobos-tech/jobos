@@ -42,18 +42,19 @@ for _name in dir(their.Install):
 
 
 class Command(Option):
+    SINCE = "from now on where a gateway runs, and otherwise from the gateway's next start on"
     DAILY = ("Every day at 18:30 the agent makes the records of the job's meetings and of the "
-             "day. Hermes makes the cron job `jobos-evening` for that when it next starts a chat "
-             "or its gateway. Scheduled jobs run only while Hermes's gateway runs: `hermes cron "
-             "status` says whether it does.")
-    SENT = ("From Hermes's next start on, the day's record is sent to `{target}` when a daily "
-            "pass is done. A day that holds nothing to record brings no message.")
+             f"day. Hermes has the cron job `jobos-evening` for that {SINCE}. Scheduled jobs run "
+             "only while Hermes's gateway runs: `hermes cron status` says whether it does.")
+    PASS_OFF = f"The daily pass is off {SINCE}."
+    SENT = (f"The day's record is sent to `{{target}}` when a daily pass is done, {SINCE}. A day "
+            "that holds nothing to record brings no message.")
     NO_TIME = " A pass runs only where a time is set for it with `--evening HH:MM`."
     KEPT = ("The records are kept as notes on the JobOS server, and the answer of a run is "
             "written to a file in the agent's home.")
     NONE = KEPT + (" `--deliver TARGET` has the day's record sent to you as a message, to "
                    "`telegram` for example. A delivery that was set before is kept.")
-    OFF = "From Hermes's next start on, no message is sent when a daily pass is done. " + KEPT
+    OFF = f"No message is sent when a daily pass is done, {SINCE}. " + KEPT
 
     def test_a_target_is_set_as_it_is_written_and_named(self):
         for target in FORMS:
@@ -71,8 +72,7 @@ class Command(Option):
         self.assertEqual(self.set_to()["deliver"], "telegram")
         self.assertNotIn("evening", self.set_to(), "the daily pass was turned on or off")
         self.assertEqual(self.said("--evening", "off", "--deliver", "telegram"),
-                         ["The daily pass is off, from Hermes's next start.",
-                          self.SENT.format(target="telegram") + self.NO_TIME])
+                         [self.PASS_OFF, self.SENT.format(target="telegram") + self.NO_TIME])
 
     def test_a_time_without_a_target_says_where_the_records_are_and_how_one_is_sent(self):
         self.assertEqual(self.said("--evening", "18:30"), [self.DAILY, self.NONE])
@@ -90,7 +90,7 @@ class Command(Option):
                 self.assertEqual(self.said("--evening", "18:30", "--deliver", word),
                                  [self.DAILY, self.OFF])
                 self.assertEqual(self.said("--evening", "off", "--deliver", word),
-                                 ["The daily pass is off, from Hermes's next start.", self.OFF])
+                                 [self.PASS_OFF, self.OFF])
 
     def test_the_help_and_the_manifest_say_that_off_sends_none(self):
         printed = io.StringIO()
@@ -120,8 +120,7 @@ class Command(Option):
             self.assertNotIn(self.KEY, [word for call in self.calls()[asked:] for word in call])
         # Nothing is said of what an install leaves alone.
         self.assertEqual(self.said(), [])
-        self.assertEqual(self.said("--evening", "off"),
-                         ["The daily pass is off, from Hermes's next start."])
+        self.assertEqual(self.said("--evening", "off"), [self.PASS_OFF])
 
     def test_a_target_that_is_not_one_word_is_wrong_usage_and_nothing_is_copied_or_set(self):
         for given in ("telegram discord", "telegram, discord", " telegram", "telegram ", "",

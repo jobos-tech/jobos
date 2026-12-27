@@ -1,12 +1,14 @@
 """That what `jobos hermes install` sets reaches a Hermes gateway that is running: the order in
 which the command asks Hermes, and the switch of the plugin, which is when the gateway loads it."""
 
+import ast
 import json
 import os
 import re
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from jobos import hermes
@@ -256,6 +258,85 @@ class Platforms(Gateway):
         context = Context({})
         load(context)
         self.assertEqual({toolset for toolset, _, _ in context.tools.values()}, {hermes.PLUGIN})
+
+
+class Says(Gateway):
+    """All that the command prints. A gateway that is running has what was set at once where the
+    plugin was switched on for it, and at its next start where the plugin was left on."""
+
+    NOW = "from now on where a gateway runs, and otherwise from the gateway's next start on"
+    LATER = "from the gateway's next start on"
+
+    DAILY = ("Every day at 18:30 the agent makes the records of the job's meetings and of the "
+             "day. Hermes has the cron job `jobos-evening` for that {since}. Scheduled jobs run "
+             "only while Hermes's gateway runs: `{hermes} cron status` says whether it does.")
+    NO_PASS = "The daily pass is off {since}."
+    SENT = ("The day's record is sent to `telegram` when a daily pass is done, {since}. A day "
+            "that holds nothing to record brings no message.")
+    NO_TIME = " A pass runs only where a time is set for it with `--evening HH:MM`."
+    KEPT = ("The records are kept as notes on the JobOS server, and the answer of a run is "
+            "written to a file in the agent's home.")
+    NOT_SENT = "No message is sent when a daily pass is done, {since}. " + KEPT
+    NOT_SAID = KEPT + (" `--deliver TARGET` has the day's record sent to you as a message, to "
+                       "`telegram` for example. A delivery that was set before is kept.")
+
+    ASKED = (
+        ((), []),
+        (("--evening", "18:30"), [DAILY, NOT_SAID]),
+        (("--evening", "off"), [NO_PASS]),
+        (("--deliver", "telegram"), [SENT + NO_TIME]),
+        (("--deliver", "off"), [NOT_SENT]),
+        (("--evening", "18:30", "--deliver", "telegram"), [DAILY, SENT]),
+        (("--evening", "18:30", "--deliver", "off"), [DAILY, NOT_SENT]),
+        (("--evening", "off", "--deliver", "telegram"), [NO_PASS, SENT + NO_TIME]),
+        (("--evening", "off", "--deliver", "off"), [NO_PASS, NOT_SENT]))
+    """What the command is asked to set, and the lines after the two about the tools."""
+
+    HAS_IT = (", so a gateway that is running has loaded it with what was set, and a session that "
+              "is started from now on has the tools. A gateway that still answers without them has "
+              "them after {restart}.")
+    PLUGIN = (
+        (None, None, "It was switched on" + HAS_IT, NOW),
+        (["jobos"], None, "It was switched off and on again" + HAS_IT, NOW),
+        (["jobos"], {"telegram": []},
+         "It was switched on already and was not switched off and on again, because Hermes would "
+         "then give JobOS's tools back to the platform telegram, from which they were taken. A "
+         "gateway that is running goes on by what it had, and has what was set now after "
+         "{restart}.", LATER))
+    """What the agent has before: the plugins that are switched on and the toolsets of its
+    platforms. Then what is said of the plugin, and since when a gateway has what was set."""
+
+    AGENTS = (
+        ((), None, "hermes", "`hermes -p default gateway restart`"),
+        (("--profile", "acme-agent"), "named", "hermes -p acme-agent",
+         "`hermes -p default gateway restart`, or, where this agent has a gateway of its own, "
+         "after `hermes -p acme-agent gateway restart`"))
+
+    def test_each_thing_that_is_set_is_said_with_when_a_gateway_has_it(self):
+        for enabled, platforms, switch, since in self.PLUGIN:
+            for profile, home, command, restart in self.AGENTS:
+                home = getattr(self, home) if home else self.root
+                for words, lines in self.ASKED:
+                    with self.subTest(words=words, enabled=enabled, platforms=platforms,
+                                      profile=profile):
+                        self.plugins(home, enabled=enabled, disabled=None)
+                        self.platforms(home).write_text(json.dumps(platforms))
+                        tools, *rest = self.install(*words, *profile).splitlines()
+                        self.assertRegex(tools, rf"^The Hermes agent at {re.escape(str(home))} "
+                                                r"has the JobOS tools for Acme Ltd: jobos_")
+                        self.assertEqual(rest, [
+                            line.format(since=since, hermes=command, restart=restart) for line in
+                            [f"The plugin is in {home / 'plugins' / 'jobos'}. {switch}", *lines]])
+
+    def test_no_text_of_the_module_says_that_a_chat_or_any_start_of_hermes_does_it(self):
+        """A chat is a client of the gateway and makes nothing. It is the gateway that loads the
+        plugin, at its own start and when the plugin is switched on."""
+        source = Path(hermes.__file__).read_text(encoding="utf-8")
+        texts = [" ".join(node.value.split()) for node in ast.walk(ast.parse(source))
+                 if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+        self.assertTrue("The daily pass is off" in texts, "the module's texts were not read")
+        for said in ("starts a chat", "Hermes's next start"):
+            self.assertEqual([text for text in texts if said in text], [])
 
 
 class Fails(Gateway):
