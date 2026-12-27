@@ -822,6 +822,43 @@ class MomentsAfterTheEnd(Case):
         self.assertEqual(self.texts.source("acme", T0 + 104.25), (begun["client"], begun["name"]))
 
 
+class OneMomentOfTwoRecordings(Case):
+    """The last picture of a recording and the first one of the next can have the same moment. A
+    file is named after the whole second in which it began, and that second is the moment of its
+    first picture."""
+
+    def follow(self, start: int, earlier, later, last_first: bool = False) -> tuple[str, str]:
+        """Have two recordings that follow each other delivered and read, each of one of these
+        pairings. The later one is what comes back, in the form of `source`."""
+        whole = 1000 * P
+        both = [(start, earlier, [[0, 0, whole - 1000, 1], [whole, whole - 1000, whole + 1000, 1]]),
+                (start + P, later, [[0, 0, whole, 1]])]
+        for began, client, chosen in reversed(both) if last_first else both:
+            begun = self.recorded(began, began + P, client)
+            self.assertTrue(self.texts.write(begun, ENGINE, size=SIZE, chosen=chosen,
+                                             read=[[at, []] for at, *_ in chosen]))
+        return later.id, ring.segment_name(ring.VIDEO, start + P)
+
+    def test_the_source_is_the_one_that_began_last(self):
+        later = self.follow(T0, self.studio, self.studio)
+        self.assertEqual(self.texts.source("acme", T0 + P), later)
+        self.assertEqual(self.texts.source("acme", T0),
+                         (self.studio.id, ring.segment_name(ring.VIDEO, T0)))
+
+    def test_neither_the_order_of_arrival_nor_that_of_the_identifiers_decides_it(self):
+        """The computer was paired anew, and what the earlier pairing had left came with either."""
+        pairings = sorted([self.studio, self.paired("studio")], key=lambda client: client.id)
+        start = T0 - 10 * DAY
+        for earlier, later in (pairings, pairings[::-1]):
+            for last_first in (False, True):
+                start += DAY
+                wanted = self.follow(start, earlier, later, last_first)
+                for page in (1, screen_text.PAGE):
+                    with self.subTest(earlier=earlier.id < later.id, last_first=last_first,
+                                      page=page), mock.patch.object(screen_text, "PAGE", page):
+                        self.assertEqual(self.texts.source("acme", start + P), wanted)
+
+
 class TheRecordsFile(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

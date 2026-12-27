@@ -300,7 +300,7 @@ def _read_at(store: Store, job: str, at: float,
     two computers have one each: the moment does not say then whose screen is meant.
 
     Two files of one computer can have one each as well, the last picture of the one and the
-    first of the next. It is the file that began first then (`screen_text.Texts.source`).
+    first of the next. It is the file that began last then (`screen_text.Texts.source`).
     """
     read = store.screen_text.source(job, at, clients)
     if read is None:
@@ -319,8 +319,9 @@ def _files(store: Store, job: str, at: float,
 
     For a whole second they are those of `holding`. For an exact moment the one in which a
     picture was read then comes before them. `holding` need not name it: of two files that
-    overlap it takes the one that began later, and it takes a recording for stopped at the end
-    that its computer reported, after which a picture can still have been taken.
+    overlap it takes the one that began later, also where a picture was read then in the earlier
+    one alone, and it takes a recording for stopped at the end that its computer reported, after
+    which a picture can still have been taken.
 
     `holding` is asked for the second in which the moment lies. A reported end is a whole
     second too, and the recording may have gone on until that second was over.

@@ -345,16 +345,18 @@ class Texts:
         to the thousandth of a second. None where there is none.
 
         It is looked for in the recordings that began in the `REACH` seconds up to then, and
-        whatever end their computers reported.
+        whatever end their computers reported. Of several it is the one that began last: at the
+        moment of its picture that picture takes the place of the others.
         """
+        found = None
         for row in self._listed(job, at - REACH, at + 0.001, clients):
             kept = self.recording(row["client"], row["name"]) if row["go"] is not None else None
             if kept is not None and any(
                     picture["state"] == "read"
                     and round(picture["at"] * 1000) == round(at * 1000)
                     for picture in kept["pictures"]):
-                return row["client"], row["name"]
-        return None
+                found = row["client"], row["name"]
+        return found
 
     def state(self) -> dict | None:
         """How the reading stands: `engine`, the name of the engine with its model, `sentence`,

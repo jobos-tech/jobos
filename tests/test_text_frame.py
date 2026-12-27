@@ -169,10 +169,12 @@ class OfOneComputer(Recorded):
         for fraction in ("", ".000"):
             self.assertEqual(self.frame(f"{EARLIER + 5}{fraction}"), one.pictures[1], fraction)
 
-    def test_where_a_picture_of_each_file_was_read_at_the_moment_it_is_the_earlier_files(self):
+    def test_where_a_picture_of_each_file_was_read_at_the_moment_it_is_the_later_files(self):
+        """The picture with which the later file begins takes the place of the earlier one's."""
         one, other = self.overlap(EVEN, later=EARLIER + 10)
-        self.assertEqual(self.frame(f"{EARLIER + 10}.000"), one.pictures[2])
-        self.assertEqual(self.frame(f"{EARLIER + 10}"), other.pictures[0])
+        self.assertNotEqual(one.pictures[2], other.pictures[0])
+        for fraction in (".000", ""):
+            self.assertEqual(self.frame(f"{EARLIER + 10}{fraction}"), other.pictures[0], fraction)
 
     def test_a_picture_of_the_last_second_of_its_recording_is_given(self):
         """The end that a computer reports is a whole second."""
@@ -295,18 +297,19 @@ class OfSeveral(Recorded):
         self.assertEqual(self.frame(at, self.laptop), mine.pictures[2])
         self.assertEqual(self.frame(at, self.tower), its.pictures[2])
 
-    def test_a_computer_that_was_paired_anew_is_one_computer(self):
+    def test_a_computer_that_was_paired_anew_is_one_and_it_is_the_later_files_as_well(self):
         """Its new pairing delivered a file that began before the last one of the old pairing
-        ended, and a picture of each was read at one moment."""
+        ended, and a picture of each was read at one moment. No name is asked for, and it is not
+        the picture of the whole second: the later file's end was reported before the moment."""
         self.store.leave(self.laptop.id)
         anew = self.paired("laptop")
         mine, later = movie(EVEN), movie(EVEN, "negate")
         self.recorded(self.laptop, EARLIER, mine, EARLIER + 10)
-        self.recorded(anew, EARLIER + 10, later, EARLIER + 20)
-        for named in ((), (self.laptop, anew), (self.laptop,)):
-            self.assertEqual(self.frame(f"{EARLIER + 10}.000", *named), mine.pictures[2])
-        self.assertEqual(self.frame(f"{EARLIER + 10}.000", anew), later.pictures[0])
-        self.assertEqual(self.frame(f"{EARLIER + 10}"), later.pictures[0], "as today")
+        self.recorded(anew, EARLIER + 5, later, EARLIER + 9)
+        for named in ((), (self.laptop, anew), (anew,)):
+            self.assertEqual(self.frame(f"{EARLIER + 10}.000", *named), later.pictures[1])
+        self.assertEqual(self.frame(f"{EARLIER + 10}.000", self.laptop), mine.pictures[2])
+        self.assertEqual(self.frame(f"{EARLIER + 10}"), mine.pictures[2])
 
     def test_a_picture_of_another_job_is_not_given(self):
         self.store.add_job("globex")
