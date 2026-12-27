@@ -899,10 +899,11 @@ jobos hermes install acme --evening 18:30
 
 With this the agent makes the job's records once a day at that time: the record of each meeting
 of the last fourteen days that has a transcript and no record yet, or a record that was written
-before the meeting's sound changed, and the record of the day. `--evening off` turns the pass
-off, and an install without the option leaves it as it was. The record of the day is written for
-the day on which the pass runs, so a pass that is set for after midnight writes the record of a
-day that has just begun.
+before the meeting's sound changed, and the record of the day. Hermes reads the time in the zone
+that `timezone` in the agent's `config.yaml` names, and in this computer's local time where it
+names none. `--evening off` turns the pass off, and an install without the option leaves it as it
+was. The record of the day is written for the day on which the pass runs, so a pass that is set for
+after midnight writes the record of a day that has just begun.
 
 The pass is a cron job of the agent, `jobos-evening`. The plugin makes it when Hermes next
 starts a chat or its gateway, and keeps it in line with the setting from then on: another time
@@ -1046,6 +1047,13 @@ in both files.
 `fps` in that file, a whole number as in `{"fps": 5}`, is how many pictures the recorder takes in a
 second, 10 without it. More pictures cost more of the processor, on Linux also while the screen
 stands still. The recorder reads the file when it starts.
+
+Four more settings of that file are for a computer that the defaults do not fit. `ffmpeg` names the
+ffmpeg program where it is not on the `PATH`, and `holder_python`, on Wayland, the Python that has
+the D-Bus and GLib bindings. `max_bytes` is how many bytes the ring holds at most, 40 GiB
+(42949672960) without it, and `min_free_bytes` how many stay free on the ring's disk, 2 GiB
+(2147483648) without it. Past either limit the recorder deletes the oldest recordings of the ring,
+also those that the server does not have.
 
 A Python package can add a capture module, with which the recorder records another source than the
 screen and the sound of this computer: a camera, a second screen behind a capture card, or a made-up
