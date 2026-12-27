@@ -996,6 +996,12 @@ The command says how many, and why where that is known: that the server has not 
 it refused them with. `jobos client leave --delete-recordings` deletes them, and has none delivered
 first. A recorder that ran goes on running and waits for the next pairing.
 
+A deletion that still waits for the server ([Deleting a stretch](#deleting-a-stretch)) is asked for
+once more before the pairing ends. Where the server does not take it, the command names the
+stretch, and only the server's owner can delete it there. It also names a deleted stretch of which
+something is still on this computer. The recorder deletes that when it can, also after the pairing
+has ended.
+
 What becomes of recordings that stayed on the computer when a pairing ended, by `jobos client
 leave` or by `jobos server revoke`, depends on the next pairing. One for the same job on the same
 server, at the same address, sends them. One for another job or with another server does not:
@@ -1012,7 +1018,7 @@ adds TLS. A client accepts an `https://` address and checks the certificate, whi
 tried against a real proxy yet. A proxy in front of the server has two things to do:
 
 - Pass on the addresses of a client, and no others: `/v1/health`, `/v1/pair`, `/v1/status`,
-  `/v1/leave`, what is under `/v1/segments/`, and the two for the reader of chats,
+  `/v1/leave`, `/v1/delete`, what is under `/v1/segments/`, and the two for the reader of chats,
   `/v1/reader/plan` and `/v1/reader/pass`. What the reader delivers comes in one request of at most
   4 MiB. A recording arrives under `/v1/segments/` in requests of up to 4 MiB, each with a
   `Content-Length`; the server refuses a body that is sent in chunks.
@@ -1251,14 +1257,15 @@ where neither side is ever silent, and to a tenth of that where nothing is heard
 ```
 
 While the server runs, at its start and then once an hour, it deletes the picture files of the
-five-minute periods that ended more than that many days ago. Sound is never deleted, so the
-meetings and their transcripts stay, and the timeline goes on showing when each computer was
+five-minute periods that ended more than that many days ago. Sound is not deleted for its age, so
+the meetings and their transcripts stay, and the timeline goes on showing when each computer was
 recorded. `jobos server frame` for a moment whose picture was deleted says that the picture is no
 longer kept. `jobos server timeline` counts the pictures that are kept: a stretch whose pictures
 were all deleted reads `picture no longer kept` in place of their megabytes, and one that has
-lost its older pictures reads `2.5 MB picture (older pictures no longer kept)`. `0`, or no
-setting, keeps video for good. A value that is not a whole number of days keeps the server from
-starting, with a line that names the setting.
+lost its older pictures reads `2.5 MB picture (older pictures no longer kept)`. `0`, or no setting,
+keeps video for good. A value that is not a whole number of days keeps the server from starting,
+with a line that names the setting. What was recorded in a stretch of time, sound and picture, is
+deleted at your word ([Deleting a stretch](#deleting-a-stretch)).
 
 A `server.json` that cannot be read as settings keeps the server from starting too: a file that
 is not JSON, for which the line names the file and the line and column at which reading stopped,
@@ -1269,9 +1276,10 @@ and what the system says of it.
 
 A setting whose value is not of its kind keeps the server from starting as well. `listen`, `url` and
 `ffmpeg`, which names the ffmpeg program where it is not on the `PATH`, are text in double quotes.
-`transcribe` is an object, and in it `engine`, `model` and `language` are text, `words` is a list of
-texts, and `command` is a list of texts that begins with the program. `passes` is an object, and so
-is the value of every key in it. The line names the setting and shows how it is written. For a port
+`transcribe` is an object, and in it `engine`, `model` and `language` are text, `words` is a list
+of texts, and `command` is a list of texts that begins with the program. `passes` is an object, and
+so is the value of every key in it. `client_delete_hours` is a whole number, from 0 on. The line
+names the setting and shows how it is written. For a port
 that was written as a number, `{"listen": 8760}`, it reads:
 
 ```
@@ -1342,6 +1350,84 @@ under `DIR`. That is how a second, separate copy of JobOS runs on one account. I
 a ring and a recorder of its own, and entries of its own for the start at login. Its server needs
 a port of its own, as `listen` in its `server.json`. The commands that JobOS names in what it prints
 are without `--home DIR`: add it to each that is meant for the second copy.
+
+### Deleting a stretch
+
+A private call, a password on the screen, a day that was not work: what was recorded in a stretch
+of time can be taken back, by the owner of the server for a job, and at a recorded computer for
+what that computer recorded. On the server's computer:
+
+```
+jobos server delete acme --last 15m
+jobos server delete acme --from 2026-03-14T10:17:00 --to 2026-03-14T10:40:00 --client laptop
+jobos server delete acme --day 2026-03-14
+```
+
+The command shows what goes and asks before anything is changed; `--yes` leaves the question out.
+It cannot be undone. A duration is a number with `s`, `m` or `h`, and a moment is a date and a time
+of this computer's clock. With a day the whole of it goes, and with today's date what was recorded
+on it so far. Whole recordings are deleted, the picture and the sound, and a recording is a file of
+five minutes. So a deletion usually begins earlier and ends later than what was asked for, and the
+command names the time that it really covers.
+
+With the recordings go the transcripts of the meetings that were heard in them and the records that
+an agent wrote of those meetings; `--keep-notes` keeps the records. Where enough of a meeting is
+left, a new transcript is made of that. The record of a day is kept, because most of it is about
+other things, and the command names it; `--day-notes` deletes it too. The facts, the documents and
+the brief of the job are kept, and so is what was read of its chats.
+
+What was deleted stays deleted. A computer that was away and delivers that time later is turned
+away, also when it was paired anew under the same name and its earlier pairing has ended. Under
+another name it is another computer to the server. The question cannot count what has not arrived
+yet. A deletion needs the running server. What the server cannot remove at once, such as a file
+that another program has open, it tries again every hour. `jobos server deletions acme` lists what
+was deleted, when and at whose word.
+
+At the recorded computer:
+
+```
+jobos client delete --last 15m
+jobos client delete --from 2026-03-14T10:15 --to 2026-03-14T10:40
+jobos client delete --day 2026-03-14
+```
+
+This deletes what the computer recorded, on the computer and on its server, with the transcripts
+and the records of the meetings, and shows and asks in the same way. The file that is being written
+goes as well: recording pauses for some seconds until the recorder has closed it, and then goes on.
+Recordings that were set aside when the computer was paired anew go too, and the question names
+their job. A recording that another program has open, such as a player on Windows, cannot be
+deleted at that moment. The command names it, nothing of it is sent, and the recorder deletes it as
+soon as it is free. Where the recorder itself has not closed its file within twenty seconds, that
+file stays too, recording stays paused, and the command says how to go on.
+
+A server that does not answer is asked again by the recorder until it has deleted the stretch, and
+nothing of the stretch is sent in between. `jobos client status` names every deletion that waits
+for the server, and every stretch of which something is still on this computer.
+
+The server takes a computer's word only for what that computer delivered under its present pairing,
+and only for a stretch that begins within the last 24 hours. So a day that is over goes from the
+computer, and on the server it is the owner's to delete. The command says so, and `jobos client
+status` does for seven days. `client_delete_hours` in `server.json` sets another number of hours,
+and `0` leaves every deletion to the owner of the server:
+
+```
+{"client_delete_hours": 0}
+```
+
+A deletion does not reach everything. Out of its reach are what an agent or an AI provider has kept
+of an answer, a picture or a copy that a person saved, and what a package keeps for itself, such as
+a recognizer or a pass. A picture that an agent looked at can stay in the agent's directory until
+`jobos_screen` is used again, a day later at the earliest, and an agent that read a transcript
+before the deletion can still write its record afterward. JobOS removes files as any program does
+and does not overwrite the disk, so a snapshot or a backup of the disk keeps them; `jobos server
+delete` names copies of the server's records that lie beside them. The logs are kept too: that of
+the computer says when it recorded, and that of the server names a meeting by its first minute.
+
+Both commands were tried on Debian 13 with Xfce, beside a recorder that recorded the real screen
+and sound in files shorter than five minutes: a computer took back its last minute and went on
+recording, the owner deleted while a recording was on its way, and a deletion that was asked for
+while the server was ended was carried out once it ran again. A meeting with its transcript in the
+stretch, a whole day, a Wayland desktop, macOS and Windows have not been tried.
 
 ## License
 
