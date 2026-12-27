@@ -23,7 +23,8 @@ records of the job's meetings and of the day. The plugin makes the cron job for 
 Hermes next loads the plugin: a job gets its toolsets where it is made, and Hermes's command
 line has no way to give a job the plugin's tools alone. `--deliver` sets where Hermes sends the
 message with which a pass ends, and `--deliver off` that it sends none. A target is Hermes's to
-read, and nothing here checks whether the agent can reach it.
+read, and nothing here checks whether the agent can reach it. `--evening-screens off` has the pass
+work without what stood on the recorded screens, which the plugin then keeps from it.
 
 JobOS keeps a list of the agents that it was installed for, `agents.json` beside its settings:
 the plugin's files are copies, and an update of JobOS finds through it the agents whose copies
@@ -86,6 +87,11 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                          help="have the agent make the records of the job's meetings and of "
                               "the day every day at this time, or `off` for no such daily "
                               "pass (default: as it was set before, and off at first)")
+    install.add_argument("--evening-screens", metavar="on|off",
+                         help="with `off` the daily pass does not read what stood on the recorded "
+                              "screens, and writes the day from the times of the recordings and "
+                              "the meetings; a chat has the screens in either case (default: as "
+                              "it was set before, and on at first)")
     install.add_argument("--deliver", metavar="TARGET|off",
                          help="have the day's record sent as a message when a daily pass is "
                               "done, to a target as `hermes cron create --deliver` takes it, "
@@ -585,9 +591,14 @@ def _install(args: argparse.Namespace) -> int:
     # The daily pass and its delivery are written on request. `jobos setup` installs with a
     # job and an agent alone, and so does a person who leaves the pass as it is.
     evening, deliver = _option(args, "evening"), _option(args, "deliver")
+    screens = _option(args, "evening_screens")
     if evening not in (None, "off") and hermes_plugin.evening.schedule(evening) is None:
         print("jobos: --evening takes a time of day written HH:MM, such as 18:30, or the "
               f"word off. It was given {evening!r}.", file=sys.stderr)
+        return 2
+    if screens is not None and screens.lower() not in ("on", "off"):
+        print(f"jobos: --evening-screens takes the word on or off, and not {screens!r}.",
+              file=sys.stderr)
         return 2
     if deliver is not None and deliver.split() != [deliver]:
         print("jobos: --deliver takes one word without spaces, as `hermes cron create "
@@ -620,6 +631,9 @@ def _install(args: argparse.Namespace) -> int:
         # `cli.main` says a file that the system refuses: by its path as it is written.
         print(f"jobos: {paths.refused(error) or error}", file=sys.stderr)
         return 1
+    if screens is not None:
+        # Before the time: where Hermes does not take this, no pass is on that reads the screens.
+        values["evening_screens"] = hermes_plugin.evening.WITHOUT if screens == "off" else ""
     if evening is not None:
         # "Off" is the empty text: Hermes's command would keep the word as no text.
         values["evening"] = "" if evening == "off" else evening
@@ -646,8 +660,9 @@ def _install(args: argparse.Namespace) -> int:
         target = copy_plugin(home)
         for key, value in values.items():
             # Only the job can be a text that Hermes would store as something else: the
-            # other values are paths, an address, a time of day and a delivery, and none of
-            # the deliveries that Hermes knows is such a text.
+            # other values are paths, an address, a time of day, the plugin's word for a pass
+            # without the screens and a delivery, and none of the deliveries that Hermes knows
+            # is such a text.
             hermes.ask("config", "set", f"{ENTRY}.settings.{key}",
                        as_text(value) if key == "job" else value)
         # Hermes does nothing where it is to switch on a plugin that is on, and a gateway that
@@ -700,6 +715,13 @@ def _install(args: argparse.Namespace) -> int:
               f"{since}. Scheduled jobs run only while Hermes's gateway runs: `{status}` says "
               "whether it does.")
     is_on = evening not in (None, "off")
+    if screens is not None:
+        # The sentence about a target for the message says as well what a pass needs.
+        needs = "" if is_on or deliver not in (None, SENDS_NONE) else (
+            " A pass runs only where a time is set for it with `--evening HH:MM`.")
+        print((f"The daily pass reads the screens again {since}." if screens != "off" else
+               f"The daily pass works without the screens {since}: it writes the day from the "
+               "times of the recordings and the meetings.") + needs)
     kept = ("The records are kept as notes on the JobOS server, and the answer of a run is "
             "written to a file in the agent's home.")
     if deliver == SENDS_NONE:
