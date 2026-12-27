@@ -611,26 +611,19 @@ class Ended(Playing):
 
 
 class StoodIn(Viewed):
-    """The view of the tasks is `STAND_IN` here. No view changes anything yet, so one address stands
-    in the script that it does not have: that of a change."""
+    """The view of the tasks is `STAND_IN` here."""
 
     START = "job=acme&view=tasks&day=2026-03-14"
-    ASKED = 'reader: "/v1/owner/jobs/{job}/reader"'
 
     @classmethod
     def sent(cls, name, data):
-        if name == "page.js":
-            before, found, after = data.decode().partition(cls.ASKED)
-            assert found
-            return (f'{before}{found}, close: "/v1/owner/jobs/{{job}}/tasks/{{task}}/close"'
-                    f"{after}").encode()
         return STAND_IN if name == "tasks.js" else data
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Given(StoodIn):
-    """The object `page`. The server refuses a page key every change, and lets one through here to
-    the address of a change."""
+    """The object `page`. The server does not say here whether a key may change something, as one
+    from before there were two kinds does not."""
 
     STEPS = """
     await until("the object that a view gets", function () { return window.page; });
@@ -706,7 +699,6 @@ class Given(StoodIn):
                 cls.changed.append((path, handler.service.page.holds(bearer),
                                     handler.headers.get("Content-Type"),
                                     handler.headers.get("Origin")))
-                return True
             return admits(handler, method, path, forwarded)
 
         def routed(handler, method, path):
@@ -719,7 +711,7 @@ class Given(StoodIn):
         cls.instead(page, "admits", admitted)
         cls.instead(page, "route", routed)
 
-    ANSWERS = {}        # whether a new key may change something: an older server does not say it
+    ANSWERS = {}        # what the server says of that, if anything
 
     def test_a_change_is_sent_as_json_with_the_key_and_the_pages_own_origin(self):
         self.assertEqual(self.changed, [(f"/v1/owner/jobs/acme/tasks/{self.task}/close", True,

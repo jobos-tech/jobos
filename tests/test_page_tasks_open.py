@@ -39,6 +39,8 @@ class Conversations(Tasked):
     """A job with a task in the middle of a conversation, a task alone in its own, one
     whose message the records no longer hold, and tasks that are closed in every way."""
 
+    READ_ONLY = True        # where the button stands otherwise, this page has the command
+
     @classmethod
     def now(cls):
         """The number of a message that is sent at this moment of the test's clock."""
@@ -520,6 +522,7 @@ class OpenWhileAskedAgain(Tasked):
     records before it answers that.
     """
 
+    READ_ONLY = True
     BUDGET = 200000
     STEPS = """
     const task = item(REPORT);

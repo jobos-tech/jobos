@@ -14,6 +14,9 @@ const EVENTS = 10;
    `jobos server tasks` does. */
 const FIRST = 80;
 
+/* For how many milliseconds the button that dismisses a task asks whether it is meant. */
+const ASKS = 3000;
+
 /* Where a task stands, in the words the page has for it wherever it says so, and the
    order in which the tasks are listed: what awaits the person comes first. */
 const AWAITS = {
@@ -75,6 +78,9 @@ let whole = null;
 /* The task that the address named, until the keyboard's place has been brought to it. */
 let sought = null;
 
+/* How often this view was left. No answer comes any more to what was sent before that. */
+let left = 0;
+
 /* A request that is answered after a later one was made is dropped. */
 let turn = 0;
 
@@ -103,6 +109,7 @@ export function show(words) {
    open. With `over` nothing of the job stays. */
 export function leave(over) {
   fresh = true;
+  left += 1;
   if (over) {
     opened = null;
     sought = null;
@@ -356,23 +363,72 @@ function messageOf(said) {
 }
 
 /* The view of an open task: what the server says of it, which `told` writes, and under
-   that the command that dismisses it, with the button that copies the command. The page
-   itself only reads. */
+   that what dismisses it. That is a button where this sign-in may change something, and
+   the command where it may not. */
 function viewOf(number) {
   const view = { block: make("div", "whole"), said: make("div", "said"),
                  dismiss: make("div", "dismiss"), stands: "" };
-  const command = make("code", "", "jobos server dismiss " + page.job().slug + " " + number);
-  const button = make("button", "button", "Copy the command");
+  const button = make("button", "button");
   const denied = make("p", "trouble");
   button.type = "button";
   denied.setAttribute("role", "alert");
-  copier(button, command, denied, page.aloud);
-  view.dismiss.appendChild(make("p", "", SAYS.only_reads));
-  joined(view.dismiss.appendChild(make("p", "command")), [command, button]);
+  if (page.changes()) {
+    dismisser(button, number, denied);
+    view.dismiss.appendChild(button);
+  } else {
+    const command = make("code", "", "jobos server dismiss " + page.job().slug + " " + number);
+    button.textContent = "Copy the command";
+    copier(button, command, denied, page.aloud);
+    view.dismiss.appendChild(make("p", "", SAYS.only_reads));
+    joined(view.dismiss.appendChild(make("p", "command")), [command, button]);
+  }
   view.dismiss.appendChild(denied);
   view.block.appendChild(view.said);
   view.block.appendChild(view.dismiss);
   return view;
+}
+
+/* Have a button dismiss the task of that number. A click makes it ask, and a second one while
+   it asks sends the change. It takes no click then until the answer is there. What goes wrong
+   is said in `denied`, and the task stays open. */
+function dismisser(button, number, denied) {
+  let asking = null;
+  let sent = null;
+
+  function rest() {
+    clearTimeout(asking);
+    asking = null;
+    button.textContent = "Dismiss";
+  }
+
+  rest();
+  button.addEventListener("click", async function () {
+    if (sent === left) {
+      return;
+    }
+    denied.textContent = "";
+    if (asking === null) {
+      button.textContent = "Dismiss?";
+      asking = setTimeout(rest, ASKS);
+      return;
+    }
+    sent = left;
+    let trouble = null;
+    try {
+      await page.change("close", { job: page.job().slug, task: number }, { why: "dismissed" });
+    } catch (found) {
+      trouble = found;
+    }
+    sent = null;
+    rest();
+    if (trouble) {
+      denied.textContent = sentence(trouble);
+    } else if (opened === number) {
+      open(null);
+    }
+    /* After a trouble as well: the server can have closed the task before its answer was lost. */
+    look();
+  });
 }
 
 /* Write what the server said of the open task into its view, unless it stands there: a
@@ -436,24 +492,35 @@ function unfolded(row, number) {
 /* Bring the list to what the server said last, task by task. A task that is listed
    keeps its item, and only what has changed of it is written anew. The task that is open
    stays in the list when it is no longer among the open ones, as the last: the person
-   has it open. */
+   has it open. Where the keyboard's place is in a task that is gone, it goes to the line of
+   the next one, or of the one before, and to the heading of the page where none is left. */
 function lay() {
   const kept = {};
   const tasks = shown.slice();
+  const before = Array.from(byId("open").children);
+  const place = before.findIndex(function (item) {
+    return item.contains(document.activeElement);
+  });
   if (whole && !tasks.some(function (task) {
     return task.id === whole.id;
   })) {
     tasks.push(whole);
   }
-  ordered(byId("open"), tasks.map(function (task) {
+  const items = tasks.map(function (task) {
     const number = String(task.id);
     const row = listed[number] || itemOf(number);
     filled(row, task);
     unfolded(row, number);
     kept[number] = row;
     return row.item;
-  }));
+  });
+  ordered(byId("open"), items);
   listed = kept;
+  if (place >= 0 && items.indexOf(before[place]) < 0) {
+    const near = before.slice(place).concat(before.slice(0, place).reverse()).filter(
+      function (item) { return items.indexOf(item) >= 0; })[0];
+    page.focus(near ? near.firstChild : byId("title"));
+  }
 }
 
 /* Open the task of that number in place, or close the one that is open (null). One task

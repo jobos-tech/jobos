@@ -5,13 +5,13 @@
    What the page shows of a job is in its views, each in a file of its own (`VIEWS`). A view gets
    all that it may call from the object `page` (`given`).
 
-   The page is served by the server itself to a browser on the same computer, and it only
-   reads. It signs in with the ticket that stands after the # of the address which
-   `jobos server page` prints: the ticket is taken out of the address at once and
-   exchanged for a key, which is kept in this tab alone and sent with every request. No other
-   file of the script has the key, asks the server or holds an address of it. A ticket that is
-   opened in a tab in which the page is open already begins a clean page, with nothing on it of
-   the sign-in before.
+   The page is served by the server itself to a browser on the same computer. It signs in with
+   the ticket that stands after the # of the address which `jobos server page` prints: the ticket
+   is taken out of the address at once and exchanged for a key, which is kept in this tab alone
+   and sent with every request. The key to which `jobos server page --read-only` leads changes
+   nothing, and the page then has no control that would. No other file of the script has the key,
+   asks the server or holds an address of it. A ticket that is opened in a tab in which the page
+   is open already begins a clean page, with nothing on it of the sign-in before.
 
    The job and the view stand after the # of the address as well, and with them the words of the
    views: the day, the pairing that is asked, the moment and the task that is open. So a view, a
@@ -35,8 +35,9 @@ const VIEWS = [
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"] }
 ];
 
-/* Every address this script asks the server for. A key reads these and nothing else,
-   and the first is where a ticket is exchanged for one. */
+/* Every address this script asks the server for. At the first a ticket is exchanged for a key, and
+   at `close` a key that may change something closes a task. A key reads all the others, and the
+   server lets it do nothing else. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -48,7 +49,8 @@ const ADDRESSES = {
   transcript: "/v1/owner/jobs/{job}/meetings/{meeting}",
   tasks: "/v1/owner/jobs/{job}/tasks",
   task: "/v1/owner/jobs/{job}/tasks/{task}",
-  reader: "/v1/owner/jobs/{job}/reader"
+  reader: "/v1/owner/jobs/{job}/reader",
+  close: "/v1/owner/jobs/{job}/tasks/{task}/close"
 };
 
 /* The name under which the storage of this tab keeps the key. */

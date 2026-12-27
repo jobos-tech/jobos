@@ -35,8 +35,8 @@ SIZES = {
     "common.js": 10_000,
     "index.html": 5_000,
     "page.css": 16_000,
-    "page.js": 28_000,
-    "tasks.js": 18_000,
+    "page.js": 29_000,
+    "tasks.js": 20_000,
     "timeline.js": 28_000,
 }
 NAMES = sorted(SIZES)
@@ -270,25 +270,35 @@ class Files(unittest.TestCase):
         self.assertNotIn("@import", self.css)
         self.assertNotIn("url(", self.css)
 
-    def test_the_script_asks_only_for_what_a_page_key_reads(self):
+    def test_every_address_is_on_one_of_the_two_lists_and_every_pattern_is_asked_for(self):
+        """What the page may read is `page.READS`, and what it may change `page.CHANGES`. The script
+        reads an address of the one list and sends a change to one of the other."""
         (block,) = re.findall(r"const ADDRESSES = \{(.*?)\n\};", read("page.js"), re.DOTALL)
         named = dict(re.findall(r'(\w+): "([^"]*)"', block))
         self.assertEqual(named.pop("session"), "/v1/page/session")
-        # The server answers these two for the page, and nothing on the page asks for them yet.
+        # The server answers these for the page, and nothing on the page asks for them yet.
         later = ("/v1/owner/jobs/acme/search", "/v1/owner/jobs/acme/text",
                  "/v1/owner/jobs/acme/changes")
         self.assertTrue(all(page.reads("GET", address) for address in later))
-        self.assertEqual(len(named) + len(later), len(page.READS),
-                         "one address for each kind on the list")
-        for name, address in named.items():
-            for part, value in PARTS.items():
-                address = address.replace(part, value)
-            with self.subTest(address=name):
-                self.assertNotIn("{", address)
-                self.assertTrue(page.reads("GET", address), address)
+        lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}
+        met = [pattern for pattern in lists["ask"] for address in later
+               if pattern.fullmatch(address)]
+        for how, patterns in lists.items():
+            for name in sorted(set(re.findall(rf'\b{how}\("(\w+)"', self.script))):
+                address = named.pop(name)
+                for part, value in PARTS.items():
+                    address = address.replace(part, value)
+                with self.subTest(how=how, address=name):
+                    self.assertNotIn("{", address)
+                    (pattern,) = [one for one in patterns if one.fullmatch(address)]
+                    met.append(pattern)
+        self.assertEqual(named, {}, "an address that nothing asks for")
+        self.assertEqual(sorted(pattern.pattern for pattern in met),
+                         sorted(pattern.pattern for pattern in sum(lists.values(), [])),
+                         "one address for each pattern of the two lists")
         # No address is written anywhere else, and nothing is asked for in another way.
-        self.assertEqual(sorted(re.findall(r'"(/[^"]*)"', self.script)),
-                         sorted(["/v1/page/session", *named.values()]))
+        named = dict(re.findall(r'(\w+): "([^"]*)"', block))
+        self.assertEqual(sorted(re.findall(r'"(/[^"]*)"', self.script)), sorted(named.values()))
         asked = re.findall(r"fetch\((.+?), \{", self.script)
         self.assertEqual(asked, ["address(name, parts, query)", "address(name, parts)",
                                  "ADDRESSES.session"])

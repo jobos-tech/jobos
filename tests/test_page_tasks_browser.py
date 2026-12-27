@@ -152,6 +152,7 @@ class Tasked(unittest.TestCase):
 
     STEPS = ""        # what the lines of the test's own do in the page, if anything
     BUDGET = 20000    # the milliseconds of the page's own time after which it is read
+    READ_ONLY = False    # whether the page is signed in with a key that changes nothing
 
     @classmethod
     def setUpClass(cls):
@@ -210,8 +211,8 @@ class Tasked(unittest.TestCase):
     def opened(cls, job, more=""):
         """The view of a job's tasks as the Chrome leaves it, signed in with a ticket of its
         own. `more` is what else the address says after the view."""
-        address = (f"http://127.0.0.1:{cls.port}/#ticket={cls.service.page.ticket()}"
-                   f"&job={job}&view=tasks{more}")
+        ticket = cls.service.page.ticket(cls.READ_ONLY)
+        address = f"http://127.0.0.1:{cls.port}/#ticket={ticket}&job={job}&view=tasks{more}"
         return loaded(chrome(), cls.home, address, cls.BUDGET)
 
     def found(self, elements, **wanted):
