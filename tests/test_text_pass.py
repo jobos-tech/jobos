@@ -20,7 +20,7 @@ from jobos.server import archive, deletion, run, text_engines, text_pass
 from jobos.server.store import Store
 from tests.care_records_case import P, T0, Doing, content
 from tests.text_pass_case import (KNOWN, SCREEN, WAIT, Reading, Records, Said, ffmpeg, line,
-                                  pictures, settings)
+                                  pictures, remove_patiently, settings)
 
 DAY = 86400
 GB = archive.GIGABYTE
@@ -295,6 +295,7 @@ class WhoIsToBlame(Reading):
         self.assertEqual(self.said.lines,
                          [f"WARNING the words on the screens are not read: {sentence}"])
         self.said.lines.clear()
+        self.assertEqual(text_pass.AGAIN, 600)
         self.comes_back(AGAIN)
 
     def test_an_engine_that_does_not_work(self):
@@ -1011,6 +1012,8 @@ class WithProcesses(Records):
 
     def setUp(self):
         super().setUp()
+        remove_patiently(self, self.tmp)
+        self.addCleanup(self.store.close)       # before that
         self.said = Said(self)
         self.settings = settings("scripted", share=100) | {"ffmpeg": ffmpeg(self.tmp)}
         # The looks are quick here, so that many more of them are allowed.
@@ -1045,10 +1048,12 @@ class WithProcesses(Records):
 
     def nowhere(self, words: str) -> None:
         """The words are in no line of the server's log and in no file, but in the one by which
-        the stand-in for the engine has them."""
+        the stand-in for the engine has them. The index that SQLite keeps beside its files holds
+        no text, and Windows lets nobody read the bytes of it that SQLite has locked."""
         self.assertEqual(self.said.of(words), [])
         for file in self.tmp.rglob("*"):
-            if file.is_file() and file != self.packages.root / "script":
+            if (file.is_file() and file != self.packages.root / "script"
+                    and not file.name.endswith("-shm")):
                 self.assertNotIn(words.encode(), file.read_bytes(), str(file))
 
 

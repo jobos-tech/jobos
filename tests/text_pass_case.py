@@ -2,10 +2,12 @@
 are registered as a package registers one, pictures that nobody recorded, a clock that moves when a
 test wants it to, and a stand-in for the process that reads, which does what the test says."""
 
+import contextlib
 import importlib
 import json
 import logging
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -175,6 +177,17 @@ def ffmpeg(directory: Path) -> str:
     return str(made)
 
 
+def remove_patiently(case: unittest.TestCase, directory: Path) -> None:
+    """Have the temporary directory of another helper removed, when the test is over, as Windows
+    allows it: for a moment after a process has ended Windows can refuse to remove what it had open.
+    The helper's own removal comes later, has no patience, and finds nothing left to do."""
+    def remove() -> None:
+        with contextlib.suppress(FileNotFoundError):    # it can lie in one that went before it
+            shutil.rmtree(directory)
+
+    case.addCleanup(files.patiently, remove)
+
+
 class Engines(unittest.TestCase):
     """A test with a stand-in for an installed package that brings an engine, and with a disk that
     has room."""
@@ -184,6 +197,7 @@ class Engines(unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.packages = Packages(self)
+        remove_patiently(self, self.packages.root)
         self.packages.add("jobos-text-stand-ins", entries={
             "hooked": "stand_in_hooked:Engine", "scripted": "stand_in_scripted:Engine"},
             modules=self.MODULES)
@@ -191,7 +205,7 @@ class Engines(unittest.TestCase):
         self.script()
         if not hasattr(self, "tmp"):        # a case that this is joined with can have one
             tmp = tempfile.TemporaryDirectory()
-            self.addCleanup(tmp.cleanup)
+            self.addCleanup(files.patiently, tmp.cleanup)
             self.tmp = Path(tmp.name)
         room = mock.patch.object(archive, "free_room", return_value=ROOM)
         self.free_room = room.start()

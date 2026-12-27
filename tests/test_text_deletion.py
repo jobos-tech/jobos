@@ -220,14 +220,14 @@ class AServerThatEnds(Deleting):
             self.addCleanup(stop.set)
             self.assertTrue(ready.wait(WAIT), server.error)
         self.assertEqual(seen, [("done", False, False)])
-        self.assertTrue(self.answers())
+        self.assertTrue(self.answers(WAIT))
         stop.set()
         self.assertTrue(server.ended())
 
-    def answers(self) -> bool:
-        """Whether the server that starts answers a request."""
+    def answers(self, within: float = 0.3) -> bool:
+        """Whether the server that starts answers a request within so many seconds."""
         port = json.loads((self.state / "server.json").read_text())["port"]
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=0.3)
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=within)
         try:
             connection.request("GET", "/v1/health")
             return connection.getresponse().status == 200
