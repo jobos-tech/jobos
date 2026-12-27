@@ -25,8 +25,8 @@ class Agents(their.Install):
     def install(self, *words):
         """`jobos hermes install acme`: what it did, and what it wrote to its standard error.
         What it did is its status, what it printed, what it asked Hermes, and the plugin's
-        settings as it left them."""
-        for name in ("calls.json", "set.json"):
+        settings as it left them. The agent has nothing of JobOS in its settings before."""
+        for name in ("calls.json", "set.json", "enabled.json"):
             (self.root / name).unlink(missing_ok=True)
         code, out, err = self.run_command("hermes", "install", "acme", *words)
         return (code, out, self.calls(), self.set_to()), err

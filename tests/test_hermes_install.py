@@ -20,10 +20,20 @@ from jobos.server.store import SCHEMA, Store, StoreError
 from tests.test_hermes_plugin_evening import Context as Loaded
 from tests.test_hermes_plugin_evening import Cron, load
 
-FAKE = '''"""A stand-in for `hermes`: it answers the four things `jobos hermes install` asks.
+FAKE = '''"""A stand-in for `hermes`: it answers what `jobos hermes install` asks, as the source of
+Hermes Agent 1.1.1 has it.
 
 Its agents live under the directory in FAKE_HERMES_ROOT: the default one there, a named one
 in `profiles/NAME`. Every call is appended to `calls.json`.
+
+The plugins that are switched on are in `enabled.json` and those that were switched off in
+`disabled.json`, and a plugin that both name is off. Switching one on that is on does nothing.
+Otherwise the gateway, which runs here, loads the plugin at that moment: `loads.json` has the
+settings that it found at each load.
+
+`platform_toolsets.json` has the toolsets of each platform for which a person chose them. A
+plugin that is switched on is put into every such list, whatever the person chose, and one that
+is switched off is taken out of them.
 """
 import json
 import os
@@ -40,26 +50,60 @@ log.write_text(json.dumps(calls))
 home = root
 if words[:1] == ["-p"]:
     home, words = root / "profiles" / words[1], words[2:]
-if os.environ.get("FAKE_HERMES_FAILS") == " ".join(words[:2]):
+fails = os.environ.get("FAKE_HERMES_FAILS")
+if fails and " ".join(words).startswith(fails):
     print("a line of noise")
     print("hermes: that did not work", file=sys.stderr)
     sys.exit(1)
+
+
+def read(name, otherwise):
+    return json.loads((home / name).read_text()) if (home / name).exists() else otherwise
+
+
+def names(name):
+    """A list of plugins. A setting that is no list names none."""
+    found = read(name, [])
+    return found if isinstance(found, list) else []
+
+
 if words == ["config", "path"]:
     if os.environ.get("FAKE_HERMES_SAYS"):
         print(os.environ["FAKE_HERMES_SAYS"])
     else:
         print("a notice that Hermes prints first")
         print(home / "config.yaml")
-elif words[:2] == ["plugins", "enable"]:
+elif words[:2] in (["plugins", "enable"], ["plugins", "disable"]):
     if not (home / "plugins" / words[2] / "plugin.yaml").is_file():
         print(f"hermes: no plugin {words[2]}", file=sys.stderr)
         sys.exit(1)
-    (home / "enabled.json").write_text(json.dumps([words[2]]))
+    to, other = "enabled.json", "disabled.json"
+    if words[1] == "disable":
+        to, other = other, to
+    if words[2] in names(to) and words[2] not in names(other):
+        print(f"Plugin '{words[2]}' is already {words[1]}d.")
+        sys.exit()
+    for name, plugins in ((to, names(to) + [words[2]]), (other, names(other))):
+        kept = [each for each in plugins if name == to or each != words[2]]
+        (home / name).write_text(json.dumps(sorted(set(kept))))
+    platforms = read("platform_toolsets.json", None)
+    if isinstance(platforms, dict):
+        for toolsets in platforms.values():
+            if isinstance(toolsets, list) and (words[1] == "enable") != (words[2] in toolsets):
+                (toolsets.append if words[1] == "enable" else toolsets.remove)(words[2])
+        (home / "platform_toolsets.json").write_text(json.dumps(platforms))
+    if words[1] == "enable":
+        loads = read("loads.json", []) + [read("set.json", {})]
+        (home / "loads.json").write_text(json.dumps(loads))
+elif words[:2] == ["config", "get"] and words[3:] == ["--json"]:
+    name = words[2].removeprefix("plugins.") + ".json"
+    if not (home / name).exists():
+        print(f"Config key not set: {words[2]}", file=sys.stderr)
+        sys.exit(1)
+    print("a notice that Hermes prints first")
+    print((home / name).read_text())
 elif words[:2] == ["config", "set"]:
-    stored = home / "set.json"
-    values = json.loads(stored.read_text()) if stored.exists() else {}
-    values[words[2]] = words[3]
-    stored.write_text(json.dumps(values))
+    (home / "set.json").write_text(json.dumps(read("set.json", {}) | {words[2]: words[3]}))
 else:
     print(f"hermes: unknown command {words}", file=sys.stderr)
     sys.exit(2)
@@ -102,6 +146,10 @@ class Install(unittest.TestCase):
         return sorted(path.relative_to(top).as_posix()
                       for path in top.rglob("*") if path.is_file())
 
+    def sets(self):
+        """What Hermes was asked to set in all calls so far, as (key, value)."""
+        return [tuple(call[-2:]) for call in self.calls() if "set" in call]
+
     def set_to(self, home=None):
         """The plugin's settings as the command left them with the agent, by their keys."""
         stored = json.loads(((home or self.root) / "set.json").read_text())
@@ -129,9 +177,10 @@ class Install(unittest.TestCase):
                          "the file the setting names holds the owner token")
         self.assertIn("Acme Ltd", out)
         self.assertIn(str(target), out)
-        # The plugin is in place before Hermes is asked to enable it.
+        # The plugin is in place and has its settings before Hermes is asked to enable it.
         self.assertEqual([call[:2] for call in self.calls()],
-                         [["config", "path"], ["plugins", "enable"]] + [["config", "set"]] * 4)
+                         [["config", "path"]] + [["config", "set"]] * 4
+                         + [["config", "get"], ["plugins", "enable"]])
 
     def test_every_setting_that_the_plugin_reads_is_set_but_for_the_daily_pass(self):
         """`evening` turns the daily pass on. It is the person's to set, and an install that
@@ -146,8 +195,7 @@ class Install(unittest.TestCase):
         code, out, err = self.run_command("hermes", "install", "acme", "--evening", "18:30")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.set_to()["evening"], "18:30")
-        self.assertEqual(self.calls()[-1],
-                         ["config", "set", "plugins.entries.jobos.settings.evening", "18:30"])
+        self.assertEqual(self.sets()[-1], ("plugins.entries.jobos.settings.evening", "18:30"))
         self.assertEqual(sorted(self.set_to()),
                          sorted(set(hermes_plugin.SETTINGS) - {"deliver"}))
         self.assertIn(
@@ -171,8 +219,7 @@ class Install(unittest.TestCase):
         code, out, err = self.run_command("hermes", "install", "acme", "--evening", "off")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.set_to()["evening"], "")
-        self.assertEqual(self.calls()[-1],
-                         ["config", "set", "plugins.entries.jobos.settings.evening", ""])
+        self.assertEqual(self.sets()[-1], ("plugins.entries.jobos.settings.evening", ""))
         self.assertEqual(out.splitlines()[2:],
                          ["The daily pass is off, from Hermes's next start."])
         self.assertNotIn("Every day", out)
@@ -256,7 +303,7 @@ class Install(unittest.TestCase):
             with self.subTest(job=slug):
                 code, out, err = self.run_command("hermes", "install", slug)
                 self.assertEqual((code, err), (0, ""))
-                self.assertEqual(self.calls()[-4], ["config", "set", key, written])
+                self.assertEqual(self.sets()[-4], (key, written))
                 self.assertEqual(self.set_to()["job"], written)
                 self.assertIn(f"has the JobOS tools for {slug if slug != 'acme' else 'Acme Ltd'}: ",
                               out)
@@ -457,10 +504,10 @@ class Install(unittest.TestCase):
         return err
 
     def asked_to_change(self):
-        """What Hermes was asked to enable or to set."""
+        """What Hermes was asked to enable, to disable or to set."""
         log = self.root / "calls.json"
         return [call for call in (self.calls() if log.exists() else [])
-                if "enable" in call or "set" in call]
+                if {"enable", "disable", "set"} & set(call)]
 
     def test_records_that_cannot_be_opened_are_said_in_one_line(self):
         raw = sqlite3.connect(run.store_path(self.dirs))

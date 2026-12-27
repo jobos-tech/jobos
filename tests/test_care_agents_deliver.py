@@ -62,7 +62,7 @@ class Command(Option):
                 self.assertEqual(said, [self.DAILY, self.SENT.format(target=target)])
                 self.assertEqual((self.set_to()["evening"], self.set_to()["deliver"]),
                                  ("18:30", target))
-                self.assertEqual(self.calls()[-1], ["config", "set", self.KEY, target])
+                self.assertEqual(self.sets()[-1], (self.KEY, target))
         self.assertEqual(sorted(self.set_to()), sorted(hermes_plugin.SETTINGS))
 
     def test_a_target_without_a_time_says_what_a_message_needs(self):
@@ -86,7 +86,7 @@ class Command(Option):
                 self.said("--evening", "18:30", "--deliver", "telegram")
                 self.assertEqual(self.said("--deliver", word), [self.OFF])
                 self.assertEqual(self.set_to()["deliver"], "local")
-                self.assertEqual(self.calls()[-1], ["config", "set", self.KEY, "local"])
+                self.assertEqual(self.sets()[-1], (self.KEY, "local"))
                 self.assertEqual(self.said("--evening", "18:30", "--deliver", word),
                                  [self.DAILY, self.OFF])
                 self.assertEqual(self.said("--evening", "off", "--deliver", word),

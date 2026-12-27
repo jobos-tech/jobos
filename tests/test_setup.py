@@ -46,7 +46,8 @@ LEAVE = "Ctrl-C ends the waiting, and the recorder goes on."
 ASKS = setup.Setup.answers      # how the setup asks whether a server answers, unreplaced
 OTHER = setup.Setup.other       # how it asks what else answers at the port, unreplaced
 
-HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names its agent's home."""
+HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names the home of its agent,
+which has no plugin and no settings."""
 import os
 import sys
 from pathlib import Path
@@ -56,6 +57,8 @@ with open(root / "calls.txt", "a", encoding="utf-8") as calls:
     calls.write(" ".join(sys.argv[1:]) + "\\n")
 if sys.argv[1:] == ["config", "path"]:
     print(root / "config.yaml")
+elif sys.argv[1:3] == ["config", "get"]:
+    sys.exit(f"Config key not set: {sys.argv[3]}")
 '''
 
 

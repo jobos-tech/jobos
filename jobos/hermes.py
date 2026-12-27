@@ -2,9 +2,17 @@
 
 Hermes loads a plugin from the `plugins` directory of an agent's home. The JobOS plugin is a
 directory of this package, `jobos/hermes_plugin`, written to stand alone there. Installing it
-is copying that directory, its code and manifest and the skill it ships, enabling the plugin,
-and giving it the settings it reads: the job, the file the running server writes about
-itself, the server's address on this computer, and the file that holds the owner token.
+is copying that directory, its code and manifest and the skill it ships, giving the plugin the
+settings it reads, and switching it on. The settings are the job, the file the running server
+writes about itself, the server's address on this computer, and the file that holds the owner
+token.
+
+The plugin is switched on last, and one that was on is switched off and on again: the plugin
+reads its settings when Hermes loads it, and a gateway that is running loads it when it is
+switched on. What was written after that would wait for the next load. Switching a plugin on also
+gives its tools to every platform for which Hermes keeps a list of toolsets. So one that is on
+stays on where a person took its tools from a platform, and a gateway that is running has the
+settings after its next start.
 
 Hermes's own command is asked where the agent's home is, and it writes the settings, so both
 are right for every way Hermes can be installed. This command therefore needs `hermes` on the
@@ -39,7 +47,7 @@ from jobos.server import run, running
 from jobos.server.store import Store, StoreError
 
 PLUGIN = "jobos"
-"""The plugin's name in Hermes, as its manifest gives it."""
+"""The plugin's name in Hermes, as its manifest gives it, and the name of its tools' toolset."""
 
 ENTRY = f"plugins.entries.{PLUGIN}"
 """Where an agent's settings hold what belongs to the plugin."""
@@ -219,6 +227,31 @@ class Hermes:
             return json.loads(last)
         except ValueError:
             raise HermesFailed(words, f"it did not answer with JSON: {last}") from None
+
+    def has_on(self, plugin: str) -> bool:
+        """Whether a plugin is switched on in the agent. Hermes goes by two lists of the agent's
+        settings: `enabled` has to name the plugin, and `disabled`, which counts for more, must
+        not. A setting that is no list names nothing to it."""
+        def named(key: str) -> bool:
+            plugins = self.setting(f"plugins.{key}")
+            return isinstance(plugins, list) and plugin in plugins
+
+        return named("enabled") and not named("disabled")
+
+    def platforms_without(self, toolset: str) -> list[str] | None:
+        """The platforms that have a list of toolsets of their own, and not this one on it. None
+        where the agent's settings do not say so for certain: Hermes reads a text for a list as
+        one in some cases, and nothing here guesses in which."""
+        try:
+            platforms = self.setting("platform_toolsets")
+        except HermesFailed:
+            return None
+        if platforms is None:
+            return []
+        if not isinstance(platforms, dict) \
+                or not all(isinstance(toolsets, list) for toolsets in platforms.values()):
+            return None
+        return [name for name, toolsets in platforms.items() if toolset not in toolsets]
 
     def take_away(self, *words: str, none: str) -> bool:
         """Have the command take something away. False where there is nothing of the kind,
@@ -516,6 +549,23 @@ def _remove(args: argparse.Namespace) -> int:
     return 0
 
 
+def _in_words(names: list[str]) -> str:
+    return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
+
+
+def _why_it_stays_on(hermes: Hermes) -> str:
+    """Why the plugin, which is on, is not switched off and on again, as the end of a sentence.
+    Empty where it can be: no platform then gets tools that a person took from it."""
+    lacking = hermes.platforms_without(PLUGIN)
+    if lacking is None:
+        return ("Hermes did not say for certain whether that would give JobOS's tools back to a "
+                "platform from which they were taken")
+    if lacking:
+        return (f"Hermes would then give JobOS's tools back to the platform"
+                f"{'s' if lacking[1:] else ''} {_in_words(lacking)}, from which they were taken")
+    return ""
+
+
 def _install(args: argparse.Namespace) -> int:
     # The daily pass and its delivery are written on request. `jobos setup` installs with a
     # job and an agent alone, and so does a person who leaves the pass as it is.
@@ -566,33 +616,55 @@ def _install(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return 1
     hermes = Hermes(command, args.profile)
+    stays = ""      # why a plugin that is on is not switched off and on again
+    left = ""       # what there is to say of the agent, besides the error, if the next step fails
     try:
         home = hermes.home()
         if not home.is_dir():
             print(f"jobos: {_no_home(home, args.profile)}", file=sys.stderr)
             return 1
+        agent = {"home": str(home), "profile": args.profile or None, "job": job["slug"]}
         target = copy_plugin(home)
-        hermes.ask("plugins", "enable", PLUGIN)
         for key, value in values.items():
             # Only the job can be a text that Hermes would store as something else: the
             # other values are paths, an address, a time of day and a delivery, and none of
             # the deliveries that Hermes knows is such a text.
             hermes.ask("config", "set", f"{ENTRY}.settings.{key}",
                        as_text(value) if key == "job" else value)
+        # Hermes does nothing where it is to switch on a plugin that is on, and a gateway that
+        # is running would go on without what was just written.
+        was_on = hermes.has_on(PLUGIN)
+        if was_on:
+            stays = _why_it_stays_on(hermes)
+        if was_on and not stays:
+            left = ("What was set is written, and a gateway that is running has it after "
+                    f"{gateway_restart(agent)}.")
+            hermes.ask("plugins", "disable", PLUGIN)
+            left = (f"The JobOS plugin is switched off now in the Hermes agent at {home}, and "
+                    f"`{by_hand(args.profile, f'plugins enable {PLUGIN}')}` switches it on.")
+        if not stays:
+            hermes.ask("plugins", "enable", PLUGIN)
+        left = ""
         # Last, so that an agent on the list is one that was set up to the end.
-        files.write_json(agents_file(dirs), _others(dirs, home) + [
-            {"home": str(home), "profile": args.profile or None, "job": job["slug"]}])
+        files.write_json(agents_file(dirs), _others(dirs, home) + [agent])
     except (HermesFailed, OSError) as error:
         print(f"jobos: {error}", file=sys.stderr)
+        if left:
+            print(f"jobos: {left}", file=sys.stderr)
         return 1
     # The tools are named from what the plugin tells the model of them, so that this
     # sentence names every tool the plugin has, whatever is added to it.
     tools = [schema["name"] for schema in vars(hermes_plugin.schemas).values()
              if isinstance(schema, dict) and "name" in schema]
     print(f"The Hermes agent at {home} has the JobOS tools for {job['name'] or job['slug']}: "
-          f"{', '.join(tools[:-1])} and {tools[-1]}.")
-    print(f"The plugin is in {target}. A session that is started from now on has the tools; "
-          "a gateway that is running has them after `hermes gateway restart`.")
+          f"{_in_words(tools)}.")
+    if stays:
+        print(f"The plugin is in {target}. It was switched on already and was not switched off "
+              f"and on again, because {stays}. A gateway that is running goes on by what it had, "
+              f"and has what was set now after {gateway_restart(agent)}.")
+    else:
+        print(f"The plugin is in {target}. A session that is started from now on has the tools; "
+              "a gateway that is running has them after `hermes gateway restart`.")
     if evening == "off":
         print("The daily pass is off, from Hermes's next start.")
     elif evening is not None:
