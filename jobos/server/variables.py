@@ -15,10 +15,15 @@ its line there.
 
 A value leaves here where that one value or an environment is asked for, and nowhere else. No list,
 no sentence and no line of the record holds any of one. They name the variable and the rule.
+
+The variables of an environment can come from a file of lines `NAME=value` and be written as one.
+`read` gives what such a file holds and `Variables.take` imports it, all or nothing. `written` gives
+the text of a file.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sqlite3
@@ -40,6 +45,9 @@ DESCRIPTION_LIMIT = 500
 # those of every script.
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 _ENVIRONMENT = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+
+# A value of these signs is the same to every reader of a file of variables.
+_PLAIN = re.compile(r"[A-Za-z0-9_./:@%+,=-]*")
 
 # Half of a surrogate pair, as JSON can spell it. It is no character, and neither UTF-8 nor the file
 # of the records can hold it.
@@ -114,6 +122,68 @@ def _bad_revision(revision: Any) -> str | None:
             "is not there")
 
 
+def _bad(sentence: str) -> Refused:
+    return Refused(400, "bad_variable", sentence)
+
+
+def _allow(sentence: str | bool | None) -> None:
+    """Refuse what broke a rule with the sentence of the rule, and let the rest pass."""
+    if sentence:
+        raise _bad(sentence)
+
+
+def read(text: str) -> list[dict]:
+    """What a file of lines `NAME=value` holds, as `Variables.take` imports it: for each variable
+    `{"line", "name", "value"}`, in the order of the lines.
+
+    A value is everything behind the first `=`. Quotes and blanks belong to it, as Docker reads such
+    a file. An empty line is passed over, and so is one that begins with `#`: it is not taken for a
+    description, because a comment can hold what nobody else is to read, and a description stands in
+    the list. Of a name that comes twice the later line counts.
+
+    Any other line is refused by its number. Its text is not shown, not even what stands in front of
+    a `=`: it can be a line of a key that goes over several lines.
+    """
+    found: dict[str, dict] = {}
+    # Only a line feed ends a line here. `splitlines` would end one at signs that a value can have.
+    for number, line in enumerate(text.removeprefix("\ufeff").split("\n"), 1):
+        line = line.removesuffix("\r")
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, equals, value = line.partition("=")
+        if not equals:
+            raise _bad(f"line {number} is not NAME=value")
+        if bad_name(name):
+            raise _bad(f"line {number} is not NAME=value: a name takes letters, digits and "
+                       "underscores, 128 at the most, and no digit in front")
+        found.pop(name, None)       # so that the later line has its own place in the order
+        found[name] = {"line": number, "name": name, "value": value}
+    return list(found.values())
+
+
+def written(values: dict[str, str]) -> tuple[str, list[str]]:
+    """The text of a file of lines `NAME=value` with these values, and the names of those that stand
+    in quotes in it.
+
+    Readers of such files differ. Most take quotes away, and end a value without them at a blank or
+    a `#`, where Docker takes every sign as it stands. So a value has quotes where it holds a sign
+    on which they differ: single ones, between which nothing is changed, or double ones where it
+    holds a single one itself, with a backslash before each sign that means something there. A value
+    of several lines is refused, because no form of it is read by all.
+    """
+    lines, quoted = [], []
+    for name, value in values.items():
+        if "\n" in value or "\r" in value:
+            raise _bad(f"{name} has several lines, which such a file cannot hold for every "
+                       "reader: use `get` or `run`")
+        if not _PLAIN.fullmatch(value):
+            quoted.append(name)
+            value = (f"'{value}'" if "'" not in value
+                     else '"' + re.sub(r'[\\"$`]', r"\\\g<0>", value) + '"')
+        lines.append(f"{name}={value}\n")
+    return "".join(lines), quoted
+
+
 def _shown(given: Any) -> str:
     """What was given for a name, as a sentence shows it: as it stands, or as JSON writes it where
     it is no text or could not be seen for what it is, as a blank, a line break or nothing."""
@@ -122,10 +192,9 @@ def _shown(given: Any) -> str:
     return json.dumps(given)
 
 
-def _allow(sentence: str | bool | None) -> None:
-    """Refuse what broke a rule with the sentence of the rule, and let the rest pass."""
-    if sentence:
-        raise Refused(400, "bad_variable", sentence)
+def _other_spelling(name: str, other: str, where: str) -> Refused:
+    return _bad(f"{name} differs from {other} in {where} by its capitals alone, and Windows takes "
+                "the two for one")
 
 
 def _no_variable(job: str, environment: Any, name: Any) -> Refused:
@@ -136,6 +205,16 @@ def _no_variable(job: str, environment: Any, name: Any) -> Refused:
 def _changed_since(environment: str, name: str, present: int) -> Refused:
     return Refused(409, "changed_since", f"{environment}/{name} has another value by now than the "
                                          "one that you were shown", revision=present)
+
+
+@contextlib.contextmanager
+def _in_line(number: int):
+    """Say in which line of a file it was that something is refused in the block."""
+    try:
+        yield
+    except Refused as refused:
+        raise Refused(refused.status, refused.code, f"line {number}: {refused}",
+                      **refused.more) from None
 
 
 class Variables:
@@ -244,6 +323,46 @@ class Variables:
             db.execute("DELETE FROM variables WHERE job = ? AND environment = ? AND name = ?",
                        (job, environment, name))
 
+    def take(self, job: str, environment: str, entries: list[dict], way: str,
+             seen: dict[str, int], dry: bool = False) -> dict:
+        """Import the `entries` of a file (`read`) into an environment, all of them or none. Returns
+        the names that were `added`, those that were `changed`, those that are the `same` as before,
+        and as `quoted` those whose value begins and ends with the same quotation mark: many other
+        readers would take these away.
+
+        `seen` has the revisions of the variables that may be replaced, by their names. One that has
+        another value and is not in it stops the import, and so does one that has another revision
+        by now. With `dry` nothing is written and `seen` is not asked: the answer says what would
+        come of each. A refusal has the number of the line and the name.
+        """
+        _allow(bad_environment(environment))
+        told: dict[str, list[str]] = {"added": [], "changed": [], "same": [], "quoted": []}
+        spelled: dict[str, dict] = {}
+        with self._store.transaction() as db:
+            writes = []
+            for entry in entries:
+                name, value = entry["name"], entry["value"]
+                with _in_line(entry["line"]):
+                    _allow(bad_name(name) or bad_value(name, value))
+                    other = spelled.setdefault(name.lower(), entry)
+                    if other["name"] != name:
+                        raise _other_spelling(name, other["name"], f"line {other['line']}")
+                    held = self._held(job, environment, name)
+                    there = held["revision"]
+                    if there and value != held["value"] and name not in seen and not dry:
+                        raise Refused(409, "changed_since", f"{environment}/{name} has another "
+                                                            "value already", revision=there)
+                    outcome = self._outcome(job, environment, name, held,
+                                            there if dry else seen.get(name, 0), value, None)
+                told[outcome].append(name)
+                if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"":
+                    told["quoted"].append(name)
+                if outcome != "same" and not dry:
+                    writes.append((name, way, outcome, value, held["description"]))
+            for write in writes:
+                self._write(db, job, environment, *write)
+        return told
+
     def _outcome(self, job: str, environment: str, name: str, held: dict, revision: int,
                  value: str | None, description: str | None) -> str:
         """What comes of a change of the variable `held`, or why it is refused. It is asked in the
@@ -262,8 +381,7 @@ class Variables:
             "SELECT environment, name FROM variables WHERE job = ? AND name = ? COLLATE NOCASE "
             "AND name <> ? ORDER BY environment", (job, name, name))
         if other:
-            _allow(f"{name} differs from {other['name']} in {other['environment']} by its capitals "
-                   "alone, and Windows takes the two for one")
+            raise _other_spelling(name, other["name"], other["environment"])
         return "added"
 
     def _write(self, db: sqlite3.Connection, job: str, environment: str, name: str, way: str,
