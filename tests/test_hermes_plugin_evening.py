@@ -201,7 +201,8 @@ class Job(unittest.TestCase):
                 load(loaded)
         else:
             load(loaded)
-        self.assertEqual(len(loaded.tools), 7, "the tools are not registered")
+        self.assertEqual(len(loaded.tools), len(hermes_plugin.TOOLS),
+                         "the tools are not registered")
         return loaded
 
     def job(self):

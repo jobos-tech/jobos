@@ -1,4 +1,4 @@
-"""What the tools answer about the words that stood on the recorded screens.
+"""The tool for the words that stood on the recorded screens: `search` finds when they stood there.
 
 Where a recognizer is installed, the server reads the words on the recorded screens some minutes
 after they were recorded. With each answer about them it says what it knows of the time that was
@@ -10,8 +10,14 @@ the place of an answer (`_refuse_unread`).
 
 from __future__ import annotations
 
+import json
+import time
+
 from . import tools
-from .tools import No
+from .tools import No, Server, answering, server_of
+
+TEXT = 200
+"""How many characters of a title and of a line are told of a place at the most."""
 
 NOTE = 1000
 """How many characters a note has at the most."""
@@ -34,6 +40,75 @@ KINDS = {"unread": "The words of these times{of} are not read",
          "deleted": "These times{of} were deleted at a person's word"}
 """What a note says of the lists of times that the server gives for each computer, in this order.
 `{of}` is the place of the computer's name."""
+
+
+@answering
+def search(settings: dict, args: dict) -> dict:
+    server = server_of(settings)
+    words = str(args.get("words") or "").strip()
+    if not words:
+        raise No("`words` is what to look for: a name, a number or a part of one.")
+    begins, ends = _stretch(args)
+    known = server.clients(ended=True)
+    chosen = tools._client(server, args.get("computer"), known)
+    found = json.loads(server.about_job(
+        "search", words=words, start=_asked(begins), end=_asked(ends),
+        client=[client["id"] for client in chosen] if chosen else None,
+        next=str(args["next"]) if args.get("next") else None))
+    _refuse_unread(found["reading"])
+    called = _called(server, known)
+    return {"job": server.job, "places": [_place(place, called) for place in found["places"]],
+            "next": found["next"],
+            "note": _note(found["reading"], called if _several(known) else {}, ends, time.time(),
+                          deleted=begins is not None or ends is not None,
+                          found=bool(found["places"]))}
+
+
+def _stretch(args: dict) -> tuple[float | None, float | None]:
+    """The moments in the arguments `from` and `to`, each None where it is left out."""
+    begins, ends = (tools._moment(str(args[name]), name) if args.get(name) else None
+                    for name in ("from", "to"))
+    if begins is not None and ends is not None and begins >= ends:
+        raise No(f"`from` is {args['from']!r} and `to` is {args['to']!r}: the first has to be the "
+                 "earlier one.")
+    return begins, ends
+
+
+def _asked(moment: float | None) -> str | None:
+    """A moment as the server is asked with it, and None where none was given."""
+    return None if moment is None else tools._in_seconds(moment)
+
+
+def _called(server: Server, known: list[dict]) -> dict[str, str]:
+    """What a computer is called in an answer, by the identifier of each of its pairings: what
+    `jobos_screen` takes in `computer` for what was recorded under that pairing. It is the
+    computer's name, and the pairing's own identifier where `tools._client` refuses the name or
+    takes it for another computer, as where two computers share it."""
+    called = {}
+    for client in known:
+        try:
+            meant = tools._client(server, client["name"], known) or []
+        except No:
+            meant = []
+        called[client["id"]] = client["name"] if client in meant else client["id"]
+    return called
+
+
+def _several(known: list[dict]) -> bool:
+    """Whether these pairings are of more than one computer. The server says of each pairing which
+    one stands for its computer."""
+    return len({client.get("computer", client["id"]) for client in known}) > 1
+
+
+def _place(place: dict, called: dict[str, str]) -> dict:
+    """A place that a search found, as the agent is told of it. Its `computer` and its `at` lead
+    `jobos_screen` to the picture in which the words were read."""
+    return {"computer": called.get(place["client"], place["client"]),
+            "from": tools._local(place["from"]), "to": tools._local(place["to"]),
+            "at": tools._exactly(place["moment"]), "title": _cut(place["title"], TEXT),
+            "lines": [{"text": _cut(line["text"], TEXT), "box": line["box"]}
+                      for line in place["lines"]],
+            "more_lines": place["more_lines"]}
 
 
 def _nothing_read(reading: dict) -> bool:

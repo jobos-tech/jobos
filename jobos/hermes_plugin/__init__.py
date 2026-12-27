@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import logging
 
-from . import evening, memory, schemas, section, tools
+from . import evening, memory, schemas, section, tools, words
 
 log = logging.getLogger(__name__)
 
@@ -25,9 +25,9 @@ SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "sta
 """The settings and their defaults, as `plugin.yaml` declares them."""
 
 TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline),
-         (schemas.SCREEN, tools.screen), (schemas.MEETINGS, tools.meetings),
-         (schemas.TRANSCRIPT, tools.transcript), (schemas.RECALL, memory.recall),
-         (schemas.REMEMBER, memory.remember))
+         (schemas.SEARCH, words.search), (schemas.SCREEN, tools.screen),
+         (schemas.MEETINGS, tools.meetings), (schemas.TRANSCRIPT, tools.transcript),
+         (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
 given the settings, with `scheduled` beside them, and the arguments, and returns JSON text.
 `register` gives them to Hermes, and in JobOS `jobos mcp` offers the same ones to any agent, with

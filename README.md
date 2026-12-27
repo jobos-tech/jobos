@@ -1441,6 +1441,7 @@ seven tools:
 |---|---|
 | `jobos_computers` | which computers are recorded for the job, when each last reported, and whether it records |
 | `jobos_timeline` | when the job's computers were recorded on a day or over several days |
+| `jobos_search` | when given words stood on the screens, the newest place first: its time, its window, the lines with the words, and the moment of the picture in which they were read |
 | `jobos_screen` | the screen of a computer at a moment, as a JPEG file that the agent looks at with its image tool |
 | `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, where the transcript of each stands, and whether the job's notes hold a record of it |
 | `jobos_transcript` | what was said in one meeting, turn by turn, with `me` for the microphone and `them` for what the computer played; a long one in parts |

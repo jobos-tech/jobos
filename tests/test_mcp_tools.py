@@ -55,8 +55,10 @@ class Served(Case):
         self.addCleanup(patch.stop)
         self.dirs = paths.prepare(paths.dirs())
         self.settings_file = self.dirs.config / "server.json"
-        # No recognizer, whatever this computer has: the transcripts are the test's.
-        self.settings_file.write_text('{"transcribe": {"engine": "off"}}', encoding="utf-8")
+        # No recognizer, whatever this computer has: the transcripts and the words that stood on
+        # the screens are the test's.
+        self.settings_file.write_text(json.dumps(
+            {key: {"engine": "off"} for key in ("transcribe", "screen_text")}), encoding="utf-8")
         self.serve()
         self.store = Store(run.store_path(self.dirs))
         self.addCleanup(self.store.close)
@@ -112,9 +114,15 @@ class Calls(Served):
             "input": "0" * 64, "turns": [{"start": self.t0 + 5, "end": self.t0 + 7,
                                           "side": "them", "text": "Caf\u00e9 \U0001f600."}]})
         self.store.mark_meeting("acme", meeting, "ready")
+        self.assertTrue(self.store.screen_text.write(
+            {"client": self.laptop.id, "name": ring.segment_name("v", self.t0), "sha256": "0" * 64},
+            "example 1.0", size=[320, 240], chosen=[[0, 0, 170_000, 1]],
+            read=[[0, [{"text": "Aisle 14 is done.", "left": 5, "top": 5, "width": 90,
+                        "height": 18}]]]))
         record = {"kind": "day", "day": "2026-03-14", "title": "A day", "text": "It was recorded."}
         # Each with the key of its answer that says that something was found or done.
         asked = {"jobos_computers": ({}, "computers"), "jobos_timeline": ({"days": 2}, "stretches"),
+                 "jobos_search": ({"words": "aisle"}, "places"),
                  "jobos_meetings": ({"days": 2}, "meetings"),
                  "jobos_transcript": ({"meeting": meeting}, "text"),
                  "jobos_recall": ({"words": "recorded"}, "notes"),

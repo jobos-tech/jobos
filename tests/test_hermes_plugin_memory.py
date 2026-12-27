@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
+from jobos import hermes_plugin
 from jobos.hermes_plugin import memory, schemas, section, tools
 from tests.proof_stand_in import shown
 from tests.test_hermes_plugin import Wire
@@ -1132,7 +1133,8 @@ class Section(Memory):
         content, position = context.sections["jobos-job"]
         self.assertEqual(position, "after_memory")
         self.assertTrue(callable(content))
-        self.assertEqual(len(context.tools), 7, "the tools are registered beside it")
+        self.assertEqual(len(context.tools), len(hermes_plugin.TOOLS),
+                         "the tools are registered beside it")
 
     def test_a_chat_starts_with_the_jobs_name_and_what_the_person_wrote(self):
         self.note("brief", "About Acme", "Acme Ltd sells anvils.\n\nThe office manager signs.")
@@ -1390,7 +1392,7 @@ class Section(Memory):
                 load(older)
         except Exception as error:
             self.fail(f"`register` raised {error!r}")
-        self.assertEqual(len(tools_of), 7)
+        self.assertEqual(len(tools_of), len(hermes_plugin.TOOLS))
         self.assertEqual(json.loads(tools_of["jobos_recall"]({})).get("notes"), [])
 
 

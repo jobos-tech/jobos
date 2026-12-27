@@ -1,14 +1,15 @@
 name: jobos
 version: 0.0.1
-description: Look into a job's recordings and keep its notes - when its computers were recorded, their screen at any moment, its meetings and what was said in them, and what was written down about the job
+description: Look into a job's recordings and keep its notes - when its computers were recorded, what stood on their screens and when, their screen at any moment, its meetings and what was said in them, and what was written down about the job
 manifest_version: 2
 api_version: 1
 license: MIT
 homepage: https://github.com/jobos-tech/jobos
-tags: [recording, screen, timeline, meetings, notes]
+tags: [recording, screen, timeline, meetings, notes, search]
 provides_tools:
   - jobos_computers
   - jobos_timeline
+  - jobos_search
   - jobos_screen
   - jobos_meetings
   - jobos_transcript

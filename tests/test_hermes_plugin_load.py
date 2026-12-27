@@ -109,7 +109,8 @@ class Load(unittest.TestCase):
             with self.loading({"evening": "18:30", "deliver": "telegram"}) as loaded:
                 # What Hermes takes from a load is there, and the job waits for the lock.
                 self.assertEqual((len(loaded.tools), list(loaded.sections), loaded.skills),
-                                 (7, ["jobos-job"], {"jobos:evening": SKILL}))
+                                 (len(hermes_plugin.TOOLS), ["jobos-job"],
+                                  {"jobos:evening": SKILL}))
                 self.assertEqual((self.cron.calls, self.cron.jobs), ([], {}))
         job = self.job()
         self.assertEqual({key: job[key] for key in ("name", "schedule", "prompt", "skills",
@@ -166,7 +167,7 @@ class Load(unittest.TestCase):
         with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged, \
                 mock.patch.object(threading, "excepthook") as escaped:
             with self.loading({"evening": "18:30"}) as loaded:
-                self.assertEqual(len(loaded.tools), 7)
+                self.assertEqual(len(loaded.tools), len(hermes_plugin.TOOLS))
         self.assertEqual([(record.name, record.getMessage()) for record in logged.records], [
             (evening.__name__, "The JobOS plugin could not make the cron job jobos-evening "
                                "(RuntimeError: no scheduler). Its tools work all the same.")])
@@ -204,7 +205,8 @@ class Load(unittest.TestCase):
         self.assertEqual([record.getMessage() for record in logged.records], [
             "The JobOS plugin could not start the thread that brings the cron job jobos-evening "
             "in line (RuntimeError: can't start new thread). Its tools work all the same."])
-        self.assertEqual((len(loaded.tools), loaded.skills), (7, {"jobos:evening": SKILL}))
+        self.assertEqual((len(loaded.tools), loaded.skills),
+                         (len(hermes_plugin.TOOLS), {"jobos:evening": SKILL}))
 
     def test_two_loads_close_after_each_other_leave_one_job(self):
         with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):

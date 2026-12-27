@@ -635,18 +635,21 @@ def screen(settings: dict, args: dict) -> dict:
     return answer
 
 
-def _client(server: Server, named) -> list[dict] | None:
+def _client(server: Server, named, known: list[dict] | None = None) -> list[dict] | None:
     """The pairings of the computer the argument names. None for no argument.
 
     An identifier stands for its one pairing. A name stands for the computer across its
     pairings: the one in force and those that ended, of which a computer leaves one behind
     each time it is paired anew. Two pairings in force under one name are two computers
     that share it, and only an identifier says which of them is meant.
+
+    `known` are the pairings of the job, also those that ended, for a caller that has them
+    already. The server is asked for them otherwise.
     """
     if named is None or not str(named).strip():
         return None
     named = str(named).strip()
-    known = server.clients(ended=True)
+    known = server.clients(ended=True) if known is None else known
     found = ([client for client in known if client.get("id") == named]
              or [client for client in known if client.get("name") == named])
     if not found:

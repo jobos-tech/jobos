@@ -8,17 +8,20 @@ import json
 import os
 import tempfile
 import time
+import types
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
-from jobos.hermes_plugin import tools
+from jobos.hermes_plugin import tools, words
+from jobos.server import text_engines
 from tests.test_hermes_plugin import Wire, Wired, local
 from tests.test_hermes_plugin_answers import CLIENTS, JOB, LAPTOP, Beside, BothWays
 from tests.test_mcp_tools import registered
 from tests.test_text_cli import clocks_that_change
+from tests.text_search_case import OWNER, Served
 
 T = 1773500295
 """2026-03-14 14:58:15 UTC."""
@@ -73,6 +76,39 @@ class Noting:
     def asked(self, what):
         """The query of each request for `what` of the job, the oldest first."""
         return [query for path, query in self.queries if path == f"{JOB}/{what}"]
+
+
+def clock_at(moment):
+    """The plugin's tools for the words at a moment that the function `moment` gives."""
+    return mock.patch.object(words, "time", types.SimpleNamespace(time=moment))
+
+
+class BesideTheServer(Served):
+    """The plugin's tools beside the real listener, whose records hold what a test chose. Both go
+    by the clock `now`, and words are read there, whatever recognizer this computer has.
+
+    No recording has a file, so a picture is a text here. `frames` has the query of each request
+    for one."""
+
+    def setUp(self):
+        super().setUp()
+        state, token = self.root / "server.json", self.root / "owner-token"
+        state.write_text(json.dumps({"pid": os.getpid(), "host": self.address[0],
+                                     "port": self.address[1]}), encoding="utf-8")
+        token.write_text(OWNER, encoding="utf-8")
+        self.settings = {"job": "acme", "server": "", "token_file": str(token),
+                         "state_file": str(state)}
+        self.frames = []
+        self.service.frame = lambda job, query: self.frames.append(query) or b"a picture"
+        for patch in (mock.patch.object(tempfile, "tempdir", str(self.root)),
+                      mock.patch.object(text_engines, "choose", return_value=(None, None)),
+                      clock_at(lambda: self.now)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def tool(self, name, **args):
+        """What a tool of the plugin answers to these arguments."""
+        return json.loads(registered(self.settings)[name][2](args, task_id="t1", session_id="s1"))
 
 
 class Moment(unittest.TestCase):

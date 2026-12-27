@@ -74,7 +74,7 @@ not here, and parameters that do not fit."""
 UNSUPPORTED = -32022
 """What the protocol calls a revision that a request names and that is not served."""
 
-READS = (schemas.COMPUTERS, schemas.TIMELINE, schemas.SCREEN, schemas.MEETINGS,
+READS = (schemas.COMPUTERS, schemas.TIMELINE, schemas.SEARCH, schemas.SCREEN, schemas.MEETINGS,
          schemas.TRANSCRIPT, schemas.RECALL)
 """The tools that change nothing of what JobOS keeps. An agent can run one that only reads
 without asking the person, so a tool that the plugin gets counts as one that writes until it is

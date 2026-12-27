@@ -188,7 +188,8 @@ class Delivery(unittest.TestCase):
             evening.log.warning("the first, so that there is one")
             load(loaded)
         self.assertEqual([each.getMessage() for each in logged.records[1:]], list(warns))
-        self.assertEqual(len(loaded.tools), 7, "the tools are not registered")
+        self.assertEqual(len(loaded.tools), len(hermes_plugin.TOOLS),
+                         "the tools are not registered")
         self.asked = list(self.cron.calls)
         return self.cron.written()
 
