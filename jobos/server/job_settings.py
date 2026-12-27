@@ -1,0 +1,203 @@
+"""What a person set for a job: the time zone of its times, the job in one line, and what the person
+is called there.
+
+`KINDS` has an entry for each setting and is the one place that knows them. The command, the
+requests of the page and the record of changes take the words, the option and the rule of a setting
+from there. None of them has a value at first, and JobOS makes none up.
+
+Each change leaves a line in the record of changes (`jobos.server.changes`), whichever way it was
+made. The line names the setting and never its value; of a switch alone it says which way it went.
+The number of a job's newest such line is the revision of its settings. Whoever shows them and
+later saves what a person changed names the revision that was shown, so that nothing is written over
+what another tab or a command has set in between (`JobSettings.change`).
+
+A deletion leaves the settings alone, because nothing in them was made of a recording.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import sqlite3
+import threading
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+from functools import partial
+from typing import Callable, ContextManager
+
+from jobos.server import changes, clock
+from jobos.server.refused import Refused
+
+TABLES = """
+CREATE TABLE IF NOT EXISTS job_settings (
+    job        TEXT NOT NULL REFERENCES jobs(slug),
+    name       TEXT NOT NULL,      -- a key of `job_settings.KINDS`
+    value      TEXT NOT NULL,      -- the text, for `others` a JSON list of texts, for a switch `on`
+                                   -- or `off`; empty where the setting was cleared
+    changed_at REAL NOT NULL,
+    revision   INTEGER NOT NULL,   -- the number of its last line in the record of changes
+    PRIMARY KEY (job, name)
+);
+"""
+
+
+@dataclass(frozen=True)
+class Kind:
+    """One setting of a job.
+
+    A switch is a setting that is on or off: `switch` is True, `empty` its state as JobOS is
+    shipped, and `read` is `bool`. Nothing else has to be built for one.
+    """
+
+    words: str                          # in a sentence: "the time zone"
+    option: str                         # of `jobos server job set`: "--zone"
+    empty: object                       # what a job has without it: None, "", [], or for a switch
+                                        # its state
+    read: Callable[[object], object]    # gives what was given as it is kept, or raises `ValueError`
+    about: str                          # the sentence under it on the page
+    switch: bool = False
+
+
+def _line(words: str, most: int | None, given: object, one_of: bool = False) -> str:
+    """A text of one line and `most` characters at the most, without the spaces at its ends. With
+    `one_of` it is one of several that `words` name together."""
+    each = f"each of {words}" if one_of else words
+    if not isinstance(given, str):
+        raise ValueError(f"{each} is a text")
+    # Half of a surrogate pair, `Cs`, is no character, and SQLite takes no text that holds one.
+    if any(unicodedata.category(sign) in ("Cc", "Cs", "Zl", "Zp") for sign in given):
+        raise ValueError(f"{each} is one line without control characters")
+    text = given.strip()
+    if most is not None and len(text) > most:
+        raise ValueError(f"{f'one of {words}' if one_of else words} has {len(text)} characters, "
+                         f"and {most} are the most")
+    return text
+
+
+def _zone(given: object) -> str | None:
+    name = _line("the time zone", None, given)
+    return clock.checked(name)[0] if name else None
+
+
+def _others(given: object) -> list[str]:
+    if not isinstance(given, list):
+        raise ValueError("the other names are a list of texts")
+    if len(given) > 5:
+        raise ValueError("at most 5 other names are kept")
+    names = [_line("the other names", 60, name, one_of=True) for name in given]
+    if "" in names:
+        raise ValueError("one of the other names is empty")
+    for name, times in Counter(names).items():
+        if times > 1:
+            raise ValueError(f"{name} is among the other names twice")
+    return names
+
+
+KINDS = {
+    "zone": Kind("the time zone", "--zone", None, _zone,
+                 "Every time of this job is read and written by this clock: on this page, in the "
+                 "commands and for the agent."),
+    "description": Kind("the description", "--description", "",
+                        partial(_line, "the description", 200),
+                        "The job in one line. The agent reads it when a chat begins."),
+    "person": Kind("your name", "--person", "", partial(_line, "your name", 60),
+                   "The agent reads it when a chat begins, and takes any other name for another "
+                   "person."),
+    "others": Kind("the other names", "--also", [], _others,
+                   "What colleagues call you beside your name, so that the agent knows you by it."),
+}
+
+
+def install(connection: sqlite3.Connection) -> None:
+    """Create the table in the file that `connection` has open. Safe to run again."""
+    connection.execute(TABLES)
+
+
+def _state(on: object) -> str:
+    return "on" if on else "off"
+
+
+class JobSettings:
+    """The settings of every job, over the one connection of the server's records and its lock.
+
+    `transaction` begins one transaction on that connection (`Store.transaction`). What is asked
+    here within one is part of it, so a part that may write only while a switch is on asks for the
+    switch in the transaction that writes."""
+
+    def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
+                 transaction: Callable[[], ContextManager[sqlite3.Connection]],
+                 now: Callable[[], float]):
+        self._connection = connection
+        self._lock = lock
+        self._transaction = transaction
+        self._now = now
+
+    def _rows(self, query: str, *values: str) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._connection.execute(query, values).fetchall()
+
+    def all(self, job: str) -> dict:
+        """Every setting of `KINDS` by its name, and as `empty` says where the job has none."""
+        kept = dict(self._rows("SELECT name, value FROM job_settings WHERE job = ?", job))
+        found = {}
+        for name, kind in KINDS.items():
+            text = kept.get(name)
+            if not text:
+                found[name] = copy.copy(kind.empty)
+            elif kind.switch:
+                found[name] = text == _state(True)
+            else:
+                found[name] = json.loads(text) if isinstance(kind.empty, list) else text
+        return found
+
+    def revision(self, job: str) -> int:
+        """The number that the settings of a job have now, 0 where none was ever set."""
+        [(newest,)] = self._rows("SELECT MAX(revision) FROM job_settings WHERE job = ?", job)
+        return newest or 0
+
+    def changed(self, job: str, name: str) -> float | None:
+        """When a setting was last set or cleared, None where it never was."""
+        found = self._rows("SELECT changed_at FROM job_settings WHERE job = ? AND name = ?",
+                           job, name)
+        return found[0][0] if found else None
+
+    def change(self, job: str, asked: dict, way: str, revision: int | None = None) -> list[str]:
+        """Set the settings that `asked` names, and clear those for which it gives None, an empty
+        text or an empty list. Returns the names of those that differ now, in the order of `KINDS`.
+        `way` is that of the lines in the record of changes.
+
+        All of them are written, or none. Raises `Refused`: 400 `bad_setting` where one is not
+        right, and 409 `changed_since`, with the settings and the revision that are there, where
+        something would change and `revision` is not the one that they have. Without `revision` the
+        change holds over whatever is there."""
+        wanted = {}
+        for name, given in asked.items():
+            kind = KINDS.get(name)
+            try:
+                if kind is None:
+                    raise ValueError(f"there is no setting {name}; there are {', '.join(KINDS)}")
+                if kind.switch and not isinstance(given, bool | None):
+                    raise ValueError(f"{kind.words} is on or off")
+                wanted[name] = kind.empty if given is None else kind.read(given)
+            except ValueError as error:
+                raise Refused(400, "bad_setting", str(error)) from None
+        with self._transaction() as db:
+            present = self.all(job)
+            differ = [name for name in KINDS if wanted.get(name, present[name]) != present[name]]
+            if differ and revision is not None and revision != self.revision(job):
+                raise Refused(409, "changed_since",
+                              f"the settings of {job} were changed since they were read",
+                              settings=present, revision=self.revision(job))
+            at = self._now()
+            for name in differ:
+                kind, value = KINDS[name], wanted[name]
+                cleared = asked[name] is None if kind.switch else value == kind.empty
+                line = f"{kind.words}: {_state(value)}" if kind.switch else kind.words
+                number = changes.made(db, at, way, "setting_cleared" if cleared else "setting_set",
+                                      job, line)
+                text = ("" if cleared else _state(value) if kind.switch
+                        else json.dumps(value) if isinstance(value, list) else value)
+                db.execute("INSERT OR REPLACE INTO job_settings VALUES (?, ?, ?, ?, ?)",
+                           (job, name, text, at, number))
+        return differ

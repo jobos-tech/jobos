@@ -479,7 +479,7 @@ class OlderRecords(RecordsCase):
             raw.execute("DROP TABLE changes")
             raw.commit()
             held = list(raw.iterdump())
-        self.assertFalse([line for line in held if "changes" in line])
+        self.assertFalse([line for line in held if line.startswith("CREATE TABLE changes ")])
         store = self.opened()
         self.assertEqual(store.changes.listed(), [])
         self.assertEqual(made(store, "1"), 1)

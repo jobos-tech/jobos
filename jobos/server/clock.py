@@ -27,8 +27,6 @@ from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise
 from typing import Callable
 
-from jobos.server import timeline
-
 FURTHEST = 15 * 3600
 """No clock is further from UTC than this, and none is changed twice within twice that time. So the
 offsets this long before and after a date and time, read as if it were UTC, are the only two by
@@ -128,6 +126,10 @@ class Clock:
 
         With `sure` a date and time without an offset is refused as well where the job has a zone
         whose rules this computer does not know, instead of being read by another clock."""
+        # Not above: `timeline` imports the records, and they import the settings of a job, which
+        # import this module.
+        from jobos.server import timeline
+
         try:
             return timeline.moment(text)
         except ValueError:

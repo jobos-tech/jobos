@@ -13,8 +13,9 @@ close a task when they read that its draft was sent: nobody asked for that chang
 record of their own (`jobos.server.deletion`).
 
 A line names a thing as the records name it, and never holds what somebody typed or sent: no text,
-no value, no description and no address. Lines are kept for good. A deletion of a stretch leaves
-them alone, because nothing in them was made of a recording.
+no value, no description and no address. Of a setting that is on or off alone it says which it is
+now. Lines are kept for good. A deletion of a stretch leaves them alone, because nothing in them was
+made of a recording.
 
 `jobos server changes` prints them (`changes_cli`), and `GET /v1/owner/jobs/<job>/changes` answers
 with those of one job (`owner`).
@@ -48,6 +49,8 @@ CREATE TABLE IF NOT EXISTS changes (
 
 WHAT = {
     "task_closed": "closed the task {}",
+    "setting_set": "set {}",
+    "setting_cleared": "cleared {}",
 }
 """The words for what was changed, each with the sentence in which it is printed. `{}` stands for
 the name of the thing. A word that a later JobOS wrote is not here."""
