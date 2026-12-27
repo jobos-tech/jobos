@@ -81,6 +81,17 @@ On a Linux desktop that has `wget` and no `curl`, the line is:
 wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
 ```
 
+Or say this to a coding agent that runs commands on that computer:
+
+```
+Install JobOS on this computer. Read https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md and follow it.
+```
+
+[The file](docs/agent-install.md) is short and written for the agent. It has the agent tell you what
+is recorded and where that stays, and wait for your yes before anything records. It leaves passwords
+and the system's questions to you, and has the agent open no recording: the first picture of your
+screen is for you to look at. No agent has followed it on a real computer yet.
+
 Either script installs JobOS for the account that runs it, with [uv](https://docs.astral.sh/uv/).
 If there is no `uv` command, and no uv in the directory that uv's own installer puts it into, it
 installs uv first, with that installer. Then it has uv put JobOS into its directory for tools,
@@ -129,6 +140,22 @@ Neither way installs the programs the recorder works through. Those come from th
   of your account; `jobos setup` offers the same build. `xcode-select --install` brings the tools,
   and the dialog that it opens can lie behind the terminal's window. The application's
   [README](helpers/macos/README.md) says what macOS asks for.
+
+### Removing JobOS
+
+A command that removes JobOS comes with a later commit. Until then, the first two of these lines end
+the recorder and the server and switch off their start at login ([Starting at
+login](#starting-at-login)), and the last one has uv take the program away:
+
+```
+jobos client autostart off
+jobos server autostart off
+uv tool uninstall jobos
+```
+
+One that you started in a terminal ends with `jobos client stop` or `jobos server stop`, before the
+last line. The recordings, the records and the settings stay in the three directories that `jobos
+paths` names, until you delete them. Run that command first: it goes with the program.
 
 ## Setting a computer up
 

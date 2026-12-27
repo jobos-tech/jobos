@@ -1,0 +1,148 @@
+# Installing JobOS on a person's computer
+
+The makers of JobOS wrote this file for a coding agent that was asked to install JobOS. If you are
+that agent, follow the steps in their order. Whoever asked you is called the person here. JobOS
+records the screen and the sound of their computer, so some of the steps are theirs and not yours.
+If you are the person, this is what your agent reads. The [README](../README.md) is for you, and it
+has every command that stands here.
+
+Run the commands on the computer that is to be recorded, under the account of the person at its
+screen. Where one fails, show the person its whole answer. Do not work around it with a command, a
+setting or a program that this file does not name.
+
+## What stays the person's
+
+- **The yes to being recorded.** Ask for it in plain words, and wait for it, before you run the
+  command that starts the recording.
+- **Passwords.** Never type one and never ask for one. A command that needs one is for the person
+  to run, in a terminal of their own.
+- **The system's questions about the screen and the microphone.** The person answers them.
+- **The sign-in of a model's provider,** where the person wants an agent to use the recordings.
+
+What you read goes to the provider of your model. So open no recording, no picture of the screen and
+no transcript. Of what JobOS keeps, read only what the commands below print.
+
+## 1. Look at the computer
+
+1. Find out the system and its version, and on Linux whether the session is X11 or Wayland and
+   which desktop it is.
+2. JobOS was tried on these, each time in a virtual machine with one screen and without a real
+   microphone. If this computer is not among them, tell the person that JobOS has not been tried on
+   such a one and may not record there, and ask whether to go on.
+   - Linux with X11: Debian 13 with Xfce
+   - Linux with Wayland: Debian 13 with GNOME 48, and no other Wayland desktop
+   - Windows: Windows 11, without a graphics chip
+   - macOS 15 or later: macOS 27.2 on Apple silicon
+3. Find out how much room is free on the disk of the person's home directory, and tell them. Eight
+   hours of a Linux desktop can come to three gigabytes of video, and JobOS takes no recording that
+   would leave less than 5 gigabytes free.
+4. Find out whether there is a `jobos` command already. If `jobos --version` answers, stop and ask
+   the person what they want: the README says how to
+   [bring JobOS up to date](../README.md#bringing-jobos-up-to-date).
+
+## 2. Say what is recorded, and ask
+
+Tell the person this, in their own language:
+
+> A recorded computer records its screen, the sound it plays and its microphone, while somebody is
+> logged in, the screen is not locked and recording is not paused. The recordings go to the server
+> the computer is paired with and to nowhere else: JobOS has no service of its own, and nothing in
+> it sends data to anyone but that server. The server speaks plain HTTP.
+
+The README says more under
+[What is recorded, and where it goes](../README.md#what-is-recorded-and-where-it-goes). Add that
+the setup below makes this computer its own server, so the recordings stay on it until the person
+deletes them, and that JobOS starts at every login. Plain HTTP matters where the server is another
+computer: the connection to it is not encrypted yet.
+
+Then ask, and wait for the answers:
+
+1. Do they want this computer to be recorded? Without a plain yes, stop here.
+2. What is the job called? A job is a customer, an employer or a project whose recordings are kept
+   apart from the others.
+3. Are the recordings to stay on this computer? If they are to go to a JobOS server that the person
+   has on another one, steps 5 and 6 differ.
+
+## 3. Install JobOS
+
+- Linux and macOS:
+  `curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
+- Linux that has `wget` and no `curl`:
+  `wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
+- Windows, in PowerShell:
+  `irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex`
+
+This records nothing. A comment at the top of each script says what it does, and that it installs
+uv first where the computer lacks it. The script ends with the command that sets the computer up: do
+not run it yet. If it names `jobos` by its full path, your shell does not find the name. Use that
+path in the commands below.
+
+## 4. Install what the recorder needs
+
+`jobos client check` lists what the recorder needs as found or missing, and changes nothing. These
+lines bring what can be missing:
+
+- Debian and Ubuntu, X11: `sudo apt install ffmpeg pulseaudio-utils x11-utils`
+- Debian and Ubuntu, Wayland: `sudo apt install ffmpeg pulseaudio-utils gstreamer1.0-tools
+  gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
+  gstreamer1.0-plugins-ugly python3-gi python3-dbus`
+- Windows: `winget install Gyan.FFmpeg --source winget`
+- macOS: `brew install ffmpeg` where Homebrew is there, and `xcode-select --install`, which opens a
+  dialog for the person
+
+The lines with sudo ask for a password, so the person runs them in a terminal of their own. On
+another Linux the person installs the same programs from the packages of that system. Then check
+again, and go on when nothing is missing. On macOS the helper application still is: the setup builds
+it.
+
+## 5. Set the computer up
+
+This command starts the recording. Run it only if the person has said yes, with their name for the
+job in the place of `Acme`:
+
+```
+jobos setup --job Acme --yes --no-wait
+```
+
+It asks nothing itself, but on Wayland and on macOS the system asks the person. Tell them so before
+you run it, and leave the answer to them. GNOME's dialog says that an app wants to share the screen,
+without naming JobOS. macOS asks [for the microphone and for the
+screen](../helpers/macos/README.md#permissions). The command waits some minutes for the answer, so
+let it run for ten. After a no, or no answer, `jobos client allow` has the system ask again. Run it
+once the person wants that.
+
+For a server on another computer the person runs `jobos setup` in a terminal of their own instead.
+It asks for a line with a code that is not for you to read
+([More computers](../README.md#more-computers)).
+
+## 6. Have the person see that it records
+
+1. `jobos client status` says `The recorder is recording the screen and the sound.` If it says
+   anything else, tell the person what, and go on once it records.
+2. A recording is closed every five minutes on the clock and delivered shortly after. Two minutes
+   after the next such time, run this on the computer that has the server, with the job's short
+   name, which the setup printed:
+
+   ```
+   jobos server frame acme -o screen.jpg
+   ```
+
+   It saves a picture of the recorded screen, and prints the name of the file and the time of the
+   picture. If nothing is recorded yet, run it again five minutes later.
+3. Do not open the file. Give the person its full path and that time, and ask them to open it. They
+   should see their own screen as it was then. Wait until they say that they do.
+
+## 7. Say how to stop it and how to remove it
+
+Tell the person this, and you are done:
+
+- `jobos client pause` stops the recording until `jobos client resume`.
+- `jobos client delete --last 15m` deletes what was recorded in the last fifteen minutes.
+- `jobos server page --open` shows a day in their browser. They run it, and not you.
+- [Removing JobOS](../README.md#removing-jobos) has the lines that remove it. If you run them for
+  the person one day, tell them where their data lies, which `jobos paths` names, and delete none
+  of it: that is theirs to decide.
+- No agent uses the recordings yet. What one reads of them goes to the provider of its model. If
+  the person asks for one, the README says how for
+  [Hermes](../README.md#giving-a-hermes-agent-the-recordings) and for
+  [others](../README.md#giving-another-agent-the-recordings). The sign-in at the provider is theirs.

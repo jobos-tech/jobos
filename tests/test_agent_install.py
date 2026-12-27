@@ -1,0 +1,176 @@
+"""`docs/agent-install.md`, which a person's coding agent follows to install JobOS.
+
+The agent runs what the file says on that person's computer. So a command in it is one that JobOS
+takes and that the README gives, the file is short enough to be followed whole, and the person is
+told what is recorded before the command that starts the recording.
+"""
+
+import contextlib
+import io
+import re
+import shlex
+import unittest
+from pathlib import Path
+
+from jobos import cli
+from tests.test_readme import README, fenced, slug
+
+ROOT = Path(__file__).resolve().parent.parent
+FILE = ROOT / "docs" / "agent-install.md"
+MOST_LINES = 150
+WIDEST_LINE = 100
+MOST_QUOTED = 6         # lines in which the person is told where the recordings go
+
+# The commands of `jobos server` that print what was recorded or what was made from it. What an
+# agent reads goes to the provider of its model, so the file names none of them.
+TELLING = ("activity", "brief", "meetings", "note", "search", "task", "tasks", "text", "transcript")
+
+# The commands of the three systems' shells that delete a file or a directory.
+DELETING = re.compile(r"(?i)\b(?:rm|rmdir|rd|ri|del|erase|unlink|shred|Remove-Item)\b|-delete\b")
+
+
+def codes(text):
+    """The code of a Markdown text: each line of its fenced blocks and each code span of the
+    text around them, with one blank between two words."""
+    inside, around = fenced(text)
+    found = inside + re.findall(r"`([^`]+)`", around)
+    return [" ".join(code.split()) for code in found if code.strip()]
+
+
+def section(text, heading):
+    """What stands under a heading of a Markdown text, down to the next one of its level or of a
+    higher one."""
+    level = len(heading) - len(heading.lstrip("#"))
+    return re.split(rf"\n#{{1,{level}}} ", text.split(f"\n{heading}\n")[1])[0]
+
+
+def headings(text):
+    return {slug(line.lstrip("#").strip()) for line in fenced(text)[1].split("\n")
+            if re.match(r"#{1,6} ", line)}
+
+
+def refused(command):
+    """What the `jobos` command says against the command line `command`; nothing where it takes
+    it."""
+    said = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+        try:
+            cli.build_parser().parse_args(shlex.split(command)[1:])
+        except SystemExit as ended:
+            return said.getvalue() if ended.code else ""    # `--version` ends with 0
+    return ""
+
+
+class AgentInstall(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.text = FILE.read_text(encoding="utf-8")
+        cls.codes = codes(cls.text)
+        cls.commands = [code for code in cls.codes if code.split()[0] == "jobos"]
+        cls.given = set(codes(README))
+        # The one command of the file that starts a recording.
+        [cls.records] = [line for line in fenced(cls.text)[0] if "jobos setup" in line]
+
+    def test_jobos_takes_every_command_of_its_own(self):
+        self.assertIn(self.records.strip(), self.commands)
+        for command in self.commands:
+            with self.subTest(command=command):
+                self.assertEqual(refused(command), "")
+
+    def test_the_readme_gives_every_command_of_jobos(self):
+        """As it stands, or without options at its end that the README gives by themselves. An
+        option that is only the beginning of one is taken by the parser and is not among them."""
+        for command in self.commands:
+            words = command.split()
+            while (" ".join(words) not in self.given and words[-1].startswith("--")
+                   and words[-1] in self.given):
+                words.pop()
+            with self.subTest(command=command):
+                self.assertIn(" ".join(words), self.given)
+
+    def test_everything_else_in_code_stands_in_the_readme_word_for_word(self):
+        others = [code for code in self.codes if code not in self.commands]
+        for shape in (r"curl .*install\.sh \| sh", r"irm .*install\.ps1 \| iex", "sudo apt .*"):
+            self.assertTrue([code for code in others if re.fullmatch(shape, code)], shape)
+        for code in others:
+            with self.subTest(code=code):
+                self.assertIn(code, self.given)
+
+    def test_it_is_short(self):
+        lines = self.text.splitlines()
+        self.assertLessEqual(len(lines), MOST_LINES)
+        self.assertEqual([line for line in lines if len(line) > WIDEST_LINE], [])
+
+    def test_every_link_leads_to_a_file_of_the_repository_and_to_a_heading_in_it(self):
+        links = re.findall(r"\]\(([^)]+)\)", self.text)
+        self.assertIn("../README.md#removing-jobos", links)
+        for link in links:
+            name, _, heading = link.partition("#")
+            target = FILE.parent / name
+            with self.subTest(link=link):
+                self.assertTrue(target.is_file())
+                if heading:
+                    self.assertIn(heading, headings(target.read_text(encoding="utf-8")))
+
+    def test_it_says_of_each_system_what_the_readme_says_jobos_was_tried_on(self):
+        rows = re.findall(r"^\| ([^|]+) \| [^|]+ \| ([^|]+) \|$",
+                          section(README, "## What it needs"), re.MULTILINE)[1:]
+        self.assertGreaterEqual(len(rows), 4)
+        self.assertEqual(re.findall(r"^ *- ((?:Linux|Windows|macOS)[^:]*): (.+)$",
+                                    section(self.text, "## 1. Look at the computer"),
+                                    re.MULTILINE), rows)
+
+    def test_the_person_is_told_what_is_recorded_before_the_command_that_records(self):
+        """In at most six lines, whose sentences are the README's."""
+        quoted = re.findall(r"^> (.+)$", self.text, re.MULTILINE)
+        self.assertTrue(0 < len(quoted) <= MOST_QUOTED, len(quoted))
+        readme = " ".join(README.split())
+        sentences = re.split(r"(?<=\.) ", " ".join(quoted))
+        self.assertTrue(sentences[0].startswith("A recorded computer records its screen"))
+        self.assertIn("The server speaks plain HTTP.", sentences)
+        for sentence in sentences:
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, readme)
+        self.assertLess(self.text.index(quoted[-1]), self.text.index(self.records))
+
+    def test_it_names_no_command_that_prints_what_was_recorded(self):
+        for command in self.commands:
+            with self.subTest(command=command):
+                self.assertFalse(re.match(rf"jobos (?:mcp|server (?:{'|'.join(TELLING)}))\b",
+                                          command))
+
+
+class InTheReadme(unittest.TestCase):
+    def test_the_sentence_for_an_agent_follows_the_install_lines_and_names_the_file(self):
+        """By its address beside that of the scripts, on the pages that give a file as it is."""
+        installing = section(README, "## Installing")
+        lines = fenced(installing)[0]
+        scripts = [line for line in lines if "/install." in line]
+        self.assertEqual(len(scripts), 3)
+        [beside] = {re.search(r"https://\S+/(?=install\.)", line)[0] for line in scripts}
+        address = beside + FILE.relative_to(ROOT).as_posix()
+        self.assertEqual(len([line for line in lines if address in line.split()]), 1)
+        self.assertGreater(installing.index(address), max(map(installing.index, scripts)))
+
+    def test_jobos_takes_the_commands_that_remove_it(self):
+        lines = fenced(section(README, "### Removing JobOS"))[0]
+        self.assertEqual(lines[-1], "uv tool uninstall jobos", "the program goes last")
+        self.assertGreater(len(lines), 1)
+        for line in lines[:-1]:
+            with self.subTest(command=line):
+                self.assertEqual(line.split()[0], "jobos")
+                self.assertEqual(refused(line), "")
+
+    def test_whoever_removes_jobos_is_told_where_the_data_lies_and_given_nothing_that_deletes_it(
+            self):
+        """Whether the recordings go is the person's to decide, also where an agent removes the
+        program for them."""
+        for name, text in (("README.md", section(README, "### Removing JobOS")),
+                           ("agent-install.md", FILE.read_text(encoding="utf-8"))):
+            with self.subTest(name):
+                self.assertIn("jobos paths", codes(text))
+                self.assertEqual([code for code in codes(text) if DELETING.search(code)], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
