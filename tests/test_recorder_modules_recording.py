@@ -181,6 +181,10 @@ class Case(packaged.Case):
         self.cfg.update(capture="fed", signal_poll_seconds=0.25)
         # One look at the clock between two passes.
         self.enterContext(mock.patch.object(S, "PASS_SECONDS", 0.25))
+        # The recorder's clock stands still, so that no period ends between two passes. A writer
+        # opens a new file when the clock has passed a period's boundary, which starts its
+        # programs anew, and these tests count what is asked and started over several passes.
+        self.enterContext(mock.patch.object(S, "now", recorders.Held(S.now()).now))
 
     def run_passes(self, made, *steps):
         """The recorder from its first pass to its end, with one of `steps` between two passes.
