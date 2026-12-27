@@ -1142,8 +1142,18 @@ class Processes(WithProcesses):
         self.runs()
         note = self.noted("003.jpg")
         self.script()
-        with mock.patch.object(text_pass, "LOOKS", 2):
-            self.assertTrue(self.gone(note["pid"]))
+        ended, end_child = threading.Event(), text_pass.end_child
+
+        def end(child):
+            end_child(child)
+            ended.set()
+
+        # The looks are few until the server has ended the process, which it says itself here.
+        # `gone` cannot be waited for in its place: on Windows it answers at once and asks nothing.
+        with mock.patch.object(text_pass, "end_child", end), \
+                mock.patch.object(text_pass, "LOOKS", 2):
+            self.assertTrue(ended.wait(WAIT), "the process that hangs was not ended")
+        self.assertTrue(self.gone(note["pid"]))
         self.assertTrue(self.gone(note["child"]))
         self.comes_to({0: f"{SCREEN} 001", 10000: f"{SCREEN} 003"})
 
