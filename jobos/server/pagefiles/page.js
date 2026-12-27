@@ -39,8 +39,7 @@ const VIEWS = [
 ];
 
 /* Every address this script asks the server for. At the first a ticket is exchanged for a key, and
-   at `close` a key that may change something closes a task. A key reads all the others, and the
-   server lets it do nothing else. */
+   at `close` a key that may change something closes a task. A key reads all the others. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -392,7 +391,7 @@ async function loaded(view, loading) {
 }
 
 /* What this script calls in the place of a function of a view. An error in that function, at once
-   or when it ends later, breaks the view, and none of a broken view is called any more. A
+   or when it ends later, breaks the view, and no function of a broken view is called any more. A
    function that the view did not give is passed over. */
 function guarded(view, call) {
   return function (argument) {
