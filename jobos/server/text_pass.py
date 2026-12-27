@@ -1,9 +1,9 @@
 """Which pictures of a recorded screen are read for the words that stood on it.
 
 A recording of five minutes has about sixty key frames, one every five seconds. Most of them show
-what the one before them showed, and a recognizer takes seconds for one. So a small gray copy is
-made of each, in which a dot stands for 12 by 12 pixels, and the copies are compared. How many dots
-of two copies differ tells what happened on the screen between them. On recorded screens of 1920
+what the one before them showed, and a recognizer takes seconds for one. So `get_out` makes a small
+gray copy of each, in which a dot stands for 12 by 12 pixels, and `choose` goes by how many dots of
+two copies differ. That tells what happened on the screen between them. On recorded screens of 1920
 by 1080 pixels, whose copies have 14,400 dots, it was
 
     nothing changed, or the last digit of a clock did        0
@@ -19,7 +19,17 @@ where it is.
 
 from __future__ import annotations
 
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
+
+from jobos import programs
+from jobos.server.archive import ffmpeg_input
+
+KEPT = 80
+"""How many pictures are got out of one recording at the most. A whole one has about sixty, and a
+file that a paired computer sent can have any number."""
 
 FAINT = 4
 """By how much, of 255, a dot may differ between two copies and count as the same. The encoder
@@ -41,6 +51,70 @@ MOST = 20
 
 EVERY = 5_000
 """Thousandths of a second from one key frame to the next, as the recorder makes them."""
+
+
+@dataclass(frozen=True)
+class Pictures:
+    """The key frames of a recording, as `get_out` gives them."""
+
+    moments: list[int]
+    """When each was taken, in thousandths of a second from the first one."""
+
+    copies: list[bytes]
+    """The small gray copy of each, with a byte for each dot."""
+
+    files: list[Path]
+    """The JPEG file of each. It is the picture that `timeline.cut_frame` gives of its moment, byte
+    for byte."""
+
+
+def get_out(path: Path, directory: Path, ffmpeg: str) -> Pictures | None:
+    """Get the key frames of the recording at `path` out into `directory`, where no picture is yet.
+    `ffmpeg` is the program that the server's settings name. None where there are none to be had.
+
+    It is one run with one thread, which writes three things of each key frame: the picture, its
+    small copy and its time. A key frame that comes less than four seconds after the last one is
+    passed over, so that a file of key frames alone gives no more pictures than any other.
+
+    Raises OSError where ffmpeg cannot be started, which is no fault of the recording. What ffmpeg
+    prints goes nowhere, and its status is not asked for: of a file that was cut off by a loss of
+    power it gives the pictures that are there, and complains.
+    """
+    keys = ("[0:v:0]select='isnan(prev_selected_t)+gte(t-prev_selected_t,4)',split[a][b];"
+            "[b]scale=ceil(iw/12):ceil(ih/12):flags=area,format=gray,split[c][d]")
+    each = ("-frames:v", str(KEPT), "-fps_mode", "passthrough", "-threads", "1")
+    # The name of the pictures is a pattern to ffmpeg, in which a percent sign is written twice.
+    pictures = str(directory).replace("%", "%%")
+    subprocess.run(
+        [programs.find(ffmpeg) or ffmpeg, "-v", "error", "-nostdin", "-filter_complex_threads",
+         "1", "-threads", "1", "-skip_frame", "nokey", *ffmpeg_input(path),
+         "-filter_complex", keys,
+         "-map", "[a]", *each, "-c:v", "mjpeg", "-q:v", "4", str(Path(pictures, "%03d.jpg")),
+         "-map", "[c]", *each, "-f", "rawvideo", str(directory / "small.gray"),
+         "-map", "[d]", *each, "-enc_time_base", "1:1000000", "-f", "framecrc",
+         str(directory / "times.txt")],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        **programs.quiet())
+    return _got_out(directory)
+
+
+def _got_out(directory: Path) -> Pictures | None:
+    """What a run of `get_out` left in the directory. None where that is not at least one picture,
+    and a small copy and a time for each."""
+    try:
+        listed = (directory / "times.txt").read_text(encoding="utf-8").splitlines()
+        rows = [line.split(",") for line in listed if not line.startswith("#")]
+        # The third number of a row is the time in millionths of a second, and the fifth is how
+        # many bytes the copy has.
+        times, size = [int(row[2]) for row in rows], int(rows[0][4])
+        gray = (directory / "small.gray").read_bytes()
+    except (OSError, ValueError, IndexError):
+        return None
+    files = sorted(directory.glob("*.jpg"))
+    if len(files) != len(times) or len(gray) != size * len(times):
+        return None
+    return Pictures([(at - times[0]) // 1000 for at in times],
+                    [gray[at:at + size] for at in range(0, len(gray), size)], files)
 
 
 def differing(one: bytes, other: bytes) -> int:
