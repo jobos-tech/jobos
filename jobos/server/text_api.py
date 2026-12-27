@@ -17,11 +17,17 @@ Every answer has `reading`, which says what the stretch holds and what is missin
 (`text_search.reading`).
 
 A moment is in seconds since 1970, and one of a picture has three decimals. A query can give any
-moment with as many, so a place that was found can be asked for again as it was given. `client` is
-the identifier of a pairing. It can be given more than once, because one computer can have had
-several, and without it every computer of the job is meant. A pairing that the job does not have is
-no error: the answer has nothing of it. Of any other key the first value counts, and a key that is
-not named here is passed over, as elsewhere in the listener.
+moment with as many, so a place that was found can be asked for again as it was given.
+
+A place has the moment of its picture twice: as the number `at`, and as the text `moment`, such as
+`1773500295.000`. Whoever goes on to the picture hands that text to the request `frame` as `at`, as
+it is. Most programs that read the number and write it again drop a fraction of nothing, and `frame`
+takes a moment without a fraction for a whole second, which can be another picture.
+
+`client` is the identifier of a pairing. It can be given more than once, because one computer can
+have had several, and without it every computer of the job is meant. A pairing that the job does not
+have is no error: the answer has nothing of it. Of any other key the first value counts, and a key
+that is not named here is passed over, as elsewhere in the listener.
 
 What a key does not take is refused with `bad_query`, and a job that the server does not have with
 `no_job`. No answer holds a picture.

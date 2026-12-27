@@ -61,8 +61,8 @@ class FromAPlaceToItsPicture(Recorded):
                     continue
                 [place] = places
                 found.append((start, number))
-                for at in (str(place["at"]), f"{place['at']:.3f}"):
-                    self.assertEqual(self.frame(at, self.laptop), picture, at)
+                self.assertEqual(self.frame(place["moment"], self.laptop), picture,
+                                 place["moment"])
                 last = shlex.split(self.command(*asked).splitlines()[-1])
                 self.assertEqual(last[:4], ["jobos", "server", "frame", "acme"])
                 target = self.tmp / f"{start}-{number}.jpg"

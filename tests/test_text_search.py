@@ -353,9 +353,21 @@ class WhatIsSaidOfAPlace(Case):
                  line("The count of the north shelves", 120, 320, 20, 270)]
         self.shown(T0, (0, notes), (5.2, notes, 9.204), (60, "nothing"), ended=T0 + 120)
         self.assertEqual(self.search("north"), {"next": None, "places": [
-            {"client": self.studio.id, "at": T0 + 9.204, "from": float(T0), "to": T0 + 60.0,
-             "title": "north.md - Notes", "more_lines": 0,
+            {"client": self.studio.id, "at": T0 + 9.204, "moment": "1773496809.204",
+             "from": float(T0), "to": T0 + 60.0, "title": "north.md - Notes", "more_lines": 0,
              "lines": [{"text": "The count of the north shelves", "box": [320, 120, 270, 20]}]}]})
+
+    def test_its_moment_is_also_a_text_that_has_three_decimals(self):
+        """`frame` takes a moment without a fraction for a whole second, which another file can hold
+        as well, and most programs drop a fraction of nothing when they write a number."""
+        for number, (taken, moment) in enumerate(((0, "1773496800.000"), (7, "1773496807.000"),
+                                                  (7.5, "1773496807.500"),
+                                                  (59.999, "1773496859.999"))):
+            with self.subTest(taken=taken):
+                self.studio = self.paired(f"studio {number}")
+                self.shown(T0, (0, "one", taken), ended=T0 + 60)
+                [place] = self.places("one", clients=[self.studio.id])
+                self.assertEqual((place["at"], place["moment"]), (T0 + taken, moment))
 
     def test_the_lines_are_those_of_its_last_picture(self):
         self.shown(T0, (0, ["Notes", "one here"]), (60, ["Notes", "one there"]), ended=T0 + 120)

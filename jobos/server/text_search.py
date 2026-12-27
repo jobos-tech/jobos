@@ -91,7 +91,9 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     `places` has for each place
 
     - `client`, the pairing, and `from` and `to`, cut to what was asked;
-    - `at`, the exact moment of its last picture;
+    - `at`, the exact moment of its last picture, and `moment`, the same as text with its three
+      decimals. The request `frame` takes that text as `at` and shows this picture. Where the next
+      recording has a picture of the very same moment, it shows that one;
     - `title`, that of the window in this picture (`digest.heading`);
     - `lines`, those of this picture that hold one of the words, without the ones that stand in the
       row of the title: the first `LINES` from the top, each with `text` and `box`, its left, top,
@@ -341,8 +343,8 @@ def _shown(texts: Texts, job: str, place: dict, words: list[str], pairings: list
                     if number not in heading["own"]
                     and any(word in notes.compared(line["text"]) for word in words)),
                    key=lambda line: (line["top"], line["left"]))
-    return {"client": place["client"], "at": at, "from": place["from"], "to": place["to"],
-            "title": heading["title"],
+    return {"client": place["client"], "at": at, "moment": f"{at:.3f}",
+            "from": place["from"], "to": place["to"], "title": heading["title"],
             "lines": [{"text": line["text"],
                        "box": [line[side] for side in ("left", "top", "width", "height")]}
                       for line in lines[:LINES]],
