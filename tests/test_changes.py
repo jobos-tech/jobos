@@ -268,11 +268,11 @@ class TheCommand(ChangesCase):
 
     def test_a_word_that_this_command_does_not_know_is_printed_as_it_is(self):
         """A later JobOS can have written it, with a name that is no number."""
-        made(self.store, "dev/EXAMPLE", way="telephone", what="variable_added")
+        made(self.store, "dev/EXAMPLE", way="telephone", what="example_added")
         made(self.store, "one\x1b[2J {} two\nthree", what="task_closed")
         self.assertEqual(self.printed("changes", "acme"), (
             f"{when(100)}  page     closed the task one\\x1b[2J {{}} two three\n"
-            f"{when(100)}  telephone  variable_added dev/EXAMPLE\n"))
+            f"{when(100)}  telephone  example_added dev/EXAMPLE\n"))
 
 
 class TheRequest(ChangesCase):

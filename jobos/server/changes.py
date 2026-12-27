@@ -51,6 +51,9 @@ WHAT = {
     "task_closed": "closed the task {}",
     "setting_set": "set {}",
     "setting_cleared": "cleared {}",
+    "variable_added": "added the variable {}",
+    "variable_changed": "changed the variable {}",
+    "variable_removed": "removed the variable {}",
 }
 """The words for what was changed, each with the sentence in which it is printed. `{}` stands for
 the name of the thing. A word that a later JobOS wrote is not here."""

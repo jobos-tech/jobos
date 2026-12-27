@@ -120,6 +120,7 @@ KEPT = {
     "deletion_work": "what a deletion has left to do; none of it stays when it is done",
     "deleted": "the names of the removed recordings, which turn a later delivery away",
     "job_settings": "what the person set for the job; it is not made of recordings",
+    "variables": "what the person keeps for the job's tools; it is not made of recordings",
 }
 """The tables that a deletion leaves alone, each with why. A table that stands in neither list fails
 a test (`tests/test_care_records_tables.py`): whoever adds one that is filled from recordings has to
