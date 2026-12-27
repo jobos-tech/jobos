@@ -413,7 +413,7 @@ class Shipped(unittest.TestCase):
     def test_the_package_is_told_to_take_them_along(self):
         with open(ROOT / "pyproject.toml", "rb") as file:
             data = tomllib.load(file)["tool"]["setuptools"]["package-data"]
-        self.assertEqual(data["jobos.server"], ["pagefiles/*"])
+        self.assertEqual(data["jobos.server"], ["pagefiles/*", "probe.jpg"])
         self.assertFalse((FILES / "__init__.py").exists(), "they are data of jobos.server")
 
     def test_they_are_read_as_what_the_package_holds(self):

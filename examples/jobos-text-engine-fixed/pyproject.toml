@@ -1,0 +1,24 @@
+# An example of a package that adds an engine for the words on a screen to JobOS.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jobos-text-engine-fixed"
+version = "0.1"
+description = "An example engine for JobOS that reads the same few words in every picture."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# The engine imports nothing of JobOS and needs no other package.
+dependencies = []
+
+# What makes the package an engine of JobOS. The name on the left is the word that the setting
+# `screen_text.engine` chooses the engine by. The object on the right is called with the
+# `screen_text` part of the server's settings and returns the engine.
+[project.entry-points."jobos.text_engines"]
+fixed-lines = "jobos_text_engine_fixed:FixedLines"
+
+[tool.setuptools]
+py-modules = ["jobos_text_engine_fixed"]

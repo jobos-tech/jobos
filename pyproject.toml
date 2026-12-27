@@ -36,4 +36,4 @@ include = ["jobos*"]
 # The sources of the helper application for macOS, which `jobos client helper build` builds.
 "jobos.client.recorder" = ["macos_app/*"]
 # The page that `jobos server page` opens: one HTML file, its style sheet and its script.
-"jobos.server" = ["pagefiles/*"]
+"jobos.server" = ["pagefiles/*", "probe.jpg"]
