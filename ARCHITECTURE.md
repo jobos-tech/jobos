@@ -1632,9 +1632,12 @@ Five things are added without changing JobOS:
   `screen_text.engine` chooses one by the entry's name. The group is read once in a process, when an
   engine is first asked for, and only the engine that the setting names is loaded. The server's own
   process loads it as well, and asks it for its model and for what it lacks. A picture is read only
-  in the process that is started for the reading. No command lists what is registered. Where the
-  setting names an engine that is not there, the sentence that says so names those that are.
-  [`examples/jobos-text-engine-fixed`](examples/jobos-text-engine-fixed) is a package to copy from.
+  in the process that is started for the reading. For an engine for text JobOS sets the variable
+  that keeps ONNX Runtime from reporting to its maker in that process alone, so one that brings this
+  library has to load it in `read` and not when its module is imported. No command lists what is
+  registered. Where the setting names an engine that is not there, the sentence that says so names
+  those that are. [`examples/jobos-text-engine-fixed`](examples/jobos-text-engine-fixed) is a
+  package to copy from.
 - **Passes.** A pass is further work with the recordings, beside the pipelines of JobOS. A Python
   package names it in the entry-point group `jobos.passes`, and the setting `passes` names those
   that run, each with options of its own. The server runs each in a thread and gives it the
