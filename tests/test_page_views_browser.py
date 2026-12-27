@@ -792,9 +792,11 @@ class GivenAKeyThatChanges(Given):
 class Late(StoodIn):
     """A view that never looks whether it is still shown, and that asks and changes something. The
     answers come when the test says, whether the page has ended the request or not: one can be on
-    its way when that happens."""
+    its way when that happens. The browser is one from before 2024, which has no function that
+    joins two signals."""
 
     STEPS = """
+    delete AbortSignal.any;
     await until("the object that a view gets", function () { return window.page; });
     const page = window.page;
     const JOBS = JSON.stringify({ jobs: [{ slug: "acme", name: "Acme Ltd" },
@@ -894,17 +896,25 @@ class Late(StoodIn):
     const again = page.minute(function () { went.push("heard"); });
     seen.again = [again() === undefined, await sleep(300), await heard()];
 
-    /* A request that the view gives up by itself, and one that it makes when it is not shown. */
+    /* Whether a request is ended already when it is made. */
+    function made(signal) {
+      goes("read", asks(signal));
+      const ended = held.reader.signal.aborted;
+      held.reader.answer(new Response("{}"));
+      return ended;
+    }
+
+    /* A request that the view gives up by itself, and one that it had given up before. */
     const own = new AbortController();
     goes("given up", asks(own.signal));
     own.abort();
-    seen.own = held.reader.signal.aborted;
-    held.reader.answer(new Response("{}"));
+    seen.own = [held.reader.signal.aborted, made(own.signal)];
     await heard();
+
+    /* Requests that it makes when it is not shown. */
     await chosen("Timeline");
-    goes("read", asks());
-    held.reader.answer(new Response("{}"));
-    seen.unseen = await heard();
+    seen.unseen = [made(), made(new AbortController().signal)];
+    seen["asked when it was left"] = { heard: await heard(), same: true };
     """
 
     def test_an_answer_that_comes_while_the_view_is_shown_is_heard(self):
@@ -925,18 +935,19 @@ class Late(StoodIn):
         also where the view had the answer and waited for its content."""
         for name in ("left and answered", "left and refused", "left before the end",
                      "left and broken off", "left with a signal of its own",
-                     "left after another word"):
+                     "left after another word", "asked when it was left"):
             with self.subTest(step=name):
                 self.assertEqual((self.seen[name]["heard"], self.seen[name]["same"]),
                                  ([], True))
-        self.assertEqual(self.seen["unseen"], [], "asked for when the view was not shown")
 
     def test_what_a_view_reads_is_ended_when_it_is_left_and_a_change_is_not(self):
         """The server may have made the change by then. The list of the jobs is the page's own."""
         for name in ("left and answered", "left and refused", "left with a signal of its own",
                      "left after another word"):
             self.assertEqual(self.seen[name]["ended"], ["reader"], name)
-        self.assertTrue(self.seen["own"], "a view can also end what it reads by itself")
+        self.assertEqual(self.seen["unseen"], [True, True], "asked when the view was not shown")
+        self.assertEqual(self.seen["own"], [True, True],
+                         "a view can also end what it reads by itself")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

@@ -423,6 +423,21 @@ function during(stay, request) {
   });
 }
 
+/* A signal that ends a request as soon as one of these two does. `AbortSignal.any` is the same,
+   but a browser from before 2024 can lack it. */
+function either(one, other) {
+  const both = new AbortController();
+  [one, other].forEach(function (signal) {
+    if (signal.aborted) {
+      both.abort();
+    }
+    signal.addEventListener("abort", function () {
+      both.abort();
+    });
+  });
+  return both.signal;
+}
+
 /* What a view may call: the object `page` that its `init` gets. */
 function given(view) {
   return {
@@ -430,8 +445,8 @@ function given(view) {
        `Trouble`. The request ends when the view is left, and with `signal` when that says so. */
     ask: function (name, parts, query, signal) {
       const stay = view.stay.signal;
-      const either = signal ? AbortSignal.any([stay, signal]) : stay;
-      return during(stay, ask(name, parts, query, either).then(function (response) {
+      const ends = signal ? either(stay, signal) : stay;
+      return during(stay, ask(name, parts, query, ends).then(function (response) {
         ["json", "text", "blob", "arrayBuffer"].forEach(function (kind) {
           const read = response[kind];
           response[kind] = function () {
