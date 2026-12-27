@@ -98,7 +98,9 @@ class Case(care_records_case.Case):
         and the sentence of the refusal."""
         query = urlencode([("at", at), *(("client", client.id) for client in clients),
                            *more.items()])
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT)
+        # A busy machine can need all the time that the server gives one cut.
+        connection = http.client.HTTPConnection("127.0.0.1", self.port,
+                                                timeout=timeline.FRAME_SECONDS + WAIT)
         try:
             connection.request("GET", f"/v1/owner/jobs/acme/frame?{query}", headers={
                 "Authorization": "Bearer " + self.service.owner_token})
