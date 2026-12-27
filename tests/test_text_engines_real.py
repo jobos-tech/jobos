@@ -1,11 +1,11 @@
 """The built-in recognizers themselves, where they are installed: each reads the picture with known
 words, on this computer and with the settings that JobOS gives it.
 
-`rapidocr` is a package that most who run these tests do not have, and the tests are skipped
-without it. They run in a process of their own, which has the environment that the server gives to
-the one that reads: a library of the package takes its number of threads from there, and whether it
-may report its use to its maker. The package is a copy in a temporary directory, so that a model
-can be taken away.
+Few who run these tests have the package `rapidocr`, and not everybody has Tesseract, so the tests
+of each are skipped without it. An engine runs in a process of its own, which has the environment
+that the server gives to the one that reads: a library takes its number of threads from there, and
+whether it may report its use to its maker. The package `rapidocr` is a copy in a temporary
+directory, so that a model can be taken away.
 """
 
 import importlib.metadata
@@ -178,6 +178,21 @@ class Rapidocr(Case):
                 self.assertNotWhole()
                 self.assertEqual(model.read_bytes(), bytes(damaged))
                 model.write_bytes(held)
+
+
+@unittest.skipUnless(shutil.which("tesseract") and shutil.which("ffmpeg"),
+                     "Tesseract and ffmpeg are not both here")
+class Tesseract(Case):
+    def test_it_reads_the_picture_with_known_words(self):
+        told = self.told({"screen_text": {"engine": "tesseract"}})
+        self.assertReads(told, "tesseract eng")
+
+    def test_data_that_is_not_there_is_told_by_the_programs_own_words(self):
+        told = self.told({"screen_text": {"engine": "tesseract", "language": "nosuchdata"}})
+        self.assertEqual(told["sentence"], (
+            "tesseract is installed, and has no data named `nosuchdata`. Install that data with "
+            "your system's packages, or name data that is there with `screen_text.language` in "
+            "the server's settings."))
 
 
 if __name__ == "__main__":

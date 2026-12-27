@@ -10,10 +10,15 @@ An engine, as `choose` gives it out, is an object with
                 "left": x, "top": y, "width": w, "height": h}` with whole numbers in pixels
                 of the picture; an empty list for a picture without words
 
-`rapidocr` is built in and is used where the settings name no engine: the Python package of that
-name with `onnxruntime`. JobOS brings neither and says how to install them. The name `tesseract`
-is kept for a second engine of JobOS itself. A Python package adds an engine by naming it in the
-entry-point group `jobos.text_engines`, in its `pyproject.toml` for one:
+Two engines are built in. JobOS brings neither recognizer and says how to install it.
+
+- `rapidocr` is used where the settings name no engine: the Python package of that name, with
+  `onnxruntime`.
+- `tesseract` is the program of that name. It needs less memory and less of the processor, and
+  reads small type and names less well.
+
+A Python package adds an engine by naming it in the entry-point group `jobos.text_engines`, in its
+`pyproject.toml` for one:
 
     [project.entry-points."jobos.text_engines"]
     fixed-lines = "jobos_text_engine_fixed:FixedLines"
@@ -60,7 +65,7 @@ import struct
 from pathlib import Path
 from typing import Any, Collection, Iterable, Mapping
 
-from jobos import entrypoints, files, paths
+from jobos import entrypoints, files, paths, programs
 from jobos.server import engines
 from jobos.server.store import Client
 
@@ -74,9 +79,6 @@ GROUP = "jobos.text_engines"
 
 OFF = "off"
 """What `screen_text.engine` is set to where no picture is to be read. It names no engine."""
-
-BUILT_IN = ("rapidocr", "tesseract")
-"""The names of the engines of JobOS itself. The first is used where the settings name none."""
 
 MEASURED = "3.10.1"
 """The version of the package `rapidocr` that JobOS is made for. How well it reads and what that
@@ -111,6 +113,11 @@ class EngineError(Exception):
 class _Broken(Exception):
     """A built-in engine that does not work, for a reason that JobOS has a sentence for. Its text
     is that sentence."""
+
+
+class _Ended(Exception):
+    """A program of a built-in engine that ended with another status than 0. Its text says which
+    program and which status, and holds nothing that the program printed."""
 
 
 class _Form(Exception):
@@ -211,6 +218,8 @@ class Engine:
         except _Form as wrong:
             said = (f"{self.name} gave something else than a list of lines, each with `text`, "
                     f"`left`, `top`, `width` and `height`: {wrong}.")
+        except _Ended as ended:
+            said = f"{self.name} failed on {picture}: {ended}."
         except BaseException as error:
             said = f"{self.name} failed on {picture}: {type(error).__name__}."
         # Raised out here, the sentence does not carry the error with it that it stands for.
@@ -300,7 +309,7 @@ class Rapidocr(Engine):
       pieces. A word that lies across the edge of two pieces can be lost.
     """
 
-    name = BUILT_IN[0]
+    name = "rapidocr"
 
     SETTINGS = {"EngineConfig.onnxruntime.intra_op_num_threads": 1,
                 "EngineConfig.onnxruntime.inter_op_num_threads": 1,
@@ -403,7 +412,82 @@ class Rapidocr(Engine):
                           f"JobOS is made for rapidocr {MEASURED}; install that with:")
 
 
-ENGINES = {Rapidocr.name: Rapidocr}
+class Tesseract(Engine):
+    """The program Tesseract, which is run once for each picture.
+
+    It runs as it was measured. ffmpeg makes the picture twice as large first, because Tesseract
+    is made for larger type than that of a screen. It then reads in its mode for sparse text,
+    which takes each piece of text where it stands and expects no page, and writes a table with
+    a row for each word. How many threads it takes is said in `environment`.
+
+    Both programs are started by `engines.run`, so `engines.stop_children` ends them.
+    """
+
+    name = "tesseract"
+
+    LANGUAGE = "eng"
+    """The data that it reads with where the settings name none."""
+
+    LACKS = "Failed loading language"
+    """What the program prints, among other things, where it has no data of a name."""
+
+    def __init__(self, settings: dict):
+        given = options(settings)
+        self.model = _text(given, "language") or self.LANGUAGE
+        self._program = _text(given, "program")
+        self._ffmpeg = _text(settings or {}, "ffmpeg") or "ffmpeg"
+
+    def missing(self) -> str | None:
+        if programs.find(self._program or self.name):
+            return None
+        if self._program:
+            return (f"The program {self._program}, which the setting `screen_text.program` "
+                    "names, was not found.")
+        return ("`screen_text.engine` is `tesseract`, and no program of that name is found. "
+                "Install Tesseract with your system's packages, or name its program with "
+                "`screen_text.program` in the server's settings.")
+
+    def _run(self, name: str, program: str, *words: object) -> None:
+        """Run a program to its end, which a sentence calls `name`. What it prints is only
+        searched for `LACKS` and is not given on."""
+        done = engines.run([programs.find(program) or program, *map(str, words)])
+        if done.returncode and self.LACKS in done.stderr:
+            raise _Broken(f"tesseract is installed, and has no data named `{self.model}`. Install "
+                          "that data with your system's packages, or name data that is there with "
+                          "`screen_text.language` in the server's settings.")
+        if done.returncode:
+            raise _Ended(f"{name} ended with status {done.returncode}")
+
+    def _given(self, path: Path) -> list[dict]:
+        large, table = (path.with_name(path.name + ending) for ending in (".ppm", ".tsv"))
+        self._run("ffmpeg", self._ffmpeg, "-v", "error", "-nostdin", "-y", "-threads", 1,
+                  "-filter_threads", 1, "-i", path, "-vf", "scale=iw*2:ih*2:flags=lanczos",
+                  "-frames:v", 1, "-pix_fmt", "rgb24", large)
+        # Tesseract adds the ending `.tsv` itself. The table is asked for by its parameter and
+        # not by the file of settings that is made for it, which not every set of data has.
+        self._run("tesseract", self._program or self.name, large, path, "-l", self.model,
+                  "--psm", 11, "-c", "tessedit_create_tsv=1")
+        lines: dict[tuple, list[tuple]] = {}
+        for row in table.read_text(encoding="utf-8").split("\n"):
+            if row.startswith("5\t"):       # a word; the other levels hold words
+                _, page, block, part, line, _, *box, _, text = row.split("\t")
+                left, top, width, height = map(int, box)
+                lines.setdefault((page, block, part, line), []).append(
+                    (left, top, left + width, top + height, text))
+        return [self._joined(words) for words in lines.values()]
+
+    @staticmethod
+    def _joined(words: list[tuple]) -> dict:
+        """The words of one line as that line, with the smallest box in the picture that holds
+        them. Their boxes are those of the picture that is twice as large."""
+        lefts, tops, rights, bottoms, texts = zip(*words)
+        left, top = min(lefts) // 2, min(tops) // 2
+        return {"text": " ".join(texts), "left": left, "top": top,
+                "width": math.ceil(max(rights) / 2) - left,
+                "height": math.ceil(max(bottoms) / 2) - top}
+
+
+ENGINES = {engine.name: engine for engine in (Rapidocr, Tesseract)}
 """The built-in engines, by their names. Each is made with the whole of the server's settings."""
 
 
@@ -425,7 +509,7 @@ def _warn(name: str, sentence: str) -> str:
 def _unused(name: str, packages: list[str]) -> str | None:
     """Why the name that `packages` register is not used, None where it is."""
     own = "an engine of a package needs a name of its own."
-    if name in BUILT_IN:
+    if name in ENGINES:
         return f"The name {name} is that of a built-in engine, which is the one used; {own}"
     if name == OFF:
         return f"The name {name} turns recognition off and names no engine; {own}"
@@ -437,8 +521,7 @@ def _unused(name: str, packages: list[str]) -> str | None:
 
 def _registry() -> list[engines.Entry]:
     """The registry, read anew. What cannot be read of it is said in the log."""
-    entries = [engines.Entry(name, engines.BUILT_IN, make=ENGINES.get(name))
-               for name in BUILT_IN]
+    entries = [engines.Entry(name, engines.BUILT_IN, make=make) for name, make in ENGINES.items()]
     found, unread = [], None
     try:
         try:
@@ -513,7 +596,7 @@ def choose(settings: dict) -> tuple[Engine | None, str | None]:
     recognizer and no model is loaded.
     """
     given = options(settings)
-    name = _text(given, "engine") or BUILT_IN[0]
+    name = _text(given, "engine") or Rapidocr.name
     if name == OFF:
         return None, ("Text recognition is turned off: `screen_text.engine` is `off` in the "
                       "server's settings.")
@@ -527,8 +610,6 @@ def choose(settings: dict) -> tuple[Engine | None, str | None]:
                       "the server started is found when the server is started again.")
     if entry.unused:
         return None, f"The setting `screen_text.engine` is {name!r}. {entry.unused}"
-    if not entry.make and not entry.point:
-        return None, f"The text recognition {name} is not installed."
     engine, broken = (entry.make(settings), None) if entry.make else _load(entry, given)
     if engine is None:
         return None, broken
