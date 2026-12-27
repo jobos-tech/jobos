@@ -216,6 +216,18 @@ def _command(words: str, profile: str | None) -> str:
     return f"jobos hermes {words}{f' --profile {profile}' if profile else ''}"
 
 
+def hint(asked: hermes.Hermes, profile: str | None) -> None:
+    """Say how an agent is signed in to a plan where its settings name no provider. This is said
+    after an installation, which has worked also where Hermes does not answer here."""
+    try:
+        provider = asked.setting("model.provider")
+    except HermesFailed:
+        return
+    if provider in (None, "", "auto"):
+        print("No account is set for this agent yet. If you pay for ChatGPT, Claude or Grok, this "
+              f"signs it in to that plan: {_command('sign-in', profile)}")
+
+
 # What the programs are asked
 
 

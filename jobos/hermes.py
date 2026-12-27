@@ -739,4 +739,6 @@ def _install(args: argparse.Namespace) -> int:
         # here. So it is said what becomes of one.
         print(f"{kept} `--deliver TARGET` has the day's record sent to you as a message, to "
               "`telegram` for example. A delivery that was set before is kept.")
+    from jobos import accounts      # which imports this module
+    accounts.hint(hermes, args.profile)
     return 0

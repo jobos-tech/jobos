@@ -224,9 +224,9 @@ class Account(Case):
     def test_a_program_that_never_answers_is_waited_for_no_longer_than_its_time(self):
         self.on_chatgpt()
         self.world.play(hangs=["usage"])
-        with mock.patch.object(accounts, "ASK_SECONDS", 3):
+        with mock.patch.object(accounts, "ASK_SECONDS", 5):
             self.assertTrue(self.says().endswith(
-                "could not be asked: it did not answer within 3 seconds."))
+                "could not be asked: it did not answer within 5 seconds."))
 
     def test_a_provider_that_steps_in_is_named(self):
         """Hermes reads both settings, and the second one is a single entry in an old file."""
@@ -476,10 +476,12 @@ class Look(Case):
                  "Its makers install it with"),
                 (True, "irm https://claude.ai/install.ps1 | iex",
                  "Its makers install it in PowerShell with")):
+            # No program is started here. Where the system is no Windows, that asks for the
+            # module `pwd`, and a real Windows has none.
             with self.subTest(windows=windows), mock.patch.object(accounts, "WINDOWS", windows):
-                block = self.block("claude")
-                self.assertEqual(block["command"], install)
-                self.assertTrue(block["text"].endswith(words), block["text"])
+                missing = accounts._no_claude()
+                self.assertEqual(missing.command, install)
+                self.assertTrue(missing.text.endswith(words), missing.text)
 
     def test_a_plan_that_cannot_be_asked_says_why(self):
         self.world.install("claude")

@@ -129,6 +129,15 @@ class Install(unittest.TestCase):
         store = Store(run.store_path(self.dirs))
         store.add_job("acme", "Acme Ltd")
         store.close()
+        self.answers_with("openrouter")         # so the installation has nothing to say of it
+        self.answers_with("openrouter", "acme-agent")
+
+    def answers_with(self, provider, agent=None):
+        """Have an agent's settings name the provider that answers, or none."""
+        file = (self.root / "profiles" / agent if agent else self.root) / "model.provider.json"
+        file.unlink(missing_ok=True)
+        if provider is not None:
+            file.write_text(json.dumps(provider))
 
     def run_command(self, *words):
         out, err = io.StringIO(), io.StringIO()
@@ -177,10 +186,12 @@ class Install(unittest.TestCase):
                          "the file the setting names holds the owner token")
         self.assertIn("Acme Ltd", out)
         self.assertIn(str(target), out)
-        # The plugin is in place and has its settings before Hermes is asked to enable it.
+        # The plugin is in place and has its settings before Hermes is asked to enable it. The
+        # last question is for the agent's provider.
         self.assertEqual([call[:2] for call in self.calls()],
                          [["config", "path"]] + [["config", "set"]] * 4
-                         + [["config", "get"], ["plugins", "enable"]])
+                         + [["config", "get"], ["plugins", "enable"], ["config", "get"]])
+        self.assertEqual(self.calls()[-1], ["config", "get", "model.provider", "--json"])
 
     def test_every_setting_that_the_plugin_reads_is_set_but_for_the_daily_pass(self):
         """`evening` turns the daily pass on. It is the person's to set, and an install that
@@ -240,6 +251,27 @@ class Install(unittest.TestCase):
                          [call[2] for call in self.calls()[asked:] if call[1:2] == ["set"]])
         self.assertEqual(len(out.splitlines()), 2)
         self.assertNotIn("daily pass", out)
+
+    def test_an_agent_without_an_account_is_told_how_to_be_signed_in(self):
+        """The last line says it, and only where the agent's settings name no provider."""
+        told = ("No account is set for this agent yet. If you pay for ChatGPT, Claude or Grok, "
+                "this signs it in to that plan: jobos hermes sign-in")
+        for provider, last in ((None, True), ("auto", True), ("", True), ("openrouter", False)):
+            with self.subTest(provider=provider):
+                self.answers_with(provider)
+                code, out, err = self.run_command("hermes", "install", "acme", "--evening", "off")
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual((out.splitlines()[-1] == told, out.count("No account")),
+                                 (last, last))
+        self.answers_with(None, "acme-agent")
+        _, out, _ = self.run_command("hermes", "install", "acme", "--profile", "acme-agent")
+        self.assertEqual(out.splitlines()[-1], f"{told} --profile acme-agent")
+
+    def test_the_installation_has_worked_where_hermes_does_not_say_who_answers(self):
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "config get model.provider"}):
+            code, out, err = self.run_command("hermes", "install", "acme")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("No account", out)
 
     def test_a_time_that_is_none_is_wrong_usage_and_nothing_is_copied_or_set(self):
         for given in ("25:00", "7:5", "18:30 ", "6pm", "1830", "on", " off", "", "18:30:00"):

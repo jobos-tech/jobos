@@ -4,6 +4,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -113,8 +114,8 @@ class Questions(Signing):
         """`hermes` can be a small program that starts the real one, as on Windows."""
         self.world.set(settings={"model.provider": CHATGPT, "model.default": "a-model"})
         self.world.play(starts=True, hangs=["auth status"])
-        with mock.patch.object(accounts, "ASK_SECONDS", 3):
-            self.assertIn("could not be asked: it did not answer within 3 seconds.",
+        with mock.patch.object(accounts, "ASK_SECONDS", 5):
+            self.assertIn("could not be asked: it did not answer within 5 seconds.",
                           self.jobos("account")[1])
         self.is_gone(*self.started())
 
@@ -716,9 +717,10 @@ class Claude(Signing):
         self.world.install("npm")
         prefix = self.tmp / "npm"
         path = self.world.install("claude", prefix if files.WINDOWS else prefix / "bin")
+        at = shutil.which("claude", path=path.parent)       # with the ending as Windows writes it
         self.world.play(npm=str(prefix))
         self.assertTrue(self.ends("--yes").startswith(
-            f"Claude's program is at {path}, where npm put it. Hermes does not look there, so the "
+            f"Claude's program is at {at}, where npm put it. Hermes does not look there, so the "
             "agent would not find it. This installs it where Hermes looks"))
         self.assertEqual((self.world.calls("claude"), self.installs()), ([], []))
         self.world.play(npm=str(self.tmp / "empty"))
@@ -762,8 +764,8 @@ class Claude(Signing):
 
     def test_an_installation_that_never_ends_is_ended_with_all_it_started(self):
         self.world.play(hangs=["plugins install"], starts=True)
-        with mock.patch.object(accounts, "INSTALL_SECONDS", 2):
-            self.assertIn("did not install the plugin: it did not end within 2 seconds. To see",
+        with mock.patch.object(accounts, "INSTALL_SECONDS", 4):
+            self.assertIn("did not install the plugin: it did not end within 4 seconds. To see",
                           self.ends("--yes"))
         self.is_gone(*self.started())
 

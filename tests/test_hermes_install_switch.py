@@ -37,10 +37,12 @@ class Gateway(their.Install):
 
     def asked(self):
         """The calls of `hermes` since this was last asked, each by its first three words,
-        without the agent that it names and without the way to a setting of the plugin."""
+        without the agent that it names and without the way to a setting of the plugin. The
+        question for the agent's provider, with which an install ends, is left out."""
         calls = [call[2:] if call[0] == "-p" else call for call in self.calls()]
         (self.root / "calls.json").unlink()
-        return [" ".join(call[:3]).replace(SETTINGS, "") for call in calls]
+        return [" ".join(call[:3]).replace(SETTINGS, "") for call in calls
+                if call[:3] != ["config", "get", "model.provider"]]
 
     def plugins(self, home=None, **lists):
         """Have the agent's settings hold these lists of plugins, `enabled` and `disabled`.
