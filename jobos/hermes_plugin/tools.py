@@ -95,6 +95,13 @@ def dated(handler):
     return handle
 
 
+STOPPED = ("The JobOS server on this computer does not run, and `jobos server run` starts it: "
+           "tell the person both. `jobos server autostart on` has it start at login.")
+"""What a tool says where no server runs. What the person needs comes first, and the agent is
+asked to pass it on: from a sentence that ended with the commands a model told the person that the
+server does not run, and neither command."""
+
+
 def _job_set(mcp: bool) -> str:
     """Where the person sets an agent's job, as the end of a sentence that asks them to. Where
     `jobos mcp` serves the tools the agent has no settings of the plugin, and Hermes's command
@@ -135,9 +142,7 @@ class Server:
             # A running server says where it listens in this file, which it writes when it
             # starts and removes when it ends. The setting `server` holds what the server's
             # settings named when the agent was set up, and is not read.
-            absent = Failed(f"No JobOS server is running on this computer, according to "
-                            f"{state_file}: start it with `jobos server run`, or have it "
-                            "start at login with `jobos server autostart on`.")
+            absent = Failed(f"{STOPPED} This is according to {state_file}.")
             found = self._written(state_file)
             if found is None:
                 raise absent
@@ -178,8 +183,7 @@ class Server:
         except OSError as error:
             if state_file:
                 raise absent from None
-            raise Failed(f"The JobOS server does not answer at {self.address} ({error}). "
-                         "Start it with: jobos server run") from None
+            raise Failed(f"{STOPPED} Nothing answers at {self.address} ({error}).") from None
         token_file = str(settings.get("token_file") or "").strip()
         if not token_file:
             raise Failed(f"The setting `token_file` is empty. {_rest_set(self.mcp)}")

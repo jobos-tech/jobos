@@ -290,13 +290,11 @@ class Asking(Case):
             by_file, by_setting = self.found(port).values()
             with self.subTest(what=what):
                 self.assertEqual(self.call("jobos_computers", by_file), {"error": (
-                    "No JobOS server is running on this computer, according to "
-                    f"{self.state_file}: start it with `jobos server run`, or have it start "
-                    "at login with `jobos server autostart on`."), "failed": True})
+                    f"{tools.STOPPED} This is according to {self.state_file}."), "failed": True})
                 said = self.call("jobos_computers", by_setting)["error"]
                 self.assertTrue(said.startswith(
-                    f"The JobOS server does not answer at http://127.0.0.1:{port} ("), said)
-                self.assertTrue(said.endswith("). Start it with: jobos server run"), said)
+                    f"{tools.STOPPED} Nothing answers at http://127.0.0.1:{port} ("), said)
+                self.assertTrue(said.endswith(")."), said)
         # The control: once something answers, the file is read, and stands in the way.
         stand_in.answers = holder(TOKEN)
         for settings in self.found(stand_in.port).values():

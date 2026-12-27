@@ -71,6 +71,11 @@ NO_DAY = "`day` is {!r}, which is not a day like 2026-03-14."
 NO_MOMENT = "`at` is {!r}, which is not a moment like 2026-03-14T10:17:30."
 AT = {"at": "2026-03-14T10:17:30"}
 
+STOPPED_SERVER = ("The JobOS server on this computer does not run, and `jobos server run` starts "
+                  "it: tell the person both. `jobos server autostart on` has it start at login. ")
+"""How the sentence about a stopped server begins: with what the agent is to tell the person. A
+model that read the command at its end told the person that the server does not run, and no more."""
+
 ENTRY = "in its entry for the MCP server, which `jobos mcp JOB` prints in a terminal."
 TAKEN = "`jobos mcp JOB` takes it from the JobOS that this agent's entry for the MCP server names."
 """Where an agent that has the tools by `jobos mcp` is told of its job, and where the other
@@ -98,12 +103,10 @@ class Row(NamedTuple):
 
 FAILURES = (
     Row("no file of a running server is there",
-        "No JobOS server is running on this computer, according to {gone}: start it with `jobos "
-        "server run`, or have it start at login with `jobos server autostart on`.",
+        STOPPED_SERVER + "This is according to {gone}.",
         settings={"state_file": "{gone}"}),
     Row("nothing answers where that file says that the server listens",
-        "No JobOS server is running on this computer, according to {ended}: start it with `jobos "
-        "server run`, or have it start at login with `jobos server autostart on`.",
+        STOPPED_SERVER + "This is according to {ended}.",
         "jobos_timeline", settings={"state_file": "{ended}"}),
     Row("that file names an address of another computer",
         "According to {far} the JobOS server listens on 192.0.2.10, which is not a loopback "
@@ -124,7 +127,7 @@ FAILURES = (
                "address. The JobOS tools ask the server on this computer only, at an address like "
                "http://127.0.0.1:8760, and sent nothing. " + TAKEN),
     Row("nothing answers at the address in `server`",
-        "The JobOS server does not answer at http://127.0.0.1:{closed} (...",
+        STOPPED_SERVER + "Nothing answers at http://127.0.0.1:{closed} (...",
         "jobos_timeline", settings={"state_file": "", "server": "http://127.0.0.1:{closed}"}),
     Row("`token_file` is empty",
         "The setting `token_file` is empty. `jobos hermes install` sets it.",

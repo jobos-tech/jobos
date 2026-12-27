@@ -237,7 +237,7 @@ class Tools(unittest.TestCase):
         self.assertFalse(self.state_file.exists(), "the server did not end")
         for name, args in EVERY_TOOL:
             refused = self.call(name, **args)
-            self.assertIn("No JobOS server is running on this computer",
+            self.assertIn("The JobOS server on this computer does not run",
                           refused.get("error", ""), name)
             self.assertIn("`jobos server run`", refused["error"])
         self.serve()
@@ -567,9 +567,9 @@ class Tools(unittest.TestCase):
                 (self.earlier | {"server": "https://127.0.0.1:8760"}, "http://127.0.0.1:8760"),
                 (self.earlier | {"server": "http://127.0.0.1:port"}, "http://127.0.0.1:8760"),
                 (self.earlier | {"server": "http://127.0.0.1:9"},
-                 "The JobOS server does not answer at http://127.0.0.1:9 ("),
+                 "Nothing answers at http://127.0.0.1:9 ("),
                 (self.earlier | {"server": "http://127.0.0.1:9"},
-                 "). Start it with: jobos server run"),
+                 "The JobOS server on this computer does not run, and `jobos server run` starts"),
                 ({"state_file": str(self.tmp / "no-such-state")}, "jobos server autostart on"),
                 ({"token_file": ""}, "jobos hermes install"),
                 ({"token_file": str(self.tmp / "no-such-file")}, "no-such-file")):
@@ -835,7 +835,7 @@ class WhereTheServerListens(Wired):
     agent was set up. The server says where it listens now in the file it writes about
     itself, and the plugin reads that file at every call."""
 
-    NOT_RUNNING = "No JobOS server is running on this computer"
+    NOT_RUNNING = "The JobOS server on this computer does not run"
     ANSWERED = {"job": "acme", "computers": []}
 
     def setUp(self):
@@ -968,9 +968,8 @@ class WhereTheServerListens(Wired):
                              "[Errno 111] Connection refused"),
                             (TimeoutError("timed out"), "timed out")):
             self.wire.answers["/v1/owner/proof"] = answer
-            # An agent without a state file is told what it was told before there was one.
-            earlier = (f"The JobOS server does not answer at http://127.0.0.1:8760 ({why}). "
-                       "Start it with: jobos server run")
+            # An agent without a state file is told where nothing answers, and why.
+            earlier = f"{tools.STOPPED} Nothing answers at http://127.0.0.1:8760 ({why})."
             for change, said in (({}, self.NOT_RUNNING), ({"state_file": ""}, earlier)):
                 with self.subTest(answer=answer, change=change):
                     del self.wire.asked[:]

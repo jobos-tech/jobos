@@ -207,8 +207,10 @@ class Calls(Served):
         for name, args in plugin.EVERY_TOOL:
             with self.subTest(tool=name):
                 text, failed = self.call(program, name, args)
-                self.assertIn(f"No JobOS server is running on this computer, according to "
-                              f"{self.dirs.state / 'server.json'}", json.loads(text)["error"])
+                self.assertEqual(json.loads(text)["error"], (
+                    "The JobOS server on this computer does not run, and `jobos server run` starts "
+                    "it: tell the person both. `jobos server autostart on` has it start at login. "
+                    f"This is according to {self.dirs.state / 'server.json'}."))
                 self.assertIs(failed, True)
         self.serve()        # on another port
         text, failed = self.call(program, "jobos_computers")
