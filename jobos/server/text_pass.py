@@ -103,11 +103,12 @@ FORM = 1
 """The form of `task.json`. A server that goes on while JobOS is brought up to date starts a
 process of the newer one, and the two may not write the task alike."""
 
-OTHER_FORM = 3
-"""The status of a process that found a task of another form and did nothing. Python itself ends
-with 1 after an error and with 2 for wrong arguments."""
+OTHER_FORM = 65
+"""The status of a process that found a task of another form and did nothing. This number and the
+next are large because an engine can end the process with a small one: Python ends with 1 after an
+error and with 2 for wrong arguments, and on Windows a program that aborts ends with 3."""
 
-NOT_WRITTEN = 4
+NOT_WRITTEN = 74
 """The status of a process that could not write into its working directory, so that it could not say
 there what became of it."""
 
@@ -479,7 +480,10 @@ def start_child(work: Path, task: dict) -> subprocess.Popen:
 
 def end_child(child: subprocess.Popen) -> None:
     """End the process with all that it started. One that has ended by itself can have left a
-    program running, which goes as well where the system has a way to find it."""
+    program running, which goes as well where the system has a way to find it. To end it a second
+    time does nothing: its number can be that of another process by then."""
+    if child.stdin.closed:
+        return
     try:
         if WINDOWS:
             # As for a transcript: Windows ends no process group, but the tree under a process.

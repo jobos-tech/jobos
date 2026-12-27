@@ -133,7 +133,7 @@ class OneGo(Case):
             self.assertEqual(self.go(form=form), text_pass.OTHER_FORM)
         self.got_out.assert_not_called()
         self.assertEqual([one.name for one in self.work.iterdir()], ["task.json"])
-        self.assertNotIn(text_pass.OTHER_FORM, (0, 1, 2), "Python has these for itself")
+        self.assertGreater(text_pass.OTHER_FORM, 3, "an engine can end the process with these")
 
 
 class InTwoGoes(Case):
@@ -345,7 +345,7 @@ class NoFaultOfTheRecording(Case):
                     "go": 1, "chosen": None, "reserve": 0, "settings": settings()})
                 self.assertEqual(text_pass.main([str(self.work / "task.json")], self.clock,
                                                 self.clock.sleep), text_pass.NOT_WRITTEN)
-        self.assertNotIn(text_pass.NOT_WRITTEN, (0, 1, 2, text_pass.OTHER_FORM))
+        self.assertGreater(text_pass.NOT_WRITTEN, text_pass.OTHER_FORM)
 
 
 class Resting(Case):
@@ -556,6 +556,17 @@ for number in range(1, 5):
         text_pass.end_child(child)
         self.assertTrue(self.gone(note["child"]))
 
+    def test_it_is_ended_once(self):
+        """Its number can be that of another process, once it is gone."""
+        child = self.start()
+        child.wait(WAIT)
+        text_pass.end_child(child)
+        with mock.patch.object(os, "killpg", create=True) as ended, \
+                mock.patch.object(subprocess, "run") as ran:
+            text_pass.end_child(child)
+        ended.assert_not_called()
+        ran.assert_not_called()
+
     def test_it_ends_itself_and_what_it_started_when_the_server_is_gone(self):
         self.script(_003="hangs")
         child = self.start()
@@ -566,7 +577,7 @@ for number in range(1, 5):
 
     def test_on_windows_it_has_a_group_of_its_own_no_window_and_the_lowest_priority(self):
         child = mock.Mock(pid=4242, returncode=None)
-        child.poll.return_value = None
+        child.poll.return_value, child.stdin.closed = None, False
         with mock.patch.object(text_pass, "WINDOWS", True), \
                 mock.patch.object(subprocess, "Popen", return_value=child) as started, \
                 mock.patch.object(subprocess, "run") as ran:
