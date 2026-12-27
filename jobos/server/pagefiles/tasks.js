@@ -402,6 +402,12 @@ function dismisser(button, number, denied) {
   }
 
   rest();
+  /* Enter clicks again and again while it is held down, and that is one click all the same. */
+  button.addEventListener("keydown", function (event) {
+    if (event.repeat && event.key === "Enter") {
+      event.preventDefault();
+    }
+  });
   button.addEventListener("click", async function () {
     if (sent === left) {
       return;

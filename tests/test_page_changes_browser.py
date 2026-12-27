@@ -131,6 +131,12 @@ class Dismissed(Dismissing):
     seen.before = stands();
     seen.opened = await opens(WHO.report);
     button().focus();
+    /* Whether the browser is left to do what a key is for: one that goes down on the button, and
+       one that is held there and repeats. */
+    seen.keys = [["Enter", false], ["Enter", true], ["Tab", true]].map(function (key) {
+      return button().dispatchEvent(new KeyboardEvent("keydown",
+        { key: key[0], repeat: key[1], bubbles: true, cancelable: true }));
+    });
     button().click();
     seen.asks = stands();
     await sleep(2900);
@@ -195,6 +201,11 @@ class Dismissed(Dismissing):
                            ("asks no more", "Dismiss"), ("asks again", "Dismiss?")):
             self.stands(step, says=[says], open=self.numbers("report"), sent=[],
                         tasks=self.numbers("invoice", "report", "chart", "task"))
+
+    def test_enter_that_is_held_down_on_the_button_is_one_click(self):
+        """A browser clicks anew each time that Enter repeats, so one long press would both ask and
+        confirm. Tab leads on from the button while it is held."""
+        self.assertEqual(self.seen["keys"], [True, False, True])
 
     def test_quick_clicks_while_the_button_asks_send_one_change(self):
         """And none while the answer is on its way, however long that takes."""
