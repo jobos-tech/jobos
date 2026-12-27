@@ -51,10 +51,14 @@ the same file, best under one key of its own.
 
 The recorder reads the setting and the group once, when it starts. It does not start with a word
 that no package registers, with a module that cannot be loaded or made, or with a class that
-lacks something that every module has, and it says which of these it is in one sentence. A name
-that two packages register is used from neither of them, and no package can take the words `auto`
-and `none`. `jobos client modules` lists what the setting can name, each with its package, with
-`chosen` on the one that the settings name and with the reason where one cannot be used.
+lacks something that every module has, and it says which of these it is in one sentence. `jobos
+client autostart on` looks for the same before it starts a recorder, but does not make the module,
+and starts none where the recorder would refuse the word, the module or the class. A name that two
+packages register is used from neither of them, and no package can take the words `auto` and `none`.
+`jobos client modules` lists what the setting can name, each with its package, with `chosen` on the
+one that the settings name and with the reason where one cannot be used. The command also names each
+package whose entry points cannot be read. The modules of such a package are missing until it is
+installed anew.
 
 The code of a module runs with the rights of the account that records. It can read, change and
 send whatever that account can, and JobOS does not look into it.
@@ -63,7 +67,11 @@ send whatever that account can, and JobOS does not look into it.
 
 The recorder makes one object of the class. It does so once it has made sure that no other
 recorder runs for the same ring, so the object may open its source when it is made. An exception
-there keeps the recorder from starting, and its text is what the person reads.
+there keeps the recorder from starting, and its text is what the person reads. The recorder's
+systemd unit starts it again ten seconds later, because the source may be there by then. It does not
+start a recorder again that could not come so far, because no package registers the name, the module
+cannot be loaded or its class lacks something. That one stays ended until the next login or the next
+`jobos client autostart on`.
 
 ### When it asks
 
@@ -310,8 +318,8 @@ JobOS knows these words, and `jobos client status` has a sentence for each:
 
 The last four are words of the built-in modules. Their sentences speak of a screen and a desktop,
 and that of `consent_needed` tells the person to run `jobos client allow`, which asks for nothing
-that another module needs. A module that waits for something else has a word of its own for it,
-and a whole sentence for the word in `sentences`:
+that another module needs, and says so. A module that waits for something else has a word of its own
+for it, and a whole sentence for the word in `sentences`:
 
 ```python
 sentences = {
@@ -347,7 +355,9 @@ def needs(cls, cfg):
 ```
 
 A module without the method is named in the command's answer with the remark that JobOS cannot
-check what it needs. An exception from the method is said as a need that is not met.
+check what it needs. An exception from the method is said as a need that is not met. `jobos setup`
+shows the same lines for what is missing and for what could not be checked, and the same last
+sentence.
 
 ## Programs of the module's own
 
