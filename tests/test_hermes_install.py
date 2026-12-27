@@ -241,7 +241,7 @@ class Install(unittest.TestCase):
         self.assertNotIn("daily pass", out)
 
     def test_a_time_that_is_none_is_wrong_usage_and_nothing_is_copied_or_set(self):
-        for given in ("25:00", "7:5", "18:30 ", "6pm", "1830", "on", "OFF", "", "18:30:00"):
+        for given in ("25:00", "7:5", "18:30 ", "6pm", "1830", "on", " off", "", "18:30:00"):
             with self.subTest(given=given):
                 code, out, err = self.run_command("hermes", "install", "acme", "--evening", given)
                 self.assertEqual((code, out), (2, ""))

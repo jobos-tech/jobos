@@ -64,6 +64,13 @@ SENDS_NONE = "local"
 `--deliver off` is kept as this word and not as the empty text: the setting is empty where nobody
 has said anything, and a job then keeps the delivery that it has."""
 
+NOT_OFF = frozenset({"none", "no", "false", "null", "nil", "0"})
+"""What a person can write in the place of `--deliver off`. It is refused, because Hermes takes none
+of it so. `hermes config set` keeps `none` and `null` as nothing, `no` and `false` as false and `0`
+as a number. The plugin reads each of these as an empty setting, so the job keeps the delivery that
+it has, and its messages go on. `nil` stays a text. Hermes knows no such target: it sends nothing,
+and notes every run as one that it could not deliver."""
+
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
     hermes = commands.add_parser("hermes", help="connect a Hermes agent to a job")
@@ -567,10 +574,17 @@ def _why_it_stays_on(hermes: Hermes) -> str:
     return ""
 
 
+def _option(args: argparse.Namespace, name: str) -> str | None:
+    """What an option was given, with `off` in small letters however it was written, or None
+    where it was not given."""
+    given = getattr(args, name, None)
+    return "off" if given is not None and given.lower() == "off" else given
+
+
 def _install(args: argparse.Namespace) -> int:
     # The daily pass and its delivery are written on request. `jobos setup` installs with a
     # job and an agent alone, and so does a person who leaves the pass as it is.
-    evening, deliver = getattr(args, "evening", None), getattr(args, "deliver", None)
+    evening, deliver = _option(args, "evening"), _option(args, "deliver")
     if evening not in (None, "off") and hermes_plugin.evening.schedule(evening) is None:
         print("jobos: --evening takes a time of day written HH:MM, such as 18:30, or the "
               f"word off. It was given {evening!r}.", file=sys.stderr)
@@ -579,6 +593,10 @@ def _install(args: argparse.Namespace) -> int:
         print("jobos: --deliver takes one word without spaces, as `hermes cron create "
               "--deliver` takes it, such as telegram, telegram:123456 or telegram,discord, or "
               f"the word off. It was given {deliver!r}.", file=sys.stderr)
+        return 2
+    if deliver is not None and deliver.lower() in NOT_OFF:
+        print(f"jobos: --deliver takes the word off for sending no message, and not {deliver!r}.",
+              file=sys.stderr)
         return 2
     dirs = paths.prepare(paths.dirs())
     try:
