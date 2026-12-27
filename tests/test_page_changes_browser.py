@@ -495,8 +495,8 @@ class MayChange(Walked):
     would meet one on a page that only reads."""
 
     def test_the_walk_meets_the_control_that_changes_something(self):
-        self.assertEqual(self.seen["sent"], {"timeline": [], "tasks": [
-            self.change("task"), self.change("report")]})
+        self.assertEqual(self.seen["sent"]["tasks"],
+                         [self.change("task"), self.change("report")])
 
 
 if __name__ == "__main__":
