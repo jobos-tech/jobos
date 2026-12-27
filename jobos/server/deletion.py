@@ -661,18 +661,31 @@ class Deletions:
         return True
 
     def _rest(self, made: dict, client: str, _: None) -> bool:
-        """What the records do not name: the uploads that were not finished, a file that was
-        moved into the archive before the server ended, and what a request brings that had begun
-        before the deletion. Nobody knows when a recording of these ended, so each goes that may
-        reach the stretch, and its computer, which had no answer for it, sends it again."""
+        """What the records do not name: the uploads that were not finished, a file that a server
+        moved into the archive and ended before it had written the row, and what a request brings
+        that had begun before the deletion. Nobody knows when a recording of these ended, so each
+        goes that may reach the stretch, and its computer, which had no answer for it, sends it
+        again.
+
+        Of a recording that the records keep, the uploads of other bytes go: a longer form of it
+        can hold the stretch. One of its own bytes is all that the server has of it where the
+        move into the archive was cut off, and stays."""
         first, last = made["first"], made["last"]
         gone = True
         for name in self.archive.names(made["job"], client,
                                        max(0, first - ring.PERIOD - ring.LATE_SECONDS), last):
             if ring.may_hold(ring.parse_name(name)[1], None, first, last):
                 with self.archive.locked(client, name):
-                    if self.store.segment(client, name) is None:
+                    kept = self.store.segment(client, name)
+                    if kept is None:
                         gone = self._recording(made, client, name) and gone
+                        continue
+                    try:
+                        self.archive.drop(client, name, kept["sha256"])
+                    except OSError as error:
+                        log.warning("an unfinished upload of %s of %s stays for now: it could not "
+                                    "be deleted (%s)", name, client, error)
+                        gone = False
         return gone
 
     def _pictures(self, made: dict, _: None, reach: str) -> bool:

@@ -155,12 +155,12 @@ class WhatNoRowNames(Case):
         self.delete(T0, T0 + 60)
         self.assertEqual(self.held(self.client), ["notes.txt"])
 
-    def test_the_upload_of_a_recording_that_the_records_keep_goes_on(self):
-        """It is delivered again with other bytes, and ended before the stretch."""
-        self.deliver(self.client, T0, T0 + 50)
-        part = self.begun(T0)
+    def test_an_upload_of_other_bytes_goes_where_the_records_keep_the_recording(self):
+        """It is delivered again, and the longer form of it may reach the stretch."""
+        name = self.deliver(self.client, T0, T0 + 50)
+        self.begun(T0)
         self.delete(T0 + 60, T0 + 120)
-        self.assertIn(part, self.held(self.client))
+        self.assertEqual(self.held(self.client), [name])
 
 
 class Bytes:

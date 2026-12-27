@@ -250,13 +250,16 @@ class Archive:
             pass   # the day has other segments, or its directory went before
         return size
 
-    def drop(self, client: str, name: str) -> None:
-        """Remove every upload of the segment `name` of `client` that was not finished. Raises
-        `OSError` as `remove` does."""
+    def drop(self, client: str, name: str, but: str | None = None) -> None:
+        """Remove every upload of the segment `name` of `client` that was not finished, except
+        the one of the bytes with the digest `but`. The digest is that of the segment's row,
+        where there is one: of an upload of these bytes the move alone was cut off (`place`).
+        Raises `OSError` as `remove` does."""
         _check(None, client, name)
+        stays = self._part(client, name, but) if but is not None else None
         with self.locked(client, name):
             for part in _listed(self.root / "incoming" / client):
-                if part.name.startswith(f"{name}."):
+                if part.name.startswith(f"{name}.") and part != stays:
                     files.remove(part)
 
     def names(self, job: str, client: str, since: int, until: int) -> list[str]:

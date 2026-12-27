@@ -327,9 +327,11 @@ class Service:
         """The answer to a delivery that a deletion turns away. What the archive holds of the
         recording goes first: the uploads that were not finished, and a file that no row names.
         A row that is there is of an earlier upload that ended before the deleted stretch
-        began, and keeps its file."""
-        self.archive.drop(client.id, name)
-        if self.store.segment(client.id, name) is None:
+        began. It keeps its file, and the upload of its own bytes where the move of that into
+        the archive was cut off."""
+        known = self.store.segment(client.id, name)
+        self.archive.drop(client.id, name, known and known["sha256"])
+        if known is None:
             self.archive.remove(client.job, client.id, name)
         return 200, {"complete": True, "received": total, "deleted": True}
 
