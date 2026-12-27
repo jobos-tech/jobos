@@ -122,6 +122,7 @@ class TheActivity(Asked):
 
     def setUp(self):
         super().setUp()
+        self.recorded(T0 - 1200, T0 - 900)
         self.shown(T0 + 5, (0, ["north.md - Notes", "The count began at eight."]),
                    (600, ["north.md - Notes", "The count began at eight.", "Aisle 14 is done."]),
                    (1200, ["Mail - user@example.com", "Two pallets went out."]),
@@ -142,6 +143,8 @@ class TheActivity(Asked):
         self.assertEqual({type(answer[key]) for key in ("start", "end", "now")}, {int})
         self.assertEqual(reading, self.told(text_search.reading(
             self.store, "acme", self.service.settings, T0, T0 + HOUR)))
+        self.assertEqual(reading["computers"][0]["unread"], [],
+                         "what was recorded before it is not told")
 
     def test_its_text_is_the_one_of_the_digest_for_the_same_question(self):
         laptop = self.paired("laptop")

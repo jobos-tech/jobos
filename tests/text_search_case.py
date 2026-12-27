@@ -4,8 +4,10 @@ and of the requests and the commands that ask it.
 A recording is written by the `Store` and by its `Texts`, and a stretch is deleted by
 `jobos.server.deletion`, so the tests ask of records as a server has them."""
 
+import contextlib
 import functools
 import http.client
+import itertools
 import json
 import tempfile
 import threading
@@ -15,9 +17,11 @@ from unittest import mock
 
 from jobos import ring
 from jobos.server import deletion, meetings, text_search, transcribe
+from jobos.server import store as store_module
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests import text_digest_hour as hour
 
 T0 = 1773496800  # 2026-03-14 14:00:00 UTC, the start of a period
 P = ring.PERIOD
@@ -60,22 +64,30 @@ class Case(unittest.TestCase):
     """The records of a server with the job `acme` and the computer `studio`."""
 
     maxDiff = None
+    FILE = "server.db"
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.now = T0 + 7200.0
-        (self.root / "server.db").write_bytes(_records())
-        self.store = Store(self.root / "server.db", clock=lambda: self.now)
+        path = self.root / self.FILE
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(_records())
+        self.store = Store(path, clock=lambda: self.now)
         self.addCleanup(self.store.close)
         # A test writes many recordings, and none of them has to outlive the computer.
         self.store._connection.execute("PRAGMA synchronous = OFF")
         self.texts = self.store.screen_text
         [self.studio] = self.store.clients()
 
-    def paired(self, name: str, job: str = "acme"):
-        return self.store.pair(self.store.invite(job), name, "linux")[0]
+    def paired(self, name: str, job: str = "acme", identifier: str | None = None):
+        """A computer that is paired with the job, under this identifier or a random one."""
+        code = self.store.invite(job)
+        chosen = mock.patch.object(store_module.secrets, "token_hex",
+                                   return_value=identifier and identifier.removeprefix("c_"))
+        with chosen if identifier else contextlib.nullcontext():
+            return self.store.pair(code, name, "linux")[0]
 
     def recorded(self, start: int = T0, ended: int | None = None, client=None,
                  track: str = ring.VIDEO) -> dict:
@@ -107,6 +119,28 @@ class Case(unittest.TestCase):
         """Have the pictures of a recording fail to be got out until it is given up."""
         for _ in range(2):
             self.texts.write(begun, ENGINE, failure="Its pictures could not be got out.")
+
+    def invented_hour(self) -> None:
+        """Have the records hold the hour of `tests/text_digest_hour.py`, and `studio` be the
+        computer that recorded it. The text of the hour names a meeting, whose identifier has a part
+        of the computer's."""
+        self.studio = self.paired("studio", identifier=hour.CLIENT)
+        for _, pictures in itertools.groupby(hour.pictures(),
+                                             key=lambda picture: picture["recording"]):
+            # A recorder names a file by the second in which it begins, and the hour names each by
+            # its period.
+            pictures = list(pictures)
+            start = int(pictures[0]["from"])
+            begun = self.recorded(start, int(pictures[-1]["to"]))
+            moments = [[round(1000 * (picture[key] - start)) for key in ("at", "from", "to")]
+                       for picture in pictures]
+            self.texts.write(begun, ENGINE, size=SIZE, chosen=[[*moment, 1] for moment in moments],
+                             read=[[at, picture["lines"]]
+                                   for (at, _, _), picture in zip(moments, pictures)])
+        [meeting] = hour.asked()["computers"][0]["meetings"]
+        self.store.set_meetings("acme", self.studio.id, 0, [
+            {"start": meeting["start"], "end": meeting["end"], "sound": "0" * 64}])
+        self.store.mark_meeting("acme", meeting["id"], "ready")
 
     def delete(self, first: int, last: int, *clients) -> None:
         """Have a stretch deleted, as the owner does it."""

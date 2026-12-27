@@ -6,7 +6,6 @@ import unittest
 from unittest import mock
 
 from jobos import ring
-from jobos.server import store
 from jobos.server.text_search import TextError
 from tests.text_search_case import FAILED, T0, WAITS, Case
 
@@ -58,10 +57,9 @@ class GoingOn(Pages):
     def test_two_computers_that_show_the_same_at_the_same_times(self):
         """Of two places that end at one moment that of the smaller identifier comes first, also
         where an answer ends between the two."""
-        with mock.patch.object(store.secrets, "token_hex", side_effect=["b" * 12, "a" * 12]):
-            self.studio = self.paired("studio")
-            self.now += 1
-            laptop = self.paired("laptop")
+        self.studio = self.paired("studio", identifier="c_bbbbbbbbbbbb")
+        self.now += 1
+        laptop = self.paired("laptop", identifier="c_aaaaaaaaaaaa")
         for client in (self.studio, laptop):
             self.turns(23, client)
         for limit in (1, 7, 20):

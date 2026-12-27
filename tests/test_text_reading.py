@@ -3,13 +3,12 @@ recordings of each computer are read, what was deleted, and what the text of a s
 of."""
 
 import copy
-import itertools
 import random
 import unittest
 from unittest import mock
 
 from jobos import ring
-from jobos.server import digest, engines, store, text_engines, text_search
+from jobos.server import digest, engines, text_engines, text_search
 from tests import screen_text_rows
 from tests import text_digest_hour as hour
 from tests.text_search_case import FAILED, P, T0, WAITS, Case
@@ -595,25 +594,7 @@ class TheInventedHour(Reading):
 
     def setUp(self):
         super().setUp()
-        with mock.patch.object(store.secrets, "token_hex", return_value=hour.CLIENT[2:]):
-            self.studio = self.paired("studio")
-        for _, pictures in itertools.groupby(hour.pictures(),
-                                             key=lambda picture: picture["recording"]):
-            # A recorder names a file by the second in which it begins, and the hour names each by
-            # its period.
-            pictures = list(pictures)
-            start = int(pictures[0]["from"])
-            begun = self.recorded(start, int(pictures[-1]["to"]))
-            moments = [[round(1000 * (picture[key] - start)) for key in ("at", "from", "to")]
-                       for picture in pictures]
-            self.texts.write(begun, "example 1.0", size=[1920, 1080],
-                             chosen=[[*moment, 1] for moment in moments],
-                             read=[[at, picture["lines"]]
-                                   for (at, _, _), picture in zip(moments, pictures)])
-        [meeting] = hour.asked()["computers"][0]["meetings"]
-        self.store.set_meetings("acme", self.studio.id, 0, [
-            {"start": meeting["start"], "end": meeting["end"], "sound": "0" * 64}])
-        self.store.mark_meeting("acme", meeting["id"], "ready")
+        self.invented_hour()
 
     def told(self, begins: int, ends: int) -> str:
         return digest.tell(text_search.asked(

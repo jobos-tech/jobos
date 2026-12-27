@@ -74,13 +74,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     if start is None or end is None:
         raise TextError("bad_query", "start and end, the moments between which the text tells "
                                      "what stood on the screens, are required")
-    if end - start > LONGEST:
-        raise TextError("bad_query", f"end is at most {LONGEST // 3600} hours after start")
-    offset = _number(asked, "offset", -OFFSET, OFFSET, 0)
-    if start + 60 * offset < 0:
-        # Windows has no date for such a moment.
-        raise TextError("bad_query", "start is a moment before 1970 at that offset")
-    return 200, told(store, job, settings, start, end, now, offset, clients)
+    return 200, told(store, job, settings, start, end, now,
+                     _number(asked, "offset", -OFFSET, OFFSET, 0), clients)
 
 
 def found(store: Store, job: str, settings: dict, question: str, start: float | None = None,
@@ -96,7 +91,12 @@ def told(store: Store, job: str, settings: dict, start: float, end: float, now: 
          offset: int = 0, clients: Collection[str] | None = None) -> dict:
     """The answer of `activity`: `start`, `end` and `now`; `text` (`digest.tell`), whose times are
     those of a clock that is `offset` minutes from UTC; `meetings`, those that overlap the stretch,
-    the oldest first; and `reading`."""
+    the oldest first; and `reading`. A stretch longer than `LONGEST` is refused, and so is one that
+    begins before 1970 on that clock: Windows has no date for such a time."""
+    if end - start > LONGEST:
+        raise TextError("bad_query", f"one text covers {LONGEST // 3600} hours at the most")
+    if start + 60 * offset < 0:
+        raise TextError("bad_query", "a text begins in 1970 at the earliest")
     asked = text_search.asked(store, job, settings, start, end, now, offset, clients)
     return {"start": start, "end": end, "now": now, "text": digest.tell(asked),
             "meetings": sorted((meeting for computer in asked["computers"]

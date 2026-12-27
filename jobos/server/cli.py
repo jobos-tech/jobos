@@ -26,6 +26,7 @@ from jobos import autostart, files, logfile, paths, ring
 from jobos.server import deletion, meetings_cli, page, run, running, timeline
 from jobos.server import notes_cli
 from jobos.server import tasks_cli
+from jobos.server import text_cli
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import Store, StoreError, unusable
 
@@ -115,6 +116,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     meetings_cli.add_parsers(actions, _guarded)
     notes_cli.add_parsers(actions, _guarded)
     tasks_cli.add_parsers(actions, _guarded)
+    text_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
                                             "this computer")
@@ -500,10 +502,11 @@ def _agreed(terminal) -> bool:
     return answer.lower() in ("y", "yes")
 
 
-def _asked_stretch(args: argparse.Namespace, now: int) -> tuple[int, int]:
+def _asked_stretch(args: argparse.Namespace, now: int, *, cut: bool = False) -> tuple[int, int]:
     """The stretch that the words of `jobos server delete` ask for, in seconds since 1970: its
     first moment, and the one at which it ends. Raises `ValueError` for words that name none,
-    and for one that is not over at the moment `now`."""
+    and for one that is not over at the moment `now`. With `cut` one that has begun by then ends
+    there instead: a question about today can be asked before the day is over."""
     if args.last is not None:
         found = re.fullmatch("([0-9]+)([smh])", args.last)
         if found is None or not int(found[1]):
@@ -524,7 +527,9 @@ def _asked_stretch(args: argparse.Namespace, now: int) -> tuple[int, int]:
     if first >= now:
         raise ValueError(f"a stretch begins in the past, and {args.begin} is not")
     last = now if args.end is None else _moment(args.end)
-    if last > now:
+    if cut:
+        last = min(last, now)
+    elif last > now:
         raise ValueError(f"{args.end} is still to come. Without --to a stretch ends now")
     if last <= first:
         raise ValueError("--to has to be later than --from")

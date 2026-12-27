@@ -173,7 +173,7 @@ def progress(store: Store, job: str, settings: dict, now: float, start: float | 
     `screen_text.back_days` or `keep_days` say, its file was deleted for its age, or its computer is
     not read. `wordless` is how many have no word on the pictures that were read.
     """
-    back, keep = _days(settings, "back_days") or BACK_DAYS, _days(settings, "keep_days")
+    back, keep = back_days(settings), _days(settings, "keep_days")
     if start is None and end is None:
         start = int(now) - DAY * back
     skipped = text_engines.skipped(settings, store.clients())
@@ -238,6 +238,11 @@ def _begun(after: str | None) -> dict[str, float]:
     if not _NEXT.fullmatch(after):
         raise TextError("bad_query", "`next` is a word that an answer to the same search gave")
     return {client: int(at) / 1000 for client, at in (one.split(":") for one in after.split(","))}
+
+
+def back_days(settings: dict) -> int:
+    """How many days back recordings are read by themselves."""
+    return _days(settings, "back_days") or BACK_DAYS
 
 
 def _days(settings: dict, key: str) -> int:
