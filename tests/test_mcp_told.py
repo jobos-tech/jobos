@@ -24,13 +24,15 @@ def instructions(program):
 
 
 class Instructions(Served):
-    """They are what the plugin puts into the system prompt of a Hermes agent for the job."""
+    """They are what the plugin puts into the system prompt of a Hermes agent for the job, but for
+    the sentence about the plugin's skill."""
 
     def test_the_job_and_what_the_person_wrote_about_it(self):
         self.store.notes.write("acme", {"kind": "brief", "title": "Acme",
                                         "text": "Acme Ltd sells anvils.\nCaf\u00e9s buy them."})
         told = instructions(self.program())
-        self.assertEqual(told, section.text(hermes.settings(self.dirs, "acme")))
+        self.assertEqual(told, section.text(hermes.settings(self.dirs, "acme") | {"mcp": True}))
+        self.assertNotIn("jobos:evening", told)
         self.assertTrue(told.startswith("This agent works for the job Acme Ltd, whose short name "
                                         "on the JobOS server is `acme`. "), told)
         self.assertIn(section.INFORMATION, told)
@@ -38,7 +40,7 @@ class Instructions(Served):
 
     def test_a_job_that_has_no_brief(self):
         told = instructions(self.program(job="globex"))
-        self.assertEqual(told, section.text(hermes.settings(self.dirs, "globex")))
+        self.assertEqual(told, section.text(hermes.settings(self.dirs, "globex") | {"mcp": True}))
         self.assertTrue(told.startswith("This agent works for the job Globex, "), told)
         self.assertTrue(told.endswith("`jobos server brief globex FILE`."), told)
 
