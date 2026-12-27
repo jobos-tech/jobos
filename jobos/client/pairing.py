@@ -2,7 +2,8 @@
 
 The pairing is one private file. Beside it stands a flag file that the recorder watches: while
 the flag exists this computer is paired and may record. Removing the pairing removes the flag,
-and the recorder stops within one of its passes.
+and the recorder stops within one of its passes. A second flag pauses the recording while it
+exists (`paused_flag`).
 
 A third file notes for which server and job the ring was last recorded. It outlives the
 pairing, so that a later pairing can tell whether what is still in the ring is its own.
@@ -33,7 +34,41 @@ def paired_flag(dirs: paths.Dirs) -> Path:
 
 
 def paused_flag(dirs: paths.Dirs) -> Path:
+    """The flag of a pause. That it exists is all that the recorder and the reader of chats ask.
+    Its text says whose pause it is (`whose_pause`)."""
     return dirs.state / "paused"
+
+
+def whose_pause(dirs: paths.Dirs) -> str | None:
+    """Whose pause is in force: the text that `pause_for` was given, an empty one for the
+    person's own, None while recording is not paused."""
+    try:
+        return files.patiently(paused_flag(dirs).read_text, "utf-8", "replace")
+    except FileNotFoundError:
+        return None
+
+
+def pause_for(dirs: paths.Dirs, whose: str) -> bool:
+    """Pause recording for a work of JobOS, whose name `whose` the flag then holds. False where
+    it is paused already, and then that pause is left as it is. Whoever does the work ends its
+    pause (`end_pause_of`). Where that program is gone, another one can tell by the name that the
+    pause is not the person's, and end it.
+
+    The flag appears with its text in it. A program that is ended in between, or a disk that is
+    full, leaves none that would read as the person's.
+    """
+    flag = paused_flag(dirs)
+    if flag.exists():
+        return False
+    files.write_atomic(flag, whose)
+    return True
+
+
+def end_pause_of(dirs: paths.Dirs, whose: str) -> None:
+    """End the pause that `pause_for` made for `whose`. One that is the person's by now, or that
+    of another work, goes on."""
+    if whose_pause(dirs) == whose:
+        files.remove(paused_flag(dirs))
 
 
 def ring_dir(dirs: paths.Dirs) -> Path:

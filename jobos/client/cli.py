@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -259,7 +260,7 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
         return 0
     if not _agreed(_what_goes(found, first, last, known, now), yes):
         return 1
-    refused = None
+    refused, before = None, pairing.whose_pause(dirs)
     try:
         done = deletions.delete(dirs, first, last, known)
         entry = done.entry
@@ -277,7 +278,7 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
               "nothing of that time is sent, and the recorder goes on with it by itself.",
               file=sys.stderr)
         return 1
-    return _what_went(dirs, done, entry, refused)
+    return _what_went(dirs, done, entry, refused, before)
 
 
 def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
@@ -323,20 +324,17 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
     """What `jobos client delete` is about to delete of the stretch from `first` to `last`, and
     where. `found` is what this computer holds of it.
 
-    A recording goes as a whole, so what is said to go is wider than what was asked. Where a
-    recording here holds the first moment or the last, it tells how much wider. Where none does,
-    the server may have one that does, as it has most of what is older than some minutes. That
-    one begins with a period and ends with one, but for the seconds by which a recording goes on
-    into the next period.
+    A recording goes as a whole, so what is said to go is wider than what was asked. What is here
+    tells how much wider for a computer that is not paired. A server has most of what is older than
+    some minutes, and this computer does not know what that is. So with one the two moments are the
+    first and the last that a recording of the stretch can reach (`_reach`), or further ones that a
+    recording here has reached.
     """
-    begins = min([first, *(one.start for one in found)])
-    if known is not None and begins == first:
-        begins = max(0, (first - ring.LATE_SECONDS) // ring.PERIOD * ring.PERIOD)
-    ends = now
-    if last is not None and not deletions.being_written(found):
-        ends = max([last, *(one.until for one in found)])
-        if known is not None and ends == last:
-            ends = min(now, ring.period_end(last - 1))
+    begins, ends = (first, last or now) if known is None else _reach(first, last or now)
+    begins = max(0, min([begins, *(one.start for one in found)]))
+    if last is None or deletions.being_written(found):
+        ends = now
+    ends = min(now, max([ends, *(one.until for one in found)]))
     to = "now" if ends == now else describe.moment(ends, now)
     here = (f"{_number(found)} here ({_size(sum(one.size for one in found))})" if found
             else "no recordings here")
@@ -363,6 +361,17 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
     return " ".join([*said, "It cannot be undone."])
 
 
+def _reach(first: int, last: int) -> tuple[int, int]:
+    """The first and the last moment that a recording can hold which holds one from `first` up to
+    and not including `last`, where nobody knows when it ended (`ring.may_hold`)."""
+    begins, ends = first, last
+    while ring.may_hold(begins - 1, None, first, last):
+        begins -= 1
+    while ring.may_hold(last - 1, None, ends + 1, math.inf):
+        ends += 1
+    return begins, ends
+
+
 def _agreed(plan: str, yes: bool) -> bool:
     """Whether the person wants what `plan` says. With `yes` they have said so already."""
     from jobos.setup import Terminal        # which uses this module itself
@@ -387,11 +396,11 @@ def _agreed(plan: str, yes: bool) -> bool:
 
 
 def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Deletion,
-               refused: Exception | None) -> int:
+               refused: Exception | None, before: str | None) -> int:
     """Say what `jobos client delete` has deleted here and on the server, and what it has not.
-    `refused` is why the server did not take the request now. Returns the status of the
-    command."""
-    now, trouble = time.time(), []
+    `refused` is why the server did not take the request now, and `before` whose pause was in force
+    when the command began (`pairing.whose_pause`). Returns the status of the command."""
+    now, trouble, whose = time.time(), [], pairing.whose_pause(dirs)
     if done.removed:
         print(f"Deleted here: {_number(done.removed)} from "
               f"{describe.moment(min(one.start for one in done.removed), now)} to "
@@ -400,11 +409,14 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
         print("Nothing of that time was on this computer.")
     if done.kept:
         them = "it" if len(done.kept) == 1 else "them"
+        why = ("recording was allowed again before the recorder had closed its files"
+               if whose is None else "the recorder did not close its files within "
+                                     f"{deletions.CLOSE_SECONDS} seconds")
         trouble.append(
-            f"the recorder did not close its files within {deletions.CLOSE_SECONDS} seconds, so "
-            f"{' and '.join(one.path.name for one in done.kept)} {_was(done.kept)} not deleted: "
-            f"it may still be writing {them}. Nothing of {them} is sent, and recording stays "
-            "paused. To go on: `jobos client stop`, then the same command.")
+            f"{why}, so {' and '.join(one.path.name for one in done.kept)} {_was(done.kept)} not "
+            f"deleted: it may still be writing {them}. Nothing of {them} is sent, and the recorder "
+            f"deletes {them} as soon as it can. To go on at once: `jobos client stop`, then the "
+            "same command.")
     if done.failed:
         them = "it" if len(done.failed) == 1 else "them"
         names = ", ".join(f"{one.path} ({error.strerror or error})" for one, error in done.failed)
@@ -429,11 +441,14 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
             + ". The server still has its recordings of that time. While the recorder runs, it "
               "asks the server again by itself; `jobos client status` says as long as the "
               "deletion waits.")
-    if done.paused:
-        if not done.kept:
-            print("Recording goes on.")
-    elif pairing.paused_flag(dirs).exists():
-        print("Recording is paused, as it was before. `jobos client resume` allows it again.")
+    if deletions.pauses(whose):
+        print(describe.PAUSED_FOR_A_DELETION)
+    elif whose is not None:
+        how = ("because you paused it meanwhile" if before is None or deletions.pauses(before)
+               else "as it was before")
+        print(f"Recording is paused, {how}. `jobos client resume` allows it again.")
+    elif done.paused:
+        print("Recording goes on.")
     print("The logs of this computer are kept: they say when it recorded, and nothing of what it "
           "recorded.")
     for line in trouble:
@@ -485,7 +500,8 @@ def _status(args: argparse.Namespace) -> int:
                                installed=installed, paused=found["paused"]):
         print(line)
     if found["paused"]:
-        print("Recording is paused. `jobos client resume` allows it again.")
+        print(describe.PAUSED_FOR_A_DELETION if deletions.pauses(pairing.whose_pause(dirs))
+              else describe.PAUSED)
     still = None if known is None else run.standstill(dirs, known)
     if still is not None:
         print(still.why(known.server), still.waits(runs, time.time()))
@@ -517,8 +533,9 @@ def _starts_at_login() -> bool:
 
 def _pause(args: argparse.Namespace) -> int:
     dirs = paths.prepare(paths.dirs())
-    pairing.paused_flag(dirs).touch()
-    print("Recording is paused. `jobos client resume` allows it again.")
+    # Without a text, so that a pause which a deletion had made is the person's from now on.
+    files.write_atomic(pairing.paused_flag(dirs), "")
+    print(describe.PAUSED)
     return 0
 
 

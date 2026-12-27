@@ -47,6 +47,12 @@ _NOT_RECORDING = {
     "share_ended": "The recorder runs. The desktop has just ended the sharing of the screen.",
 }
 
+PAUSED = "Recording is paused. `jobos client resume` allows it again."
+PAUSED_FOR_A_DELETION = ("Recording is paused for a deletion. The recorder ends that pause by "
+                         "itself, as soon as it has closed its files and deleted what is to go.")
+"""What is said of a pause that is in force, of the person's own and of one that a deletion has
+made (`deletions.pauses`)."""
+
 _TAKES_A_PAUSE = ("recording", "consent_needed", "locked", "dark", "opening", "share_ended")
 """The gates that become `paused` once the recorder has looked again after a pause. A computer
 that is not paired, and one at whose screen nobody is logged in, keep their gate through a

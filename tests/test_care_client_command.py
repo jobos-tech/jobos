@@ -23,6 +23,8 @@ LOGS = ("The logs of this computer are kept: they say when it recorded, and noth
         "recorded.\n")
 GOES_ON = "Recording goes on.\n"
 PAUSED = "Recording is paused, as it was before. `jobos client resume` allows it again.\n"
+FOR_A_DELETION = ("Recording is paused for a deletion. The recorder ends that pause by itself, as "
+                  "soon as it has closed its files and deleted what is to go.\n")
 
 
 class Deletes(support.Computer):
@@ -100,12 +102,13 @@ class BesideARecorder(Deletes):
         self.assertEqual(self.clock.now - NOW, deletions.CLOSE_SECONDS)
         self.assertEqual(deletions.CLOSE_SECONDS, 20)
         self.assertEqual((status, out),
-                         (1, "\n" + self.here(4, T0 + 300, T0 + 899) + self.there() + LOGS))
+                         (1, "\n" + self.here(4, T0 + 300, T0 + 899) + self.there()
+                          + FOR_A_DELETION + LOGS))
         self.assertEqual(err, (
             f"jobos: the recorder did not close its files within 20 seconds, so {self.newest[0]} "
             f"and {self.newest[1]} were not deleted: it may still be writing them. Nothing of "
-            "them is sent, and recording stays paused. To go on: `jobos client stop`, then the "
-            "same command.\n"))
+            "them is sent, and the recorder deletes them as soon as it can. To go on at once: "
+            "`jobos client stop`, then the same command.\n"))
         self.assertEqual(self.in_the_ring(), [*self.before, *self.newest])
         self.assertTrue(self.flag.exists())
         entry = self.entry()
@@ -121,7 +124,8 @@ class BesideARecorder(Deletes):
             status, out, err = self.delete("--last", "10m")
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(out, "\n" + self.here(2, T0 + 900, NOW - 1)
-                         + "The server had nothing of that time.\n" + PAUSED + LOGS)
+                         + "The server had nothing of that time.\n" + FOR_A_DELETION + LOGS,
+                         "the first one's pause, which the recorder ends when it runs again")
         self.assertEqual(self.in_the_ring(), self.before)
 
     def test_a_stretch_in_the_past_that_touches_the_file_being_written(self):
@@ -287,11 +291,12 @@ class InUse(Deletes):
         """Whatever else could not be removed."""
         self.a_recorder_runs(closes_after=None)
         status, out, err = self.deletes(self.picture)
-        self.assertEqual((status, out),
-                         (1, "\n" + self.here(3, T0 + 300, T0 + 899) + self.there() + LOGS))
+        self.assertEqual((status, out), (1, "\n" + self.here(3, T0 + 300, T0 + 899)
+                                         + self.there() + FOR_A_DELETION + LOGS))
         kept, failed = err.splitlines()
         self.assertIn(f"so {self.newest[0]} and {self.newest[1]} were not deleted: ", kept)
-        self.assertIn(" Nothing of them is sent, and recording stays paused. To go on: ", kept)
+        self.assertIn(" Nothing of them is sent, and the recorder deletes them as soon as it can. "
+                      "To go on at once: ", kept)
         self.assertEqual(failed, (
             f"jobos: {self.root / self.picture} (in use) could not be deleted. Nothing of it is "
             "sent, and the recorder deletes it as soon as it can."))
@@ -535,16 +540,18 @@ class TheQuestion(Deletes):
         self.unchanged()
 
     def test_a_stretch_whose_recordings_are_with_the_server_is_widened_all_the_same(self):
-        """Nobody here knows them by name. They begin with a period and end with one."""
+        """Nobody here knows them by name. They begin with a period, and go on for up to ten
+        seconds after it has ended."""
         for name in (*self.before, *self.within):
             files.remove(self.root / name)
         for words, first, last, asked in (
                 (("--last", "10m"), T0 + 300, None, "begins earlier"),
-                (("--from", str(T0 + 400), "--to", str(T0 + 700)), T0 + 300, T0 + 900,
+                (("--from", str(T0 + 400), "--to", str(T0 + 700)), T0 + 300, T0 + 910,
                  "begins earlier and ends later"),
                 # The recording of the period before goes on for some seconds into the next.
-                (("--from", str(T0 + 300), "--to", str(T0 + 600)), T0, T0 + 600, "begins earlier"),
-                (("--from", str(T0 + 311), "--to", str(T0 + 601)), T0 + 300, T0 + 900,
+                (("--from", str(T0 + 300), "--to", str(T0 + 600)), T0, T0 + 610,
+                 "begins earlier and ends later"),
+                (("--from", str(T0 + 311), "--to", str(T0 + 601)), T0 + 300, T0 + 910,
                  "begins earlier and ends later")):
             with self.subTest(words):
                 self.delete(*words, types="n")
@@ -562,12 +569,16 @@ class TheQuestion(Deletes):
         self.assertIn("so it begins earlier and ends later than you asked. ", self.question)
 
     def test_what_is_here_of_the_first_moment_and_of_the_last_tells_how_much_wider_it_is(self):
-        """The recorder was started in the middle of a period, and ended in the middle of one."""
+        """The recorder was started in the middle of a period, and ended in the middle of one. A
+        server may have more of both periods than this computer, which does not know."""
         for name in self.in_the_ring():
             files.remove(self.root / name)
         self.recording("v", T0 + 320, ended=T0 + 599)
         self.recording("v", T0 + 600, ended=T0 + 777)
         self.recording("v", T0 + 1000)
+        self.delete("--from", str(T0 + 400), "--to", str(T0 + 700), types="n")
+        self.assertIn(f" from {self.at(T0 + 300)} to {self.at(T0 + 910)}: ", self.question)
+        pairing.clear(self.dirs)
         self.delete("--from", str(T0 + 400), "--to", str(T0 + 700), types="n")
         self.assertIn(f" from {self.at(T0 + 320)} to {self.at(T0 + 777)}: ", self.question)
 
@@ -581,11 +592,12 @@ class TheQuestion(Deletes):
     def test_the_end_of_a_period_that_is_not_over_is_now(self):
         for name in self.in_the_ring():
             files.remove(self.root / name)
-        self.delete("--from", str(T0 + 910), "--to", str(T0 + 920), types="n")
+        self.delete("--from", str(T0 + 911), "--to", str(T0 + 920), types="n")
         self.assertIn(f" from {self.at(T0 + 900)} to now: no recordings here, ", self.question)
 
     def test_the_newest_of_a_recorder_that_does_not_run_ends_where_it_was_written_last(self):
         """Nobody writes it, so what is deleted does not reach to now."""
+        pairing.clear(self.dirs)
         self.clock.now = NOW + 7200
         self.delete("--from", str(T0 + 960), "--to", str(T0 + 1000), types="n")
         self.assertIn(f" from {self.at(T0 + 900)} to {self.at(NOW - 1)}: 2 rec", self.question)

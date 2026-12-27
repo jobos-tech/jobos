@@ -9,6 +9,10 @@ Two things are to do, and neither waits for the other. What is still on this com
 (`delete`), and the server of the pairing that the deletion was made for is asked to delete the
 same stretch (`ask`). `jobos client delete` does both at once. The upload loop goes on with what
 is left, at the start of each of its passes (`go_on`).
+
+A recorder that writes a recording of the stretch is made to close it by a pause. The flag of that
+pause holds the deletion's identifier, so the loop can end it where the command is gone, and nobody
+ends the person's own with it.
 """
 
 from __future__ import annotations
@@ -196,6 +200,11 @@ def add(dirs: paths.Dirs, first: int, last: int | None,
     return made
 
 
+def pauses(whose: str | None) -> bool:
+    """Whether the pause that has this text (`pairing.whose_pause`) was made for a deletion."""
+    return whose is not None and _IDENTIFIER.fullmatch(whose) is not None
+
+
 def note(dirs: paths.Dirs, entry: Deletion, **changed) -> Deletion:
     """Change these fields of `entry`, and return it as it is now. What another program has
     changed of it since it was read stays. An entry that is kept no longer is not brought back,
@@ -275,8 +284,8 @@ class Cleared:
     failed: list[tuple[Held, OSError]]
     """Those that the system did not remove, each with its error."""
     paused: bool = False
-    """Whether recording was paused for it. That pause is in force as long as something is kept, and
-    has ended otherwise."""
+    """Whether recording was paused for it. That pause goes on where something is kept, and has
+    ended otherwise. The person can have ended it before, or made it their own."""
 
 
 def held(dirs: paths.Dirs, first: int, last: int | None = None) -> list[Held]:
@@ -344,47 +353,45 @@ def delete(dirs: paths.Dirs, first: int, last: int | None,
     None, and remove what this computer holds of it. The request to the server of `current` then
     waits for `ask`.
 
-    Where a recorder may be writing a recording of the stretch, recording is paused as `jobos
-    client pause` pauses it, until the recorder has closed its files. A pause that is there
-    already is left as it is, and one that was made here ends then. The recording that begins
-    after it is named by no earlier second than that in which the stretch ends.
+    Where a recorder may be writing a recording of the stretch, recording is paused in the name of
+    this deletion until the recorder has closed its files. A pause that is there already is left as
+    it is, and one that was made here ends then, unless the person has made it their own. The
+    recording that begins after it is named by no earlier second than that in which the stretch
+    ends.
 
     A recording that the system does not remove, because another program has it open, does not
     keep recording paused: no writer has it open any more. The entry notes that (`Deletion.shut`)
     and covers the recording, and the upload loop removes it once it is free.
 
-    A recorder that does not close its files within `CLOSE_SECONDS` keeps the newest of each
-    track. The pause stays then, and so does the entry with the stretch as it was asked: nothing
-    of it is delivered, and the upload loop removes it once the files are closed.
+    A recorder that does not close its files within `CLOSE_SECONDS`, or that is allowed to record
+    again before it has, keeps the newest of each track. The entry stays then with the stretch as
+    it was asked, and so does the pause: nothing of the stretch is delivered, and the upload loop
+    removes it once the files are closed, and ends the pause (`go_on`).
     """
     entry = add(dirs, first, last, current)
-    flag = pairing.paused_flag(dirs)
     now, found = int(time.time()), held(dirs, first, last)
     maybe_open = any(one.ended is None for one in found)
     waits = being_written(found)
-    paused = waits and not flag.exists()
     try:
-        if paused:
-            flag.touch()
+        paused = waits and pairing.pause_for(dirs, entry.id)
         if not maybe_open and last is None:
             # A recorder can begin a file at any moment. That one is not of the stretch.
             entry = note(dirs, entry, last=now)
         cleared = clear(dirs, entry, closed=_closed_in_time(dirs) if waits else maybe_open)
     except BaseException:
-        if paused:
-            files.remove(flag)
+        pairing.end_pause_of(dirs, entry.id)
         raise
-    if paused and not cleared.kept:
-        files.remove(flag)
+    if not cleared.kept:
+        pairing.end_pause_of(dirs, entry.id)
     return replace(cleared, paused=paused)
 
 
 def _closed_in_time(dirs: paths.Dirs) -> bool:
     """Wait until the recorder has closed its files for the pause that is in force. False where
-    it has not after `CLOSE_SECONDS`."""
+    it has not after `CLOSE_SECONDS`, and at once where that pause has ended."""
     until = time.monotonic() + CLOSE_SECONDS
     while not run.closed_for_a_pause(dirs):
-        if time.monotonic() >= until:
+        if time.monotonic() >= until or not pairing.paused_flag(dirs).exists():
             return False
         time.sleep(0.25)
     return True
@@ -507,8 +514,8 @@ def give_up(dirs: paths.Dirs, left: list[Deletion]) -> list[Deletion]:
 def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
           closed: bool) -> None:
     """Go on with each deletion that is not finished: remove again what is still here, and send
-    each request that waits, once. For the start of a pass of the upload loop, which then delivers
-    whatever no deletion covers.
+    each request that waits, once. Then end the pause that a command has left behind. For the start
+    of a pass of the upload loop, which then delivers whatever no deletion covers.
 
     `current` is the pairing in force and `api` its server, both None on a computer that is not
     paired. `closed` is what `clear` takes. A request that the server does not take now raises
@@ -517,7 +524,7 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
     """
     away = False
     for entry in entries(dirs):
-        if 0 <= time.time() - entry.asked < AT_WORK_SECONDS:
+        if _at_work(entry):
             continue
         if entry.here:
             if entry.last is None and not closed and not pairing.paused_flag(dirs).exists():
@@ -540,6 +547,25 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
                 run.log.info("the server has carried out a deletion that had waited"
                              if entry.request == DONE else
                              f"the server refuses a deletion for good ({entry.reason})")
+    _end_a_pause_left_behind(dirs)
     if any(entry.over(time.time()) for entry in entries(dirs)):
         with _alone(dirs):
             _write(dirs, entries(dirs))
+
+
+def _at_work(entry: Deletion) -> bool:
+    """Whether the command that asked for it may still be at work with it."""
+    return 0 <= time.time() - entry.asked < AT_WORK_SECONDS
+
+
+def _end_a_pause_left_behind(dirs: paths.Dirs) -> None:
+    """End the pause that a deletion has made, where nothing waits for it any more: its command is
+    gone, and the recorder has closed every recording of the stretch or none is left. The pause of a
+    deletion that is not in the list ends as well: that one is done, or its entry was lost. The flag
+    is read before the list, because a command writes its entry down before it pauses."""
+    whose = pairing.whose_pause(dirs)
+    if not pauses(whose):
+        return
+    entry = next((one for one in entries(dirs) if one.id == whose), None)
+    if entry is None or not _at_work(entry) and (entry.shut or not entry.here):
+        pairing.end_pause_of(dirs, whose)

@@ -309,17 +309,24 @@ def closed_for_a_pause(dirs: paths.Dirs) -> bool:
     So does a status that was not written after the pause began. A recorder that said that
     its writers are stopped, as it does while the screen is locked, may have started them
     since, and says so only at the end of its pass.
+
+    A recorder whose settings name a ring of another place, and no file for its status, writes
+    its status into the default ring. So that one is looked at as well.
     """
-    flag, said = pairing.paused_flag(dirs), pairing.ring_dir(dirs) / "status.json"
-    try:
-        if said.stat().st_mtime_ns <= flag.stat().st_mtime_ns:
-            return False
-    except OSError:
-        return False
-    status = files.read_json(said)
-    return isinstance(status, dict) and all(
-        (status.get(track) or {}).get("state") in ("no_signal", "stopped")
-        for track in ("video", "audio"))
+    flag = pairing.paused_flag(dirs)
+    for place in (pairing.ring_dir(dirs), dirs.data / "ring"):
+        said = place / "status.json"
+        try:
+            if said.stat().st_mtime_ns <= flag.stat().st_mtime_ns:
+                continue
+        except OSError:
+            continue
+        status = files.read_json(said)
+        if isinstance(status, dict) and all(
+                (status.get(track) or {}).get("state") in ("no_signal", "stopped")
+                for track in ("video", "audio")):
+            return True
+    return False
 
 
 def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
