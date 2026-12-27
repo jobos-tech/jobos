@@ -1,7 +1,8 @@
 """What the tools say where they do not give what was asked for: JobOS could not do its work, or
 the answer is no. Each is asked for in both ways in which an agent has the tools, through the
 plugin's handler as Hermes calls it and through `jobos mcp`, beside a stand-in for the server. What
-`jobos_search` says by itself is held in `test_hermes_plugin_words_search`."""
+the two tools for the words on the screens say by themselves is held by the tests of each,
+`test_hermes_plugin_words_activity` and `test_hermes_plugin_words_search`."""
 
 import json
 import os
@@ -157,6 +158,7 @@ FAILURES = (
           answers={(method, JOB + path): NO_JOB}, more={"code": "no_job"})
       for tool, args, method, path in (
           ("jobos_timeline", {}, "GET", "/timeline"),
+          ("jobos_activity", {}, "GET", "/activity"),
           ("jobos_search", {"words": "found"}, "GET", "/search"),
           ("jobos_screen", {}, "GET", "/segments"),
           ("jobos_screen", AT, "GET", "/frame"), ("jobos_meetings", {}, "GET", "/meetings"),

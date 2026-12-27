@@ -50,7 +50,7 @@ def local(seconds):
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-EVERY_TOOL = (("jobos_computers", {}), ("jobos_timeline", {}),
+EVERY_TOOL = (("jobos_computers", {}), ("jobos_timeline", {}), ("jobos_activity", {}),
               ("jobos_search", {"words": "found"}), ("jobos_screen", {}),
               ("jobos_meetings", {}), ("jobos_transcript", {"meeting": "m"}),
               ("jobos_recall", {}),

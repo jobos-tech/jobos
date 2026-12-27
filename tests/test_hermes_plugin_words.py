@@ -80,7 +80,8 @@ class Noting:
 
 def clock_at(moment):
     """The plugin's tools for the words at a moment that the function `moment` gives."""
-    return mock.patch.object(words, "time", types.SimpleNamespace(time=moment))
+    return mock.patch.object(words, "time", types.SimpleNamespace(
+        time=moment, localtime=time.localtime))
 
 
 class BesideTheServer(Served):

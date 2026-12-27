@@ -1,4 +1,5 @@
-"""The tool for the words that stood on the recorded screens: `search` finds when they stood there.
+"""The two tools for the words that stood on the recorded screens: `activity` says what stood there
+between two moments, and `search` finds when words stood there.
 
 Where a recognizer is installed, the server reads the words on the recorded screens some minutes
 after they were recorded. With each answer about them it says what it knows of the time that was
@@ -15,6 +16,13 @@ import time
 
 from . import tools
 from .tools import No, Server, answering, server_of
+
+MINUTES = 24 * 60
+"""How many minutes up to now `jobos_activity` is asked for at the most."""
+
+LONGEST = 25 * 3600
+"""How many seconds one text of the server covers at the most, the longest day there is. It is the
+number of `jobos.server.text_api`, which this directory cannot import where Hermes has it."""
 
 TEXT = 200
 """How many characters of a title and of a line are told of a place at the most."""
@@ -40,6 +48,56 @@ KINDS = {"unread": "The words of these times{of} are not read",
          "deleted": "These times{of} were deleted at a person's word"}
 """What a note says of the lists of times that the server gives for each computer, in this order.
 `{of}` is the place of the computer's name."""
+
+
+@answering
+def activity(settings: dict, args: dict) -> dict:
+    server = server_of(settings)
+    begins, ends = _up_to_now(args, int(time.time()))
+    known = server.clients(ended=True)
+    chosen = tools._client(server, args.get("computer"), known)
+    told = json.loads(server.about_job(
+        "activity", start=_asked(begins), end=_asked(ends), offset=_offset(ends),
+        client=[client["id"] for client in chosen] if chosen else None))
+    _refuse_unread(told["reading"])
+    return {"job": server.job, "from": tools._local(begins), "to": tools._local(ends),
+            "now": tools._local(told["now"]), "text": told["text"],
+            "note": _note(told["reading"], _called(server, known) if _several(known) else {},
+                          ends, told["now"])}
+
+
+def _up_to_now(args: dict, now: int) -> tuple[float, float]:
+    """The stretch that `jobos_activity` is asked for, which ends at `now` at the latest: the last
+    `minutes`, or from `from` to `to`, and the last hour where none of the three is given."""
+    between = [name for name in ("from", "to") if args.get(name)]
+    if args.get("minutes") not in (None, ""):
+        if between:
+            raise No("`minutes` is the time up to now, and goes with neither `from` nor `to`.")
+        minutes = tools._number(args["minutes"])
+        if not 1 <= minutes <= MINUTES:
+            raise No(f"`minutes` is a whole number from 1 to {MINUTES}.")
+        return now - 60 * minutes, now
+    if not between:
+        return now - 3600, now
+    if "from" not in between:
+        raise No("`to` goes with `from`, the moment at which the stretch begins.")
+    begins, ends = _stretch(args)
+    ends = now if ends is None else min(ends, now)
+    if begins >= now:
+        # A model can take another day for today.
+        clock = tools._local(now)
+        raise No(f"`from` is {args['from']!r}, and this computer's clock reads {clock}: give a "
+                 "moment that lies before that.", now=clock)
+    if ends - begins > LONGEST:
+        raise No(f"One answer covers {LONGEST // 3600} hours at the most, and from `from` to `to` "
+                 "are more. Ask for a longer time in parts.")
+    return begins, ends
+
+
+def _offset(moment: float) -> int:
+    """How far this computer's clock is from UTC at a moment, in whole minutes. The server writes
+    the times of a text by it."""
+    return time.localtime(moment).tm_gmtoff // 60
 
 
 @answering

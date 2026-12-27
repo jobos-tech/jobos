@@ -4,6 +4,7 @@ that runs here."""
 
 import json
 import os
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -122,6 +123,8 @@ class Calls(Served):
         record = {"kind": "day", "day": "2026-03-14", "title": "A day", "text": "It was recorded."}
         # Each with the key of its answer that says that something was found or done.
         asked = {"jobos_computers": ({}, "computers"), "jobos_timeline": ({"days": 2}, "stretches"),
+                 "jobos_activity": ({"from": plugin.local(self.t0),
+                                     "to": plugin.local(self.t0 + 170)}, "text"),
                  "jobos_search": ({"words": "aisle"}, "places"),
                  "jobos_meetings": ({"days": 2}, "meetings"),
                  "jobos_transcript": ({"meeting": meeting}, "text"),
@@ -134,7 +137,9 @@ class Calls(Served):
         for name, (args, found) in asked.items():
             with self.subTest(tool=name):
                 text, failed = self.call(program, name, args)
-                self.assertEqual(text, self.by_the_plugin(program, name, args))
+                # Between the two calls the clock goes on, which `jobos_activity` tells.
+                self.assertEqual(*(re.sub(r'"now": "[^"]+"', "", one) for one in (
+                    text, self.by_the_plugin(program, name, args))))
                 self.assertTrue(json.loads(text).get(found), text)
                 self.assertIs(failed, False)
         self.assertEqual(program.end(), (0, b"", ""))

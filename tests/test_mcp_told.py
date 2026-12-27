@@ -84,7 +84,7 @@ class Hints(Case):
     def test_one_tool_writes_and_the_others_only_read(self):
         self.assertEqual(self.hints(), {
             "jobos_computers": {"readOnlyHint": True}, "jobos_timeline": {"readOnlyHint": True},
-            "jobos_search": {"readOnlyHint": True},
+            "jobos_activity": {"readOnlyHint": True}, "jobos_search": {"readOnlyHint": True},
             "jobos_screen": {"readOnlyHint": True}, "jobos_meetings": {"readOnlyHint": True},
             "jobos_transcript": {"readOnlyHint": True}, "jobos_recall": {"readOnlyHint": True},
             "jobos_remember": {"readOnlyHint": False}})

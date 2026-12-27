@@ -9,6 +9,7 @@ tags: [recording, screen, timeline, meetings, notes, search]
 provides_tools:
   - jobos_computers
   - jobos_timeline
+  - jobos_activity
   - jobos_search
   - jobos_screen
   - jobos_meetings
