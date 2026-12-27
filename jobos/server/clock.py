@@ -1,6 +1,10 @@
 """The clock of a job: which moment a date and time is, when a day begins and which hours it has,
 and how a moment is written.
 
+`of` gives it: by the rules of the time zone that somebody set for the job (`job_settings`), and by
+this computer's own clock where the job has none. Where this computer does not know the rules of the
+zone, it is this computer's own clock as well, and `Clock.said` says so.
+
 All of it is reckoned from one function, `Clock.offset`, which says how far the clock is from UTC at
 a moment. Clocks are put forward and back, so a day can have 23 or 25 hours, and a time on the clock
 can be no moment or two:
@@ -20,12 +24,15 @@ Linux container can have neither, and then JobOS knows `UTC` alone.
 from __future__ import annotations
 
 import re
+import time
 import zoneinfo
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise
 from typing import Callable
+
+from jobos.server import engines
 
 FURTHEST = 15 * 3600
 """No clock is further from UTC than this, and none is changed twice within twice that time. So the
@@ -54,8 +61,7 @@ def checked(name: str) -> tuple[str, bool]:
     wanted = named(name).lower()
     if wanted == "utc":
         return "UTC", True
-    # Some Pythons count `localtime` among the names, which is this computer's own setting.
-    zones = {zone.lower(): zone for zone in zoneinfo.available_timezones() - {"localtime"}}
+    zones = {zone.lower(): zone for zone in _database()}
     if zones and wanted not in zones:
         raise _no_zone(name)
     return zones.get(wanted, name), bool(zones)
@@ -63,6 +69,40 @@ def checked(name: str) -> tuple[str, bool]:
 
 def _no_zone(name: str) -> ValueError:
     return ValueError(f"no time zone is called {name}; names look like UTC or Region/City")
+
+
+def _database() -> set[str]:
+    """The names of the zones whose rules this computer has, none where it has no database."""
+    # Some Pythons count `localtime` among them, which is this computer's own setting.
+    return zoneinfo.available_timezones() - {"localtime"}
+
+
+def of(store, job: str) -> Clock:
+    """The clock of a job, whose settings `store` holds: the server's records."""
+    name = store.job_settings.all(job)["zone"]
+    rules = _rules(name) if name else None
+    return Clock(job, name, rules is not None, rules or _own)
+
+
+def _rules(name: str) -> Callable[[float], int] | None:
+    """The offset at a moment by the rules of a zone, None where they are not known here."""
+    if name == "UTC":
+        return lambda seconds: 0
+    try:
+        zone = zoneinfo.ZoneInfo(named(name))
+    except Exception:
+        # The name has not the form of one, no database here has the zone, or its file is damaged.
+        return None
+    return lambda seconds: int(_utc(seconds).astimezone(zone).utcoffset().total_seconds())
+
+
+def _own(seconds: float) -> int:
+    """The offset of this computer's own clock at a moment. For a moment of which the system gives
+    no local time, as Windows for those before 1970, it is that of the first with one."""
+    try:
+        return time.localtime(seconds).tm_gmtoff
+    except (OSError, OverflowError, ValueError):
+        return time.localtime(0).tm_gmtoff
 
 
 def _utc(seconds: float) -> datetime:
@@ -100,6 +140,29 @@ class Clock:
     def at(self, seconds: float) -> datetime:
         """The date and time that the clock shows at a moment, with the offset of that moment."""
         return _utc(seconds).astimezone(timezone(timedelta(seconds=self.offset(seconds))))
+
+    def said(self) -> str:
+        """Whose clock the times are by, as the last line of what a command prints of them. Nothing
+        where the job has no zone."""
+        if self.name is None:
+            return ""
+        if self.known:
+            return f"Times are {self.job}'s clock, {self.name}."
+        lacks = (f"its database of time zones does not have {self.name}" if _database() else
+                 f"it has no database of time zones and does not know {self.name}")
+        return f"Times are this computer's clock: {lacks}."
+
+    def lacking(self) -> str | None:
+        """What somebody has to know who sets a zone on a computer without a database of zones,
+        and how to bring it one. None where there is a database, and where the job has no zone or
+        one that is known all the same."""
+        if self.name is None or self.known or _database():
+            return None
+        lacks = ("This computer has no database of time zones, so JobOS could not check the name. "
+                 "The page shows the job's times in it. The commands and the agent go by this "
+                 "computer's clock until the package tzdata is installed beside JobOS: "
+                 + engines.line_for("tzdata"))
+        return " ".join(filter(None, [lacks, engines._left_out(), engines.before_install()]))
 
     def date(self, seconds: float) -> date:
         return self.at(seconds).date()

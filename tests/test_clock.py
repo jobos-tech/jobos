@@ -3,13 +3,22 @@
 A text with an offset is built from the numbers of that file. No test asks which zone the machine
 has that runs it."""
 
+import contextlib
+import struct
+import tempfile
+import time
 import unittest
 import zoneinfo
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
-from jobos.server.clock import Clock, Hour, checked, named
+from jobos.server import engines
+from jobos.server.clock import Clock, Hour, checked, named, of
+from jobos.server.store import Store
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
+from tests.test_text_cli import clocks_that_change
 
 HOUR, DAY = 3600, 86400
 CASE = {case.name: case for case in CASES}
@@ -330,6 +339,44 @@ def database(*names):
     return mock.patch.object(zoneinfo, "available_timezones", return_value=set(names))
 
 
+def zone_file(case):
+    """The clock of a case as a file of a database of time zones (RFC 8536, the first version)."""
+    changes = [] if case.change is None else [case.change]
+    offsets = [case.before, case.after][:len(changes) + 1]
+    return b"".join([
+        b"TZif", bytes(16), struct.pack(">6l", 0, 0, 0, len(changes), len(offsets), 4),
+        *(struct.pack(">l", change) for change in changes), bytes(range(1, len(offsets))),
+        *(struct.pack(">lbb", offset, 0, 0) for offset in offsets), b"-00\0"])
+
+
+@contextlib.contextmanager
+def zones(files):
+    """This computer with a database of time zones that has these files, each by its name. Python
+    reads them by itself, on every system. A `tzdata` package that is installed stays in reach."""
+    with tempfile.TemporaryDirectory() as root:
+        for name, content in files.items():
+            Path(root, name).parent.mkdir(exist_ok=True)
+            Path(root, name).write_bytes(content)
+        try:
+            zoneinfo.reset_tzpath(to=[root])
+            zoneinfo.ZoneInfo.clear_cache()
+            yield
+        finally:
+            zoneinfo.reset_tzpath()
+            zoneinfo.ZoneInfo.clear_cache()
+
+
+def own_clock(case):
+    """This computer's own clock is that of a case, and the system refuses to give a local time
+    before 1970, as Windows does."""
+    def localtime(seconds):
+        if seconds < 0:
+            raise OSError(22, "Invalid argument")
+        return SimpleNamespace(tm_gmtoff=case.offset(seconds))
+
+    return mock.patch.object(time, "localtime", localtime)
+
+
 class TheNameOfAZone(unittest.TestCase):
     def refused(self, ask, name):
         with self.assertRaises(ValueError) as caught:
@@ -388,6 +435,130 @@ class TheNameOfAZone(unittest.TestCase):
                 self.assertEqual(checked(name), (name, False))
         with database("localtime"):
             self.assertEqual(checked("Nowhere/Town"), ("Nowhere/Town", False))
+
+
+class TheClockOfAJob(unittest.TestCase):
+    MOMENT = 1773483300
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(Path(tmp.name) / "records.sqlite3")
+        self.addCleanup(self.store.close)
+        for job in ("acme", "globex"):
+            self.store.add_job(job)
+
+    def given(self, zone):
+        """The clock of `acme`, whose records have this zone, whatever a command would say of it."""
+        with self.store.transaction() as db:
+            db.execute("INSERT OR REPLACE INTO job_settings VALUES ('acme', 'zone', ?, 5.0, 1)",
+                       (zone,))
+        return of(self.store, "acme")
+
+    def assertGoesByThisComputer(self, by, case):
+        """That a clock is the one of `case`, which `own_clock` gave to this computer."""
+        self.assertEqual((by.job, by.known), ("acme", False))
+        for moment in (self.MOMENT, case.change - 1, case.change):
+            self.assertEqual(by.written(moment, sure=True), case.written(moment))
+
+    def test_a_zone_that_is_known_gives_the_numbers_of_its_rules(self):
+        for case in CASES:
+            with self.subTest(case=case.name), zones({"Nowhere/Town": zone_file(case)}):
+                self.store.job_settings.change("acme", {"zone": "nowhere/town"}, "command")
+                by, day = of(self.store, "acme"), date.fromisoformat(case.day)
+                self.assertEqual((by.job, by.name, by.known), ("acme", "Nowhere/Town", True))
+                self.assertEqual((by.day(day), [one.start for one in by.hours(day)]),
+                                 ((case.begins, case.ends), [one.start for one in case.hours]))
+                for moment in (case.begins, case.ends - 0.5, case.change or 0,
+                               (case.change or 1) - 1):
+                    self.assertEqual(by.offset(moment), case.offset(moment))
+                    self.assertIs(type(by.offset(moment)), int)
+                self.assertEqual(by.said(), "Times are acme's clock, Nowhere/Town.")
+                self.assertIsNone(by.lacking())
+                self.assertIsNone(of(self.store, "globex").name, "another job has another clock")
+
+    def test_utc_needs_no_database(self):
+        with own_clock(FORWARD), database(), mock.patch.object(zoneinfo, "ZoneInfo") as asked:
+            by = self.given("UTC")
+            self.assertEqual((by.name, by.known), ("UTC", True))
+            self.assertEqual(by.written(self.MOMENT, sure=True), "2026-03-14 10:15:00 +00:00")
+            self.assertEqual(by.said(), "Times are acme's clock, UTC.")
+            self.assertIsNone(by.lacking())
+        asked.assert_not_called()
+
+    @DATABASE
+    def test_a_zone_of_the_system_is_on_the_right_side_of_utc(self):
+        """The sign in the name of this zone is the reverse of its offset's."""
+        by = self.given(NOBODYS_ZONE)
+        behind = int(NOBODYS_ZONE.partition("+")[2])
+        self.assertEqual(by.offset(self.MOMENT), -behind * HOUR)
+        self.assertEqual(by.at(self.MOMENT).replace(tzinfo=None),
+                         datetime(2026, 3, 14, 10, 15) - timedelta(hours=behind))
+        self.assertTrue(by.known)
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "this system has no zone for one program alone")
+    def test_without_a_zone_it_is_the_clock_that_this_computer_shows(self):
+        with clocks_that_change():
+            by = of(self.store, "acme")
+            for month, hour in ((3, 10), (7, 11)):
+                moment = wall(f"2026-{month:02}-14T10:15")
+                self.assertEqual(by.written(moment), f"2026-{month:02}-14 {hour}:15:00")
+                self.assertEqual(by.at(moment), datetime.fromtimestamp(moment).astimezone())
+            self.assertEqual(len(by.turns(wall("2026-01-01"), wall("2027-01-01"))), 2)
+
+    def test_without_a_zone_nothing_is_said_of_the_clock_and_no_database_is_missed(self):
+        with own_clock(FORWARD), database():
+            for by in (of(self.store, "acme"), self.given("")):
+                self.assertIsNone(by.name)
+                self.assertGoesByThisComputer(by, FORWARD)
+                self.assertEqual((by.said(), by.lacking()), ("", None))
+
+    def test_a_moment_for_which_the_system_has_no_local_time_has_the_offset_of_the_first_that_has(
+            self):
+        """The offsets that hold fifteen hours before and after a time are looked up for it, and
+        for one on the first day of 1970 the first of them lies before that day."""
+        with own_clock(FORWARD):
+            by = of(self.store, "acme")
+            self.assertEqual(by.day(date(1970, 1, 1)), (-FORWARD.before, DAY - FORWARD.before))
+            self.assertEqual(by.written(0), shown(FORWARD, 0))
+            self.assertEqual(by.moment("1970-01-01T05:00"), 5 * HOUR - FORWARD.before)
+
+    def test_a_zone_that_the_database_does_not_have_leaves_the_job_on_this_computers_clock(self):
+        """The records came from another computer, or a file of the database is damaged."""
+        files = {"Nowhere/Village": zone_file(BACK), "Nowhere/Damaged": b"TZif",
+                 "Nowhere/Empty": b""}
+        with own_clock(FORWARD), zones(files):
+            for name in ("Nowhere/Town", "Nowhere/Damaged", "Nowhere/Empty", "Nowhere"):
+                with self.subTest(name=name):
+                    by = self.given(name)
+                    self.assertEqual(by.name, name)
+                    self.assertGoesByThisComputer(by, FORWARD)
+                    self.assertEqual(by.said(), "Times are this computer's clock: its database of "
+                                                f"time zones does not have {name}.")
+                    self.assertIsNone(by.lacking(), "a package would not help")
+
+    def test_a_zone_name_in_the_records_that_leads_to_another_file_opens_none(self):
+        with own_clock(FORWARD), mock.patch.object(zoneinfo, "ZoneInfo") as asked:
+            for name in filter(None, OTHER_FILES):
+                with self.subTest(name=name):
+                    self.assertGoesByThisComputer(self.given(name), FORWARD)
+            asked.assert_not_called()
+
+    def test_without_a_database_the_sentence_names_the_line_that_installs_one(self):
+        with own_clock(FORWARD), database():
+            by = self.given("Nowhere/Town")
+            self.assertGoesByThisComputer(by, FORWARD)
+            self.assertEqual(by.said(), "Times are this computer's clock: it has no database of "
+                                        "time zones and does not know Nowhere/Town.")
+            lacks = ("This computer has no database of time zones, so JobOS could not check the "
+                     "name. The page shows the job's times in it. The commands and the agent go "
+                     "by this computer's clock until the package tzdata is installed beside "
+                     f"JobOS: {engines.line_for('tzdata')}")
+            for left_out, before, said in ((None, None, lacks), ("One.", None, f"{lacks} One."),
+                                           ("One.", "Two.", f"{lacks} One. Two.")):
+                with mock.patch.multiple(engines, _left_out=lambda: left_out,
+                                         before_install=lambda: before):
+                    self.assertEqual(by.lacking(), said)
 
 
 if __name__ == "__main__":
