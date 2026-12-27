@@ -550,6 +550,15 @@ class Records(Finishing):
         self.assertIn(f"\nThe server's records in {path} are brought to the form of this JobOS "
                       "now. A JobOS older than this one cannot open them afterward.\n", out)
 
+    def test_beside_an_older_server_that_goes_on_they_are_brought_to_the_form_as_well(self):
+        """As by every other command of the installed JobOS that opens them."""
+        path = self.records(form=3)
+        self.set_up(by="hand")
+        self.installed = NEW
+        out = self.finish()
+        self.assertEqual((self.form(path), self.events), (store.SCHEMA, []))
+        self.assertIn(f"The server was started by hand and goes on with JobOS {OLD}. ", out)
+
     def test_nothing_is_said_of_records_that_have_the_form_already(self):
         self.records()
         self.updated()

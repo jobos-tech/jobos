@@ -690,7 +690,11 @@ class _Finish:
 
     def open_records(self) -> str | None:
         """Open the server's records, which brings them to the form of this JobOS. Returns why no
-        server can be started on them, and None where one can."""
+        server can be started on them, and None where one can.
+
+        A server of an older JobOS that a person started goes on with them in that form. Every
+        command of this JobOS that opens the records leaves it in the same place, and what such a
+        server writes without a number gets one at the next opening (`store.Store._number`)."""
         path = run.store_path(self.dirs)
         if not path.exists():
             return None
