@@ -66,6 +66,7 @@ import time
 from pathlib import Path
 
 from jobos import files, paths
+from jobos.client import pairing
 from jobos.client.recorder import helper, helper_environment
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
@@ -610,7 +611,7 @@ class Capture:
         # Somebody who stops a share has just used the pointer, so a session that logind calls
         # idle was not stopped by its person.
         if (sid, kind) == self.session and not (locked or idle or self.why):
-            self.pause.touch()
+            pairing.pause(self.pause)
 
     def _wayland(self, wanted: bool, request: str) -> None:
         """Bring the holder in line with whether a share is `wanted`, and serve `request`."""

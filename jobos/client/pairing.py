@@ -49,6 +49,15 @@ def whose_pause(dirs: paths.Dirs) -> str | None:
         return None
 
 
+def pause(flag: Path) -> None:
+    """Pause recording for the person, until the person resumes it. `flag` is `paused_flag`, which
+    the recorder has from its settings.
+
+    It has no text then, whatever it held. So a pause that `pause_for` made is the person's from
+    now on, and does not end with the work that it was made for."""
+    files.write_atomic(flag, "")
+
+
 def pause_for(dirs: paths.Dirs, whose: str) -> bool:
     """Pause recording for a work of JobOS, whose name `whose` the flag then holds. False where
     it is paused already, and then that pause is left as it is. Whoever does the work ends its

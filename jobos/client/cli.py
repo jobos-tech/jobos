@@ -556,8 +556,7 @@ def _starts_at_login() -> bool:
 
 def _pause(args: argparse.Namespace) -> int:
     dirs = paths.prepare(paths.dirs())
-    # Without a text, so that a pause which a deletion had made is the person's from now on.
-    files.write_atomic(pairing.paused_flag(dirs), "")
+    pairing.pause(pairing.paused_flag(dirs))
     print(describe.PAUSED)
     return 0
 

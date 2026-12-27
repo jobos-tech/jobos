@@ -38,6 +38,7 @@ import time
 from ctypes import c_bool, c_char_p, c_int, c_long, c_size_t, c_uint32, c_void_p
 from pathlib import Path
 
+from jobos.client import pairing
 from jobos.client.recorder import helper, shared
 from jobos.client.recorder.shared import NO_PICTURE, QUALITY, feed_screen
 
@@ -306,7 +307,7 @@ class Capture(shared.Capture):
             # person's choice.
             present, locked = session_state()
             if present and not locked:
-                self.pause.touch()
+                pairing.pause(self.pause)
         elif code == NO_PICTURE and writer == "video":
             self.error = "macOS gave no picture of the screen."
 
