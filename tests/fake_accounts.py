@@ -313,8 +313,11 @@ class Player:
     # Claude's own program
 
     def claude_file(self):
-        own = os.environ.get("CLAUDE_CONFIG_DIR")
-        return Path(own or self.top) / "claude.json"
+        """Where the sign-in is: Claude's program is told by the environment, and the plugin
+        goes by the setting of the agent."""
+        own = os.environ.get("CLAUDE_CONFIG_DIR") if self.program == "claude" else (
+            self.agent()["settings"].get(f"plugins.entries.{CLAUDE}.settings.claude_config_dir"))
+        return Path(self.top if own in (None, "~/.claude") else own) / "claude.json"
 
     def claude_status(self):
         return read(self.claude_file(), {"loggedIn": False, "authMethod": "none",

@@ -160,7 +160,7 @@ class Account(Case):
                                          {"who": WHO, "used": False}]})
         self.assertEqual(self.says(), (
             "answers with an API key that is stored for ChatGPT. That is charged by use, with a "
-            "ChatGPT plan too. To take the key out: hermes auth remove openai-codex 1"))
+            "ChatGPT plan too. To take the key out: `hermes auth remove openai-codex 1`"))
 
     def test_a_claude_program_that_is_charged_by_use_is_said_to_be_so(self):
         for auth, kind in (({"authMethod": "api_key"}, "an API key"),
@@ -175,7 +175,7 @@ class Account(Case):
                 self.assertEqual(self.says(), (
                     f"is set to your Claude plan, but Claude's program is signed in with {kind}. "
                     f"That is charged by use.{where} To sign it in with your plan in its place: "
-                    "claude auth login --claudeai"))
+                    "`claude auth login --claudeai`"))
 
     def test_any_other_provider_is_named_and_its_price_is_left_open(self):
         self.world.set(settings={"model.provider": "openrouter", "model.default": "one"})

@@ -1,9 +1,11 @@
-"""`jobos hermes sign-in`, with a stand-in for Hermes."""
+"""`jobos hermes sign-in`, with stand-ins for Hermes and for Claude's program."""
 
+import contextlib
 import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -12,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import accounts, files
-from tests.fake_accounts import CHATGPT, CLAUDE, DEVICE, GROK
+from tests.fake_accounts import CHATGPT, CLAUDE, CLAUDE_PAGE, DEVICE, GROK
 from tests.test_accounts_look import SIGNED_IN, WHO, Case
 from tests.test_talk import WAIT, alive
 
@@ -102,6 +104,61 @@ class Signing(Case):
                 for call in self.world.calls() if " -z " in call]
 
     ASKED = "Answer with the word ready. -t todo"
+
+
+class Questions(Signing):
+    """What a program is asked that says something and ends."""
+
+    def test_a_program_that_does_not_answer_is_ended_with_all_it_started(self):
+        """`hermes` can be a small program that starts the real one, as on Windows."""
+        self.world.set(settings={"model.provider": CHATGPT, "model.default": "a-model"})
+        self.world.play(starts=True, hangs=["auth status"])
+        with mock.patch.object(accounts, "ASK_SECONDS", 3):
+            self.assertIn("could not be asked: it did not answer within 3 seconds.",
+                          self.jobos("account")[1])
+        self.is_gone(*self.started())
+
+    def test_an_npm_that_names_no_whole_path_is_not_heeded(self):
+        self.world.install("npm")
+        elsewhere = self.tmp / "elsewhere"
+        self.world.install("claude", elsewhere if files.WINDOWS else elsewhere / "bin")
+        self.world.play(npm=str(elsewhere))
+        self.assertIsNotNone(accounts._claude_of_npm())
+        with contextlib.chdir(elsewhere):
+            for said in ("", "."):
+                with self.subTest(said=said):
+                    self.world.play(npm=said)
+                    self.assertIsNone(accounts._claude_of_npm())
+
+    def test_which_inputs_can_still_bring_something(self):
+        """The input of a command is an open file, and nobody tells whether a code will come."""
+        file = self.tmp / "a file"
+        file.write_text("a-code")
+        with open(os.devnull, "rb") as nothing, open(file, "rb") as something:
+            self.assertTrue(accounts._brings_nothing(nothing.fileno()))
+            self.assertFalse(accounts._brings_nothing(something.fileno()))
+        ours, its = os.pipe()
+        self.assertFalse(accounts._brings_nothing(ours), "an open pipe that is empty")
+        os.write(its, b"a-code")
+        os.close(its)
+        self.assertFalse(accounts._brings_nothing(ours), "what was written before the end")
+        os.read(ours, 100)
+        self.assertTrue(accounts._brings_nothing(ours), "a closed pipe that is empty")
+        os.close(ours)
+        self.assertTrue(accounts._brings_nothing(ours), "no open file at all")
+
+    @unittest.skipIf(files.WINDOWS, "there no program is given a socket or a pseudo-terminal")
+    def test_a_socket_and_a_terminal_can_bring_something_until_they_are_closed(self):
+        """Some programs that run others give them a socket for a pipe."""
+        ours, its = socket.socketpair()
+        with ours, its:
+            self.assertFalse(accounts._brings_nothing(ours.fileno()))
+            its.close()
+            self.assertTrue(accounts._brings_nothing(ours.fileno()))
+        import pty
+        for end in (ends := pty.openpty()):
+            self.addCleanup(os.close, end)
+        self.assertFalse(accounts._brings_nothing(ends[1]))
 
 
 @ON_A_TERMINAL
@@ -328,7 +385,7 @@ class SignIn(Signing):
     def test_nothing_is_asked_without_a_terminal(self):
         with mock.patch("builtins.input", side_effect=AssertionError("a question was asked")):
             self.assertEqual(self.ends(status=2), (
-                "Name the plan: jobos hermes sign-in chatgpt or grok."))
+                "Name the plan: jobos hermes sign-in chatgpt, claude or grok."))
             self.world.set(settings={"model.provider": "openrouter"})
             self.assertEqual(self.ends("chatgpt"), (
                 "The agent answers with the provider openrouter now. --yes has it answer on your "
@@ -489,7 +546,7 @@ class SignIn(Signing):
                 (1, {"fails": {"auth status": "Error: broken"}}, ("chatgpt",)),
                 (1, {"fails": {"auth add": "Error: broken"}}, ("chatgpt",)),
                 (1, {"trial": {"status": 2}}, ("chatgpt",)),
-                (0, {}, ("chatgpt",)), (0, {}, ("chatgpt",)), (2, {}, ("claude",))):
+                (0, {}, ("chatgpt",)), (0, {}, ("chatgpt",)), (2, {}, ("another",))):
             with self.subTest(play=play, words=words):
                 self.world.play(**{"fails": {}, "trial": {}, **play})
                 self.assertEqual(self.jobos("sign-in", *words)[0], status)
@@ -498,6 +555,357 @@ class SignIn(Signing):
         self.assertEqual((status, err), (1, (
             "jobos: the `hermes` command was not found. Install Hermes Agent first "
             "(https://github.com/NousResearch/hermes-agent), then run this again.\n")))
+
+
+class Claude(Signing):
+    """The sign-in to Claude, which needs a plugin of Hermes's and Claude's own program. It works
+    through pipes, on every system."""
+
+    INSTALL = "plugins install claude-subscription-directsdk"
+    LIMIT = ("When the plan's limit is reached, the agent stops until it resets and does not go on "
+             "at the price of extra usage. To let it go on and pay, set `extra_usage` to `allow` "
+             f"here:\n  hermes plugins config {CLAUDE}")
+    EXTRA = f"plugins.entries.{CLAUDE}.settings.extra_usage"
+    ADDED = ("The agent's settings are as they were. The plugin stays installed. While it is "
+             "there, Hermes's provider anthropic does not use the sign-in of Claude's program. To "
+             f"take it out: `hermes plugins remove {CLAUDE}`.")
+
+    def setUp(self):
+        super().setUp()
+        self.world.install("claude")
+
+    def ends(self, *words, status=1):
+        code, out, err = self.jobos("sign-in", "claude", *words)
+        self.assertEqual(code, status, out + err)
+        return err.removeprefix("jobos: ").rstrip("\n")
+
+    def is_ready(self, **auth):
+        """The plugin is there and somebody is signed in, as after an earlier sign-in."""
+        self.world.set(plugins={CLAUDE: "enabled"})
+        self.world.claude(**auth)
+
+    def installs(self):
+        return [call for call in self.world.calls() if "plugins install" in call]
+
+    def test_what_is_said_from_the_beginning_to_the_end(self):
+        self.world.approve()
+        status, out, err = self.jobos("sign-in", "claude", "--yes")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(out, (
+            f"Signing the Hermes agent at {self.home} in to Claude. You approve this on Claude's "
+            "own page, and Claude's own program does the sign-in. JobOS sees no password and keeps "
+            "no sign-in.\n"
+            f"The plugin is installed in the agent at {self.home}.\n"
+            f"{SHOW}\n"
+            f"Open {CLAUDE_PAGE} and sign in there. If Claude then shows a code, type it into this "
+            "command as one line.\n"
+            "Paste code here if prompted > \n"
+            "Login successful.\n"
+            f"Signed in to Claude as {WHO}, on the plan Max. {self.LIMIT}\n"
+            f"{QUESTION}\n"
+            f"The Hermes agent at {self.home} answers on your Claude plan now, with the model "
+            "sonnet. `hermes model` chooses another one. `jobos hermes account` says at any time "
+            "which account the agent runs on, and `jobos hermes sign-out` signs it out.\n"))
+        self.assertEqual(self.changes(), [
+            f"set {self.EXTRA} stop", f"set model.provider {CLAUDE}", "set model.default sonnet"])
+        self.assertEqual(self.trials(), [f"{self.ASKED} -m sonnet"])
+
+    def test_claude_is_signed_in_by_its_own_program_and_no_other(self):
+        self.world.approve()
+        self.assertEqual(self.jobos("sign-in", "claude", "--yes")[0], 0)
+        self.assertEqual(self.world.calls("claude").count("auth login --claudeai"), 1)
+        self.assertEqual(set(self.world.calls("claude")),
+                         {"auth login --claudeai", "auth status"})
+        calls = " ".join(self.world.calls())
+        for wrong in ("setup-token", " anthropic", "auth add", "--force"):
+            self.assertNotIn(wrong, calls)
+
+    def test_a_code_that_is_typed_reaches_claude_and_no_output_or_file_of_jobos(self):
+        started = self.command("sign-in", "claude", "--yes", stdin=subprocess.PIPE)
+        self.assertEqual(self.line_of(started, "Open "), (
+            f"Open {CLAUDE_PAGE} and sign in there. If Claude then shows a code, type it into this "
+            "command as one line."))
+        out, err = started.communicate("a-code#of-the-page\n", timeout=WAIT)
+        self.assertEqual((started.returncode, err), (0, ""), out)
+        self.assertIn(f"Signed in to Claude as {WHO}, on the plan Max.", out)
+        self.assertNotIn("of-the-page", out)
+        for path in [path for top in ("jobos", "tmp", "hermes")
+                     for path in (self.tmp / top).rglob("*") if path.is_file()]:
+            self.assertNotIn(b"of-the-page", path.read_bytes(), path)
+
+    def test_a_code_that_claude_refuses_ends_it_with_claudes_own_words(self):
+        started = self.command("sign-in", "claude", "--yes", stdin=subprocess.PIPE)
+        self.line_of(started, "Open ")
+        _, err = started.communicate("another\n", timeout=WAIT)
+        self.assertEqual((started.returncode, err), (1, (
+            "jobos: The sign-in did not work: Login failed: The code another wasn't accepted. "
+            f"{self.ADDED} To start anew: jobos hermes sign-in claude --yes\n")))
+        self.assertEqual(self.world.settings(), {})
+
+    def test_an_input_that_brings_nothing_does_not_end_the_sign_in_to_claude(self):
+        """Where the browser is on the same computer, the sign-in ends without a code."""
+        closed, its = os.pipe()
+        os.close(its)
+        self.addCleanup(os.close, closed)
+        for name, stdin in (("nothing", subprocess.DEVNULL), ("a closed pipe", closed)):
+            with self.subTest(input=name):
+                self.world.claude(loggedIn=False)
+                (self.tmp / "go").unlink(missing_ok=True)
+                started = self.command("sign-in", "claude", "--yes", stdin=stdin)
+                self.line_of(started, "Open ")
+                time.sleep(0.5)         # at the end of its input the program ends at once
+                self.assertIsNone(started.poll(), "the end of the input ended the sign-in")
+                self.world.approve()
+                out, err = started.communicate(timeout=WAIT)
+                self.assertEqual((started.returncode, err), (0, ""), out)
+
+    def test_where_claudes_program_is_signed_in_already_nobody_is_asked(self):
+        self.is_ready()
+        status, out, _ = self.jobos("sign-in", "claude")
+        self.assertEqual(status, 0)
+        self.assertIn(f"\nClaude's program on this computer is signed in already, as {WHO}. "
+                      f"{self.LIMIT}\n{QUESTION}\n", out)
+        self.assertEqual((set(self.world.calls("claude")), self.installs()),
+                         ({"auth status"}, []))
+
+    # Claude's program
+
+    def test_a_claude_that_is_charged_by_use_is_refused_before_anything_is_installed(self):
+        for auth, kind, where in (
+                ({"authMethod": "api_key"}, "an API key", False),
+                ({"authMethod": "api_key_helper"}, "a program that hands out API keys", True),
+                ({"apiProvider": "bedrock"}, "another company's cloud", True)):
+            with self.subTest(kind=kind):
+                self.world.claude(**auth)
+                first = (" This is set in Claude's settings or in the environment, and has to be "
+                         "taken out there first.") if where else ""
+                self.assertEqual(self.ends("--yes"), (
+                    f"Claude's program on this computer is signed in with {kind}, which is charged "
+                    f"by use and not on a plan.{first} Nothing was changed. To sign it in with "
+                    "your plan in its place: claude auth login --claudeai"))
+        self.assertEqual((self.installs(), self.changes()), ([], []))
+        self.assertNotIn("auth login --claudeai", self.world.calls("claude"))
+
+    def test_a_kind_that_hermes_alone_sees_is_refused_too(self):
+        """What is set for the agent alone does not show in Claude's program as JobOS asks it."""
+        self.is_ready()
+        for words, kind in (("an Anthropic API key", "an API key"),
+                            ("an API key helper", "a program that hands out API keys"),
+                            ("the bedrock backend", "another company's cloud")):
+            with self.subTest(words=words):
+                self.world.play(says={"auth status": (
+                    f"{CLAUDE}: Claude Code would sign in with {words}, which bills API usage "
+                    "instead of your Claude subscription. Run `claude auth login`.")})
+                self.assertIn(f"is signed in with {kind}, which is charged by use", self.ends())
+        self.assertEqual((self.changes(), self.trials()), ([], []))
+
+    def test_without_claudes_program_the_line_is_named_that_installs_it(self):
+        self.world.install("claude").unlink()
+        install = ("irm https://claude.ai/install.ps1 | iex" if files.WINDOWS
+                   else "curl -fsSL https://claude.ai/install.sh | bash")
+        shell = " in PowerShell" if files.WINDOWS else ""
+        self.assertEqual(self.ends("--yes"), (
+            "Signing in to Claude needs Claude's own program, and Hermes finds none on this "
+            f"computer. Its makers install it{shell} with\n  {install}\nThen run this again: jobos "
+            "hermes sign-in claude --yes"))
+        self.assertEqual(self.installs(), [])
+
+    def test_a_claude_that_only_npm_knows_is_named_and_not_used(self):
+        """Hermes would not find it at the next question."""
+        self.world.install("claude").unlink()
+        self.world.install("npm")
+        prefix = self.tmp / "npm"
+        path = self.world.install("claude", prefix if files.WINDOWS else prefix / "bin")
+        self.world.play(npm=str(prefix))
+        self.assertTrue(self.ends("--yes").startswith(
+            f"Claude's program is at {path}, where npm put it. Hermes does not look there, so the "
+            "agent would not find it. This installs it where Hermes looks"))
+        self.assertEqual((self.world.calls("claude"), self.installs()), ([], []))
+        self.world.play(npm=str(self.tmp / "empty"))
+        self.assertTrue(self.ends().startswith("Signing in to Claude needs Claude's own program"))
+
+    # The plugin
+
+    def test_the_plugin_is_installed_only_after_a_yes(self):
+        self.world.approve()
+        without = ("Without the plugin Hermes has no road on which a Claude plan pays. Nothing was "
+                   "changed.")
+        self.assertEqual(self.ends(), f"{without} --yes installs it without a question.")
+        with self.assertRaises(accounts.Stopped) as stopped:
+            accounts.sign_in(accounts.Agent(None, self.home, "acme"), "claude",
+                             Listens(plugin=False), lambda: False)
+        self.assertEqual((stopped.exception.word, stopped.exception.text),
+                         ("no_plugin", without))
+        self.assertEqual((self.installs(), self.changes()), ([], []))
+        self.assertEqual(self.jobos("sign-in", "claude", "--yes")[0], 0)
+        self.assertEqual(self.installs(), [f"-p default {self.INSTALL}"])
+
+    def test_a_finding_of_the_scan_is_not_forced(self):
+        self.world.play(fails={"plugins install": "Blocked: the scan found something"})
+        self.assertEqual(self.ends("--yes"), (
+            "Hermes did not install the plugin: Blocked: the scan found something. To see all it "
+            f"says, and to answer what it asks: hermes {self.INSTALL}"))
+        self.assertEqual(self.installs(), [f"-p default {self.INSTALL}"])
+
+    def test_an_installation_that_brings_no_plugin_is_none(self):
+        self.world.play(says={"plugins install": "All is well."})
+        self.assertIn("Hermes did not install the plugin: All is well. To see", self.ends("--yes"))
+
+    def test_an_installation_that_fails_half_way_is_none(self):
+        """The files of the plugin can be there although Hermes did not finish."""
+        self.world.play(fails={"plugins install": "Error: the settings are locked"})
+        plugin = accounts._SignIn._plugin
+        with mock.patch.object(accounts._SignIn, "_plugin", autospec=True, side_effect=lambda one: (
+                "enabled" if self.installs() else plugin(one))):
+            self.assertIn("Hermes did not install the plugin: Error: the settings are locked. To "
+                          "see", self.ends("--yes"))
+
+    def test_an_installation_that_never_ends_is_ended_with_all_it_started(self):
+        self.world.play(hangs=["plugins install"], starts=True)
+        with mock.patch.object(accounts, "INSTALL_SECONDS", 2):
+            self.assertIn("did not install the plugin: it did not end within 2 seconds. To see",
+                          self.ends("--yes"))
+        self.is_gone(*self.started())
+
+    def test_a_plugin_that_a_person_switched_off_stays_off(self):
+        self.world.set(plugins={CLAUDE: "disabled"})
+        self.assertEqual(self.ends("--yes"), (
+            "The plugin for Claude is switched off in this agent. This switches it on: hermes "
+            f"plugins enable {CLAUDE}"))
+
+    def test_the_plugin_and_the_settings_are_those_of_the_agent_that_signs_in(self):
+        self.world.approve()
+        home = self.world.agent("second")
+        status, out, _ = self.jobos("sign-in", "claude", "--yes", "--profile", "second")
+        self.assertEqual(status, 0)
+        self.assertNotIn("default agent", out)
+        self.assertIn(f"The plugin is installed in the agent at {home}.", out)
+        self.assertIn(f"\n  hermes -p second plugins config {CLAUDE}\n", out)
+        self.assertEqual(self.installs(), [f"-p second {self.INSTALL}"])
+        self.assertEqual((self.world.settings(), self.world.settings("second")), ({}, {
+            self.EXTRA: "stop", "model.provider": CLAUDE, "model.default": "sonnet"}))
+
+    # Past the limit
+
+    def test_extra_usage_is_stopped_only_where_nobody_has_set_it(self):
+        self.is_ready()
+        does = {"allow": "goes on at the price of extra usage",
+                "notify": "goes on at the price of extra usage",
+                "ask": "asks before it goes on at the price of extra usage"}
+        for value, what in does.items():
+            with self.subTest(value=value):
+                self.world.set(settings={self.EXTRA: value})
+                _, out, _ = self.jobos("sign-in", "claude")
+                self.assertIn(f"When the plan's limit is reached, the agent {what}, because "
+                              f"`extra_usage` is set to `{value}`. To have it stop there, set it "
+                              f"to `stop` here:\n  hermes plugins config {CLAUDE}\n", out)
+                self.assertEqual(self.world.settings()[self.EXTRA], value)
+        self.world.set(settings={self.EXTRA: "stop"})
+        self.assertIn(self.LIMIT, self.jobos("sign-in", "claude")[1])
+
+    # The question and the endings
+
+    def test_a_model_that_was_chosen_for_claude_stays_and_a_missing_one_is_set(self):
+        self.is_ready()
+        self.world.set(settings={"model.provider": CLAUDE, self.EXTRA: "stop"})
+        self.assertEqual(self.jobos("sign-in", "claude")[0], 0)
+        self.assertEqual(self.changes(), ["set model.default sonnet"])
+        self.world.set(settings={"model.default": "opus"})
+        self.assertIn("with the model opus.", self.jobos("sign-in", "claude")[1])
+        self.assertEqual(self.trials(), [f"{self.ASKED} -m sonnet", self.ASKED])
+
+    def test_a_failure_after_the_installation_says_what_stays(self):
+        self.world.approve()
+        self.world.play(trial={"status": 2, "says": "Error: draws from your extra usage"})
+        said = ("You are signed in to Claude, but the agent got no answer on it: Error: draws from "
+                "your extra usage. ")
+        self.assertEqual(self.ends("--yes"), said + self.ADDED)
+        self.assertEqual(self.world.settings(), {})
+        # The next time the plugin and the sign-in were both there before.
+        self.assertEqual(self.ends("--yes"), said + (
+            "The agent is left as it was. This sign-in was there before. To sign Claude's program "
+            "in anew: claude auth login --claudeai"))
+        self.assertEqual(self.world.settings(), {})
+
+    def test_every_other_ending_after_the_installation_says_what_stays(self):
+        with mock.patch.object(accounts, "SIGN_IN_SECONDS", 2):
+            self.assertEqual(self.ends("--yes"), (
+                f"The sign-in was not approved in time and has ended. {self.ADDED} To start anew: "
+                "jobos hermes sign-in claude --yes"))
+            self.assertIn("has ended. Nothing was changed.", self.ends())
+
+    def test_a_directory_of_the_agents_own_is_signed_in(self):
+        own = self.tmp / "own"
+        own.mkdir()
+        self.world.approve()
+        self.world.set(settings={f"plugins.entries.{CLAUDE}.settings.claude_config_dir": str(own)},
+                       plugins={CLAUDE: "enabled"})
+        self.jobos("sign-in", "claude")
+        self.assertTrue((own / "claude.json").exists())
+        self.assertFalse((self.tmp / "claude.json").exists())
+
+    def test_a_command_of_claudes_names_the_directory_of_the_agents_own(self):
+        """Without it the command would act on the sign-in that Claude Code uses."""
+        own = self.tmp / "its own"
+        own.mkdir()
+        self.is_ready()
+        self.world.set(settings={f"plugins.entries.{CLAUDE}.settings.claude_config_dir": str(own)})
+        command = (f"$env:CLAUDE_CONFIG_DIR = '{own}'; claude auth login --claudeai"
+                   if files.WINDOWS else
+                   f"CLAUDE_CONFIG_DIR='{own}' claude auth login --claudeai")
+        self.world.claude(own, authMethod="api_key")
+        self.assertTrue(self.ends().endswith(f"with your plan in its place: {command}"))
+        self.world.claude(own)
+        self.world.play(trial={"status": 2, "says": "Error: no"})
+        self.assertTrue(self.ends().endswith(f"To sign Claude's program in anew: {command}"))
+        self.world.set(settings={"model.provider": CLAUDE})
+        self.world.claude(own, authMethod="api_key")
+        self.assertIn(f"with your plan in its place: `{command}`\n", self.jobos("account")[1])
+
+
+class ClaudeOnAPage(Signing):
+    """The same for a page, which takes the code that Claude shows and hands it on."""
+
+    def setUp(self):
+        super().setUp()
+        self.world.install("claude")
+        self.world.set(plugins={CLAUDE: "enabled"})
+
+    def sign_in(self, code):
+        """Sign in, and type `code` into the page once the address is there."""
+        self.voice = Listens(types=code)
+        return accounts.sign_in(accounts.Agent(None, self.home, "acme"), "claude", self.voice,
+                                lambda: False)
+
+    def test_the_code_is_handed_on_and_the_page_is_told_that_it_is_checked(self):
+        self.assertIn("answers on your Claude plan now", self.sign_in("a-code#of-the-page"))
+        address, code, _, _ = self.voice.placed
+        self.assertEqual((address, code), (CLAUDE_PAGE, None))
+        told = [each for each in self.voice.heard if each != "say"]
+        self.assertEqual(told, ["place", "checking", "checking"])
+        seen = [call["seen"].get("BROWSER") for call in self.world.noted()
+                if "login" in call["words"]]
+        self.assertEqual(seen, ["true"])
+
+    def test_on_windows_the_sign_in_to_claude_needs_no_terminal(self):
+        """Its code comes from the page, and what the program prints comes at once."""
+        with mock.patch.object(accounts, "WINDOWS", True):
+            self.assertIn("answers on your Claude plan now", self.sign_in("a-code#of-the-page"))
+
+    def test_a_code_that_is_refused_is_not_in_what_is_said(self):
+        with self.assertRaises(accounts.Stopped) as stopped:
+            self.sign_in("another")
+        self.assertEqual((stopped.exception.word, stopped.exception.text), ("failed", (
+            "The sign-in did not work: Login failed: The code ... wasn't accepted. Nothing was "
+            "changed.")))
+
+    def test_a_code_that_is_never_checked_ends_after_its_own_time(self):
+        self.world.play(checks=False, starts=True)
+        with mock.patch.object(accounts, "CODE_SECONDS", 2), \
+                self.assertRaises(accounts.Stopped) as stopped:
+            self.sign_in("a-code#of-the-page")
+        self.assertEqual(stopped.exception.word, "failed")
+        self.is_gone(*self.started())
 
 
 class OnWindows(Signing):
@@ -564,7 +972,8 @@ class InATerminal(Signing):
         self.until("Your choice [1]: ")
         self.assertIn("An API key is not a plan: `hermes model` sets one up, and it is charged by "
                       "use.\n\nWhich plan do you pay for? The agent answers on it from then on.\n"
-                      "  1  ChatGPT\n  2  Grok (SuperGrok or X Premium+)\n",
+                      "  1  ChatGPT\n  2  Claude (Pro or Max)\n"
+                      "  3  Grok (SuperGrok or X Premium+)\n",
                       self.shown.replace("by\nuse", "by use"))
         self.types("\n")
         self.until("Waiting for sign-in...")
@@ -631,6 +1040,33 @@ class InATerminal(Signing):
                 self.assertEqual(self.world.settings()["model.provider"], provider)
                 self.assertEqual("auth" in " ".join(self.world.calls()), not status)
 
+    def test_the_plugin_is_asked_for_with_all_that_a_person_wants_to_know(self):
+        self.world.install("claude")
+        self.world.claude()
+        asks = ("To answer on a Claude plan, Hermes needs a plugin: "
+                "`claude-subscription-directsdk`, by the makers of Hermes, who call it "
+                "experimental. Hermes downloads it from its own catalog. It runs inside the agent "
+                "from then on, and it updates Claude's program by itself. Hermes asks nothing "
+                "more before it installs it. Install it?")
+        for answer, status, ends in (
+                ("\n", 1, "pays. Nothing was changed."), ("1\n", 0, "signs it out.")):
+            with self.subTest(answer=answer):
+                started = self.open("sign-in", "claude")
+                self.until("Your choice [2]: ")
+                self.assertIn(asks, self.shown.replace("\n", " "))
+                self.types(answer)
+                self.until(ends)
+                self.assertEqual(started.wait(WAIT), status)
+
+    def test_claudes_program_has_the_terminal_itself(self):
+        self.world.install("claude")
+        started = self.open("sign-in", "claude", "--yes")
+        self.until("Paste code here if prompted > ")
+        self.types("a-code#of-the-page\n")
+        self.until("signs it out.")
+        self.assertEqual(started.wait(WAIT), 0)
+        self.assertNotIn("Open https", self.shown)
+
     def test_the_end_of_the_input_at_a_question_is_no_answer(self):
         started = self.open("sign-in")
         self.until("Your choice [1]: ")
@@ -644,8 +1080,8 @@ class Listens(accounts.Voice):
 
     terminal = False
 
-    def __init__(self, **answers):
-        self.answers, self.heard = answers, []
+    def __init__(self, types=None, **answers):
+        self.types, self.answers, self.heard = types, answers, []
         self.placed = None
 
     def say(self, text):
@@ -658,6 +1094,8 @@ class Listens(accounts.Voice):
     def place(self, address, code, until, typed):
         self.heard.append("place")
         self.placed = address, code, until, typed
+        if self.types is not None:
+            typed(self.types)
 
     def checking(self):
         self.heard.append("checking")

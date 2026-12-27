@@ -25,8 +25,11 @@ import contextlib
 import json
 import os
 import re
+import select
+import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -38,7 +41,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from jobos import files, hermes, paths, programs, setup, talk
+from jobos import files, hermes, paths, setup, talk
 from jobos.hermes import HermesFailed
 
 WINDOWS = files.WINDOWS
@@ -62,16 +65,28 @@ PLANS: dict[str, Plan] = {plan.word: plan for plan in (
 
 CLAUDE = PLANS["claude"]
 
+CLAUDE_SIGNS_IN = "auth login --claudeai"
+"""What Claude's program is told so that it signs in with a plan, and not with an account that is
+charged by use."""
+
+CLAUDE_PLUGIN = "claude-subscription-directsdk"
+"""The name, in Hermes's catalog, of the plugin with which Hermes answers on a Claude plan. Once it
+is installed, it has the name of the provider that it brings."""
+
 CLAUDE_SETTINGS = f"plugins.entries.{CLAUDE.provider}.settings"
-"""Where an agent's settings hold those of the plugin with which Hermes answers on a Claude plan."""
+"""Where an agent's settings hold those of the plugin."""
 
-SIGNS_IN = [plan.word for plan in PLANS.values() if plan is not CLAUDE]
-"""The plans that `jobos hermes sign-in` signs an agent in to."""
+PAST_THE_LIMIT = {"allow": "goes on at the price of extra usage",
+                  "notify": "goes on at the price of extra usage",
+                  "ask": "asks before it goes on at the price of extra usage"}
+"""What an agent does past the limit of a Claude plan, by the plugin's setting `extra_usage`. With
+any other value it stops there."""
 
-PAID_AS = {"chatgpt": "ChatGPT", "grok": "Grok (SuperGrok or X Premium+)"}
+PAID_AS = {"chatgpt": "ChatGPT", "claude": "Claude (Pro or Max)",
+           "grok": "Grok (SuperGrok or X Premium+)"}
 """The plans as a person knows them who pays for one."""
 
-PAGE_OF = {"chatgpt": "OpenAI's", "grok": "xAI's"}
+PAGE_OF = {"chatgpt": "OpenAI's", "claude": "Claude's", "grok": "xAI's"}
 """On whose own page a sign-in is approved."""
 
 WITHOUT_LIMITS = {"grok": "xAI does not tell Hermes the plan or its limits."}
@@ -106,6 +121,12 @@ LONGEST = 300
 
 SIGN_IN_SECONDS = 15 * 60
 """How long a person has to approve a sign-in. Hermes waits as long for ChatGPT by itself."""
+
+CODE_SECONDS = 60
+"""How long Claude's program has to check a code that was typed into a page."""
+
+INSTALL_SECONDS = 2 * 60
+"""How long Hermes has to download and install the plugin."""
 
 TRIAL_SECONDS = 3 * 60
 """How long the agent has to answer the one question."""
@@ -146,7 +167,7 @@ class Voice:
 
     def choose(self, asks: str, question: str) -> bool:
         """Whether the person says yes to `question`. `asks` is what it is about: `provider`, to
-        replace the one that is set."""
+        replace the one that is set, or `plugin`, to install the one that Claude needs."""
         return False
 
     def place(self, address: str, code: str | None, until: float,
@@ -156,18 +177,20 @@ class Voice:
         shows, and is None where nothing is to be typed."""
 
     def checking(self) -> None:
-        """Take note that the person has done everything and that the agent is asked now."""
+        """Take note that the person has nothing to do for now: a code is being checked, or the
+        agent is asked its question."""
 
 
 def add_parsers(actions: argparse._SubParsersAction) -> None:
     """Add the commands on an agent's account to those of `jobos hermes`."""
     sign_in = actions.add_parser(
-        "sign-in", help="sign a Hermes agent in to your ChatGPT or Grok plan")
-    sign_in.add_argument("plan", metavar="PLAN", nargs="?", choices=SIGNS_IN,
-                         help="chatgpt or grok (it asks where none is named)")
+        "sign-in", help="sign a Hermes agent in to your ChatGPT, Claude or Grok plan")
+    sign_in.add_argument("plan", metavar="PLAN", nargs="?", choices=list(PLANS),
+                         help="chatgpt, claude or grok (it asks where none is named)")
     _add_profile(sign_in, "the agent that `hermes` uses when none is named")
     sign_in.add_argument("--yes", action="store_true",
-                         help="replace the provider that is set, without asking")
+                         help="install what the sign-in needs and replace the provider that is "
+                              "set, without asking")
     sign_in.set_defaults(run=_sign_in)
 
     account = actions.add_parser("account", help="show which account each Hermes agent runs on")
@@ -221,9 +244,17 @@ def _environment() -> dict[str, str]:
 
 def _run(command: list[str], env: dict[str, str], seconds: float) -> subprocess.CompletedProcess:
     """Run a program that asks nothing, and return what it said. Hermes and Claude's program
-    write UTF-8 on every system."""
-    return subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                          encoding="utf-8", errors="replace", timeout=seconds, **programs.quiet())
+    write UTF-8 on every system. One that takes longer is ended with all that it started:
+    `hermes` can be a small program that starts the real one."""
+    with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+                          **talk.own_group()) as child:
+        try:
+            out, err = child.communicate(timeout=seconds)
+        except BaseException:
+            talk.end_with_all(child)
+            raise
+    return subprocess.CompletedProcess(command, child.returncode, out, err)
 
 
 def _shown(text: str) -> str:
@@ -320,6 +351,7 @@ class _Held(NamedTuple):
     used: tuple[tuple[str, float], ...] = ()    # each limit of the plan, with its used part
     besides: tuple[str, ...] = ()               # Hermes's lines on credits and on extra usage
     untold: str = ""            # why the limits could not be asked
+    own: str = ""               # the agent's own directory for the sign-in of Claude's program
 
 
 def _holds(asked: _Hermes, plan: Plan, limits: bool = True) -> _Held:
@@ -382,16 +414,17 @@ def _claude_holds(asked: _Hermes, said: str, lines: list[str]) -> _Held:
     use the sign-in, and Claude's program says whose it is. Where the two differ, the name is of
     another sign-in and is left out."""
     program = _claude()
-    told = _claude_says(asked, program) if program else {}
+    own = _own_directory(asked) if program else ""
+    told = _claude_says(program, own, asked.seconds) if program else {}
     if found := re.fullmatch(r"signed in(?: \((?:Claude )?(.*)\))?", said):
-        own = told.get("loggedIn") is True and not _by_use(told)
-        return _Held("signed_in", who=_address(str(told.get("email") or "")) if own else "",
+        same = told.get("loggedIn") is True and not _by_use(told)
+        return _Held("signed_in", who=_address(str(told.get("email") or "")) if same else "",
                      plan=found[1] or "")
     if re.match(r"\d+ Claude login", said):         # Hermes changes between several accounts
         used = re.search(r"Requests use '([^']*)'", lines[-1])
         return _Held("signed_in", who=_address(used[1]) if used else "")
     if kind := _by_use(told) or _by_use_in_words(said):
-        return _Held("by_use", why=kind)
+        return _Held("by_use", why=kind, own=own)
     if program is None:
         return _Held("no_program", why=_reason(said))
     return _Held("signed_out", why=_reason(said))
@@ -421,26 +454,57 @@ def _claude() -> str | None:
     return shutil.which("claude") or shutil.which("claude", path=os.pathsep.join(places))
 
 
-def _claude_environment(asked: _Hermes) -> dict[str, str]:
+def _claude_of_npm() -> str | None:
+    """Claude's program where npm keeps what it installs for a whole account, or None. Hermes does
+    not look there, and it does not let the place be set by its own command either."""
+    npm = shutil.which("npm")
+    if npm is None:
+        return None
+    try:
+        said = _run([npm, "prefix", "-g"], _environment(), ASK_SECONDS).stdout.split("\n")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    prefix = next((line.strip() for line in reversed(said) if line.strip()), "")
+    if not os.path.isabs(prefix):
+        return None
+    return shutil.which("claude", path=prefix if WINDOWS else os.path.join(prefix, "bin"))
+
+
+def _own_directory(asked: _Hermes) -> str:
+    """The directory of its own in which an agent has Claude's program keep the sign-in, or
+    nothing where it is set to none or to the program's usual one. That one is not named to the
+    program: on a Mac it then looks for the sign-in under another name."""
+    usual = Path.home() / ".claude"
+    own = asked.setting(f"{CLAUDE_SETTINGS}.claude_config_dir")
+    own = Path(str(own)).expanduser() if own else usual
+    return "" if own == usual else str(own)
+
+
+def _claude_environment(own: str) -> dict[str, str]:
     """The environment of Claude's program, as the plugin has it for the agent: without the API
-    keys that would go before the plan, and with the directory of the sign-in where the agent is
-    set to one of its own. The program's own directory is not named to it, because on a Mac it
-    then looks for the sign-in under another name."""
+    keys that would go before the plan, and with the agent's own directory where it has one."""
     env = _environment()
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_FOUNDRY_API_KEY"):
         env.pop(name, None)
-    own = asked.setting(f"{CLAUDE_SETTINGS}.claude_config_dir")
-    if own and (own := Path(str(own)).expanduser()) != Path.home() / ".claude":
-        env["CLAUDE_CONFIG_DIR"] = str(own)
+    if own:
+        env["CLAUDE_CONFIG_DIR"] = own
     return env
 
 
-def _claude_says(asked: _Hermes, program: str) -> dict:
+def _claude_by_hand(own: str, words: str) -> str:
+    """A command of Claude's program as a person types it for this agent. Without the agent's own
+    directory it would act on the sign-in that Claude Code uses."""
+    if not own:
+        return f"claude {words}"
+    return (f"$env:CLAUDE_CONFIG_DIR = '{own}'; claude {words}" if WINDOWS
+            else f"CLAUDE_CONFIG_DIR={shlex.quote(own)} claude {words}")
+
+
+def _claude_says(program: str, own: str, seconds: float) -> dict:
     """What Claude's program says of its sign-in, or nothing where it cannot be read. It ends with
     an error where nobody is signed in and says so all the same."""
     try:
-        told = _json(_run([program, "auth", "status"], _claude_environment(asked),
-                          asked.seconds).stdout)
+        told = _json(_run([program, "auth", "status"], _claude_environment(own), seconds).stdout)
     except (OSError, subprocess.SubprocessError):
         return {}
     return told if isinstance(told, dict) else {}
@@ -471,25 +535,34 @@ def _plan_of(now: _Now) -> Plan | None:
     return next((plan for plan in PLANS.values() if plan.provider == now.provider), None)
 
 
-def _no_claude() -> Stopped:
-    """That Hermes finds no program of Claude's, with the line that installs it."""
+def _no_claude(again: str = "") -> Stopped:
+    """That Hermes finds no program of Claude's, with the line that installs it. One that npm put
+    into a directory of its own is named, so that a person who has just installed it knows why it
+    counts for nothing."""
     install = ("irm https://claude.ai/install.ps1 | iex" if WINDOWS
                else "curl -fsSL https://claude.ai/install.sh | bash")
-    shell = " in PowerShell" if WINDOWS else ""
-    return Stopped("no_program", (
-        "Signing in to Claude needs Claude's own program, and Hermes finds none on this "
-        f"computer. Its makers install it{shell} with"), install)
+    if at := _claude_of_npm():
+        text = (f"Claude's program is at {at}, where npm put it. Hermes does not look there, so "
+                "the agent would not find it. This installs it where Hermes looks"
+                f"{', in PowerShell' if WINDOWS else ''}:")
+    else:
+        text = ("Signing in to Claude needs Claude's own program, and Hermes finds none on this "
+                f"computer. Its makers install it{' in PowerShell' if WINDOWS else ''} with")
+    return Stopped("no_program", text, install,
+                   f"{text}\n  {install}\nThen run this again: {again}")
 
 
-def _charged(plan: Plan, held: _Held, agent: Agent) -> Stopped:
-    """That the sign-in which is there is charged by use, and how it is replaced."""
+def _charged(plan: Plan, held: _Held, agent: Agent) -> tuple[str, str, str]:
+    """That the sign-in which is there is charged by use, the words for how it is replaced, and
+    the command that does it."""
     if plan is not CLAUDE:
-        return Stopped("by_use", (
-            f"An API key is stored for {plan.name}, which is charged by use and not on a plan."),
-            hermes.by_hand(agent.profile, f"auth remove {plan.provider} {held.row}"))
-    return Stopped("by_use", (
-        f"Claude's program on this computer is signed in with {held.why}, which is charged by use "
-        f"and not on a plan.{_where(held)}"), "claude auth login --claudeai")
+        return (f"An API key is stored for {plan.name}, which is charged by use and not on a plan.",
+                "To take the key out:",
+                hermes.by_hand(agent.profile, f"auth remove {plan.provider} {held.row}"))
+    return (f"Claude's program on this computer is signed in with {held.why}, which is charged by "
+            f"use and not on a plan.{_where(held)}",
+            "To sign it in with your plan in its place:",
+            _claude_by_hand(held.own, CLAUDE_SIGNS_IN))
 
 
 def _where(held: _Held) -> str:
@@ -524,15 +597,14 @@ def _says(who: str, agent: Agent, now: _Now, held: _Held | None) -> tuple[str, s
         if plan.word in WITHOUT_LIMITS:
             said += f" {WITHOUT_LIMITS[plan.word]}"
     elif held.state == "by_use":
-        charged = _charged(plan, held, agent)
+        _, to_do, command = _charged(plan, held, agent)
+        to_do = f"{to_do} `{command}`"
         if plan is CLAUDE:
             said = (f"{who} is set to your {plan.name} plan, but Claude's program is signed in "
                     f"with {held.why}. That is charged by use.{_where(held)}")
-            to_do = f"To sign it in with your plan in its place: {charged.command}"
         else:
             said = (f"{who} answers with {held.why} that is stored for {plan.name}. That is "
                     f"charged by use, with a {plan.name} plan too.")
-            to_do = f"To take the key out: {charged.command}"
     elif held.state == "not_told":
         said = (f"{who} is set to your {plan.name} plan. Whether it is signed in could not be "
                 f"asked: {held.why}.")
@@ -675,9 +747,11 @@ def _block(agent: Agent, plan: Plan, now: _Now, held: _Held) -> dict:
         text = "Not signed in."
     elif state == "not_told":
         text = f"This could not be asked just now: {held.why}."
+    elif state == "by_use":
+        text, _, command = _charged(plan, held, agent)
     else:
-        why = _no_claude() if state == "no_program" else _charged(plan, held, agent)
-        text, command = why.text, why.command
+        missing = _no_claude()
+        text, command = missing.text, missing.command
     return {"plan": plan.word, "name": plan.name, "state": state, "text": text,
             "used": [{"label": label, "percent": percent} for label, percent in held.used],
             "besides": list(held.besides), "button": has_button(plan.word), "command": command}
@@ -695,6 +769,7 @@ _CODE = re.compile(r"[Ee]nter (?:this )?code:\s*([A-Za-z0-9-]{4,20})(?=\s|$)")
 CANCELED = "The sign-in was canceled."
 UNCHANGED = "Nothing was changed."
 LEFT = "The agent is left as it was."
+WITHOUT_PLUGIN = "Without the plugin Hermes has no road on which a Claude plan pays."
 
 
 def sign_in(agent: Agent, plan: str, voice: Voice, gone: Callable[[], bool]) -> str:
@@ -730,7 +805,12 @@ class _SignIn:
             raise Stopped("no_hermes", NO_HERMES)
         self.command = command
         self.asked = _Hermes(command, _name(agent))
+        self.program = ""           # Claude's program
+        self.own = ""               # the agent's own directory for its sign-in
+        self.added = False          # whether this run has installed the plugin
         self.made = False           # whether this run has signed somebody in
+        self.typed = False          # whether a page has handed on a code
+        self.until = 0.0            # when the program that runs now is ended
         self.written: list[tuple[str, object]] = []     # each setting, with what it was before
 
     def run(self) -> str:
@@ -747,17 +827,24 @@ class _SignIn:
             raise
 
     def _run(self) -> str:
-        name = self.plan.name
-        kept = ("" if _name(self.agent) == "default" else " The sign-in is kept with the default "
-                "agent, where all agents of this computer find it.")
+        name, kept, by = self.plan.name, "", ""
+        if self.plan is CLAUDE:
+            by = ", and Claude's own program does the sign-in"
+        elif _name(self.agent) != "default":
+            kept = (" The sign-in is kept with the default agent, where all agents of this "
+                    "computer find it.")
         self.voice.say(
             f"Signing the Hermes agent at {self.agent.home} in to {name}.{kept} You approve this "
-            f"on {PAGE_OF[self.plan.word]} own page. JobOS sees no password and keeps no sign-in.")
+            f"on {PAGE_OF[self.plan.word]} own page{by}. JobOS sees no password and keeps no "
+            "sign-in.")
         now = _now(self.asked)
         if now.provider not in ("", self.plan.provider) and not self.voice.choose("provider", (
                 f"The agent answers with the provider {now.provider} now. Have it answer on your "
                 f"{name} plan from now on?")):
             raise Stopped("left", LEFT)
+        if self.plan is CLAUDE:
+            self._has_claudes_program()
+            self._has_the_plugin()
         held = self._holds()
         if held.state != "signed_in":
             said = self._program_signs_in()
@@ -765,8 +852,10 @@ class _SignIn:
             if held.state != "signed_in":
                 raise self._older(held) or self._failed(held.why or said)
             self.made = True
-        self.voice.say(f"{self._who(held)} The agent is asked one short question now, which uses a "
-                       "little of the plan.")
+        # What is said of the limit ends in a command, which has a line of its own.
+        limit = f"{self._past_the_limit()}\n" if self.plan is CLAUDE else ""
+        self.voice.say(f"{self._who(held)} {limit}The agent is asked one short question now, which "
+                       "uses a little of the plan.")
         self.voice.checking()
         model = self._answers(now)
         profile = self.agent.profile
@@ -778,28 +867,105 @@ class _SignIn:
     def _holds(self) -> _Held:
         """Who is signed in, by the word of Hermes. One that is charged by use ends the sign-in:
         it would go before the plan."""
-        held = _holds(self.asked, self.plan)
+        held = _holds(self.asked, self.plan, limits=self.plan is not CLAUDE)
         if held.state == "by_use":
-            charged = _charged(self.plan, held, self.agent)
-            raise self._stopped("by_use", charged.text, f"To take the key out: {charged.command}",
-                                charged.command)
+            raise self._by_use(held)
         return held
+
+    def _by_use(self, held: _Held) -> Stopped:
+        text, to_do, command = _charged(self.plan, held, self.agent)
+        return self._stopped("by_use", text, f"{to_do} {command}", command)
 
     def _who(self, held: _Held) -> str:
         who = f", as {held.who}" if held.who else ""
         if not self.made:
-            return f"Hermes is signed in to {self.plan.name} already{who}."
+            return (f"Claude's program on this computer is signed in already{who}."
+                    if self.plan is CLAUDE else
+                    f"Hermes is signed in to {self.plan.name} already{who}.")
         plan = f", on the plan {held.plan}" if held.plan else ""
         without = f" {WITHOUT_PLAN[self.plan.word]}" if self.plan.word in WITHOUT_PLAN else ""
         return f"Signed in to {self.plan.name}{who.removeprefix(',')}{plan}.{without}"
 
+    # What Claude needs
+
+    def _has_claudes_program(self) -> None:
+        """See to it that Claude's program is there and is not signed in with something that is
+        charged by use. JobOS does not put the plan in the place of that: somebody's work with
+        Claude Code can rest on it."""
+        self.program = _claude() or ""
+        if not self.program:
+            raise _no_claude(self.again)
+        self.own = _own_directory(self.asked)
+        if kind := _by_use(_claude_says(self.program, self.own, self.asked.seconds)):
+            raise self._by_use(_Held("by_use", why=kind, own=self.own))
+
+    def _has_the_plugin(self) -> None:
+        """Have Hermes install the plugin for this agent where the person says yes.
+
+        Its code runs inside the agent, and Hermes installs it without a question, so JobOS asks.
+        Hermes looks through a plugin before it installs it. What it finds is passed on, and the
+        installation is never forced. One that a person has switched off stays off."""
+        status = self._plugin()
+        if status == "disabled":
+            command = hermes.by_hand(self.agent.profile, f"plugins enable {self.plan.provider}")
+            text = "The plugin for Claude is switched off in this agent."
+            raise Stopped("no_plugin", text, command, f"{text} This switches it on: {command}")
+        if status:
+            return
+        if not self.voice.choose("plugin", (
+                f"To answer on a Claude plan, Hermes needs a plugin: `{CLAUDE_PLUGIN}`, by the "
+                "makers of Hermes, who call it experimental. Hermes downloads it from its own "
+                "catalog. It runs inside the agent from then on, and it updates Claude's program "
+                "by itself. Hermes asks nothing more before it installs it. Install it?")):
+            raise Stopped("no_plugin", f"{WITHOUT_PLUGIN} {UNCHANGED}")
+        words = ["plugins", "install", CLAUDE_PLUGIN]
+        try:
+            status, said = self._watched(self.asked.command + words, INSTALL_SECONDS)
+        except _TooLong:
+            status, said = 1, f"it did not end within {_span(INSTALL_SECONDS)}"
+        if status != 0 or not self._plugin():
+            command = hermes.by_hand(self.agent.profile, " ".join(words))
+            text = f"Hermes did not install the plugin: {said}."
+            raise Stopped("no_plugin", text, command,
+                          f"{text} To see all it says, and to answer what it asks: {command}")
+        self.added = True
+        self.voice.say(f"The plugin is installed in the agent at {self.agent.home}.")
+
+    def _plugin(self) -> str:
+        """How the plugin for Claude stands in the agent, in Hermes's word, or nothing."""
+        listed = _json(self.asked.ask("plugins", "list", "--user", "--json"))
+        return next((str(each.get("status")) for each in listed or ()
+                     if isinstance(each, dict) and each.get("name") == self.plan.provider), "")
+
+    def _past_the_limit(self) -> str:
+        """Have the agent stop at the limit of a Claude plan where nobody has said what it is to
+        do there, and return what it does. The plugin by itself goes on, and the person pays."""
+        key = f"{CLAUDE_SETTINGS}.extra_usage"
+        value = self.asked.setting(key)
+        if not value:
+            self._write(key, "stop")
+        by_hand = hermes.by_hand(self.agent.profile, f"plugins config {self.plan.provider}")
+        reached = "When the plan's limit is reached, the agent"
+        if does := PAST_THE_LIMIT.get(str(value)):
+            return (f"{reached} {does}, because `extra_usage` is set to `{value}`. To have it stop "
+                    f"there, set it to `stop` here:\n  {by_hand}")
+        return (f"{reached} stops until it resets and does not go on at the price of extra usage. "
+                f"To let it go on and pay, set `extra_usage` to `allow` here:\n  {by_hand}")
+
     # How it ends
 
     def _stopped(self, word: str, text: str, to_do: str = "", command: str = "",
-                 same: str = "") -> Stopped:
+                 same: str = "", besides: str = "") -> Stopped:
         """The end of a sign-in, after what was written is taken back. `to_do` is what the person
         can do, as the command says it."""
-        text = f"{text} {self._take_back() or same or (LEFT if self.made else UNCHANGED)}"
+        same = same or (LEFT if self.made else UNCHANGED)
+        if self.added:
+            same = ("The agent's settings are as they were. The plugin stays installed. While it "
+                    "is there, Hermes's provider anthropic does not use the sign-in of Claude's "
+                    "program. To take it out: "
+                    f"`{hermes.by_hand(self.agent.profile, f'plugins remove {self.plan.provider}')}"
+                    "`.")
+        text = f"{text} {self._take_back() or same}{besides}"
         return Stopped(word, text, command, f"{text} {to_do}".rstrip())
 
     def _canceled(self) -> Stopped:
@@ -815,7 +981,7 @@ class _SignIn:
         """That the default agent is signed in and this one is not, where that is so. Hermes asks
         for the default agent's sign-in only where an agent has none, and one that has ended
         counts as well."""
-        if _name(self.agent) == "default" or _holds(
+        if self.plan is CLAUDE or _name(self.agent) == "default" or _holds(
                 _Hermes(self.command, "default"), self.plan, limits=False).state != "signed_in":
             return None
         command = _command(f"sign-out {self.plan.word}", self.agent.profile)
@@ -832,22 +998,29 @@ class _SignIn:
         Hermes keeps the sign-in with its default agent, whichever agent answers on it: two
         sign-ins of one account put each other out, and an agent that has none of its own uses
         the default one's."""
-        command = [*_Hermes(self.command, "default").command, "auth", "add", self.plan.provider]
-        env = _environment()
+        if self.plan is CLAUDE:
+            command = [self.program, *CLAUDE_SIGNS_IN.split()]
+            env = _claude_environment(self.own)
+        else:
+            command = [*_Hermes(self.command, "default").command, "auth", "add",
+                       self.plan.provider, *(["--no-browser"] if self.page else [])]
+            env = _environment()
         if self.page:
-            command.append("--no-browser")
             env["BROWSER"] = "true"         # a program that does nothing
-        until = time.monotonic() + SIGN_IN_SECONDS
+        self.until = time.monotonic() + SIGN_IN_SECONDS
         try:
             if self.voice.terminal:
-                status, said = self._in_the_terminal(command, env, until), ""
-            elif WINDOWS:
+                status, said = self._in_the_terminal(command, env), ""
+            elif WINDOWS and self.plan is not CLAUDE:
                 raise Stopped("not_here", (
                     "This sign-in shows a code while it waits, and on Windows only a terminal "
                     "window shows it in time. Have the person run this in one:"), self.again)
             else:
-                status, said = self._through_jobos(command, env, until)
+                status, said = self._through_jobos(command, env)
         except _TooLong:
+            if self.typed:
+                raise self._failed("Claude's program did not check the code within "
+                                   f"{_span(CODE_SECONDS)}") from None
             raise self._stopped("too_late", "The sign-in was not approved in time and has ended.",
                                 f"To start anew: {self.again}", self.again) from None
         if status in (130, -signal.SIGINT):         # Ctrl-C, which the program took for itself
@@ -856,7 +1029,7 @@ class _SignIn:
             raise self._failed(said)
         return said
 
-    def _in_the_terminal(self, command: list[str], env: dict[str, str], until: float) -> int:
+    def _in_the_terminal(self, command: list[str], env: dict[str, str]) -> int:
         """Run the program with the terminal of this command, and return its status. What it shows
         and what is typed is between it and the person, and Ctrl-C reaches it as well."""
         child = subprocess.Popen(command, env=env)
@@ -865,7 +1038,7 @@ class _SignIn:
                 try:
                     return child.wait(HALF)
                 except subprocess.TimeoutExpired:
-                    self._go_on(until)
+                    self._go_on()
         except KeyboardInterrupt:
             with contextlib.suppress(subprocess.TimeoutExpired):
                 child.wait(talk.GRACE)          # it was told as well, and has its own last word
@@ -873,27 +1046,39 @@ class _SignIn:
         finally:
             talk.end_gently(child)
 
-    def _through_jobos(self, command: list[str], env: dict[str, str],
-                       until: float) -> tuple[int, str]:
+    def _through_jobos(self, command: list[str], env: dict[str, str]) -> tuple[int, str]:
         """Run the program, pass on what it prints, and return its status and its last line.
 
         The address and the code are shown in one sentence. Until both are there, a line waits for
-        a moment, and then it is passed on as it came: where Hermes words them anew, the person
-        still reads them."""
+        a moment, and then it is passed on as it came: where a program words them anew, the person
+        still reads them.
+
+        Hermes holds back what goes to a pipe, so it gets a pseudo-terminal, and it reads nothing.
+        Claude's program does not hold back, and it reads the code that its page shows. A page
+        hands it that code. What is typed into the command goes to it directly, and JobOS does not
+        have it."""
+        claude, reads = self.plan is CLAUDE, subprocess.DEVNULL
+        if claude:
+            reads = subprocess.PIPE if self.page or _brings_nothing(0) else 0
         if not self.page:
             self.voice.say("Show the person the next lines at once, and leave this command "
                            "running. It ends by itself, after twenty minutes at the latest.")
-        ends = time.time() + until - time.monotonic()
+        ends = time.time() + self.until - time.monotonic()
         lines, waiting, placed, last = [], [], False, time.monotonic()
-        with talk.Program(command, env, True, subprocess.DEVNULL) as program:
-            for line in self._lines(program, until):
+        with talk.Program(command, env, not claude, reads) as program:
+            def typed(code: str) -> None:
+                self.voice.checking()
+                self.typed, self.until = True, time.monotonic() + CODE_SECONDS
+                program.type(code)
+
+            for line in self._lines(program):
                 if line is not None:
                     lines.append(line)
                     waiting.append(line)
                     last = time.monotonic()
                 if not placed and (found := self._place("\n".join(lines))):
                     placed, waiting = True, []
-                    self.voice.place(*found, ends, None)
+                    self.voice.place(*found, ends, typed if claude else None)
                 if waiting and (placed or time.monotonic() - last >= QUIET):
                     waiting = self._pass_on(waiting)
             self._pass_on(waiting)
@@ -905,17 +1090,28 @@ class _SignIn:
         return []
 
     def _place(self, said: str) -> tuple[str, str | None] | None:
-        """The address at which the person signs in and the code for it, once both were printed. An
-        address on a host that is not the provider's is not named as that place."""
+        """The address at which the person signs in and the code for it, once both were printed.
+        Claude has no code to enter there. An address on a host that is not the provider's is not
+        named as that place."""
         for address in _ADDRESS.findall(said):
             address = address.rstrip(".,;:)")
             host = urllib.parse.urlsplit(address).hostname or ""
             if any(host == own or host.endswith(f".{own}") for own in self.plan.hosts):
+                if self.plan is CLAUDE:
+                    return address, None
                 code = _CODE.search(said)
                 return (address, code[1]) if code else None
         return None
 
-    def _lines(self, program: talk.Program, until: float) -> Iterator[str | None]:
+    def _watched(self, command: list[str], seconds: float) -> tuple[int, str]:
+        """Run a program that asks nothing and can take a while, and return its status and its
+        last line."""
+        self.until = time.monotonic() + seconds
+        with talk.Program(command, _environment(), False, subprocess.DEVNULL) as program:
+            lines = [line for line in self._lines(program) if line]
+            return program.status(), _line("\n".join(lines))
+
+    def _lines(self, program: talk.Program) -> Iterator[str | None]:
         """What a program prints until it has ended: each line as it comes, and None after each
         half second without one. In between it is looked whether the program is to be ended."""
         while True:
@@ -924,12 +1120,12 @@ class _SignIn:
             if line is None and ended:
                 return
             yield line
-            self._go_on(until)
+            self._go_on()
 
-    def _go_on(self, until: float) -> None:
+    def _go_on(self) -> None:
         if self.gone():
             raise _Gone
-        if time.monotonic() >= until:
+        if time.monotonic() >= self.until:
             raise _TooLong
 
     # The settings and the question
@@ -942,9 +1138,12 @@ class _SignIn:
         nothing is lost, and Hermes answers no question before one is there.
 
         A model that was set for this plan stays. One that was set for another is replaced by the
-        one with which the plan begins. A daily pass needs a model that is set."""
+        one with which the plan begins. Where none is set, Hermes has a first choice, but for
+        Claude. A daily pass needs a model that is set."""
         own = now.provider == self.plan.provider
-        model = "" if own or not now.model else self.plan.begins_with
+        chosen = own and now.model
+        model = "" if chosen or not now.model and self.plan is not CLAUDE \
+            else self.plan.begins_with
         if now.provider and not own:
             answered = self._ask_agent(model, self.plan.provider)
             self._write("model.default", model or answered)
@@ -953,7 +1152,7 @@ class _SignIn:
         if not own:
             self._write("model.provider", self.plan.provider)
         answered = self._ask_agent(model)
-        if not (own and now.model):
+        if not chosen:
             self._write("model.default", model or answered)
         return answered
 
@@ -986,11 +1185,7 @@ class _SignIn:
             words += ["--provider", provider] if provider else []
             words += ["-m", model] if model else []
             try:
-                with talk.Program(self.asked.command + words, _environment(), False,
-                                  subprocess.DEVNULL) as program:
-                    lines = [line for line in self._lines(
-                        program, time.monotonic() + TRIAL_SECONDS) if line]
-                    status = program.status()
+                status, said = self._watched(self.asked.command + words, TRIAL_SECONDS)
             except _TooLong:
                 raise self._no_answer(
                     f"it did not answer within {_span(TRIAL_SECONDS)}") from None
@@ -998,7 +1193,7 @@ class _SignIn:
         told = told if isinstance(told, dict) else {}
         by, answered = told.get("provider"), told.get("model")
         if status != 0 or told.get("completed") is False:
-            raise self._no_answer(_line("\n".join(lines)))
+            raise self._no_answer(said)
         if told.get("completed") is not True or not by or not answered:
             raise self._no_answer("Hermes did not say who answered")
         if by != self.plan.provider:
@@ -1010,23 +1205,56 @@ class _SignIn:
     def _no_answer(self, why: str) -> Stopped:
         """That the agent got no answer on the plan. A sign-in that was there before can be the
         reason, so it is said how a new one is made."""
-        to_do = command = ""
-        same = LEFT
+        to_do = command = besides = ""
         if self.plan.word == "grok" and "403" in why:
-            same += (" xAI refuses some plans here although the sign-in works. An API key of xAI "
-                     "does work. It is charged by use, and "
-                     f"`{hermes.by_hand(self.agent.profile, 'model')}` sets it up.")
+            besides = (" xAI refuses some plans here although the sign-in works. An API key of xAI "
+                       "does work. It is charged by use, and "
+                       f"`{hermes.by_hand(self.agent.profile, 'model')}` sets it up.")
         elif not self.made:
-            same += " This sign-in was there before."
-            command = _command(f"sign-out {self.plan.word}", None)
-            to_do = f"To make a new one: {command}, and then {self.again}"
+            besides = " This sign-in was there before."
+            if self.plan is CLAUDE:
+                command = _claude_by_hand(self.own, CLAUDE_SIGNS_IN)
+                to_do = f"To sign Claude's program in anew: {command}"
+            else:
+                command = _command(f"sign-out {self.plan.word}", None)
+                to_do = f"To make a new one: {command}, and then {self.again}"
         return self._stopped("no_answer", (
             f"You are signed in to {self.plan.name}, but the agent got no answer on it: {why}."),
-            to_do, command, same)
+            to_do, command, LEFT, besides)
 
 
 def _span(seconds: float) -> str:
     return f"{seconds // 60} minutes" if seconds >= 120 else f"{seconds} seconds"
+
+
+def _brings_nothing(number: int) -> bool:
+    """Whether an open file that is to be a program's input has nothing for it and never will: the
+    one that is always empty, or a pipe whose other end is closed. Claude's program gives up a
+    sign-in at the end of its input, also one that the browser on this computer could still finish.
+    """
+    try:
+        kind = os.fstat(number).st_mode
+        if stat.S_ISREG(kind):
+            return False
+        if WINDOWS:
+            import ctypes
+            import msvcrt
+            system = ctypes.windll.kernel32
+            handle, found = ctypes.c_void_p(msvcrt.get_osfhandle(number)), ctypes.c_ulong()
+            if stat.S_ISCHR(kind):      # the empty device counts as a terminal, but has no mode
+                return not system.GetConsoleMode(handle, ctypes.byref(found))
+            # A pipe is looked into in vain once it is empty and its other end is closed.
+            return not system.PeekNamedPipe(handle, None, 0, None, ctypes.byref(found), None)
+        if stat.S_ISCHR(kind):
+            return not os.isatty(number)
+        if not select.select([number], [], [], 0)[0]:
+            return False
+        import fcntl
+        import termios
+        there = fcntl.ioctl(number, termios.FIONREAD, bytes(4))     # how many bytes, as a number
+        return not any(there)       # it has ended: it can be read, and nothing is there
+    except OSError:
+        return True
 
 
 class _Person(Voice):
@@ -1041,13 +1269,18 @@ class _Person(Voice):
     def choose(self, asks: str, question: str) -> bool:
         if self.yes or self.terminal:
             return self.yes or self.screen.choose(question, ["Yes.", "No."], 1) == 0
+        if asks == "plugin":
+            raise Stopped("no_plugin", f"{WITHOUT_PLUGIN} {UNCHANGED} --yes installs it without a "
+                                       "question.")
         now = question.partition(" Have it ")[0]
         raise Stopped("left", f"{now} --yes has it answer on your {self.plan.name} plan in its "
                               "place.")
 
     def place(self, address: str, code: str | None, until: float,
               typed: Callable[[str], None] | None) -> None:
-        self.say(f"Open {address} and enter the code {code} there.")
+        self.say(f"Open {address} and enter the code {code} there." if code else
+                 f"Open {address} and sign in there. If Claude then shows a code, type it into "
+                 "this command as one line.")
 
 
 @contextlib.contextmanager
@@ -1081,7 +1314,7 @@ def _sign_in(args: argparse.Namespace) -> int:
     screen = setup.Terminal()
     terminal = screen.interactive() and sys.stdout.isatty()
     if args.plan is None and not terminal:
-        print("jobos: Name the plan: jobos hermes sign-in chatgpt or grok.",
+        print("jobos: Name the plan: jobos hermes sign-in chatgpt, claude or grok.",
               file=sys.stderr)
         return 2
     profile = args.profile or None
@@ -1114,6 +1347,6 @@ def _which(screen: setup.Terminal, profile: str | None) -> str:
     """The plan that the person pays for."""
     screen.say(f"An API key is not a plan: `{hermes.by_hand(profile, 'model')}` sets one up, and "
                "it is charged by use.")
-    return SIGNS_IN[screen.choose(
-        "Which plan do you pay for? The agent answers on it from then on.",
-        [PAID_AS[word] for word in SIGNS_IN])]
+    words = list(PLANS)
+    return words[screen.choose("Which plan do you pay for? The agent answers on it from then on.",
+                               [PAID_AS[word] for word in words])]

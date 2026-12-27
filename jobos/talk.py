@@ -79,8 +79,7 @@ class Program:
         try:
             self._child = subprocess.Popen(
                 command, env=env, stdin=typed, stdout=subprocess.PIPE if its is None else its,
-                stderr=subprocess.STDOUT,
-                **(programs.quiet() if WINDOWS else {"start_new_session": True}))
+                stderr=subprocess.STDOUT, **own_group())
         except BaseException:
             if ours is not None:
                 os.close(ours)
@@ -185,6 +184,12 @@ class Program:
         shown = raw.decode("utf-8", "replace").rstrip("\r").rpartition("\r")[2]
         text = _NOT_TEXT.sub("", shown)
         return text.replace(self._typed, "...") if self._typed else text
+
+
+def own_group() -> dict:
+    """The keyword arguments with which `subprocess` starts a program so that `end_with_all` ends
+    all that it started: as the first of a group of its own, and on Windows without a window."""
+    return programs.quiet() if WINDOWS else {"start_new_session": True}
 
 
 def _pseudo_terminal() -> tuple[int, int]:
