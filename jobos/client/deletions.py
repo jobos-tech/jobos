@@ -16,11 +16,13 @@ from __future__ import annotations
 import contextlib
 import errno
 import math
+import os
+import re
 import secrets
 import time
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import MISSING, asdict, dataclass, fields, replace
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, get_args, get_type_hints
 
 from jobos import autostart, files, paths, ring
 from jobos.client import pairing, run
@@ -56,6 +58,14 @@ few seconds, and then ends its writers."""
 
 LOCK_SECONDS = 5.0
 """How long a program waits for another one that writes the entries, which takes it a moment."""
+
+_IDENTIFIER = re.compile("[0-9a-f]{32}")
+
+
+class Unreadable(OSError):
+    """The list of the deletions is there and cannot be read. It names the file, as an error of the
+    system does. Nobody knows then what must not be delivered, so whoever meets this one sends and
+    removes nothing, and nobody writes the file."""
 
 
 def deletions_file(dirs: paths.Dirs) -> Path:
@@ -124,28 +134,41 @@ class Deletion:
 
 
 _FIELDS = [field.name for field in fields(Deletion)]
+_NEEDED = {field.name for field in fields(Deletion) if field.default is MISSING}
+_KINDS = {name: get_args(kind) or (kind,) for name, kind in get_type_hints(Deletion).items()}
+"""For each field of an entry the types that its value can have."""
 
 
 # -- the entries ---------------------------------------------------------------------------
 
 def entries(dirs: paths.Dirs) -> list[Deletion]:
-    """The deletions that are kept, in the order in which they were asked for. Raises `OSError`
-    where their file cannot be read: nobody knows then what must not be delivered."""
-    path = deletions_file(dirs)
+    """The deletions that are kept, in the order in which they were asked for. Without a file there
+    are none. Raises `Unreadable` where there is one that cannot be read or that does not hold a
+    list of whole entries. A field that this JobOS does not know is passed over."""
+    path, nothing = deletions_file(dirs), object()
     try:
-        found = files.read_json(path)
+        found = files.read_json(path, default=nothing)
+        if found is nothing:
+            if not os.path.exists(path):
+                return []
+            # It is no JSON, or another program has written the first one since.
+            found = files.read_json(path)
     except OSError as error:
-        # One that opens and then cannot be read, as on a disk that fails, is an error without a
-        # name. The command that ends with it says which file it was.
-        error.filename = error.filename or str(path)
-        raise
-    kept = []
-    for one in found if isinstance(found, list) else []:
-        try:
-            kept.append(Deletion(**{name: one[name] for name in _FIELDS if name in one}))
-        except TypeError:
-            continue   # no entry
-    return kept
+        raise Unreadable(error.errno, error.strerror, str(path)) from error
+    if not isinstance(found, list) or not all(_is_whole(one) for one in found):
+        raise Unreadable(errno.EINVAL, "it does not hold a list of deletions", str(path))
+    return [Deletion(**{name: one[name] for name in _FIELDS if name in one}) for one in found]
+
+
+def _is_whole(one: object) -> bool:
+    """Whether `one` is an entry as `_write` writes them: an object with every field that has no
+    default, and each of its fields of its kind. By one that is not, something else would be
+    removed than what a person asked for, or nothing. `type` is asked and not `isinstance`, for
+    which true and false are numbers."""
+    return (isinstance(one, dict) and _NEEDED <= one.keys()
+            and all(type(one[name]) in _KINDS[name] for name in _FIELDS if name in one)
+            and _IDENTIFIER.fullmatch(one["id"]) is not None
+            and one.get("request") in (None, WAITING, DONE, CLOSED))
 
 
 def as_they_stand(dirs: paths.Dirs) -> list[Deletion]:

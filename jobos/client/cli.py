@@ -226,8 +226,7 @@ def _leave(args: argparse.Namespace) -> int:
 
 
 def _delete(args: argparse.Namespace) -> int:
-    """Delete what was recorded in a stretch of time: here, which `deletions.delete` does, and
-    then on the server, which `deletions.ask` asks. The status is 0 where both are complete."""
+    """`jobos client delete`: read which stretch it names, and delete that (`_delete_stretch`)."""
     if args.end is not None and args.begin is None:
         args.refuse("--to goes with --from")
     dirs, now = paths.prepare(paths.dirs()), int(time.time())
@@ -236,12 +235,29 @@ def _delete(args: argparse.Namespace) -> int:
     except ValueError as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
+    try:
+        return _delete_stretch(dirs, first, last, now, args.yes)
+    except deletions.Unreadable as unreadable:
+        return _without_the_list(unreadable)
+
+
+def _without_the_list(unreadable: deletions.Unreadable) -> int:
+    """Say why a command goes no further without the list of the deletions. Returns its status."""
+    print(f"jobos: {describe.unreadable(unreadable)}", file=sys.stderr)
+    return 1
+
+
+def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, yes: bool) -> int:
+    """Delete what was recorded from `first` to `last`, None for now: here, which
+    `deletions.delete` does, and then on the server, which `deletions.ask` asks. The status is 0
+    where both are complete."""
+    deletions.entries(dirs)     # nobody is asked for something that cannot be written down
     known, found = pairing.load(dirs), deletions.held(dirs, first, last)
     if known is None and not found:
         print("This computer has no recording of that time, and it is not paired with a server "
               "that could have one. Nothing is to be deleted.")
         return 0
-    if not _agreed(_what_goes(found, first, last, known, now), args.yes):
+    if not _agreed(_what_goes(found, first, last, known, now), yes):
         return 1
     refused = None
     try:
@@ -473,7 +489,11 @@ def _status(args: argparse.Namespace) -> int:
     still = None if known is None else run.standstill(dirs, known)
     if still is not None:
         print(still.why(known.server), still.waits(runs, time.time()))
-    for line in describe.undeleted(deletions.as_they_stand(dirs), now):
+    try:
+        undeleted = describe.undeleted(deletions.as_they_stand(dirs), now)
+    except deletions.Unreadable as unreadable:
+        return _without_the_list(unreadable)
+    for line in undeleted:
         print(line)
     held = found["ring"]
     # The ring keeps the newest recording of each track, delivered or not.

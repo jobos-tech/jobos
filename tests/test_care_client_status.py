@@ -106,8 +106,9 @@ class OfADeletion(support.Computer):
     def test_entries_that_cannot_be_read_are_named(self):
         with self.unreadable():
             status, _out, err = self.command("status")
-        self.assertEqual((status, err), (1, (f"jobos: {deletions.deletions_file(self.dirs)} cannot "
-                                             "be used: Input/output error\n")))
+        self.assertEqual(status, 1)
+        self.assertTrue(err.startswith(f"jobos: {deletions.deletions_file(self.dirs)} cannot be "
+                                       "read: Input/output error. "), err)
 
     def test_it_is_said_of_a_computer_that_is_no_longer_paired(self):
         self.refused("left")

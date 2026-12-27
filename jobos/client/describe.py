@@ -14,7 +14,7 @@ import sys
 import time
 from calendar import timegm
 
-from jobos.client.deletions import CLOSED, WAITING, Deletion
+from jobos.client.deletions import CLOSED, WAITING, Deletion, Unreadable
 
 STALE_SECONDS = 60
 """A recorder writes its status every few seconds. One whose status is older than this has
@@ -101,6 +101,18 @@ def undeleted(kept: list[Deletion], now: float) -> list[str]:
                         "computer. Nothing of it is sent, and the recorder deletes it as soon as "
                         "it can, while it runs.")
     return said
+
+
+def unreadable(error: Unreadable) -> str:
+    """What is said of a list of deletions that cannot be read: which file it is, what does not go
+    on without it, and what becomes of its deletions where the person moves it away. While the file
+    is there no command can write a deletion down, so they are asked for again after that."""
+    return (f"{error.filename} cannot be read: {error.strerror}. It is the list of the deletions "
+            "that are not finished. Until it can be read, nothing of this computer is sent or "
+            "removed. Moving the file away lets recording and delivery go on and forgets those "
+            "deletions. So ask for them again before anything is sent: end the recorder with "
+            "`jobos client stop`, move the file away, run `jobos client delete` for each of them, "
+            "and start the recorder again.")
 
 
 def written(status: object) -> float | None:

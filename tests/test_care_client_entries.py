@@ -53,16 +53,17 @@ class TheEntry(support.Computer):
         self.assertEqual(deletions.waiting(self.dirs), [])
         self.assertEqual(deletions.covered(self.dirs), set())
 
-    def test_what_is_no_entry_is_left_out_and_what_a_newer_jobos_adds_is_not_read(self):
+    def test_what_a_newer_jobos_adds_is_not_read_and_a_list_with_no_entry_in_it_is_none(self):
         kept = deletions.add(self.dirs, T0, None, self.known)
         path = deletions.deletions_file(self.dirs)
         [written] = json.loads(path.read_text(encoding="utf-8"))
-        files.write_json(path, [7, {}, {"id": "x"}, dict(written, sooner=True)])
+        files.write_json(path, [dict(written, sooner=True)])
         self.assertEqual(deletions.entries(self.dirs), [kept])
-        for other in ({"id": "x"}, 7, None):
+        for other in ([7, written], [{}, written], [written, {"id": "x"}], {"id": "x"}, 7, None):
             with self.subTest(other):
                 files.write_json(path, other)
-                self.assertEqual(deletions.entries(self.dirs), [])
+                with self.assertRaises(OSError):
+                    deletions.entries(self.dirs)
 
     def test_a_change_leaves_what_another_program_changed_since(self):
         """The command and the upload loop each know the entry as they read it."""
