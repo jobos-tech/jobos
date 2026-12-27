@@ -141,8 +141,8 @@ class Server:
     """
 
     ANSWER_SECONDS = 3
-    """How long a listener has to show that it holds the token. A server on this computer
-    answers at once."""
+    """How long a listener has to show that it holds the token, and the server to say what was
+    deleted. A server on this computer answers both at once."""
 
     def __init__(self, settings: dict):
         self.job = self._job(settings)
@@ -368,25 +368,27 @@ class Server:
                 "and starts it again with `jobos server run`, or, if it starts at login, "
                 f"{at_login}.")
 
-    def get(self, path: str, **query) -> bytes:
-        """The body of a successful answer. `path` is below the job's own address."""
+    def get(self, path: str, seconds: float = TIMEOUT, **query) -> bytes:
+        """The body of a successful answer, for which the server has so many `seconds`. `path` is
+        below the job's own address."""
         given = {key: value for key, value in query.items() if value is not None}
         asked = urlencode(given, doseq=True, errors=HALVES)
-        return self._ask("GET", path + ("?" + asked if given else ""))
+        return self._ask("GET", path + ("?" + asked if given else ""), seconds=seconds)
 
     def post(self, path: str, said: dict) -> bytes:
         """The body of the server's answer to `said`, which is sent as JSON. A server
         answers 201 for what it made and 200 for what it changed."""
         return self._ask("POST", path, json.dumps(said).encode("utf-8"))
 
-    def _ask(self, method: str, target: str, body: bytes | None = None) -> bytes:
+    def _ask(self, method: str, target: str, body: bytes | None = None,
+             seconds: float = TIMEOUT) -> bytes:
         """One request with the owner token, and the body of its answer. Reading and
         writing go through here, so both go to the address whose listener showed that it
         holds the token when this was made, and to no other."""
         headers = {"Authorization": f"Bearer {self.token}"}
         if body is not None:
             headers["Content-Type"] = "application/json"
-        connection = http.client.HTTPConnection(self.host, self.port, timeout=TIMEOUT)
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=seconds)
         try:
             connection.request(method, target, body=body, headers=headers)
             response = connection.getresponse()
@@ -414,8 +416,8 @@ class Server:
             str(said.get("message") or f"the JobOS server answered {response.status}"),
             code=code, **({"clients": said["clients"]} if "clients" in said else {}))
 
-    def about_job(self, what: str, **query) -> bytes:
-        return self.get(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", **query)
+    def about_job(self, what: str, seconds: float = TIMEOUT, **query) -> bytes:
+        return self.get(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", seconds, **query)
 
     def to_job(self, what: str, said: dict) -> bytes:
         return self.post(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", said)
@@ -752,6 +754,11 @@ The clock is `time.monotonic`."""
 ASKING = threading.Lock()
 """Held while a call sees whether it is the one that asks. Calls can run beside each other."""
 
+SETTLED: dict[Path, dict[tuple, int]] = {}
+"""How often this process has applied each deletion since it was done, by the directory of the job's
+pictures and by the deletion's number and the moment at which it was asked for. The number alone is
+not enough: a server whose records are an older copy of themselves gives it a second time."""
+
 
 def _drop_deleted(server: Server) -> None:
     """Remove the pictures of the job that may show what a person had deleted.
@@ -765,28 +772,51 @@ def _drop_deleted(server: Server) -> None:
     recording that follows. A picture too many costs the agent one more request.
 
     A deletion counts from the moment it was asked for, whatever its state: the stretch is to go.
-    The server is asked only where there is a picture, and once in `ASK_AGAIN_SECONDS` at most.
-    Where it does not say what was deleted nothing goes, and the tool does its work all the same.
+    It is settled once this process has applied it twice since it was done. A picture that is cut
+    after that cannot show what was removed, and would otherwise go again each time the agent asks
+    for a moment of the stretch. Once is not enough, because a call that asked for its picture
+    before the deletion was done can write it after the first time. It gives up after `TIMEOUT`,
+    and so before the second. A time that left something behind does not count.
+
+    The server is asked only where there is a picture, and once in `ASK_AGAIN_SECONDS` at most. It
+    has `Server.ANSWER_SECONDS` for its answer, since a tool waits for it. Where it does not say
+    what was deleted nothing goes, and the tool does its work all the same.
     """
-    there = _pictures(server.job)
-    if not there or not _turn(pictures_dir() / server.job):
+    there, where = _pictures(server.job), pictures_dir() / server.job
+    if not there or not _turn(where):
         return
+    settled, stretches = SETTLED.setdefault(where, {}), {}
     try:
-        made = json.loads(server.about_job("deletions"))["deletions"]
-        # In the list a recording whose end is not known ends with its period, although it may
-        # have gone on for `LATE_SECONDS`, and the list does not say which ones these are. So a
-        # stretch that ended within the first of those seconds is taken to the last of them.
-        stretches = [(gone["from"] - LATE_SECONDS,
-                      max(gone["to"], gone["to"] // PERIOD * PERIOD + LATE_SECONDS))
-                     for gone in (one["removed"] for one in made) if gone is not None]
+        for one in json.loads(server.about_job(
+                "deletions", seconds=Server.ANSWER_SECONDS))["deletions"]:
+            gone, which = one["removed"], (one.get("number"), one.get("asked_at"))
+            if gone is None or settled.get(which, 0) >= 2:
+                continue
+            # In the list a recording whose end is not known ends with its period, although it may
+            # have gone on for `LATE_SECONDS`, and the list does not say which ones these are. So a
+            # stretch that ended within the first of those seconds is taken to the last of them.
+            stretches[which] = (gone["from"] - LATE_SECONDS,
+                                max(gone["to"], gone["to"] // PERIOD * PERIOD + LATE_SECONDS),
+                                one.get("state") == "done")
     except Exception:       # no answer, or one that is not what a server gives
         return
+    left = False
     for path, at in there.items():
-        if any(at is None or first <= at <= last for first, last in stretches):
-            try:
+        if not any(at is None or first <= at <= last for first, last, _ in stretches.values()):
+            continue
+        try:
+            if at is None and time.time() - path.stat().st_mtime <= ASK_AGAIN_SECONDS:
+                left = True     # another call may be writing it
+            else:
                 path.unlink()
-            except OSError:
-                pass        # another call was first, or a program has it open: the next time
+        except FileNotFoundError:
+            pass                # another call was first
+        except OSError:
+            left = True         # a program has it open: the next time
+    if not left:
+        for which, (_, _, done) in stretches.items():
+            if done:
+                settled[which] = settled.get(which, 0) + 1
 
 
 def _pictures(job: str) -> dict[Path, int | None]:

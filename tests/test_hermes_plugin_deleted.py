@@ -50,6 +50,7 @@ class Looked(Beside):
         self.clock = 0.0        # as on a computer that has just started
         for patch in (mock.patch.object(tempfile, "tempdir", str(self.where)),
                       mock.patch.dict(tools.ASKED, clear=True),
+                      mock.patch.dict(tools.SETTLED, clear=True),
                       mock.patch.object(tools, "time", types.SimpleNamespace(
                           time=time.time, monotonic=lambda: self.clock))):
             patch.start()
@@ -61,13 +62,21 @@ class Looked(Beside):
         """Have the server list these deletions of the job."""
         self.answers[f"/v1/owner/jobs/{job}/deletions"] = 200, {"deletions": list(made)}
 
-    def looked(self, *names, job="acme"):
-        """Files of these names in the directory for the job's pictures. Their paths."""
+    def looked(self, *names, job="acme", ago=0):
+        """Files of these names in the directory for the job's pictures, written so many seconds
+        ago. Their paths."""
         paths = [self.top / job / name for name in names]
         for path in paths:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"a picture")
+            os.utime(path, (time.time() - ago,) * 2)
         return paths
+
+    @staticmethod
+    def anew():
+        """Have the plugin know nothing of what it asked and did, as a process that begins."""
+        tools.ASKED.clear()
+        tools.SETTLED.clear()
 
     def there(self, job="acme"):
         return sorted(path.name for path in (self.top / job).iterdir())
@@ -86,7 +95,7 @@ class WhichOnes(Looked):
         for name, args in (*EVERY_TOOL, ("jobos_recall", {"id": "n"})):
             with self.subTest(tool=name, args=args):
                 without = self.by_the_plugin(name, args)
-                tools.ASKED.clear()
+                self.anew()
                 self.looked(INSIDE, OUTSIDE)
                 del self.listener.asked[:]
                 self.assertEqual(self.by_the_plugin(name, args), without)
@@ -108,7 +117,7 @@ class WhichOnes(Looked):
                  # Files that no tool wrote.
                  f"{T0}.jpg", f"screen-{T0}.png", "screen-now.jpg", f"a person's-{T0}.jpg",
                  f"screen-{T0}.jpg.txt"]
-        self.looked(*goes, *stays)
+        self.looked(*goes, *stays, ago=120)
         self.looked(INSIDE, job="globex")
         # The server leaves what a tool can still be writing, so it is asked when none can be.
         later = time.time() + deletion.WRITING_SECONDS + 1
@@ -125,7 +134,7 @@ class WhichOnes(Looked):
                          (T0 + P + 4, T0 + P + 10), (T0 + P + 10, T0 + P + 10),
                          (T0 + P + 11, T0 + P + 11)):
             with self.subTest(seconds=to - T0):
-                tools.ASKED.clear()
+                self.anew()
                 self.listed(deleted(T0, to))
                 [_, later] = self.looked(f"screen-{last}.jpg", f"screen-{last + 1}.jpg")
                 self.ask()
@@ -148,9 +157,9 @@ class WhichOnes(Looked):
         half = f"screen-{T0}.123.tmp"
         for made in ((), (deleted(T0, T0 + P - 1, removed=None, recordings=0),)):
             with self.subTest(made=made):
-                tools.ASKED.clear()
+                self.anew()
                 self.listed(*made)
-                self.looked(INSIDE, half)
+                self.looked(INSIDE, half, ago=120)
                 self.assertEqual(self.ask(), COMPUTERS)
                 self.assertEqual((self.there(), self.asked()), (sorted([INSIDE, half]), 1))
                 del self.listener.asked[:]
@@ -289,7 +298,7 @@ class Asking(Looked):
                     {"deletions": [whole | {"removed": 7}]},
                     {"deletions": [whole, whole | {"removed": {"from": "a", "to": "b"}}]}))):
             with self.subTest(what, answer=answer):
-                tools.ASKED.clear()
+                self.anew()
                 del self.listener.asked[:]
                 self.answers[DELETIONS] = answer
                 self.looked(INSIDE)
@@ -305,6 +314,169 @@ class Asking(Looked):
             "error": STOPPED_SERVER + f"This is according to {gone}.", "failed": True})
         self.assertEqual(self.there(), [INSIDE])
         self.assertEqual((self.ask(), self.there()), (COMPUTERS, []))
+
+
+class Settled(Looked):
+    """A deletion that is done is applied by two passes and by none after them. A picture that is
+    cut after it cannot show what it removed, and stays however often its moment is asked for."""
+
+    def goes(self, *names, stays=(OUTSIDE,), **more):
+        """Have these pictures there at the next pass, and hold what it leaves to `stays`."""
+        self.looked(*names, OUTSIDE, **more)
+        self.clock += tools.ASK_AGAIN_SECONDS
+        self.assertEqual(self.ask(), COMPUTERS)
+        self.assertEqual(self.there(), sorted(stays))
+
+    def test_two_passes_apply_it_and_a_third_does_not(self):
+        self.goes(INSIDE)
+        self.goes(INSIDE)
+        for _ in range(3):
+            self.goes(INSIDE, stays=(INSIDE, OUTSIDE))
+
+    def test_one_that_is_not_done_is_applied_at_every_pass_and_twice_more_once_it_is(self):
+        going = deleted(T0, T0 + P - 1, state="started", done_at=None, unfinished=1)
+        self.listed(going)
+        for _ in range(4):
+            self.goes(INSIDE)
+        self.listed(going | {"state": "done", "done_at": T0 + 3 * P, "unfinished": 0})
+        for _ in range(2):
+            self.goes(INSIDE)
+        self.goes(INSIDE, stays=(INSIDE, OUTSIDE))
+
+    def test_each_deletion_is_settled_by_itself(self):
+        """Also a later one of the same stretch, which took what had arrived since, and one that has
+        the number of another: the records of a server can be an older copy of themselves."""
+        first = deleted(T0, T0 + P - 1)
+        for _ in range(2):
+            self.goes(INSIDE)
+        for later in (first | {"number": 2}, first | {"asked_at": T0 + 9 * P}):
+            self.listed(later, first)
+            for _ in range(2):
+                self.goes(INSIDE)
+            self.goes(INSIDE, stays=(INSIDE, OUTSIDE))
+
+    def test_each_job_has_its_own(self):
+        self.listed(deleted(T0, T0 + P - 1), job="globex")
+        for _ in range(3):
+            self.goes()
+        [picture] = self.looked(INSIDE, job="globex")
+        self.ask(job="globex")
+        self.assertFalse(picture.exists())
+
+    def test_a_process_that_begins_applies_all_of_them_again(self):
+        for _ in range(3):
+            self.goes()
+        self.anew()
+        for _ in range(2):
+            self.goes(INSIDE)
+        self.goes(INSIDE, stays=(INSIDE, OUTSIDE))
+
+    def test_a_pass_that_leaves_a_picture_does_not_count(self):
+        """Windows removes no file that another program has open. It goes once it is closed."""
+        unlink = Path.unlink
+
+        def refused(path, *args, **kwargs):
+            if path.name == INSIDE:
+                raise PermissionError(13, "The process cannot access the file")
+            unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", refused):
+            for _ in range(3):
+                self.goes(INSIDE, stays=(INSIDE, OUTSIDE))
+        for _ in range(2):
+            self.goes(INSIDE)
+        self.goes(INSIDE, stays=(INSIDE, OUTSIDE))
+
+    def test_a_picture_that_another_call_took_first_is_not_left(self):
+        """Two processes can share the directory, such as Hermes and `jobos mcp`."""
+        unlink = Path.unlink
+
+        def late(path, *args, **kwargs):
+            unlink(path)
+            unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", late):
+            for _ in range(2):
+                self.goes(INSIDE)
+        self.goes(INSIDE, stays=(INSIDE, OUTSIDE))
+
+    def test_a_picture_that_was_asked_for_before_is_there_before_the_second_pass(self):
+        """The first pass can find the deletion done as late as its question is answered. A call
+        that asked for a picture before the deletion was done gives up after `TIMEOUT`."""
+        self.assertLess(tools.Server.ANSWER_SECONDS + tools.TIMEOUT, tools.ASK_AGAIN_SECONDS)
+
+
+class BesideOtherCalls(Looked):
+    HALF = f"screen-{T0 + 100}.123.tmp"
+
+    def test_what_a_write_that_was_cut_off_left_goes_after_a_minute(self):
+        """Until then a call may be writing it."""
+        now = int(time.time())      # a whole second, which every file system keeps as it is
+        with mock.patch.object(tools.time, "time", lambda: now):
+            for ago, stays in ((0, True), (1, True), (60, True), (61, False), (120, False)):
+                with self.subTest(ago=ago):
+                    self.anew()
+                    [half] = self.looked(self.HALF)
+                    os.utime(half, (now - ago,) * 2)
+                    self.ask()
+                    self.assertIs(half.exists(), stays)
+
+    def test_a_pass_that_leaves_one_does_not_count(self):
+        """What it holds can be of the stretch, and no later pass would take it."""
+        self.looked(self.HALF)
+        for _ in range(3):
+            self.looked(INSIDE)
+            self.clock += tools.ASK_AGAIN_SECONDS
+            self.ask()
+            self.assertEqual(self.there(), [self.HALF])
+        os.utime(self.top / "acme" / self.HALF, (time.time() - 120,) * 2)
+        self.clock += tools.ASK_AGAIN_SECONDS
+        self.ask()
+        self.assertEqual(self.there(), [])
+
+    def test_a_pass_between_the_two_steps_of_a_write_leaves_the_write_alone(self):
+        """Hermes can run the calls that a model makes together beside each other."""
+        self.answers[JOB + "/frame"] = 200, b"a new picture"
+        replace, there = os.replace, []
+
+        def after_a_pass(source, target):
+            self.clock += tools.ASK_AGAIN_SECONDS
+            self.assertEqual(self.ask(), COMPUTERS)
+            there.append(self.there())
+            replace(source, target)
+
+        with mock.patch.object(tools.os, "replace", after_a_pass):
+            answer = self.by_the_plugin("jobos_screen", {"at": local(T0 + 100)})
+        self.assertEqual(Path(answer["path"]).read_bytes(), b"a new picture")
+        self.assertEqual([[Path(name).suffix for name in names] for names in there], [[".tmp"]])
+
+    def test_a_server_that_does_not_answer_the_question_holds_no_tool_up_for_long(self):
+        """The question is asked in front of every tool's work, and the answer to that work has
+        `TIMEOUT` seconds."""
+        released = threading.Event()
+        self.addCleanup(released.set)
+
+        def waiting(method, path):
+            if path != DELETIONS:
+                return self.answer(method, path)
+            released.wait(tools.TIMEOUT)
+            return None         # by then nobody waits for it
+
+        self.listener.other = waiting
+        self.looked(INSIDE)
+        waits, connection = [], tools.http.client.HTTPConnection
+
+        def noted(host, port, timeout):
+            waits.append(timeout)
+            return connection(host, port, timeout=timeout)
+
+        began = time.monotonic()
+        with mock.patch.object(tools.http.client, "HTTPConnection", noted):
+            self.assertEqual(self.ask(), COMPUTERS)
+        self.assertLess(time.monotonic() - began, tools.TIMEOUT / 2)
+        # The proof, the question, and the two requests of the tool itself.
+        self.assertEqual(waits, [3, 3, tools.TIMEOUT, tools.TIMEOUT])
+        self.assertEqual(self.there(), [INSIDE])
 
 
 class TheServersList(care_records_case.Case):
@@ -338,9 +510,11 @@ class TheServersList(care_records_case.Case):
                 by_the_server = {path.name for path in taken(*reach)[0]}
                 self.assertTrue(by_the_server)
                 newest = deletion.listed(self.store, "acme")[0]
-                with mock.patch.dict(tools.ASKED, clear=True):
+                with mock.patch.dict(tools.ASKED, clear=True), \
+                        mock.patch.dict(tools.SETTLED, clear=True):
                     tools._drop_deleted(types.SimpleNamespace(
-                        job="acme", about_job=lambda what: json.dumps({"deletions": [newest]})))
+                        job="acme",
+                        about_job=lambda what, seconds: json.dumps({"deletions": [newest]})))
                 gone = before - {path.name for path in where.iterdir()}
                 self.assertLessEqual(by_the_server, gone, "a picture was left")
                 self.assertEqual(len(gone - by_the_server), more)
