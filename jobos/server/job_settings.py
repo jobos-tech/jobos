@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import sqlite3
 import threading
 import unicodedata
@@ -40,6 +41,8 @@ CREATE TABLE IF NOT EXISTS job_settings (
     PRIMARY KEY (job, name)
 );
 """
+
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/(settings|clock)")
 
 
 @dataclass(frozen=True)
@@ -223,3 +226,33 @@ def answer(store, job: str) -> dict:
     prints them: what `JobSettings.shown` gives, and under `lacking` the sentence for a job whose
     zone could not be looked up here (`Clock.lacking`), or None. `store` is the server's records."""
     return {**store.job_settings.shown(job), "lacking": clock.of(store, job).lacking()}
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer a request to the owner's addresses of a job's settings and of its clock, and None for
+    any other request. The listener has let the request through its gate for the owner's addresses
+    before, and a page key through to what `jobos.server.page` lets it read and change.
+
+    The body of a save is `{"revision": N, "settings": {...}}`: the number that the settings were
+    read with, and each one that is to change with its value, or with None to clear it. The answer
+    has what is there then, and under `changed` the names of those that this save changed.
+    """
+    match = _ADDRESS.fullmatch(path)
+    if not match or (method, match.group(2)) not in (("GET", "settings"), ("POST", "settings"),
+                                                     ("GET", "clock")):
+        return None
+    store = handler.service.store
+    job = store.job(match.group(1))["slug"]
+    if match.group(2) == "clock":
+        return 200, clock.answer(store, job, handler.service.clock())
+    if method == "GET":
+        return 200, answer(store, job)
+    body = handler._json()
+    revision, asked = body.get("revision"), body.get("settings")
+    if set(body) != {"revision", "settings"} or type(revision) is not int \
+            or not isinstance(asked, dict):
+        raise Refused(400, "bad_request",
+                      "settings are saved with `revision`, the number that they were read with, "
+                      "and `settings`, an object that has each one that is to change")
+    changed = store.job_settings.change(job, asked, handler.way, revision)
+    return 200, {**answer(store, job), "changed": changed}

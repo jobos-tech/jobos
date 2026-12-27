@@ -132,7 +132,8 @@ class Requests(contexts.Case):
     """The context alone, before a real listener of a server."""
 
     def test_the_answer_is_the_status_and_what_it_holds(self):
-        self.assertEqual(self.context.request("GET", JOBS), (200, {"jobs": self.context.jobs()}))
+        self.assertEqual(self.context.request("GET", JOBS),
+                         (200, {"jobs": [{**job, "zone": None} for job in self.context.jobs()]}))
         status, wrote = self.context.request("POST", NOTES, NOTE)
         self.assertEqual(status, 201)
         status, found = self.context.request("GET", f"{NOTES}/{wrote['note']['id']}")

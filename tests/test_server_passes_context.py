@@ -110,7 +110,7 @@ class Asking(Case):
             "Authorization": f"Bearer {self.context.owner_token}"})
         response = connection.getresponse()
         self.assertEqual((response.status, json.loads(response.read())),
-                         (200, {"jobs": self.context.jobs()}))
+                         (200, {"jobs": [{**job, "zone": None} for job in self.context.jobs()]}))
 
 
 class Records(Case):

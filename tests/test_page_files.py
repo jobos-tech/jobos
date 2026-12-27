@@ -278,11 +278,18 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("session"), "/v1/page/session")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = ("/v1/owner/jobs/acme/search", "/v1/owner/jobs/acme/text",
-                 "/v1/owner/jobs/acme/changes")
+                 "/v1/owner/jobs/acme/changes",
+                 "/v1/owner/jobs/acme/settings")
+        # The page may send these changes, and nothing on it does yet.
+        sent_later = (
+            "/v1/owner/jobs/acme/settings",
+        )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}
         met = [pattern for pattern in lists["ask"] for address in later
                if pattern.fullmatch(address)]
+        met += [pattern for pattern in lists["change"] for address in sent_later
+                if pattern.fullmatch(address)]
         for how, patterns in lists.items():
             for name in sorted(set(re.findall(rf'\b{how}\("(\w+)"', self.script))):
                 address = named.pop(name)

@@ -209,7 +209,8 @@ class Set(CommandCase):
 
 
 class WhereTheZoneIsNotKnown(CommandCase):
-    def test_without_a_database_a_zone_is_set_and_the_line_that_installs_one_is_named(self):
+    def test_without_a_database_a_name_is_kept_and_the_sentence_names_the_line_that_installs_one(
+            self):
         with own_clock(FORWARD), database():
             said, _, lacks = self.set("--zone", "Nowhere/Else").partition("\n")
             self.assertEqual(said, "Set for acme: the time zone.")

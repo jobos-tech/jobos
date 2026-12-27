@@ -345,16 +345,17 @@ class Reading(AddressCase):
         self.assertEqual(self.listed(), {"notes": [], "more": False})
 
     def test_the_brief_of_a_job_is_answered_with_the_job_or_as_none(self):
+        settings = {"description": "", "person": "", "others": []}
         self.assertEqual(self.ask("GET", BRIEF), (200, {
-            "job": {"slug": "acme", "name": "Acme Ltd"}, "brief": None}))
+            "job": {"slug": "acme", "name": "Acme Ltd"}, "brief": None, "settings": settings}))
         self.written(fact("Acme Ltd makes anvils.", "Brief"))
         self.assertIsNone(self.ask("GET", BRIEF)[1]["brief"])
         note = self.written(brief())
         self.assertEqual(self.ask("GET", BRIEF), (200, {
-            "job": {"slug": "acme", "name": "Acme Ltd"}, "brief": note}))
+            "job": {"slug": "acme", "name": "Acme Ltd"}, "brief": note, "settings": settings}))
         self.assertEqual(set(note), WHOLE)
         self.assertEqual(self.ask("GET", "/v1/owner/jobs/globex/brief"), (200, {
-            "job": {"slug": "globex", "name": "globex"}, "brief": None}))
+            "job": {"slug": "globex", "name": "globex"}, "brief": None, "settings": settings}))
 
     def test_nothing_else_is_served_under_these_addresses(self):
         note = self.written(fact())

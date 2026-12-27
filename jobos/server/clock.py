@@ -84,6 +84,20 @@ def of(store, job: str) -> Clock:
     return Clock(job, name, rules is not None, rules or _own)
 
 
+def answer(store, job: str, now: float) -> dict:
+    """The clock of a job as `GET /v1/owner/jobs/<job>/clock` answers, for a program that has no
+    database of time zones of its own: the zone, whether its rules are known here, the time now, and
+    under `offsets` from which moment on which offset holds. They go from the first day of the year
+    in which the job was added to the last day of next year, and the first of them holds before that
+    too. There are none where the job goes by this computer's own clock."""
+    by, offsets = of(store, job), []
+    if by.known:
+        first, _ = by.day(date(by.date(store.job(job)["created_at"]).year, 1, 1))
+        _, last = by.day(date(by.date(now).year + 1, 12, 31))
+        offsets = [[moment, by.offset(moment)] for moment in (first, *by.turns(first, last))]
+    return {"zone": by.name, "known": by.known, "now": now, "offsets": offsets}
+
+
 def _rules(name: str) -> Callable[[float], int] | None:
     """The offset at a moment by the rules of a zone, None where they are not known here."""
     if name == "UTC":

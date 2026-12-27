@@ -37,7 +37,8 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/notes           write a note, or replace the one it stands for
     GET  /v1/owner/jobs/<job>/notes/<id>      one note, whole
     POST /v1/owner/jobs/<job>/notes/<id>/remove
-    GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind
+    GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind, the
+                                              description and what the person is called there
     GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages that a reader
                                               delivered, newest first; `state` narrows them
     GET  /v1/owner/jobs/<job>/tasks/<id>      one task: its message, what was said before
@@ -66,6 +67,12 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/changes         what was changed of a job on the page, by a command
                                               or by a program, the newest first; `limit` of them
                                               at most
+    GET  /v1/owner/jobs/<job>/settings        what a person set for a job: its time zone, its
+                                              description and what the person is called there,
+                                              with the `revision` that a save names
+    POST /v1/owner/jobs/<job>/settings        set or clear some of them
+    GET  /v1/owner/jobs/<job>/clock           the job's clock for the agent's tools: how far it is
+                                              from UTC, and from which moment on
     POST /v1/owner/page-ticket                a ticket that signs a browser in to the page; with
                                               `{"read_only": true}` one whose key changes
                                               nothing
@@ -78,9 +85,9 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search, how far
-its screens are read and what was changed of it. One that may change something closes a task as
-well, from the server's own page alone, which `Origin` has to name, and with
-`{"why": "dismissed"}` as its whole body. It opens nothing else.
+its screens are read, what was changed of it and its settings. One that may change something closes
+a task as well, with `{"why": "dismissed"}` as the whole body, and saves settings of a job. Both are
+taken from the server's own page alone, which `Origin` has to name. It opens nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
@@ -125,6 +132,7 @@ from jobos.server import page
 from jobos.server import tasks, tasks_api
 from jobos.server import text_api
 from jobos.server import changes
+from jobos.server import job_settings
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -161,13 +169,13 @@ _STATUS = {
 }
 
 
-OWNERS = (tasks_api.owner, text_api.owner, changes.owner)
+OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
-asked: for a job's tasks and its readers, for the words of its recorded screens, and for what was
-changed of it. Each takes the handler, the method, the path and the query of a request that was let
-through. It gives the status and the body of the answer, or None for a request that is not its own,
-and the first answer holds. A refusal is raised, as `Refused` where the module has no error of its
-own."""
+asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
+changed of it, and for its settings and its clock. Each takes the handler, the method, the path and
+the query of a request that was let through. It gives the status and the body of the answer, or None
+for a request that is not its own, and the first answer holds. A refusal is raised, as `Refused`
+where the module has no error of its own."""
 
 
 class Refusal(Exception):
@@ -357,7 +365,9 @@ class Service:
     # What the owner asks
 
     def jobs(self) -> dict:
-        return {"jobs": self.store.jobs()}
+        """Every job, with the time zone that is set for it, or None."""
+        return {"jobs": [{**job, "zone": self.store.job_settings.all(job["slug"])["zone"]}
+                         for job in self.store.jobs()]}
 
     def add_job(self, body: dict) -> dict:
         return {"job": self.store.add_job(str(body.get("slug", "")), body.get("name") or None)}
@@ -459,7 +469,11 @@ class Service:
         return {"note": self.store.notes.remove(job, identifier)}
 
     def brief(self, job: str) -> dict:
-        return {"job": self._job(job), "brief": self.store.notes.brief(job)}
+        """What an agent is told of a job when a chat begins. The time zone is not among it, because
+        a chat keeps what it began with, and the zone can be changed while it goes on."""
+        named, settings = self._job(job), self.store.job_settings.all(job)
+        return {"job": named, "brief": self.store.notes.brief(job),
+                "settings": {name: settings[name] for name in ("description", "person", "others")}}
 
     def _job(self, slug: str) -> dict:
         job = self.store.job(slug)

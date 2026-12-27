@@ -297,6 +297,16 @@ class WhatIsWritten(unittest.TestCase):
                     self.assertEqual(by.written(moment, "%H:%M", sure=True),
                                      case.written(moment, "%H:%M "))
 
+    def test_what_is_written_can_be_typed_again(self):
+        """Somebody copies a time from what one command printed into the next one. Python reads an
+        offset with one space in front of it, which its manual does not promise."""
+        for case in CASES:
+            by, change = clock(case.offset), case.change or case.ends
+            for moment in (case.begins, change - 1, change):
+                for sure in (False, True):
+                    with self.subTest(case=case.name, moment=moment, sure=sure):
+                        self.assertEqual(by.moment(by.written(moment, sure=sure)), moment)
+
     def test_an_offset_that_is_no_whole_minute_is_written_to_the_second(self):
         """As one was in some places when 1970 began."""
         by = clock(lambda moment: FORWARD.before + 30)
@@ -339,10 +349,11 @@ def database(*names):
     return mock.patch.object(zoneinfo, "available_timezones", return_value=set(names))
 
 
-def zone_file(case):
-    """The clock of a case as a file of a database of time zones (RFC 8536, the first version)."""
-    changes = [] if case.change is None else [case.change]
-    offsets = [case.before, case.after][:len(changes) + 1]
+def zone_file(*cases):
+    """The clock of a case as a file of a database of time zones (RFC 8536, the first version). Of
+    several cases it has the changes of all, one after the other."""
+    changes = [case.change for case in cases if case.change is not None]
+    offsets = [cases[0].before, *(case.after for case in cases if case.change is not None)]
     return b"".join([
         b"TZif", bytes(16), struct.pack(">6l", 0, 0, 0, len(changes), len(offsets), 4),
         *(struct.pack(">l", change) for change in changes), bytes(range(1, len(offsets))),

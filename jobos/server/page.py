@@ -89,12 +89,13 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/search",
     r"/v1/owner/jobs/[^/]+/text",
     r"/v1/owner/jobs/[^/]+/changes",
+    r"/v1/owner/jobs/[^/]+/settings",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
 transcript, a job's tasks and one task, the state of a job's readers, when words stood on a
-job's screens, how far these are read, and what was changed of a job. This is the whole list,
-and the one place where it is held."""
+job's screens, how far these are read, what was changed of a job, and its settings. This is the
+whole list, and the one place where it is held."""
 
 
 @dataclass(frozen=True)
@@ -109,10 +110,11 @@ class Change:
 
 CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/close"), ("why",), {"why": "dismissed"}),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/settings"), ("revision", "settings")),
 )
-"""What a page key that may change something can ask, each with `POST`: a task is dismissed. This
-is the whole list, and the one place where it is held. An address or a body that is not here is
-refused."""
+"""What a page key that may change something can ask, each with `POST`: a task is dismissed, and
+settings of a job are set or cleared. This is the whole list, and the one place where it is held. An
+address or a body that is not here is refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program
