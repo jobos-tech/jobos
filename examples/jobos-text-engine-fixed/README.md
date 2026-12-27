@@ -6,11 +6,13 @@ is what makes it an example and nothing to use: with it, JobOS keeps words that 
 screen. It is there to be copied by whoever wants the words read by a recognizer that JobOS does
 not know, and its two files say what each of their parts is for.
 
-Before an engine reads the first real picture, JobOS has it read one with known words, and does
+Before an engine reads the pictures of a recording, JobOS has it read one with known words, and does
 not use an engine that gives none of them back. The four lines are those of that picture.
 
-This version of JobOS has the interface and does not read the pictures of a recording yet, so the
-setting below has no effect until a later version does.
+Try it with a second copy of JobOS that has directories of its own, with `--home DIR` behind the
+`jobos` of each command, and not with the one that keeps your recordings. A picture that was read is
+not read again with another engine: the four lines would stay in the place of the words that stood
+on your screens.
 
 An engine is installed into the environment that JobOS is installed in. With uv, from the
 directory that holds a clone of JobOS:

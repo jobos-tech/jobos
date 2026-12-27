@@ -1,15 +1,14 @@
 # Passes
 
-A JobOS server does three things with its recordings by itself: it deletes old video, it finds
-meetings, and it has their transcripts made. A pass is further work of that kind that a Python
-package adds. The server runs it in a thread of its own, gives it the recordings as they
-arrive, and gives it a directory for what it derives from them.
+A JobOS server does four things with its recordings by itself: it deletes old video, it finds
+meetings, it has their transcripts made, and it reads the words that stood on the screens. A pass is
+further work of that kind that a Python package adds. The server runs it in a thread of its own,
+gives it the recordings as they arrive, and gives it a directory for what it derives from them.
 
 A pass is for whoever wants something else out of the recordings, kept up to date by itself:
-the text on the screen, a count of the hours, an index for a search of their own. What turns
-the sound of a meeting into text is an engine and no pass, and what records in another way is
-a source: both are under
-["Extension points" of ARCHITECTURE.md](../ARCHITECTURE.md#extension-points).
+a count of the hours, an index for a search of their own. What turns the sound of a meeting or the
+picture of a screen into text is an engine and no pass, and what records in another way is a source:
+both are under ["Extension points" of ARCHITECTURE.md](../ARCHITECTURE.md#extension-points).
 
 This document says how a package adds a pass, what the pass is given and what it has to do. The
 package [`examples/jobos-pass-minutes`](../examples/jobos-pass-minutes) is a whole pass in one
@@ -151,10 +150,11 @@ computer that was paired again is there once for each pairing. Each has these at
 ### The screen at a moment
 
 `frame(job, at)` gives the screen of the job's computer at the moment `at`, a whole number of
-seconds, as a JPEG: the first picture that was recorded at or after it. `clients`, a list of
-identifiers, says in which pairings to look, so `[recording["client"]]` is the computer that
-made a recording. `width` scales the picture to that many pixels across. Each call starts
-ffmpeg and waits for it.
+seconds, as a JPEG: the first picture that was recorded at or after it. A `float` is an exact
+moment, to the thousandth of a second. The `at` of a place that a search found, as a `float`, gives
+the picture whose words were read. `clients`, a list of identifiers, says in which pairings to look,
+so `[recording["client"]]` is the computer that made a recording. `width` scales the picture to that
+many pixels across. Each call starts ffmpeg and waits for it.
 
 Where there is no picture to give, the call raises an error whose attribute `code` is one of
 these words:
@@ -187,8 +187,9 @@ begin again at 0.
 ### The owner's requests
 
 The server answers some requests for its owner alone: a job's meetings and their transcripts,
-its notes, its tasks. With `request` a pass makes them of the server that it runs in. The call
-gives the status of the answer and what the answer holds, read as JSON:
+its notes, its tasks, when words stood on its screens. With `request` a pass makes them of the
+server that it runs in. The call gives the status of the answer and what the answer holds, read as
+JSON:
 
 ```python
 status, answer = context.request("GET", "/v1/owner/jobs/acme/meetings")
@@ -206,9 +207,10 @@ A refusal is an answer too: for a job that does not exist the status is 404, and
 `error`, a stable word, and `message`, a sentence.
 
 The top of [`jobos/server/app.py`](../jobos/server/app.py) lists the requests.
-[`notes.py`](../jobos/server/notes.py) and [`tasks_api.py`](../jobos/server/tasks_api.py) beside
-it say what those for notes and for tasks take. No request adds a meeting or a task; a pass can
-store the draft of a reply to a task, and close one.
+[`notes.py`](../jobos/server/notes.py), [`tasks_api.py`](../jobos/server/tasks_api.py) and
+[`text_api.py`](../jobos/server/text_api.py) beside it say what those for notes, for tasks and for
+the words on the screens take. No request adds a meeting or a task; a pass can store the draft of a
+reply to a task, and close one.
 
 The owner's token goes with every request, and it opens every recording of every job. The server
 stops listening before it waits for the passes, and another program can have the port from then

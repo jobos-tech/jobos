@@ -152,7 +152,7 @@ behind the arguments that `video_arguments` answers with. In between lie the inp
 encoder, and they are the module's. What they have to come to is one stream of H.264 with the
 color format `yuv420p`, because the server hands the pictures to a browser as they were recorded,
 and a key frame every `gop_seconds`, because a picture of a moment and the playing are found from
-one.
+one, and the server reads the words on the screen from key frames alone.
 
 ffmpeg's own messages are kept nowhere, so arguments are best tried in a terminal first. A file
 can stay without content for some seconds after the start, while ffmpeg studies its input and the

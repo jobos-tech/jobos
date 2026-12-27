@@ -305,10 +305,11 @@ with these three fields and no others:
 Whole recordings are deleted: every one of this pairing that may hold a moment of the stretch. A
 recording holds every second from its start to its end, both included. Its end is the one that
 its delivery reported, and a recording whose end the server does not know may reach 10 seconds
-past the end of its period. The transcripts of the meetings that were heard in these recordings
-go with them, and so do the records that were written of those meetings. What an earlier pairing
-of the same computer delivered stays: the server's owner can delete it. What the client delivers
-of the stretch later [is turned away](#what-was-deleted-stays-deleted).
+past the end of its period. The words that were read on the screens in these recordings go with
+them, and so do the transcripts of the meetings that were heard in them and the records that were
+written of those meetings. What an earlier pairing of the same computer delivered stays: the
+server's owner can delete it. What the client delivers of the stretch later [is turned
+away](#what-was-deleted-stays-deleted).
 
 | Status | Body | When |
 |---|---|---|
