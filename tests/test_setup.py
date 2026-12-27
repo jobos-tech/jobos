@@ -397,6 +397,13 @@ class OnOneComputer(Computer):
         self.assertIn("`jobos client pause`", third)
         self.assertIn("`jobos client autostart off`", third)
 
+    def test_it_says_once_that_the_sound_of_a_call_is_what_the_other_people_say(self):
+        """Where it says that the sound is recorded, in one sentence, before any question."""
+        _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        said = "In a call, that includes what the other people say."
+        self.assertEqual(out.count("other people"), 1)
+        self.assertTrue(out.splitlines()[0].endswith(f"the screen is not locked. {said}"))
+
     def test_a_new_jobs_name_is_kept_without_its_stray_blanks(self):
         code, out, _ = self.first_run(job="  Acme \t Ltd ", yes=True, wait=False)
         self.assertEqual(code, 0)

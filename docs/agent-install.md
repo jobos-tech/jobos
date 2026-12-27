@@ -45,9 +45,10 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
 Tell the person this, in their own language:
 
 > A recorded computer records its screen, the sound it plays and its microphone, while somebody is
-> logged in, the screen is not locked and recording is not paused. The recordings go to the server
-> the computer is paired with and to nowhere else: JobOS has no service of its own, and nothing in
-> it sends data to anyone but that server. The server speaks plain HTTP.
+> logged in, the screen is not locked and recording is not paused. In a call, that includes what the
+> other people say. The recordings go to the server the computer is paired with and to nowhere else:
+> JobOS has no service of its own, and nothing in it sends data to anyone but that server. The
+> server speaks plain HTTP.
 
 The README says more under
 [What is recorded, and where it goes](../README.md#what-is-recorded-and-where-it-goes). Add that

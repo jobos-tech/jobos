@@ -1590,13 +1590,14 @@ nothing of it has been tried on macOS or Windows.
 ## What is recorded, and where it goes
 
 A recorded computer records its screen, the sound it plays and its microphone, while somebody is
-logged in, the screen is not locked and recording is not paused. With more than one monitor, Windows
-and macOS record the main one, Wayland the one that is shared in the dialog, and X11 the whole
-display; only computers with one monitor have been tried. On macOS a display that sleeps counts as a
-locked screen. A recorder whose settings name the capture module of a package records what that
-module was made for, and the module decides whether somebody has to be logged in for it. The
-recordings go to the server the computer is paired with and to nowhere else: JobOS has no service of
-its own, and nothing in it sends data to anyone but that server.
+logged in, the screen is not locked and recording is not paused. In a call, that includes what the
+other people say. With more than one monitor, Windows and macOS record the main one, Wayland the one
+that is shared in the dialog, and X11 the whole display; only computers with one monitor have been
+tried. On macOS a display that sleeps counts as a locked screen. A recorder whose settings name the
+capture module of a package records what that module was made for, and the module decides whether
+somebody has to be logged in for it. The recordings go to the server the computer is paired with and
+to nowhere else: JobOS has no service of its own, and nothing in it sends data to anyone but that
+server.
 
 The reader of your chats is off until you switch it on ([Tasks](#tasks)). JobOS sends what it reads
 to your server and to no other place, as it sends the recordings. On the recorded computer it keeps

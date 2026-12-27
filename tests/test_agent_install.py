@@ -127,6 +127,7 @@ class AgentInstall(unittest.TestCase):
         readme = " ".join(README.split())
         sentences = re.split(r"(?<=\.) ", " ".join(quoted))
         self.assertTrue(sentences[0].startswith("A recorded computer records its screen"))
+        self.assertIn("In a call, that includes what the other people say.", sentences)
         self.assertIn("The server speaks plain HTTP.", sentences)
         for sentence in sentences:
             with self.subTest(sentence=sentence):

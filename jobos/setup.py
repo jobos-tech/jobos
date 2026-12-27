@@ -436,7 +436,8 @@ class Setup:
     def explain(self) -> None:
         """Step 1: what JobOS does on this computer, and how to stop it."""
         self.terminal.say("JobOS records the screen of this computer and both sides of its "
-                          "sound, while somebody is logged in and the screen is not locked.")
+                          "sound, while somebody is logged in and the screen is not locked. In a "
+                          "call, that includes what the other people say.")
         self.terminal.say("The recordings are kept on a computer that you choose, and nothing "
                           "is sent anywhere else.")
         self.terminal.say("To stop it later: `jobos client pause` stops the recording, and "
