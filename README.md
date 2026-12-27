@@ -599,11 +599,18 @@ the address of the archive, or its path where the archive is a file on the compu
 install from a clone, the path of the clone; and after an install from a Git repository, `git+`
 and its address, with `@` and the revision where one was asked for. A path that has a space
 stands in double quotes. Where JobOS cannot tell what it was installed from, the line ends as
-above, with the archive of this repository. The first transcript downloads the recognizer's
-model, about 490 MB for `small`. Transcripts are made one at a time, the oldest meeting first, in a
-process of their own at the lowest priority. The server's log says when one is begun and what
-became of it. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so
-where it is missing.
+above, with the archive of this repository.
+
+The first transcript downloads the recognizer's model from Hugging Face, where it is published,
+about 490 MB for `small`. If that is cut off, the next transcript downloads what is missing. What
+had arrived of the large file is not used again and not removed: a file of up to 480 MB, whose name
+ends in `.incomplete`, stays in the package's cache, `~/.cache/huggingface/hub`, until you delete
+it. JobOS does not look for a newer model. To have one fetched anew, remove the model's directory
+from that cache.
+
+Transcripts are made one at a time, the oldest meeting first, in a process of their own at the
+lowest priority. The server's log says when one is begun and what became of it. The server also
+needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so where it is missing.
 
 On Windows `faster-whisper` also needs Microsoft's Visual C++ runtime, which a new Windows may
 lack. Install it once, in a terminal, and answer the question that Windows then asks with Yes:
@@ -636,6 +643,10 @@ Every key of `transcribe` is optional, and the server reads the file when it sta
 | `language` | a language code such as `en`; without it the recognizer decides |
 | `words` | names and terms that `faster-whisper` should know |
 | `command` | for the engine `command`, a recognizer of your own: a list, the program and the arguments it always gets. The program is named by its path or by a name on the `PATH`; on Windows a name is also looked for where winget links what it installs. It is run with two more, the path of a mono WAV file at 16 kHz and the language code (empty where none is set), and prints a JSON list of `{"start": seconds, "end": seconds, "text": words}`, with times from the start of the file |
+
+`model` can also be the path of a directory that holds a model in the form that `faster-whisper`
+reads. Let its `tokenizer.json` be among the files: without it the package asks Hugging Face for
+one at every transcript.
 
 Another recognizer can also come as a Python package. A package names its engine in the
 entry-point group `jobos.engines`. Once it is installed into the environment that JobOS runs in,
@@ -1327,10 +1338,21 @@ What an agent looks at does leave the server's computer, as everything does that
 picture of the screen, a transcript, a note or a list of computers that a tool returns goes to the
 AI provider that you set up in Hermes, or in the other agent that you gave the tools, and so does
 the brief of the job, with every chat of its agent. With `--deliver TARGET` the day's record also
-goes through the service that you named, as every message of your agent does there. Transcripts are
-made on the server's computer, by the recognizer that is installed there. `faster-whisper` works on
-that computer's processor and fetches its model once, and a recognizer of your own does what its
-program does.
+goes through the service that you named, as every message of your agent does there.
+
+Transcripts are made on the server's computer, by the recognizer that is installed there.
+`faster-whisper` works on that computer's processor. The first transcript fetches the model from
+hosts of its publisher, Hugging Face. The publisher learns from that the computer's address, which
+model is wanted, the versions of Python and of the package that asks, the AI agent whose shell the
+server was started from, where that shell names one, and your account there, if this computer's
+account is signed in to one. Nobody is asked for the model after that as long as its files are
+there, and it stays as it was fetched.
+
+The library with which `faster-whisper` finds the voices reports to its maker, Microsoft, unless it
+is told not to. JobOS turns that off before it loads or starts any recognizer
+(`ORT_DISABLE_TELEMETRY=1`). That a transcript asks nobody once the model is there was tried on
+Debian 13, and not on macOS or Windows. A recognizer of your own, a pass and a capture module do
+what their programs do.
 
 `jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings
 and credentials, `data` for the recordings and the records, and `state` for logs and for what
