@@ -88,12 +88,13 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/reader",
     r"/v1/owner/jobs/[^/]+/search",
     r"/v1/owner/jobs/[^/]+/text",
+    r"/v1/owner/jobs/[^/]+/changes",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
 transcript, a job's tasks and one task, the state of a job's readers, when words stood on a
-job's screens, and how far these are read. This is the whole list, and the one place where it
-is held."""
+job's screens, how far these are read, and what was changed of a job. This is the whole list,
+and the one place where it is held."""
 
 
 @dataclass(frozen=True)

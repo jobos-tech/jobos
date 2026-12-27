@@ -15,12 +15,25 @@ record of their own (`jobos.server.deletion`).
 A line names a thing as the records name it, and never holds what somebody typed or sent: no text,
 no value, no description and no address. Lines are kept for good. A deletion of a stretch leaves
 them alone, because nothing in them was made of a recording.
+
+`jobos server changes` prints them (`changes_cli`), and `GET /v1/owner/jobs/<job>/changes` answers
+with those of one job (`owner`).
 """
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
+from urllib.parse import parse_qs
+
+from jobos.server.refused import Refused
+
+GIVEN = 50
+"""How many lines a question is answered with where it does not say how many it wants."""
+
+MOST = 1000
+"""How many lines one answer has at the most."""
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS changes (
@@ -38,6 +51,8 @@ WHAT = {
 }
 """The words for what was changed, each with the sentence in which it is printed. `{}` stands for
 the name of the thing. A word that a later JobOS wrote is not here."""
+
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/changes")
 
 
 def install(connection: sqlite3.Connection) -> None:
@@ -64,7 +79,7 @@ class Changes:
         self._connection = connection
         self._lock = lock
 
-    def listed(self, job: str | None = None, limit: int = 50) -> list[dict]:
+    def listed(self, job: str | None = None, limit: int = GIVEN) -> list[dict]:
         """The newest `limit` lines, the newest first: those of one job, or without it of all.
         Each is `{"number", "at", "way", "job", "what", "name"}`."""
         of, values = ("", ()) if job is None else ("WHERE job = ? ", (job,))
@@ -73,3 +88,27 @@ class Changes:
                 f"SELECT number, at, way, job, what, name FROM changes {of}"
                 "ORDER BY number DESC LIMIT ?", (*values, limit)).fetchall()
         return [dict(row) for row in rows]
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer `GET /v1/owner/jobs/<job>/changes`, and None for any other request. The listener has
+    let the request through its gate for the owner's addresses before, and a page key through to
+    what `jobos.server.page` lets it read.
+
+    The answer is `{"changes": [...]}` with the lines of the job as `Changes.listed` gives them,
+    but for the job itself, which the address names. `limit` of the query says how many there are
+    at the most, from 1 to `MOST`.
+    """
+    match = _ADDRESS.fullmatch(path)
+    if method != "GET" or not match:
+        return None
+    store = handler.service.store
+    job = store.job(match.group(1))["slug"]
+    # An empty value is one that the key does not take, and not the same as a key that is left out.
+    limit = parse_qs(query, keep_blank_values=True).get("limit", [str(GIVEN)])[0]
+    if not re.fullmatch(r"[0-9]{1,4}", limit) or not 1 <= int(limit) <= MOST:
+        raise Refused(400, "bad_query", f"limit is a whole number from 1 to {MOST}")
+    lines = store.changes.listed(job, int(limit))
+    for line in lines:
+        del line["job"]
+    return 200, {"changes": lines}

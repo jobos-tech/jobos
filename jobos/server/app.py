@@ -63,6 +63,9 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/deletions       what was deleted of a job, when and at whose word
     POST /v1/owner/jobs/<job>/deletions       delete a stretch of a job, or with `dry` say what
                                               that would remove
+    GET  /v1/owner/jobs/<job>/changes         what was changed of a job on the page, by a command
+                                              or by a program, the newest first; `limit` of them
+                                              at most
     POST /v1/owner/page-ticket                a ticket that signs a browser in to the page; with
                                               `{"read_only": true}` one whose key changes
                                               nothing
@@ -74,10 +77,10 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
                                    that key may change something
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
-timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search and how
-far its screens are read. One that may change something closes a task as well, from the server's
-own page alone, which `Origin` has to name, and with `{"why": "dismissed"}` as its whole body. It
-opens nothing else.
+timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search, how far
+its screens are read and what was changed of it. One that may change something closes a task as
+well, from the server's own page alone, which `Origin` has to name, and with
+`{"why": "dismissed"}` as its whole body. It opens nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
@@ -121,6 +124,7 @@ from jobos.server import notes
 from jobos.server import page
 from jobos.server import tasks, tasks_api
 from jobos.server import text_api
+from jobos.server import changes
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -157,12 +161,13 @@ _STATUS = {
 }
 
 
-OWNERS = (tasks_api.owner, text_api.owner)
+OWNERS = (tasks_api.owner, text_api.owner, changes.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
-asked: for a job's tasks and its readers, and for the words of its recorded screens. Each takes the
-handler, the method, the path and the query of a request that was let through. It gives the status
-and the body of the answer, or None for a request that is not its own, and the first answer holds.
-A refusal is raised, as `Refused` where the module has no error of its own."""
+asked: for a job's tasks and its readers, for the words of its recorded screens, and for what was
+changed of it. Each takes the handler, the method, the path and the query of a request that was let
+through. It gives the status and the body of the answer, or None for a request that is not its own,
+and the first answer holds. A refusal is raised, as `Refused` where the module has no error of its
+own."""
 
 
 class Refusal(Exception):

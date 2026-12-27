@@ -27,6 +27,7 @@ from jobos.server import deletion, meetings_cli, page, run, running, timeline
 from jobos.server import notes_cli
 from jobos.server import tasks_cli
 from jobos.server import text_cli
+from jobos.server import changes_cli
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import Store, StoreError, unusable
 
@@ -119,6 +120,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     notes_cli.add_parsers(actions, _guarded)
     tasks_cli.add_parsers(actions, _guarded)
     text_cli.add_parsers(actions, _guarded)
+    changes_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
                                             "this computer")

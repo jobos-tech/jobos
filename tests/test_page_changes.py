@@ -357,7 +357,7 @@ class TheFiveChecks(PageCase):
         for path in ("/v1/owner/jobs", "/v1/owner/clients", TASKS, f"{TASKS}/{self.task}",
                      "/v1/owner/jobs/acme/reader", "/v1/owner/jobs/acme/timeline",
                      "/v1/owner/jobs/acme/meetings", "/v1/owner/jobs/acme/search?words=report",
-                     "/v1/owner/jobs/acme/text"):
+                     "/v1/owner/jobs/acme/text", "/v1/owner/jobs/acme/changes"):
             status, answer = self.ask("GET", path, token=key)
             self.assertEqual((status, answer), self.ask("GET", path, token=self.key), path)
             self.assertEqual(status, 200, path)
@@ -547,7 +547,7 @@ class EveryAddress(PageCase):
 
     READS = {"/v1/owner/jobs", "/v1/owner/clients", *(f"/v1/owner/jobs/acme/{kind}" for kind in (
         "timeline", "frame", "play", "meetings", "meetings/1", "tasks", "tasks/1", "reader",
-        "search", "text"))}
+        "search", "text", "changes"))}
     CHANGES = {f"{TASKS}/1/close"}
     PROOF = "/v1/owner/proof"
     """What asks nobody for a token: a program learns by it whether to send one."""
