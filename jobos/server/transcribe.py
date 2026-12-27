@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -109,6 +110,22 @@ def kept(root: Path | str, job: str, identifier: str) -> tuple[Path, Path]:
     and the text file."""
     where = Path(root) / "jobs" / job / "meetings"
     return where / f"{identifier}.json", where / f"{identifier}.txt"
+
+
+_FILE = re.compile(r"([0-9]{8}T[0-9]{4}-[0-9a-f]+)\.(?:json|txt)(\.[^.]+\.tmp)?")
+"""A file of a job's kept transcripts (`kept`): the meeting's identifier, and behind the name what
+`files.write_atomic` puts there until the file is whole."""
+
+
+def _drop(path: Path) -> bool:
+    """Remove a file of a transcript. Returns whether it is gone. One that cannot be removed now,
+    as a file that is open on Windows, is said in the log."""
+    try:
+        files.remove(path)
+    except OSError as error:
+        log.warning("the transcript %s stays for now: it could not be removed (%s)", path, error)
+        return False
+    return True
 
 
 def read(root: Path | str, job: str, identifier: str) -> dict | None:
@@ -497,21 +514,52 @@ class Maker:
 
     def forget(self, job: str, identifier: str) -> bool:
         """Remove the kept transcript of a meeting that changed or is no longer one, with what
-        a write of it that was cut off left beside it. Returns whether all of that is gone.
-        What cannot be removed now, as a file that is open on Windows, is said in the log."""
+        a write of it that was cut off left beside it. Returns whether all of that is gone."""
         document, words = kept(self.archive.root, job, identifier)
         # `files.write_atomic` writes into such a file first and then gives it its name.
         beside = [path for whole in (document, words)
                   for path in whole.parent.glob(f"{whole.name}.*.tmp")]
-        gone = True
-        for path in (document, words, *beside):
+        return all([_drop(path) for path in (document, words, *beside)])
+
+    def sweep(self) -> None:
+        """For a server that starts, before it answers anybody and before its passes begin: remove
+        what an earlier one that ended in the middle left among the kept transcripts of each job.
+
+        Nobody looks for either of the two later. One is what a write that was cut off left beside
+        a transcript. The other is the transcript of a meeting that is gone or is made of other
+        sound since: the pass for meetings writes that down first and has the transcript removed
+        then (`meetings.Pass.judge`). Both can hold words that a person has had deleted.
+
+        A transcript stays where its meeting is ready. It stays as well where it is of the sound
+        that its meeting has now: somebody asked for it to be made again (`jobos server
+        transcribe`), and until that is done, or where it fails, this is the one there is.
+
+        What cannot be looked at or removed is said in the log, and the next start tries again.
+        """
+        for job in self.store.jobs():
+            where = kept(self.archive.root, job["slug"], "")[0].parent
             try:
-                files.remove(path)
+                names = sorted(os.listdir(where))
+            except FileNotFoundError:
+                continue        # no transcript of this job was made yet
             except OSError as error:
-                log.warning("the transcript %s stays for now: it could not be removed (%s)",
-                            path, error)
-                gone = False
-        return gone
+                log.warning("the transcripts in %s could not be looked at: %s", where, error)
+                continue
+            stay = {meeting["id"] for meeting in self.store.meetings(job["slug"])
+                    if meeting["state"] == "ready" or self._is_of_its_sound(meeting)}
+            for name in names:
+                named = _FILE.fullmatch(name)
+                if named and (named[2] or named[1] not in stay):
+                    _drop(where / name)
+
+    def _is_of_its_sound(self, meeting: dict) -> bool:
+        """Whether the kept transcript of a meeting was made from the sound that the meeting has
+        now. One that cannot be read does not say so."""
+        try:
+            document = read(self.archive.root, meeting["job"], meeting["id"])
+        except OSError:
+            return False
+        return isinstance(document, dict) and document.get("input") == meeting["sound"]
 
     def give_up(self, job: str, identifier: str) -> bool:
         """End the child that makes the transcript of this meeting, where one does, and remove
