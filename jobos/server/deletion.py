@@ -326,6 +326,10 @@ class Deletions:
         self.hours = hours
         self.clock = clock
         self.reader = reader
+        # The numbers of the deletions whose work the thread of their request has. `_looking` is
+        # held for a look at this alone.
+        self._at_work: set[int] = set()
+        self._looking = threading.Lock()
 
     # What is asked
 
@@ -410,29 +414,41 @@ class Deletions:
                 asked_by: Client | None = None, request: str | None = None, dry: bool = False,
                 within: tuple[int, int] | None = None) -> tuple[dict | None, _Plan | None]:
         """Delete a stretch, or with `dry` look only at what that would remove. Returns the
-        entry, None for a look, and the plan, None for a request that was made before."""
-        with self.watch.lock:
-            with self.store.transaction() as db:
-                made = self._asked_before(asked_by, request) if asked_by is not None else None
-                if made is not None:
-                    return made, None       # its first request came at the same moment
-                plan = self._plan(db, job, first, last, clients, keep_notes, day_notes or [])
-                if dry:
-                    return None, plan
-                goes = _whole(plan.removed)
-                if within is not None and goes is not None and not (
-                        within[0] <= goes["from"] and goes["to"] <= within[1]):
-                    raise DeletionError("changed", "more would go now than the stretch that was "
-                                        "confirmed; nothing is deleted", 409, **_planned(plan))
-                number = self._write_down(db, plan, job, first, last, clients, keep_notes,
-                                          asked_by, request)
-            made = self._entry(number)
-            log.info("deletion %d of %s, asked for by %s: %d recordings, %d bytes, %d meetings, "
-                     "%d notes", number, job, asked_by.id if asked_by else "the owner",
-                     made["recordings"], made["bytes"], made["meetings"], made["notes"])
-            self._do(made, _UNDER_THE_LOCK)
-        self._do(made, _AFTER_IT)
-        self._end(made)
+        entry, None for a look, and the plan, None for a request that was made before.
+
+        This thread has the work of the deletion until it is done or has failed, and `finish`
+        leaves it alone for as long."""
+        number = None
+        try:
+            with self.watch.lock:
+                with self.store.transaction() as db:
+                    made = self._asked_before(asked_by, request) if asked_by is not None else None
+                    if made is not None:
+                        return made, None       # its first request came at the same moment
+                    plan = self._plan(db, job, first, last, clients, keep_notes, day_notes or [])
+                    if dry:
+                        return None, plan
+                    goes = _whole(plan.removed)
+                    if within is not None and goes is not None and not (
+                            within[0] <= goes["from"] and goes["to"] <= within[1]):
+                        raise DeletionError(
+                            "changed", "more would go now than the stretch that was confirmed; "
+                            "nothing is deleted", 409, **_planned(plan))
+                    number = self._write_down(db, plan, job, first, last, clients, keep_notes,
+                                              asked_by, request)
+                with self._looking:
+                    self._at_work.add(number)
+                made = self._entry(number)
+                log.info("deletion %d of %s, asked for by %s: %d recordings, %d bytes, "
+                         "%d meetings, %d notes", number, job,
+                         asked_by.id if asked_by else "the owner", made["recordings"],
+                         made["bytes"], made["meetings"], made["notes"])
+                self._do(made, _UNDER_THE_LOCK)
+            self._do(made, _AFTER_IT)
+            self._end(made)
+        finally:
+            with self._looking:
+                self._at_work.discard(number)
         return self._entry(number), plan
 
     def _plan(self, db: sqlite3.Connection, job: str, first: int, last: int,
@@ -570,16 +586,18 @@ class Deletions:
                 break
             if line["kind"] in kinds and kinds[line["kind"]](
                     self, made, line["client"], line["what"]):
-                done.append((line["id"],))
+                done.append((line["id"], made["number"]))
             if len(done) == GROUP:
                 self._strike(done)
                 done = []
         self._strike(done)
 
-    def _strike(self, lines: list[tuple[int]]) -> None:
+    def _strike(self, lines: list[tuple[int, int]]) -> None:
+        """Take lines out of the records, each by its own number and that of its deletion. The
+        first alone does not tell a line: SQLite gives the numbers of removed rows out again."""
         if lines:
             with self.store.transaction() as db:
-                db.executemany("DELETE FROM deletion_work WHERE id = ?", lines)
+                db.executemany("DELETE FROM deletion_work WHERE id = ? AND deletion = ?", lines)
 
     def _end(self, made: dict) -> None:
         """Note that a deletion is done, once nothing is left of its work."""
@@ -599,13 +617,18 @@ class Deletions:
 
     def finish(self, stop: threading.Event | None = None) -> None:
         """Go on with every deletion that is not done, the oldest first. One that fails is
-        logged and does not keep the others from it. Nothing more is begun once `stop` is
-        set."""
+        logged and does not keep the others from it. One whose request is still at work on it
+        is left to that. Nothing more is begun once `stop` is set."""
         for made in reversed(self.store.deletions()):
             if made["state"] == "done" or (stop is not None and stop.is_set()):
                 continue
             try:
                 with self.watch.lock:
+                    # A request writes its deletion down and notes that it has the work under
+                    # this lock, so this is not asked between the two.
+                    with self._looking:
+                        if made["number"] in self._at_work:
+                            continue
                     self._do(made, _UNDER_THE_LOCK, stop)
                 self._do(made, _AFTER_IT, stop)
                 self._end(made)
