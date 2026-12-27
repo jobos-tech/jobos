@@ -1051,7 +1051,8 @@ Recordings can also come from a program that is not the JobOS client. Whatever p
 does and delivers as a client does is a client to the server, and
 [`docs/protocol.md`](docs/protocol.md) describes every request. A short script with `wget`, written
 from the document, was tried on Debian 13: it paired, reported, delivered a file in two pieces and
-left.
+left. That was before the document told a client what to do about a deletion and about a server
+whose disk has too little room.
 
 ## Giving a Hermes agent the recordings
 
