@@ -1218,19 +1218,20 @@ either, and nothing says that it is older than the JobOS that is installed. `job
 build` builds it anew once the recorder has been ended, and refuses while one runs.
 
 `jobos --version` and the first line of a server's log name the first seven characters of the commit
-after the version, and each of the two writes the same under the key `jobos` into the file in which
-it says that it runs: the server into its state file, and the recorder into its `status.json`, which
-`jobos client status --json` prints. So the installed JobOS can be compared with the server and the
-recorder that run (`jobos/about.py`). `jobos server autostart status` does it for the server and
-`jobos client status` for the recorder. Where the two differ, the command names both, and the
-commands that start the role again from the installed one. After an install from a Git repository
-the metadata of the installed package holds the commit. After an install from an archive the
-metadata holds an address alone, and the archive carries its commit itself: `jobos/commit.txt` holds
-the placeholder `$Format:%H$`, `.gitattributes` gives it the attribute `export-subst`, and `git
-archive` and the code host put the commit in the placeholder's place when they pack the tree. An
-install from a clone has neither and shows the version alone, and an archive that a person unpacked
-and changed still names the commit that it was packed from. The version that a server gives to a
-client, and the one that a client reports of itself, stay the version of the package.
+after the version. The server and the recorder each write the same under the key `jobos` into the
+file in which they say that they run: the server into its state file, and the recorder into its
+`status.json`, which `jobos client status --json` prints. So the installed JobOS can be compared
+with the server and the recorder that run (`jobos/about.py`). `jobos server autostart status` does
+it for the server and `jobos client status` for the recorder. Where the two differ, the command
+names both, and the commands that start the role again from the installed one. After an install from
+a Git repository the metadata of the installed package holds the commit. After an install from an
+archive the metadata holds an address alone, and the archive carries its commit itself:
+`jobos/commit.txt` holds the placeholder `$Format:%H$`, `.gitattributes` gives it the attribute
+`export-subst`, and `git archive` and the code host put the commit in the placeholder's place when
+they pack the tree. An install from a clone has neither and shows the version alone, and an archive
+that a person unpacked and changed still names the commit that it was packed from. The version that
+a server gives to a client, and the one that a client reports of itself, stay the version of the
+package.
 
 On Windows a program that runs cannot be replaced. Where uv has to make the environment anew under a
 running server or recorder, it removes it in part and stops, no `jobos` command is left, and a
