@@ -95,8 +95,9 @@ says what they do, to be read before they are piped into a shell.
 The scripts install JobOS on Python 3.13, which uv fetches where the computer lacks it: the
 packages of the speech recognizer that makes transcripts
 ([Meetings and transcripts](#meetings-and-transcripts)) are built for that Python on Linux,
-Windows and macOS, and for no newer Python on all three. A script that is run again brings the
-installed JobOS up to date ([Bringing JobOS up to date](#bringing-jobos-up-to-date)).
+Windows and macOS, and for no newer Python on all three. `jobos update` brings the installed JobOS
+up to date later ([Bringing JobOS up to date](#bringing-jobos-up-to-date)), and so does a script
+that is run again.
 
 Where the shell does not find `jobos` yet, the script names the command with its full path. A
 terminal in which the script has just installed uv finds neither `jobos` nor `uv` by its name.
@@ -361,9 +362,10 @@ autostart on` once the settings are corrected. On an account that lingers a logi
 so there it takes that command or a restart of the computer. On macOS the recorder is started every
 ten seconds until the settings are corrected.
 
-An entry that an earlier JobOS installed keeps the text it was written with. `jobos server
-autostart on` or `jobos client autostart on` writes it anew, and starts the server or the
-recorder again if the entry had started it.
+An entry that an earlier JobOS installed keeps the text it was written with until `jobos update`
+writes it anew ([Bringing JobOS up to date](#bringing-jobos-up-to-date)). `jobos server autostart
+on` or `jobos client autostart on` does that too, and starts the server or the recorder again if the
+entry had started it.
 
 - **Linux:** a server that is started this way stops when you log out, unless the account
   lingers. `jobos server autostart on` says so where it does not, and `loginctl enable-linger`
@@ -390,7 +392,63 @@ directory that `jobos paths` prints.
 
 ## Bringing JobOS up to date
 
-Run the install line again:
+```
+jobos update
+```
+
+brings JobOS to the newest commit of what it was installed from, which after an install from a clone
+is the clone as it stands. Then it brings what runs, and what was made or copied from the older
+JobOS, in line with the newer one. It begins without a question and says first what it will end and
+start. On a Linux computer with a server, a recorder and a Hermes agent it prints this, with uv's
+own lines after the second:
+
+```
+JobOS 0.0.1 (4b066ec) is installed. The server and the recorder run and were started by their entries; both are started again after the update, and the recorder stops for a moment.
+Asking uv for the newest ...
+Installed: JobOS 0.0.1 (a27b6a9).
+The server and the recorder were started again from the installed JobOS (the recorder had stopped for 9 s).
+The Hermes agent at /home/you/.hermes has the plugin of this JobOS. A gateway that is running has it after `hermes -p default gateway restart`.
+Up to date already: the systemd user unit jobos-server.service and the systemd user unit jobos-client.service.
+```
+
+- uv upgrades JobOS with `uv tool upgrade jobos --reinstall-package jobos`. That keeps what JobOS
+  was installed from, the Python, and what was installed beside it, the speech recognizer for one.
+  uv can end its own output with `Nothing to upgrade` where it has just installed the newer JobOS.
+  What counts is the line that follows: `Installed:` with the JobOS that is installed now, or
+  `Installed as before:` where that is the one from before.
+- What an entry started is ended and started again, and nothing else ([Starting at
+  login](#starting-at-login)). A server or a recorder that you started in a terminal goes on with
+  the older version, and the command names the two commands that start it again. One that does not
+  run is not started, and one that runs from the installed JobOS already goes on running.
+- An entry that is not as the newer JobOS writes it is written anew, also where you have changed it
+  yourself. One that you have switched off stays off.
+- On macOS the helper application is built again unless JobOS has noted that it was made from the
+  sources of the installed version. Only an update makes that note, so the first one builds the
+  application also where nothing in it has changed. The build takes about a minute. The recorder is
+  ended for it, and a server that the update has ended starts after it too. Where the new
+  application differs from the one that was there, macOS asks for the screen and the microphone
+  again, and the command waits for your answers. Beside a recorder that you started in a terminal
+  the application is left as it is, and the command says how to have it built.
+- Each Hermes agent that JobOS was installed for gets the plugin of the newer JobOS, and a gateway
+  that is running has it once you have started it again ([Giving a Hermes agent the
+  recordings](#giving-a-hermes-agent-the-recordings)). Another agent that has the tools of `jobos
+  mcp` has the newer ones once it is started again.
+
+Where a step fails, the command says which and why and starts again what it can. It ends with status
+1 then, and `jobos update --finish` goes on from there. That fetches nothing, so it is also the
+command for after an update by other means, such as the install line.
+
+**On Windows** a program that runs cannot be replaced, and `jobos update` is such a program itself.
+So it opens a window, in which the update goes on once the command, the server and the recorder have
+ended. The two are ended there also where uv then has nothing newer. Leave the window open until it
+asks for Enter. If it is closed earlier, `jobos update --finish` goes on from there; where uv was
+cut off and has left no `jobos` command, run the install line before that. Where anything else of
+JobOS runs, nothing is changed, and the command says what to end: a server or a recorder that you
+started in a terminal, or an AI agent that has the tools of `jobos mcp`, which keeps a program of
+JobOS running for as long as it is open.
+
+**The install line** brings JobOS up to date as well. It is the way where uv cannot upgrade JobOS,
+and for a JobOS that is too old to have `jobos update`:
 
 ```
 curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
@@ -402,69 +460,50 @@ on Linux and macOS, and on Windows, in PowerShell:
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
-Where uv has JobOS installed, the script has uv upgrade it with `uv tool upgrade jobos
---reinstall-package jobos`. uv then fetches what JobOS was installed from and installs JobOS anew
-from it, in the place of the installed one. That brings JobOS to the newest commit of its source,
-although every commit carries the same version of the package, and keeps what was installed beside
-it, the speech recognizer for one. uv can end its own output with `Nothing to upgrade` where it has
-just installed the newer JobOS. What counts is the script's own line that follows: `Installed:` with
-the version that is installed now, or `JobOS was up to date already:` where that is the version from
-before. Where uv cannot upgrade it, the script says so and installs JobOS anew from the archive of
-the main branch, whatever it was installed from before. What was installed beside it then has to be
-installed again, as it has after a run with `JOBOS_SOURCE` set, which installs from that source over
-the JobOS that is there. [ARCHITECTURE.md](ARCHITECTURE.md#install-and-upgrade) says why the script
-takes each of these steps.
-
-A server and a recorder that are running go on with the older version until they are started
-again. End both and start them as they were started before:
-
-```
-jobos client stop
-jobos server stop
-jobos server autostart on
-jobos client autostart on
-```
-
-The last two are for a start at login ([Starting at login](#starting-at-login)), and they start what
-does not run. A server or a recorder that you started in a terminal is started there again instead.
-Logging out and in starts anew what starts at login. On Linux, stay logged out for more than ten
-seconds then: by default systemd ends the two only that long after the logout, and whoever logs in
-again sooner finds the older version still running. On a Linux account that lingers, logging out
-ends neither of them, and the four lines are the way.
+It has uv upgrade JobOS in the same way, and says `Installed:` with the version, or `JobOS was up to
+date already:`. It ends and starts nothing: run `jobos update --finish` after it for the rest. Where
+the upgrade fails, the script says so and installs JobOS anew from the archive of the main branch,
+whatever it was installed from before. What was installed beside it then has to be installed again,
+as it has after a run with `JOBOS_SOURCE` set, which installs from that source over the JobOS that
+is there. [ARCHITECTURE.md](ARCHITECTURE.md#install-and-upgrade) says why the script takes each of
+these steps. On Windows the install line changes nothing while the server or the recorder runs, or
+an agent that has the tools of `jobos mcp`. It says so and names the steps: end both with `jobos
+client stop` and `jobos server stop`, close the agent, run the install line again, and start both
+again.
 
 A newer JobOS can keep the server's records in a newer form. It brings them to that form when it
-first opens them. An older JobOS does not open them afterward, and ends with a line such as
+first opens them, and `jobos update` says so before it does. An older JobOS does not open them
+afterward, and ends with a line such as
 
 ```
 jobos: /home/you/.local/share/jobos/server.db has schema 3, and this JobOS reads up to 2: a newer JobOS wrote it, and that is the one to run
 ```
 
-Copy the records before you bring JobOS up to date if you may want to go back ([What is recorded,
-and where it goes](#what-is-recorded-and-where-it-goes) says how).
+If you may want to go back, run `jobos update --copy-records`. It copies the records before the
+newer JobOS opens them, to a file beside them with the name of the version that is about to do so,
+such as `server.db.before-0.0.1-a27b6a9`. To go back, end the server, install the older JobOS,
+delete `server.db-wal` and `server.db-shm` where they are there, and copy that file over
+`server.db`. The copy knows nothing of what came after it. It keeps all that the records held then,
+also what you delete later: `jobos server delete` names the copy and leaves it as it is. So delete
+it when you no longer need it.
+
+`jobos update` was tried on Debian 13 with a real server, and with stand-ins for uv and systemd: an
+update, one that found nothing newer, one in which uv failed, and the way back to the older JobOS
+with the copied records. It has not been tried yet with uv itself, a real service manager, a
+recorder or a Hermes agent, nor on macOS or Windows.
 
 A server that still runs an early JobOS cannot show that it holds the owner token, so `jobos server
 stop`, `jobos server page`, `jobos setup` and the agent's tools say so and send it nothing. End it
 with Ctrl-C in its terminal or, where it starts at login, with `jobos server autostart off` and
 `jobos server autostart on`, and on Windows by logging out and in again.
 
-Two things are not brought up to date with JobOS. An agent keeps the copy of the plugin that it was
-given, until `jobos hermes install` is run again for it ([Giving a Hermes agent the
-recordings](#giving-a-hermes-agent-the-recordings)). And on macOS `jobos client helper build` builds
-the helper application anew. It does not replace the application while a recorder runs, so run it
-after the second of the four lines above. Where the new application differs from the one that was
-there, macOS asks for the screen and the microphone again, and the command waits for your answers.
-
 `jobos --version` says which JobOS is installed. After an install from the archive, which is what
 the install scripts make, and after one from a Git repository, it names the commit after the
 version, as in `jobos 0.0.1 (7f424b4)`. `jobos client status` says when the recorder was started
 from another JobOS than that one, and a server names the JobOS that it runs in the first line of its
 log. So you can tell whether they have been started again since. After an install from a clone
-`jobos --version` gives the version alone, which is the same for every state of the clone, and then
-nothing tells you.
-
-On Windows the install line changes nothing while the server or the recorder runs, because
-Windows cannot replace a program that runs. It says so and names the steps: end both with
-`jobos client stop` and `jobos server stop`, run the install line again, and start both again.
+`jobos --version` gives the version alone, which is the same for every state of the clone. Then
+nothing tells you, and every update ends and starts both again where their entries had started them.
 
 On Windows, do not run a command that makes uv build the installation anew while the server or the
 recorder runs: `uv tool install --force`, `uv tool install --reinstall`, or an install that names
@@ -1320,8 +1359,12 @@ one.
 Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent. The directories are this
 account's alone, and a later call removes the pictures that are older than a day.
 
-An agent keeps the copy of the plugin that it was given. After JobOS is updated, run `jobos
-hermes install` again for each agent, and restart a Hermes gateway that is running.
+An agent keeps the copy of the plugin that it was given. JobOS notes in `agents.json`, in its
+`config` directory, which agents it was installed for, and `jobos update` gives each of them the
+plugin of the newer JobOS ([Bringing JobOS up to date](#bringing-jobos-up-to-date)). An agent of a
+named profile that was given JobOS before there was this list is not on it: run `jobos hermes
+install` for it once more. A Hermes gateway that is running has the newer plugin once it is started
+again.
 
 ```
 jobos hermes remove
@@ -1334,8 +1377,7 @@ agent made stay on the JobOS server, and a file that you put into the plugin's d
 is named. Hermes keeps the plugin's name under `plugins.disabled`. A gateway that is running drops
 the tools, at the latest when it is started again. An agent that works for another JobOS of the
 same account is left as it is. A step that fails is named, and the same command goes on from there.
-Without the `hermes` command the files are removed and the rest is named. JobOS notes in
-`agents.json`, in its `config` directory, which agents it was installed for.
+Without the `hermes` command the files are removed and the rest is named.
 
 Tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal,
 with the agent's tools set to JobOS's and the one that looks at pictures. The model used all seven
@@ -1587,7 +1629,8 @@ the file `server.db` the records: the jobs, the pairings, the index of the recor
 meetings, the words that were read on the screens, the notes, and the messages of your chats with
 their tasks. What to back up is `data`, which is the archive and the records file, and `config`,
 which is small. Copy `server.db` while no server runs (`jobos server stop`): a running server keeps
-its newest entries in two more files beside it.
+its newest entries in two more files beside it. `jobos update --copy-records` makes such a copy
+before an update ([Bringing JobOS up to date](#bringing-jobos-up-to-date)).
 
 The owner token is the key to everything the server keeps: whoever holds it can ask the server for
 the recordings, the pictures of the screen and the words on them, the transcripts, the notes and
