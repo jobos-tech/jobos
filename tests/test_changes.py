@@ -4,6 +4,7 @@ the command opens the same records itself, as beside a server that runs."""
 
 import contextlib
 import functools
+import http.client
 import io
 import json
 import os
@@ -321,6 +322,77 @@ class TheRequest(ChangesCase):
         for token in (None, "wrong", self.laptop_token):
             self.refused((401, "unauthorized"), "GET", self.ADDRESS, token=token)
         self.assertEqual(self.lines(), lines)
+
+
+class SentAgain(ChangesCase):
+    """A person or a program that got no answer asks again, and two can ask at the same moment."""
+
+    def closed_by(self, connection, task, token):
+        """Send the request that closes a task, and wait until the records have it closed. Nobody
+        reads the answer."""
+        connection.request("POST", f"/v1/owner/jobs/acme/tasks/{task}/close",
+                           json.dumps(DISMISSED), {"Authorization": "Bearer " + token, **self.own})
+        deadline = time.monotonic() + 30
+        while self.tasks.task("acme", task)["state"] != "closed":
+            self.assertLess(time.monotonic(), deadline, "the task was not closed")
+            time.sleep(0.01)
+
+    def test_an_answer_that_was_lost_and_the_request_sent_again_changes_nothing_twice(self):
+        for number, token in enumerate((self.key, served.OWNER), 1):
+            with self.subTest(way=number):
+                task = self.filed(20 + number, chat=chat(number))
+                connection = http.client.HTTPConnection(*self.server.server_address[:2],
+                                                        timeout=30)
+                with contextlib.closing(connection):
+                    self.closed_by(connection, task, token)
+                before, lines = self.tasks.task("acme", task), self.lines()
+                self.clock.now += 60
+                status, answer = self.close(task=task, token=token)
+                self.assertEqual((status, answer["task"]["closed"]), (200, before["closed"]))
+                self.assertEqual((self.tasks.task("acme", task), self.lines()), (before, lines))
+                self.assertEqual((len(lines), lines[-1][-1]), (number, str(task)))
+
+    def test_two_requests_for_one_task_at_the_same_moment_leave_one_line(self):
+        """Each that has read the task waits for the other to have read it too, for a second at the
+        most. Two that read it before they may write would both find it open."""
+        both, found, answers = threading.Barrier(2), Tasks._found, []
+
+        def reading(tasks, *asked):
+            row = found(tasks, *asked)
+            with contextlib.suppress(threading.BrokenBarrierError):
+                both.wait(1)
+            return row
+
+        def ask(token):
+            answers.append(self.close(token=token))
+
+        with mock.patch.object(Tasks, "_found", reading):
+            asking = [threading.Thread(target=ask, args=(token,))
+                      for token in (self.key, served.OWNER)]
+            for thread in asking:
+                thread.start()
+            for thread in asking:
+                thread.join(30)
+        self.assertEqual([status for status, _ in answers], [200, 200])
+        self.assertEqual(answers[0], answers[1], "both are told what the task is")
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_a_command_that_comes_second_leaves_no_second_line(self):
+        """It works on the records beside the server, over a connection of its own. It has found the
+        task open, and the page closes it before the command does."""
+        closes = Tasks.close
+
+        def second(tasks, *asked):
+            if tasks is not self.tasks:
+                self.assertEqual(self.close()[0], 200)
+                self.clock.now += 60
+            return closes(tasks, *asked)
+
+        with mock.patch.object(Tasks, "close", second):
+            self.printed("dismiss", "acme", str(self.task))
+        self.assertEqual(self.lines(), [
+            (1, self.clock.now - 60, "page", "acme", "task_closed", str(self.task))])
+        self.assertEqual(self.closed(self.task), self.clock.now - 60)
 
 
 class RecordsCase(unittest.TestCase):
