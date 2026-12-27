@@ -11,10 +11,16 @@ can be no moment or two:
   What is printed for it then is the time that the clock did show.
 - A day begins with the first moment at which the clock shows its date. That is no midnight where
   the clock is put forward over it, and the first of two where midnight comes twice.
+
+A time zone is known by its name in the IANA database (`checked`). Python has the rules of the zones
+from the system's copy of it, or from the package `tzdata`, which JobOS brings with it on Windows. A
+Linux container can have neither, and then JobOS knows `UTC` alone.
 """
 
 from __future__ import annotations
 
+import re
+import zoneinfo
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -29,6 +35,36 @@ offsets this long before and after a date and time, read as if it were UTC, are 
 which it can be shown."""
 
 _1970 = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}")
+
+
+def named(name: str) -> str:
+    """`name` if it has the form of a time zone's name. Raises `ValueError` with a sentence else.
+
+    The rules of a zone lie in a file of that name. So the form is asked before each look-up, on
+    every system and also for a name that the records hold, and no text leads to another file."""
+    if len(name) > 64 or not _NAME.fullmatch(name):
+        raise _no_zone(name)
+    return name
+
+
+def checked(name: str) -> tuple[str, bool]:
+    """The time zone `name` as it is kept, and whether this computer knows its rules. Raises
+    `ValueError` with a sentence for a name that cannot be one, and for one that the database here
+    does not have. Without a database every other name is kept as it was given."""
+    wanted = named(name).lower()
+    if wanted == "utc":
+        return "UTC", True
+    # Some Pythons count `localtime` among the names, which is this computer's own setting.
+    zones = {zone.lower(): zone for zone in zoneinfo.available_timezones() - {"localtime"}}
+    if zones and wanted not in zones:
+        raise _no_zone(name)
+    return zones.get(wanted, name), bool(zones)
+
+
+def _no_zone(name: str) -> ValueError:
+    return ValueError(f"no time zone is called {name}; names look like UTC or Region/City")
 
 
 def _utc(seconds: float) -> datetime:

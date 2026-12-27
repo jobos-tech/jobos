@@ -4,15 +4,24 @@ A text with an offset is built from the numbers of that file. No test asks which
 has that runs it."""
 
 import unittest
+import zoneinfo
 from datetime import date, datetime, timedelta, timezone
+from unittest import mock
 
-from jobos.server.clock import Clock, Hour
-from tests.clock_case import CASES, signed
+from jobos.server.clock import Clock, Hour, checked, named
+from tests.clock_case import CASES, NOBODYS_ZONE, signed
 
 HOUR, DAY = 3600, 86400
 CASE = {case.name: case for case in CASES}
 CHANGED = [case for case in CASES if case.change is not None]
 BACK, FORWARD = CASE["back at 3:00"], CASE["forward at 2:00"]
+
+OTHER_FILES = ("../x", "/etc/x", "a//b", "UTC\n", "a" * 65, "", "/", "a/", "a/../b", "a/./b", "a.b",
+               "a/b/c/d", "a b", "a\\b", "C:x", "+1", "a\0b", "\u0430")
+"""Texts that are no name of a time zone, most of which would lead the look-up to another file."""
+
+DATABASE = unittest.skipUnless(NOBODYS_ZONE in zoneinfo.available_timezones(),
+                               "this system has no database of time zones for Python")
 
 
 def clock(offset, **more):
@@ -314,6 +323,71 @@ class WhenTheOffsetChanges(unittest.TestCase):
             with self.subTest(early=early):
                 self.assertEqual(by.turns(FORWARD.change - early * HOUR - 1, again + 7 * DAY),
                                  [FORWARD.change, again])
+
+
+def database(*names):
+    """This computer with a database that has these zones, or with none."""
+    return mock.patch.object(zoneinfo, "available_timezones", return_value=set(names))
+
+
+class TheNameOfAZone(unittest.TestCase):
+    def refused(self, ask, name):
+        with self.assertRaises(ValueError) as caught:
+            ask(name)
+        self.assertEqual(str(caught.exception), f"no time zone is called {name}; names look like "
+                                                "UTC or Region/City")
+
+    def test_a_zone_name_that_leads_to_another_file_is_refused_before_it_is_looked_up(self):
+        with mock.patch.multiple(zoneinfo, ZoneInfo=mock.DEFAULT,
+                                 available_timezones=mock.DEFAULT) as looked_up:
+            for name in OTHER_FILES:
+                with self.subTest(name=name):
+                    self.refused(named, name)
+                    self.refused(checked, name)
+            for one in looked_up.values():
+                one.assert_not_called()
+
+    def test_a_name_of_up_to_three_parts_and_64_characters_can_be_one(self):
+        for name in ("UTC", "Nowhere/Town", "Nowhere/Old_Town/East-2", "A+1", "a" * 64):
+            with self.subTest(name=name):
+                self.assertEqual(named(name), name)
+
+    @DATABASE
+    def test_every_zone_of_this_system_has_a_name_of_that_form(self):
+        for name in zoneinfo.available_timezones():
+            self.assertEqual(named(name), name)
+
+    def test_utc_is_known_without_a_database(self):
+        for name in ("UTC", "utc"):
+            for with_a_database in (database(), database("Nowhere/Town")):
+                with self.subTest(name=name), with_a_database:
+                    self.assertEqual(checked(name), ("UTC", True))
+
+    def test_a_zone_that_the_database_does_not_have_is_refused(self):
+        """Some Pythons count `localtime` among the names. It is what this computer's own clock is
+        set to and no zone: no browser knows it, and it would mean another clock elsewhere."""
+        with database("Nowhere/Town", "localtime"):
+            for name in ("Nowhere/Village", "Nowhere", "localtime", "Localtime"):
+                with self.subTest(name=name):
+                    self.refused(checked, name)
+
+    def test_a_name_in_other_capitals_is_taken_as_the_database_writes_it(self):
+        with database("Nowhere/Town", "UTC"):
+            for name in ("Nowhere/Town", "nowhere/town", "NOWHERE/tOWN"):
+                with self.subTest(name=name):
+                    self.assertEqual(checked(name), ("Nowhere/Town", True))
+
+    @DATABASE
+    def test_the_database_that_is_asked_is_that_of_this_system(self):
+        for name in (NOBODYS_ZONE, NOBODYS_ZONE.swapcase()):
+            self.assertEqual(checked(name), (NOBODYS_ZONE, True))
+
+    def test_without_a_database_a_name_is_kept_as_it_was_given_and_its_rules_are_not_known(self):
+        with database():
+            for name in ("Nowhere/Town", "nowhere/town"):
+                self.assertEqual(checked(name), (name, False))
+        with database("localtime"):
+            self.assertEqual(checked("Nowhere/Town"), ("Nowhere/Town", False))
 
 
 if __name__ == "__main__":

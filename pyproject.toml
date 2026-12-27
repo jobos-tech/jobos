@@ -11,7 +11,9 @@ requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "The JobOS Authors" }]
 # The server and the client run on the standard library alone; see ARCHITECTURE.md, "Decisions".
-dependencies = []
+# The one exception is data: Python reads the rules of the time zones from the system, and Windows
+# has none for it. No module of JobOS imports the package, because `zoneinfo` finds it by itself.
+dependencies = ["tzdata; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
 # Speech recognition for the transcripts of meetings. JobOS runs without it, finds the
