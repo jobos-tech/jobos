@@ -26,6 +26,7 @@ class Document(Computer):
     def setUp(self):
         super().setUp()
         self.readme = section("README.md", "## Bringing JobOS up to date")
+        self.architecture = section("ARCHITECTURE.md", "### Updating")
 
     def update(self, installs):
         """The whole of `jobos update`, with a uv that installs the JobOS `installs`: what the
@@ -59,7 +60,7 @@ class Document(Computer):
         self.assertIn("`Installed as before:`", flat(self.readme))
 
     def test_the_command_takes_every_form_in_which_it_is_written(self):
-        for document in ("README.md",):
+        for document in ("README.md", "ARCHITECTURE.md"):
             text = flat((ROOT / document).read_text(encoding="utf-8"))
             forms = set(re.findall(r"`(jobos (?:--home DIR )?update[^`]*)`", text))
             self.assertTrue(forms, document)
@@ -74,4 +75,12 @@ class Document(Computer):
         code, _, err = self.run_command("--finish", "--copy-records")
         self.assertEqual((code, err), (0, ""))
         [copy] = deletion.copies(records)       # what `jobos server delete` names
-        self.assertIn(f"`{Path(copy).name}`", self.readme)
+        name = Path(copy).name
+        self.assertIn(f"`{name}`", self.readme)
+        self.assertIn(f"`{name.replace('0.0.1-a27b6a9', 'VERSION')}`", self.architecture)
+
+    def test_the_files_that_an_update_keeps_have_the_names_that_are_given_for_them(self):
+        for path in (update.journal_file(self.dirs), update._Finish(self.dirs).helper_note):
+            with self.subTest(path.name):
+                self.assertEqual(path.parent, self.dirs.state)
+                self.assertIn(f"`{path.name}`", self.architecture)

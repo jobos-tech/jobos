@@ -106,11 +106,11 @@ without waiting.
 
 The lock also tells whether a recorder runs, and one that was ended from outside is known at once.
 `jobos client status`, `jobos client leave`, `jobos client delete`, `jobos client allow`, `jobos
-client autostart`, `jobos client helper build` and `jobos setup` take the lock for the moment of the
-question, so a refusal is tried again, three times in all and a twentieth of a second apart, before
-the lock is taken for a recorder's. A ring without the file tells nothing, because a recorder of an
-older JobOS, which takes no lock, may run for it, and neither does a file system that cannot lock.
-Then the recorder's status file is what tells.
+client autostart`, `jobos client helper build`, `jobos setup` and `jobos update` take the lock for
+the moment of the question, so a refusal is tried again, three times in all and a twentieth of a
+second apart, before the lock is taken for a recorder's. A ring without the file tells nothing,
+because a recorder of an older JobOS, which takes no lock, may run for it, and neither does a file
+system that cannot lock. Then the recorder's status file is what tells.
 
 A Windows recorder also holds a mutex of the login session, `Local\JobOS-recorder-` and the
 first eight hexadecimal digits of the SHA-256 of the ring's directory, which keeps it from
@@ -1351,21 +1351,20 @@ answer and nowhere else: with `--force` uv removes the environment before it bui
 a source that does not build then leaves nothing installed. Whether JobOS is installed is read from
 uv's directory for tools and not from a `jobos` on the `PATH`, which can be another program's.
 
-Nothing restarts by itself. A server and a recorder that run go on with the code they loaded,
-and the server with the page that it was started with, although the files under them are the newer
-version's by then, and a program that they start afterward, such as the one that makes a transcript,
-already runs from those files. A script asks the installed `jobos` for its version before it changes
+A script restarts nothing. A server and a recorder that run go on with the code they loaded, and the
+server with the page that it was started with, although the files under them are the newer version's
+by then, and a program that they start afterward, such as the one that makes a transcript, already
+runs from those files. A script asks the installed `jobos` for its version before it changes
 anything and again at its end. Where the two are the same and name a commit, it says that JobOS was
 up to date already. In every other case in which JobOS was installed before, its last sentences say
-that the older version goes on, and name the commands that end the two and start them again. An
-install from a clone, or from a copy of its files, has no commit in its version. Two states of such
-a source cannot be told apart, so a script names the commands there too. No script names a logout,
-because on Linux logging out and in leads to the newer version only once systemd has ended the
-account's units: never for an account that lingers, and for any other by default ten seconds after
-the last logout, so whoever logs in again sooner goes on with the older version. The helper
-application for macOS ([Capture per system](#capture-per-system)) is not built anew by an upgrade
-either, and nothing says that it is older than the JobOS that is installed. `jobos client helper
-build` builds it anew once the recorder has been ended, and refuses while one runs.
+that the older version goes on, and name `jobos update --finish`, which brings the rest in line
+([Updating](#updating)). An install from a clone, or from a copy of its files, has no commit in its
+version. Two states of such a source cannot be told apart, so a script says the same there. No
+script names a logout, because on Linux logging out and in leads to the newer version only once
+systemd has ended the account's units: never for an account that lingers, and for any other by
+default ten seconds after the last logout, so whoever logs in again sooner goes on with the older
+version. A script does not build the helper application for macOS ([Capture per
+system](#capture-per-system)) either.
 
 `jobos --version` and the first line of a server's log name the first seven characters of the commit
 after the version. The server and the recorder each write the same under the key `jobos` into the
@@ -1387,9 +1386,70 @@ On Windows a program that runs cannot be replaced. Where uv has to make the envi
 running server or recorder, it removes it in part and stops, no `jobos` command is left, and a
 recorder that still runs records nothing. `install.ps1` therefore looks for programs that run from
 the tool's directory before it changes an installed JobOS, changes nothing where it finds one, and
-names the steps: end both, run the install line again, start both again. A program whose path
-Windows does not tell, as one of another account, is passed over. An agent that has the tools of
-`jobos mcp` keeps such a program running for as long as it is open.
+names the steps: end both and close every agent that has the tools of `jobos mcp`, run the install
+line again, start both again. A program whose path Windows does not tell, as one of another account,
+is passed over. An agent that has the tools of `jobos mcp` keeps such a program running for as long
+as it is open.
+
+### Updating
+
+uv replaces the files of the package and nothing else. `jobos update` (`jobos/update.py`) does the
+rest as well. It has uv make the installed JobOS the newest, and then brings what runs, and what was
+made or copied from an older one, in line with what is installed. The second half is a command of
+its own, `jobos update --finish`, for after the install line and for an update that broke off.
+
+The command first looks and changes nothing: where uv is, whether uv keeps a receipt for this JobOS,
+and for the server and the recorder whether each runs, from which JobOS, and whether its entry
+started it. It says what it will end and start, and writes that into a journal, `update.json` in the
+state directory. It ends and starts what an entry started and nothing else. A role that a person
+started has their terminal, and only they can start it there again. No entry is made where there is
+none, and one that is switched off stays so.
+
+On Linux and macOS uv runs next, and then the process becomes the installed `jobos update --finish`
+(`exec`). No step is done by a mix of two versions that way: the older JobOS ends no role, so that a
+uv that fails costs no recording, and it reads nothing of its package once uv has begun. The
+installed one is started with Python's option `-P`, so that a clone of JobOS in the current
+directory is not taken for it.
+
+The second half ends each role that its entry started and that is not known to run from the
+installed JobOS. It opens the server's records, which brings them to its schema, builds the Mac's
+helper application again where it is not known to be made from the installed sources, writes anew
+each entry that is not as this JobOS writes it, starts what was ended, the recorder first, and gives
+the plugin's files to each agent on JobOS's list. An agent that was given JobOS before there was a
+list is known where it is Hermes's default one and its settings name the token file of this JobOS.
+The moment at which a role is ended is written into the journal before it is told to end, so a role
+that an update leaves behind is known to be the next one's to start. A step that fails is said, and
+the later ones are taken all the same. The server alone waits: it is not started on records that
+could not be opened. The records are brought to the newer schema also under an older server that a
+person started and that goes on, as every command of the installed JobOS does that opens them. The
+journal goes when nothing failed, and every step can be repeated.
+
+Two JobOS are told apart by the commit in their versions. After an install from a clone there is
+none, and each update starts the roles again. For the helper application `helper.json` in the state
+directory holds a digest of the sources that it was built from and one of the program that came out.
+Only an update writes that note. An application that it does not fit is built again, and a recorder
+is ended for that also where it runs from the installed JobOS already. Where Apple's tools for a
+build are missing such a recorder goes on, and beside one that a person started nothing is built.
+
+With `--copy-records` SQLite copies the records before the installed JobOS opens them, under a
+temporary name first and then as `server.db.before-VERSION`. Where the copy cannot be made, records
+of an older schema are not opened and the server is not started. No other update makes a copy,
+because records can be large.
+
+Windows does not replace a program that runs, and the command, the server and the recorder all run
+from the directory that uv has to replace. So there the command opens a PowerShell in a window of
+its own, with the lines given as a command, because a computer can be set up to run no script files.
+Once the window has shown that it runs, by a mark in the state directory, the command ends the roles
+that their entries started, also where uv will then find nothing newer, and ends itself. The window
+waits for that, gives whatever else runs from the directory a minute to end, asks uv only if nothing
+is left there, and starts `jobos update --finish` in every case. Where the command finds at its
+start that a person started one of the two roles, or that another program runs from the directory,
+such as the `jobos mcp` of an open agent, it changes nothing and names it.
+
+A second copy of JobOS on the account ([Start at login](#start-at-login)) runs from the same
+installed files. An update replaces them for both copies and brings the one that it was run for in
+line. `jobos --home DIR update --finish` does that for the other. On Windows the roles of the other
+copy are in the way as any other program is.
 
 ## Hermes
 
@@ -1532,10 +1592,11 @@ before the new one is made leaves none until the next load, which makes it. Herm
 job that is removed, and it loads the plugin for a run before it says that one is executing. So the
 plugin waits until the job's `last_run_at` and `next_run_at` show that it is between two runs.
 
-An agent has a copy of the plugin's files. A newer JobOS reaches it when `jobos hermes install` is
-run for it again and Hermes's gateway is started again. Hermes runs one gateway for all agents of an
-account, as the default agent's (`hermes -p default gateway restart`). A restart in the name of
-another agent only connects that agent again, unless it has a gateway of its own.
+An agent has a copy of the plugin's files. A newer JobOS reaches it when `jobos update` has written
+the newer ones ([Updating](#updating)), or `jobos hermes install` is run for it again, and Hermes's
+gateway is started again after that. Hermes runs one gateway for all agents of an account, as the
+default agent's (`hermes -p default gateway restart`). A restart in the name of another agent only
+connects that agent again, unless it has a gateway of its own.
 
 JobOS keeps a list of the agents that it was installed for, `agents.json` in the configuration
 directory. `jobos hermes remove` takes JobOS out of one of them. It asks Hermes first whose agent it
@@ -1718,6 +1779,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Client: recorder on macOS | records through the helper application, started by launchd at login, and from a terminal with that terminal's permissions; tried on macOS 27.2 on Apple silicon, in a virtual machine: `jobos client helper build` built the application, signed ad hoc, `jobos setup` and `jobos client allow` had macOS ask in the application's name, the build replaced no application under a running recorder, and after a build that differed macOS was asked anew; nothing was recorded while the display slept or the screen was locked, the recording went on by itself once the display woke, and Stop Sharing in the menu bar paused it; a second recorder for the same ring was turned away, before the lock on the ring also told whether a recorder runs, which is built and not yet tried on a Mac; with a key frame every five seconds, which is the default now, only a still screen has been recorded; not tried: an earlier macOS, a Mac that is not a virtual machine, an Intel processor, a second screen, a microphone that hears something, and whether the recording goes on after an unlock |
 | Start at login on the three systems | built: `jobos server autostart` and `jobos client autostart` install a systemd user unit, a launchd agent or a value of the `Run` key, and `jobos server stop` ends a server; tried on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11: the server and the recorder came back recording after the machine was started again, and with GNOME 48 also after a logout and a login; `on` left alone what was started by hand, and so did `off` on Debian 13 and on macOS 27.2; all of that before the last changes to the lock on the ring, to a share on Wayland and to the names of the agents on macOS; the server's systemd unit has systemd wait longer after each failure, from ten seconds up to five minutes, which was seen on Debian 13 with systemd 257, where a corrected server came back when the wait ran out and `jobos server autostart on` started it at once; not tried with an older systemd; on macOS 27.2 launchd kept starting a server that could not start, and a corrected one came back; `on` and `status` say where the entry is switched off under Login Items, tried on macOS 27.2; `on` starts nothing where the role's program would refuse its settings, looks for the role for five seconds after a start, and ends with status 1 where the role has ended by then; an earlier form of it, which took a role that was only slow for one that had ended and wrote an entry from any shell, started both roles on Debian 13 with GNOME 48 and on macOS 27.2, and on macOS 27.2 it said of a recorder that found no ffmpeg that it had ended right after its start; on Windows only a form before both was tried; the present form was tried on Debian 13 with GNOME 48: it told a server that was held up at its start from one that had ended because its port was taken, started no server beside a settings file that the account may not read, left the recorder's entry as it was in a shell that finds no ffmpeg, and gave a second copy of JobOS an entry of its own, and `jobos server autostart status` named a server that was started from an older JobOS, with the two commands that start it from the installed one; once in eighteen times `on` right after `jobos server stop` started nothing, because the process of the ended server was still there; built since then and not yet tried on a real system: that `on` starts a role that does not run whatever systemd says of its unit, that it starts nothing beside other settings that the role refuses, such as a capture module that cannot be used, and that systemd does not start a recorder again that refused its settings; not yet tried on macOS and Windows: that `on` writes no entry that would lack ffmpeg in a shell that finds none |
 | First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; tried, before their last changes, on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11: each script installed from a directory on the computer, and the setup was run at a terminal with its questions answered, to its first picture; on Debian 13 also with questions declined and interrupted, and with GNOME 48 for a server on another computer; the wait for the first recording counted down in one row of the terminal with GNOME 48, on macOS 27.2 and on Windows 11, and a terminal that is made narrower meanwhile keeps pieces of the row; on Debian 13 with GNOME 48 and on macOS 27.2 `install.sh` brought a JobOS from a Git repository on the computer up to date while the server and the recorder ran, and kept what was installed beside it, and `jobos --version`, the first line of the server's log and, with GNOME 48, the recorder's status named the commit; on Debian 13 it used a uv that was in the directory of uv's own installer and not on the `PATH`; with GNOME 48 it brought JobOS up to date twice more, beside an archive of 700 recordings of which nothing was lost, kept the recognizer and two other packages, and said at a third time that JobOS was up to date already, and `jobos client status` and `jobos server autostart status` named the recorder and the server that still ran from the older JobOS; on Debian 13 with Xfce `install.sh` as it is now brought a JobOS up to date from a directory into which a packed archive had been unpacked, and named its commit; the scripts install JobOS on Python 3.13 from the packed archive of the main branch, for which a computer needs no Git ([Install and upgrade](#install-and-upgrade)); neither script has installed from its network address or from such an archive itself yet, and nothing has been installed or brought up to date with `install.ps1` as it is now; the setup was tried on Debian 13 with GNOME 48 before its last changes: with `--join` it paired a computer whose recorder ran and asked nothing, where the person refused to share the screen it went on to its end and said there that the computer is not recording, it ended its wait for the first recording when the server was stopped, and on a terminal of forty columns three of its sentences still broke within words; `install.sh` and the setup as they are now were tried with GNOME 48 on a computer without uv: the script installed uv and, from a clone, JobOS on the Python 3.13 of the system, and the setup, given the job, the computer's name and `--yes`, had the computer recording after 54 seconds, of which about 40 were the wait for the answer to the desktop's dialog, where the only screen was chosen already and a click on it took the choice away; built and not yet tried on a real system: that a script installs JobOS anew where the upgrade fails, also over an installation that uv left damaged, that it does not say of a version without a commit that JobOS was up to date already, and that `install.ps1` brings an installed JobOS up to date and changes nothing while a program of it runs; and of the setup, that it starts the recorder of a computer that is paired already, and ends with status 1 where the settings file of the recorder or of the server is refused or another program has the server's port |
+| Updating | built: `jobos update`, with `--copy-records`, and `jobos update --finish`; tried on Debian 13 with a real server, and with stand-ins for uv and systemd: `jobos update --finish` ended the server, copied its records, brought them to the newer schema and started the server from the newer JobOS; `jobos update` went from one commit to the next, left the server running where nothing was newer, and left everything as it was where uv failed; with the copy in the place of the records the older JobOS listed its job again; and a server that was started by hand went on beside the newer records and was named, with the two commands that start the newer one; the lines that the window on Windows runs were tried with stand-ins for uv and for JobOS, in PowerShell 7 on Linux and in Windows PowerShell 5.1 on Windows 11; not yet tried: uv itself, a real service manager, a recorder, the window itself, a build of the Mac's helper application, a Hermes agent, and any update on macOS or Windows |
 | Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, tried with the files of real recorders on Debian 13, on macOS 27.2 and on Windows 11; a page of the server that shows one job and one day and plays a recording with its sound (`jobos server page`), tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME 48, in Safari and in Chrome on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the picture at a clicked moment, the recording played from there and, in each of them but Chrome, a meeting's transcript beside the player; changed since then, and tried in Firefox 153 on Debian 13 with GNOME 48, in a window of three sizes down to 1024 by 600, with the recordings of a real recorder over two days: one bar for a computer that was paired seven times in a day, a click and a key that land on a recorded moment, the picture and the button below it in sight together, a link from before the change, and a recording that plays on into the next file with a break of less than a second; built since then, run in Chrome and in Firefox without a window against recordings made for the test, and not yet tried on a real desktop: a recording that plays on over a new pairing, and a key with Alt, Ctrl or the command key that is left to the browser; built and not yet tried on a real system: the picture where one pairing of a computer follows another, and the page of a server under which an update has replaced the installed files; the page as it is now was used in Firefox with GNOME 48 on a computer's first day: after two and a half minutes of recording the recorded time was one or two pixels wide in the bar, a click chose a moment before it, the arrow keys led to recorded ones, the times and the pictures were right and the recording played to its end, but the keys go by whole minutes and gave no way to choose a second, and the transcript beside the player showed the first nine of its 37 lines whatever moment of the meeting was chosen; not yet tried through a forwarded port; no clips |
 | Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried with synthetic voices on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11, with the built-in recognizer installed by uv beside JobOS: what was played to the computer, and on Debian 13 also what was played into a stand-in for its microphone, was found as one meeting, and the transcript held each sentence as one turn of the right side, in the order said; on Windows 11 the recognizer needed Microsoft's Visual C++ runtime, which JobOS named with the line that installs it, and no process of a transcript outlived its server, before `taskkill` was started by its path; a recognizer as `command` was tried on Debian 13 with a program that prints a fixed list; the line that JobOS prints to install the recognizer was run there as printed, for a JobOS from a Git repository with three other packages beside it, and kept all three; with GNOME 48 a talk of three and a half minutes was listed as one meeting a quarter of an hour after its end, that line installed the recognizer for a JobOS from a clone while the server and the recorder ran, and a minute and a half later the transcript was there: 37 lines, all of them of the other side, as they should be, with four wrong words, one of which turned a sentence into its opposite; over two transcripts the server's unit took 1.7 GB of memory at its peak; not yet tried with a call in a meeting program, with people's voices or, on macOS and Windows, with anything said at the computer; built and not yet tried on a real system: the lines of the server's log about a transcript, the line that installs the recognizer for a JobOS from a packed archive, and a recognizer of the person's own that is found among winget's links; that a transcript asks nobody once the model is there was tried on Debian 13, in a place without a network where every name and every connection that the process asked for was written down, and has not been tried on macOS or Windows |
 | The words of the screens | built: where a recognizer is installed, the package `rapidocr` or the program Tesseract, the server reads the words on the recorded screens by itself and keeps them; `jobos server search`, `activity` and `text` and three requests of the owner answer from them, and an exact moment gives the picture that was read; tried on Debian 13 with Tesseract 5.5.0 and a server that was given recordings of made pages, each of five minutes in 1920 by 1080 pixels with nine pages: the first words were there 31 seconds after the delivery and those of all nine pages after 134, for 28 seconds of one processor, and on a busier computer after 264; a server that was ended in the middle of a picture left none behind, one that was killed there left four until the next start, and the next server read what was missing; a recording that was deleted while it was read was gone half a second later, with its words and its pictures; the two recognizers read pictures made for the test, with RapidOCR 3.10.1 and Tesseract 5.5.0, and with a model of the package missing or damaged nothing was fetched; the search and the text of a stretch were tried with words written for the test, among them an invented hour, and each place led to the picture that was read, in recordings that ffmpeg made; the first search in the records of a made-up year, with nothing of them in the computer's memory, took between 4 and 29 seconds, and mostly less than one second when it was asked again; not yet tried: the words of a real screen and a day of them, what the reading costs of the processor and the disk over a day, `rapidocr` in the server's own reading, the line that installs it, and anything on macOS or Windows |
