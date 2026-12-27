@@ -400,19 +400,16 @@ Where uv has JobOS installed, the script has uv upgrade it with `uv tool upgrade
 from it, in the place of the installed one. That brings JobOS to the newest commit of its source,
 although every commit carries the same version of the package, and keeps what was installed beside
 it, the speech recognizer for one. uv can end its own output with `Nothing to upgrade` where it has
-just installed the newer JobOS. What counts is the script's own line that follows: `Installed:`
-with the version that is installed now, or `JobOS was up to date already:` where that is the
-version from before and names its commit. After an install from a directory or a clone the version
-names none. The script cannot know then whether anything has changed, and always says `Installed:`.
-Where uv cannot upgrade it, the script says so and installs JobOS anew from the archive of the main
-branch, whatever it was installed from before. What was installed beside it then has to be
-installed again, as it has after a run with `JOBOS_SOURCE` set, which installs from that source
-over the JobOS that is there. [ARCHITECTURE.md](ARCHITECTURE.md#install-and-upgrade) says why the
-script takes each of these steps.
+just installed the newer JobOS. What counts is the script's own line that follows: `Installed:` with
+the version that is installed now, or `JobOS was up to date already:` where that is the version from
+before. Where uv cannot upgrade it, the script says so and installs JobOS anew from the archive of
+the main branch, whatever it was installed from before. What was installed beside it then has to be
+installed again, as it has after a run with `JOBOS_SOURCE` set, which installs from that source over
+the JobOS that is there. [ARCHITECTURE.md](ARCHITECTURE.md#install-and-upgrade) says why the script
+takes each of these steps.
 
-A server and a recorder that are running go on with the older version until they are started again,
-and the server's page is the older one until then too. End both and start them as they were started
-before:
+A server and a recorder that are running go on with the older version until they are started
+again. End both and start them as they were started before:
 
 ```
 jobos client stop
@@ -423,11 +420,10 @@ jobos client autostart on
 
 The last two are for a start at login ([Starting at login](#starting-at-login)), and they start what
 does not run. A server or a recorder that you started in a terminal is started there again instead.
-Logging out and in starts anew what starts at login. It does not write the entries anew, as the
-last two lines do where an earlier JobOS wrote them differently. On Linux, stay logged out for more
-than ten seconds then: by default systemd ends the two only that long after the logout, and whoever
-logs in again sooner finds the older version still running. On a Linux account that lingers,
-logging out ends neither of them, and the four lines are the way.
+Logging out and in starts anew what starts at login. On Linux, stay logged out for more than ten
+seconds then: by default systemd ends the two only that long after the logout, and whoever logs in
+again sooner finds the older version still running. On a Linux account that lingers, logging out
+ends neither of them, and the four lines are the way.
 
 A newer JobOS can keep the server's records in a newer form. It brings them to that form when it
 first opens them. An older JobOS does not open them afterward, and ends with a line such as
@@ -453,11 +449,11 @@ there, macOS asks for the screen and the microphone again, and the command waits
 
 `jobos --version` says which JobOS is installed. After an install from the archive, which is what
 the install scripts make, and after one from a Git repository, it names the commit after the
-version, as in `jobos 0.0.1 (7f424b4)`. `jobos server autostart status` compares it with the server
-that runs, and `jobos client status` with the recorder that runs. Where one of them was started
-from another JobOS, a line names both versions and the commands that start it again. The first line
-that a server logs names its commit as well. After an install from a clone `jobos --version` gives
-the version alone, which is the same for every state of the clone, and then nothing tells you.
+version, as in `jobos 0.0.1 (7f424b4)`. `jobos client status` says when the recorder was started
+from another JobOS than that one, and a server names the JobOS that it runs in the first line of its
+log. So you can tell whether they have been started again since. After an install from a clone
+`jobos --version` gives the version alone, which is the same for every state of the clone, and then
+nothing tells you.
 
 On Windows the install line changes nothing while the server or the recorder runs, because
 Windows cannot replace a program that runs. It says so and names the steps: end both with
