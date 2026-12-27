@@ -2,9 +2,12 @@
 whole until the records have taken the longer one, whatever a deletion does meanwhile, and a move
 into the archive that was cut off is finished when the computer asks the next time."""
 
+import contextlib
+import errno
 import hashlib
 import io
 import os
+import stat
 import threading
 import unittest
 from pathlib import Path
@@ -22,6 +25,7 @@ STRETCH = T0 + 100, T0 + 200
 reaches into it."""
 
 LONGER = content("longer", 160)
+ARRIVED, IN_PLACE = "what arrived", "the file in its place"
 DELETED = (200, {"complete": True, "received": 160, "deleted": True})
 TAKEN = (201, {"complete": True, "received": 160})
 
@@ -185,19 +189,105 @@ class AMoveThatWasCutOff(Replacing):
         self.assertEqual(self.asked(), (200, {"complete": True, "received": 160}))
 
     def test_it_is_on_the_disk_before_the_computer_is_told_that_the_server_has_the_file(self):
+        """The file, and after it the directory that has its new name. Windows opens none."""
         self.earlier()
-        path, real, written = self.file(self.client, self.name), os.fsync, []
+        written = self.on_the_disk()
+        self.assertEqual(self.longer(), TAKEN)
+        names = [self.file(self.client, self.name).parent] if os.name == "posix" else []
+        self.assertEqual(written, [ARRIVED, IN_PLACE, *names])
+
+    def test_so_is_each_directory_that_was_made_for_it(self):
+        """The first recording of a day has the directory of the day made, whose name is in the one
+        above. For the first of a computer that is made as well."""
+        written = self.on_the_disk()
+        computer = self.file(self.client, self.name).parent.parent
+        for day, there in ((0, self.data), (1, computer)):
+            with self.subTest(day=day):
+                self.name = ring.segment_name(ring.VIDEO, T0 + day * 86400)
+                self.assertFalse(self.file(self.client, self.name).parent.exists())
+                written.clear()
+                self.assertEqual(self.longer(), TAKEN)
+                above = list(self.file(self.client, self.name).parents)
+                names = above[:above.index(there) + 1] if os.name == "posix" else []
+                self.assertEqual(written, [ARRIVED, IN_PLACE, *names])
+
+    def test_a_directory_that_the_system_does_not_write_fails_no_delivery(self):
+        """Some file systems refuse that of a directory, and at every try."""
+        self.earlier()
+        for refused, size in (("open", 170), ("fsync", 180)):
+            with self.subTest(refused=refused):
+                data = content("longer", size)
+                with self.directories(refused) as (opened, closed), \
+                        self.assertNoLogs("jobos.server", "DEBUG"):
+                    self.assertEqual(self.longer(data), (201, {"complete": True, "received": size}))
+                self.is_held(data)
+                self.assertEqual(self.store.segment(self.client.id, self.name)["sha256"],
+                                 hashlib.sha256(data).hexdigest())
+                self.assertLessEqual(set(opened), set(closed), "a handle that stays open")
+                self.assertEqual(len(opened), refused == "fsync" and os.name == "posix")
+
+    def test_a_system_that_is_not_posix_is_asked_for_no_directory(self):
+        written, real = self.on_the_disk(), self.archive.place
+
+        def place(*given):
+            with mock.patch.object(os, "name", "nt"):
+                return real(*given)
+
+        with self.directories() as (opened, _), mock.patch.object(self.archive, "place", place):
+            self.assertEqual(self.longer(), TAKEN)
+        self.assertEqual((written, opened), ([ARRIVED, IN_PLACE], []))
+        self.is_held(LONGER)
+
+    def on_the_disk(self) -> list:
+        """What is written to the disk from now on, in its order: what arrived, the file in its
+        place, and of a directory above it the path."""
+        real, written = os.fsync, []
 
         def fsync(handle):
-            # Refused for a file that is open for reading alone. Of such a one Windows writes
-            # nothing to the disk, and other systems do.
-            os.write(handle, b"")
-            written.append(os.path.samestat(os.fstat(handle), path.stat()))
+            path, found = self.file(self.client, self.name), os.fstat(handle)
+            if stat.S_ISDIR(found.st_mode):
+                written.append(next(one for one in path.parents
+                                    if os.path.samestat(found, one.stat())))
+            else:
+                # Refused for a file that is open for reading alone. Of such a one Windows writes
+                # nothing to the disk, and other systems do.
+                os.write(handle, b"")
+                there = path.exists() and os.path.samestat(found, path.stat())
+                written.append(IN_PLACE if there else ARRIVED)
             real(handle)
 
-        with mock.patch.object(os, "fsync", fsync):
-            self.assertEqual(self.longer(), TAKEN)
-        self.assertEqual(written, [False, True], "what arrived, and after it the file in its place")
+        patch = mock.patch.object(os, "fsync", fsync)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return written
+
+    @contextlib.contextmanager
+    def directories(self, refused: str | None = None):
+        """The handles of the directories that are opened while this lasts, and every handle that
+        is closed. The system refuses to open a directory, or to write one to the disk, where
+        `refused` says so."""
+        opens, closes, writes, opened, closed = os.open, os.close, os.fsync, [], []
+        refusal = OSError(errno.EINVAL, "not for a directory")
+
+        def open_(path, *given, **named):
+            if not os.path.isdir(path):
+                return opens(path, *given, **named)
+            if refused == "open":
+                raise refusal
+            opened.append(opens(path, *given, **named))
+            return opened[-1]
+
+        def close(handle):
+            closed.append(handle)
+            closes(handle)
+
+        def fsync(handle):
+            if refused == "fsync" and stat.S_ISDIR(os.fstat(handle).st_mode):
+                raise refusal
+            writes(handle)
+
+        with mock.patch.multiple(os, open=open_, close=close, fsync=fsync):
+            yield opened, closed
 
     def test_nobody_in_the_server_reads_the_row_before_the_file_is_in_its_place(self):
         """A pass that finds a new row opens its file at once, and takes one that is not there

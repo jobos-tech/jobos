@@ -212,6 +212,7 @@ class Archive:
         _check(job, client, name, sha256)
         with self.locked(client, name):
             target = self.path(job, client, name)
+            there = next(one for one in target.parents if one.is_dir())
             target.parent.mkdir(parents=True, exist_ok=True)
             files.patiently(os.replace, self._part(client, name, sha256), target)
             # The client is told next that the server has the file, and deletes its own. Before
@@ -219,6 +220,14 @@ class Archive:
             # file is opened for writing because Windows writes no other to the disk.
             with files.patiently(open, target, "r+b") as moved:
                 os.fsync(moved.fileno())
+            # The new name is in the directory of the file, and that of a directory which was made
+            # for it is in the one above. By the manual of Linux each needs a write of its own.
+            # Windows opens no directory for that.
+            if os.name == "posix":
+                for directory in target.parents:
+                    _write_out(directory)
+                    if directory == there:
+                        break
             return target
 
     def size(self, job: str, client: str, name: str) -> int | None:
@@ -299,6 +308,18 @@ def free_room(directory: Path) -> int:
 def _day(moment: int) -> str:
     """The name of the directory for the segments that began on the day of `moment`, in UTC."""
     return datetime.fromtimestamp(moment, timezone.utc).strftime("%Y%m%d")
+
+
+def _write_out(directory: Path) -> None:
+    """Have the system write a directory, with the names in it, to the disk. A file system that
+    does not do this for a directory refuses it at every try. That is passed over: a delivery that
+    failed for it would never be taken, and its client would keep every recording."""
+    with contextlib.suppress(OSError):
+        handle = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(handle)
+        finally:
+            os.close(handle)
 
 
 def _listed(directory: Path) -> list[Path]:
