@@ -1,4 +1,4 @@
-"""The account that a Hermes agent answers on: `jobos hermes account` and `jobos hermes sign-in`.
+"""The account that a Hermes agent answers on: `jobos hermes sign-in`, `sign-out` and `account`.
 
 An agent answers only with an account at a provider of models. A person can have an API key there,
 which is charged by use, or pay for a plan, such as ChatGPT Plus. Which of the two an agent uses
@@ -193,6 +193,14 @@ def add_parsers(actions: argparse._SubParsersAction) -> None:
                               "set, without asking")
     sign_in.set_defaults(run=_sign_in)
 
+    sign_out = actions.add_parser(
+        "sign-out", help="sign a Hermes agent out of the plan it answers on")
+    sign_out.add_argument("plan", metavar="PLAN", nargs="?", choices=list(PLANS),
+                          help="chatgpt, claude or grok (default: the one that the agent answers "
+                               "on)")
+    _add_profile(sign_out, "the agent that `hermes` uses when none is named")
+    sign_out.set_defaults(run=_sign_out)
+
     account = actions.add_parser("account", help="show which account each Hermes agent runs on")
     _add_profile(account, "every agent that JobOS was installed for")
     account.set_defaults(run=_account)
@@ -370,9 +378,9 @@ def _holds(asked: _Hermes, plan: Plan, limits: bool = True) -> _Held:
     return held
 
 
-def _holds_or_why(asked: _Hermes, plan: Plan) -> _Held:
+def _holds_or_why(asked: _Hermes, plan: Plan, limits: bool = True) -> _Held:
     try:
-        return _holds(asked, plan)
+        return _holds(asked, plan, limits)
     except HermesFailed as error:
         return _Held("not_told", why=_why(error))
 
@@ -1350,3 +1358,87 @@ def _which(screen: setup.Terminal, profile: str | None) -> str:
     words = list(PLANS)
     return words[screen.choose("Which plan do you pay for? The agent answers on it from then on.",
                                [PAID_AS[word] for word in words])]
+
+
+# Signing out
+
+
+def sign_out(agent: Agent, plan: str | None) -> str:
+    """Sign an agent out of a plan, or out of the one that it answers on where `plan` is None, and
+    return the sentences that say what holds now.
+
+    Claude's own program stays signed in: Claude Code uses the same sign-in, and so can every
+    agent of this computer. Raises `Stopped` where there is no `hermes`, and `HermesFailed` where
+    Hermes does not sign out."""
+    command = hermes_command()
+    if command is None:
+        raise Stopped("no_hermes", NO_HERMES)
+    asked = _Hermes(command, _name(agent))
+    left = PLANS[plan] if plan else _plan_of(_now(asked))
+    who = f"The Hermes agent at {agent.home}"
+    if left is None:
+        return f"{who} is on none of the three plans, so there is nothing to sign out of."
+    # Agents that have no sign-in of their own use the one of the default agent.
+    default = _name(agent) == "default"
+    shared = (default and left is not CLAUDE
+              and any(not hermes._same(each.home, agent.home) for each in _known())
+              and _holds_or_why(asked, left, limits=False).state == "signed_in")
+    _log_out(asked, left)
+    now = _now(asked)
+    said = (f"{who} does not use your {left.name} plan any more" if left is CLAUDE
+            else f"{who} is signed out of {left.name}")
+    again = ""
+    if now.provider:
+        said += f". It answers with the provider {now.provider}, as before."
+    else:
+        said += (" and has no account set now. Where Hermes finds an API key of yours, it answers "
+                 "with that, and that is charged by use.")
+        again = f" To sign it in again: {_command('sign-in', agent.profile)}"
+    if left is CLAUDE:
+        return said + _claude_stays(asked)
+    if shared:
+        said += (" Agents without a sign-in of their own used this one, and they are signed out "
+                 "with it.")
+    elif not default and _holds_or_why(asked, left, limits=False).state == "signed_in":
+        said += (" The sign-in of the default agent stays, and Hermes may fall back on it. To end "
+                 f"that one as well: {_command(f'sign-out {left.word}', None)}")
+        again = again.replace(" ", "\n", 1)         # each command ends its line
+    return said + again
+
+
+def _log_out(asked: _Hermes, plan: Plan) -> None:
+    """Have Hermes forget the sign-in of the agent and no longer answer on it. Hermes does not
+    know the provider of a plugin that was taken out, and the settings can still name it."""
+    try:
+        asked.ask("auth", "logout", plan.provider)
+    except HermesFailed as error:
+        if "Unknown provider" not in error.output:
+            raise
+        if _now(asked).provider == plan.provider:
+            asked.ask("config", "set", "model.provider", "auto")
+
+
+def _claude_stays(asked: _Hermes) -> str:
+    """That Claude's own program stays signed in, where it is, with a blank before it."""
+    program = _claude()
+    own = _own_directory(asked) if program else ""
+    if not program or _claude_says(program, own, asked.seconds).get("loggedIn") is not True:
+        return ""
+    by_hand = _claude_by_hand(own, "auth logout")
+    if own:
+        return f" Claude's own program stays signed in on this computer. This ends it: `{by_hand}`"
+    return (" Claude's own program stays signed in on this computer, because Claude Code and other "
+            f"agents use the same sign-in. This ends it for all of them: `{by_hand}`")
+
+
+def _sign_out(args: argparse.Namespace) -> int:
+    command = hermes_command()
+    if command is None:
+        return _no_hermes()
+    try:
+        agent = _agent(command, args.profile or None)
+        setup.Terminal().say(sign_out(agent, args.plan))
+    except HermesFailed as error:
+        print(f"jobos: {error}", file=sys.stderr)
+        return 1
+    return 0

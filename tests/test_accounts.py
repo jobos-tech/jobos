@@ -1,4 +1,4 @@
-"""`jobos hermes sign-in`, with stand-ins for Hermes and for Claude's program."""
+"""`jobos hermes sign-in` and `sign-out`, with stand-ins for Hermes and for Claude's program."""
 
 import contextlib
 import json
@@ -906,6 +906,157 @@ class ClaudeOnAPage(Signing):
             self.sign_in("a-code#of-the-page")
         self.assertEqual(stopped.exception.word, "failed")
         self.is_gone(*self.started())
+
+
+class SignOut(Case):
+    """`jobos hermes sign-out`, which asks nothing: a sign-in brings back what it ends."""
+
+    BY_USE = ("Where Hermes finds an API key of yours, it answers with that, and that is charged "
+              "by use.")
+    KEPT = ("Claude's own program stays signed in on this computer, because Claude Code and other "
+            "agents use the same sign-in. This ends it for all of them: `claude auth logout`")
+
+    def is_on(self, provider, name=None):
+        self.world.set(name, settings={"model.provider": provider, "model.default": "a-model"})
+
+    def says(self, *words, name=None):
+        """What a sign-out that works says of the agent."""
+        with mock.patch("builtins.input", side_effect=AssertionError("a question was asked")):
+            status, out, err = self.jobos("sign-out", *words)
+        self.assertEqual((status, err), (0, ""), out)
+        return out.removeprefix(f"The Hermes agent at {self.world.agent(name)} ").rstrip("\n")
+
+    def logouts(self):
+        return [call for call in self.world.calls() if "logout" in call]
+
+    def test_an_agent_is_signed_out_of_the_plan_that_it_answers_on(self):
+        for plan, provider in (("ChatGPT", CHATGPT), ("Grok", GROK)):
+            with self.subTest(plan=plan):
+                self.is_on(provider)
+                self.world.set(logins={provider: [{"who": WHO}]})
+                self.assertEqual(self.says(), (
+                    f"is signed out of {plan} and has no account set now. {self.BY_USE} To sign it "
+                    "in again: jobos hermes sign-in"))
+                self.assertEqual(self.logouts()[-1], f"-p default auth logout {provider}")
+                self.assertIn("has no account set.", self.jobos("account")[1])
+
+    def test_sign_out_of_claude_leaves_claudes_program_signed_in(self):
+        self.world.install("claude")
+        self.world.claude()
+        self.world.set(plugins={CLAUDE: "enabled"})
+        self.is_on(CLAUDE)
+        self.assertEqual(self.says(), (
+            f"does not use your Claude plan any more and has no account set now. {self.BY_USE} "
+            f"{self.KEPT}"))
+        self.assertEqual(self.logouts(), [f"-p default auth logout {CLAUDE}"])
+        self.assertEqual(set(self.world.calls("claude")), {"auth status"})
+        self.assertTrue(json.loads((self.tmp / "claude.json").read_text())["loggedIn"])
+
+    def test_claudes_program_is_not_said_to_stay_signed_in_where_it_is_not(self):
+        without = ("does not use your Claude plan any more and has no account set now. "
+                   f"{self.BY_USE}")
+        self.is_on(CLAUDE)
+        self.assertEqual(self.says(), without)          # there is no such program
+        self.world.install("claude")
+        self.is_on(CLAUDE)
+        self.assertEqual(self.says(), without)          # nobody is signed in to it
+
+    def test_an_agent_whose_plugin_was_taken_out_is_signed_out_too(self):
+        """Hermes then does not know the provider that the settings still name."""
+        self.is_on(CLAUDE)
+        self.assertIn("has no account set now", self.says())
+        self.assertEqual(self.world.settings()["model.provider"], "auto")
+        self.is_on("openrouter")
+        self.assertIn("answers with the provider openrouter, as before", self.says("claude"))
+        self.assertEqual(self.world.settings()["model.provider"], "openrouter")
+
+    def test_a_directory_of_the_agents_own_is_named_with_claudes_command(self):
+        own = self.tmp / "own"
+        self.world.install("claude")
+        self.world.claude(own)
+        self.is_on(CLAUDE)
+        self.world.set(settings={f"plugins.entries.{CLAUDE}.settings.claude_config_dir": str(own)})
+        command = (f"$env:CLAUDE_CONFIG_DIR = '{own}'; claude" if files.WINDOWS
+                   else f"CLAUDE_CONFIG_DIR={own} claude")
+        self.assertTrue(self.says().endswith(
+            f"{self.BY_USE} Claude's own program stays signed in on this computer. This ends it: "
+            f"`{command} auth logout`"))
+
+    def test_the_sign_in_of_the_default_agent_stays_where_an_agent_with_a_name_is_signed_out(self):
+        self.works_for("acme", "second")
+        self.world.set(logins=SIGNED_IN)
+        self.is_on(CHATGPT, "second")
+        self.is_on(CHATGPT)
+        self.assertEqual(self.says("--profile", "second", name="second"), (
+            f"is signed out of ChatGPT and has no account set now. {self.BY_USE} The sign-in of "
+            "the default agent stays, and Hermes may fall back on it. To end that one as well: "
+            "jobos hermes sign-out chatgpt\nTo sign it in again: jobos hermes sign-in --profile "
+            "second"))
+        self.assertEqual(self.logouts(), [f"-p second auth logout {CHATGPT}"])
+        self.assertEqual(self.world.settings()["model.provider"], CHATGPT)
+
+    def test_an_agent_with_a_sign_in_of_its_own_alone_leaves_none(self):
+        self.works_for("acme", "second")
+        self.world.set("second", logins=SIGNED_IN)
+        self.is_on(CHATGPT, "second")
+        self.assertNotIn("default agent", self.says("--profile", "second", name="second"))
+
+    def test_the_agents_that_used_the_sign_in_of_the_default_one_are_spoken_of(self):
+        others = ("Agents without a sign-in of their own used this one, and they are signed out "
+                  "with it.")
+        self.world.set(logins=SIGNED_IN)
+        self.is_on(CHATGPT)
+        self.assertNotIn(others, self.says())           # JobOS knows no other agent
+        self.works_for("acme", "second")
+        self.is_on(CHATGPT)
+        self.assertNotIn(others, self.says())           # nobody was signed in any more
+        self.world.set(logins=SIGNED_IN)
+        self.is_on(CHATGPT)
+        self.assertEqual(self.says(), (
+            f"is signed out of ChatGPT and has no account set now. {self.BY_USE} {others} To sign "
+            "it in again: jobos hermes sign-in"))
+
+    def test_an_agent_that_answers_on_another_road_goes_on_as_before(self):
+        self.world.install("claude")
+        self.world.claude()
+        self.world.set(logins=SIGNED_IN)
+        self.is_on("openrouter")
+        self.assertEqual(self.says("chatgpt"), (
+            "is signed out of ChatGPT. It answers with the provider openrouter, as before."))
+        self.assertEqual(self.says("claude"), (
+            "does not use your Claude plan any more. It answers with the provider openrouter, as "
+            f"before. {self.KEPT}"))
+        self.assertEqual(self.world.settings()["model.provider"], "openrouter")
+
+    def test_an_agent_on_none_of_the_three_plans_has_nothing_to_sign_out_of(self):
+        for provider in ("anthropic", "auto"):
+            with self.subTest(provider=provider):
+                self.is_on(provider)
+                self.assertEqual(self.says(), (
+                    "is on none of the three plans, so there is nothing to sign out of."))
+        self.assertEqual(self.logouts(), [])
+
+    def test_what_hermes_says_where_it_does_not_sign_out(self):
+        self.is_on(CHATGPT)
+        self.world.play(fails={"auth logout": "Error: the store is locked"})
+        status, out, err = self.jobos("sign-out")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("Error: the store is locked", err)
+        with mock.patch.object(accounts, "hermes_command", return_value=None):
+            status, _, err = self.jobos("sign-out")
+        self.assertEqual((status, err), (1, f"jobos: {accounts.NO_HERMES}\n"))
+
+    def test_a_page_has_the_same_sentences(self):
+        self.world.set(logins=SIGNED_IN)
+        self.is_on(CHATGPT)
+        agent = accounts.Agent(None, self.home, "acme")
+        self.assertTrue(accounts.sign_out(agent, None).startswith(
+            f"The Hermes agent at {self.home} is signed out of ChatGPT and has no account set "))
+        self.assertIn("is signed out of Grok", accounts.sign_out(agent, "grok"))
+        with mock.patch.object(accounts, "hermes_command", return_value=None), \
+                self.assertRaises(accounts.Stopped) as stopped:
+            accounts.sign_out(agent, None)
+        self.assertEqual(stopped.exception.word, "no_hermes")
 
 
 class OnWindows(Signing):

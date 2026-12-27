@@ -249,6 +249,9 @@ class Player:
 
     def auth_logout(self, provider):
         agent = self.agent()
+        if provider == CLAUDE and CLAUDE not in agent["plugins"]:
+            print(f"Unknown provider: {provider}")
+            sys.exit(1)
         known = agent["logins"].pop(provider, None)
         if agent["settings"].get("model.provider") == provider:
             agent["settings"]["model.provider"] = "auto"
