@@ -166,7 +166,7 @@ LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
-_SEARCH = re.compile(r"(/search\?).*")
+_SEARCH = re.compile(r"(/(?:search|notes)\?).*")
 
 # How refusals of the records and of the archive are answered.
 _STATUS = {
@@ -499,8 +499,9 @@ def _number(query: dict[str, list[str]], key: str) -> int | None:
 
 def _logged(text: str) -> str:
     """An address, or a line that has one, as the log gets it. What follows the `?` of an address
-    that ends in `/search` is left out: these are words that somebody looks for on recorded screens.
-    It is left out up to the end, because an address that was not written right can hold blanks."""
+    that ends in `/search` or in `/notes` is left out: these are words that somebody looks for on
+    recorded screens or in the notes of a job. It is left out up to the end, because an address
+    that was not written right can hold blanks."""
     return _SEARCH.sub(r"\1", text)
 
 
@@ -741,14 +742,14 @@ class Handler(BaseHTTPRequestHandler):
         that does not take its answer. Nothing is written of these either, as `_handle`
         writes nothing of a peer that falls silent in the body of a request.
 
-        Of a request for a search that the library refused it is written that this was so and not
-        why: its sentence can repeat a word of the address without the address. The line of the
-        request comes next in the log and has the status.
+        Of a request for a search or for notes that the library refused it is written that this was
+        so and not why: its sentence can repeat a word of the address without the address. The line
+        of the request comes next in the log and has the status.
         """
         if any(isinstance(arg, TimeoutError) for arg in args):
             return
         if _SEARCH.search(self.requestline):
-            format, args = "a search could not be read", ()
+            format, args = "a request for a search or for notes could not be read", ()
         super().log_error(format, *args)
 
     def log_message(self, format: str, *args: Any) -> None:

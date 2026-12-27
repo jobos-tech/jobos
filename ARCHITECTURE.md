@@ -1182,9 +1182,10 @@ whether the settings leave its screens out. An empty answer is then not taken fo
 never on a screen. The request `text` counts the recordings of each computer by how far they are
 read, for the days that are read by themselves where it names no stretch.
 
-The words that somebody looks for are what stood on a screen, and the server's log does not get
-them. What follows the `?` of an address that ends in `/search` is left out of every line, also
-where the request was refused, failed, or was not written as HTTP has it.
+The words that somebody looks for are what stood on a screen or what a note says, and the server's
+log does not get them. What follows the `?` of an address that ends in `/search` or in `/notes` is
+left out of every line, also where the request was refused, failed, or was not written as HTTP has
+it.
 
 ### Notes
 
