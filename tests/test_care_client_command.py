@@ -616,13 +616,13 @@ class TheStretch(Deletes):
         super().setUp()
         self.enterContext(mock.patch("jobos.autostart.runs", return_value=False))
         self.asked = []
-        delete = deletions.delete
+        add = deletions.add
 
         def notes(dirs, first, last, current):
             self.asked.append((first, last))
-            return delete(dirs, first, last, current)
+            return add(dirs, first, last, current)
 
-        self.enterContext(mock.patch.object(deletions, "delete", notes))
+        self.enterContext(mock.patch.object(deletions, "add", notes))
 
     def reads(self, *words):
         """The stretch that these words ask for. What the command says is kept in `said`."""

@@ -53,6 +53,9 @@ class Pass:
     deleted: list[str] = field(default_factory=list)
     """Segments that the server did not take, because their stretch had been deleted there. They
     are deleted here too, and are in none of the other counts."""
+    undeleted: list[str] = field(default_factory=list)
+    """Those of which the same is so and that could not be deleted here. They are not sent, and are
+    in none of the other counts either."""
     waiting: int = 0
     """Finished segments the server does not have yet and is to get."""
 
@@ -61,7 +64,8 @@ class Uploader:
     def __init__(self, api: Api, ring_dir: Path | str, state_file: Path | str,
                  clock: Callable[[], float] = time.time, piece: int = PIECE,
                  keep_seconds: float = 0.0, ffprobe: Callable[[], str] | None = None,
-                 covered: Callable[[], set[str]] | None = None):
+                 covered: Callable[[], set[str]] | None = None,
+                 delete: Callable[[str], bool] | None = None):
         self.api = api
         self.ring_dir = Path(ring_dir)
         self.state_file = Path(state_file)
@@ -75,6 +79,9 @@ class Uploader:
         self.covered = covered if covered is not None else set
         """Names the segments that a person is deleting at this computer. None of them is
         sent."""
+        self.delete = delete if delete is not None else lambda name: False
+        """Deletes the segment of this name, because its stretch was deleted on the server, and
+        says whether it is gone. Without it the segment stays, and the next pass asks again."""
 
     def run_once(self, budget_seconds: float | None = None,
                  quiet: float = ring.QUIET) -> Pass:
@@ -116,8 +123,7 @@ class Uploader:
             try:
                 sent = self._send(segment)
             except _DeletedThere:
-                self._delete(segment)
-                done.deleted.append(segment.name)
+                (done.deleted if self._delete(segment) else done.undeleted).append(segment.name)
                 done.waiting -= 1
                 continue
             if sent:
@@ -201,16 +207,16 @@ class Uploader:
         `written` is when its file was last written."""
         return recording_end(self.ring_dir / segment.name, segment.start, written, self.ffprobe)
 
-    def _delete(self, segment: ring.Segment) -> None:
+    def _delete(self, segment: ring.Segment) -> bool:
         """Delete a segment whose stretch was deleted on the server, the newest of its track as
-        well. It is not noted as delivered. The log does not name it, because a name says when
-        this computer recorded."""
-        log.info("the server had deleted the stretch of a recording, which is deleted here as "
-                 "well")
-        try:
-            files.remove(self.ring_dir / segment.name)
-        except OSError:
-            pass   # in use, on Windows; the next pass asks again and gets the same answer
+        well. False where it could not be deleted. It is not noted as delivered. The log does not
+        name it, because a name says when this computer recorded."""
+        gone = self.delete(segment.name)
+        log.info("the server had deleted the stretch of a recording, which "
+                 + ("is deleted here as well" if gone else
+                    "could not be deleted here; nothing of it is sent, and it is deleted as soon "
+                    "as it can be"))
+        return gone
 
     def _remove(self, segments: list[ring.Segment], delivered: dict) -> list[str]:
         """Delete delivered segments, and those that hold nothing to deliver: a file without

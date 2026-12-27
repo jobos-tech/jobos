@@ -252,7 +252,8 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
     """Delete what was recorded from `first` to `last`, None for now: here, which
     `deletions.delete` does, and then on the server, which `deletions.ask` asks. The status is 0
     where both are complete."""
-    deletions.entries(dirs)     # nobody is asked for something that cannot be written down
+    # Nobody is asked for something that cannot be written down.
+    earlier = {one.id for one in deletions.entries(dirs)}
     known, found = pairing.load(dirs), deletions.held(dirs, first, last)
     lost = pairing.ring_unknown(dirs) is not None
     if known is None and not found and not lost:
@@ -261,9 +262,10 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
         return 0
     if not _agreed(_what_goes(found, first, last, known, now, lost), yes):
         return 1
-    refused, before = None, pairing.whose_pause(dirs)
+    entry, refused, before = None, None, pairing.whose_pause(dirs)
     try:
-        done = deletions.delete(dirs, first, last, known)
+        entry = deletions.add(dirs, first, last, known)
+        done = deletions.delete(dirs, entry)
         entry = done.entry
         if known is not None:
             api = Api(known.server, known.token)
@@ -274,10 +276,15 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
             finally:
                 api.close()
     except KeyboardInterrupt:
+        if any(one.id not in earlier for one in deletions.entries(dirs)):
+            stands = ("The deletion is written down: nothing of that time is sent, and the "
+                      "recorder goes on with it by itself.")
+        elif entry is None:
+            stands = "Nothing was written down or removed. Run the command again."
+        else:
+            stands = "The deletion itself is complete."       # the recorder can have finished it
         print()         # below the sign that the terminal wrote for the Ctrl-C
-        print("jobos: the command was ended before it was done. The deletion is written down: "
-              "nothing of that time is sent, and the recorder goes on with it by itself.",
-              file=sys.stderr)
+        print(f"jobos: the command was ended before it was done. {stands}", file=sys.stderr)
         return 1
     return _what_went(dirs, done, entry, refused, before)
 
@@ -437,13 +444,14 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
         trouble.append(
             "something of that time is still on this computer. Nothing of it is sent, and the "
             "recorder deletes it as soon as it can.")
-    if entry.request == deletions.DONE:
-        print(_what_went_there(entry.answer or {}, now))
-        left = (entry.answer or {}).get("unfinished")
+    if entry.answer is not None:
+        left = entry.answer["unfinished"]
+        if entry.answer["removed"] or not left:
+            print(_what_went_there(entry.answer, now))
         if left:
             trouble.append(
-                f"the server has not removed everything of it yet: {left} "
-                f"{'thing is' if left == 1 else 'things are'} left, and it goes on with "
+                f"the server has not removed everything of it yet: {describe.things(left)} "
+                f"{'is' if left == 1 else 'are'} left, and it goes on with "
                 f"{'it' if left == 1 else 'them'} by itself.")
     elif entry.request == deletions.CLOSED:
         trouble.append(f"the server does not delete it{entry.refusal()}")
@@ -599,10 +607,13 @@ def _upload(args: argparse.Namespace) -> int:
     print(f"Sent {_counted(len(done.sent), done.sent_bytes)}; "
           f"{done.waiting} {'is' if done.waiting == 1 else 'are'} waiting.")
     if done.deleted:
-        one = len(done.deleted) == 1
-        print(f"The server had deleted the stretch of {len(done.deleted)} "
-              f"recording{'' if one else 's'}, {'which is' if one else 'which are'} deleted here "
-              "as well.")
+        print(f"The server had deleted the stretch of {_number(done.deleted)}, "
+              f"{'which is' if len(done.deleted) == 1 else 'which are'} deleted here as well.")
+    if done.undeleted:
+        them = "it" if len(done.undeleted) == 1 else "them"
+        print(f"The server had deleted the stretch of {_number(done.undeleted)}, which could not "
+              f"be deleted here. Nothing of {them} is sent, and the recorder deletes {them} as "
+              "soon as it can.")
     return 0
 
 

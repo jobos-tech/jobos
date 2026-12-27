@@ -35,13 +35,15 @@ class OfADeletion(support.Computer):
         self.assertEqual(self.says(), [], "no recording of it is here, whatever was noted")
 
     def test_one_that_waits_for_the_server_with_its_stretch(self):
+        """The second one reached to the present, and its command is gone. It ends when it was asked
+        for."""
         said = (f"A deletion waits for the server at {self.known.server}: what this computer "
                 "recorded from {} to {} is still to be deleted there. While the recorder runs, "
                 "it asks the server again by itself.")
         self.deletion(FIRST, LAST, here=False)
         self.deletion(T0, None)
         self.assertEqual(self.says(), [said.format(self.at(FIRST), self.at(LAST)),
-                                       said.format(self.at(T0), "now")])
+                                       said.format(self.at(T0), self.at(NOW - support.MINUTES))])
 
     def test_one_that_the_server_refused_with_the_reason_and_who_can_delete_it(self):
         for reason, words, why in (

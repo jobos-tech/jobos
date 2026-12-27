@@ -413,14 +413,17 @@ class DeletedOnTheServer(support.Computer):
         self.assertEqual((done.sent, done.deleted), ([self.gone], [self.other]))
         self.assertEqual(self.in_the_ring(), [], "and what was delivered goes as it always does")
 
-    def test_one_that_is_in_use_is_asked_about_again(self):
+    def test_one_that_is_in_use_is_left_to_the_deletions(self):
+        """No later pass asks about it again. The loop removes it (`deletions.go_on`)."""
         self.deletes()
         with self.in_use(self.gone):
             done, _said = self.passes()
-        self.assertEqual((done.deleted, self.in_the_ring()),
-                         ([self.gone], [self.gone, self.other]))
+        self.assertEqual((done.deleted, done.undeleted, self.in_the_ring()),
+                         ([], [self.gone], [self.gone, self.other]))
         done, _said = self.passes()
-        self.assertEqual((done.deleted, self.in_the_ring()), ([self.gone], [self.other]))
+        self.assertEqual((done.deleted, done.undeleted), ([], []))
+        self.assertEqual((self.in_the_ring(), deletions.covered(self.dirs)),
+                         ([self.gone, self.other], {self.gone}))
 
     def test_a_server_that_says_so_has_answered(self):
         """The note that it does not answer goes, as after a recording that it took."""

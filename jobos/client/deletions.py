@@ -13,6 +13,10 @@ is left, at the start of each of its passes (`go_on`).
 A recorder that writes a recording of the stretch is made to close it by a pause. The flag of that
 pause holds the deletion's identifier, so the loop can end it where the command is gone, and nobody
 ends the person's own with it.
+
+A stretch can have been deleted on the server alone. Its recordings are then removed here as they
+are about to be delivered. The list also names those of them that the system does not remove at
+once (`remove_named`).
 """
 
 from __future__ import annotations
@@ -103,13 +107,18 @@ class Deletion:
     request: str | None = None
     """How the request to the server stands, None where there is no server to ask."""
     answer: dict | None = None
-    """What the server answered to a request that is `DONE`."""
+    """What the server answered last, where it has carried out the deletion. While that says that
+    something is left to be removed there (`unfinished`), the request waits and is repeated."""
     reason: str | None = None
     words: str | None = None
     """Why a request is `CLOSED`: the server's word for it (`FOR_GOOD`), `NOT_SERVED` or
     `UNPAIRED`, and the server's sentence for a person."""
     closed: int | None = None
     """When it was closed, by this computer's clock."""
+    names: list | None = None
+    """The files that it removes, where the server had deleted their stretch and this computer could
+    not remove them at once (`remove_named`). Such an entry covers these files alone, whatever they
+    hold: it has no stretch, and `first` and `last` are both 0. None for every other one."""
 
     def unfinished(self) -> bool:
         """Whether something is left to do. Only then does it keep recordings from delivery."""
@@ -174,18 +183,22 @@ def _is_whole(one: object) -> bool:
     return (isinstance(one, dict) and _NEEDED <= one.keys()
             and all(type(one[name]) in _KINDS[name] for name in _FIELDS if name in one)
             and _IDENTIFIER.fullmatch(one["id"]) is not None
-            and one.get("request") in (None, WAITING, DONE, CLOSED))
+            and one.get("request") in (None, WAITING, DONE, CLOSED)
+            and all(isinstance(name, str) for name in one.get("names") or ()))
 
 
 def as_they_stand(dirs: paths.Dirs) -> list[Deletion]:
     """`entries` for a person who asks now, with `here` as a look at the recordings answers it. The
     entry says what was so when the deletion was last gone on with, and its recordings can have
     gone since: `jobos client leave --delete-recordings` deletes every one in the ring. Where the
-    ring is not found, no look answers it, and what the entry says stands."""
+    ring is not found, no look answers it, and what the entry says stands. A stretch to the present
+    whose command is gone ends where `go_on` will let it end (`_with_its_end`)."""
     unknown = pairing.ring_unknown(dirs)
+    kept = [entry if entry.last is not None or _at_work(entry) else
+            replace(entry, last=entry.asked) for entry in entries(dirs)]
     return [replace(entry, here=entry.here and (unknown is not None or bool(
-                held(dirs, entry.first, entry.last, entry.shut))))
-            for entry in entries(dirs)]
+                held_for(dirs, entry, entry.shut))))
+            for entry in kept]
 
 
 def waiting(dirs: paths.Dirs) -> list[Deletion]:
@@ -199,7 +212,12 @@ def add(dirs: paths.Dirs, first: int, last: int | None,
     of `current`, the pairing that is in force. From now on nothing of it is delivered."""
     whose = {} if current is None else {"server": current.server, "client": current.client,
                                         "job": current.job, "request": WAITING}
-    made = Deletion(secrets.token_hex(16), first, last, int(time.time()), **whose)
+    return _write_down(dirs, Deletion(secrets.token_hex(16), first, last, int(time.time()),
+                                      **whose))
+
+
+def _write_down(dirs: paths.Dirs, made: Deletion) -> Deletion:
+    """Put `made` into the list, as its last entry."""
     with _alone(dirs):
         _write(dirs, [*entries(dirs), made])
     return made
@@ -318,22 +336,37 @@ def held(dirs: paths.Dirs, first: int, last: int | None = None,
     one that may be open.
     """
     found = _in_the_ring(dirs, first, last, closed)
-    try:
-        aside = sorted(path for path in run.set_aside_dir(dirs).iterdir() if path.is_dir())
-    except (FileNotFoundError, NotADirectoryError):
-        aside = []
-    for directory in aside:
+    for directory in _aside(dirs):
         # The name is the moment at which it was made and the job, with a hyphen between them.
         job = directory.name.partition("-")[2]
         found += _of(directory, ring.list_segments(directory), set(), first, last, job)
     return sorted(found, key=lambda one: (one.start, one.path.name))
 
 
+def held_for(dirs: paths.Dirs, entry: Deletion, closed: bool = False) -> list[Held]:
+    """The recordings on this computer that `entry` is to remove: those that hold a moment of its
+    stretch (`held`), or those that it names, in the ring or set aside."""
+    if entry.names is None:
+        return held(dirs, entry.first, entry.last, closed)
+    return [Held(directory / segment.name, segment.start, None, segment.mtime, segment.size)
+            for directory in (pairing.ring_dir(dirs), *_aside(dirs))
+            for segment in ring.list_segments(directory) if segment.name in entry.names]
+
+
 def covered(dirs: paths.Dirs) -> set[str]:
     """The names of the recordings in the ring that a deletion holds which is not finished. No
     pass delivers one of them, whichever pairing the deletion was made for."""
-    return {one.path.name for entry in entries(dirs) if entry.unfinished()
-            for one in _in_the_ring(dirs, entry.first, entry.last)}
+    return {name for entry in entries(dirs) if entry.unfinished()
+            for name in (entry.names if entry.names is not None else
+                         [one.path.name for one in _in_the_ring(dirs, entry.first, entry.last)])}
+
+
+def _aside(dirs: paths.Dirs) -> list[Path]:
+    """The directories of the recordings that were set aside when this computer was paired anew."""
+    try:
+        return sorted(path for path in run.set_aside_dir(dirs).iterdir() if path.is_dir())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
 
 
 def _in_the_ring(dirs: paths.Dirs, first: int, last: int | None,
@@ -369,11 +402,9 @@ def being_written(found: list[Held]) -> bool:
         return True
 
 
-def delete(dirs: paths.Dirs, first: int, last: int | None,
-           current: pairing.Pairing | None) -> Cleared:
-    """Write down that the stretch from `first` to `last` is deleted, or to now where `last` is
-    None, and remove what this computer holds of it. The request to the server of `current` then
-    waits for `ask`.
+def delete(dirs: paths.Dirs, entry: Deletion) -> Cleared:
+    """Remove what this computer holds of the stretch of `entry`, for the command that has just
+    written that down (`add`). The request to the server is for `ask`.
 
     Where a recorder may be writing a recording of the stretch, recording is paused in the name of
     this deletion until the recorder has closed its files. A pause that is there already is left as
@@ -393,14 +424,13 @@ def delete(dirs: paths.Dirs, first: int, last: int | None,
     pause: nothing of the stretch is delivered, and the upload loop removes it once the files are
     closed, and ends the pause (`go_on`).
     """
-    entry = add(dirs, first, last, current)
-    found = held(dirs, first, last)
+    found = held(dirs, entry.first, entry.last)
     maybe_open = any(one.ended is None for one in found)
     waits = being_written(found)
     try:
         paused = waits and pairing.pause_for(dirs, entry.id)
         closed = _closed_in_time(dirs) if waits else maybe_open
-        if last is None:
+        if entry.last is None:
             entry = note(dirs, entry, last=int(time.time()) if paused and closed else entry.asked)
         cleared = clear(dirs, entry, closed)
     except BaseException:
@@ -423,8 +453,8 @@ def _closed_in_time(dirs: paths.Dirs) -> bool:
 
 
 def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
-    """Remove from this computer what holds a moment of the stretch of `entry`, and note what is
-    left of it.
+    """Remove from this computer what `entry` is to remove (`held_for`), and note what is left of
+    it.
 
     `closed` says that no writer has a file open, because no recorder runs or because recording
     is paused and the recorder has closed its files. Every recording has its own end then, and one
@@ -439,7 +469,7 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
     """
     closed = closed or entry.shut
     removed, failed = [], []
-    for one in held(dirs, entry.first, entry.last, closed):
+    for one in held_for(dirs, entry, closed):
         if one.ended is None and not closed:
             continue
         try:
@@ -448,11 +478,28 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
         except OSError as error:
             failed.append((one, error))
     _forget_the_gone(dirs)
-    left, unknown = held(dirs, entry.first, entry.last, closed), pairing.ring_unknown(dirs)
+    left, unknown = held_for(dirs, entry, closed), pairing.ring_unknown(dirs)
     kept = [one for one in left if one.ended is None and not closed]
     entry = note(dirs, entry, here=bool(left) or unknown is not None,
                  shut=entry.shut or not kept and unknown is None)
     return Cleared(entry, removed, kept, failed, unknown)
+
+
+def remove_named(dirs: paths.Dirs, name: str) -> bool:
+    """Remove the recording `name` from the ring, because the server has deleted its stretch.
+    Returns whether it is gone.
+
+    One that the system does not remove now is written down as a deletion of its own, which names
+    it and asks no server. So no pass delivers it or asks the server about it again, and the upload
+    loop removes it once it can, also where the pairing has ended by then (`go_on`)."""
+    try:
+        files.remove(pairing.ring_dir(dirs) / name)
+    except OSError:
+        _write_down(dirs, Deletion(secrets.token_hex(16), 0, 0, int(time.time()), shut=True,
+                                   names=[name]))
+        return False
+    _forget_the_gone(dirs)
+    return True
 
 
 def _forget_the_gone(dirs: paths.Dirs) -> None:
@@ -475,12 +522,16 @@ def _forget_the_gone(dirs: paths.Dirs) -> None:
 
 def ask(dirs: paths.Dirs, entry: Deletion, api: Api) -> Deletion:
     """Ask the server behind `api` to delete the stretch of `entry`, and note what it decides.
-    Returns the entry with its request `DONE` or `CLOSED`.
+    Returns the entry with its request `DONE` or `CLOSED`. Where the server has deleted and could
+    not remove everything yet, such as a file that is open there, it goes on with that by itself.
+    The request is still `WAITING` then, with the answer noted, and each repetition is told how much
+    is left.
 
-    Raises `Unreachable`, or `Refused` for a refusal that is not for good. The request waits then
-    and is repeated with the same identifier, by which a server that has done it already, and
-    whose answer was lost, knows it. It is repeated for the same two moments: the entry has its end
-    before the server hears of it.
+    Raises `Unreachable`, also for an answer that is not that of a server which has deleted, or
+    `Refused` for a refusal that is not for good. The request waits then and is repeated with the
+    same identifier, by which a server that has done it already, and whose answer was lost, knows
+    it. It is repeated for the same two moments: the entry has its end before the server hears of
+    it.
     """
     entry = _with_its_end(dirs, entry)
     try:
@@ -489,30 +540,52 @@ def ask(dirs: paths.Dirs, entry: Deletion, api: Api) -> Deletion:
         if refused.status == 404:
             return _close(dirs, entry, NOT_SERVED)
         if (refused.error not in FOR_GOOD
-                or refused.error == "bad_stretch" and _ends_later_there(dirs, api, entry.last)):
+                or refused.error == "bad_stretch" and not _is_over_there(dirs, api, entry.last)):
             raise
         return _close(dirs, entry, refused.error, " ".join(str(refused).split()).rstrip("."))
-    return note(dirs, entry, request=DONE, answer=answer)
+    if not _has_deleted(answer):
+        raise Unreachable(f"{api.server} did not answer as a JobOS server")
+    return note(dirs, entry, request=WAITING if answer["unfinished"] else DONE, answer=answer)
+
+
+def _has_deleted(answer: dict) -> bool:
+    """Whether `answer` is that of a server which has carried out a deletion: its number, how much
+    of each kind went and how much is left, and the two ends of what was removed, or null. Whatever
+    else answers at the server's address, as a proxy before it can, does not say that."""
+    span = answer.get("removed", False)
+    if span is not None and not isinstance(span, dict):
+        return False
+    numbers = [answer.get(name) for name in ("number", "recordings", "bytes", "meetings", "notes",
+                                             "unfinished")]
+    if span is not None:
+        numbers += [span.get("from"), span.get("to")]
+    return all(type(one) is int and one >= 0 for one in numbers)
 
 
 def _close(dirs: paths.Dirs, entry: Deletion, reason: str, words: str | None = None) -> Deletion:
+    """Note that the server does not carry out the request of `entry`, and why. Where it has deleted
+    and had only something left to remove, the end of the pairing ends the asking alone: the server
+    goes on with that by itself, and the request is `DONE`."""
+    if entry.answer is not None and reason in (UNPAIRED, *run.ENDED):
+        return note(dirs, entry, request=DONE)
     return note(dirs, entry, request=CLOSED, reason=reason, words=words, closed=int(time.time()))
 
 
-def _ends_later_there(dirs: paths.Dirs, api: Api, last: int) -> bool:
-    """Whether by the server's clock the moment `last` is still to come. A server takes no stretch
-    that ends in the future, and its clock can be some seconds behind this computer's. Such a
-    refusal is over once the server's clock has passed the moment."""
+def _is_over_there(dirs: paths.Dirs, api: Api, last: int) -> bool:
+    """Whether the moment `last` has passed by the server's clock, False also where that clock
+    cannot be read. A server takes no stretch that ends in the future, and its clock can be some
+    seconds behind this computer's. Such a refusal is over once the server's clock has passed the
+    moment."""
     try:
-        return float(api.status(run.report(dirs))["time"]) < last
+        return float(api.status(run.report(dirs))["time"]) >= last
     except (Refused, KeyError, TypeError, ValueError):
         return False
 
 
 def ask_before_leaving(dirs: paths.Dirs, current: pairing.Pairing | None) -> list[Deletion]:
     """Send every request that waits once more, while this computer still has the token of
-    `current`, the pairing that is about to end. Returns those that the server did not take, and
-    those that were made for another pairing: `give_up` then closes what still waits of them."""
+    `current`, the pairing that is about to end. Returns those that are not done by then, and those
+    that were made for another pairing: `give_up` then closes what still waits of them."""
     left, away = [], False
     api = None if current is None else Api(current.server, current.token)
     try:
@@ -533,10 +606,12 @@ def ask_before_leaving(dirs: paths.Dirs, current: pairing.Pairing | None) -> lis
 
 
 def give_up(dirs: paths.Dirs, left: list[Deletion]) -> list[Deletion]:
-    """Close the requests of `left` that wait, because the pairing has ended here. What is still
-    to be removed from this computer stays to be removed, and no later pairing delivers it."""
-    return [_close(dirs, entry, UNPAIRED) if entry.request == WAITING else entry
-            for entry in left]
+    """Close the requests of `left` that wait, because the pairing has ended here, and return those
+    that the server has not carried out. What is still to be removed from this computer stays to be
+    removed, and no later pairing delivers it."""
+    closed = [_close(dirs, entry, UNPAIRED) if entry.request == WAITING else entry
+              for entry in left]
+    return [entry for entry in closed if entry.request != DONE]
 
 
 # -- the upload loop -----------------------------------------------------------------------
@@ -548,9 +623,9 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
     of a pass of the upload loop, which then delivers whatever no deletion covers.
 
     `current` is the pairing in force and `api` its server, both None on a computer that is not
-    paired. `closed` is what `clear` takes. A request that the server does not take now raises
-    nothing and is not logged, because the next pass repeats it. That one waits is for
-    `jobos client status` to say.
+    paired. `closed` is what `clear` takes. A request that the server does not take now, or of which
+    it has something left to remove, raises nothing and is not logged, because the next pass repeats
+    it. That one waits is for `jobos client status` to say.
     """
     away = False
     for entry in entries(dirs):
@@ -569,7 +644,7 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
                 away = True     # it is not asked for the others in this pass
             except Refused:
                 pass
-            else:
+            if entry.request != WAITING:
                 run.log.info("the server has carried out a deletion that had waited"
                              if entry.request == DONE else
                              f"the server refuses a deletion for good ({entry.reason})")
@@ -587,8 +662,9 @@ def _with_its_end(dirs: paths.Dirs, entry: Deletion) -> Deletion:
 
 
 def _at_work(entry: Deletion) -> bool:
-    """Whether the command that asked for it may still be at work with it."""
-    return 0 <= time.time() - entry.asked < AT_WORK_SECONDS
+    """Whether the command that asked for it may still be at work with it. For one that names its
+    files there was none."""
+    return entry.names is None and 0 <= time.time() - entry.asked < AT_WORK_SECONDS
 
 
 def _end_a_pause_left_behind(dirs: paths.Dirs, closed: bool) -> None:

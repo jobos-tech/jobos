@@ -335,7 +335,8 @@ def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
     from jobos.client import deletions      # which uses this module itself
 
     return Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs), ffprobe=_ffprobe,
-                    covered=lambda: deletions.covered(dirs))
+                    covered=lambda: deletions.covered(dirs),
+                    delete=lambda name: deletions.remove_named(dirs, name))
 
 
 def go_on_with_deletions(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
@@ -389,7 +390,7 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
         except Refused as refused:
             note_refusal(dirs, current, refused)
             raise
-        heard = bool(last.sent or last.deleted)
+        heard = bool(last.sent or last.deleted or last.undeleted)
         try:
             api.status(report(dirs, last))
             heard = True
@@ -497,7 +498,7 @@ class _Loop:
             if self.last.sent:
                 log.info("%s", sent(self.last))
             # A pass with nothing to send and no report to make has asked the server nothing.
-            heard = bool(self.last.sent or self.last.deleted)
+            heard = bool(self.last.sent or self.last.deleted or self.last.undeleted)
             if time.monotonic() - self.reported >= self.report_every:
                 self.api.status(report(dirs, self.last))
                 self.reported = time.monotonic()

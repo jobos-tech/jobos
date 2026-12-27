@@ -90,14 +90,23 @@ def moment(at: float, now: float) -> str:
 
 def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> list[str]:
     """A sentence for each thing that is not done of the deletions in `kept`: the server has not
-    taken the request yet, it has refused it for good, for as long as that is kept, or something
-    of the stretch is still on this computer. `unknown` is why the last cannot be told, where the
-    ring is not found (`pairing.ring_unknown`)."""
+    taken the request yet or has something left to remove, it has refused it for good, for as long
+    as that is kept, or something of the stretch is still on this computer. One sentence counts the
+    recordings that a deletion on the server has left here (`deletions.remove_named`). `unknown` is
+    why it cannot be told what is here, where the ring is not found (`pairing.ring_unknown`)."""
     said = []
     for one in kept:
+        if one.names is not None:
+            continue
         what = (f"what this computer recorded from {moment(one.first, now)} to "
                 f"{'now' if one.last is None else moment(one.last, now)}")
-        if one.request == WAITING:
+        if one.request == WAITING and one.answer is not None:
+            left = one.answer["unfinished"]
+            said.append(f"A deletion is not finished on the server at {one.server}: {things(left)} "
+                        f"of {what} {'is' if left == 1 else 'are'} still to be removed there. The "
+                        f"server goes on with {'it' if left == 1 else 'them'} by itself, and while "
+                        "the recorder runs, it asks the server again until nothing is left.")
+        elif one.request == WAITING:
             said.append(f"A deletion waits for the server at {one.server}: {what} is still to be "
                         "deleted there. While the recorder runs, it asks the server again by "
                         "itself.")
@@ -111,7 +120,24 @@ def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> l
             said.append(f"A deletion is not finished: something of {what} is still on this "
                         "computer. Nothing of it is sent, and the recorder deletes it as soon as "
                         "it can, while it runs.")
+    left = sum(len(one.names) for one in kept if one.here and one.names is not None)
+    if left:
+        what = f"{left} recording{'' if left == 1 else 's'} whose time was deleted on the server"
+        them = "it" if left == 1 else "them"
+        if unknown is not None:
+            said.append(f"A deletion is not finished: {what} can still be on this computer, "
+                        f"because its ring is not found now. {unknown} Nothing of {them} is sent, "
+                        f"and the recorder deletes {them} once it finds the ring, while it runs.")
+        else:
+            said.append(f"A deletion is not finished: {what} {'is' if left == 1 else 'are'} still "
+                        f"on this computer. Nothing of {them} is sent, and the recorder deletes "
+                        f"{them} as soon as it can, while it runs.")
     return said
+
+
+def things(count: int) -> str:
+    """How much a server has still to remove of a deletion, in words."""
+    return f"{count} thing{'' if count == 1 else 's'}"
 
 
 def unreadable(error: Unreadable) -> str:
