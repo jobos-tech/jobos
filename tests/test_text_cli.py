@@ -183,11 +183,14 @@ class Search(CommandCase):
                 "waits.")
         self.assertEqual(self.printed("search", "acme", "zebra"),
                          ["No screen of acme showed \"zebra\".", read])
+        self.recorded(T0, T0 + 300, client=self.paired("hall"))
         self.assertEqual(self.printed("search", "acme", "zebra", "found", "--client", "studio"),
-                         ["No screen of studio showed \"zebra\" and \"found\" together.", read])
+                         ["No screen of studio showed \"zebra\" and \"found\" together.", read],
+                         "of the computer that was asked for, and of no other")
         self.assertEqual(self.printed("search", "acme", "zebra", "--from", str(T0 + 30), "--to",
                                       str(T0 + 90)),
                          [f"No screen of acme showed \"zebra\" from {span(T0 + 30, T0 + 90)}.",
+                          "The screen of hall is not read: there is 1 recording that waits.",
                           f"The screen of studio is read from {span(T0 + 30, T0 + 90)}."])
 
     def test_how_far_each_computer_is_read_has_a_sentence(self):
