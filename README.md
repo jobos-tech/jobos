@@ -1839,11 +1839,14 @@ delete` names copies of the server's records that lie beside them, which hold th
 screens too. The logs are kept too: that of the computer says when it recorded, and that of the
 server names a meeting by its first minute.
 
-Both commands were tried on Debian 13 with Xfce, beside a recorder that recorded the real screen
-and sound in files shorter than five minutes: a computer took back its last minute and went on
+Both commands were tried on Debian 13 with Xfce, beside a recorder that recorded the real screen and
+sound in files shorter than five minutes: a computer took back its last minute and went on
 recording, the owner deleted while a recording was on its way, and a deletion that was asked for
-while the server was ended was carried out once it ran again. A meeting with its transcript in the
-stretch, a whole day, a Wayland desktop, macOS and Windows have not been tried.
+while the server was ended was carried out once it ran again. With GNOME 48 on Wayland a computer
+took back its last five minutes and went on recording without a new question from the desktop, and
+the owner deleted two minutes inside a meeting, whose transcript was deleted and made again from the
+sound that was left. A stretch with what an agent wrote about a meeting in it, a whole day, macOS
+and Windows have not been tried.
 
 ## License
 
