@@ -86,6 +86,8 @@ line that was done and is not struck when the server ends is done again, and fin
 REMOVED = {
     "segments": "the rows of the removed recordings go",
     "sound": "what was measured of a removed recording of the sound goes with it",
+    "screen_text": "the words that were read from a removed recording go with its row, by the "
+                   "records themselves",
     "meetings": "those that were heard in a removed recording are looked for again in the sound "
                 "that is left",
     "notes": "the records of those meetings go unless the owner keeps them, and the record of a "
@@ -94,7 +96,8 @@ REMOVED = {
 """The tables of the records that lose what they hold of a deleted stretch, each with what goes."""
 
 KEPT = {
-    "meta": "the form of the records, and how many deliveries there were",
+    "meta": "the form of the records, how many deliveries there were, and how the reading of the "
+            "screens stands, which holds no word that was read",
     "jobs": "a job is not made of its recordings",
     "clients": "who is paired; the last report of a computer counts what its ring holds, and the "
                "next one replaces it",

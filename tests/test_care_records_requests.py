@@ -281,7 +281,7 @@ class TheRecords(Case):
         self.addCleanup(opened.close)
         self.assertEqual((len(opened.segments("acme")), opened.deletions()), (1, []))
         self.assertEqual(raw.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone(),
-                         ("4",))
+                         (str(store.SCHEMA),))
         with mock.patch.object(store, "SCHEMA", 3), \
                 self.assertRaises(store.StoreError) as refused:
             store.Store(self.store.path)

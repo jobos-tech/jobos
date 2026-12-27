@@ -20,9 +20,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Collection
 
-from jobos.server import matching, notes, tasks
+from jobos.server import matching, notes, screen_text, tasks
 
-SCHEMA = 4
+SCHEMA = 5
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -167,6 +167,10 @@ _STEPS = {
     # know them would take recordings into a stretch that was deleted, so it is to refuse the
     # file, as it does one of any newer schema.
     4: [],
+    # The words that were read from the screens, whose table is new as well. A JobOS that does
+    # not know them would keep them past the days for which they are kept, and would leave the
+    # pictures in the working directory of a reading that was cut off.
+    5: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -304,6 +308,7 @@ class Store:
             raise
         self.notes = notes.Notes(self._connection, self._lock, clock)
         self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered)
+        self.screen_text = screen_text.Texts(self._connection, self._lock, clock)
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
@@ -342,6 +347,7 @@ class Store:
                 db.execute(statement)
             notes.install(db)
             tasks.install(db)
+            screen_text.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))
@@ -553,6 +559,10 @@ class Store:
                     db.execute(f"DELETE FROM {table} WHERE client = ? AND name = ?",
                                (client, name))
                 return False
+            # The words on its pictures were read from bytes that are gone now. Where the same
+            # bytes come again they stay.
+            db.execute("DELETE FROM screen_text WHERE client = ? AND name = ? AND sha256 <> ?",
+                       (client, name, sha256))
             arrival = self._arrivals(db, 1)
             db.execute(
                 "INSERT INTO segments "

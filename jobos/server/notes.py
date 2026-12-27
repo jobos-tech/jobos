@@ -16,7 +16,7 @@ is there: it keeps its identifier and the moment it was created, and gets the ne
 text. A fact or a document is replaced only where its identifier is given.
 
 Search is plain. Every word asked for must occur in the title or in the text, compared
-without regard to case and to how an accented letter is written (`_compared`), and nothing is
+without regard to case and to how an accented letter is written (`compared`), and nothing is
 ranked. The notes of one job are read row by row in the order of an index, the newest change
 first, and the words are compared as the rows are read, so that the memory used does not grow
 with the number of notes. That is meant for a few thousand short texts per job.
@@ -214,7 +214,7 @@ def _given(row: sqlite3.Row, whole: bool = True) -> dict:
             "day": row["day"], "created": row["created"], "changed": row["changed"]}
 
 
-def _compared(text: str) -> str:
+def compared(text: str) -> str:
     """`text` as the search compares it: without case, and with every accented letter as the
     one character that stands for it, where there is one.
 
@@ -376,7 +376,7 @@ class Notes:
             if value is not None:
                 query += f" AND {condition}"
                 values.append(value)
-        words = [_compared(word) for word in words]
+        words = [compared(word) for word in words]
         found: list[dict] = []
         more = False
         with self._lock:
@@ -387,7 +387,7 @@ class Notes:
             rows = self._connection.execute(query + " ORDER BY changed DESC, id DESC", values)
             try:
                 for row in rows:
-                    held = _compared(f"{row['title']}\n{row['text']}")
+                    held = compared(f"{row['title']}\n{row['text']}")
                     if not all(word in held for word in words):
                         continue
                     if limit is not None and len(found) == limit:
