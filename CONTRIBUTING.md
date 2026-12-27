@@ -24,8 +24,8 @@ A weakness, through which somebody could see what is not theirs, is reported in 
 1. For anything large, open an issue first and say what you would like to change. Then it is clear
    before the work whether it fits.
 2. Write the test first and see it fail. Then write the change.
-3. Use the standard library alone: JobOS runs without any other Python package
-   ([What it needs](README.md#what-it-needs)).
+3. Use the standard library alone: JobOS imports no other Python package, and the one that is
+   installed with it is data ([What it needs](README.md#what-it-needs)).
 4. Keep lines to at most 100 characters.
 5. Run the tests in the directory of your clone, with Python 3.11 or newer. On Windows the program
    is called `python`:

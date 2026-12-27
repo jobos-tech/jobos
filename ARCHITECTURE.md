@@ -62,8 +62,9 @@ to it.
   ([The page](#the-page)).
 
 Linux, macOS and Windows are supported in both roles. The server and the uploader are plain Python
-with no third-party packages; only screen and sound capture differ per system
-([Capture per system](#capture-per-system)).
+with no third-party code. The one package that is installed with them is data, the rules of the time
+zones ([Decisions](#decisions)). Only screen and sound capture differ per system ([Capture per
+system](#capture-per-system)).
 
 ## The client
 
@@ -1741,15 +1742,19 @@ transcription are long-running and heavy, and Hermes does not supervise a plugin
 separate process also keeps the recorder's credential away from the gateway, whose sign-in gives a
 terminal on the server.
 
-**No third-party Python packages in the server and the uploader.** A recorder is installed on
-computers that have nothing else of ours; the fewer parts, the fewer ways for an install to fail.
-`ffmpeg` is the one program JobOS expects to find everywhere. Capture adds what the system makes
-necessary: GStreamer and the desktop's bindings on Wayland, a helper application on macOS.
-Recognition, of speech and of the words on the screens, is the one thing JobOS does that takes
-packages, and it stays outside this rule: the packages are optional, they are imported only in the
-process that makes a transcript or reads a picture, and a program can take the place of each. A pass
-and a capture module come in packages that the person adds, for work or for a source of their own
-([Extension points](#extension-points)), and nothing in JobOS needs one.
+**No third-party Python code in the server and the uploader.** A recorder is installed on computers
+that have nothing else of ours; the fewer parts, the fewer ways for an install to fail. `ffmpeg` is
+the one program JobOS expects to find everywhere. Capture adds what the system makes necessary:
+GStreamer and the desktop's bindings on Wayland, a helper application on macOS. Recognition, of
+speech and of the words on the screens, is the one thing JobOS does that takes packages, and it
+stays outside this rule: the packages are optional, they are imported only in the process that makes
+a transcript or reads a picture, and a program can take the place of each. A pass and a capture
+module come in packages that the person adds, for work or for a source of their own ([Extension
+points](#extension-points)), and nothing in JobOS needs one. One package comes with JobOS, and it is
+data: `tzdata`, the rules of the time zones. Python asks the system for a zone first, and the
+package for one that the system lacks. Windows has no database that Python can read, and a small
+container can come without one. Some systems keep the older names of zones in a package that is not
+installed by itself, while browsers still give those names. No module of JobOS imports it.
 
 **Sound is kept, video for as long as the server is set to, and everything else is derived.**
 Recognition and models improve; a transcript made today can be made again better next year only if

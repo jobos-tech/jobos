@@ -33,9 +33,10 @@ exist so far.
 
 ## What it needs
 
-- Python 3.11 or newer. JobOS uses no Python package besides the standard library. Transcripts of
-  meetings need a speech recognizer, and the words on the screens one for text. Both are installed
-  apart from JobOS ([Meetings and transcripts](#meetings-and-transcripts), [The words on the
+- Python 3.11 or newer. JobOS brings one Python package besides the standard library: `tzdata`, the
+  rules of the time zones, which is data and is installed with JobOS. Transcripts of meetings need a
+  speech recognizer, and the words on the screens one for text. Both are installed apart from JobOS
+  ([Meetings and transcripts](#meetings-and-transcripts), [The words on the
   screens](#the-words-on-the-screens)).
 - `ffmpeg`, on the server and on every recorded computer.
 - On a recorded computer, what its system needs for the screen and the sound:
