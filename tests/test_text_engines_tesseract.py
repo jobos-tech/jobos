@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import programs
+from jobos import files, programs
 from jobos.server import engines, text_engines
 from tests import test_text_engines_seam as seam
 
@@ -498,7 +498,9 @@ class Failing(Case):
         running, until = self.bin / "running", time.monotonic() + 60
         while not running.exists() and time.monotonic() < until:
             time.sleep(0.05)
-        below = int(running.read_text(encoding="utf-8"))
+        # The stand-in has just put the file in its place, and for a moment after that Windows
+        # can refuse to open it.
+        below = int(files.patiently(running.read_text, "utf-8"))
         if WINDOWS:
             [child] = engines._children
             subprocess.run([programs.of_windows("taskkill"), "/PID", str(child.pid), "/T", "/F"],

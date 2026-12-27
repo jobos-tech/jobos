@@ -563,7 +563,9 @@ class MakerCase(unittest.TestCase):
         """How the stand-in was called for a side, once it has been."""
         note = self.control / f"called-{side}.json"
         self.wait_on_child(note, "start the recognizer")
-        self.started.append(json.loads(note.read_text()))
+        # The stand-in has just put the note in its place, and for a moment after that Windows
+        # can refuse to open it.
+        self.started.append(json.loads(files.patiently(note.read_text)))
         return self.started[-1]
 
     def outcome(self, identifier):
