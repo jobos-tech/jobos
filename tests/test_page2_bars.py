@@ -179,6 +179,7 @@ class Driven(unittest.TestCase):
     STEPS = ""
     START = "job=acme&day=2026-03-14"    # what the address says after the ticket
     BUDGET = 120_000    # the milliseconds of the page's own time after which it is read
+    READ_ONLY = False   # whether the page is signed in with a key that changes nothing
 
     @classmethod
     def setUpClass(cls):
@@ -241,8 +242,9 @@ class Driven(unittest.TestCase):
     def opened(cls, load=loaded):
         """What the lines of the test's own found in the page of `START`."""
         return driven(load(chrome(), cls.home,
-                           f"http://127.0.0.1:{cls.port}/#ticket={cls.service.page.ticket()}"
-                           f"&{cls.START}", cls.BUDGET))
+                           f"http://127.0.0.1:{cls.port}/"
+                           f"#ticket={cls.service.page.ticket(cls.READ_ONLY)}&{cls.START}",
+                           cls.BUDGET))
 
     @staticmethod
     def cut(path, offset, width, ffmpeg):

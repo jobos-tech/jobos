@@ -231,8 +231,8 @@ class Markup(unittest.TestCase):
         # Without its script the page shows one sentence, and nothing that looks like a day.
         hidden = {element.attrs.get("id") for element in self.elements
                   if "hidden" in element.attrs}
-        self.assertLessEqual({"choose", "views", "shown", "picture", "player", "reported"},
-                             hidden)
+        self.assertLessEqual({"choose", "reads", "views", "shown", "picture", "player",
+                              "reported"}, hidden)
         self.assertLessEqual({element.attrs["id"] for element in self.named("section")
                               if element.attrs.get("id", "").startswith("view-")}, hidden)
         (said,) = [element for element in self.elements if element.attrs.get("id") == "said"]

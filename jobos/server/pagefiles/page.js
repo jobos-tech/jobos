@@ -268,6 +268,7 @@ function signedOut() {
     view.section.hidden = true;
   });
   byId("choose").hidden = true;
+  byId("reads").hidden = true;
   row.hidden = true;
   put(byId("full"), "");
   say(SAYS.unauthorized);
@@ -320,6 +321,7 @@ async function begin() {
   }
   state.key = signed.key;
   state.changes = signed.changes;
+  byId("reads").hidden = signed.changes;
   say("");
   try {
     await renew();

@@ -1,6 +1,7 @@
-"""What the page changes, in a headless Chrome: a task that is open is dismissed.
+"""What the page changes, in a headless Chrome, and that the page of a sign-in which only reads
+changes nothing.
 
-The page sends the change to a real server here, which holds it against its own list, so these tests
+The page sends a change to a real server here, which holds it against its own list, so these tests
 hold the two together. What the server lets through and what it refuses is in
 `tests/test_page_changes.py`, and how a view sends a change in `tests/test_page_views_browser.py`,
 whose way of driving the page this module uses.
@@ -8,9 +9,12 @@ whose way of driving the page this module uses.
 Where no Chrome is found, or the one found does not start, the tests are skipped.
 """
 
+import re
 import unittest
 
+from jobos.server import page
 from jobos.server.tasks import TasksError
+from tests.test_page2_bars import DAY
 from tests.test_page_browser import chrome
 from tests.test_page_tasks_browser import UNREACHABLE, filed
 from tests.test_page_views_browser import SIGNED_OUT, Viewed
@@ -335,6 +339,148 @@ class Refused(Dismissing):
         out = self.seen["out"]
         self.assertEqual((out["said"], out["views"], out["row"], out["kept"], out["tasks"]),
                          (SIGNED_OUT, [], None, None, 0))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class BothKinds(Dismissing):
+    """One tab, in which the addresses of `jobos server page` and of `jobos server page
+    --read-only` are opened by turns, each with the same task open."""
+
+    START = "job=acme&view=tasks&task=TASK"
+
+    STEPS = """
+    await until("the open task", function () { return document.querySelector("#open .whole h3"); });
+    /* The name in the head as it is shown, with what stands beside it. */
+    function head() {
+      return document.querySelector("header .name").innerText.split(/\\s+/).join(" ").trim();
+    }
+    function next(address) {
+      return ticket("ticket=" + address + "&job=acme&view=tasks&task=" + WHO.task);
+    }
+    seen.at = (seen.at || 0) + 1;
+    const step = ["", "changes", "reads", "changes again", "reads again"][seen.at];
+    seen[step] = Object.assign(stands(), { head: head(),
+      reads: document.body.innerText.match(/reads only|only reads/g) || [] });
+    if (seen.at < 4) {
+      await next(["/*READS*/", "/*CHANGES*/", "/*READS AGAIN*/"][seen.at - 1]);
+    }
+    window.fetch = async function () {
+      return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+    };
+    byId("again").click();
+    await sleep(500);
+    seen.out = { head: head(), said: byId("said").textContent };
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.START = cls.START.replace("TASK", cls.who["task"])
+
+    @classmethod
+    def steps(cls):
+        steps = super().steps()
+        for name, read_only in (("READS", True), ("CHANGES", False), ("READS AGAIN", True)):
+            steps = steps.replace(f"/*{name}*/", cls.service.page.ticket(read_only))
+        return steps
+
+    COMMAND = {"says": ["Copy the command"], "command": 1, "head": "JobOS reads only",
+               "reads": ["reads only", "only reads"]}
+    BUTTON = {"says": ["Dismiss"], "command": 0, "head": "JobOS", "reads": []}
+
+    def test_a_read_only_ticket_after_one_that_changes_takes_every_control_away(self):
+        """The command stands in the place of the button, and the head says why. A page that may
+        change something says nowhere that it reads only."""
+        self.stands("changes", open=self.numbers("task"), **self.BUTTON)
+        for step in ("reads", "reads again"):
+            self.stands(step, open=self.numbers("task"), grayed=0, **self.COMMAND)
+
+    def test_a_ticket_that_changes_after_a_read_only_one_brings_them(self):
+        self.stands("changes again", open=self.numbers("task"), **self.BUTTON)
+
+    def test_a_page_that_is_signed_out_does_not_say_that_it_reads(self):
+        self.assertEqual(self.seen["out"], {"head": "JobOS", "said": SIGNED_OUT})
+
+
+class Walked(Dismissing):
+    """Every view of the page, each opened from the row, and in it every button that is there or
+    that comes while the others are pressed. A view that is added to `VIEWS` is walked as well."""
+
+    FILED = (("report", True),)
+    START = f"job=acme&view=tasks&task=TASK&day=2026-03-14&client=CLIENT&at={DAY + 8 * 3600 + 900}"
+
+    STEPS = """
+    /* From the last to the first, so that what is within something that is open is pressed before
+       the button that closes it. A button that says something else afterward can be one that asks
+       whether it is meant, and is pressed again at once. */
+    async function pressed() {
+      const done = new Set();
+      const names = [];
+      for (;;) {
+        const button = Array.from(document.querySelectorAll(
+          "header button, main > .view:not([hidden]) button")).reverse().find(
+          function (one) { return !done.has(one); });
+        if (!button) {
+          return names;
+        }
+        if (names.length === 200) {
+          throw new Error("there is no end of buttons: " + names.slice(-5).join(", "));
+        }
+        const says = button.textContent;
+        done.add(button);
+        names.push(says);
+        button.click();
+        if (button.isConnected && button.textContent !== says) {
+          button.click();
+        }
+        await sleep(300);
+      }
+    }
+    await until("the open task", function () { return document.querySelector("#open .whole h3"); });
+    seen.sent = {};
+    seen.pressed = {};
+    for (const link of links()) {
+      link.click();
+      await sleep(1000);
+      const view = words().view;
+      seen.pressed[view] = await pressed();
+      seen.sent[view] = sent.splice(0);
+    }
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.START = cls.START.replace("TASK", cls.who["task"]).replace(
+            "CLIENT", cls.who["laptop"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ReadsOnly(Walked):
+    """The walk on a page whose sign-in changes nothing."""
+
+    READ_ONLY = True
+
+    def test_a_read_only_page_has_no_control_that_changes_something(self):
+        """The page sends no request but reads from the sign-in on, whatever is pressed."""
+        self.assertEqual({view: sent for view, sent in self.seen["sent"].items() if sent}, {})
+
+    def test_the_walk_is_through_every_view_and_presses_what_is_in_it(self):
+        views = re.findall(r'\{ name: "(\w+)",', page.file("page.js").decode())
+        self.assertEqual(list(self.seen["pressed"]), views)
+        self.assertLessEqual({"Play from here"}, set(self.seen["pressed"]["timeline"]))
+        self.assertEqual(self.seen["pressed"]["tasks"].count("Copy the command"), 2,
+                         "one for each task, which the walk opens")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class MayChange(Walked):
+    """The same walk on a page that may change something. It meets the control that does, so it
+    would meet one on a page that only reads."""
+
+    def test_the_walk_meets_the_control_that_changes_something(self):
+        self.assertEqual(self.seen["sent"], {"timeline": [], "tasks": [
+            self.change("task"), self.change("report")]})
 
 
 if __name__ == "__main__":
