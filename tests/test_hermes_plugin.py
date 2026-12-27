@@ -146,6 +146,15 @@ class Manifest(unittest.TestCase):
             self.assertEqual(schema["name"], name)
             self.assertEqual(schema["parameters"]["type"], "object")
 
+    def test_a_description_begins_with_a_whole_sentence_of_at_most_80_characters(self):
+        """Hermes Agent 1.1.1 lists the tools of a plugin in a catalog, with a line of about that
+        length from each description, and a model chooses by it."""
+        context = Context({})
+        load(context)
+        for name, (_, schema, _) in context.tools.items():
+            with self.subTest(tool=name):
+                self.assertRegex(schema["description"], r"\A[A-Z][^.]{,78}\.(?= |\Z)")
+
     def test_it_declares_the_settings_that_are_read(self):
         self.assertEqual(self.under("config_schema"), list(hermes_plugin.SETTINGS))
 
