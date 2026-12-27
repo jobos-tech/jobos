@@ -175,6 +175,7 @@ class Driven(unittest.TestCase):
     """A server with the records that a class writes, and a Chrome that loads its page and
     does there what `STEPS` says."""
 
+    LINES = DRIVER      # what the page's script is followed by, with `STEPS` in it
     STEPS = ""
     START = "job=acme&day=2026-03-14"    # what the address says after the ticket
     BUDGET = 120_000    # the milliseconds of the page's own time after which it is read
@@ -211,7 +212,7 @@ class Driven(unittest.TestCase):
         cls.home = Path(tempfile.mkdtemp(prefix="c"))
         cls.addClassCleanup(shutil.rmtree, cls.home, True)
         served = page.file
-        lines = (DRIVER.replace("/*UNTIL*/", UNTIL).replace("/*STEPS*/", cls.steps())
+        lines = (cls.LINES.replace("/*UNTIL*/", UNTIL).replace("/*STEPS*/", cls.steps())
                  .replace("/*DAY*/", str(DAY)).replace("/*WHO*/", json.dumps(cls.who))).encode()
         for stand_in in (
                 mock.patch.object(page, "file", lambda name: served(name) + (
@@ -747,7 +748,7 @@ class SeveralBars(Driven):
                 self.assertEqual((step["asked"][0][1], step["trouble"]), ([self.who[key]], ""))
 
     def test_the_page_and_the_server_have_one_measure_of_it(self):
-        self.assertEqual(re.findall(r"const LATE = (\d+);", page.file("page.js").decode()),
+        self.assertEqual(re.findall(r"const LATE = (\d+);", page.file("timeline.js").decode()),
                          [str(timeline.LATE_SECONDS)])
 
 

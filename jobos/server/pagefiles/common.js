@@ -1,0 +1,265 @@
+/* What every file of the page's script uses: functions that make, fill and order elements, that
+   have a button copy a text, and that word what the server refused. They ask the server for
+   nothing and know nothing of a view.
+
+   Whatever came from a recording, a computer, a transcript or a chat is put into the page as
+   text, through textContent, and never as markup. */
+
+/* For how many milliseconds a button says that it has copied. */
+const MOMENT = 2000;
+
+/* The sentences of the page. Those that go by a word of the server are what `sentence` says of a
+   refusal with that word. */
+export const SAYS = {
+  signin: "This page shows what a JobOS server has recorded. To open it, run " +
+    "jobos server page on this computer and use the address that it prints.",
+  used: "This address was used already, or is older than two minutes. Run " +
+    "jobos server page again and use the address that it prints.",
+  unauthorized: "This browser is no longer signed in. A sign-in lasts twelve hours and " +
+    "ends when the server starts again. Run jobos server page and use the address " +
+    "that it prints.",
+  unreachable: "The JobOS server does not answer. Start it with jobos server run, " +
+    "then load this page again.",
+  page_is_local: "The server shows this page to a browser on its own computer only, " +
+    "under the address that jobos server page prints.",
+  no_jobs: "This server has no job yet. Add one with jobos server job add NAME, and " +
+    "pair a computer with jobos server invite NAME.",
+  nothing: "Nothing was recorded for this job on this day.",
+  no_picture: "Nothing was recorded at this moment.",
+  no_ffmpeg: "The server found no ffmpeg, which it needs to show a picture and to " +
+    "play a recording.",
+  timeout: "The server took too long over this. Try it once more.",
+  ends: "The recording ends here.",
+  press: "The browser did not start the recording by itself. Press play in the player.",
+  unplayable: "The browser cannot play this recording.",
+  choose: "No moment is chosen.",
+  heard: "A moment within a meeting shows here what was said in it.",
+  unsaid: "Nothing was said in this meeting that the recognizer made out.",
+  nothing_read: "Nothing is read for this job yet: no reader has delivered its chats.",
+  nothing_open: "Nothing awaits you: no task of this job is open.",
+  copied: "The text is on the clipboard.",
+  not_copied: "The browser did not let this page copy. The text is selected: copy it " +
+    "yourself.",
+  only_reads: "This page only reads. To dismiss this task, run the command below on " +
+    "the server's computer."
+};
+
+/* What `lines` wrote last into each element, so that it writes anew only what has changed. */
+const written = new WeakMap();
+
+export function byId(name) {
+  return document.getElementById(name);
+}
+
+/* Elements */
+
+export function make(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) {
+    element.className = className;
+  }
+  if (text !== undefined) {
+    element.textContent = text;
+  }
+  return element;
+}
+
+/* An element of a drawing. The name of its kind of markup is read from the mark beside the page's
+   name, because no file of the page holds an address of another host, and that name is one. */
+export function drawn(tag, className, attributes) {
+  const element = document.createElementNS(byId("mark").namespaceURI, tag);
+  element.setAttribute("class", className);
+  Object.keys(attributes).forEach(function (name) {
+    element.setAttribute(name, String(attributes[name]));
+  });
+  return element;
+}
+
+export function empty(element) {
+  while (element.firstChild) {
+    element.removeChild(element.firstChild);
+  }
+  written.delete(element);
+}
+
+/* Write words into an element that does not hold them yet. What stands there already is
+   left alone, and with it what is selected of it. */
+export function put(element, words) {
+  if (element.textContent !== words) {
+    element.textContent = words;
+  }
+}
+
+/* A text that somebody else wrote, as it stands within one line: every run of white
+   space, line breaks among it, is one space. */
+export function line(text) {
+  return text.split(/\s+/).filter(Boolean).join(" ");
+}
+
+/* An element for what somebody else wrote, a person or a model, within a line of the
+   page. It stands in an isolation of its own, so that a name which turns the direction
+   of writing does not reorder the page's own words around it. */
+export function quoted(className, text) {
+  return make("bdi", className, text);
+}
+
+/* Put parts into an element with a space between them, so that their words stay apart
+   wherever the page is read as text. */
+export function joined(holder, parts) {
+  parts.forEach(function (part, index) {
+    if (index) {
+      holder.appendChild(document.createTextNode(" "));
+    }
+    holder.appendChild(part);
+  });
+  return holder;
+}
+
+/* An element of the page's own words with what is quoted among them: a word of the page
+   is given as text, and what a computer or a person wrote as `{ quoted: text }`. */
+export function worded(tag, className, parts) {
+  const element = make(tag, className);
+  parts.forEach(function (part) {
+    element.appendChild(typeof part === "string"
+      ? document.createTextNode(part) : quoted("", part.quoted));
+  });
+  return element;
+}
+
+/* Write the lines of `holder` anew if they are not the ones that stand in it. */
+export function lines(holder, tag, className, all) {
+  const now = JSON.stringify(all);
+  if (written.get(holder) !== now) {
+    empty(holder);
+    written.set(holder, now);
+    all.forEach(function (parts) {
+      holder.appendChild(worded(tag, className, parts));
+    });
+  }
+}
+
+/* Bring the items of a list into the order `wanted`, and take out what is not among
+   them. The item that holds the keyboard's place, or else the one in which something is
+   selected, is never taken out of the page: the others are moved around it, because an
+   element that is moved loses both. */
+export function ordered(list, wanted) {
+  Array.from(list.children).forEach(function (item) {
+    if (wanted.indexOf(item) < 0) {
+      list.removeChild(item);
+    }
+  });
+  if (!wanted.length) {
+    return;
+  }
+  function holding(node) {
+    return wanted.findIndex(function (item) {
+      return item.contains(node);
+    });
+  }
+  let still = holding(document.activeElement);
+  if (still < 0) {
+    still = holding(window.getSelection().anchorNode);
+  }
+  if (still < 0) {
+    still = Math.max(0, wanted.findIndex(function (item) {
+      return item.parentNode === list;
+    }));
+  }
+  if (wanted[still].parentNode !== list) {
+    list.appendChild(wanted[still]);
+  }
+  for (let before = still - 1; before >= 0; before -= 1) {
+    if (wanted[before + 1].previousSibling !== wanted[before]) {
+      list.insertBefore(wanted[before], wanted[before + 1]);
+    }
+  }
+  for (let after = still + 1; after < wanted.length; after += 1) {
+    if (wanted[after - 1].nextSibling !== wanted[after]) {
+      list.insertBefore(wanted[after], wanted[after - 1].nextSibling);
+    }
+  }
+}
+
+/* Have the section of the screen in sight, from its heading to `last`: its controls, or the
+   sentence that says why there is no picture. The page moves as little as it has to, and not at
+   all where they are in sight. A task that has the keyboard's place is kept in sight instead: a
+   link can name a task and a moment, and leads to the task, which the picture above it can push
+   out of the window. */
+export function reveal(last) {
+  const place = document.activeElement;
+  if (byId("tasks").contains(place)) {
+    place.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  byId("screen-head").scrollIntoView({ block: "nearest" });
+  last.scrollIntoView({ block: "nearest" });
+}
+
+/* Copying */
+
+/* Write a text to the clipboard, from which nothing in the page's script reads. */
+function copy(text) {
+  try {
+    return navigator.clipboard.writeText(text);
+  } catch (error) {
+    /* A browser that gives a page no clipboard has no such function. */
+    return Promise.reject(error);
+  }
+}
+
+function selected(element) {
+  const range = document.createRange();
+  const selection = window.getSelection();
+  range.selectNodeContents(element);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+/* Have a button copy the text of `source`. The button says for a moment that it did, and `aloud`
+   gets the same for a screen reader (`page.aloud`). Where the browser does not let the page copy,
+   the page says so in `denied` and selects the text, for the person to copy it. */
+export function copier(button, source, denied, aloud) {
+  const label = button.textContent;
+  let clicks = 0;
+  button.addEventListener("click", function () {
+    const click = ++clicks;
+    button.textContent = label;
+    denied.textContent = "";
+    aloud("");
+    copy(source.textContent).then(function () {
+      button.textContent = "Copied";
+      aloud(SAYS.copied);
+      setTimeout(function () {
+        if (click === clicks) {
+          button.textContent = label;
+          aloud("");
+        }
+      }, MOMENT);
+    }, function () {
+      denied.textContent = SAYS.not_copied;
+      selected(source);
+    });
+  });
+}
+
+/* What went wrong with a request */
+
+/* A request that got no answer or was refused: the word for it, what the server said of it in
+   words, and the whole of what it answered, where it answered. */
+export function Trouble(error, message, answer) {
+  this.error = error;
+  this.message = message;
+  this.answer = answer;
+}
+
+/* What the page says of it. An error of the script itself is no trouble with a request, and is
+   thrown on. */
+export function sentence(found) {
+  if (!(found instanceof Trouble)) {
+    throw found;
+  }
+  if (SAYS[found.error]) {
+    return SAYS[found.error];
+  }
+  return "The server answered: " + (found.message || found.error) + ".";
+}

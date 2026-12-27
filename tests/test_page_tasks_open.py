@@ -526,7 +526,7 @@ class OpenWhileAskedAgain(Tasked):
     const command = whole.querySelector(".dismiss button");
     function change() {
       return fetch("/v1/owner/jobs/acme/tasks?state=closed", { headers: {
-        Authorization: "Bearer " + sessionStorage.getItem("jobos-page-key") } });
+        Authorization: "Bearer " + JSON.parse(sessionStorage.getItem("jobos-page-key")).key } });
     }
     command.focus();
     select(words.firstChild, 7, 11);

@@ -7,7 +7,7 @@
 <meta name="description" content="One job and one day of what a JobOS server recorded: where each computer was recorded, the meetings, the screen at a moment, and the recording played from there. And the messages of the job's chats that await a reply, each with its draft.">
 <title>JobOS: a day of recording</title>
 <link rel="stylesheet" href="/page/page.css">
-<script src="/page/page.js" defer></script>
+<script type="module" src="/page/page.js"></script>
 </head>
 <body>
 
@@ -29,6 +29,7 @@
       <button type="button" id="later" aria-label="The day after">&rarr;</button>
     </span>
   </div>
+  <p id="copied" class="visually-hidden" role="status" aria-live="polite"></p>
 </header>
 
 <main class="wrap">
@@ -86,7 +87,6 @@
       <h3>What the readers reported</h3>
       <ul id="events" class="events"></ul>
     </div>
-    <p id="copied" class="visually-hidden" role="status" aria-live="polite"></p>
   </section>
 </main>
 

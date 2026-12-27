@@ -3,8 +3,10 @@
 What the page promises can be held by reading it: that it parses, that it has no script and
 no style in its markup (the server's content security policy would refuse them), that it
 loads nothing from another host, and that its script asks the server only for what a page
-key may read. No browser runs here. What the script does in one is tried by hand, and the
-server's side of the page is in `tests/test_server_page.py`.
+key may read. No browser runs here. How the script is divided into files is held by
+`tests/test_page_modules.py`, what it does in a browser by `tests/test_page_browser.py` and the
+tests that drive the page as that one does, and the server's side of the page is in
+`tests/test_server_page.py`.
 """
 
 import hashlib
@@ -24,7 +26,8 @@ from jobos.server import page
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ROOT / "jobos" / "server" / "pagefiles"
-NAMES = ["index.html", "page.css", "page.js"]
+NAMES = ["clock.js", "common.js", "index.html", "page.css", "page.js", "tasks.js", "timeline.js"]
+SCRIPTS = [name for name in NAMES if name.endswith(".js")]
 LIMIT = 120_000
 
 # What stands for the parts of an address that the script fills in.
@@ -104,6 +107,11 @@ def read(name):
     return (FILES / name).read_text(encoding="utf-8")
 
 
+def scripts():
+    """The text of all scripts of the page, one after another."""
+    return "\n".join(read(name) for name in SCRIPTS)
+
+
 def parse():
     reader = Reader()
     reader.feed(read("index.html"))
@@ -181,13 +189,15 @@ class Markup(unittest.TestCase):
                     self.assertNotEqual(name, "style")
                     self.assertFalse(name.startswith("on"), "a handler in the markup")
 
-    def test_it_loads_its_own_two_files_and_nothing_else(self):
+    def test_it_loads_its_own_files_and_nothing_else(self):
+        """The one script, which imports the others, and every style sheet."""
+        sheets = sorted(name for name in NAMES if name.endswith(".css"))
         loaded = [(element.tag, name, value) for element in self.elements
                   for name, value in element.attrs.items()
                   if name in ("href", "src", "srcset", "poster", "data", "action", "formaction",
                               "background", "ping", "manifest")]
         self.assertEqual(sorted(loaded), [("a", "href", "#tasks"),
-                                          ("link", "href", "/page/page.css"),
+                                          *(("link", "href", f"/page/{name}") for name in sheets),
                                           ("script", "src", "/page/page.js")])
         for tag, _, address in loaded:
             if tag == "a":
@@ -199,11 +209,15 @@ class Markup(unittest.TestCase):
         self.assertEqual(len(self.named("a")), 1)
 
     def test_every_element_the_script_looks_up_is_on_the_page(self):
-        looked_up = set(re.findall(r'byId\("([^"]+)"\)', read("page.js")))
+        looked_up = set(re.findall(r'byId\("([^"]+)"\)', scripts()))
         self.assertGreater(len(looked_up), 15)
         self.assertEqual(looked_up - set(self.ids), set())
-        self.assertNotIn("getElementById", read("page.js").replace(
-            "return document.getElementById(name);", ""), "an element looked up another way")
+        self.assertEqual(scripts().count("return document.getElementById(name);"), 1)
+        for other in ("getElementById", "querySelector", "getElementsBy"):
+            with self.subTest(other=other):
+                self.assertNotIn(other, scripts().replace(
+                    "return document.getElementById(name);", ""),
+                    "an element looked up another way")
 
     def test_what_the_script_fills_is_empty_or_says_so_until_it_runs(self):
         # Without its script the page shows one sentence, and nothing that looks like a day.
@@ -216,11 +230,14 @@ class Markup(unittest.TestCase):
 
 
 class Files(unittest.TestCase):
+    """The scripts are read as one text here, `self.script`, wherever a rule holds for each of
+    them, and by their names where a rule belongs to one."""
+
     def setUp(self):
-        self.script = read("page.js")
+        self.script = scripts()
         self.css = read("page.css")
 
-    def test_they_are_three_files_of_text(self):
+    def test_they_are_files_of_text(self):
         self.assertEqual(sorted(path.name for path in FILES.iterdir()), NAMES)
         for name in NAMES:
             with self.subTest(file=name):
@@ -237,7 +254,7 @@ class Files(unittest.TestCase):
         self.assertNotIn("url(", self.css)
 
     def test_the_script_asks_only_for_what_a_page_key_reads(self):
-        (block,) = re.findall(r"const ADDRESSES = \{(.*?)\};", self.script, re.DOTALL)
+        (block,) = re.findall(r"const ADDRESSES = \{(.*?)\n\};", read("page.js"), re.DOTALL)
         named = dict(re.findall(r'(\w+): "([^"]*)"', block))
         self.assertEqual(named.pop("session"), "/v1/page/session")
         # The server answers these two for the page, and nothing on the page asks for them yet.
@@ -255,9 +272,10 @@ class Files(unittest.TestCase):
         self.assertEqual(sorted(re.findall(r'"(/[^"]*)"', self.script)),
                          sorted(["/v1/page/session", *named.values()]))
         asked = re.findall(r"fetch\((.+?), \{", self.script)
-        self.assertEqual(asked, ["address(name, parts, query)", "ADDRESSES.session"])
-        self.assertEqual(self.script.count("fetch("), 2)
-        for other in ("XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "import(",
+        self.assertEqual(asked, ["address(name, parts, query)", "address(name, parts)",
+                                 "ADDRESSES.session"])
+        self.assertEqual(self.script.count("fetch("), 3)
+        for other in ("XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon",
                       "importScripts", "serviceWorker", "window.open", "location.assign",
                       "location.replace", "location.href", "postMessage", "document.cookie",
                       "localStorage"):
@@ -274,12 +292,12 @@ class Files(unittest.TestCase):
         """So that it is in no history and in no link copied from the page, also when the
         exchange takes its time or fails."""
         begin = self.script[self.script.index("async function begin()"):]
-        begin = begin[:begin.index("\n  }\n")]
+        begin = begin[:begin.index("\n}\n")]
         taken, written, exchanged = (begin.index(step) for step in (
             'rest.delete("ticket");', "history.replaceState(", "await exchanged(asked.ticket)"))
         self.assertLess(taken, written)
         self.assertLess(written, exchanged)
-        self.assertNotIn("ticket", self.script[self.script.index("function note()"):
+        self.assertNotIn("ticket", self.script[self.script.index("function note(view, words)"):
                                                self.script.index("/* Asking the server */")])
 
     def test_the_script_puts_nothing_into_the_page_as_markup(self):
@@ -296,26 +314,27 @@ class Files(unittest.TestCase):
         """A page that could read the clipboard would see whatever the person copied last."""
         self.assertEqual(re.findall(r"clipboard\s*\.\s*(\w+)", self.script), ["writeText"])
         self.assertEqual(self.script.count("navigator.clipboard.writeText(text)"), 1)
-        (copy,) = re.findall(r"function copy\(text\) \{(.*?)\n  \}", self.script, re.DOTALL)
+        (copy,) = re.findall(r"function copy\(text\) \{(.*?)\n\}", self.script, re.DOTALL)
         self.assertIn("return navigator.clipboard.writeText(text);", copy)
         # One function writes, and a button's click is all that calls it: with the text of
         # the element that the button stands beside.
         self.assertEqual(re.findall(r"\bcopy\((.*?)\)", self.script),
                          ["text", "source.textContent"])
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
-                         ["button, words, denied", "button, source, denied",
-                          "button, command, denied"])
+                         ["button, source, denied, aloud", "button, words, denied, page.aloud",
+                          "button, command, denied, page.aloud"])
         # The two texts: the words of a draft as the server gave them, and the command that
         # dismisses a task, made of the job and the task's number.
         self.assertIn("put(row.draft.words, task.draft);", self.script)
-        self.assertIn('const command = make("code", "", "jobos server dismiss " + state.job + '
-                      '" " + number);', self.script)
+        self.assertIn('const command = make("code", "", "jobos server dismiss " + '
+                      'page.job().slug + " " + number);', self.script)
         for other in ("readText", "clipboard.read", "clipboardData", "ClipboardItem",
                       "execCommand", '"paste"', '"copy"', '"cut"', "onpaste", "oncopy"):
             with self.subTest(other=other):
                 self.assertNotIn(other, self.script)
 
-    def test_the_tasks_are_asked_for_once_a_minute_and_only_while_the_page_is_in_front(self):
+    def test_the_question_of_the_minute_is_asked_only_while_the_page_is_in_front(self):
+        """`page.js` asks it, whatever is shown, and no view has a clock of its own."""
         self.assertIn("const AGAIN = 60000;", self.script)
         self.assertEqual(self.script.count("setInterval("), 1)
         (by_itself,) = re.findall(r"setInterval\(function \(\) \{(.*?)\}, AGAIN\);",
@@ -337,35 +356,39 @@ class Files(unittest.TestCase):
         """What stands after the # is the job, the day and the moment. A link that went
         there by the address would write the place of the tasks over them."""
         (link,) = re.findall(r'byId\("to-tasks"\)\.addEventListener\("click", function '
-                             r'\(event\) \{(.*?)\n  \}\);', self.script, re.DOTALL)
+                             r'\(event\) \{(.*?)\n\}\);', self.script, re.DOTALL)
         self.assertEqual(link.split()[0], "event.preventDefault();")
         self.assertIn('byId("tasks").scrollIntoView(', link)
         self.assertIn('byId("tasks-head").focus(', link)
 
     def test_a_day_is_found_by_its_date_and_never_by_adding_24_hours(self):
-        self.assertIn("date.getDate() + 1", self.script)
-        self.assertIn("date.getDate() + by", self.script)
+        self.assertIn("date.getDate() + by", read("clock.js"))
+        self.assertIn("state.end = startOf(moved(day, 1));", read("timeline.js"))
         self.assertNotIn("86400", self.script)
         self.assertEqual(re.findall(r"\b24\s*\*|\*\s*24\b", self.script), [])
 
     def test_a_request_for_the_screen_that_is_no_longer_wanted_is_given_up(self):
         """The server ends the making of a recording whose asker has gone. The page is such
         an asker only if it closes the request it no longer waits for."""
-        (turned,) = re.findall(r"function turned\(\) \{(.*?)\n  \}", self.script, re.DOTALL)
+        (turned,) = re.findall(r"function turned\(\) \{(.*?)\n\}", self.script, re.DOTALL)
         self.assertEqual(turned.split(), "underWay.abort(); underWay = new AbortController(); "
                          "turnOf.screen += 1; return turnOf.screen;".split())
         # Every choice of a moment, every recording and every day begins with it, and the
         # picture and the recording are asked for with its signal.
-        self.assertEqual(len(re.findall(r"const turn = turned\(\);\n    const signal = "
+        self.assertEqual(len(re.findall(r"const turn = turned\(\);\n  const signal = "
                                         r"underWay\.signal;", self.script)), 2)
         self.assertEqual(self.script.count("turned();"), 3)
         self.assertNotIn("++turnOf.screen", self.script)
         self.assertEqual(len(re.findall(r"signal\)", self.script)), 3, "ask, frame and play")
-        self.assertIn("        signal: signal\n", self.script)
+        self.assertIn("      signal: signal\n", self.script)
 
     def test_every_time_is_written_as_the_readers_language_writes_it(self):
         """The hours under the bars too. Written in one way for every reader, they would
-        say 15 beside a meeting at 3 PM."""
+        say 15 beside a meeting at 3 PM. One file has the formats and reads the clock."""
+        for name in SCRIPTS:
+            if name != "clock.js":
+                with self.subTest(script=name):
+                    self.assertNotRegex(read(name), r"\bIntl\b|\bnew Date\b|\bDate\.")
         written = re.findall(r"new Intl\.DateTimeFormat\(([^,]+),", self.script)
         self.assertEqual(written, ["undefined"] * 5, "a time, a time without seconds, an "
                          "hour, a day and a day with its time, each in the browser's own "
@@ -376,7 +399,7 @@ class Files(unittest.TestCase):
                 self.assertNotIn(other, self.script)
 
     def test_every_error_is_a_sentence_that_says_what_to_do(self):
-        (block,) = re.findall(r"const SAYS = \{(.*?)\n  \};", self.script, re.DOTALL)
+        (block,) = re.findall(r"const SAYS = \{(.*?)\n\};", self.script, re.DOTALL)
         says = {}
         for name, text in re.findall(r'(\w+): ((?:"[^"]*"(?:\s*\+\s*)?)+)', block):
             says[name] = "".join(re.findall(r'"([^"]*)"', text))
@@ -427,7 +450,8 @@ class Shipped(unittest.TestCase):
                 self.assertEqual(page.file(name), held.joinpath(name).read_bytes())
                 self.assertIn("charset=utf-8", kind)
         self.assertEqual(sorted(name for name, _ in page.FILES.values()), NAMES)
-        self.assertEqual(sorted(page.FILES), ["/", "/page/page.css", "/page/page.js"])
+        self.assertEqual(sorted(page.FILES), sorted(
+            "/" if name == "index.html" else f"/page/{name}" for name in NAMES))
 
     def test_a_copy_that_does_not_lie_in_a_directory_finds_them_too(self):
         """A package can be imported from an archive, where no path leads to a file beside

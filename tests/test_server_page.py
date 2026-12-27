@@ -446,15 +446,13 @@ class Reading(PageCase):
 
 
 class Files(PageCase):
-    """The page itself: three files, served to a browser on this computer."""
+    """The page itself: its files, served to a browser on this computer."""
 
-    KINDS = {"/": "text/html; charset=utf-8", "/page/page.css": "text/css; charset=utf-8",
-             "/page/page.js": "text/javascript; charset=utf-8"}
+    KINDS = {address: kind for address, (_, kind) in page.FILES.items()}
 
-    def test_the_page_and_its_two_files_are_served_without_a_key(self):
+    def test_the_page_and_its_files_are_served_without_a_key(self):
         held = Path(page.__file__).parent / "pagefiles"
-        for address, name in (("/", "index.html"), ("/page/page.css", "page.css"),
-                              ("/page/page.js", "page.js")):
+        for address, (name, _) in page.FILES.items():
             answer = self.ask("GET", address)
             self.assertEqual((answer.status, answer.headers["Content-Type"]),
                              (200, self.KINDS[address]), address)

@@ -100,6 +100,10 @@ FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/page/page.css": ("page.css", "text/css; charset=utf-8"),
     "/page/page.js": ("page.js", "text/javascript; charset=utf-8"),
+    "/page/common.js": ("common.js", "text/javascript; charset=utf-8"),
+    "/page/clock.js": ("clock.js", "text/javascript; charset=utf-8"),
+    "/page/timeline.js": ("timeline.js", "text/javascript; charset=utf-8"),
+    "/page/tasks.js": ("tasks.js", "text/javascript; charset=utf-8"),
 }
 """The page's own addresses: the file behind each, and the kind it is sent as."""
 
@@ -122,6 +126,10 @@ def load() -> dict[str, bytes]:
 
     A file that cannot be read is left out, and a request for it looks for it again. A server
     is there to take recordings, and a damaged page does not keep it from starting.
+
+    A new file of the page needs a line in `FILES`, or it is not served. A script is sent as
+    `text/javascript`, because a browser runs no module that is sent as anything else. The
+    file is installed with the others, since `pyproject.toml` names their directory.
     """
     found = {}
     for name, _ in FILES.values():

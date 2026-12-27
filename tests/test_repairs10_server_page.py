@@ -22,14 +22,15 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import paths
-from jobos.server import run
+from jobos.server import page, run
 
 ROOT = Path(__file__).resolve().parent.parent
 
 LIMIT = 60
 """Seconds a test waits at most for what is due at once."""
 
-NAMES = {"/": "index.html", "/page/page.css": "page.css", "/page/page.js": "page.js"}
+NAMES = {address: name for address, (name, _) in page.FILES.items()}
+"""The page's own addresses, and the file behind each."""
 
 OPENED = """import sys
 
