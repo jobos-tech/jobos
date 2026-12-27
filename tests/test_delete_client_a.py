@@ -27,7 +27,7 @@ class Damaged(support.Computer):
         self.newest = self.recording("v", AFTER)
         self.path = deletions.deletions_file(self.dirs)
         self.entered = self.deletion(WITHIN, AFTER)
-        [self.whole] = json.loads(self.path.read_text(encoding="utf-8"))
+        [self.whole] = json.loads(files.patiently(self.path.read_text, "utf-8"))
 
     def lists(self):
         """What the file holds in each case, by what is wrong with it."""
@@ -122,7 +122,7 @@ class TheList(Damaged):
         files.write_json(self.path, [{**self.whole, "sooner": True}])
         self.assertEqual(self.entry(), self.entered)
         deletions.note(self.dirs, self.entered, here=False)
-        [written] = json.loads(self.path.read_text(encoding="utf-8"))
+        [written] = json.loads(files.patiently(self.path.read_text, "utf-8"))
         self.assertEqual(written, {**self.whole, "here": False})
 
     def test_no_file_is_an_empty_list(self):
@@ -131,7 +131,7 @@ class TheList(Damaged):
 
     def test_one_that_another_program_writes_for_the_first_time_meanwhile_is_read(self):
         """It is not there at the first look, and there when it is asked whether it is."""
-        held = self.path.read_bytes()
+        held = files.patiently(self.path.read_bytes)
         self.path.unlink()
         read, looks = files.read_json, []
 
@@ -166,7 +166,7 @@ class WhatStops(Damaged):
                 self.assertEqual((self.server.requests, self.server.kept), ([], {}))
 
     def test_the_loop_goes_on_once_the_file_is_as_it_was(self):
-        held = self.path.read_bytes()
+        held = files.patiently(self.path.read_bytes)
         self.path.write_bytes(b"[")
         loop = self.loop()
         with self.assertLogs("jobos.client", "WARNING"), self.assertRaises(OSError):

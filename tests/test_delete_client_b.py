@@ -34,7 +34,7 @@ class Pauses(support.Computer):
 
     def whose(self):
         """The text of the flag, None where there is no pause."""
-        return self.flag.read_text(encoding="utf-8") if self.flag.exists() else None
+        return files.patiently(self.flag.read_text, "utf-8") if self.flag.exists() else None
 
     def while_it_waits(self, happens):
         """Let this happen at the first look of the command that waits for the recorder, and hold
