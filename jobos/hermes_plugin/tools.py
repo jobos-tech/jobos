@@ -95,6 +95,20 @@ def dated(handler):
     return handle
 
 
+def _job_set(mcp: bool) -> str:
+    """Where the person sets an agent's job, as the end of a sentence that asks them to. Where
+    `jobos mcp` serves the tools the agent has no settings of the plugin, and Hermes's command
+    for those would change nothing."""
+    return ("in its entry for the MCP server, which `jobos mcp JOB` prints in a terminal." if mcp
+            else "with: hermes plugins config jobos")
+
+
+def _rest_set(mcp: bool) -> str:
+    """Where another setting than the job is from, as a sentence about it."""
+    return ("`jobos mcp JOB` takes it from the JobOS that this agent's entry for the MCP server "
+            "names." if mcp else "`jobos hermes install` sets it.")
+
+
 class Server:
     """The JobOS server on this computer, asked as the owner, for one job.
 
@@ -114,7 +128,8 @@ class Server:
     answers at once."""
 
     def __init__(self, settings: dict):
-        self.job = self._job(settings.get("job"))
+        self.job = self._job(settings)
+        self.mcp = bool(settings.get("mcp"))
         state_file = str(settings.get("state_file") or "").strip()
         if state_file:
             # A running server says where it listens in this file, which it writes when it
@@ -152,7 +167,7 @@ class Server:
                 raise Failed(f"The setting `server` is {self.address!r}, whose host is not a "
                              "loopback address. The JobOS tools ask the server on this "
                              "computer only, at an address like http://127.0.0.1:8760, and "
-                             "sent nothing. `jobos hermes install` sets it.")
+                             f"sent nothing. {_rest_set(self.mcp)}")
         if self.host == "localhost":
             # What the name stands for is the system's to say, and the server listens on
             # IPv4. `self.address` keeps the name, for the sentences that show it.
@@ -167,8 +182,8 @@ class Server:
                          "Start it with: jobos server run") from None
         token_file = str(settings.get("token_file") or "").strip()
         if not token_file:
-            raise Failed("The setting `token_file` is empty. `jobos hermes install` sets it.")
-        self.token = self._held(token_file)
+            raise Failed(f"The setting `token_file` is empty. {_rest_set(self.mcp)}")
+        self.token = self._held(token_file, self.mcp)
         # What a holder of the token answers for this nonce over the connection that was
         # asked: `end` is the address and the port of the listener's end of it.
         expected = hmac.new(self.token.encode("utf-8"),
@@ -180,7 +195,7 @@ class Server:
             raise Failed(self._unshown(self.address, token_file, os.name == "nt"))
 
     @staticmethod
-    def _job(written: object) -> str:
+    def _job(settings: dict) -> str:
         """The job's short name, from what the setting `job` holds.
 
         Hermes stores a value that reads as a number or a switch as one, so `jobos hermes
@@ -190,21 +205,23 @@ class Server:
         after all, and which name it was cannot be told from it: it is refused, with the
         command that writes the name so that it stays text.
         """
+        written, mcp = settings.get("job"), bool(settings.get("mcp"))
         if written is None:
             written = ""
         if not isinstance(written, str):
-            raise Failed("The setting `job` is not text: Hermes kept the job's short name as "
-                         "a number or as a switch. `jobos hermes install JOB` writes the name "
-                         "so that it stays text.")
+            raise Failed("The setting `job` is not text" + (
+                f". Set this agent's job {_job_set(mcp)}" if mcp else
+                ": Hermes kept the job's short name as a number or as a switch. `jobos hermes "
+                "install JOB` writes the name so that it stays text."))
         job = written.strip()
         if len(job) >= 2 and job[0] == job[-1] == '"':
             job = job[1:-1]
         if not job:
-            raise Failed("This agent has no job set. Set one with: hermes plugins config jobos")
+            raise Failed(f"This agent has no job set. Set one {_job_set(mcp)}")
         return job
 
     @staticmethod
-    def _held(token_file: str) -> str:
+    def _held(token_file: str, mcp: bool) -> str:
         """The owner token that the file `token_file` holds.
 
         The server makes its token with `secrets.token_urlsafe` and writes it as the one
@@ -221,7 +238,7 @@ class Server:
         if not re.fullmatch(rb"[A-Za-z0-9_-]{20,200}", held):
             raise Failed(f"The file {token_file} does not hold an owner token. The setting "
                          "`token_file` names the file that holds the owner token of the "
-                         "JobOS server on this computer, and `jobos hermes install` sets it.")
+                         f"JobOS server on this computer, and {_rest_set(mcp)}")
         return held.decode("ascii")
 
     @staticmethod
@@ -397,7 +414,7 @@ class Server:
         known = [job.get("slug") for job in json.loads(self.get("/v1/owner/jobs"))["jobs"]]
         if self.job not in known:
             raise Failed(f"The JobOS server has no job {self.job!r}. Set this agent's job "
-                         "with: hermes plugins config jobos")
+                         f"{_job_set(self.mcp)}")
 
     def clients(self, ended: bool = False) -> list[dict]:
         """The computers paired for this job whose pairing is in force. With `ended`, also
@@ -417,7 +434,7 @@ def job_of(settings: dict) -> str:
     holds the server's answer against this name, and a sentence that names a command to
     the person.
     """
-    return Server._job(settings.get("job"))
+    return Server._job(settings)
 
 
 def _ended(client: dict) -> bool:
@@ -562,7 +579,7 @@ def screen(settings: dict, args: dict) -> dict:
     name = pairings[0]["name"] if pairings else None
     # The file is named after the pairing that was asked for. Where a name stands for
     # several pairings and the server took the one that recorded, it is the newest of them.
-    path = _keep(picture, server.job, at, chosen[-1] if chosen else None)
+    path = _keep(picture, server.job, at, chosen[-1] if chosen else None, server.mcp)
     answer = {"path": str(path), "at": _local(at),
               "note": "A JPEG file. Look at it with your image tool."}
     if name is not None:
@@ -611,7 +628,7 @@ def pictures_dir() -> Path:
     return Path(tempfile.gettempdir()) / "jobos-screens"
 
 
-def _keep(picture: bytes, job: str, at: int, client: str | None) -> Path:
+def _keep(picture: bytes, job: str, at: int, client: str | None, mcp: bool = False) -> Path:
     """Write a picture where the agent's image tool can read it, and drop the old ones.
 
     The file is `<job>/<client>-<at>.jpg` under `pictures_dir()`: the job's short name, the
@@ -619,14 +636,15 @@ def _keep(picture: bytes, job: str, at: int, client: str | None) -> Path:
     moment in seconds since 1970. An agent that lists the pictures of its job therefore
     sees no other job's, and no two computers write the same file. The job and the
     identifier become part of the path as they are. One that is not safe there is refused
-    and not rewritten: rewriting is what makes two names one.
+    and not rewritten: rewriting is what makes two names one. `mcp` says that `jobos mcp`
+    serves the tools, for the sentence that refuses a job.
     """
     # A short name is what the server takes for one. An identifier is `c_` and hexadecimal
     # digits when the server makes it; any letters, digits, `-` and `_` are safe in a name.
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", job):
         raise Failed(f"The setting `job` is {job!r}, which is not the short name of a job "
                      "(lower-case letters, digits and hyphens), so no picture is written "
-                     "under it. Set this agent's job with: hermes plugins config jobos")
+                     f"under it. Set this agent's job {_job_set(mcp)}")
     if client is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", client):
         raise Failed(f"The server names a computer {client!r}, which is not an identifier "
                      "that a file can be named after, so no picture is written.")

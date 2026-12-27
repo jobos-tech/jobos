@@ -246,7 +246,7 @@ class Settings(Case):
     def test_they_are_those_of_the_plugin_and_no_scheduled_run(self):
         program = self.program(start=("-c", FURTHER), job="globex")
         self.assertEqual(self.result(program, "jobos_shown", {"any": 1}), {
-            "settings": hermes.settings(self.dirs, "globex") | {"scheduled": False},
+            "settings": hermes.settings(self.dirs, "globex") | {"scheduled": False, "mcp": True},
             "args": {"any": 1}})
         if os.name == "posix":
             self.assertEqual([where.stat().st_mode & 0o777 for where in (

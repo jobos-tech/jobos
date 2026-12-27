@@ -71,6 +71,11 @@ NO_DAY = "`day` is {!r}, which is not a day like 2026-03-14."
 NO_MOMENT = "`at` is {!r}, which is not a moment like 2026-03-14T10:17:30."
 AT = {"at": "2026-03-14T10:17:30"}
 
+ENTRY = "in its entry for the MCP server, which `jobos mcp JOB` prints in a terminal."
+TAKEN = "`jobos mcp JOB` takes it from the JobOS that this agent's entry for the MCP server names."
+"""Where an agent that has the tools by `jobos mcp` is told of its job, and where the other
+settings are from. No command that sets the plugin does anything for it."""
+
 
 class Row(NamedTuple):
     """One thing that a tool says in the place of what it was asked for. In its texts a name in
@@ -87,6 +92,8 @@ class Row(NamedTuple):
     """What the server answers, by the path or by the method and the path."""
     more: dict = {}
     """What the tool's answer has beside its text."""
+    by_mcp: str = ""
+    """The text by `jobos mcp`, where it is another."""
 
 
 FAILURES = (
@@ -112,28 +119,36 @@ FAILURES = (
         "The setting `server` is 'http://192.0.2.7:8760', whose host is not a loopback address. "
         "The JobOS tools ask the server on this computer only, at an address like "
         "http://127.0.0.1:8760, and sent nothing. `jobos hermes install` sets it.",
-        settings={"state_file": "", "server": "http://192.0.2.7:8760"}),
+        settings={"state_file": "", "server": "http://192.0.2.7:8760"},
+        by_mcp="The setting `server` is 'http://192.0.2.7:8760', whose host is not a loopback "
+               "address. The JobOS tools ask the server on this computer only, at an address like "
+               "http://127.0.0.1:8760, and sent nothing. " + TAKEN),
     Row("nothing answers at the address in `server`",
         "The JobOS server does not answer at http://127.0.0.1:{closed} (...",
         "jobos_timeline", settings={"state_file": "", "server": "http://127.0.0.1:{closed}"}),
     Row("`token_file` is empty",
         "The setting `token_file` is empty. `jobos hermes install` sets it.",
-        settings={"token_file": ""}),
+        settings={"token_file": ""}, by_mcp="The setting `token_file` is empty. " + TAKEN),
     Row("the token file cannot be read", "The owner token cannot be read from {gone}: ...",
         settings={"token_file": "{gone}"}),
     Row("the token file holds something else",
         "The file {far} does not hold an owner token. The setting `token_file` names the file "
         "that holds the owner token of the JobOS server on this computer, and `jobos hermes "
-        "install` sets it.", settings={"token_file": "{far}"}),
+        "install` sets it.", settings={"token_file": "{far}"},
+        by_mcp="The file {far} does not hold an owner token. The setting `token_file` names the "
+               "file that holds the owner token of the JobOS server on this computer, and "
+               + TAKEN),
     Row("`job` is no text",
         "The setting `job` is not text: Hermes kept the job's short name as a number or as a "
         "switch. `jobos hermes install JOB` writes the name so that it stays text.",
-        settings={"job": 7}),
+        settings={"job": 7},
+        by_mcp="The setting `job` is not text. Set this agent's job " + ENTRY),
     Row("no job is set", "This agent has no job set. Set one with: hermes plugins config jobos",
-        settings={"job": ""}),
+        settings={"job": ""}, by_mcp="This agent has no job set. Set one " + ENTRY),
     Row("the server does not have the job, and the tool lists its computers",
         "The JobOS server has no job 'acme'. Set this agent's job with: hermes plugins config "
-        "jobos", "jobos_computers", answers={"/v1/owner/jobs": (200, {"jobs": []})}),
+        "jobos", "jobos_computers", answers={"/v1/owner/jobs": (200, {"jobs": []})},
+        by_mcp="The JobOS server has no job 'acme'. Set this agent's job " + ENTRY),
     *(Row("the server does not have the job", "there is no job called acme", tool, args,
           answers={(method, JOB + path): NO_JOB}, more={"code": "no_job"})
       for tool, args, method, path in (
@@ -179,7 +194,10 @@ FAILURES = (
         "The setting `job` is 'Acme', which is not the short name of a job (lower-case letters, "
         "digits and hyphens), so no picture is written under it. Set this agent's job with: "
         "hermes plugins config jobos", "jobos_screen", AT, settings={"job": "Acme"},
-        answers={"/v1/owner/jobs/Acme/frame": (200, b"a picture")}),
+        answers={"/v1/owner/jobs/Acme/frame": (200, b"a picture")},
+        by_mcp="The setting `job` is 'Acme', which is not the short name of a job (lower-case "
+               "letters, digits and hyphens), so no picture is written under it. Set this agent's "
+               "job " + ENTRY),
     Row("the server names a pairing that no file can be named after",
         "The server names a computer 'c/1', which is not an identifier that a file can be named "
         "after, so no picture is written.", "jobos_screen", AT | {"computer": "laptop"},
@@ -400,8 +418,8 @@ class BothWays(Case):
                 beside = {"failed": True} if failed else {}
                 if name in ("jobos_timeline", "jobos_meetings") and not failed:
                     beside = {"today": TODAY}
-                for answer in (by_the_plugin, by_mcp):
-                    self.said(answer.pop("error", None), row.said)
+                for answer, said in ((by_the_plugin, row.said), (by_mcp, row.by_mcp or row.said)):
+                    self.said(answer.pop("error", None), said)
                     self.assertEqual(answer, beside | row.more)
                 self.assertIs(marked, failed)
 
