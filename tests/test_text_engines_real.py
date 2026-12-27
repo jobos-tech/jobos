@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHILD = '''"""Has the engine show that it works, as the server's child does, and tells of it."""
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -45,7 +46,14 @@ told = {"named": engine and text_engines.named(engine), "sentence": sentence, "l
 if engine:
     try:
         text_engines.prove(engine, directory)
-        told["lines"] = engine.read(Path(text_engines.__file__).with_name("probe.jpg"))
+        # A copy, because an engine may write files beside the picture that it reads. Beside the
+        # package's own they would meet those of another run of these tests in the same checkout.
+        copy = directory / "copy.jpg"
+        shutil.copyfile(Path(text_engines.__file__).with_name("probe.jpg"), copy)
+        try:
+            told["lines"] = engine.read(copy)
+        finally:
+            copy.unlink()
     except text_engines.EngineError as error:
         told["sentence"] = str(error)
 told["imported"] = "rapidocr" in sys.modules
