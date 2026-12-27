@@ -31,6 +31,7 @@ from jobos.server.archive import Archive
 from jobos.server.store import Store
 from jobos.server.tasks import Tasks
 from tests.test_page_browser import UNTIL, chrome, driven, loaded
+from tests.test_page_modules import row
 from tests.test_server_tasks import Clock, delivery, read, said
 
 ROUND = "19:round@thread.v2"   # a conversation of several people, with a title of its own
@@ -350,11 +351,9 @@ class Shown(Tasked):
             self.assertIn(quoted[0], (MARKUP, "laptop", "desk", "gone"))
 
     def test_the_link_to_the_tasks_says_how_many_drafts_are_ready(self):
-        for elements, said in ((self.page, "Tasks · 2 ready"), (self.unread, "Tasks"),
-                               (self.failing, "Tasks")):
-            row = self.one(elements, id="views")
-            self.assertEqual([link.text() for link in self.found(row, tag="a")],
-                             ["Timeline", said])
+        for elements, ready in ((self.page, 2), (self.unread, 0), (self.failing, 0)):
+            links = self.found(self.one(elements, id="views"), tag="a")
+            self.assertEqual([link.text() for link in links], row(ready))
 
     def test_a_reader_whose_last_delivery_failed_is_said_above_the_list(self):
         """In the words of `jobos server reader`. The reader that found the browser in use

@@ -51,6 +51,13 @@ def views():
     return found
 
 
+def row(ready=0):
+    """What the links of the row say, one for each view in the order of `VIEWS`: its label, and
+    behind that of the tasks how many drafts are ready."""
+    return [f"{label} · {ready} ready" if ready and name == "tasks" else label
+            for name, label, *_ in views()]
+
+
 class Modules(unittest.TestCase):
     def test_only_page_js_has_the_key_and_calls_fetch_in_three_places_and_never_with_a_mode(self):
         """For a read, for a change and for the ticket. A browser puts the page's own origin into a

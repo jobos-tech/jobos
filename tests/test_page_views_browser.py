@@ -23,6 +23,7 @@ from unittest import mock
 from jobos.server import app, page
 from tests.test_page2_bars import DAY, Driven
 from tests.test_page_browser import chrome
+from tests.test_page_modules import row, views
 from tests.test_page_tasks_browser import UNREACHABLE, filed
 from tests.test_server_tasks import Clock
 
@@ -325,7 +326,7 @@ class Addresses(Viewed):
     def test_the_row_has_a_link_for_each_view_and_marks_the_one_that_is_shown(self):
         for name, label in (("alone", "Timeline"), ("task", "Tasks"), ("back", "Timeline")):
             with self.subTest(step=name):
-                self.assertEqual(self.seen[name]["row"], ["Timeline", "Tasks"])
+                self.assertEqual(self.seen[name]["row"], row())
                 self.assertEqual(self.seen[name]["current"], [label])
 
     def test_the_title_says_the_day_in_the_timeline_and_the_view_elsewhere(self):
@@ -482,7 +483,7 @@ class Row(Viewed):
 
     def test_the_link_of_the_tasks_says_how_many_drafts_are_ready(self):
         for name in ("first", "timeline", "tasks"):
-            self.assertEqual(self.seen[name]["row"], ["Timeline", "Tasks · 1 ready"], name)
+            self.assertEqual(self.seen[name]["row"], row(ready=1), name)
 
     def test_that_the_server_has_no_room_is_said_under_the_row_in_every_view(self):
         self.assertEqual([self.seen[name]["full"]
@@ -788,7 +789,7 @@ class Given(StoodIn):
         """As one that has no words of its own. The links of the row go by them too."""
         self.assertEqual(self.seen["silent"], [{"job": "acme", "view": "tasks", "task": "5"},
                                                {"job": "globex", "view": "tasks"}])
-        self.assertEqual(self.seen["row"], ["#job=globex&view=timeline", "#job=globex&view=tasks"])
+        self.assertEqual(self.seen["row"], [f"#job=globex&view={name}" for name, *_ in views()])
 
     def test_a_view_writes_into_the_head_and_says_where_the_keyboards_place_is(self):
         self.assertEqual(self.seen["texts"], ["Acme Ltd, a title", "JobOS: Acme Ltd, a title",
@@ -1069,7 +1070,7 @@ class Broken(Viewed):
                 self.assertEqual((seen["first"]["views"], seen["bars"]), (["view-timeline"], 1))
                 self.assertEqual((seen["timeline"]["views"], seen["timeline"]["title"]),
                                  (["view-timeline"], DAYLONG))
-                self.assertEqual(seen["timeline"]["row"], ["Timeline", "Tasks · 1 ready"])
+                self.assertEqual(seen["timeline"]["row"], row(ready=1))
 
     def test_a_file_that_lacks_one_of_the_functions_is_not_run(self):
         for fault, ran in (("without init", False), ("without show", False),
