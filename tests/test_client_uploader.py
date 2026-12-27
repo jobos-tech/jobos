@@ -179,15 +179,15 @@ class EndToEnd(unittest.TestCase):
         server finishes what it holds."""
         name = self.segment("v", T0, size=70_000)
         original = (self.ring / name).read_bytes()
-        finish, failed = self.archive.finish, []
+        verify, failed = self.archive.verify, []
 
         def failing_once(*arguments):
             if not failed:
                 failed.append(arguments)
                 raise OSError("no space left on the device")
-            return finish(*arguments)
+            return verify(*arguments)
 
-        self.archive.finish = failing_once
+        self.archive.verify = failing_once
         with self.assertLogs("jobos.server", "ERROR"), self.assertRaises(Refused) as caught:
             self.uploader(piece=30_000).run_once()
         self.assertEqual(caught.exception.error, "storage")

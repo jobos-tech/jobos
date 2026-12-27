@@ -534,7 +534,8 @@ class Store:
         return dict(row) if row is not None else None
 
     def record_segment(self, client: str, job: str, name: str, track: str, start: int,
-                       size: int, sha256: str, ended: int | None = None) -> bool:
+                       size: int, sha256: str, ended: int | None = None,
+                       place: Callable[[], Any] | None = None, resumed: bool = False) -> bool:
         """Note that the archive holds this segment, replacing an earlier upload of its name.
 
         `ended` is when the recording in its file ended, where the client said so. A segment
@@ -544,35 +545,53 @@ class Store:
         that is larger than every one given out before. It is given in the transaction that
         writes the row, so that no row appears below an arrival that was there to be seen.
 
+        `place` moves the file of the segment into the archive, over that of an earlier upload.
+        It is called when the row is written, and before anybody else in this process reads the
+        records, who would find the row and not yet the file. Whoever gives it has the name for
+        itself (`Archive.locked`). What it raises is raised here, and the row stays.
+
+        `resumed` says that every byte had arrived with an earlier request, which did not come to
+        its end. It can have written the row and not have moved the file. What was made of the
+        segment since was made of an earlier file or of none then, and the digest, which is the
+        same as before, does not tell. So its words go. A measurement of it counts as one of
+        other bytes from now on, and the transcripts of the meetings in which it counted are due
+        again. The row of the measurement stays, because a transcript is made from the segments
+        that have one, and can be begun before the pass measures this one anew.
+
         Returns whether the segment was noted. It is not where a deletion turns it away
         (`jobos.server.deletion.turned_away`). That is asked in the same transaction: a
-        deletion either is there by then, or finds the row and removes it.
+        deletion either is there by then, or finds the row and removes it. An earlier upload of
+        the name stays then as it is, with all that the records hold of it.
         """
         # That module imports this one, so it is looked up when it is needed.
         from jobos.server import deletion
 
-        with self._write() as db:
-            if deletion.turned_away(self, job, client, name, start, ended):
-                # The file of an earlier upload of the name, if there was one, was replaced by
-                # the one that is refused here. What the records say of it goes as well.
-                for table in ("segments", "sound"):
-                    db.execute(f"DELETE FROM {table} WHERE client = ? AND name = ?",
-                               (client, name))
-                return False
-            # The words on its pictures were read from bytes that are gone now. Where the same
-            # bytes come again they stay.
-            db.execute("DELETE FROM screen_text WHERE client = ? AND name = ? AND sha256 <> ?",
-                       (client, name, sha256))
-            arrival = self._arrivals(db, 1)
-            db.execute(
-                "INSERT INTO segments "
-                "(client, name, job, track, start, bytes, sha256, received_at, ended, arrival) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT (client, name) DO UPDATE SET job = excluded.job, "
-                "bytes = excluded.bytes, sha256 = excluded.sha256, "
-                "received_at = excluded.received_at, ended = excluded.ended, "
-                "pruned_at = NULL, arrival = excluded.arrival",
-                (client, name, job, track, start, size, sha256, self.clock(), ended, arrival))
+        with self._lock:
+            with self._write() as db:
+                if deletion.turned_away(self, job, client, name, start, ended):
+                    return False
+                # The words on its pictures were read from bytes that are gone now. Where the
+                # same bytes come again they stay.
+                db.execute("DELETE FROM screen_text WHERE client = ? AND name = ? "
+                           "AND (sha256 <> ? OR ?)", (client, name, sha256, resumed))
+                if resumed and db.execute(
+                        "UPDATE sound SET sha256 = '' WHERE client = ? AND name = ? "
+                        "AND sha256 = ?", (client, name, sha256)).rowcount:
+                    db.execute("UPDATE meetings SET state = 'waiting', reason = NULL, "
+                               'changed_at = ? WHERE client = ? AND start <= ? AND "end" > ?',
+                               (self.clock(), client, start, start))
+                arrival = self._arrivals(db, 1)
+                db.execute(
+                    "INSERT INTO segments (client, name, job, track, start, bytes, sha256, "
+                    "received_at, ended, arrival) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT (client, name) DO UPDATE SET job = excluded.job, "
+                    "bytes = excluded.bytes, sha256 = excluded.sha256, "
+                    "received_at = excluded.received_at, ended = excluded.ended, "
+                    "pruned_at = NULL, arrival = excluded.arrival",
+                    (client, name, job, track, start, size, sha256, self.clock(), ended,
+                     arrival))
+            if place is not None:
+                place()
         return True
 
     def segments(self, job: str, start: int | None = None, end: int | None = None,

@@ -186,13 +186,9 @@ class Archive:
         free = free_room(incoming if incoming.is_dir() else self.root)
         return {"free": free, "reserve": self.reserve} if free - PIECE < self.reserve else None
 
-    def finish(self, client: str, job: str, name: str, sha256: str, total: int) -> Path:
-        """Check the complete upload and move it into the archive. Returns its path.
-
-        A segment of this name that is already there is replaced: the client sends a name again
-        only when its file changed after an earlier upload.
-        """
-        _check(job, client, name, sha256)
+    def verify(self, client: str, name: str, sha256: str, total: int) -> None:
+        """Check that every byte of the upload has arrived and that they are the bytes that the
+        client announced. Damaged ones are thrown away, and the upload begins again."""
         part = self._part(client, name, sha256)
         with self.locked(client, name):
             if self.received(client, name, sha256) != total:
@@ -205,9 +201,24 @@ class Archive:
                 files.remove(part)
                 raise ArchiveError("checksum", "the bytes received are not the bytes announced",
                                    received=0)
+
+    def place(self, job: str, client: str, name: str, sha256: str) -> Path:
+        """Move an upload that was checked (`verify`) into the archive. Returns its path.
+
+        A segment of this name that is already there is replaced: the client sends a name again
+        only when its file changed after an earlier upload. The earlier one is gone then, so
+        this is done once the records have taken the new one (`Store.record_segment`).
+        """
+        _check(job, client, name, sha256)
+        with self.locked(client, name):
             target = self.path(job, client, name)
             target.parent.mkdir(parents=True, exist_ok=True)
-            files.patiently(os.replace, part, target)
+            files.patiently(os.replace, self._part(client, name, sha256), target)
+            # The client is told next that the server has the file, and deletes its own. Before
+            # the system has written the move to the disk, a loss of power takes it back. The
+            # file is opened for writing because Windows writes no other to the disk.
+            with files.patiently(open, target, "r+b") as moved:
+                os.fsync(moved.fileno())
             return target
 
     def size(self, job: str, client: str, name: str) -> int | None:

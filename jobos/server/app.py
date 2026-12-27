@@ -256,10 +256,10 @@ class Service:
                length: int, source, ended: str | None = None) -> tuple[int, dict]:
         """One request of a segment's delivery. Returns the HTTP status and the answer.
 
-        The segment is finished, which is checked against its digest, moved into the archive
-        and noted in the records, by the request after which every byte of it has arrived.
-        That is the last piece or, where the request that brought the last piece ended
-        before it had finished the segment, the question that follows it.
+        The segment is finished, which is checked against its digest, noted in the records and
+        moved into the archive, by the request after which every byte of it has arrived. That
+        is the last piece or, where the request that brought the last piece ended before it had
+        finished the segment, the question that follows it.
         """
         parsed = ring.parse_name(name)
         match = _RANGE.match(content_range or "")
@@ -278,16 +278,19 @@ class Service:
         if length > MAX_PIECE_BYTES:
             raise Refusal(413, "too_large", "one piece is at most 64 MiB")
 
-        # From the first look to the row, the name is this request's alone. Another request for
+        # From the first look to the move, the name is this request's alone. Another request for
         # it, or a removal of its file, comes before all of this or after all of it.
         with self.archive.locked(client.id, name):
             known = self.store.segment(client.id, name)
             # A segment whose file was deleted here is not held, and is taken again if sent. So
             # is one whose file the archive does not hold whole, whatever the records say: on
-            # this answer the client deletes its copy, which would then be the only one.
+            # this answer the client deletes its copy, which would then be the only one. Where
+            # an upload of these bytes is still there, its move was cut off, and the file that
+            # the archive has is an earlier one, which can be of the same size.
             if (known and known["pruned_at"] is None and known["sha256"] == sha256
                     and known["bytes"] == total
-                    and self.archive.size(client.job, client.id, name) == total):
+                    and self.archive.size(client.job, client.id, name) == total
+                    and not self.archive.received(client.id, name, sha256)):
                 return 200, {"complete": True, "received": total}
             # A recording that the records do not hold as it is sent can be one that a person
             # had deleted. One that they do hold is none: a deletion takes out every row of a
@@ -307,9 +310,15 @@ class Service:
                 held = self.archive.append(client.id, name, sha256, first, total, source, length)
                 if held < total:
                     return 202, {"complete": False, "received": held}
-            self.archive.finish(client.id, client.job, name, sha256, total)
-            if not self.store.record_segment(client.id, client.job, name, parsed[0], parsed[1],
-                                             total, sha256, end):
+            self.archive.verify(client.id, name, sha256, total)
+            # The row comes before the move, which replaces the file of an earlier upload of the
+            # name: a deletion may have kept that one, and turns this one away until its row is
+            # written. A move that is cut off is made by the question that follows, which finds
+            # the row and every byte.
+            if not self.store.record_segment(
+                    client.id, client.job, name, parsed[0], parsed[1], total, sha256, end,
+                    lambda: self.archive.place(client.job, client.id, name, sha256),
+                    resumed=first is None):
                 # The deletion was made while the last piece arrived.
                 return self._turn_away(client, name, total)
             return 201, {"complete": True, "received": total}

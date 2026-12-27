@@ -186,20 +186,20 @@ class ARequestThatFindsNoRoom(Writing):
 
         def deliver():
             names.append(ring.segment_name("v", listener.T0 + ring.PERIOD * len(names)))
-            return again()
-
-        def again():
             return self.put(self.token, data, first=0, name=names[-1])
+
+        def question():
+            return self.put(self.token, data, name=names[-1])
 
         given, logged = self.without_room(deliver)
         self.assertEqual(given, STORAGE)
         self.assertEqual(logged, [
             (logging.ERROR, f"PUT /v1/segments/{names[-1]} failed: {FULL}", False)])
-        # The client deletes its copy once it is told that the server holds the recording.
-        self.assertEqual(self.put(self.token, data, name=names[-1]),
-                         (200, {"complete": False, "received": 0}))
+        # The client deletes its copy once it is told that the server holds the recording. All of
+        # it has arrived and waits for its row, so the first question that finds room finishes it.
+        self.assertEqual(self.logged(question), (given, logged))
         self.make_room()
-        self.assertEqual(again(), (201, {"complete": True, "received": len(data)}))
+        self.assertEqual(question(), (201, {"complete": True, "received": len(data)}))
 
 
 class ARequestThatFailsOtherwise(Writing):

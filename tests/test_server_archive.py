@@ -28,6 +28,11 @@ class ArchiveCase(unittest.TestCase):
         length = len(data) if length is None else length
         return self.archive.append(CLIENT, NAME, digest, offset, total, io.BytesIO(data), length)
 
+    def finish(self, data):
+        """Have the whole upload of `data` checked and moved into the archive. Its path."""
+        self.archive.verify(CLIENT, NAME, sha(data), len(data))
+        return self.archive.place("acme", CLIENT, NAME, sha(data))
+
     def refused(self, code, call, *args, **kwargs):
         with self.assertRaises(ArchiveError) as caught:
             call(*args, **kwargs)
@@ -39,7 +44,7 @@ class Uploads(ArchiveCase):
     def test_a_segment_sent_in_pieces_lands_under_its_job_and_day(self):
         self.assertEqual(self.send(self.data[:1000], 0), 1000)
         self.assertEqual(self.send(self.data[1000:], 1000), len(self.data))
-        path = self.archive.finish(CLIENT, "acme", NAME, sha(self.data), len(self.data))
+        path = self.finish(self.data)
         self.assertEqual(
             path, self.root / "jobs" / "acme" / "recordings" / CLIENT / "20260314" / NAME)
         self.assertEqual(path.read_bytes(), self.data)
@@ -55,17 +60,17 @@ class Uploads(ArchiveCase):
         got = self.send(self.data[:700], 0, length=1000)   # 300 bytes never arrived
         self.assertEqual(got, 700)
         self.assertEqual(self.send(self.data[700:], 700), len(self.data))
-        self.archive.finish(CLIENT, "acme", NAME, sha(self.data), len(self.data))
+        self.finish(self.data)
 
     def test_an_incomplete_upload_cannot_be_finished(self):
         self.send(self.data[:1000], 0)
-        self.refused("incomplete", self.archive.finish, CLIENT, "acme", NAME, sha(self.data),
+        self.refused("incomplete", self.archive.verify, CLIENT, NAME, sha(self.data),
                      len(self.data))
 
     def test_damaged_bytes_are_thrown_away_and_the_upload_starts_again(self):
         damaged = b"X" + self.data[1:]
         self.send(damaged, 0)
-        error = self.refused("checksum", self.archive.finish, CLIENT, "acme", NAME, sha(self.data),
+        error = self.refused("checksum", self.archive.verify, CLIENT, NAME, sha(self.data),
                              len(self.data))
         self.assertEqual(error.received, 0)
         self.assertEqual(self.archive.received(CLIENT, NAME, sha(self.data)), 0)
@@ -73,18 +78,18 @@ class Uploads(ArchiveCase):
 
     def test_a_changed_file_of_the_same_name_replaces_the_first(self):
         self.send(self.data, 0)
-        self.archive.finish(CLIENT, "acme", NAME, sha(self.data), len(self.data))
+        self.finish(self.data)
         longer = self.data + b"more"
         self.archive.append(CLIENT, NAME, sha(longer), 0, len(longer), io.BytesIO(longer),
                             len(longer))
-        path = self.archive.finish(CLIENT, "acme", NAME, sha(longer), len(longer))
+        path = self.finish(longer)
         self.assertEqual(path.read_bytes(), longer)
 
     def test_the_size_of_a_segment_is_that_of_its_archived_file(self):
         self.assertIsNone(self.archive.size("acme", CLIENT, NAME), "nothing is archived yet")
         self.send(self.data, 0)
         self.assertIsNone(self.archive.size("acme", CLIENT, NAME), "what arrives is not archived")
-        path = self.archive.finish(CLIENT, "acme", NAME, sha(self.data), len(self.data))
+        path = self.finish(self.data)
         self.assertEqual(self.archive.size("acme", CLIENT, NAME), len(self.data))
         self.assertIsNone(self.archive.size("globex", CLIENT, NAME), "another job's archive")
         path.write_bytes(self.data[:100])
@@ -118,6 +123,7 @@ class Refusals(ArchiveCase):
             self.refused("bad_job", self.archive.path, job, CLIENT, NAME)
         for bad in ("", "abc", "G" * 64, "../" + "a" * 61):
             self.refused("bad_checksum", self.archive.received, CLIENT, NAME, bad)
+            self.refused("bad_checksum", self.archive.place, "acme", CLIENT, NAME, bad)
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), [])
 
     def test_a_name_and_an_identifier_are_checked_whole(self):

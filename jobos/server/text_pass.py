@@ -727,6 +727,11 @@ class Pass:
             self._asks = self.clock() + IDLE
             try:
                 path = self.archive.path(due["job"], due["client"], due["name"])
+                if self.archive.received(due["client"], due["name"], due["sha256"]):
+                    # What arrived did not come to its place (`Archive.place`), and the file
+                    # there, if any, is of an earlier delivery. When it comes, it is due anew.
+                    self._failed(UNREAD)
+                    return True
                 self._whose = due["client"], due["name"]
                 files.private_dir(self.work)
                 self.child = start_child(self.work, {

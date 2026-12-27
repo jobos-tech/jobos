@@ -40,7 +40,8 @@ Three locks keep other work from writing down something of the stretch meanwhile
 one transaction, and `Store.record_segment` asks in its own whether the delivery is turned away.
 The lock of the pass for meetings (`meetings.Pass.lock`) is held from before the rows go until
 the transcripts are gone. And the files of a name go under the archive's lock for that name
-(`Archive.locked`), which a request that delivers it holds from its first look to its row.
+(`Archive.locked`), which a request that delivers it holds from its first look until the file is
+in its place.
 """
 
 from __future__ import annotations

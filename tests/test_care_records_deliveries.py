@@ -213,7 +213,7 @@ class BesideADeletion(Case):
         self.assertTrue(deleting.ended())
         self.assertEqual(deleting.answer["unfinished"], 0)
 
-    def test_what_the_records_said_goes_with_the_file_that_a_refused_one_replaced(self):
+    def test_what_a_refused_one_was_to_replace_stays_with_all_that_the_records_say_of_it(self):
         self.request(self.client, self.name, content("shorter"), T0 + 130)
         self.store.note_sound(self.client.id, "acme", self.name, T0 + 120, "0" * 64, None)
         request, body = self.arriving(0, 99)
@@ -223,8 +223,11 @@ class BesideADeletion(Case):
         body.come.set()
         self.assertTrue(request.ended() and deleting.ended())
         self.assertEqual(request.answer, DELETED)
-        self.assertEqual((self.names(self.client), self.held(self.client)), ([], []))
-        self.assertEqual(self.store.sound(self.client.id, 0), [])
+        self.assertEqual((self.names(self.client), self.held(self.client)),
+                         ([self.name], [self.name]))
+        self.assertEqual(self.file(self.client, self.name).read_bytes(), content("shorter"))
+        self.assertEqual([row["name"] for row in self.store.sound(self.client.id, 0)],
+                         [self.name])
 
     def test_a_stretch_that_is_not_deleted_goes_on_being_recorded(self):
         self.delete(NOW - 60, NOW)

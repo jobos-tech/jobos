@@ -61,16 +61,17 @@ class Deleting(Words):
         for path in self.data.glob("server.db*"):
             self.assertNotIn(b"hunter2", path.read_bytes(), path.name)
 
-    def test_a_delivery_that_a_deletion_turns_away_takes_the_words_of_the_one_before_it(self):
+    def test_a_delivery_that_a_deletion_turns_away_leaves_the_words_of_the_one_before_it(self):
         """What came first had ended before the stretch, and stays. Then the computer says that
         the recording reaches into it."""
         name = self.deliver(self.client, T0, T0 + 60)
         self.read(self.client, name, "pallets")
         self.delete(T0 + 100, T0 + 200)
+        before = self.rows(self.client)
         self.assertEqual(self.found(self.client, "pallets"), [name])
         self.assertFalse(self.store.record_segment(self.client.id, "acme", name, ring.VIDEO, T0,
                                                    100, "b" * 64, T0 + 150))
-        self.assertEqual(self.rows(self.client), {})
+        self.assertEqual(self.rows(self.client), before)
 
 
 class DeliveredAgain(Words):
