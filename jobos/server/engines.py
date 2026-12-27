@@ -224,9 +224,9 @@ def turn_reports_off() -> None:
     programs that it starts from then on inherit it.
 
     This is called right before code that is not JobOS's own is loaded or started to recognize
-    speech, wherever that is done here. It is not called when this module is imported: other
-    modules import it for the line that installs a package, and expect no change of the
-    environment from that.
+    speech, wherever that is done here, and before the engine for text of a package is loaded
+    (`text_engines`). It is not called when this module is imported: other modules import it for
+    the line that installs a package, and expect no change of the environment from that.
     """
     os.environ.update(NO_REPORTS)
 

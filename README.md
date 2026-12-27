@@ -1574,12 +1574,10 @@ JobOS does not use it then. As JobOS runs it, it asked nobody on Debian 13, also
 missing or damaged, and that has not been looked at on macOS or Windows.
 
 The library with which `faster-whisper` finds the voices, and on which `rapidocr` runs, reports to
-its maker, Microsoft, unless it is told not to. JobOS turns that off (`ORT_DISABLE_TELEMETRY=1`)
-before it loads or starts any recognizer for speech, and in the process that reads the screens. The
-server itself also loads an engine for text that comes with a package, and there it is not turned
-off. That a transcript asks nobody once the model is there was tried on Debian 13, and not on macOS
-or Windows. A recognizer of your own, for speech or for text, a pass and a capture module do what
-their programs do.
+its maker, Microsoft, unless it is told not to. JobOS turns that off before it loads or starts any
+recognizer (`ORT_DISABLE_TELEMETRY=1`). That a transcript asks nobody once the model is there was
+tried on Debian 13, and not on macOS or Windows. A recognizer of your own, for speech or for text, a
+pass and a capture module do what their programs do.
 
 `jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings and
 credentials, `data` for the recordings and the records, and `state` for logs and for what JobOS

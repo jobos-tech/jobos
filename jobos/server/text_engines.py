@@ -597,8 +597,13 @@ def registered() -> list[engines.Entry]:
 def _made(entry: engines.Entry, given: dict) -> tuple[Packaged | None, str | None]:
     """The engine of a package's entry, or None and the sentence that says how it is broken.
     Whatever the package's code raises is caught, since it is not ours: also `SystemExit`, with
-    which a module can end the server's process when it is imported."""
+    which a module can end the server's process when it is imported.
+
+    The reports of the library on which a recognizer may run are turned off first, as for an
+    engine for speech (`engines.turn_reports_off`): the server's own process and a command load
+    the engine too, and its module may import the library."""
     who = f"The engine {entry.name} of the package {entry.source}"
+    engines.turn_reports_off()
     try:
         make = entry.point.load()
     except (Exception, SystemExit) as error:
