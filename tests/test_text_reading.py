@@ -444,12 +444,13 @@ class WhatTheTextIsMadeOf(Reading):
         return text_search.asked(self.store, "acme", self.settings, start, end,
                                  self.made.now if now is None else now, offset, **more)
 
-    def pictures(self, *pairings) -> list[dict]:
+    def pictures(self, *pairings, more: dict | None = None) -> list[dict]:
         """The pictures of these pairings that were read, in the order of time and each no longer
-        than up to the next one, from what was put into the records."""
+        than up to the next one, from what was put into the records. `more` has what a test put
+        there beside the day."""
         every = sorted(((picture["from"], picture["at"], name, client), picture["to"], picture)
-                       for (client, name), one in self.made.put.items() if client in pairings
-                       for picture in one["pictures"])
+                       for (client, name), one in {**self.made.put, **(more or {})}.items()
+                       if client in pairings for picture in one["pictures"])
         told = []
         for (key, to, picture), after in zip(every, [*(one[0][0] for one in every[1:]), None]):
             to = to if after is None else min(to, after)
@@ -511,16 +512,19 @@ class WhatTheTextIsMadeOf(Reading):
     def test_pictures_of_two_pairings_that_were_taken_together_have_one_order(self):
         """A pairing also delivers what the one before it had left on the computer, and the clock of
         a computer can be set back in between."""
-        shared = self.at(13) + 2
+        shared, both = self.at(13) + 2, (self.made.earlier, self.made.laptop)
         self.studio = self.store.client(self.made.earlier)
-        self.shown(shared, (0, "one", 5.009), (20, "two"), ended=shared + 40)
-        [laptop] = self.asked(self.at(13), self.at(13, 5), clients=[
-            self.made.earlier, self.made.laptop])["computers"]
-        froms = [(one["from"], one["recording"][0]) for one in laptop["pictures"]]
-        self.assertEqual(froms, sorted(froms))
-        for one, after in zip(laptop["pictures"], laptop["pictures"][1:]):
-            self.assertLess(one["from"], one["to"])
-            self.assertLessEqual(one["to"], after["from"])
+        shown = [(0, "one", 5.009), (20, "two"), (50, "three"), (90, "four"), (200, "five")]
+        begun = self.shown(shared, *shown, ended=shared + 250)
+        more = {(begun["client"], begun["name"]): self.texts.recording(begun["client"],
+                                                                       begun["name"])}
+        [laptop] = self.asked(self.at(13), self.at(13, 5), clients=both)["computers"]
+        told = self.counted(laptop["pictures"])
+        self.assertEqual(told, [one for one in self.pictures(*both, more=more)
+                                if one["to"] > self.at(13) and one["from"] < self.at(13, 5)])
+        self.assertEqual({one["recording"][0] for one in told}, set(both))
+        self.assertEqual([one["at"] for one in told if one["recording"][0] == self.made.earlier],
+                         [shared + 5.009, *(shared + begins for begins, _ in shown[1:])])
 
     def test_the_four_lists_are_those_of_the_reading(self):
         start, end = self.at(9), self.at(17, 5)
