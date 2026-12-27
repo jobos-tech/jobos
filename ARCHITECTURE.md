@@ -14,6 +14,8 @@ an AI agent:
 - it keeps the recordings of each job apart from every other job, on a machine the person owns;
 - it turns the recordings into things an agent can use: a timeline that can be replayed and
   meeting transcripts, with notes about the job kept beside them;
+- it reads the words that stood on the recorded screens, where a recognizer for them is installed,
+  and finds when words stood there;
 - it reads the person's work chats in the person's own browser, once the person has switched that
   on, and keeps a list of tasks, one for each message that somebody else sent;
 - it gives that material to an agent that works for the person. The agent is
@@ -441,7 +443,7 @@ The server listens on `127.0.0.1:8760` unless told otherwise. Three kinds of cal
 |---|---|---|
 | A client | its own token, issued when it is paired | report its status, upload segments, ask what the server already holds of its own uploads, have what it delivered of a stretch deleted, end its own pairing, ask for the plan of a reader of the person's chats and deliver what one read |
 | The owner | the owner token, a file in the server's configuration directory that only the owner's account can read | everything; accepted only on the server's own computer |
-| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks and the state of its readers; nothing else, and nothing that changes anything |
+| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks, the state of its readers, when words stood on its screens and how far these are read; nothing else, and nothing that changes anything |
 
 ```
 GET  /v1/health                           whether a JobOS server answers here (no token)
@@ -461,7 +463,8 @@ GET  /v1/owner/clients                    POST /v1/owner/clients/<id>/revoke
 GET  /v1/owner/jobs/<job>/segments        the recordings in the order of time; with after=N,
                                           those above arrival N in the order of arrival
 GET  /v1/owner/jobs/<job>/timeline        stretches of recording
-GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG
+GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; with a fraction of a
+                                          second, the picture that was read at that moment
 GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each with
                                           whether the job's notes hold a record of it
 GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript
@@ -478,6 +481,11 @@ POST /v1/owner/jobs/<job>/tasks/<id>/close
 POST /v1/owner/jobs/<job>/tasks/<id>/card
                                           report the card on which an agent works on it
 GET  /v1/owner/jobs/<job>/reader          how the reading of chats goes on each computer
+GET  /v1/owner/jobs/<job>/search?words=...
+                                          when words stood on the recorded screens
+GET  /v1/owner/jobs/<job>/activity?start=...&end=...
+                                          what stood on them in a stretch of time, in one text
+GET  /v1/owner/jobs/<job>/text            how far the recorded screens are read
 GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its sound
 GET  /v1/owner/jobs/<job>/deletions       POST /v1/owner/jobs/<job>/deletions
 POST /v1/owner/page-ticket                a ticket that signs a browser in to the page
@@ -504,10 +512,9 @@ stands, such as when it was read last and the identifier of its newest message, 
 conversations have a task that is being worked on or has a draft. It holds no word of what was said.
 What is under `/v1/owner/` is answered only for a request whose connection comes from a loopback
 address and that has neither a `Forwarded` nor an `X-Forwarded-For` header, and only for one that
-carries the owner token, with two exceptions: a page key reads what the page shows ([The
-page](#the-page)), and one address asks for no token. So the owner API is for programs on the
-server's own computer: a person on another computer reaches JobOS through Hermes, whose own sign-in
-protects it.
+carries the owner token, with two exceptions: a page key reads some of it ([The page](#the-page)),
+and one address asks for no token. So the owner API is for programs on the server's own computer: a
+person on another computer reaches JobOS through Hermes, whose own sign-in protects it.
 
 The address that asks for no token is `GET /v1/owner/proof?nonce=N`. The owner token opens every
 job's recordings and is sent over plain HTTP on the server's computer. A program of another
@@ -631,8 +638,9 @@ a row per segment goes into a SQLite index. Raw recordings are the source of tru
 recorded: every transcript and derived view can be rebuilt from them. The index also holds what
 no recording says: the jobs, the pairings, the order in which the segments arrived, which pictures
 were deleted for their age, what a person had deleted, the notes, and what a reader delivered of the
-person's chats. It does not stand in for a file: a segment whose file is gone from the archive is
-taken again when its client offers it.
+person's chats. It holds the words that were read on the screens as well. They come from the
+pictures, and cannot be read again once these are deleted. It does not stand in for a file: a
+segment whose file is gone from the archive is taken again when its client offers it.
 
 The order of arrival is a number in the segment's row, its arrival, which is larger than every
 number that was given before. A segment that is delivered again replaces its row and gets a new
@@ -646,18 +654,19 @@ JobOS makes that directory and leaves what is in it to the pass.
 How long video is kept is a setting of the server, `keep_video_days` (video is large; sound and
 text are not). Where it is set, a pass in the running server, at its start and then once an hour,
 deletes the picture segments whose period ended more than that many days ago. Sound is not deleted
-for its age. Only files that the index names are deleted, each at the path worked out from its row:
-no directory is listed to find files, and a day's directory goes once it is empty. A row whose job,
-client or name the archive does not accept names no file that could be deleted: the pass logs it in
-one line, leaves the row as it is and goes on with the next. The row of a deleted segment stays,
-with the time of the deletion, so the timeline still shows the stretch, and a question for the
-screen of such a moment is answered with the error `not_kept`. A stretch counts the bytes of its
-pictures that are kept (`video_bytes`) apart from those that were deleted (`video_deleted`), and
-`jobos server timeline` says which stretches have lost pictures. A segment that a client delivers
-again after its file was deleted is taken, and the next pass deletes it again if it is still too
-old. Without the setting, or with `0`, everything is kept. A value that is not a whole number of
-days keeps the server from starting: a setting that deletes recordings is neither passed over nor
-rounded.
+for its age. The words that were read on a deleted picture stay ([The words on the
+screens](#the-words-on-the-screens)). Only files that the index names are deleted, each at the path
+worked out from its row: no directory is listed to find files, and a day's directory goes once it is
+empty. A row whose job, client or name the archive does not accept names no file that could be
+deleted: the pass logs it in one line, leaves the row as it is and goes on with the next. The row of
+a deleted segment stays, with the time of the deletion, so the timeline still shows the stretch, and
+a question for the screen of such a moment is answered with the error `not_kept`. A stretch counts
+the bytes of its pictures that are kept (`video_bytes`) apart from those that were deleted
+(`video_deleted`), and `jobos server timeline` says which stretches have lost pictures. A segment
+that a client delivers again after its file was deleted is taken, and the next pass deletes it again
+if it is still too old. Without the setting, or with `0`, everything is kept. A value that is not a
+whole number of days keeps the server from starting: a setting that deletes recordings is neither
+passed over nor rounded.
 
 The server keeps room free on the disk of its recordings: `min_free_gb`, 5 gigabytes where the
 setting is not there, and none with `0`. The archive looks at the free room each time it is about to
@@ -666,9 +675,11 @@ comes last, under the lock of the segment's name, so a question, a segment that 
 whole and a delivery whose last byte has arrived are answered as ever: none of them writes a piece.
 Pieces that are being written at that moment count with all of their bytes, so that two which each
 fit and do not fit together are not both taken. What had arrived of the segment stays, the delivery
-goes on from there, and nothing is deleted to make room. The reserve holds back segments alone. The
-index, the transcripts and the notes are written as before, and other programs write on the disk
-too, so it can still fill, and a piece that cannot be written then is refused with `storage`.
+goes on from there, and nothing is deleted to make room. The reserve holds back segments, and where
+less than 0.2 gigabytes are free beside it the screens are not read either ([The words on the
+screens](#the-words-on-the-screens)). The index, the transcripts and the notes are written as
+before, and other programs write on the disk too, so it can still fill, and a piece that cannot be
+written then is refused with `storage`.
 
 A recorder on the same disk has a limit of its own, which is smaller ([Store and
 forward](#store-and-forward)): it writes on until 2 GiB are free, and from there it deletes the
@@ -749,16 +760,23 @@ is judged by computer and not by pairing, so a computer that is paired anew unde
 earlier pairing has ended, brings nothing back. A question for the screen of a deleted moment is
 answered with the error `not_kept`, which then says when it was deleted.
 
-Three locks keep other work from writing something of the stretch down again: the records' own
+Four locks keep other work from writing something of the stretch down again: the records' own
 transaction for the rows, the lock of the pass for meetings for measurements, meetings and
-transcripts, and a lock for each name for the files of a delivery.
+transcripts, the lock of the reading for the words on the screens, and a lock for each name for the
+files of a delivery.
+
+The words that were read on a removed recording go with its row. Where one of these recordings is
+being read at that moment, the process that reads it is ended and the pictures that it got out are
+removed, before the files of the recordings go, and nothing that was read is written afterward. The
+lock holds that in either order: a process is started only under it and after a look at whether the
+records still have the recording, and the deletion asks for it after it has taken the rows out.
 
 The meetings whose sound held a removed recording lose their transcripts and, unless the owner keeps
 them, the records that were written of them, and are looked for again in the sound that is left. A
 record names the sound that it was written from, so one that was written while its meeting had
 another beginning or end is found as well. SQLite overwrites what is deleted from the records file,
-and the log that it keeps beside that file is emptied, so the text of a deleted record stays in
-neither.
+and the log that it keeps beside that file is emptied, so neither the text of a deleted record nor a
+word of a deleted screen stays in the two.
 
 These stay on the server: the record of a day, unless the owner has it deleted as well, the brief,
 the facts and the documents, what a reader delivered of the person's chats, with the tasks and the
@@ -792,14 +810,16 @@ the order they are being built:
 4. **Tasks**: what the person owes whom, as a queue an agent can work on. Each message that somebody
    else sent in the chats that a reader delivered is one task ([The reader](#the-reader)). Nothing
    is made of a meeting, and nothing drafts a reply yet.
-5. **The words on the screens**: the text that the recorded pictures show. Its parts are built, and
-   nothing calls them yet ([The words on the screens](#the-words-on-the-screens)).
+5. **The words on the screens**: the text that the recorded pictures show, with its place on the
+   screen and the time for which it stood there ([The words on the
+   screens](#the-words-on-the-screens)), and what is asked of it ([Asking for the
+   words](#asking-for-the-words)).
 
-Speech recognition runs on the server's computer, with the engine that the person installed or
-named there. JobOS itself calls no model. Where a model is needed, as for the record of a
-meeting, the work is the agent's, with the model account already configured in Hermes
-([Hermes](#hermes)). JobOS has no account system and no service of its own that recordings are
-sent to.
+Speech and the words on the screens are recognized on the server's computer, with the engines that
+the person installed or named there. JobOS itself calls no model. Where a model is needed, as for
+the record of a meeting, the work is the agent's, with the model account already configured in
+Hermes ([Hermes](#hermes)). JobOS has no account system and no service of its own that recordings
+are sent to.
 
 Where the ends of its segments are known, a stretch of the timeline ends where the recordings in its
 files ended, the later of the picture's and the sound's, and a segment continues the stretch before
@@ -817,6 +837,15 @@ before, in one that began within ten seconds after. Where the files of one pairi
 follow those of another there, it looks in the files of both. Two pairings of one name that recorded
 at the same time, for longer than those ten seconds or for a time that nobody reported, are taken
 for two computers, and the asker has to choose.
+
+A picture whose words were read has an exact moment, known to the thousandth of a second. Asked for
+it with its fraction, as `1773496890.204` or `1773496890.000`, the server takes the file in which
+the picture was read before all others, and the answer is that very picture, or `not_kept` where its
+video was deleted. The last picture of a file and the first of the next can have the same moment.
+The file that began later is taken then. Where a picture of each of two computers was read at the
+moment, the asker has to choose. A moment without a fraction asks for the second, as the page does.
+Where two files overlap, that second is answered from the file that began later, which can show
+another picture than the one that was read.
 
 ### Meetings and transcripts
 
@@ -954,8 +983,19 @@ input of a run of its own, and no list of files is written for ffmpeg to follow.
 
 ### The words on the screens
 
-The server has the parts with which the words on the recorded screens can be read and kept. Nothing
-calls them yet: no recording is read, and the table for the words stays empty.
+The server reads the words that stood on the recorded screens and keeps them, so that they can be
+searched ([Asking for the words](#asking-for-the-words)). It does so without being asked, for every
+job and every computer, once there is an engine to read with. Settings that name none ask for the
+Python package `rapidocr`. JobOS does not bring it, so a server on which nobody installed it and
+whose settings name no other engine reads nothing. The engine `off` ends the reading and deletes
+nothing that was read.
+
+All of it is set under `screen_text` in the server's settings, which the server reads when it
+starts. A value of another kind ends the start there, as for every setting ([Archive](#archive)).
+`skip_jobs` and `skip_computers` name the jobs and the computers whose screens are not read. The
+name of a computer covers every pairing of that name, and the identifier of a pairing that one
+alone. What was read of them before stays, and a search finds it. An entry that names no job and no
+computer of this server is said in the log at the start.
 
 The words of a picture recording are one row of the table `screen_text` in the records
 (`jobos/server/screen_text.py`). A recording is what is delivered, replaced and deleted, so its
@@ -964,34 +1004,39 @@ that is deleted takes its words with it in the same transaction. A delivery of o
 same name removes the row as well: the words were read from bytes that are gone, and a recording
 that became shorter would keep words that a deletion of that time no longer reaches. A delivery of
 the same bytes leaves the row, and so does the pass that deletes old video: the words stay when the
-pictures go.
+pictures go. `keep_days` is a limit of their own, and without that setting there is none. Once an
+hour the server deletes the words of every recording that began longer ago, whatever the engine is,
+and it reads and writes none past the limit.
 
-Not every picture is to be read (`jobos/server/text_pass.py`). A recording has about sixty key
-frames, and most of them show what the one before them showed. A small gray copy is made of each, in
-which a dot stands for 12 by 12 pixels, and a picture is held against the last chosen one by the
-number of dots that differ. Held against the one before it, a text that is typed slowly would never
-count as changed. Of the pictures that differ, those are chosen on which the screen comes to rest,
-those that show a window for the last time before another one takes its place, and one every thirty
-seconds of a screen that never rests. The first picture of a recording is always chosen, so the
-words of a recording depend on that recording alone. No more than twenty are chosen, and those that
-stood the shortest are given up first.
+Not every picture is read (`jobos/server/text_pass.py`). A recording has about sixty key frames, and
+most of them show what the one before them showed. A small gray copy is made of each, in which a dot
+stands for 12 by 12 pixels, and a picture is held against the last chosen one by the number of dots
+that differ. Held against the one before it, a text that is typed slowly would never count as
+changed. Of the pictures that differ, those are chosen on which the screen comes to rest, those that
+show a window for the last time before another one takes its place, and one every thirty seconds of
+a screen that never rests. The first picture of a recording is always chosen, so the words of a
+recording depend on that recording alone. No more than twenty are chosen, and those that stood the
+shortest are given up first. No more than eighty are got out of a file, because one that a paired
+computer delivered can have any number.
 
-The choice is made once for a delivery and kept in the row, so a later reading goes on with it. For
-each chosen picture the row has the moment at which it was taken and the stretch for which it
-stands, both to the thousandth of a second. Asked for that moment, the server cuts the very picture
-that was read. A line that stands in several pictures of a recording is kept once, with its place on
-the screen, as long as no side of its box moves by more than twelve pixels. So a box can be up to
-twelve pixels off in all pictures but the first. Beside the lines the row has every word of the
-recording once, compared as the search of the notes compares them, so that a search can pass over
-the recordings that do not have what it looks for.
+The choice is made once for a delivery and kept in the row, so a later go at the recording reads
+what is left of it. A picture that was read is not read again, also where the settings name another
+engine since. The row has the name of the engine that read last. For each chosen picture the row has
+the moment at which it was taken, by which the server can cut the same picture again
+([Pipelines](#pipelines)), and the stretch for which it stands, both to the thousandth of a second.
+A line that stands in several pictures of a recording is kept once, with its place on the screen, as
+long as no side of its box moves by more than twelve pixels. So a box can be up to twelve pixels off
+in all pictures but the first. Beside the lines the row has every word of the recording once,
+compared as the search of the notes compares them, so that a search can pass over the recordings
+that do not have what it looks for.
 
 What reads a picture is an engine (`jobos/server/text_engines.py`), as for speech. Two are built in:
-`rapidocr`, the Python package, for settings that name no engine, and `tesseract`, the program. An
-engine gets the path of one JPEG and returns lines, each with its text and its box in pixels. JobOS
-checks that form and cuts the boxes to the picture. What an engine raises is told by the kind of the
-error alone, because its text can repeat what stood on the screen. An empty answer can come from an
-empty screen and from a recognizer that does not work, so an engine is first given a picture with
-eight known words (`jobos/server/probe.jpg`), and one that gives none of them back is not to be
+`rapidocr`, the Python package, and `tesseract`, the program. An engine gets the path of one JPEG
+and returns lines, each with its text and its box in pixels. JobOS checks that form and cuts the
+boxes to the picture. What an engine raises over a picture is told by the kind of the error alone,
+because its text can repeat what stood on the screen. An empty answer can come from an empty screen
+and from a recognizer that does not work. So before the first picture of each go the engine is given
+one with eight known words (`jobos/server/probe.jpg`), and one that gives none of them back is not
 used.
 
 A picture that is more than twice as wide as it is high, as two screens side by side are, is read in
@@ -1002,23 +1047,70 @@ edge of two pieces can be lost.
 
 The package `rapidocr` fetches a model that is missing or damaged. JobOS holds the package's two
 models against the package's own list of checksums first, and does not import the package where they
-differ. It runs on ONNX Runtime, which reports to its maker unless it is told not to ([Meetings and
-transcripts](#meetings-and-transcripts)). `environment` gives the variables with which a process
-that reads is to be started: the one that turns the reports off, those that keep each library to one
-thread, and, as a second guard, a proxy at which nobody listens.
+differ. It does not use the package either where one of the two models may take more than one
+thread, as in another version of it. The package runs on ONNX Runtime, which reports to its maker
+unless it is told not to ([Meetings and transcripts](#meetings-and-transcripts)). The process that
+reads has three kinds of variables in its environment from its start (`text_engines.environment`):
+the one that turns the reports off, those that keep each library to one thread, and, as a second
+guard against a fetch, a proxy at which nobody listens.
+
+Reading is heavy, so it is done in a process of its own, as a transcript is: at the lowest priority,
+as the leader of a process group that is ended as a whole, and ending itself when the server is
+gone. One process makes one go at one recording, and one runs at a time, so the memory of a
+recognizer is given back in between. The process gets the key frames out with one run of ffmpeg, has
+the engine read the known words, and then reads the chosen pictures one after the other. What it
+prints is thrown away, because a recognizer may print what it reads.
+
+After each stage of its work, which are the getting out, the known words and each picture, the
+process rests: three times as long as the stage took, with the quarter of a processor that `share`
+stands for without a setting, and ten minutes at the most. `share` is a whole number of percent from
+5 to 100, and with 100 there is no rest. The time is taken by the clock and not from the processor's
+own count. Where other programs want the processor a picture takes longer, and the rest grows with
+it. The share is therefore what the reading aims at, and nothing that the system holds it to.
+
+A recording is read in two goes at the most. The first reads five of the chosen pictures, the last
+one and the four that stood the longest, and the second the others. The newest recording that waits
+for its first go comes first, and a second go is made only while none does: where one arrives
+meanwhile, the second go ends after the picture that it reads, and is taken up again later. So what
+was recorded in the last hour is read before a backlog, and a day that shows too much is read
+coarsely everywhere before it is read finely anywhere. A recording that began more than `back_days`
+days ago, seven without a setting, is not read, and neither is one whose file the server has
+deleted.
+
+A thread of the server does all of this. It looks every two seconds, takes over what its process has
+read, and starts the next one once the rest is over. Where nothing is due it asks the records again
+twenty seconds later. The two tell each other everything in files, in the directory `screen-text`
+below the state directory, which is made for the account alone and holds the pictures as well. It is
+removed when the process has ended, and at every start of the server before anybody is answered,
+also where the reading was turned off since. So a server that is killed leaves the pictures of one
+recording, until the next start.
+
+What becomes of a go that fails depends on how far it came. A recording whose pictures cannot be got
+out is tried once more and then given up, with the reason. A picture on which the engine fails is
+noted as failed. One that ends the process, or takes it longer than ten minutes, is left for the
+second go and noted as failed there. Where neither is to blame, nothing is noted on any recording.
+That is so where the engine is missing or does not work, where ffmpeg cannot be started, where less
+than 0.2 gigabytes are free on the disk beside the reserve, and where JobOS was brought up to date
+under the running server and the newer process does not know the older one's task. The reason goes
+into the records and once into the log, and the reading is tried again ten minutes later. For each
+day the server's log has how many pictures were read and how many failed, and nothing of what stood
+on them.
 
 ### The text of a stretch
 
 An hour of a screen has up to 240 pictures that are read, and they repeat most of their words.
-`jobos/server/digest.py` makes one text of them, for the job's agent and for a person. Nothing asks
-for it yet. It is made when it is asked for, and nothing of it is stored. The module reads no
-records, no file and no clock: whoever asks gives it the pictures with their lines, the stretches
-and the meetings.
+`jobos/server/digest.py` makes one text of them. `jobos server activity` prints it, and the owner's
+request `activity` answers with it, for a stretch of 25 hours at the most. It is made when it is
+asked for, and nothing of it is stored. The module reads no records, no file and no clock: `asked`
+in `jobos/server/text_search.py` gives it the pictures with their lines, the stretches and the
+meetings.
 
 - Pictures that follow each other and share at least half of their characters are one scene. Every
   run of digits counts as one character there, so that a clock or a counter does not divide them.
 - A line that stands at one place in three of four scenes belongs to the desktop, as a panel with
-  its clock does, and is left out. Fewer than four scenes do not tell such a line from a window's.
+  its clock does, and is left out. Fewer than four scenes do not tell such a line from a window's,
+  and ten minutes at one window are a single scene. So the scenes of the hour before the stretch and
+  of the hour after it are counted with it, and nothing else of them is used.
 - Lines at one height are one row, from left to right. The topmost row of a scene's first picture
   is its title.
 - A row is told once in the whole text, where it was first seen. One that begins with the whole of
@@ -1034,6 +1126,61 @@ others. The room is given out in an order: an equal part for each computer, up t
 for the times of which nothing was read and the meetings, up to half of it for these and the titles
 together, and the rest for the rows, 120 characters for each title before any has more. What is left
 out is counted where it would stand.
+
+### Asking for the words
+
+`jobos/server/text_search.py` answers every question about the words, for three requests of the
+owner (`jobos/server/text_api.py`) and for the commands `jobos server search`, `activity` and `text`
+(`jobos/server/text_cli.py`). The commands read the records themselves and need no running server.
+Nothing of an answer is stored. No tool of the Hermes plugin or of `jobos mcp` gives an agent the
+words yet.
+
+A search is for words that all stood on one screen at the same time. They are compared as the search
+of the notes compares them ([Notes](#notes)), and each is found inside of a longer word as well. The
+answer has places, the newest first, twenty of them unless the question names another number up to a
+hundred.
+
+A place is made of pictures of one pairing that were read, follow each other and have every word, so
+a line that was typed over ten minutes is one place. It ends at a picture that lacks a word or could
+not be read, at a recording that has one of the words nowhere, is not read or was given up, at a
+time that was deleted, and where no recording began within ten seconds after one that ended. A
+picture that still waits for its reading ends nothing. A place has its pairing and its times. Of its
+last picture it has the exact moment, the title of the window, by the rules of the text of a
+stretch, and the first three lines beside the title that have one of the words, each with its box.
+
+A recorder begins a file before it ends the one before, so two recordings of a pairing can both hold
+some seconds. For everything that is said of the words, those seconds count for the later recording
+alone: the stretch of a picture ends at the latest where the next recording begins, and a picture
+that is left without a stretch counts for nothing.
+
+The picture of a place is fetched with its exact moment, which the answer also has as text with its
+three decimals (`moment`), such as `1773500295.000`. The request `frame` takes that text as `at`,
+and `jobos server search` prints the command that saves the first of the pictures. It is the picture
+that was read, but for one case: where the next recording has a picture of the very same moment,
+that one is given ([Pipelines](#pipelines)).
+
+The search goes through the recordings of each pairing from the newest one back, 200 at a time, and
+ends when it has enough places. One statement looks for the words in the word lists of 200
+recordings, and only those that have them all are opened, one by one. Every delivery needs the lock
+of the records as well, so the search holds it for one such statement at a time and opens a
+recording after it was given back. SQLite's full-text index is not used: it finds words from their
+beginning alone, it would need a statement of its own for every deletion, and nothing promises that
+every Python has it.
+
+An answer that is not the last one has a word, `next`, that asks for the older places. It names for
+each pairing of which a place was given the moment to go on from, because two computers can show the
+same at the same time.
+
+What is missing is part of every answer. `reading` has the name of the engine and, where nothing is
+read, the sentence that says why. For each computer it has the stretches that were recorded, that a
+person deleted, that were read whole or in part, that are not read and that could not be read, and
+whether the settings leave its screens out. An empty answer is then not taken for a word that was
+never on a screen. The request `text` counts the recordings of each computer by how far they are
+read, for the days that are read by themselves where it names no stretch.
+
+The words that somebody looks for are what stood on a screen, and the server's log does not get
+them. What follows the `?` of an address that ends in `/search` is left out of every line, also
+where the request was refused, failed, or was not written as HTTP has it.
 
 ### Notes
 
@@ -1138,11 +1285,12 @@ The owner token never reaches a browser. `jobos server page` asks the running se
 ticket, 32 random bytes that are good once and for two minutes, and prints the page's address
 with the ticket after the `#`, a part of an address that is not sent to a server. The page's
 script exchanges the ticket for a page key, keeps the key in the tab and sends it with every
-request. A key is good for twelve hours and reads the ten kinds of address that the page shows,
-with `GET`, and nothing else. It is kept in the tab and not in a cookie, because a cookie
-belongs to a host and not to a port: every other program that serves a page on the same computer
-would be sent it. The server holds tickets and keys in memory alone, as their SHA-256, so none
-outlives the server's process.
+request. A key is good for twelve hours and reads twelve kinds of address (`READS` in
+`jobos/server/page.py`), with `GET`, and nothing else: ten that the page shows, the search of the
+screens and how far these are read. The page has no search yet. It is kept in the tab and not in a
+cookie, because a cookie belongs to a host and not to a port: every other program that serves a page
+on the same computer would be sent it. The server holds tickets and keys in memory alone, as their
+SHA-256, so none outlives the server's process.
 
 The page is served, a ticket is exchanged and a key is honored only for a browser on the server's
 own computer: the connection comes from a loopback address, no proxy says that it passed the
@@ -1162,8 +1310,8 @@ every file that was made and is still there, so that no copy of a recording stay
 temporary directory. A request that was being served then ends without an answer. A file that
 cannot be removed stays, with a warning in the server's log: Windows removes no file that a
 program has open, as a file is while it is being sent. A server that is killed outright leaves
-the file that it was making. Which file holds a moment is decided in one place, for the picture
-of the moment and for the recording that is played from it.
+the file that it was making. Which file holds a second is decided in one place, for its picture and
+for the recording that is played from it.
 
 ## Install and upgrade
 
@@ -1479,11 +1627,13 @@ Five things are added without changing JobOS:
   is loaded, and `jobos server engines` lists what is registered.
 - **Engines for text.** What reads the words out of a picture of the screen is an interface too
   ([The words on the screens](#the-words-on-the-screens)). A Python package names an engine in the
-  entry-point group `jobos.text_engines`, under the rules of the group for speech, and the module of
-  the engines takes the one that the setting `screen_text.engine` names. Nothing calls that module
-  yet, so the setting has no effect, the server does not check what it holds, and no command lists
-  what is registered. [`examples/jobos-text-engine-fixed`](examples/jobos-text-engine-fixed) is a
-  package to copy from.
+  entry-point group `jobos.text_engines`, under the rules of the group for speech, and the setting
+  `screen_text.engine` chooses one by the entry's name. The group is read once in a process, when an
+  engine is first asked for, and only the engine that the setting names is loaded. The server's own
+  process loads it as well, and asks it for its model and for what it lacks. A picture is read only
+  in the process that is started for the reading. No command lists what is registered. Where the
+  setting names an engine that is not there, the sentence that says so names those that are.
+  [`examples/jobos-text-engine-fixed`](examples/jobos-text-engine-fixed) is a package to copy from.
 - **Passes.** A pass is further work with the recordings, beside the pipelines of JobOS. A Python
   package names it in the entry-point group `jobos.passes`, and the setting `passes` names those
   that run, each with options of its own. The server runs each in a thread and gives it the
@@ -1528,11 +1678,12 @@ terminal on the server.
 **No third-party Python packages in the server and the uploader.** A recorder is installed on
 computers that have nothing else of ours; the fewer parts, the fewer ways for an install to fail.
 `ffmpeg` is the one program JobOS expects to find everywhere. Capture adds what the system makes
-necessary: GStreamer and the desktop's bindings on Wayland, a helper application on macOS. Speech
-recognition is the one thing JobOS does that takes a package, and it stays outside this rule: the
-package is optional, it is imported only when a transcript is made, and a program can take its
-place. A pass and a capture module come in packages that the person adds, for work or for a source
-of their own ([Extension points](#extension-points)), and nothing in JobOS needs one.
+necessary: GStreamer and the desktop's bindings on Wayland, a helper application on macOS.
+Recognition, of speech and of the words on the screens, is the one thing JobOS does that takes
+packages, and it stays outside this rule: the packages are optional, they are imported only in the
+process that makes a transcript or reads a picture, and a program can take the place of each. A pass
+and a capture module come in packages that the person adds, for work or for a source of their own
+([Extension points](#extension-points)), and nothing in JobOS needs one.
 
 **Sound is kept, video for as long as the server is set to, and everything else is derived.**
 Recognition and models improve; a transcript made today can be made again better next year only if
@@ -1543,7 +1694,7 @@ taking recordings there, and deletes none.
 **Meetings are found from the size of the sound, not from what is in it.** Finding them has to
 look at every recorded minute, and reading sizes decodes nothing. The price is the two limits
 named above: any sound that the computer plays counts, and a call on another device is not seen.
-Recognition, which is heavy, then runs only on the stretches that were found.
+Speech recognition, which is heavy, then runs only on the stretches that were found.
 
 ## Status
 
