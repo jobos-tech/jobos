@@ -135,7 +135,7 @@ class Taking(test_variables.VariablesCase):
                     self.assertEqual(str(said), f"line 4{says}")
                     self.assertEqual(said.more, {"revision": 1} if "already" in says else {})
 
-    def test_a_name_that_another_environment_spells_with_other_capitals_is_refused(self):
+    def test_two_names_that_differ_in_capitals_alone_are_refused_in_an_import(self):
         self.set("API_URL", "one", "default")
         said = self.refused((400, "bad_variable"), self.take, "Api_Url=one")
         self.assertEqual(str(said), "line 1: Api_Url differs from API_URL in default by its "

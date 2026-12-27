@@ -55,7 +55,8 @@ class SettleCase(test_variables.VariablesCase):
 
 
 class WhatWent(SettleCase):
-    def test_a_replaced_and_a_removed_value_is_in_no_file_once_the_log_is_empty(self):
+    def test_a_replaced_and_a_removed_value_is_in_no_file_of_the_records_once_the_log_is_empty(
+            self):
         first, second, third = "the-first-value", "the-second-value" * 700, "the-third-value"
         self.set("DB_HOST", first)
         self.assertEqual(self.in_files(first), ["server.db-wal"], "so the search finds a value")
@@ -121,7 +122,8 @@ class WhatWent(SettleCase):
 
 
 class ALogThatIsKept(SettleCase):
-    def test_a_reader_that_keeps_the_log_is_noted_and_the_next_settle_empties_it(self):
+    def test_a_reader_that_keeps_the_log_from_being_emptied_is_noted_and_the_next_settle_empties_it(
+            self):
         self.set("DB_HOST", "the-first-value")
         self.assertEqual((self.store.settle(), self.store.unsettled()), (True, False))
         reader = self.reader()

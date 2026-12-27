@@ -139,7 +139,8 @@ class VariablesCase(test_changes.RecordsCase):
 
 
 class WhatIsKept(VariablesCase):
-    def test_a_value_with_quotes_spaces_line_breaks_and_other_scripts_comes_back_byte_by_byte(self):
+    def test_a_value_with_quotes_spaces_line_breaks_and_other_scripts_comes_back_byte_for_byte(
+            self):
         for number, value in enumerate((VALUE, "", " ", "'one'", "x" * 12_288, "\x01\x7f"), 1):
             name = f"QUERY_{number}"
             self.assertEqual(self.set(name, value), "added")
