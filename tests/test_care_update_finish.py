@@ -704,6 +704,22 @@ class Helper(Finishing):
         self.finish()
         self.assertEqual((self.built(), self.events), ("a build\n", ["end client", "start client"]))
 
+    def test_no_recording_is_ended_for_a_build_that_cannot_be_made(self):
+        """Without Apple's tools the command says what is missing, and is not finished."""
+        self.put()
+        for by in ("entry", "hand"):
+            with self.subTest(by=by):
+                self.set_up(by=by)
+                with mock.patch.object(macos_build, "_has_tools", return_value=False):
+                    _, err = self.fails()
+                self.assertIn("this Mac has none. Install them with `xcode-select --install`, then "
+                              "run this again.", err)
+                self.assertEqual((self.built(), self.events), ("an older build\n", []))
+                self.forget()
+        self.set_up()
+        self.finish()
+        self.assertEqual((self.built(), self.events), ("a build\n", ["end client", "start client"]))
+
     def test_a_build_after_which_the_person_left_the_question_of_macos_is_done(self):
         self.put()
         self.updated()

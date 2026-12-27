@@ -515,6 +515,14 @@ def _helper() -> Path | None:
     return Path(found) if app and app.name == macos.BUNDLE and os.path.exists(found) else None
 
 
+def _can_build() -> bool:
+    """Whether Apple's tools for a build of the helper application are on this Mac. No recording is
+    ended for a build that cannot be made."""
+    from jobos.client.recorder import macos_build
+
+    return macos_build._has_tools()
+
+
 def _built(program: Path) -> dict:
     """What is noted of an application that was built: which build it is, and from which sources
     it was made, those of the JobOS that runs."""
@@ -564,8 +572,10 @@ class _Finish:
         """What was found to be of the installed JobOS already."""
         self.helper = _helper()
         self.helper_note = dirs.state / "helper.json"
-        self.helper_is_ours = self.helper is not None and (
-            files.read_json(self.helper_note) == _built(self.helper))
+        self.helper_is_older = self.helper is not None and (
+            files.read_json(self.helper_note) != _built(self.helper))
+        """Whether the Mac's helper application is not noted to be made from this JobOS."""
+        self.can_build = self.helper_is_older and _can_build()
 
     def run(self, copy: bool) -> int:
         """Take every step, and return the status of the command. The records are copied where
@@ -607,9 +617,9 @@ class _Finish:
 
     def is_behind(self, role: str) -> bool:
         """Whether a role has to be started again: it is not known to run from the installed
-        JobOS, or it is the recorder and the application that it works through is to be built."""
+        JobOS, or it is the recorder and the application that it works through is built again."""
         return (not _is(self.found.roles[role].jobos, self.found.installed)
-                or role == "client" and self.helper is not None and not self.helper_is_ours)
+                or role == "client" and self.can_build)
 
     def fails(self, said: str) -> None:
         self.whole = False
@@ -701,11 +711,12 @@ class _Finish:
         from jobos.client.recorder import macos, macos_build
 
         app = macos.bundle(str(self.helper))
-        if self.helper_is_ours:
+        if not self.helper_is_older:
             self.same.append(f"the helper application at {app}")
             return
         with self.trying(f"the helper application at {app} could not be built again"):
-            if autostart.runs("client"):
+            # Where the tools are missing, the build looks for them first and says so.
+            if self.can_build and autostart.runs("client"):
                 print(f"The helper application at {app} is not known to be made from this JobOS, "
                       "and it is not replaced while a recorder runs. To have it built again, end "
                       "the recorder with `jobos client stop`, run `jobos update --finish`, and "
