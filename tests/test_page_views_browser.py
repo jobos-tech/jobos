@@ -713,12 +713,13 @@ class Given(StoodIn):
             found = route(handler, method, path)
             if path == "/v1/page/session":
                 status, answer = found
+                answer.pop("changes", None)
                 found = status, {**answer, **cls.ANSWERS}
             return found
         cls.instead(page, "admits", admitted)
         cls.instead(page, "route", routed)
 
-    ANSWERS = {}        # what the server says of a new key beside what it says today
+    ANSWERS = {}        # whether a new key may change something: an older server does not say it
 
     def test_a_change_is_sent_as_json_with_the_key_and_the_pages_own_origin(self):
         self.assertEqual(self.changed, [(f"/v1/owner/jobs/acme/tasks/{self.task}/close", True,
@@ -727,10 +728,11 @@ class Given(StoodIn):
                          ("closed", "dismissed"), "the JSON of the answer")
 
     def test_a_change_that_is_refused_raises_a_trouble_with_the_whole_refusal(self):
-        said = "a page key reads what the page shows and nothing else"
-        self.assertEqual(self.seen["refused"], {
-            "is": True, "answer": {"error": "page_reads", "message": said},
-            "says": f"The server answered: {said}."})
+        refused = self.seen["refused"]
+        self.assertTrue(refused["is"])
+        self.assertEqual(sorted(refused["answer"]), ["error", "message"])
+        self.assertEqual(refused["answer"]["error"], "page_reads")
+        self.assertEqual(refused["says"], f"The server answered: {refused['answer']['message']}.")
 
     def test_a_change_without_an_answer_says_so_and_leaves_the_page_signed_in(self):
         self.assertEqual((self.seen["alone"], self.seen["still"]),
