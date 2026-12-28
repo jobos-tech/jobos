@@ -483,17 +483,13 @@ class Set(CommandCase):
 
     def test_set_takes_no_value_as_an_argument(self):
         """And it does not repeat one that was given to it."""
-        for name in ("get", "unset", "set"):
-            code, out, err = self.run_command(name, "acme", "DB_HOST=hidden-in-this", typed="")
-            self.assertEqual((code, out), (2, ""))
-            self.assertNotIn("idden", err)
-            self.assertIn(f"jobos server env {name}: error: ", err)
-        for words in (("hidden-in-this",), ("--replace=hidden-in-this",), ("-x-hidden-in-this",),
-                      ("--", "hidden-in-this"), ("--value", "hidden-in-this"),
-                      ("--env", "dev", "hidden-in-this", "--replace")):
+        for words in (("DB_HOST=hidden-in-this",), ("DB_HOST", "hidden-in-this"),
+                      ("DB_HOST", "--replace=hidden-in-this"), ("DB_HOST", "-x-hidden-in-this"),
+                      ("DB_HOST", "--", "hidden-in-this"), ("DB_HOST", "--value", "hidden-in-this"),
+                      ("DB_HOST", "--env", "dev", "hidden-in-this", "--replace")):
             with self.subTest(words=words):
                 before = self.rows()
-                code, out, err = self.run_command("set", "acme", "DB_HOST", *words, typed="")
+                code, out, err = self.run_command("set", "acme", *words, typed="")
                 self.assertEqual((code, out), (2, ""))
                 self.assertNotIn("idden", err)
                 self.assertEqual(err[err.index("jobos server env set: error: "):], (
@@ -611,6 +607,66 @@ class Unset(CommandCase):
         self.assertEqual((code, err.getvalue()), (1, "jobos: dev/DB_HOST has another value by now "
                                                      "than the one that you were shown\n"))
         self.assertEqual(self.held(), ("from the page", ""))
+
+
+class NotTaken(CommandCase):
+    """What a command does not take can be a value that somebody typed in the wrong place."""
+
+    TAKES = "this takes what stands above, no more and no less, and no value of a variable"
+    GROUP = ("ACTION is one of list, get, set, unset, import, dotenv, run: `jobos server env "
+             "--help` says what each does")
+    WHOLE = {"list": ("acme", "dev"), "get": ("acme", "DB_HOST"), "unset": ("acme", "DB_HOST"),
+             "import": ("acme", "given"), "dotenv": ("acme",)}
+
+    def not_taken(self, says, *words):
+        """See that these words are refused with a usage and this sentence, and not repeated."""
+        with self.subTest(words=words):
+            before = self.rows()
+            code, out, err = self.run_command(*words, typed="")
+            self.assertEqual((code, out), (2, ""))
+            self.assertNotIn("idden", err)
+            self.assertTrue(err.startswith("usage: jobos server env"), err)
+            self.assertTrue(err.endswith(f": error: {says}\n"), err)
+            self.assertEqual(self.rows(), before)
+
+    def test_no_command_repeats_what_it_does_not_take(self):
+        for name, whole in self.WHOLE.items():
+            for more in (("hidden-in-this",), ("--value", "hidden-in-this"),
+                         ("--value=hidden-in-this",), ("--", "hidden-in-this")):
+                self.not_taken(self.TAKES, name, *whole, *more)
+            self.not_taken(self.TAKES, name)
+        for name, option in (("list", "--json"), ("unset", "--yes"), ("import", "--replace"),
+                             ("import", "--dry-run")):
+            self.not_taken(self.TAKES, name, *self.WHOLE[name], f"{option}=hidden-in-this")
+
+    def test_a_value_behind_a_name_is_not_repeated_wherever_a_name_can_stand(self):
+        """`env NAME=value PROGRAM` and `docker run --env NAME=value` are what people know."""
+        given = "DB_HOST=hidden-in-this"
+        for words in (("list", given), ("list", "acme", given), ("get", given, "DB_HOST"),
+                      ("get", "acme", given), ("get", "acme", "DB_HOST", "--env", given),
+                      ("unset", given, "DB_HOST"), ("unset", "acme", given),
+                      ("unset", "acme", "DB_HOST", "--env", given), ("import", given, "given"),
+                      ("import", "acme", "given", "--env", given), ("dotenv", given),
+                      ("dotenv", "acme", "--env", given)):
+            self.not_taken(self.TAKES, *words)
+        for words in (("set", given, "DB_HOST"), ("set", "acme", "DB_HOST", "--env", given),
+                      ("run", given, "--", "tool"), ("run", "acme", given, "--", "tool"),
+                      ("run", "acme", "--env", given, "--", "tool")):
+            code, out, err = self.run_command(*words, typed="")
+            self.assertEqual((code, out), (2, ""))
+            self.assertIn(f"jobos server env {words[0]}: error: this takes a job", err)
+            self.assertNotIn("idden", err)
+
+    def test_who_forgets_the_job_is_told_so_before_any_other_word_is_looked_at(self):
+        for name in ("get", "set", "unset", "import"):
+            self.assertEqual(self.refused(name, "DB_HOST", "hidden-in-this", typed=""),
+                             "there is no job called DB_HOST")
+            self.assertEqual(self.asked, [])
+
+    def test_what_stands_in_the_place_of_the_action_is_not_repeated(self):
+        for words in ((), ("DB_HOST=hidden-in-this",), ("--value=hidden-in-this", "list", "acme"),
+                      ("--value", "hidden-in-this")):
+            self.not_taken(self.GROUP, *words)
 
 
 class Import(CommandCase):
@@ -1153,8 +1209,19 @@ class NoValueAnywhere(CommandCase):
         broken = UnicodeDecodeError("utf-8", f"{self.HELD}\u00e9".encode("latin-1"),
                                     len(self.HELD), len(self.HELD) + 1, "unexpected end of data")
         yield ("set", "acme", "DB_HOST", "--env", "dev"), {"typed": "", "hidden": broken}
-        yield ("set", "acme", "DB_HOST", "--env", "dev", self.HELD), {}
-        yield ("set", "acme", f"DB_HOST={self.HELD}"), {}
+        for words in (("set", "acme", "DB_HOST"), ("list", "acme", "dev"),
+                      ("get", "acme", "DB_HOST"), ("unset", "acme", "DB_HOST"),
+                      ("import", "acme", self.lines), ("dotenv", "acme"), ("run", "acme"), ()):
+            yield (*words, self.HELD), {}
+            yield (*words, f"--value={self.HELD}"), {}
+        for name in ("get", "set", "unset"):
+            yield (name, "acme", f"DB_HOST={self.HELD}"), {}
+            yield (name, "DB_HOST", self.HELD), {}
+        for words in (("get", "acme", "DB_HOST"), ("set", "acme", "DB_HOST"), ("list", "acme"),
+                      ("unset", "acme", "DB_HOST"), ("import", "acme", self.lines),
+                      ("dotenv", "acme"), ("run", "acme")):
+            yield (*words, *(("--env",) if words[0] != "list" else ()), f"DB_HOST={self.HELD}",
+                   *(("--", "tool") if words[0] == "run" else ())), {}
         yield ("set", "acme", "db_host", "--env", "dev", "--file", self.given), {}
         yield ("set", "acme", "DB_HOST", "--env", "dev", "--replace", "--description", "a host",
                "--file", self.given), {}

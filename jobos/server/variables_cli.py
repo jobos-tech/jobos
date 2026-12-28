@@ -73,8 +73,8 @@ nothing."""
 
 
 class _Parser(argparse.ArgumentParser):
-    """The parser of a command on whose line somebody can type a value. It answers whatever it does
-    not take with the sentence `says`, where there is one: those of argparse repeat what was
+    """The parser of a command on whose line somebody can type a value. Below the usage it answers
+    whatever it does not take with the sentence `says`, because those of argparse repeat what was
     typed.
 
     With `starts` everything behind `--` is a program and what it is given, options too. It is taken
@@ -82,7 +82,7 @@ class _Parser(argparse.ArgumentParser):
     that one as those of the command.
     """
 
-    says: str | None = None
+    says = "this takes what stands above, no more and no less, and no value of a variable"
     starts = False
 
     def parse_known_args(self, args=None, namespace=None):
@@ -91,21 +91,22 @@ class _Parser(argparse.ArgumentParser):
             at = args.index("--") if "--" in args else len(args)
             args, program = args[:at], args[at + 1:]
         namespace, left = super().parse_known_args(args, namespace)
-        if self.says and (left or self.starts and not any(program[:1])):
-            self.error(self.says)
+        if left or self.starts and not any(program[:1]):
+            self.error("")
         if self.starts:
             namespace.program = program
         return namespace, left
 
     def error(self, message):
-        super().error(self.says or message)
+        super().error(self.says)
 
 
 def _name(typed: str) -> str:
-    """The name of a variable as it is typed. Whether one can be called so is for the records to
-    say, but not of `NAME=value`: their sentence shows the name."""
+    """The name of a job, an environment or a variable as it is typed. Whether there is one is for
+    the records to say, but not of `NAME=value`, which `env` and `docker run --env` take: their
+    sentence shows the name. None of the three can hold the sign."""
     if "=" in typed:
-        raise argparse.ArgumentTypeError("the name stands here alone, without a value")
+        raise ValueError("a value stands behind the name")
     return typed
 
 
@@ -116,20 +117,20 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                                          "and addresses that its tools read",
                              description=f"{WHO}\n\n{USE}",
                              formatter_class=argparse.RawDescriptionHelpFormatter)
-    env_actions = env.add_subparsers(dest="env_action", metavar="ACTION", required=True,
-                                     parser_class=_Parser)
+    env.__class__ = _Parser     # `actions` makes others, and `env` makes its commands like itself
+    env_actions = env.add_subparsers(dest="env_action", metavar="ACTION", required=True)
 
     listing = env_actions.add_parser(
         "list", help="list the variables of each environment of a job, without their values")
-    listing.add_argument("job")
-    listing.add_argument("environment", nargs="?", metavar="ENVIRONMENT",
+    listing.add_argument("job", type=_name)
+    listing.add_argument("environment", nargs="?", metavar="ENVIRONMENT", type=_name,
                          help="list what a tool gets that asks for this environment, and which "
                               "environment each variable comes from")
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(run=guarded(_list))
 
     get = env_actions.add_parser("get", help="print the value that a tool gets for a name")
-    get.add_argument("job")
+    get.add_argument("job", type=_name)
     get.add_argument("name", metavar="NAME", type=_name)
     _environment(get)
     get.set_defaults(run=guarded(_get))
@@ -139,7 +140,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     setting.says = ("this takes a job, the name of a variable and the options above, and no value: "
                     "the list of running programs and the history of a shell would keep it. Leave "
                     "the value out to be asked for it, or name a file that holds it with --file")
-    setting.add_argument("job")
+    setting.add_argument("job", type=_name)
     setting.add_argument("name", metavar="NAME", type=_name)
     _environment(setting)
     setting.add_argument("--description", metavar="TEXT",
@@ -153,7 +154,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     setting.set_defaults(run=guarded(_set))
 
     unset = env_actions.add_parser("unset", help="remove a variable")
-    unset.add_argument("job")
+    unset.add_argument("job", type=_name)
     unset.add_argument("name", metavar="NAME", type=_name)
     _environment(unset)
     unset.add_argument("--yes", action="store_true", help="remove it without asking")
@@ -165,7 +166,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                     "value is everything behind the first = of a line, quotes and blanks too. "
                     "Empty lines and lines that begin with # are passed over, and of a name that "
                     "comes twice the later line counts.")
-    importing.add_argument("job")
+    importing.add_argument("job", type=_name)
     importing.add_argument("file", metavar="FILE",
                            help="the file, which is UTF-8; - is the standard input")
     _environment(importing)
@@ -178,7 +179,7 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
 
     dotenv = env_actions.add_parser(
         "dotenv", help="write the variables that a tool gets as a file of lines NAME=value")
-    dotenv.add_argument("job")
+    dotenv.add_argument("job", type=_name)
     _environment(dotenv)
     dotenv.set_defaults(run=guarded(_dotenv))
 
@@ -191,13 +192,16 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     start.says = ("this takes a job and the options above, then `--`, and behind it the program to "
                   "start with everything that it is given. A variable is set with `jobos server "
                   "env set`")
-    start.add_argument("job")
+    start.add_argument("job", type=_name)
     _environment(start)
     start.set_defaults(run=guarded(_run))
 
+    env.says = (f"ACTION is one of {', '.join(env_actions.choices)}: `jobos server env --help` "
+                "says what each does")
+
 
 def _environment(command: argparse.ArgumentParser) -> None:
-    command.add_argument("--env", metavar="ENVIRONMENT", default=DEFAULT,
+    command.add_argument("--env", metavar="ENVIRONMENT", default=DEFAULT, type=_name,
                          help=f"the environment, such as dev or prod (default: {DEFAULT})")
 
 
@@ -267,14 +271,14 @@ def _get(args: argparse.Namespace) -> int:
 
 
 def _set(args: argparse.Namespace) -> int:
-    # Before a value is typed for nothing.
-    wrong = variables.bad_name(args.name) or variables.bad_environment(args.env)
-    if wrong:
-        raise ValueError(wrong)
     what, terminal = f"{args.env}/{args.name}", _terminal()
     # A value from the standard input has taken the place where an answer would be typed.
     asks = terminal.interactive() and args.file != "-"
     with _records(args.job) as store:
+        # Before a value is typed for nothing.
+        wrong = variables.bad_name(args.name) or variables.bad_environment(args.env)
+        if wrong:
+            raise ValueError(wrong)
         kept = store.variables
         try:
             there, revision = kept.value(args.job, args.env, args.name)
@@ -333,9 +337,9 @@ def _unset(args: argparse.Namespace) -> int:
 
 
 def _import(args: argparse.Namespace) -> int:
-    text = _read(args.file, IMPORT_BYTES, "a file to import has 4 MiB at the most")
-    entries = variables.read(text)
     with _records(args.job) as store:
+        text = _read(args.file, IMPORT_BYTES, "a file to import has 4 MiB at the most")
+        entries = variables.read(text)
         there = {one["name"]: one["variables"] for one in store.variables.listed(args.job)}
         seen = {one["name"]: one["revision"] for one in there.get(args.env, [])}
         try:
