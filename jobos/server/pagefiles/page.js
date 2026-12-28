@@ -41,6 +41,8 @@ const VIEWS = [
   { name: "timeline", label: "Timeline", file: "./timeline.js", words: ["day", "client", "at"],
     lasting: ["day"] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
+  { name: "variables", label: "Environment variables", file: "./variables.js",
+    words: ["environment"], lasting: [] },
   { name: "computers", label: "Computers", file: "./computers.js", words: [], lasting: [] },
   { name: "settings", label: "Settings", file: "./settings.js", words: [], lasting: [] }
 ];
@@ -63,7 +65,8 @@ const ADDRESSES = {
   close: "/v1/owner/jobs/{job}/tasks/{task}/close",
   settings: "/v1/owner/jobs/{job}/settings",
   save: "/v1/owner/jobs/{job}/settings",
-  changes: "/v1/owner/jobs/{job}/changes"
+  changes: "/v1/owner/jobs/{job}/changes",
+  variables: "/v1/owner/jobs/{job}/variables"
 };
 
 /* The name under which the storage of this tab keeps the key. */

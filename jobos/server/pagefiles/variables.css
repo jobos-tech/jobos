@@ -1,0 +1,55 @@
+/* The view of a job's environment variables: a card for each environment, and in it a line for each
+   variable. The colors and the type are those of `page.css`. */
+
+.environment {
+  max-width: 60rem;
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--surface);
+}
+
+.environment > p:not(.hint) {
+  margin-top: 0.75rem;
+}
+
+.environment ul {
+  margin-top: 0.75rem;
+}
+
+/* The name, whether the value is empty and the day of the last change stand in one row, the day at
+   its end, and the description under them. */
+.variable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.75rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.variable .called {
+  font: 600 0.9375rem var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.variable .empty,
+.variable .day {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.variable .day {
+  margin-left: auto;
+}
+
+.variable .about {
+  flex: 1 1 100%;
+  max-width: 46rem;
+  overflow-wrap: anywhere;
+}
+
+.variable .about:empty {
+  display: none;
+}

@@ -41,6 +41,8 @@ SIZES = {
     "timeline.js": 40_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
+    "variables.css": 2_000,
+    "variables.js": 9_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -281,7 +283,6 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("session"), "/v1/page/session")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = ("/v1/owner/jobs/acme/search", "/v1/owner/jobs/acme/text",
-                 "/v1/owner/jobs/acme/variables",
                  )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
@@ -363,11 +364,13 @@ class Files(unittest.TestCase):
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
                          ["button, source, denied, aloud", "button, code, denied, page.aloud",
                           "button, words, denied, page.aloud",
+                          "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud"])
         # The texts: the words of a draft as the server gave them, the command that dismisses a
-        # task, made of the job and the task's number, and those of the view of the computers. Of a
-        # computer they have the identifier of its pairing, which the server made, and nothing that
-        # it said of itself. The first two of that view stand in sentences and have no button.
+        # task, made of the job and the task's number, the one that starts a program with the
+        # variables of the job, and those of the view of the computers. Of a computer they have the
+        # identifier of its pairing, which the server made, and nothing that it said of itself. The
+        # first two of that view stand in sentences and have no button.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[2:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',
@@ -375,6 +378,8 @@ class Files(unittest.TestCase):
         self.assertIn("put(row.draft.words, task.draft);", self.script)
         self.assertIn('const command = make("code", "", "jobos server dismiss " + '
                       'page.job().slug + " " + number);', self.script)
+        self.assertIn('put(parts.command, "jobos server env run " + page.job().slug + ',
+                      self.script)
         for other in ("readText", "clipboard.read", "clipboardData", "ClipboardItem",
                       "execCommand", '"paste"', '"copy"', '"cut"', "onpaste", "oncopy"):
             with self.subTest(other=other):
