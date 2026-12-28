@@ -1636,7 +1636,7 @@ class HolderProgram(unittest.TestCase):
 
 
 HOLDER_LOOP = """
-import os, socket, sys
+import os, signal, socket, sys
 from unittest import mock
 from gi.repository import GLib
 from jobos.client.recorder import linux
@@ -1655,8 +1655,10 @@ portal.bus.send_message_with_reply.side_effect = lambda message, whom, *_, **__:
     lambda: whom(mock.Mock(get_args_list=list)))
 # Said from inside the loop, when the signals are already being listened for.
 GLib.idle_add(lambda: print("serving", flush=True))
-if sys.argv[2:] == ["closed"]:
+if "closed" in sys.argv[2:]:
     GLib.idle_add(lambda: portal.bus.add_signal_receiver.call_args.args[0]({}))
+if "stopped" in sys.argv[2:]:
+    GLib.idle_add(lambda: os.kill(os.getpid(), signal.SIGTERM))
 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
     server.bind(sys.argv[1])
     server.listen()
@@ -1727,6 +1729,10 @@ class HolderLoop(unittest.TestCase):
 
     def test_the_desktop_ending_the_session_is_told_apart(self):
         holder, _ = self.serving("closed")
+        self.assertEqual(self.outcome(holder), "closed")
+
+    def test_the_end_of_the_session_is_told_also_where_a_stop_follows_it_at_once(self):
+        holder, _ = self.serving("closed", "stopped")
         self.assertEqual(self.outcome(holder), "closed")
 
 

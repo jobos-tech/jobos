@@ -46,8 +46,9 @@ QUESTIONS = {DISPLAY_CONFIG: ("org.freedesktop.DBus.Properties", "Get",
 """How each service that knows of a dark screen is asked: the interface, the method and its
 arguments. A question in any other form gets an error."""
 
-MUTE = object()
-"""What a service says that is on the bus and does not answer."""
+MUTE, LOST = object(), object()
+"""What a service says that is on the bus and does not answer, and what is heard of one whose
+question the bus never gives up either."""
 
 
 class Killed(BaseException):
@@ -209,7 +210,9 @@ class World:
         self.asked.append((self.seconds, message, timeout_s))
         said = self.says.get(message.to)
         said = said(self.seconds) if callable(said) else said
-        if said is MUTE:
+        if said is LOST:
+            pass
+        elif said is MUTE:
             self.later(timeout_s, whom, Reply("Did not receive a reply."))
         elif said is None or (message.interface, message.method,
                               message.arguments) != QUESTIONS[message.to]:
@@ -450,11 +453,69 @@ class WhyAShareEnded(Holding):
         self.assertEqual(self.why(), "")
         self.server.accept.assert_not_called()
 
-    def test_a_holder_that_is_told_to_stop_does_so_without_looking_for_a_reason(self):
-        self.world.at(10, self.world.close_share)
-        self.world.at(10.2, self.world.signal, signal.SIGTERM)
+    def test_a_request_to_stop_does_not_keep_the_holder_from_saying_why(self):
+        """The supervisor ends its holder for a pause. The person, or the desktop, can have ended
+        the share a moment before that, and nobody else would tell the supervisor."""
+        for says, why in ((False, ""), (True, "dark")):
+            with self.subTest(why):
+                self.setUp()
+                self.world.says = {GNOME: says}
+                self.world.at(10.2, self.world.signal, signal.SIGTERM)
+                self.assertEqual(self.why(), why)
+                self.assertEqual(self.world.opened, [0.03])
+
+    def assertStopsWithoutAWord(self, seconds):
+        """The holder ends at that second and has said no more than that its share was open."""
         self.assertEqual([answer for _, answer in self.hold()], [{"consent": "granted"}])
-        self.assertEqual(self.world.seconds, 10.2)
+        self.assertEqual(self.world.seconds, seconds)
+
+    def test_a_holder_whose_share_is_open_stops_at_once_and_without_a_word(self):
+        self.world.at(10.2, self.world.signal, signal.SIGTERM)
+        self.assertStopsWithoutAWord(10.2)
+        self.assertEqual(self.world.asked, [])
+
+    def test_of_an_end_and_a_stop_in_one_pass_of_the_loop_the_first_one_counts(self):
+        """GLib serves every source that has something to say in a pass, also after the loop was
+        told to quit. A share that ends once the holder was told to stop was ended by whoever told
+        it to, and the supervisor is not to take that for the person."""
+        def both(first, second):
+            first()
+            second()
+
+        def stop():
+            self.world.signal(signal.SIGTERM)
+
+        self.world.at(10, both, stop, self.world.close_share)
+        self.assertStopsWithoutAWord(10)
+        self.assertEqual(self.world.asked, [])
+        self.setUp()
+        self.world.at(10, both, self.world.close_share, stop)
+        self.assertEqual(self.hold()[1:], [(11.0, {"closed": True, "why": ""})])
+
+    def test_an_end_that_comes_with_a_request_for_a_new_share_is_told(self):
+        """The request ends no share before the pass is over, so this end is the desktop's. The loop
+        is at its end by then, and nobody can be asked for a reason."""
+        def both():
+            self.world.signal(signal.SIGHUP)
+            self.world.close_share()
+
+        self.world.at(10, both)
+        self.assertEqual(self.hold()[1:], [(10.0, {"closed": True, "why": ""})])
+        self.assertEqual(self.world.opened, [0.03])
+
+    def test_a_holder_that_is_told_to_stop_looks_for_a_reason_for_two_seconds_at_most(self):
+        """A witness that does not answer costs a second. What it takes beyond that is not waited
+        for: the supervisor would kill the holder a second later."""
+        self.world.says = {GNOME: MUTE}
+        self.world.at(10.2, self.world.signal, signal.SIGTERM)
+        self.assertEqual(self.why(seconds=12.0), "")
+        for stopped in (10.0, 10.2, 11.7):
+            with self.subTest(stopped):
+                self.setUp()
+                self.world.says = {GNOME: LOST}
+                self.world.at(10, self.world.close_share)
+                self.world.at(stopped, self.world.signal, signal.SIGTERM)
+                self.assertStopsWithoutAWord(stopped + 2)
 
 
 class DarkScreens(Holding):

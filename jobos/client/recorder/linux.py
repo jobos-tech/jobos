@@ -515,8 +515,10 @@ class Capture:
         self.asking = request
         self.portal = "closed"
 
-    def close(self) -> None:
-        """End the holder and with it the share."""
+    def close(self) -> list[dict]:
+        """End the holder and with it the share. Returns what the holder had said by its end and
+        nobody had read, oldest first."""
+        said = []
         if self.holder:
             self.holder.terminate()
             try:
@@ -524,12 +526,28 @@ class Capture:
             except subprocess.TimeoutExpired:
                 self.holder.kill()
                 self.holder.wait()
+            said = self._unread(self.holder.stdout)
             self.holder.stdout.close()
             self.holder = None
             self.socket.unlink(missing_ok=True)
         self.asking = ""
         self.waiting = False
         self.portal = "closed"
+        return said
+
+    @staticmethod
+    def _unread(pipe) -> list[dict]:
+        """The answers that a holder which has ended left in its pipe. Nothing is waited for."""
+        said = []
+        while select.select([pipe], [], [], 0)[0]:
+            line = pipe.readline()
+            if not line:
+                break
+            try:
+                said.append(json.loads(line))
+            except ValueError:
+                pass    # it was killed in the middle of the line
+        return said
 
     def _failed(self, error: str, request: str) -> None:
         self.close()
@@ -622,7 +640,13 @@ class Capture:
             # The request was withdrawn or replaced while its dialog was open.
             self.close()
         if self.holder and not wanted and not self.asking:
-            self.close()
+            ended = [answer for answer in self.close() if answer.get("closed")]
+            # The person can have ended the share a moment before a pause that is not theirs. That
+            # of a deletion ends by itself, and unheard, the share would be opened again then. On
+            # a locked screen it was the lock, which can be over by the time at which
+            # `_closed_by_whom` looks.
+            if ended and self.gate == "paused" and not self.locked:
+                self._outside_close(ended[0].get("why", ""))
         if self.waiting and request:
             # Somebody asks for the dialog and is at the screen, so it is not waited for.
             self.close()
@@ -741,6 +765,9 @@ class Capture:
                               "consent_needed" (a person has to allow the share, or its last
                               opening failed, as `error` says; the word then stays until an
                               opening succeeds)
+            share_ended       whether the desktop has just ended the share and it is not decided
+                              yet whether the person did it, which pauses the recording. `gate`
+                              says so as well, unless recording is paused by then
             error             the last fault, "" without one
             updated_at        when this report was made
         """
@@ -757,6 +784,7 @@ class Capture:
                 "consent": "not_needed" if kind == "x11" else self.consent,
                 "consent_request": self.answered, "portal": self.portal,
                 "last_picture_at": self.last_picture, "gate": self.gate,
+                "share_ended": bool(self.closed_at),
                 "error": self.error, "updated_at": time.time()}
 
     def write_status(self, report: dict) -> None:
@@ -797,6 +825,11 @@ DISPLAYS_SECONDS = 2
 the two within hundredths of a second, in either order. The time is short on purpose: most changes
 end no share, as when a second monitor is plugged in, and none of those may excuse a stop that
 the person makes soon after."""
+
+LAST_LOOK_SECONDS = 2
+"""How long a holder that is told to stop may still look for what explains the end of its session.
+A look takes a second, and another one where a witness does not answer. The supervisor kills a
+holder that has not ended after three (`Capture.close`)."""
 
 
 class Portal:
@@ -982,9 +1015,15 @@ class Portal:
         After "closed", `why` is "dark" if the screen was dark, "displays" if the arrangement of
         the screens changed, and "" if the desktop says nothing that explains the end. It says
         some of this only after the end, so it is asked at once and again a second later.
+
+        A signal that comes in between changes nothing any more: the supervisor is to hear of the
+        end, and why, also where it ends the holder for a pause that began in the same moment. A
+        holder that is told to stop then does so once it knows why, or without a word after
+        `LAST_LOOK_SECONDS`. One that is told to stop while its session is open stops at once, and
+        what ends the session after that is not told: it is the doing of whoever stops the holder.
         """
         loop = self.glib.MainLoop()
-        outcome = "stop"
+        outcome = None
         ended = changed = None  # when the session ended, and when the screens last changed
         rearranged = False
         dark = []
@@ -995,6 +1034,8 @@ class Portal:
 
         def closed(*_):
             nonlocal outcome, ended
+            if outcome == "stop":
+                return      # in the pass of the loop in which that was told, which is its last
             outcome, ended = "closed", time.monotonic()
             # A feeder that comes now waits for its connection until this program ends. There is
             # no stream left to connect it to.
@@ -1022,10 +1063,16 @@ class Portal:
             return True
 
         def stop():
+            if outcome == "closed":
+                glib.timeout_add(1000 * LAST_LOOK_SECONDS, stop_now)
+            else:
+                stop_now()
+            return True
+
+        def stop_now():
             nonlocal outcome
             outcome = "stop"
             loop.quit()
-            return True
 
         def connect(*_):
             try:
@@ -1054,7 +1101,7 @@ class Portal:
             for source in sources:
                 glib.source_remove(source)
         self.why = "dark" if any(dark) else "displays" if rearranged else ""
-        return outcome
+        return outcome or "stop"
 
     def close(self) -> None:
         if self.session:

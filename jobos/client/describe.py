@@ -53,6 +53,12 @@ PAUSED_FOR_A_DELETION = ("Recording is paused for a deletion. The recorder ends 
 """What is said of a pause that is in force, of the person's own and of one that a deletion has
 made (`deletions.pauses`)."""
 
+SHARE_ENDED = ("The share of the screen has just ended. If you ended it yourself, recording stays "
+               "paused, and `jobos client resume` allows it again. Otherwise it goes on in a few "
+               "seconds.")
+"""What is said after a deletion where the recorder has yet to decide whose doing the end of the
+share was."""
+
 _TAKES_A_PAUSE = ("recording", "consent_needed", "locked", "dark", "opening", "share_ended")
 """The gates that become `paused` once the recorder has looked again after a pause. A computer
 that is not paired, and one at whose screen nobody is logged in, keep their gate through a

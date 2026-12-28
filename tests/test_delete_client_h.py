@@ -4,14 +4,16 @@ for a deletion. The pause is the person's from then on, and the end of the delet
 The desktop, the holder of the share and the supervisor are the stand-ins of the recorder's own
 tests. Nothing here looks at this computer's screen or starts a recorder."""
 
+import os
+import signal
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import paths
+from jobos import files, paths
 from jobos.client import pairing
-from jobos.client.recorder import macos
+from jobos.client.recorder import linux, macos
 from tests import care_client_support as support
 from tests import test_recorder_macos as on_macos
 from tests import test_recorder_wayland as on_wayland
@@ -20,6 +22,11 @@ T0, NOW = support.T0, support.NOW
 
 DELETION = "0123456789abcdef" * 2
 """The identifier of a deletion, which the flag of its pause holds."""
+
+GOES_ON = "Recording goes on.\n"
+SHARE_ENDED = ("The share of the screen has just ended. If you ended it yourself, recording stays "
+               "paused, and `jobos client resume` allows it again. Otherwise it goes on in a few "
+               "seconds.\n")
 
 
 class TheStop:
@@ -68,6 +75,190 @@ class OnWayland(TheStop, on_wayland.Passes):
         self.capture.closed_at = time.monotonic() - 1
         self.assertEqual(self.tick()["gate"], "paused")
         self.assertEqual(pairing.whose_pause(self.dirs), DELETION)
+
+
+class InOnePass(on_wayland.Passes):
+    """A deletion pauses recording before the recorder has read that the share has ended. The pass
+    that ends the holder for the pause is the last that can learn of it."""
+
+    def setUp(self):
+        super().setUp()
+        self.dirs = paths.Dirs(self.root, self.root, Path(self.cfg["state_dir"]))
+        self.recording()
+
+    def pauses(self):
+        """The first pass of the recorder in the pause of a deletion. It ends the writers and the
+        holder."""
+        holder = self.capture.holder
+        self.assertTrue(pairing.pause_for(self.dirs, DELETION))
+        self.assertEqual(self.tick()["gate"], "paused")
+        self.assertEqual(holder.signals[-1], signal.SIGTERM)
+        self.assertIsNone(self.capture.holder)
+        self.assertFalse(any(writer.alive() for writer in self.writers))
+
+    def judges(self):
+        """The first pass that is more than three seconds after the end of the share."""
+        self.assertNotEqual(self.capture.closed_at, 0)
+        self.capture.closed_at = time.monotonic() - 1
+        return self.tick()
+
+    def assertKept(self):
+        """The person's stop is in force after the deletion, and nothing was recorded since."""
+        self.assertEqual(pairing.whose_pause(self.dirs), "")
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.assertEqual(self.tick()["gate"], "paused")
+        self.assertEqual(pairing.whose_pause(self.dirs), "")
+        self.assertEqual(len(self.holders), 1)
+
+    def assertRecordsAgain(self):
+        """No pause is left, and the share is opened from the saved permission."""
+        self.assertIsNone(pairing.whose_pause(self.dirs))
+        self.assertEqual(len(self.holders), 2)
+        self.assertEqual(self.capture.holder.args[-1], "restore")
+        self.capture.holder.say(consent="granted")
+        self.assertEqual(self.tick()["gate"], "recording")
+
+    def test_the_stop_outlasts_a_deletion_that_ends_before_it_is_judged(self):
+        self.capture.holder.say(closed=True, why="")
+        self.pauses()
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.assertEqual(self.tick()["gate"], "share_ended")
+        self.assertIsNone(pairing.whose_pause(self.dirs))
+        self.assertEqual(self.judges()["gate"], "paused")
+        self.assertKept()
+
+    def test_the_stop_makes_the_pause_of_a_deletion_that_still_works_the_persons(self):
+        self.capture.holder.say(closed=True, why="")
+        self.pauses()
+        self.assertEqual(pairing.whose_pause(self.dirs), DELETION)
+        self.assertEqual(self.judges()["gate"], "paused")
+        self.assertKept()
+
+    def test_what_the_holder_says_once_it_is_told_to_stop_is_heard(self):
+        """It looks for a second for what explains the end before it says a word of it."""
+        holder = self.capture.holder
+        ends = holder.terminate
+
+        def terminate():
+            holder.say(closed=True, why="")
+            ends()
+
+        holder.terminate = terminate
+        self.pauses()
+        self.judges()
+        self.assertKept()
+
+    def test_it_is_heard_from_a_holder_that_was_asked_for_a_new_share(self):
+        """The writer of the picture ends with the share, and the recorder can see that first."""
+        self.writers[0].feeder.returncode = linux.NEW_FILE
+        self.tick()
+        self.assertEqual(self.capture.holder.signals, [signal.SIGHUP])
+        self.capture.holder.say(closed=True, why="")
+        self.pauses()
+        self.judges()
+        self.assertKept()
+
+    def test_it_is_heard_behind_an_answer_that_nobody_has_read_either(self):
+        """The share is opened anew and ended by the person, both between two passes."""
+        self.writers[0].feeder.returncode = linux.NEW_FILE
+        self.tick()
+        self.capture.holder.say(consent="granted")
+        self.capture.holder.say(closed=True, why="")
+        self.pauses()
+        self.judges()
+        self.assertKept()
+
+    def test_a_share_of_which_only_the_opening_was_not_read_has_not_ended(self):
+        self.writers[0].feeder.returncode = linux.NEW_FILE
+        self.tick()
+        self.capture.holder.say(consent="granted")
+        self.pauses()
+        self.assertEqual(self.capture.closed_at, 0)
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.tick()
+        self.assertRecordsAgain()
+
+    def test_without_an_end_of_the_share_recording_goes_on_after_the_deletion(self):
+        self.pauses()
+        self.assertEqual(self.capture.closed_at, 0)
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.assertEqual(self.tick()["gate"], "opening")
+        self.assertRecordsAgain()
+
+    def test_an_end_that_the_desktop_explains_is_no_stop(self):
+        for why in ("dark", "displays"):
+            with self.subTest(why):
+                self.capture.holder.say(closed=True, why=why)
+                self.pauses()
+                pairing.end_pause_of(self.dirs, DELETION)
+                self.judges()
+                self.assertRecordsAgain()
+                del self.holders[0]
+
+    def test_a_lock_that_ended_the_share_is_no_stop_though_the_screen_is_unlocked_soon(self):
+        """The holder found nothing that explains the end, as where no screen saver tells of the
+        lock. That the screen is locked in the pass of the pause does."""
+        self.wayland(LockedHint="yes")
+        self.capture.holder.say(closed=True, why="")
+        self.pauses()
+        self.assertEqual(self.capture.closed_at, 0)
+        self.wayland()
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.tick()
+        self.assertRecordsAgain()
+
+    def test_a_lock_that_logind_shows_after_the_pause_is_no_stop(self):
+        self.capture.holder.say(closed=True, why="")
+        self.pauses()
+        self.wayland(LockedHint="yes")
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.assertEqual(self.judges()["gate"], "locked")
+        self.wayland()
+        self.tick()
+        self.assertRecordsAgain()
+
+    def test_a_session_that_is_idle_was_not_stopped_by_its_person(self):
+        self.wayland(IdleHint="yes")
+        self.capture.holder.say(closed=True, why="")
+        self.pauses()
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.judges()
+        self.assertRecordsAgain()
+
+    def test_a_logout_is_no_stop(self):
+        self.capture.holder.say(closed=True, why="")
+        self.pauses()
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.login("wayland", sid="6", environment="WAYLAND_DISPLAY=wayland-4")
+        self.assertEqual(self.tick()["gate"], "opening")
+        self.assertRecordsAgain()
+
+    def test_a_computer_that_is_no_longer_paired_is_not_paused_for_the_next_pairing(self):
+        """The holder is ended because nothing is to be recorded any more, and no pause is there
+        that would end by itself."""
+        self.capture.holder.say(closed=True, why="")
+        paired = Path(self.cfg["bound_path"])
+        paired.unlink()
+        self.assertEqual(self.tick()["gate"], "unbound")
+        self.assertEqual(self.capture.closed_at, 0)
+        paired.touch()
+        self.tick()
+        self.assertRecordsAgain()
+
+    def test_a_holder_that_was_killed_in_the_middle_of_a_word_has_said_nothing(self):
+        self.capture.holder.says.write('{"closed": tr')
+        self.capture.holder.says.close()
+        self.pauses()
+        self.assertEqual(self.capture.closed_at, 0)
+
+    def test_the_status_says_for_how_long_it_is_not_decided_who_ended_the_share(self):
+        self.assertIs(self.tick()["share_ended"], False)
+        self.capture.holder.say(closed=True, why="")
+        self.pauses()
+        self.assertIs(self.tick()["share_ended"], True)
+        pairing.end_pause_of(self.dirs, DELETION)
+        self.assertIs(self.tick()["share_ended"], True)
+        self.assertIs(self.judges()["share_ended"], False)
 
 
 class OnMacOS(TheStop, unittest.TestCase):
@@ -126,6 +317,29 @@ class TheCommand(support.Computer):
         self.assertEqual(found, [self.server.asked[0]["id"]], "it was the deletion's")
         self.assertEqual(pairing.whose_pause(self.dirs), "")
         self.assertIn("Recording is paused, because you paused it meanwhile. ", out)
+
+    def test_it_promises_no_recording_while_nobody_knows_who_ended_the_share(self):
+        """The recorder decides that some seconds later, when the command is done and its pause has
+        ended."""
+        for ended, said, not_said in ((True, SHARE_ENDED, GOES_ON), (False, GOES_ON, SHARE_ENDED)):
+            with self.subTest(ended):
+                self.recording("v", T0 + 900, ended=NOW - 1)
+                self.a_recorder_runs()
+                closes, status = self.clock.passes, self.root / "status.json"
+
+                def passes():
+                    closes()
+                    files.write_json(status, {**files.read_json(status), "capture": {
+                        "gate": "paused", "share_ended": ended}})
+                    later = time.time() + 60        # so that it was written after the pause began
+                    os.utime(status, (later, later))
+
+                self.clock.passes = passes
+                code, out, err = self.delete("--last", "10m")
+                self.assertEqual((code, err, self.in_the_ring()), (0, "", []))
+                self.assertIsNone(pairing.whose_pause(self.dirs))
+                self.assertIn(said, out)
+                self.assertNotIn(not_said, out)
 
 
 if __name__ == "__main__":
