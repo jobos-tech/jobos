@@ -4,9 +4,10 @@ server's records and written into them.
 Like the other managing commands these work on the records directly and do not need the server to be
 running. What an environment gives, and the sentence of what is refused, are those of `Variables`.
 
-Only `get` prints a value. No command takes one as an argument, because the list of running programs
-and the history of a shell keep these. `set` asks for it at a terminal, which does not show what is
-typed, or reads it from a file. What a command is given and does not take it does not repeat.
+Only `get` and `dotenv` print values. No command takes one as an argument, because the list of
+running programs and the history of a shell keep these. `set` asks for it at a terminal, which does
+not show what is typed, or reads it from a file. What a command is given and does not take it does
+not repeat.
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ from jobos.server.variables import DEFAULT, VALUE_BYTES
 FILE_BYTES = VALUE_BYTES + len("\ufeff\r\n".encode("utf-8"))
 """How much a file with one value may hold: the value, a byte order mark in front of it and a line
 break behind it."""
+
+IMPORT_BYTES = 4 * 1024 * 1024
+"""How much a file to import may hold."""
 
 LINE_BYTES = 4095
 """How much of a line a terminal of Linux hands over. It drops what is typed beyond that, without a
@@ -112,6 +116,29 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     _environment(unset)
     unset.add_argument("--yes", action="store_true", help="remove it without asking")
     unset.set_defaults(run=guarded(_unset))
+
+    importing = env_actions.add_parser(
+        "import", help="set the variables of a file of lines NAME=value, all of them or none",
+        description="Set the variables of a file of lines NAME=value, all of them or none. The "
+                    "value is everything behind the first = of a line, quotes and blanks too. "
+                    "Empty lines and lines that begin with # are passed over, and of a name that "
+                    "comes twice the later line counts.")
+    importing.add_argument("job")
+    importing.add_argument("file", metavar="FILE",
+                           help="the file, which is UTF-8; - is the standard input")
+    _environment(importing)
+    importing.add_argument("--replace", action="store_true",
+                           help="put the values of the file in the place of those that are there")
+    importing.add_argument("--dry-run", action="store_true",
+                           help="say what would be added, changed and left as it is, and write "
+                                "nothing")
+    importing.set_defaults(run=guarded(_import))
+
+    dotenv = env_actions.add_parser(
+        "dotenv", help="write the variables that a tool gets as a file of lines NAME=value")
+    dotenv.add_argument("job")
+    _environment(dotenv)
+    dotenv.set_defaults(run=guarded(_dotenv))
 
 
 def _environment(command: argparse.ArgumentParser) -> None:
@@ -250,6 +277,59 @@ def _unset(args: argparse.Namespace) -> int:
     return 0
 
 
+def _import(args: argparse.Namespace) -> int:
+    text = _read(args.file, IMPORT_BYTES, "a file to import has 4 MiB at the most")
+    entries = variables.read(text)
+    with _records(args.job) as store:
+        there = {one["name"]: one["variables"] for one in store.variables.listed(args.job)}
+        seen = {one["name"]: one["revision"] for one in there.get(args.env, [])}
+        try:
+            told = store.variables.take(args.job, args.env, entries, "command",
+                                        seen if args.replace else {}, dry=args.dry_run)
+        except Refused as refused:
+            if refused.code != "changed_since" or args.replace:
+                raise
+            raise ValueError(f"{refused}, so nothing was imported. `--replace` puts the values of "
+                             "the file in the place of those that are there") from None
+        if not entries:
+            print(f"No variable stands in {_named(args.file)}, so nothing was imported.")
+            return 0
+        takes = ", which takes `--replace`" if args.dry_run and not args.replace else ""
+        same = "left as it is" if len(told["same"]) == 1 else "left as they are"
+        for names, done in ((told["added"], f"added to {args.env}"),
+                            (told["changed"], f"changed in {args.env}{takes}"),
+                            (told["same"], f"{same} in {args.env}")):
+            if names:
+                line = f"would be {done}" if args.dry_run else done
+                print(f"{line[0].upper()}{line[1:]}: {', '.join(names)}.")
+        if told["quoted"]:
+            print(f"{_in_quotes(told['quoted'])}, and the quotes are part of "
+                  f"{'it' if len(told['quoted']) == 1 else 'them'}: {', '.join(told['quoted'])}")
+        new = None if args.env in there else args.env
+        if not args.dry_run and (told["added"] or told["changed"]):
+            _news(store, new)
+        elif new:
+            print(f"The environment {new} would be new.")
+    return 0
+
+
+def _dotenv(args: argparse.Namespace) -> int:
+    with _records(args.job) as store:
+        values = store.variables.asked(args.job, args.env)
+    text, quoted = variables.written(values)
+    _write(text)
+    if quoted:          # on the error output, so that a file holds nothing else
+        print(f"{_in_quotes(quoted)}, because {'it holds' if len(quoted) == 1 else 'they hold'} a "
+              "blank or a sign that many readers take for something else: "
+              f"{', '.join(quoted)}. `docker run --env-file` and `jobos server env import` take "
+              "such quotes for a part of the value.", file=sys.stderr)
+    return 0
+
+
+def _in_quotes(names: list[str]) -> str:
+    return f"{len(names)} value{' stands' if len(names) == 1 else 's stand'} in quotes"
+
+
 def _news(store: Store, new: str | None = None) -> None:
     """What else there is to tell of a change, behind the line of the command: that the environment
     `new` is one, that the directory of the records was open to others, and that a value which went
@@ -304,7 +384,7 @@ def _read(file: str, most: int, holds: str) -> str:
 
     Raises `ValueError` with a sentence that names the file and shows nothing of what it holds.
     """
-    source = "the standard input" if file == "-" else file
+    source = _named(file)
     try:
         if file != "-":
             with open(file, "rb") as opened:
@@ -326,6 +406,10 @@ def _read(file: str, most: int, holds: str) -> str:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise ValueError(f"{source} is not UTF-8 text") from None
+
+
+def _named(file: str) -> str:
+    return "the standard input" if file == "-" else file
 
 
 def _write(text: str) -> None:

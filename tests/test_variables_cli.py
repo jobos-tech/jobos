@@ -24,6 +24,7 @@ from jobos import cli, files, paths
 from jobos.server import run, variables, variables_cli
 from jobos.server.store import Store
 from tests.test_variables import SCRIPTS, VALUE
+from tests.test_variables_file import NAMES, without_quotes
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -97,6 +98,11 @@ class CommandCase(unittest.TestCase):
             out.flush()
         return code, out.buffer.getvalue().decode("utf-8"), err.getvalue()
 
+    def windows(self, there):
+        """Have the commands take this system for Windows, or not. The records go by the real one:
+        there are no modes of files on Windows, whatever a test says."""
+        return mock.patch.object(variables_cli, "files", mock.Mock(WINDOWS=there))
+
     def printed(self, *words, **more):
         """What a command prints that ends well and says nothing on stderr."""
         code, out, err = self.run_command(*words, **more)
@@ -141,11 +147,6 @@ class CommandCase(unittest.TestCase):
         """Run a `jobos server env` command as a program of its own."""
         return subprocess.run([sys.executable, "-B", "-m", "jobos", "server", "env", *words],
                               cwd=ROOT, stderr=subprocess.PIPE, timeout=120, **more)
-
-    def windows(self, there):
-        """Have the commands take this system for Windows, or not. The records go by the real one:
-        there are no modes of files on Windows, whatever a test says."""
-        return mock.patch.object(variables_cli, "files", mock.Mock(WINDOWS=there))
 
     @contextlib.contextmanager
     def read_meanwhile(self):
@@ -554,6 +555,191 @@ class Unset(CommandCase):
         self.assertEqual(self.held(), ("from the page", ""))
 
 
+class Import(CommandCase):
+    def test_it_says_what_it_added_changed_and_left_as_it_is(self):
+        self.keep("DB_HOST", "one", description="a host")
+        self.keep("LOG_LEVEL", "info")
+        path = self.file("QUERY=a b\nDB_HOST=two\nDB_NAME=\nLOG_LEVEL=info\n")
+        self.assertEqual(self.printed("import", "acme", path, "--env", "dev", "--replace"), (
+            "Added to dev: QUERY, DB_NAME.\n"
+            "Changed in dev: DB_HOST.\n"
+            "Left as it is in dev: LOG_LEVEL.\n"))
+        self.assertEqual(self.kept.asked("acme", "dev"),
+                         {"DB_HOST": "two", "DB_NAME": "", "LOG_LEVEL": "info", "QUERY": "a b"})
+        self.assertEqual(self.held(), ("two", "a host"))
+        self.assertEqual(self.printed("import", "acme", path, "--env", "dev"),
+                         "Left as they are in dev: QUERY, DB_HOST, DB_NAME, LOG_LEVEL.\n")
+        self.assertEqual({line["way"] for line in self.store.changes.listed("acme", 3)},
+                         {"command"})
+
+    def test_an_import_replaces_in_its_own_environment_alone(self):
+        for environment in ("default", "dev", "prod"):
+            self.keep("DB_HOST", f"of {environment}", environment)
+        self.keep("LOG_LEVEL", "info", "prod")
+        path = self.file("DB_HOST=two\nLOG_LEVEL=debug\n")
+        self.assertEqual(self.printed("import", "acme", path, "--env", "dev", "--replace"),
+                         "Added to dev: LOG_LEVEL.\nChanged in dev: DB_HOST.\n")
+        self.assertEqual([self.held(environment=one)[0] for one in ("default", "dev", "prod")],
+                         ["of default", "two", "of prod"])
+        self.assertEqual(self.held("LOG_LEVEL", "prod")[0], "info")
+
+    def test_an_import_makes_an_environment_that_is_not_there_and_says_so(self):
+        path = self.file("DB_HOST=one\n")
+        self.assertEqual(self.printed("import", "acme", path, "--env", "prdo", "--dry-run"),
+                         "Would be added to prdo: DB_HOST.\nThe environment prdo would be new.\n")
+        self.assertEqual(self.printed("import", "acme", path, "--env", "prdo"),
+                         "Added to prdo: DB_HOST.\nThe environment prdo is new.\n")
+        self.assertEqual(self.printed("import", "acme", path), "Added to default: DB_HOST.\n")
+        for name, text in (("empty", ""), ("comments", "# one\n\n#two=three\n")):
+            path = self.file(text, name)
+            for more in ((), ("--dry-run",)):
+                self.assertEqual(self.printed("import", "acme", path, "--env", "stage", *more),
+                                 f"No variable stands in {path}, so nothing was imported.\n")
+
+    def test_an_import_with_one_bad_line_writes_nothing_and_names_the_line_and_not_its_text(self):
+        self.keep("DB_HOST", "one")
+        for line, says in (
+                ("the-value", "line 3 is not NAME=value"),
+                ("export QUERY=the-value", f"line 3 is not NAME=value: {NAMES}"),
+                ("QUERY=the-value\0", "line 3: the value of QUERY holds a NUL character, which no "
+                                      "environment can hold"),
+                ("db_host=the-value", "line 3: db_host differs from DB_HOST in dev by its capitals "
+                                      "alone, and Windows takes the two for one")):
+            path = self.file(f"DB_NAME=two\n\n{line}\n")
+            for words, more in (((path,), {}),
+                                (("-",), {"stdin": Path(path).read_bytes()}),
+                                ((path, "--replace"), {}), ((path, "--dry-run"), {})):
+                self.assertEqual(self.refused("import", "acme", *words, "--env", "dev", **more),
+                                 says)
+
+    def test_an_import_that_would_replace_stops_without_replace_and_a_dry_run_writes_nothing(self):
+        self.keep("DB_HOST", "one")
+        self.keep("LOG_LEVEL", "info")
+        words = ("import", "acme", self.file("DB_NAME=x\nDB_HOST=two\nLOG_LEVEL=info\n"), "--env",
+                 "dev")
+        before = self.rows()
+        self.assertEqual(self.refused(*words), (
+            "line 2: dev/DB_HOST has another value already, so nothing was imported. `--replace` "
+            "puts the values of the file in the place of those that are there"))
+        # At a terminal it asks nothing either.
+        self.assertEqual(self.run_command(*words, typed="y\n")[0], 1)
+        for more, takes in (((), ", which takes `--replace`"), (("--replace",), "")):
+            self.assertEqual(self.printed(*words, "--dry-run", *more), (
+                "Would be added to dev: DB_NAME.\n"
+                f"Would be changed in dev{takes}: DB_HOST.\n"
+                "Would be left as it is in dev: LOG_LEVEL.\n"))
+        self.assertEqual(self.rows(), before)
+
+    def test_a_value_that_was_changed_since_the_command_looked_stays(self):
+        self.keep("DB_HOST", "one")
+        real = variables.Variables.take
+
+        def late(kept, *given, **more):
+            self.keep("DB_HOST", "from the page")
+            return real(kept, *given, **more)
+        with mock.patch.object(variables.Variables, "take", late):
+            code, out, err = self.run_command("import", "acme", self.file("DB_HOST=two"), "--env",
+                                              "dev", "--replace")
+        self.assertEqual((code, out, err), (1, "", (
+            "jobos: line 1: dev/DB_HOST has another value by now than the one that you were "
+            "shown\n")))
+        self.assertEqual(self.held(), ("from the page", ""))
+
+    def test_a_comment_of_a_file_is_in_no_description(self):
+        self.printed("import", "acme", self.file("# the-old-value\nDB_HOST=one # the-other\n"))
+        self.assertEqual(self.held(environment="default"), ("one # the-other", ""))
+        self.assertNotIn("the-o", self.printed("list", "acme", "--json"))
+
+    def test_quotes_are_part_of_a_value_and_that_is_said(self):
+        for text, says in (
+                ("A='one'\n", "1 value stands in quotes, and the quotes are part of it: A"),
+                ("A='one'\nB=\"two\"\nC='three\nD='\n",
+                 "2 values stand in quotes, and the quotes are part of them: A, B")):
+            for more in (("--dry-run",), ()):
+                self.assertEqual(self.printed("import", "acme", self.file(text),
+                                              *more).splitlines()[-1], says)
+        self.assertEqual(self.kept.asked("acme"),
+                         {"A": "'one'", "B": '"two"', "C": "'three", "D": "'"})
+
+    def test_the_file_is_utf_8_with_or_without_a_mark_and_has_4_MiB_at_the_most(self):
+        for number, text in enumerate((f"{MARK}QUERY={SCRIPTS}\r\n", f"QUERY={SCRIPTS}\n")):
+            for name, words, more in (("file", (self.file(text),), {}),
+                                      ("pipe", ("-",), {"stdin": text.encode("utf-8")})):
+                environment = f"{name}-{number}"
+                self.printed("import", "acme", *words, "--env", environment, **more)
+                self.assertEqual(self.held("QUERY", environment), (SCRIPTS, ""))
+        most = 4 * 1024 * 1024
+        for words, more, named in (
+                ((self.file("QUERY=the-value-\u00e9".encode("latin-1")),), {}, "{0}"),
+                (("-",), {"stdin": b"QUERY=the-value-\xe9"}, "the standard input")):
+            self.assertEqual(self.refused("import", "acme", *words, **more),
+                             f"{named.format(*words)} is not UTF-8 text")
+        large = "# " + "x" * (most - 7)
+        path = self.file(f"{large}\nA=1\n")
+        self.assertEqual(os.stat(path).st_size, most)
+        self.assertEqual(self.printed("import", "acme", path), "Added to default: A.\n")
+        path = self.file(f"{large}\nA=12\n")
+        self.assertEqual(os.stat(path).st_size, most + 1)
+        self.assertEqual(self.refused("import", "acme", path),
+                         f"{path} is too large: a file to import has 4 MiB at the most")
+
+
+class Dotenv(CommandCase):
+    GIVEN = {"DB_NAME": "a b", "EMPTY": "", "GREETING": "it's $5 `now` \\ \"x\"",
+             "PLAIN": "http://192.0.2.7:80/a,b", "QUERY": SCRIPTS}
+
+    def test_it_writes_what_a_tool_gets_and_says_which_values_have_quotes_and_why(self):
+        self.keep("DB_NAME", "of default", "default")
+        self.keep("PLAIN", self.GIVEN["PLAIN"], "default")
+        for name in ("DB_NAME", "EMPTY", "GREETING", "QUERY"):
+            self.keep(name, self.GIVEN[name], description="the-description")
+        code, out, err = self.run_command("dotenv", "acme", "--env", "dev")
+        self.assertEqual((code, out), (0, (
+            "DB_NAME='a b'\n"
+            "EMPTY=\n"
+            'GREETING="it\'s \\$5 \\`now\\` \\\\ \\"x\\""\n'
+            "PLAIN=http://192.0.2.7:80/a,b\n"
+            f"QUERY='{SCRIPTS}'\n")))
+        self.assertEqual(without_quotes(out), self.GIVEN)
+        self.assertEqual(err, (
+            "3 values stand in quotes, because they hold a blank or a sign that many readers take "
+            "for something else: DB_NAME, GREETING, QUERY. `docker run --env-file` and `jobos "
+            "server env import` take such quotes for a part of the value.\n"))
+        self.assertEqual(self.run_command("dotenv", "acme"), (
+            0, "DB_NAME='of default'\nPLAIN=http://192.0.2.7:80/a,b\n",
+            "1 value stands in quotes, because it holds a blank or a sign that many readers take "
+            "for something else: DB_NAME. `docker run --env-file` and `jobos server env import` "
+            "take such quotes for a part of the value.\n"))
+        self.assertEqual(self.printed("dotenv", "globex"), "")
+
+    def test_it_writes_the_same_bytes_whatever_the_output_is(self):
+        self.keep("QUERY", SCRIPTS)
+        self.keep("PLAIN", "one")
+        given = f"PLAIN=one\nQUERY='{SCRIPTS}'\n"
+        for encoding, newline in (("cp1252", "\r\n"), ("ascii", "\r\n"), ("utf-8", "\n")):
+            out = io.TextIOWrapper(io.BytesIO(), encoding=encoding, newline=newline)
+            self.assertEqual(self.run_command("dotenv", "acme", "--env", "dev", out=out)[:2],
+                             (0, given))
+        for more in ({}, {"PYTHONIOENCODING": "ascii"}):
+            words, env = ("dotenv", "acme", "--env", "dev"), {**os.environ, **more}
+            self.assertEqual(self.program(*words, stdout=subprocess.PIPE, env=env).stdout,
+                             given.encode("utf-8"))
+            with open(self.tmp / "written", "wb") as out:
+                self.program(*words, stdout=out, env=env)
+            self.assertEqual((self.tmp / "written").read_bytes(), given.encode("utf-8"))
+
+    def test_dotenv_refuses_a_value_of_several_lines_by_its_name(self):
+        self.keep("DB_HOST", "one")
+        for value in ("the-first\nthe-second", "the-first\r"):
+            self.keep("TLS_KEY", value)
+            self.assertEqual(self.refused("dotenv", "acme", "--env", "dev"),
+                             "TLS_KEY has several lines, which such a file cannot hold for every "
+                             "reader: use `get` or `run`")
+        self.assertEqual(self.refused("dotenv", "acme", "--env", "prdo"),
+                         "acme has no environment prdo; it has default and dev")
+        self.assertEqual(self.refused("dotenv", "nowhere"), "there is no job called nowhere")
+
+
 class News(CommandCase):
     """What a command tells once behind its own line."""
 
@@ -562,6 +748,8 @@ class News(CommandCase):
         yield ("set", "acme", "DB_HOST", "--env", "dev", "--replace", "--file",
                self.file("two")), "Changed dev/DB_HOST."
         yield ("unset", "acme", "DB_HOST", "--env", "dev", "--yes"), "Removed dev/DB_HOST."
+        yield ("import", "acme", self.file("DB_HOST=two", "lines"), "--env", "dev",
+               "--replace"), "Changed in dev: DB_HOST."
 
     @unittest.skipIf(files.WINDOWS, "Windows has no modes of files")
     def test_a_directory_that_was_open_to_others_is_told_once(self):
@@ -573,6 +761,11 @@ class News(CommandCase):
         for value in ("two", "three"):
             self.file(value)
             self.assertEqual(self.printed(*words), "Changed dev/DB_HOST.\n")
+        os.chmod(self.path.parent, 0o755)
+        self.assertEqual(self.printed("import", "acme", self.file("DB_NAME='one'")), (
+            "Added to default: DB_NAME.\n"
+            "1 value stands in quotes, and the quotes are part of it: DB_NAME\n"
+            f"{NARROWED}\n"))
 
     @unittest.skipIf(files.WINDOWS, "Windows has no modes of files")
     def test_where_the_files_cannot_be_closed_no_value_is_set_and_one_can_be_removed(self):
@@ -599,6 +792,22 @@ class News(CommandCase):
         for words, own in self.changes():
             self.keep("DB_HOST", "one")
             self.assertEqual(self.printed(*words), f"{own}\n")
+
+    def test_a_command_that_changes_nothing_has_no_news(self):
+        """The log can still hold what an earlier one took away, which `list` tells."""
+        self.keep("DB_HOST", "one")
+        with self.read_meanwhile():
+            self.printed("set", "acme", "DB_HOST", "--env", "dev", "--replace", "--file",
+                         self.file("two"))
+            self.assertTrue(self.store.unsettled())
+            for words, own in (
+                    (("set", "acme", "DB_HOST", "--env", "dev", "--file", self.file("two")),
+                     "dev/DB_HOST was like this already, so nothing was changed."),
+                    (("import", "acme", self.file("DB_HOST=two", "same"), "--env", "dev"),
+                     "Left as it is in dev: DB_HOST."),
+                    (("import", "acme", self.file("DB_HOST=three", "other"), "--env", "dev",
+                      "--dry-run", "--replace"), "Would be changed in dev: DB_HOST.")):
+                self.assertEqual(self.printed(*words), f"{own}\n")
 
 
 @unittest.skipIf(files.WINDOWS, "there no program is given a pseudo-terminal")
