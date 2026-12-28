@@ -1769,8 +1769,8 @@ resume`, which opens the share again without the dialog. Where you end it within
 the arrangement of the screens changed, as when a monitor is plugged in, the recorder takes the
 change for the reason and opens the share once more; end it again, or run `jobos client pause`.
 Where another desktop ends a share and does not say why, the recorder takes it for your stop, and
-`jobos client status` says that recording is paused. While `jobos client delete` is at work your
-stop can be missed ([Deleting a stretch](#deleting-a-stretch)).
+`jobos client status` says that recording is paused. A stop a few seconds before `jobos client
+delete`, or while it is at work, can be missed ([Deleting a stretch](#deleting-a-stretch)).
 
 The server's page is served to a browser on the server's own computer and loads nothing from
 anywhere else. To play a recording, the server makes a file of it in the directory `play` under
@@ -2053,27 +2053,40 @@ file that is being written goes as well: recording pauses for some seconds until
 closed it, and then goes on. A pause of your own stays. Recordings that were set aside when the
 computer was paired anew go too, and the question names their job.
 
-A deletion is written down before anything is removed, and nothing of its time is sent from then on.
-If the command is broken off, as by a terminal that is closed, the recorder goes on with the
-deletion after about a minute and ends the pause that the command had made. A stretch up to now then
-ends at the moment at which you asked, and recordings that began later stay. A recording that
-another program has open, such as a player on Windows, cannot be deleted at that moment. The command
-names it, and the recorder deletes it as soon as it is free. Where the recorder itself has not
-closed its file within twenty seconds, recording stays paused until it has. The recorder then
-deletes the file and records again, and the command says how to go on at once. Where the directory
-of the recordings is not there, as on a volume that is not attached, the deletion waits until it is,
-and the command says so.
+A deletion is written down before anything is removed, and nothing of its time is sent from then on,
+except from a volume that was away (the next paragraph). If the command is broken off, as by a
+terminal that is closed, the recorder goes on with the deletion after about a minute and ends the
+pause that the command had made. A stretch up to now then ends at the moment at which you asked, and
+recordings that began later stay. A recording that another program has open, such as a player on
+Windows, cannot be deleted at that moment. The command names it, and the recorder deletes it as soon
+as it is free. Where the recorder itself has not closed its file within twenty seconds, recording
+stays paused until it has. The recorder then deletes the file and records again, and the command
+says how to go on at once.
+
+Where the directory of the recordings is not there, as on a volume that is not attached, the
+deletion waits until it is, and the command says so. Attach the volume before the recorder starts
+again. A recorder that can make the directory anew takes the new one for its own. From then on a
+deletion counts as done although the recordings are still on the volume, and `jobos client status`
+says nothing of them. Once the volume is back, the recorder delivers them. A server that has deleted
+that time turns them away, and the computer deletes them. A server that has not, such as one that
+leaves every deletion to its owner, takes them. To prevent that, end the recorder with `jobos client
+stop`, attach the volume, give the command for that time again with `--from` and `--to`, and start
+the recorder again.
 
 One stop can be missed. If you end the share of the screen at the desktop's own sign, or in the menu
-bar on macOS, in the same few seconds in which the command pauses the recording, the recorder can
-fail to see that it was you, and it records again once the deletion is done. `jobos client status`
-says whether recording is paused, and `jobos client pause` pauses it.
+bar on macOS, in the few seconds before you give the command or while it is at work, the recorder
+can fail to see that it was you, and it records again once the deletion is done. With GNOME that is
+what usually happens when the command follows within a few seconds. So wait until `jobos client
+status` says that recording is paused before you give the command, or pause it with `jobos client
+pause`.
 
 A server that does not answer is asked again by the recorder until it has deleted the stretch, and
 one that could not remove everything at once until nothing is left. `jobos client status` names
 every deletion that waits for the server or is not finished there, and every stretch of which
-something is still on this computer. It also counts the recordings that are still here although
-their time was deleted on the server.
+something is still on this computer. It also counts the recordings whose time was deleted on the
+server and which this computer could not delete. The computer hears of such a deletion when it
+delivers. So a recording of that time that is still being written stays here until its five minutes
+are over, and the status says nothing of it until then.
 
 The deletions that are not finished are listed in `deletions.json` in the `state` directory. While
 that file is damaged, nothing is sent and no deletion goes on, because nobody can tell what must not
@@ -2124,20 +2137,26 @@ A deletion does not reach everything. These can stay:
   Windows, end the server and delete `server.log`, and `server.log.1` where there is one, in the
   `state` directory. On Linux those lines are in the system's journal.
 
-Both commands were tried on Debian 13 with Xfce, beside a recorder that recorded the real screen and
-sound in files shorter than five minutes: a computer took back its last minute and went on
-recording, the owner deleted while a recording was on its way, and a deletion that was asked for
-while the server was ended was carried out once it ran again. With GNOME 48 on Wayland a computer
-took back its last five minutes and went on recording without a new question from the desktop, and
-the owner deleted two minutes inside a meeting, whose transcript was deleted and made again from the
-sound that was left. A stretch with what an agent wrote about a meeting in it, a whole day, macOS
-and Windows have not been tried.
+Both commands were tried in their present form on Debian 13 with GNOME 48 on Wayland, beside a
+recorder that recorded the real screen and sound, and with the server on the same computer. A
+computer took back its last six minutes, the recording that was being written included. It did not
+record for eleven seconds, and the desktop did not ask for the screen again. The owner deleted the
+last four minutes, and three minutes inside one recording, which took the whole recording. Where the
+command was killed while recording was paused for it, and where its terminal was closed, the
+recorder finished the deletion in a little over a minute. A deletion that was asked for while the
+server was ended was carried out once it ran again.
 
-All of that was before the last changes to both commands. They concern a command that is broken off,
-a file that is in use, a recording that is delivered a second time, and a record that an agent
-writes late. These were tried on Debian 13 with a real server and the real commands, and with
-programs in the place of the recorder, the recognizer and the agent. Neither command has been used
-beside a real recorder since.
+Other cases were tried there with something in the place of the real thing. With noise for a
+meeting, and programs for the recognizer and the agent, the meeting lost its transcript and its
+record, the agent could not write the record again, and another meeting, of which enough was left,
+got a new transcript. A longer copy that had been made of a recording, so that the computer
+delivered it a second time, was turned away. A file that was marked so that the system refused to
+delete it stood in for one that another program has open: the command said that something was left,
+and it went once the mark was gone. The volume that was away was a file system in a file.
+
+The words of the screens in a deleted stretch, recordings of an earlier day, a server with several
+computers, a recording that a program on Windows has open, macOS and Windows have not been tried.
+With Xfce, on Debian 13, both commands were tried before their last changes and not since.
 
 ## License
 
