@@ -137,8 +137,8 @@ and says this of itself:
  "waiting": 1, "recorder": null}
 ```
 
-`ring` describes the recordings that are still on the client and `waiting` counts the
-finished ones that the server does not have yet. `recorder` is what the recorder says of
+`ring` describes the recordings of this pairing that are still on the client and `waiting` counts
+the finished ones that the server does not have yet. `recorder` is what the recorder says of
 itself, an object, or `null` where there is nothing to say.
 
 | Status | Body | When |

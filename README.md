@@ -317,8 +317,10 @@ Each step of the setup is a command of its own. With the server and the recorder
    line leaves the command out, because it does not find the recorder there: put the earlier setting
    back before you run it, or press Ctrl-C in the recorder's terminal.
 
-   The line about the ring says how many recordings are in it and how many of them the server has
-   not confirmed yet, which includes those that are being recorded at the moment. The newest
+   The line about the ring says how many recordings are in it and how many of them are still to be
+   delivered, which includes those that are being recorded at the moment. Recordings from before the
+   computer was paired for its job are not in that second number, because they are not sent: where
+   there are any, one more line says how many ([More computers](#more-computers)). The newest
    recording of the picture and of the sound stays in the ring also when the server has it. The
    last line is about the reader of [Tasks](#tasks), which is off until you switch it on.
 
@@ -1399,10 +1401,12 @@ stays paused: `jobos client status` says so, and `jobos client resume` allows it
 that did not reach the server in that time stay on the computer. The command says how many, and why
 where that is known: that the server has not answered, or what it refused them with. `jobos client
 leave --delete-recordings` deletes them, and has none delivered first. Where the directory of the
-recordings is not there, as on a volume that is not attached, it deletes nothing and does not say
-so. With or without that option, the command looks only into the directory that the recorder's
-settings name now. What an earlier one still holds is neither delivered nor deleted, and the command
-does not mention it. A recorder that ran goes on running and waits for the next pairing.
+recordings is not there, as on a volume that is not attached, nothing in it is delivered or deleted,
+and the command says so, unless an empty directory lies in its place. With `--delete-recordings` it
+ends the pairing all the same and reports an error: give it once more when the volume is attached.
+With or without that option, the command looks only into the directory that the recorder's settings
+name now. What an earlier one still holds is neither delivered nor deleted, and the command does not
+mention it. A recorder that ran goes on running and waits for the next pairing.
 
 A deletion that still waits for the server ([Deleting a stretch](#deleting-a-stretch)) is asked for
 once more before the pairing ends. Where the server does not take it, the command names the
@@ -1414,14 +1418,30 @@ What becomes of recordings that stayed on the computer when a pairing ended, by 
 leave` or by `jobos server revoke`, depends on the next pairing. One for the same job on the same
 server, at the same address, sends them. One for another job or with another server does not:
 `jobos client join` moves them to `set-aside` in the computer's data directory and says so, and
-nothing sends them from there.
+nothing sends them from there. Where they lie on another volume than that directory, it copies them,
+which can take minutes, and says nothing meanwhile. It does so only as long as two gigabytes stay
+free there. Where there is less room, the computer is not paired and the code is used up. Make room
+then, or delete the recordings with `jobos client leave --delete-recordings`, and use a new code.
 
 `jobos client join` looks for them only in the directory that the recorder's settings name at that
-moment. Where that directory is on a volume that is not attached, or where the settings name another
-one just then, it moves nothing and does not say so. The recordings are then sent to the new server,
-for the new job, once the volume is attached or the settings name their directory again. So before
-you pair the computer for another job, attach the volume and have the settings name the directory in
-which the recordings lie, or delete those recordings by hand.
+moment, and says so where that one is not there. What turns up later, on a volume that is attached
+again or in a directory that the settings name again, is not sent to the new server either: a
+recording is sent only if it began after the computer was paired for the job. The recorder moves an
+older one to `set-aside` as well, and until then `jobos client status` says how many there are.
+After an update from an earlier JobOS, which did not note that moment, recordings that had waited
+across a new pairing for the same job are set aside too, and not sent.
+
+The name of a recording says when it began, by the clock of this computer, and JobOS goes by nothing
+else here. If the clock was ahead when you paired the computer and has been set right since, what is
+recorded until it shows that moment again is set aside and not sent. `jobos client leave` and `jobos
+client join` pair the computer anew, and what is recorded from then on is sent. The other way round,
+a recording that was made for an earlier job can still be sent for the new one. That takes a clock
+that was ahead while it was recorded, or behind when you paired the computer for the new job, and a
+directory into which `jobos client join` did not look. So attach the volume before you change jobs.
+
+A directory of recordings is for one computer. Where two computers, or two systems of one computer,
+record into the same one for different jobs, each also sends the recordings of the other for its own
+job: those that began after it was paired itself. Give each a directory of its own.
 
 A pairing that the computer cannot save, as on a full disk, is ended on the server at once: `jobos
 client join` says that the computer was not paired and that the code is used up. A paired computer
@@ -2158,8 +2178,8 @@ jobos client delete --day 2026-03-14
 This deletes what the computer recorded, on the computer and on its server, with the words of the
 screens, the transcripts and the records of the meetings, and shows and asks in the same way. The
 file that is being written goes as well: recording pauses for some seconds until the recorder has
-closed it, and then goes on. A pause of your own stays. Recordings that were set aside when the
-computer was paired anew go too, and the question names their job.
+closed it, and then goes on. A pause of your own stays. Recordings that were set aside because the
+computer was paired anew go too, and the question names their job where it is known.
 
 A deletion is written down before anything is removed, and from then on no recording of its time is
 taken up for sending, except in one rare case, which is named below. One that is being sent at that
@@ -2187,8 +2207,8 @@ nothing in it and says that nothing of that time was on this computer. What the 
 time is deleted all the same once the volume is back, and none of it is sent before. A server that
 has deleted that time turns it away, and the computer deletes it then. While the server has not
 answered, and for the seven days in which `jobos client status` names a refusal, the computer
-deletes it by itself. What comes back after those days is sent, so attach the volume before they are
-over.
+deletes it by itself. What comes back after those days is sent as long as the computer is paired for
+the same job, so attach the volume before they are over.
 
 Only their time tells such recordings from others. So if the clock of this computer is set back into
 a deleted stretch, what it records while the clock shows a time in that stretch is deleted as well.
