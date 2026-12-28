@@ -18,8 +18,9 @@ from jobos.server import clock as server_clock
 from jobos.server import digest, text_search
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
 from tests.test_hermes_plugin import EVERY_TOOL, NO_ZONE, OLDER
-from tests.test_hermes_plugin_answers import (CLIENTS, JOB, LAPTOP, MEETING, NO_JOB, NOT_THERE,
-                                              NOTE, NOTHING, TOWER, Beside, BothWays, refusal)
+from tests.test_hermes_plugin_answers import (CLIENTS, DELETED, JOB, LAPTOP, MEETING, NO_JOB,
+                                              NOT_THERE, NOTE, NOTHING, TOWER, Beside, BothWays,
+                                              refusal)
 from tests.test_hermes_plugin_words import BesideTheServer, Noting
 from tests.test_hermes_plugin_words_activity import TEXT, told
 from tests.test_hermes_plugin_words_note import computer
@@ -606,6 +607,29 @@ class BesideTheRealServer(BesideTheServer):
         self.assertEqual([query["at"] for query in self.frames],
                          [[f"{moment}.000"] for moment in moments])
         self.assertIn(" comes twice on ", refused["error"])
+
+    def test_a_moment_that_was_deleted_is_refused_with_whose_clock_it_is(self):
+        """The sentence is the server's and names the clock of its own time. Beside it stands the
+        moment that was asked for, by the clock that `clock` names."""
+        del self.service.frame      # the stand-in: here the server itself answers
+        self.shown(AT, (0, "The count began at eight."), ended=AT + 60)
+        self.now = NOW
+        self.delete(AT, AT + 60)
+        in_utc = "2026-10-25 at 21:49 UTC"
+        for zone, rules, case, when, said in (
+                ("UTC", JOBS.offset, JOBS,
+                 f"{shown(JOBS, NOW, '%Y-%m-%d at %H:%M')} (acme's clock, UTC)",
+                 "the job's clock, UTC"),
+                ("UTC", None, OWN, in_utc,
+                 "this computer's clock: the JobOS server does not know the rules of UTC"),
+                (None, None, OWN, in_utc, NO_ZONE)):
+            self.store.job_settings.change("acme", {"zone": zone}, "command")
+            with self.subTest(clock=said), own(OWN.offset, now=NOW), \
+                    mock.patch.object(server_clock, "_rules", lambda name: rules):
+                asked = CASE["none"].written(AT + 5, ISO)       # with an offset of its own
+                self.assertEqual(self.tool("jobos_screen", at=asked), {
+                    "error": DELETED + when, "code": "not_kept", "at": shown(case, AT + 5),
+                    "clock": said})
 
 
 if __name__ == "__main__":

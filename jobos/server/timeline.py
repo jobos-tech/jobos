@@ -184,8 +184,8 @@ def absent(store: Store, job: str, at: int, clients: Collection[str] | None,
     """The error for a moment of which there is no picture, for the pairings `clients` or
     without them for every one: `not_kept` with the time of the deletion where a person had
     deleted what one of these computers recorded then, and otherwise `no_picture` with the
-    sentence `said`. The time is by the clock of the job's time zone. The sentence stands alone, so
-    where there is no such clock, the time is in UTC and says so."""
+    sentence `said`. The sentence stands alone wherever it is shown, so it names the clock of its
+    time: that of the job's time zone, and UTC where there is no such clock."""
     stands = computers(store.clients())
     asked = None if clients is None else {stands.get(client) for client in clients}
     deleted = [when for computer, when in _deleted(store, job, at, stands).items()
@@ -193,7 +193,8 @@ def absent(store: Store, job: str, at: int, clients: Collection[str] | None,
     if not deleted:
         return TimelineError("no_picture", said)
     by = clock.of(store, job)
-    when = (by.written(max(deleted), "%Y-%m-%d at %H:%M") if by.known else
+    when = (f"{by.written(max(deleted), '%Y-%m-%d at %H:%M')} ({by.job}'s clock, {by.name})"
+            if by.known else
             time.strftime("%Y-%m-%d at %H:%M UTC", time.gmtime(max(deleted))))
     return TimelineError("not_kept", "what was recorded at that time was deleted at a person's "
                                      f"word on {when}")

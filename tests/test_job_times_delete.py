@@ -200,8 +200,8 @@ class APictureThatWasDeleted(TimesCase):
             self.at(when)
             self.delete(when - 3 * HOUR, when - 2 * HOUR)
             with self.subTest(case=case.name), self.zone(case), this_computer():
-                self.assertEqual(self.asked_for(when - 9000),
-                                 self.said(shown(case, when, "%Y-%m-%d at %H:%M")))
+                self.assertEqual(self.asked_for(when - 9000), self.said(
+                    f"{shown(case, when, '%Y-%m-%d at %H:%M')} (acme's clock, {NOBODYS_ZONE})"))
 
     def test_without_a_zone_whose_rules_are_known_it_says_so_in_utc_with_that_word(self):
         self.recorded(START, START + HOUR)

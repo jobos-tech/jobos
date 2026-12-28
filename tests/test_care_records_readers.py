@@ -125,6 +125,12 @@ class Readers(Case):
         for at in (T0 - 1, T0 + 5):
             self.refused(at, NOTHING)
 
+    def test_where_the_job_has_a_time_zone_every_way_names_the_clock_of_that_time(self):
+        self.screen(self.client, T0, T0 + 4)
+        self.delete(T0 + 1, T0 + 2)
+        self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
+        self.refused(T0 + 2, (DELETED[0], DELETED[1].replace(" UTC", " (acme's clock, UTC)")))
+
     def test_a_recording_of_the_computer_that_begins_five_seconds_later_is_not_given(self):
         self.screen(self.client, T0, T0 + 4)
         self.screen(self.client, T0 + 9, T0 + 13, "blue")

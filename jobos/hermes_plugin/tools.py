@@ -656,6 +656,9 @@ def screen(settings: dict, args: dict) -> dict:
         if no.more.get("code") == "no_picture":
             # Without an `error`: an agent that looks for a moment asks for several.
             return {"recorded": False, **told, "note": str(no)}
+        if no.more.get("code") == "not_kept":
+            # The sentence names the clock of a time in it by itself: `clock` is that of `at`.
+            no.more |= told
         raise
     name = pairings[0]["name"] if pairings else None
     # The file is named after the pairing that was asked for. Where a name stands for

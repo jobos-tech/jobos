@@ -558,11 +558,12 @@ class Tools(unittest.TestCase):
         self.index(self.laptop, "v", self.t0)
         # As a server that keeps video for one day does, two days from now.
         retention.prune(self.store, Archive(self.dirs.data), 1, time.time() + 2 * 86400)
-        for args in ({"at": local(self.t0 + 2)}, {}):
+        for args, at in (({"at": local(self.t0 + 2)}, self.t0 + 2), ({}, self.t0)):
             refused = self.call("jobos_screen", **args)
             self.assertIn("no longer kept", refused.get("error", ""), args)
             self.assertIn("keep_video_days", refused["error"])
             self.assertEqual(refused.get("code"), "not_kept")
+            self.assertEqual((refused.get("at"), refused.get("clock")), (local(at), NO_ZONE))
             self.assertNotIn("path", refused)
         [stretch] = self.call("jobos_timeline", days=2)["stretches"]
         self.assertEqual(stretch["from"], local(self.t0), "the stretch is still listed")

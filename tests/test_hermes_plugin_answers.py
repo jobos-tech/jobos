@@ -16,6 +16,7 @@ from typing import NamedTuple
 from unittest import mock
 
 from jobos.hermes_plugin import clock, tools
+from tests.clock_case import NOBODYS_ZONE
 from tests.proof_stand_in import STRANGERS, StandIn, holder
 from tests.test_hermes_plugin import EVERY_TOOL, NO_ZONE, local
 from tests.test_hermes_plugin_evening import load
@@ -65,6 +66,7 @@ def refusal(status, code, message, **more):
 NO_JOB = refusal(404, "no_job", "there is no job called acme")
 NOTHING = refusal(404, "no_picture", "nothing was recorded for this job at that moment")
 STOPPED = refusal(404, "no_picture", "the recording had stopped by that moment")
+DELETED = "what was recorded at that time was deleted at a person's word on "
 DAYS = "`days` is a whole number from 1 to 31."
 DAYS_OF_NOTES = "`days` is a whole number from 1 to 366."
 PART = "`part` is a whole number, 1 or more."
@@ -226,14 +228,20 @@ ANSWERS = (
         answers={JOB + "/frame": refusal(
             410, "not_kept", "the picture of that time is no longer kept; the server's setting "
                              "keep_video_days says for how many days video stays")},
-        more={"code": "not_kept"}),
-    Row("a person had deleted what was recorded then",
-        "what was recorded at that time was deleted at a person's word on 2026-03-15 at 09:00 UTC",
-        "jobos_screen", AT,
-        answers={JOB + "/frame": refusal(
-            410, "not_kept", "what was recorded at that time was deleted at a person's word on "
-                             "2026-03-15 at 09:00 UTC")},
-        more={"code": "not_kept"}),
+        more=AT | {"code": "not_kept", "clock": NO_ZONE}),
+    *(Row(f"a person had deleted what was recorded then, and {has}", DELETED + when,
+          "jobos_screen", AT,
+          answers={JOB + "/clock": (200, {"zone": zone, "known": bool(offsets), "now": noon(TODAY),
+                                          "offsets": offsets}),
+                   JOB + "/frame": refusal(410, "not_kept", DELETED + when)},
+          more=AT | {"code": "not_kept", "clock": said})
+      for has, zone, offsets, when, said in (
+          ("the job has no time zone", None, [], "2026-03-15 at 09:00 UTC", NO_ZONE),
+          ("the server knows the rules of the job's zone", NOBODYS_ZONE, [[0, -12 * 3600]],
+           f"2026-03-14 at 21:00 (acme's clock, {NOBODYS_ZONE})",
+           f"the job's clock, {NOBODYS_ZONE}"),
+          ("the server does not know them", NOBODYS_ZONE, [], "2026-03-15 at 09:00 UTC",
+           f"this computer's clock: the JobOS server does not know the rules of {NOBODYS_ZONE}"))),
     Row("several computers were recorded then",
         "More than one computer was recorded at that moment. Name one in `computer`.",
         "jobos_screen", AT,
