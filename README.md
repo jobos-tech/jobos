@@ -1430,12 +1430,13 @@ runs both:
 jobos hermes install acme
 ```
 
-This copies the JobOS plugin into the agent's `plugins` directory, enables it and sets it to the
-job. `--profile NAME` chooses another agent than the default one, as `hermes -p NAME` does. Where
-Hermes's gateway is running, start it again with `hermes gateway restart`. One gateway serves all
-agents, so after `--profile NAME` the command is `hermes -p default gateway restart`, and `hermes
--p NAME gateway restart` where that agent has a gateway of its own. A session started afterward has
-seven tools:
+This copies the JobOS plugin into the agent's `plugins` directory, sets it to the job and switches
+it on. `--profile NAME` chooses another agent than the default one, as `hermes -p NAME` does. A
+Hermes gateway that is running loads a plugin when it is switched on. Where the plugin was on
+already, the command switches it off and on again for that, and the gateway has what was set. One
+gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
+default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
+its own. A session started afterward has seven tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -1458,9 +1459,16 @@ agent has the tools, and a warning in Hermes's log says that the daily pass coul
 An agent is set to one job, and no tool takes a job as an argument: an agent that works for one
 job has no tool that reaches another job's recordings. That keeps jobs apart by arrangement,
 not by a security boundary, since agents under one account can read the same files;
-[ARCHITECTURE.md](ARCHITECTURE.md#hermes) says what real separation takes. To change the job,
-run the command again or use `hermes plugins config jobos`. Where the server's computer has
-Hermes Agent, `jobos setup` offers the same for the default agent.
+[ARCHITECTURE.md](ARCHITECTURE.md#hermes) says what real separation takes. To change the job, run
+the command again. `hermes plugins config jobos` changes it as well, and a gateway that is running
+has it at the latest when it is started again. Where the server's computer has Hermes Agent, `jobos
+setup` offers the same as the command for the default agent.
+
+When Hermes switches a plugin on, it gives the plugin's tools to every platform for which it keeps a
+list of toolsets. If you took JobOS's tools from a platform, with `hermes tools disable jobos
+--platform telegram` for example, switching the plugin off and on would give them back. So the
+command then leaves a plugin that is on as it is: it writes the settings, says why it switched
+nothing, and names the restart after which a gateway that is running goes by them.
 
 Hermes stores a value that reads as a number or as a switch as one. So `jobos hermes install`
 writes a short name such as `007` or `off` into the agent's settings in double quotes, and the
@@ -1484,8 +1492,8 @@ An agent keeps the copy of the plugin that it was given. JobOS notes in `agents.
 `config` directory, which agents it was installed for, and `jobos update` gives each of them the
 plugin of the newer JobOS ([Bringing JobOS up to date](#bringing-jobos-up-to-date)). An agent of a
 named profile that was given JobOS before there was this list is not on it: run `jobos hermes
-install` for it once more. A Hermes gateway that is running has the newer plugin once it is started
-again.
+install` for it once more. After `jobos update` a Hermes gateway that is running has the newer
+plugin once it is started again.
 
 ```
 jobos hermes remove
@@ -1496,9 +1504,10 @@ plugin is switched off, its settings go out of the agent's `config.yaml`, and th
 answers that Hermes had saved of its runs and the plugin's files are removed. The records that the
 agent made stay on the JobOS server, and a file that you put into the plugin's directory stays and
 is named. Hermes keeps the plugin's name under `plugins.disabled`. A gateway that is running drops
-the tools, at the latest when it is started again. An agent that works for another JobOS of the
-same account is left as it is. A step that fails is named, and the same command goes on from there.
-Without the `hermes` command the files are removed and the rest is named.
+the tools at once, and one that still answers with them has none once it is started again. An agent
+that works for another JobOS of the same account is left as it is. A step that fails is named, and
+the same command goes on from there. Without the `hermes` command the files are removed and the rest
+is named.
 
 Tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal,
 with the agent's tools set to JobOS's and the one that looks at pictures. The model used all seven
@@ -1508,9 +1517,10 @@ past midnight ([What the agent knows and remembers](#what-the-agent-knows-and-re
 wrote a fact into the job's notes. A chat began with the job's name and brief. The daily pass ran
 by Hermes's own clock and by hand: it wrote the records of meetings and of days, which were true to
 the transcripts, sent nothing on a day with nothing recorded, and said so where no JobOS server
-ran. `jobos hermes remove` took the plugin, its settings and the daily job out again. Not tried: a
-message through a messaging platform, Hermes's Desktop and Web applications, an agent with all of
-its tools, another model, macOS and Windows.
+ran. `jobos hermes remove` took the plugin, its settings and the daily job out again. Not tried:
+`jobos hermes install` beside a running gateway in its present form, which switches the plugin off
+and on; a message through a messaging platform, Hermes's Desktop and Web applications, an agent with
+all of its tools, another model, macOS and Windows.
 
 ### What the agent knows and remembers
 
@@ -1565,20 +1575,20 @@ was. The record of the day is written for the day on which the pass runs, so a p
 after midnight writes the record of a day that has just begun.
 
 The pass is a cron job of the agent, `jobos-evening`. The plugin makes it when Hermes's gateway
-next loads the plugin, which it does when it is started. So start the gateway again after this
-command, and after each one that changes the time or the delivery:
+loads the plugin: when the plugin is switched on, which the command does last, and when the gateway
+is started. A few seconds after that the job is in line with what was set, without a restart of a
+gateway that is running: another time changes its schedule, `off` pauses it, and a time resumes it.
+`hermes cron list` shows it. A chat does not make the job while a gateway runs.
 
-```
-hermes gateway restart
-```
+Where the command leaves a plugin that is on as it is
+([above](#giving-a-hermes-agent-the-recordings)), the job runs as it was until the gateway is
+started again, also after `off`.
 
-A chat does not make the job while a gateway runs. A few seconds after its start the plugin has the
-job in line with the setting: another time changes its schedule, `off` pauses it, and a time
-resumes it. Until then the job runs as it was, also after `off`. A job that you paused in Hermes
-stays paused. One that you removed there is made again at the next start as long as a time is set,
-so `--evening off` is what ends the pass. `off` pauses the job also where Hermes cannot register
-the skill. Where two starts of Hermes at the same moment each made the job, the next start with a
-time set removes every job of the name but the first and says in a warning how many it removed.
+A job that you paused in Hermes stays paused. One that you removed there is made again when the
+gateway next loads the plugin, as long as a time is set, so `--evening off` is what ends the pass.
+`off` pauses the job also where Hermes cannot register the skill. Where two processes of Hermes that
+loaded the plugin at the same moment each made the job, the next load with a time set removes every
+job of the name but the first and says in a warning how many it removed.
 
 Scheduled jobs run only while Hermes's gateway runs: `hermes cron status` says whether it does, and
 `hermes gateway install` has it start by itself. On Linux that command also turns on lingering for
@@ -1600,12 +1610,13 @@ of each message. A day that holds nothing to record brings none. Without a deliv
 run is written to a file under `cron/output` in the agent's home.
 
 `--deliver` can be given without a time, and an install without it leaves the delivery as it was.
-`--deliver off` ends the messages: the pass goes on, and its answer is only written to the file. No
-other word does that; `none` is taken for a target. As long as you have never used `--deliver`, the
-job keeps a delivery that you gave it with Hermes's own command. Once you have, each start of the
-gateway gives the job what `--deliver` said last. Under a message on a messaging platform Hermes
-puts a line on how to stop the job. A job that is paused in that way stays paused, and one that is
-removed is made again, as said above.
+`--deliver off` ends the messages: the pass goes on, and its answer is only written to the file. The
+command refuses `none`, `no`, `false`, `null`, `nil` and `0` in its place, because Hermes takes none
+of them so. Both options take `off` in any case of its letters. As long as you have never used
+`--deliver`, the job keeps a delivery that you gave it with Hermes's own command. Once you have, the
+job is given what `--deliver` said last each time the gateway loads the plugin. Under a message on a
+messaging platform Hermes puts a line on how to stop the job. A job that is paused in that way stays
+paused, and one that is removed is made again, as said above.
 
 A run of the pass has the plugin's tools and no others: a session that reads what other people said
 in meetings has no terminal, no files and none of the tools of your MCP servers. Its steps are a
