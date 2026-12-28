@@ -1,0 +1,228 @@
+$ jobos server timeline acme
+2026-07-14 11:15:00 to 12:14:59  laptop                   0.0 MB picture, 0.0 MB sound
+2026-07-14 23:57:00 to 2026-07-15 00:03:20  laptop                   0.0 MB picture, 0.0 MB sound
+$ jobos server frame acme
+acme-20260715T000000.jpg  (2026-07-15 00:00:00)
+$ jobos server frame acme --at 2026-07-14T11:17:30
+acme-20260714T111730.jpg  (2026-07-14 11:17:30)
+$ jobos server frame acme --at 1784024250
+acme-20260714T111730.jpg  (2026-07-14 11:17:30)
+$ jobos server frame acme --at 2026-07-14T11:20:00.204
+acme-20260714T112000.204.jpg  (2026-07-14 11:20:00)
+$ jobos server frame acme --at 2026-07-14T09:16:00
+jobos: what was recorded at that time was deleted at a person's word on 2026-07-14 at 11:13 UTC
+$ jobos server deletions acme
+2  2026-07-14 12:14:20  laptop (c_ab1200000001) had its recordings from 2026-07-14 10:15:00 to 10:16:30 deleted
+   the server had none of that time
+1  2026-07-14 12:13:20  the owner had all recordings from 2026-07-14 09:15:10 to 09:16:00 deleted
+   1 recording (0.0 MB) from 2026-07-14 09:15:00 to 09:19:59
+$ jobos server delete acme --last 14h
+This deletes what was recorded for acme from 2026-07-14 11:15:00 to 2026-07-15 00:03:20: 16 recordings (0.0 MB) and the words read from them.
+  laptop (c_ab1200000001)  2026-07-14 11:15:00 to 2026-07-15 00:03:20  16 recordings (0.0 MB)
+The transcripts of these meetings are deleted:
+  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  not made again: what is left is no meeting
+These records of the meetings are deleted:
+  n_ab0000000002  The count
+...
+
+It cannot be undone. Go on? [y/N] Nothing was deleted.
+$ jobos server delete acme --from 2026-07-14T11:32:00 --to 2026-07-14T11:41:00
+This deletes what was recorded for acme from 2026-07-14 11:30:00 to 11:44:59: 3 recordings (0.0 MB) and the words read from them.
+Whole recordings of five minutes are deleted, so it begins earlier and ends later than you asked.
+  laptop (c_ab1200000001)  2026-07-14 11:30:00 to 11:44:59  3 recordings (0.0 MB)
+The transcripts of these meetings are deleted:
+  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  not made again: what is left is no meeting
+These records of the meetings are deleted:
+  n_ab0000000002  The count
+...
+
+It cannot be undone. Go on? [y/N] Nothing was deleted.
+$ jobos server delete acme --from 2026-07-14T06:00
+This deletes what was recorded for acme from 2026-07-14 11:15:00 to 2026-07-15 00:03:20: 16 recordings (0.0 MB) and the words read from them.
+  laptop (c_ab1200000001)  2026-07-14 11:15:00 to 2026-07-15 00:03:20  16 recordings (0.0 MB)
+The transcripts of these meetings are deleted:
+  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  not made again: what is left is no meeting
+These records of the meetings are deleted:
+  n_ab0000000002  The count
+...
+
+It cannot be undone. Go on? [y/N] Nothing was deleted.
+$ jobos server delete acme --day 2026-07-13
+The server has no recording for acme from 2026-07-13 00:00:00 to 2026-07-14 00:00:00.
+...
+
+It cannot be undone. Go on? [y/N] Nothing was deleted.
+$ jobos server delete acme --day 2026-07-15 --client laptop
+This deletes what laptop recorded for acme from 2026-07-15 00:00:00 to 00:03:20: 1 recording (0.0 MB) and the words read from it.
+  laptop (c_ab1200000001)  2026-07-15 00:00:00 to 00:03:20  1 recording (0.0 MB)
+...
+
+It cannot be undone. Go on? [y/N] Nothing was deleted.
+$ jobos server meetings acme
+20260714T1030-ab12  2026-07-14 11:30 to 12:00    30 min  laptop                transcript ready  record n_ab0000000002
+$ jobos server meetings acme --days 1
+20260714T1030-ab12  2026-07-14 11:30 to 12:00    30 min  laptop                transcript ready  record n_ab0000000002
+$ jobos server transcript acme 20260714T1030-ab12
+11:30:01  them  Good morning.
+11:44:00  me    The count is not done.
+11:55:00  them  Then on Friday.
+$ jobos server tasks acme
+   1  ready    Ben Sample  Ben Sample  Can you send the count?
+        It is attached.
+   2  new      Ben Sample  Ben Sample  By Friday, please.
+$ jobos server task acme 1
+   1  ready    Ben Sample  Ben Sample  Can you send the count?
+
+The message:
+  2026-07-14 11:26  from Ben Sample
+        Can you send the count?
+
+Before it:
+  2026-07-14 11:17  your own, as User Name
+        Good morning.
+
+After it:
+  2026-07-14 11:50  from Ben Sample
+        By Friday, please.
+
+Drafts:
+  2026-07-14 11:40  replaced by a newer draft, 2026-07-14 11:56
+        Tomorrow.
+  2026-07-14 11:56  waits for you to send it
+        It is attached.
+$ jobos server task acme 2
+   2  new      Ben Sample  Ben Sample  By Friday, please.
+
+The message:
+  2026-07-14 11:50  from Ben Sample
+        By Friday, please.
+
+Before it:
+  2026-07-14 11:17  your own, as User Name
+        Good morning.
+  2026-07-14 11:26  from Ben Sample
+        Can you send the count?
+
+Nothing was said after it.
+
+It has no draft yet.
+$ jobos server reader acme
+laptop                   teams    last delivery 2026-07-14 11:55, last good one 2026-07-14 11:55
+
+2026-07-14 11:55  laptop                   messages may be missing  Ben Sample
+$ jobos server note list acme
+n_ab0000000003  day       2026-07-14 12:05      14 characters  A day  (day 2026-07-01)
+n_ab0000000002  meeting   2026-07-14 12:01      14 characters  The count  (meeting 20260714T1030-ab12)
+n_ab0000000001  fact      2026-07-14 11:16      14 characters  The door code
+$ jobos server note list acme --days 1
+n_ab0000000003  day       2026-07-14 12:05      14 characters  A day  (day 2026-07-01)
+n_ab0000000002  meeting   2026-07-14 12:01      14 characters  The count  (meeting 20260714T1030-ab12)
+n_ab0000000001  fact      2026-07-14 11:16      14 characters  The door code
+$ jobos server note search acme count
+n_ab0000000002  meeting   2026-07-14 12:01      14 characters  The count  (meeting 20260714T1030-ab12)
+$ jobos server note show acme n_ab0000000002
+The count
+The record of the meeting 20260714T1030-ab12 of acme, changed 2026-07-14 12:01, 14 characters, n_ab0000000002
+
+What was said.
+$ jobos server changes acme
+2026-07-14 11:58:20  command  set your name
+$ jobos server search acme found
+"found" stood on the screen 2 times, the newest first:
+
+2026-07-14 11:20:00 to 11:25:00  laptop  A guide - Browser
+    What was found
+2026-07-14 11:15:00 to 11:16:00  laptop  north.md - Notes
+    Booked as found stock.
+
+The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
+The screen of laptop is read from 2026-07-14 11:15:00 to 11:25:00, but for 2 recordings that wait.
+See the first of these screens with:
+jobos server frame acme --client laptop --at 2026-07-14T11:20:00.204
+$ jobos server search acme found --last 13h
+"found" stood on the screen 2 times from 2026-07-14 11:15:00 to 2026-07-15 00:15:00, the newest first:
+
+2026-07-14 11:20:00 to 11:25:00  laptop  A guide - Browser
+    What was found
+2026-07-14 11:15:00 to 11:16:00  laptop  north.md - Notes
+    Booked as found stock.
+
+The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
+The screen of laptop is read from 2026-07-14 11:15:00 to 11:25:00, but for 2 recordings that wait.
+See the first of these screens with:
+jobos server frame acme --client laptop --at 2026-07-14T11:20:00.204
+$ jobos server search acme found --from 2026-07-14T11:15:30 --to 2026-07-14T11:21:00
+"found" stood on the screen 2 times from 2026-07-14 11:15:30 to 11:21:00, the newest first:
+
+2026-07-14 11:20:00 to 11:21:00  laptop  A guide - Browser
+    What was found
+2026-07-14 11:15:30 to 11:16:00  laptop  north.md - Notes
+    Booked as found stock.
+
+The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
+The screen of laptop is read from 2026-07-14 11:15:30 to 11:21:00.
+See the first of these screens with:
+jobos server frame acme --client laptop --at 2026-07-14T11:20:00.204
+$ jobos server search acme found --day 2026-07-14
+"found" stood on the screen 2 times from 2026-07-14 00:00:00 to 2026-07-15 00:00:00, the newest first:
+
+2026-07-14 11:20:00 to 11:25:00  laptop  A guide - Browser
+    What was found
+2026-07-14 11:15:00 to 11:16:00  laptop  north.md - Notes
+    Booked as found stock.
+
+The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
+The screen of laptop is read from 2026-07-14 11:15:00 to 11:25:00, but for 1 recording that waits.
+See the first of these screens with:
+jobos server frame acme --client laptop --at 2026-07-14T11:20:00.204
+$ jobos server activity acme --from 2026-07-14T11:15 --to 2026-07-14T11:30
+11:15:00 to 11:16:00  north.md - Notes
+  = Booked as found stock.
+11:16:00 to 11:20:00  Nothing
+11:20:00 to 11:25:00  A guide - Browser
+  = What was found
+11:25:00 to 11:30:00  (no recording of the screen)
+
+The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
+$ jobos server activity acme --day 2026-07-14
+00:00:00 to 09:15:00  (no recording of the screen)
+09:15:00 to 09:19:59  (deleted)
+09:19:59 to 11:15:00  (no recording of the screen)
+11:15:00 to 11:16:00  north.md - Notes
+  = Booked as found stock.
+11:16:00 to 11:20:00  Nothing
+11:20:00 to 11:25:00  A guide - Browser
+  = What was found
+11:25:00 to 23:57:00  (no recording of the screen)
+11:30:00 to 12:00:00  (a meeting, 20260714T1030-ab12: its transcript is ready)
+23:57:00 to 23:59:59  (recorded, not read)
+
+The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
+$ jobos server activity acme --last 13h
+2026-07-14
+11:15:00 to 11:16:00  north.md - Notes
+  = Booked as found stock.
+11:16:00 to 11:20:00  Nothing
+11:20:00 to 11:25:00  A guide - Browser
+  = What was found
+11:25:00 to 23:57:00  (no recording of the screen)
+11:30:00 to 12:00:00  (a meeting, 20260714T1030-ab12: its transcript is ready)
+23:57:00 to 00:03:20  (recorded, not read)
+2026-07-15
+00:03:20 to 00:15:00  (no recording of the screen)
+
+The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
+$ jobos server text acme
+The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
+laptop  4 recordings in the last 7 days: 2 read, 2 waiting
+$ jobos server delete acme --from 2026-07-14T11:32:00 --to 2026-07-14T11:41:00 --yes
+This deletes what was recorded for acme from 2026-07-14 11:30:00 to 11:44:59: 3 recordings (0.0 MB) and the words read from them.
+Whole recordings of five minutes are deleted, so it begins earlier and ends later than you asked.
+  laptop (c_ab1200000001)  2026-07-14 11:30:00 to 11:44:59  3 recordings (0.0 MB)
+The transcripts of these meetings are deleted:
+  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  not made again: what is left is no meeting
+These records of the meetings are deleted:
+  n_ab0000000002  The count
+...
+It cannot be undone.
+Deleted: 3 recordings (0.0 MB) and the words read from them, from 2026-07-14 11:30:00 to 11:44:59; 1 meeting loses its transcript; 1 record is deleted.

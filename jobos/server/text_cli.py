@@ -20,7 +20,8 @@ import time
 from datetime import datetime
 
 from jobos import paths
-from jobos.server import engines, run, tasks_cli, text_api, text_engines, text_search, timeline
+from jobos.server import (clock, engines, run, tasks_cli, text_api, text_engines, text_search,
+                          timeline)
 from jobos.server.store import Client, Store
 from jobos.server.text_search import GIVEN, MOST
 
@@ -210,7 +211,7 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int] | None:
         args.refuse("--to goes with --from")
     if args.last is args.begin is args.day is None:
         return None
-    return _cli()._asked_stretch(args, now, cut=True)
+    return _cli()._asked_stretch(args, now, clock.by_zone(args.job, None), cut=True)
 
 
 def _asked_for(store: Store, args: argparse.Namespace) -> list[str] | None:

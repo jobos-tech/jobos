@@ -10,7 +10,7 @@ from datetime import datetime
 from unittest import mock
 
 from jobos import cli, files, paths, ring
-from jobos.server import app, deletion, run, running
+from jobos.server import app, clock, deletion, run, running
 from jobos.server import cli as server_cli
 from tests.care_records_case import NOW, P, T0, Case, content
 
@@ -21,6 +21,9 @@ STAYS = ("What an agent or an AI provider has kept of an answer, what a person h
          "chats and the server's log, which names a meeting by its first minute, are kept.")
 LATER = ("A recording of that time that a computer has not delivered yet is turned away when it "
          "comes. It can hold up to five minutes before or after the time you asked for as well.")
+
+OWN = clock.by_zone("acme", None)
+"""The clock of a job without a time zone: this computer's own."""
 
 
 def at(moment: float, form: str = "%Y-%m-%d %H:%M:%S") -> str:
@@ -355,7 +358,8 @@ class TheStretch(CommandCase):
                 self.assertEqual(self.refused(*words), said)
 
     def test_everything_up_to_a_moment_where_the_system_has_no_local_time_before_1970(self):
-        """So it is on Windows, also for the first day of 1970."""
+        """So it is on Windows, also for the first day of 1970. The clock of a job counts from it.
+        `jobos client delete` goes by the system alone, and refuses a time of that day."""
         class There(datetime):
             def astimezone(self, *given):
                 if self.year <= 1970:
@@ -363,13 +367,18 @@ class TheStretch(CommandCase):
                 return super().astimezone(*given)
 
         with mock.patch.object(server_cli, "datetime", There):
-            for words in (["--last", "9999999h"], ["--from", "0", "--to", str(T0)]):
-                self.assertEqual(self.made(*words)[0], 0)
+            for words, first in ((["--last", "9999999h"], 0),
+                                 (["--from", "0", "--to", str(T0)], 0),
+                                 (["--from", "1970-01-01"], max(0, OWN.moment("1970-01-01")))):
+                self.assertEqual(self.made(*words)[0], first)
                 status, out, err = self.command("deletions", "acme")
                 self.assertEqual((status, err), (0, ""))
-                self.assertIn(f"from {span(0, self.store.deletions()[0]['last'])} deleted", out)
-            self.assertEqual(self.deletes("--from", "1970-01-01", "--yes"), (
-                1, "", "jobos: not a moment: 1970-01-01 (try 2026-03-14T10:17:30)\n"))
+                self.assertIn(f"from {span(first, self.store.deletions()[0]['last'])} deleted",
+                              out)
+            with self.assertRaises(ValueError) as refused:
+                server_cli._moment("1970-01-01")
+            self.assertEqual(str(refused.exception),
+                             "not a moment: 1970-01-01 (try 2026-03-14T10:17:30)")
 
     def test_exactly_one_stretch_is_asked_for(self):
         for words in ([], ["--last", "5m", "--day", "2026-03-13"],

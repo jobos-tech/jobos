@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from jobos import autostart, files, logfile, paths, ring
-from jobos.server import deletion, meetings_cli, page, run, running, timeline
+from jobos.server import clock, deletion, meetings_cli, page, run, running, timeline
 from jobos.server import notes_cli
 from jobos.server import tasks_cli
 from jobos.server import text_cli
@@ -77,10 +77,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     frame = actions.add_parser("frame", help="save the screen of a job at a moment as a picture")
     frame.add_argument("job")
     frame.add_argument("--at", metavar="WHEN",
-                       help="the moment: 2026-03-14T10:17:30 in this computer's time, or seconds "
-                            "since 1970; with a fraction, as in 2026-03-14T10:17:30.204, the exact "
-                            "moment of a picture whose words were read (default: the start of the "
-                            "newest recording)")
+                       help="the moment: 2026-03-14T10:17:30 in the job's time, or with an offset "
+                            "as in 2026-03-14T10:17+00:00, or seconds since 1970; with a fraction, "
+                            "as in 2026-03-14T10:17:30.204, the exact moment of a picture whose "
+                            "words were read (default: the start of the newest recording)")
     frame.add_argument("--client", metavar="COMPUTER",
                        help="which computer, by its name or its identifier, when several "
                             "recorded at that moment")
@@ -271,6 +271,7 @@ def _timeline(args: argparse.Namespace) -> int:
     store = _store()
     try:
         store.job(args.job)
+        by = clock.of(store, args.job)
         stretches = timeline.stretches(store, args.job)
         names = {client.id: client.name for client in store.clients()}
     finally:
@@ -282,12 +283,12 @@ def _timeline(args: argparse.Namespace) -> int:
         print(f"Nothing is recorded for {args.job} yet.")
         return 0
     for stretch in stretches:
-        start, end = _local(stretch["start"]), _local(stretch["end"])
-        until = "%H:%M:%S" if start.date() == end.date() else "%Y-%m-%d %H:%M:%S"
-        print(f"{start:%Y-%m-%d %H:%M:%S} to {end.strftime(until)}"
+        print(f"{by.span(stretch['start'], stretch['end'])}"
               f"  {names.get(stretch['client'], stretch['client']):24}"
               f" {_pictures(stretch)},"
               f" {_megabytes(stretch['audio_bytes'])} sound")
+    if said := by.said():
+        print(said)
     return 0
 
 
@@ -308,6 +309,7 @@ def _frame(args: argparse.Namespace) -> int:
     store = Store(run.store_path(dirs))
     try:
         store.job(args.job)
+        by = clock.of(store, args.job)
         paired = [client for client in store.clients() if client.job == args.job]
         clients = _computer(args.client, paired) if args.client else None
         if args.at is None:
@@ -323,7 +325,7 @@ def _frame(args: argparse.Namespace) -> int:
                 # whatever another of them recorded around the same time.
                 clients = [newest["client"]]
         else:
-            at = _moment(args.at, exact=True)
+            at = by.moment(args.at)
         try:
             picture = timeline.frame(store, Archive(dirs.data), args.job, at, clients, args.width,
                                      str(run.command_settings(dirs).get("ffmpeg")
@@ -334,10 +336,12 @@ def _frame(args: argparse.Namespace) -> int:
             raise ValueError(_several(error.more["clients"], paired)) from None
     finally:
         store.close()
-    when = _local(at)
-    # An exact moment has its thousandths in the name: two pictures of one second are two files.
-    exact = f".{when.microsecond // 1000:03}" if isinstance(at, float) else ""
-    name = f"{args.job}-{when:%Y%m%dT%H%M%S}{exact}.jpg"
+    # Two pictures of one second are two files, so an exact moment has its thousandths in the name.
+    # A time that comes twice has its offset there, without the space and the colon that it is
+    # printed with: Windows takes no colon in the name of a file.
+    exact = f".{by.at(at).microsecond // 1000:03}" if isinstance(at, float) else ""
+    when = by.written(at, f"%Y%m%dT%H%M%S{exact}").replace(" ", "").replace(":", "")
+    name = f"{args.job}-{when}.jpg"
     target = Path(args.output or name)
     try:
         # A picture of the screen is recorded content, and may be written anywhere: it is
@@ -349,7 +353,9 @@ def _frame(args: argparse.Namespace) -> int:
                              f"as {target / name}") from None
         raise ValueError(f"the picture cannot be written to {target}: "
                          f"{error.strerror or error}") from None
-    print(f"{target}  ({when:%Y-%m-%d %H:%M:%S})")
+    print(f"{target}  ({by.written(at)})")
+    if said := by.said():
+        print(said)
     return 0
 
 
@@ -386,24 +392,21 @@ def _several(identifiers: list[str], paired: list) -> str:
             f"apart: {listed}. Give the identifier of one with --client.")
 
 
-def _moment(text: str, exact: bool = False) -> float:
-    """Seconds since 1970 for a moment given as that number or as a date and time. A time
-    without an offset is this computer's own time.
-
-    They are whole seconds, and a time loses its fraction. With `exact`, which is for the picture
-    of a moment, a number may have one too, and one that is written, also `.000`, makes the answer
-    a `float` that keeps it to the thousandth (`timeline.frame` says what the two ask for)."""
+def _moment(text: str) -> int:
+    """Whole seconds since 1970 for a moment given as that number or as a date and time, which
+    loses its fraction. A time without an offset is this computer's own time. `jobos client delete`
+    asks for it, which is about this computer. A time of a job is one by the job's clock
+    (`_second`)."""
     try:
-        return timeline.moment(text) if exact else int(text)
+        return int(text)
     except ValueError:
         pass
     try:
-        seconds = datetime.fromisoformat(text).astimezone().timestamp()
+        return int(datetime.fromisoformat(text).astimezone().timestamp())
     except (ValueError, OSError, OverflowError):
         # The last two are for a time that the system cannot reckon with, as one before the
         # second day of 1970 on Windows.
         raise ValueError(f"not a moment: {text} (try 2026-03-14T10:17:30)") from None
-    return round(seconds, 3) if exact and ("." in text or "," in text) else int(seconds)
 
 
 def _local(seconds: float) -> datetime:
@@ -468,7 +471,7 @@ def _delete(args: argparse.Namespace) -> int:
     if args.client == "":
         args.refuse("--client takes the name of a computer of the job; leave the option out to "
                     "delete for the whole job")
-    first, last = _asked_stretch(args, int(time.time()))
+    first, last = _asked_stretch(args, int(time.time()), clock.by_zone(args.job, None))
     terminal = Terminal()
     if not args.yes and not terminal.interactive():
         raise ValueError("this deletes recordings, and nobody is there to be asked. `--yes` "
@@ -524,31 +527,39 @@ def _agreed(terminal) -> bool:
     return answer.lower() in ("y", "yes")
 
 
-def _asked_stretch(args: argparse.Namespace, now: int, *, cut: bool = False) -> tuple[int, int]:
+def _asked_stretch(args: argparse.Namespace, now: int, by: clock.Clock, *, cut: bool = False,
+                   sure: bool = False) -> tuple[int, int]:
     """The stretch that the words of `jobos server delete` ask for, in seconds since 1970: its
-    first moment, and the one at which it ends. Raises `ValueError` for words that name none,
-    and for one that is not over at the moment `now`. With `cut` one that has begun by then ends
-    there instead: a question about today can be asked before the day is over."""
+    first moment, and the one at which it ends. A day and a time are those of the clock `by`.
+
+    Raises `ValueError` for words that name none, and for one that is not over at the moment `now`.
+    With `cut` one that has begun by then ends there instead: a question about today can be asked
+    before the day is over. With `sure` a day, and a time without an offset, are refused where
+    `by` is not the clock of the job's time zone, because this computer does not know its rules
+    (`Clock.moment`)."""
     if args.last is not None:
         found = re.fullmatch("([0-9]+)([smh])", args.last)
         if found is None or not int(found[1]):
             raise ValueError(f"not a duration: {args.last} (try 15m, 90s or 2h)")
         return max(0, now - int(found[1]) * {"s": 1, "m": 60, "h": 3600}[found[2]]), now
     if args.day is not None:
-        today = date.fromtimestamp(now)
+        today = by.date(now)
         try:
             day = date.fromisoformat(args.day)
         except ValueError:
             raise ValueError(f"not a day: {args.day} (try {today - timedelta(days=1)})") from None
+        if sure and by.name and not by.known:
+            # Which refuses the day as it does a time without an offset. The text is written anew,
+            # because a day such as 20260314 is a number of seconds there.
+            by.moment(day.isoformat(), sure)
         if day > today:
             raise ValueError(f"{day} is still to come")
-        first, last = (int(datetime(one.year, one.month, one.day).timestamp())
-                       for one in (day, day + timedelta(days=1)))
+        first, last = by.day(day)
         return first, min(last, now)        # of today, what was recorded so far
-    first = max(0, _moment(args.begin))
+    first = max(0, _second(args.begin, by, sure))
     if first >= now:
         raise ValueError(f"a stretch begins in the past, and {args.begin} is not")
-    last = now if args.end is None else _moment(args.end)
+    last = now if args.end is None else _second(args.end, by, sure)
     if cut:
         last = min(last, now)
     elif last > now:
@@ -556,6 +567,20 @@ def _asked_stretch(args: argparse.Namespace, now: int, *, cut: bool = False) -> 
     if last <= first:
         raise ValueError("--to has to be later than --from")
     return first, last
+
+
+def _second(text: str, by: clock.Clock, sure: bool) -> int:
+    """The second that somebody typed for an end of a stretch: seconds since 1970, or a date and
+    time, which loses its fraction. `Clock.moment` says how that is read and what is refused."""
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        typed = datetime.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"not a moment: {text} (try 2026-03-14T10:17:30)") from None
+    return by.moment(typed.replace(microsecond=0).isoformat(), sure)
 
 
 def _deletion(dirs: paths.Dirs, job: str, body: dict) -> tuple[int, dict]:

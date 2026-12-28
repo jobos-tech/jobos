@@ -27,7 +27,7 @@ from urllib.parse import urlencode
 from jobos import cli, ring
 from jobos.client import cli as client_cli
 from jobos.server import cli as server_cli
-from jobos.server import retention, screen_text, text_pass, timeline
+from jobos.server import clock, retention, screen_text, text_pass, timeline
 from tests import care_records_case
 from tests.care_records_case import NOW, P, T0, WAIT
 
@@ -56,6 +56,9 @@ SEVERAL = (409, "several_clients", "more than one computer recorded then; name o
 NO_NUMBER = (400, "bad_query", "at is a number of seconds since 1970, such as 1773496890 or "
                                "1773496890.204")
 MISSING = (400, "bad_query", "at, the moment in seconds since 1970, is required")
+
+OWN = clock.by_zone("acme", None)
+"""The clock of a job without a time zone: this computer's own."""
 
 
 @dataclass(frozen=True)
@@ -491,25 +494,26 @@ class ByTheOtherCommands(unittest.TestCase):
         for first, last in ((T0, T0 + 60), here, [f"{at}.000" for at in here],
                             [f"{at}.9996" for at in here]):
             asked = argparse.Namespace(last=None, day=None, begin=str(first), end=str(last))
-            for found in (server_cli._asked_stretch(asked, NOW), client_cli._stretch(asked, NOW)):
+            for found in (server_cli._asked_stretch(asked, NOW, OWN),
+                          client_cli._stretch(asked, NOW)):
                 self.assertEqual(found, (T0, T0 + 60), first)
                 self.assertEqual([type(at) for at in found], [int, int], first)
 
     def test_a_number_with_a_fraction_names_none(self):
         for text in (f"{T0}.5", f"{T0}.000"):
             asked = argparse.Namespace(last=None, day=None, begin=text, end=None)
-            for reads in (server_cli._asked_stretch, client_cli._stretch):
+            for reads, more in ((server_cli._asked_stretch, [OWN]), (client_cli._stretch, [])):
                 with self.assertRaises(ValueError) as refused:
-                    reads(asked, NOW)
+                    reads(asked, NOW, *more)
                 self.assertEqual(str(refused.exception),
                                  f"not a moment: {text} (try 2026-03-14T10:17:30)")
 
     def test_what_is_no_moment_is_none_for_a_picture_either(self):
         for text in ("teatime", "", "nan", "inf", "-inf", "1e300", "1000000000000.5", "1.2.3",
                      "2026-03-14T10:17:61.5", "10:17:30.204"):
-            for exact in ({}, {"exact": True}):
+            for reads in (server_cli._moment, OWN.moment):
                 with self.assertRaises(ValueError) as refused:
-                    server_cli._moment(text, **exact)
+                    reads(text)
                 self.assertEqual(str(refused.exception),
                                  f"not a moment: {text} (try 2026-03-14T10:17:30)")
 

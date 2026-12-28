@@ -81,7 +81,12 @@ def _database() -> set[str]:
 
 def of(store, job: str) -> Clock:
     """The clock of a job, whose settings `store` holds: the server's records."""
-    name = store.job_settings.all(job)["zone"]
+    return by_zone(job, store.job_settings.all(job)["zone"])
+
+
+def by_zone(job: str, name: str | None) -> Clock:
+    """The clock of a job whose time zone is `name`, None for a job without one. This is for who has
+    that name and not the records."""
     rules = _rules(name) if name else None
     return Clock(job, name, rules is not None, rules or _own)
 
@@ -196,6 +201,13 @@ class Clock:
         offset = self.offset(seconds)
         twice = len(self.moments(int(seconds) + offset)) > 1
         return self.at(seconds).strftime(form) + (f" {_signed(offset)}" if sure or twice else "")
+
+    def span(self, first: float, last: float, form: str = "%H:%M:%S", sure: bool = False) -> str:
+        """A stretch of time as it is printed, with the day of its end where that is another one.
+        `form` is that of the time of each end, and `sure` is the one of `written`."""
+        until = form if self.date(first) == self.date(last) else f"%Y-%m-%d {form}"
+        return (f"{self.written(first, f'%Y-%m-%d {form}', sure)} to "
+                f"{self.written(last, until, sure)}")
 
     def moment(self, text: str, sure: bool = False) -> float:
         """The moment that a person typed: seconds since 1970, or a date and time by this clock or
