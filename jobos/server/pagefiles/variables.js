@@ -4,8 +4,14 @@
    The page can stand on a screen that is recorded. So a value is on it only while the person has
    asked to see it. The server's list, which this view asks for, has none, and one is asked for at a
    press of Show or of Copy. What is copied goes from the server's answer to the clipboard and into
-   no element. With the view every value and every answer is forgotten. On a page that only reads
-   the view has names and descriptions alone, and nothing in it can be pressed. */
+   no element. A new value is typed into a field that hides it, unless the person opens the one of
+   several lines, which says beforehand that it does not. With the view every value, every answer
+   and all that was typed is forgotten. On a page that only reads the view has names and
+   descriptions alone, and nothing in it can be pressed.
+
+   What a name, a value and a description may be is the server's to know
+   (`jobos.server.variables`). So what was typed is sent as it was typed, and this file has no bound
+   of its own. */
 
 import { byId, copier, copy, empty, joined, make, ordered, put, quoted, sentence,
          teller } from "./common.js";
@@ -39,13 +45,24 @@ const BY_ACCIDENT = ["Shown by accident? Change the value where it is used. ",
   " removes it only from the recording of this job and of the time that you name."];
 const NOT_COPIED = "This browser did not let the page copy it. Show it to copy it yourself.";
 
-/* What `jobos server env list` says of the files of the records. */
+/* What stands at the two fields for a value. */
+const EXACTLY = "Kept exactly as written, quotes and spaces included.";
+const ONE_LINE = "One line. For a value of several lines, such as a key, open the other field: " +
+  "this one takes the line breaks out.";
+const SEEN = "What you type or paste here can be seen, and is in the recording if this computer " +
+  "is recorded. To add it without showing it: ";
+
+/* What the commands `jobos server env` say of the files of the records. */
+const NARROWED = "Other accounts of this computer could read the directory of the records. It is " +
+  "closed to them now, because values lie in it.";
 const UNSETTLED = "A value that was replaced or removed can still be read in the files of the " +
   "records, because another program had them open. JobOS tries again at the next change of a " +
   "value, at the next deletion and when the server next starts.";
 
-/* What the entry module gives this view (`init`). */
+/* What the entry module gives this view (`init`), and its function that asks the question of the
+   minute at once. */
 let page = null;
+let again = null;
 
 /* The environment that the address named, until the keyboard's place was brought to its card. */
 let sought = null;
@@ -71,11 +88,14 @@ let resting = false;
 /* How often Copy was pressed, on any line. */
 let copies = 0;
 
+/* How many fields were made, which gives each a name of its own (`field`). */
+let fields = 0;
+
 /* The view, as the entry module calls it */
 
 export function init(given) {
   page = given;
-  page.minute(heard, missed);
+  again = page.minute(heard, missed);
 }
 
 /* The list is not asked for here: the page asks the question of the minute for a view that comes
@@ -180,8 +200,11 @@ function listed(environments) {
     next.tabIndex = -1;
     page.focus(next);
   }
-  if (parts.command) {
+  if (page.changes()) {
     commanded(environments);
+    parts.offer(environments.map(function (one) {
+      return one.name;
+    }));
   }
   led();
 }
@@ -252,8 +275,8 @@ function pressable(line) {
    to where it was, and Show and Hide are one button. The second half of a double click is meant for
    neither, so no button takes a press in the half second after another one. Enter clicks again and
    again while it is held down, and that is one press too. */
-function pressed(says, act) {
-  const button = make("button", "quiet", says);
+function pressed(says, act, className = "quiet") {
+  const button = make("button", className, says);
   button.type = "button";
   button.addEventListener("keydown", function (event) {
     if (event.repeat && event.key === "Enter") {
@@ -353,6 +376,188 @@ async function copied(line, told) {
   }
 }
 
+/* What is typed */
+
+/* A field with its label over it. The sentences `above` stand between the two and those `below`
+   under the field, and a screen reader reads both out with it. */
+function field(words, input, above, below) {
+  const holder = make("div", "field");
+  const label = make("label", "", words);
+  const about = above.concat(below);
+  fields += 1;
+  input.id = "variable-" + fields;
+  input.autocomplete = "off";
+  label.htmlFor = input.id;
+  about.forEach(function (one, number) {
+    one.id = input.id + "-" + number;
+  });
+  if (about.length) {
+    input.setAttribute("aria-describedby", about.map(function (one) {
+      return one.id;
+    }).join(" "));
+  }
+  return joined(holder, [label].concat(above, input, below));
+}
+
+function typed(kind) {
+  const input = make("input");
+  input.type = kind;
+  return input;
+}
+
+/* The field for a value. It takes one line, which the browser hides as it does a password. At a
+   press one of several lines comes in its place. That one shows what is typed, because no kind of
+   field hides several lines in every browser, and the sentence above it says so before the first
+   key. What stood in the field that goes is forgotten: the one of several lines would show it, and
+   the other one would take its line breaks out. `command` gives the command that takes the value
+   from a file, which `named` writes anew. */
+function valueField(command) {
+  const instead = make("code");
+  let input = null;
+  let block = null;
+
+  function opened(several) {
+    const before = block;
+    const exactly = make("p", "hint", EXACTLY);
+    const seen = make("p", "warning", SEEN);
+    input = several ? make("textarea") : typed("password");
+    if (several) {
+      input.rows = 6;
+      /* A browser can be set to send its maker what it checks for spelling. */
+      input.spellcheck = false;
+      seen.appendChild(instead);
+    }
+    block = several ? field("Value", input, [seen], [exactly])
+      : field("Value", input, [], [exactly, make("p", "hint", ONE_LINE)]);
+    block.appendChild(pressed(several ? "One line" : "Several lines", function () {
+      opened(!several);
+      page.focus(input);
+    }));
+    if (before) {
+      before.replaceWith(block);
+    }
+  }
+
+  opened(false);
+  return {
+    block: block,
+    named: function () {
+      put(instead, command());
+    },
+    read: function () {
+      return input.value;
+    },
+    forget: function () {
+      opened(false);
+    }
+  };
+}
+
+/* The command that sets a variable from a file. A word in capitals stands where nothing is typed
+   yet. */
+function fromFile(environment, name) {
+  return "jobos server env set " + page.job().slug + " " + (name || "NAME") +
+    (environment === DEFAULT ? "" : " --env " + (environment || "ENVIRONMENT")) + " --file FILE";
+}
+
+/* Gives a function that does one thing at a time: a call while the one before it is not done yet
+   does nothing. */
+function once(act) {
+  let busy = false;
+  return async function () {
+    if (!busy) {
+      busy = true;
+      try {
+        await act();
+      } finally {
+        busy = false;
+      }
+    }
+  };
+}
+
+/* The part in which a variable is added. */
+function adder(holder) {
+  const where = make("select");
+  const other = typed("text");
+  const name = typed("text");
+  const about = typed("text");
+  const otherField = field("Name of the new environment", other, [], []);
+  const value = valueField(function () {
+    return fromFile(environment(), name.value);
+  });
+  const trouble = make("p", "trouble");
+  const button = pressed("Add", once(add), "button");
+  const told = teller(button, "Added", "The variable is added.", page.aloud);
+  const all = holder.appendChild(make("div"));
+
+  function environment() {
+    return where.value || other.value;
+  }
+
+  function changed() {
+    otherField.hidden = where.value !== "";
+    value.named();
+  }
+
+  /* Have these environments to choose from, and behind them the way to a new one. The one that is
+     chosen stays so, also where the job does not have it any more. What is added to it makes it
+     anew, and with another one in its place a value would come to where nobody meant it to be. */
+  function offer(names, chosen = where.options.length ? where.value : DEFAULT) {
+    const before = Array.from(where.options).map(function (one) {
+      return one.value;
+    });
+    const now = names.concat(!chosen || names.indexOf(chosen) >= 0 ? [] : chosen, "");
+    if (JSON.stringify(now) !== JSON.stringify(before)) {
+      empty(where);
+      now.forEach(function (one) {
+        where.appendChild(make("option", "", one ? titled(one) : "New environment…")).value = one;
+      });
+    }
+    where.value = chosen;
+    changed();
+  }
+
+  async function add() {
+    const asks = { environment: environment(), name: name.value, value: value.read(),
+                   description: about.value, revision: 0 };
+    told(false);
+    const found = await answered(page.change("set", { job: page.job().slug }, asks), asks, trouble);
+    if (found) {
+      came(found);
+      [other, name, about].forEach(function (input) {
+        input.value = "";
+      });
+      value.forget();
+      offer(Array.from(cards.keys()), asks.environment);
+      told(true);
+    }
+  }
+
+  name.spellcheck = false;
+  trouble.setAttribute("role", "alert");
+  all.addEventListener("input", changed);
+  [field("Environment", where, [], []), otherField, field("Name", name, [], []), value.block,
+   field("Description", about, [], [])].forEach(function (one) {
+    all.appendChild(one);
+  });
+  holder.appendChild(make("p", "controls")).appendChild(button);
+  holder.appendChild(trouble);
+  parts.offer = offer;
+}
+
+/* A change was made, and the server's answer has the list as it is after it. The whole is asked for
+   again as well, because the answer does not say whether a value that went can still be read. */
+function came(found) {
+  asked += 1;
+  shown = asked;
+  listed(found.environments);
+  if (found.narrowed) {
+    parts.narrowed.textContent = NARROWED;
+  }
+  again();
+}
+
 /* Bring the keyboard's place to the environment that the address names. One that the job has not is
    passed over, and the address no longer names it. */
 function led() {
@@ -395,9 +600,12 @@ function made() {
   parts.gone = section.appendChild(make("p", "trouble"));
   parts.gone.setAttribute("role", "alert");
   section.appendChild(parts.cards);
+  adder(part("Add a variable"));
   handed(part("How a program gets them"));
-  parts.unsettled = section.appendChild(make("p", "trouble"));
-  parts.unsettled.setAttribute("role", "status");
+  ["narrowed", "unsettled"].forEach(function (name) {
+    parts[name] = section.appendChild(make("p", "trouble"));
+    parts[name].setAttribute("role", "status");
+  });
 }
 
 /* A part of the view under a heading of its own. */

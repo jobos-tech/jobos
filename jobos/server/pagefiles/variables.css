@@ -66,6 +66,43 @@
   padding-bottom: 0;
 }
 
+/* What a field of text looks like is said in `page.css`, and these two look the same. */
+.field select,
+.field input[type="password"] {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--surface);
+}
+
+.field select:hover,
+.field input[type="password"]:hover {
+  border-color: var(--ink);
+}
+
+#view-variables .field textarea {
+  font: 0.875rem/1.5 var(--mono);
+}
+
+/* What the person has to know before typing: that it can be seen. */
+.warning {
+  margin-top: 0.25rem;
+  padding: 0.625rem 0.875rem;
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+}
+
+.warning code {
+  display: block;
+  margin-top: 0.25rem;
+  font: 0.875rem/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+
 /* A value that is shown: exactly as it was written, its blanks and its line breaks too. */
 .value pre {
   min-height: 2.75rem;

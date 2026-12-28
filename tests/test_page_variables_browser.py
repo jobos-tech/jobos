@@ -39,6 +39,11 @@ RECORDED = ("The recorder records this screen, so what you see here is in the re
 BY_ACCIDENT = ("Shown by accident? Change the value where it is used. jobos server delete removes "
                "it only from the recording of this job and of the time that you name.")
 NOT_COPIED = "This browser did not let the page copy it. Show it to copy it yourself."
+EXACTLY = "Kept exactly as written, quotes and spaces included."
+ONE_LINE = ("One line. For a value of several lines, such as a key, open the other field: this one "
+            "takes the line breaks out.")
+SEEN = ("What you type or paste here can be seen, and is in the recording if this computer is "
+        "recorded. To add it without showing it: ")
 REMOVED = "{} was removed since you looked at it."
 OF_DEFAULT = "A program that asks for no environment gets these."
 OF_ANOTHER = ("A program that asks for {} gets these and those of Default. Where both have a name, "
@@ -115,6 +120,39 @@ class InVariables(Settled):
       return Array.from(holder.querySelectorAll("button")).filter(function (one) {
         return visible(one) && one.textContent === says;
       })[0];
+    }
+    /* A part of the view by its heading, a field in it by its label, and what a screen reader reads
+       out with the field. */
+    function part(heading) {
+      return inner(".part").filter(function (one) {
+        return one.querySelector("h2").textContent === heading;
+      })[0];
+    }
+    function fieldOf(holder, label) {
+      const found = Array.from(holder.querySelectorAll("label")).filter(function (one) {
+        return visible(one) && one.textContent === label;
+      })[0];
+      return found && byId(found.htmlFor);
+    }
+    function described(field) {
+      return (field.getAttribute("aria-describedby") || "").split(" ").filter(Boolean).map(
+        function (id) { return byId(id).textContent; });
+    }
+    /* Write into a field as a person does, or choose in a list. */
+    function type(holder, label, text) {
+      const field = fieldOf(holder, label);
+      field.value = text;
+      ["input", "change"].forEach(function (kind) {
+        field.dispatchEvent(new Event(kind, { bubbles: true }));
+      });
+    }
+    /* What the fields say by their labels, and what else there is to press and to read. */
+    function form(holder) {
+      const found = {};
+      Array.from(holder.querySelectorAll("label")).filter(visible).forEach(function (label) {
+        found[label.textContent] = byId(label.htmlFor).value;
+      });
+      return { fields: found, buttons: sees(holder, "button"), trouble: sees(holder, ".trouble") };
     }
     /* Ask the server beside the page, as a program of the owner does. */
     async function beside(what, body, job) {
@@ -830,23 +868,30 @@ class Forgotten(InVariables):
     BUDGET = 400_000
 
     STEPS = """
-    /* The variables of the job are shown, with the value of one of them. */
+    function there() {
+      return ["a made-up host", "a drafted value", "A_DRAFT"].filter(anywhere);
+    }
+    /* The variables of the job are shown, with the value of one of them and with one that is
+       typed. */
     async function open() {
       await opened("job=acme&view=variables");
       await reached();
       await press(item("dev", "DB_HOST"), "Show");
-      return anywhere("a made-up host");
+      await press(part("Add a variable"), "Several lines");
+      type(part("Add a variable"), "Value", "a drafted value\\nof two lines");
+      type(part("Add a variable"), "Name", "A_DRAFT");
+      return there();
     }
     seen.view = [await open()];
     await chosen("Timeline");
-    seen.view.push(anywhere("a made-up host"));
+    seen.view.push(there());
     await chosen("Environment");
-    seen.view.push(anywhere("a made-up host"), under(item("dev", "DB_HOST")).buttons);
+    seen.view.push(there(), under(item("dev", "DB_HOST")).buttons);
     seen.job = [await open()];
     await job("globex");
-    seen.job.push(anywhere("a made-up host"));
+    seen.job.push(there());
     await job("acme");
-    seen.job.push(anywhere("a made-up host"));
+    seen.job.push(there());
 
     /* The answers come after the view was left, and once more after it was shown again. */
     seen.late = [];
@@ -881,14 +926,15 @@ class Forgotten(InVariables):
       return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
     };
     await press(item("dev", "TLS_KEY"), "Show");
-    seen.out.push(anywhere("a made-up host"), byId("said").textContent,
-      byId("view-variables").childNodes.length);
+    seen.out.push(there(), byId("said").textContent, byId("view-variables").childNodes.length);
     """
+    OPEN = ["a made-up host", "a drafted value", "A_DRAFT"]
 
     def test_a_value_is_gone_from_the_page_with_the_view_the_job_and_the_sign_in(self):
-        self.assertEqual(self.seen["view"], [True, False, False, ["Copy", "Show"]])
-        self.assertEqual(self.seen["job"], [True, False, False])
-        self.assertEqual(self.seen["out"], [True, False, SIGNED_OUT, 0])
+        """One that was shown, and one that was typed and not added."""
+        self.assertEqual(self.seen["view"], [self.OPEN, [], [], ["Copy", "Show"]])
+        self.assertEqual(self.seen["job"], [self.OPEN, [], []])
+        self.assertEqual(self.seen["out"], [self.OPEN, [], SIGNED_OUT, 0])
 
     def test_a_value_that_comes_after_the_view_was_left_is_nowhere_on_the_page(self):
         """Nor on the clipboard, and not in a view that was shown anew by then either."""
@@ -999,6 +1045,402 @@ class NotGiven(InVariables):
         the card has gone with its last line, and to that of the card where it stays. A place that
         is elsewhere is left alone."""
         self.assertEqual(self.seen["places"], ["UNUSED", "job", "DB_HOST", "title", "Default"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Fields(InVariables):
+    """The fields in which a new variable is written, before one is sent."""
+
+    HAS = SOME
+    BUDGET = 400_000
+
+    STEPS = """
+    const adding = part("Add a variable");
+    function entries() {
+      return Array.from(fieldOf(adding, "Environment").options).map(function (one) {
+        return one.textContent;
+      });
+    }
+    seen.begins = form(adding);
+    seen.entries = entries();
+    seen.kinds = Array.from(adding.querySelectorAll("input, select, textarea")).filter(visible).map(
+      function (one) { return [one.type, one.autocomplete, described(one)]; });
+    seen.spelled = fieldOf(adding, "Name").spellcheck;
+    seen.looks = Array.from(adding.querySelectorAll("button")).map(function (one) {
+      return [one.textContent, one.className];
+    });
+    seen.alike = Array.from(adding.querySelectorAll("input, select")).filter(visible).map(
+      function (one) {
+        const style = getComputedStyle(one);
+        return [style.width, style.height, style.display, style.borderTopColor,
+                style.borderTopLeftRadius, style.backgroundColor, style.marginTop].join();
+      });
+    const blocks = Array.from(adding.querySelectorAll(".field")).filter(visible).map(
+      function (one) { return one.getBoundingClientRect(); });
+    seen.apart = blocks.slice(1).map(function (one, before) {
+      return Math.round(one.top - blocks[before].bottom);
+    });
+    type(adding, "Environment", "");
+    seen.another = form(adding);
+    type(adding, "Environment", "prod");
+    seen.back = form(adding);
+
+    /* The field of several lines: what stands there before a key is pressed. */
+    type(adding, "Value", "typed while it was hidden");
+    await press(adding, "Several lines");
+    let field = fieldOf(adding, "Value");
+    const warning = adding.querySelector(".warning");
+    seen.several = {
+      kind: field.type, holds: field.value, place: document.activeElement === field,
+      above: warning.getBoundingClientRect().bottom <= field.getBoundingClientRect().top,
+      seen: visible(warning), described: described(field), spelled: field.spellcheck,
+      complete: field.autocomplete, buttons: form(adding).buttons
+    };
+    seen.moved = [anywhere("typed while it was hidden")];
+    function instead() {
+      return adding.querySelector(".warning code").textContent;
+    }
+    seen.commands = [instead()];
+    type(adding, "Name", "TLS_KEY");
+    seen.commands.push(instead());
+    type(adding, "Environment", "default");
+    seen.commands.push(instead());
+    type(adding, "Environment", "");
+    seen.commands.push(instead());
+    type(adding, "Name of the new environment", "stage");
+    seen.commands.push(instead());
+    type(adding, "Value", "seen while\\nit was typed");
+    seen.moved.push(anywhere("seen while"));
+    await press(adding, "One line");
+    field = fieldOf(adding, "Value");
+    seen.one = [field.type, field.value, document.activeElement === field,
+      adding.querySelector(".warning") === null, form(adding).buttons];
+    seen.moved.push(anywhere("seen while"));
+    seen.sent = sent.slice();
+
+    /* The list comes again while something is typed. The environment that is chosen goes, and
+       another one comes. */
+    type(adding, "Environment", "prod");
+    await elsewhere("prod", "DB_HOST");
+    await beside("", { environment: "test", name: "DB_HOST", revision: 0, value: "x" });
+    const option = fieldOf(adding, "Environment").options[1];
+    await sleep(60000);
+    seen.gone = [entries(), fieldOf(adding, "Environment").value];
+    type(adding, "Environment", "dev");
+    await sleep(60000);
+    seen.left = [entries(), fieldOf(adding, "Environment").value];
+    const same = fieldOf(adding, "Environment").options[1];
+    type(adding, "Environment", "");
+    await sleep(60000);
+    seen.kept = [form(adding).fields, same === fieldOf(adding, "Environment").options[1]];
+    """
+
+    def test_the_part_has_the_four_fields_the_way_to_the_other_field_and_one_dark_button(self):
+        self.assertEqual(self.seen["begins"], {
+            "fields": {"Environment": "default", "Name": "", "Value": "", "Description": ""},
+            "buttons": ["Several lines", "Add"], "trouble": []})
+        self.assertEqual(self.seen["entries"], ["Default", "dev", "prod", "New environment…"])
+        self.assertEqual(self.seen["looks"], [["Several lines", "quiet"], ["Add", "button"]])
+
+    def test_the_field_for_a_value_hides_one_line_and_no_field_is_completed(self):
+        self.assertEqual(self.seen["kinds"], [
+            ["select-one", "off", []], ["text", "off", []],
+            ["password", "off", [EXACTLY, ONE_LINE]], ["text", "off", []]])
+        self.assertIs(self.seen["spelled"], False, "a name is no word of a language")
+
+    def test_the_fields_look_the_same_and_are_equally_far_apart(self):
+        self.assertEqual(len(self.seen["alike"]), 4)
+        self.assertEqual(len(set(self.seen["alike"])), 1, self.seen["alike"])
+        self.assertEqual(self.seen["apart"], [20, 20, 20])
+
+    def test_a_new_environment_has_a_field_for_its_name(self):
+        self.assertEqual(self.seen["another"]["fields"], {
+            "Environment": "", "Name of the new environment": "", "Name": "", "Value": "",
+            "Description": ""})
+        self.assertEqual(self.seen["back"]["fields"], {
+            "Environment": "prod", "Name": "", "Value": "", "Description": ""})
+
+    def test_the_warning_stands_above_the_field_of_several_lines_before_a_key_is_pressed(self):
+        command = "jobos server env set acme NAME --env prod --file FILE"
+        self.assertEqual(self.seen["several"], {
+            "kind": "textarea", "holds": "", "place": True, "above": True, "seen": True,
+            "described": [SEEN + command, EXACTLY], "spelled": False, "complete": "off",
+            "buttons": ["One line", "Add"]})
+
+    def test_the_command_that_shows_nothing_is_for_what_the_other_fields_say(self):
+        """A word in capitals stands where nothing is typed yet. Default needs no option."""
+        self.assertEqual(self.seen["commands"], [
+            f"jobos server env set acme {rest} --file FILE" for rest in (
+                "NAME --env prod", "TLS_KEY --env prod", "TLS_KEY", "TLS_KEY --env ENVIRONMENT",
+                "TLS_KEY --env stage")])
+
+    def test_what_was_typed_in_one_field_does_not_go_into_the_other(self):
+        """What the one hid the other would show, and the way back would take line breaks out."""
+        self.assertEqual(self.seen["moved"], [False, True, False])
+        self.assertEqual(self.seen["one"], ["password", "", True, True, ["Several lines", "Add"]])
+        self.assertEqual(self.seen["sent"], [], "nothing of it was sent")
+
+    def test_the_environment_that_is_chosen_stays_so_when_the_list_comes_again(self):
+        """Also where it has gone with its last variable: what is added makes it anew. With another
+        one in its place a value would come to where nobody meant it to be."""
+        self.assertEqual(self.seen["gone"], [
+            ["Default", "dev", "test", "prod", "New environment…"], "prod"])
+        self.assertEqual(self.seen["left"], [
+            ["Default", "dev", "test", "New environment…"], "dev"])
+        self.assertEqual(self.seen["kept"], [
+            {"Environment": "", "Name of the new environment": "stage", "Name": "TLS_KEY",
+             "Value": "", "Description": ""}, True], "and a list that is the same is left alone")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Added(InVariables):
+    """Variables that a person adds: one with a value of one line, one with several, and the first
+    one of an environment that is new with it."""
+
+    HAS = SOME
+    BUDGET = 400_000
+    ONE = " 'one' line, \"quoted\" \t "
+
+    STEPS = """
+    const adding = part("Add a variable");
+    const adds = button(adding, "Add");
+    /* The button says for a moment that it has added one, and can be pressed all the same. */
+    async function add() {
+      await sleep(500);
+      adds.click();
+      await sleep(300);
+    }
+    seen.narrowed = [view().says];
+
+    /* The question of the minute gets no answer meanwhile, so what stands in the list is what the
+       answer to the change said. */
+    type(adding, "Environment", "dev");
+    type(adding, "Name", "DB_PORT");
+    type(adding, "Value", /*ONE*/);
+    type(adding, "Description", "a port");
+    late = { tasks: new Promise(function () { }) };
+    asked.length = 0;
+    await add();
+    seen.one = { sent: sent.splice(0), says: [adds.textContent, byId("copied").textContent],
+                 line: lineOf(item("dev", "DB_PORT")), head: view().cards[1].head,
+                 form: form(adding).fields, asked: asked.map(function (one) { return one[0]; }),
+                 there: [/*ONE*/, /*LINES*/].filter(anywhere) };
+    late = {};
+    seen.narrowed.push(view().says);
+    await sleep(2000);
+    seen.rests = [adds.textContent, byId("copied").textContent];
+
+    type(adding, "Name", "OTHER_KEY");
+    await press(adding, "Several lines");
+    type(adding, "Value", /*LINES*/);
+    await add();
+    seen.several = { sent: sent.splice(0), form: form(adding), kind: fieldOf(adding, "Value").type,
+                     there: [/*ONE*/, /*LINES*/].filter(anywhere) };
+
+    type(adding, "Environment", "");
+    type(adding, "Name of the new environment", "stage");
+    type(adding, "Name", "DB_HOST");
+    asked.length = 0;
+    await add();
+    seen.another = { sent: sent.splice(0), form: form(adding).fields,
+                     asked: asked.map(function (one) { return one[0]; }),
+                     cards: view().cards.map(function (one) { return one.head; }),
+                     line: lineOf(item("stage", "DB_HOST")).empty };
+    type(adding, "Environment", "");
+    seen.emptied = form(adding).fields;
+    seen.narrowed.push(view().says);
+    seen.role = byId("view-variables").querySelector(":scope > [role=status]").textContent;
+
+    seen.values = [];
+    for (const name of ["DB_PORT", "OTHER_KEY"]) {
+      seen.values.push((await beside("value", { environment: "dev", name: name })).value);
+    }
+
+    /* An older question for the list is answered after the change was. */
+    let comes = null;
+    late = { variables: new Promise(function (go) { comes = go; }) };
+    await sleep(60000);
+    late = { tasks: new Promise(function () { }) };
+    type(adding, "Environment", "stage");
+    type(adding, "Name", "LAST");
+    await add();
+    comes();
+    await sleep(300);
+    seen.overtaken = view().cards.slice(-1)[0].head;
+    """
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "ONE": cls.ONE, "LINES": LINES}
+
+    @classmethod
+    def records(cls):
+        super().records()
+        # The directory was opened up before the second of the changes.
+        told = iter((False, True))
+        cls.instead(cls.store.variables, "narrowed", lambda: next(told, False))
+
+    def body(self, name, value, description="", environment="dev"):
+        return {"environment": environment, "name": name, "value": value,
+                "description": description, "revision": 0}
+
+    def test_a_variable_is_added_and_stands_in_the_list_with_the_answer(self):
+        one = self.seen["one"]
+        self.assertEqual(one["sent"], [self.body("DB_PORT", self.ONE, "a port")])
+        self.assertEqual((one["line"]["about"], one["line"]["empty"], one["head"]),
+                         ("a port", "", "dev, 3 variables"))
+        self.assertEqual(one["says"], ["Added", "The variable is added."])
+        self.assertEqual(self.seen["rests"], ["Add", ""])
+
+    def test_a_value_with_quotes_blanks_at_its_ends_and_several_lines_arrives_byte_for_byte(self):
+        self.assertEqual(self.seen["values"], [self.ONE, LINES])
+        self.assertEqual(self.seen["several"]["sent"], [self.body("OTHER_KEY", LINES)])
+
+    def test_the_fields_are_empty_afterward_and_the_environment_stays(self):
+        """The field of several lines, which shows what is typed, closes with it."""
+        kept = {"Environment": "dev", "Name": "", "Value": "", "Description": ""}
+        self.assertEqual((self.seen["one"]["form"], self.seen["one"]["there"]), (kept, []))
+        several = self.seen["several"]
+        self.assertEqual((several["form"], several["kind"], several["there"]), (
+            {"fields": kept, "buttons": ["Several lines", "Added"], "trouble": []}, "password",
+            []))
+
+    def test_an_environment_is_made_with_its_first_variable_and_is_the_chosen_one_then(self):
+        another = self.seen["another"]
+        self.assertEqual(another["sent"], [self.body("DB_HOST", "", environment="stage")])
+        self.assertEqual(another["cards"], ["Default, 2 variables", "dev, 4 variables",
+                                            "prod, 1 variable", "stage, 1 variable"])
+        self.assertEqual(another["line"], "empty", "a value may be empty")
+        self.assertEqual(another["form"], {"Environment": "stage", "Name": "", "Value": "",
+                                           "Description": ""})
+        self.assertEqual(self.seen["emptied"]["Name of the new environment"], "")
+
+    def test_the_list_is_asked_for_after_each_change(self):
+        """Because the answer to a change does not say whether a value that went can still be
+        read."""
+        self.assertEqual(self.seen["another"]["asked"], ["variables", "tasks", "clients",
+                                                         "variables"])
+
+    def test_an_older_answer_does_not_bring_the_list_of_before_back(self):
+        self.assertEqual(self.seen["overtaken"], "stage, 2 variables")
+
+    def test_the_view_says_that_the_records_were_open_to_other_accounts(self):
+        """In the words of the command. The server says it once, so it stays there."""
+        self.assertEqual(self.seen["narrowed"], [[HINT], [HINT], [HINT, variables_cli.NARROWED]])
+        self.assertEqual(self.seen["role"], variables_cli.NARROWED)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class NotAdded(InVariables):
+    """What the server refuses, and a change that is not answered."""
+
+    HAS = SOME
+    BUDGET = 400_000
+    WRONG = {
+        "a name": ({"Name": "3DB"},
+                   "3DB is no name for a variable: it takes letters, digits and underscores, 128 "
+                   "at the most, and no digit in front"),
+        "no name": ({"Name": ""},
+                    '"" is no name for a variable: it takes letters, digits and underscores, 128 '
+                    "at the most, and no digit in front"),
+        "capitals": ({"Environment": "prod", "Name": "db_name"},
+                     "db_name differs from DB_NAME in dev by its capitals alone, and Windows takes "
+                     "the two for one"),
+        "an environment": ({"Environment": "", "Name of the new environment": "Dev"},
+                           "Dev is no name for an environment: it takes lower-case letters, digits "
+                           "and hyphens, 32 at the most, and no hyphen in front"),
+        "a value": ({"Value": "x" * (12 * 1024 + 1)},
+                    "the value of TLS_KEY has 12,289 bytes, and 12,288 are the most"),
+        "a long one": ({"Value": "x" * 100_000}, "this request is at most 96 KiB"),
+        "a sign that was pasted": ({"Value": "made\0up"}, "the value of TLS_KEY holds a NUL "
+                                   "character, which no environment can hold"),
+        "a description": ({"Description": "x" * 501},
+                          "a description is one line of 500 characters at the most"),
+        "one that is there": ({"Name": "DB_HOST"}, "dev/DB_HOST has another value by now than the "
+                                                   "one that you were shown")}
+    TYPED = {"Environment": "dev", "Name": "TLS_KEY", "Value": "made up", "Description": "a key"}
+
+    STEPS = """
+    const adding = part("Add a variable");
+    const adds = button(adding, "Add");
+    async function add() {
+      await sleep(500);
+      adds.click();
+      await sleep(300);
+    }
+    function write(fields) {
+      Object.keys(fields).forEach(function (label) { type(adding, label, fields[label]); });
+    }
+    seen.refused = {};
+    for (const [what, fields] of Object.entries(/*WRONG*/)) {
+      write(/*TYPED*/);
+      write(fields);
+      const before = form(adding).fields;
+      await add();
+      const after = form(adding);
+      seen.refused[what] = [after.trouble, JSON.stringify(after.fields) === JSON.stringify(before),
+                            after.buttons];
+    }
+    seen.under = [adding.lastElementChild.className, adding.lastElementChild.getAttribute("role")];
+    seen.cards = view().cards.map(function (one) { return one.head; });
+
+    const works = window.fetch;
+    write(/*TYPED*/);
+    window.fetch = async function (address, more) {
+      if (more.method === "POST") {
+        throw new TypeError("no answer");
+      }
+      return works(address, more);
+    };
+    await add();
+    seen.silent = form(adding);
+    window.fetch = works;
+
+    /* A second press while the first is not answered yet. */
+    let comes = null;
+    sent.length = 0;
+    late = { variables: new Promise(function (go) { comes = go; }) };
+    await add();
+    late = {};
+    seen.asks = form(adding).trouble;
+    await add();
+    seen.twice = sent.splice(0).length;
+    comes();
+    await sleep(300);
+    seen.done = form(adding).buttons;
+    write({ Name: "ANOTHER" });
+    await add();
+    seen.next = sent.splice(0).length;
+    write({ Name: "3DB" });
+    await add();
+    seen.corrected = form(adding).buttons;
+    """
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "TYPED": cls.TYPED,
+                "WRONG": {what: fields for what, (fields, _) in cls.WRONG.items()}}
+
+    def test_what_the_server_refuses_is_said_under_the_button_and_the_fields_are_kept(self):
+        for what, (_, sentence) in self.WRONG.items():
+            with self.subTest(what=what):
+                self.assertEqual(self.seen["refused"][what], [
+                    [f"The server answered: {sentence}."], True, ["Several lines", "Add"]])
+        self.assertEqual(self.seen["under"], ["trouble", "alert"])
+        self.assertEqual(self.seen["cards"], ["Default, 2 variables", "dev, 2 variables",
+                                              "prod, 1 variable"])
+
+    def test_where_no_answer_comes_the_fields_are_kept_until_the_next_press(self):
+        self.assertEqual(self.seen["silent"], {
+            "fields": self.TYPED, "buttons": ["Several lines", "Add"], "trouble": [UNREACHABLE]})
+        self.assertEqual(self.seen["asks"], [], "and it is not said any more")
+
+    def test_a_press_while_the_one_before_is_not_answered_sends_nothing(self):
+        self.assertEqual((self.seen["twice"], self.seen["next"]), (1, 1))
+        self.assertEqual(self.seen["done"], ["Several lines", "Added"])
+
+    def test_the_button_does_not_say_that_it_added_when_the_next_one_is_refused(self):
+        self.assertEqual(self.seen["corrected"], ["Several lines", "Add"])
 
 
 class Sheet(unittest.TestCase):
