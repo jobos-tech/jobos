@@ -434,8 +434,9 @@ jobos update
 brings JobOS to the newest commit of what it was installed from, which after an install from a clone
 is the clone as it stands. Then it brings what runs, and what was made or copied from the older
 JobOS, in line with the newer one. It begins without a question and says first what it will end and
-start. On a Linux computer with a server, a recorder and a Hermes agent it prints this, with uv's
-own lines after the second:
+start. It says that before it asks uv, so also where nothing is newer and both then go on running.
+On a Linux computer with a server, a recorder and a Hermes agent it prints this, with uv's own lines
+after the second:
 
 ```
 JobOS 0.0.1 (4b066ec) is installed. The server and the recorder run and were started by their entries; both are started again after the update, and the recorder stops for a moment.
@@ -522,10 +523,25 @@ delete `server.db-wal` and `server.db-shm` where they are there, and copy that f
 also what you delete later: `jobos server delete` names the copy and leaves it as it is. So delete
 it when you no longer need it.
 
-`jobos update` was tried on Debian 13 with a real server, and with stand-ins for uv and systemd: an
-update, one that found nothing newer, one in which uv failed, and the way back to the older JobOS
-with the copied records. It has not been tried yet with uv itself, a real service manager, a
-recorder or a Hermes agent, nor on macOS or Windows.
+`jobos update` was tried on Debian 13 with GNOME 48 on Wayland, with uv itself, with the systemd
+units of a real server and a real recorder, and with JobOS installed from a directory and not from
+the archive of the main branch. It took four seconds, and the desktop did not ask for the screen
+again. Nothing was recorded for about six seconds, and the two recordings that were open reached the
+server. An update that found nothing newer left both running, and one in which uv failed ended
+nothing. An entry that had been changed was written anew, one that was switched off stayed off, and
+a recorder that did not run was not started. A deletion that waited for the server was carried out
+after an update that had ended and started both. `jobos update --finish` ended and started both
+after the install script had installed another JobOS.
+
+From the archive of the main branch, `jobos update` was tried on Debian 13 beside a server that its
+systemd unit had started. It went from one commit to a newer one and started the server again. A
+second update found nothing newer and left the server running. The install line brought up to date a
+JobOS from there that was too old to have `jobos update`. No recorder ran in these trials.
+
+The way back to the older JobOS with the copied records was tried on Debian 13 with a real server,
+and with stand-ins for uv and systemd. With uv itself, `--copy-records` and a server or a recorder
+that was started in a terminal have not been tried. Nor has any update beside a Hermes agent, on
+macOS, where it builds the helper application, or on Windows, where it opens a window.
 
 A server that still runs an early JobOS cannot show that it holds the owner token, so `jobos server
 stop`, `jobos server page`, `jobos setup` and the agent's tools say so and send it nothing. End it
@@ -536,9 +552,11 @@ with Ctrl-C in its terminal or, where it starts at login, with `jobos server aut
 the install scripts make, and after one from a Git repository, it names the commit after the
 version, as in `jobos 0.0.1 (7f424b4)`. `jobos client status` says when the recorder was started
 from another JobOS than that one, and a server names the JobOS that it runs in the first line of its
-log. So you can tell whether they have been started again since. After an install from a clone
-`jobos --version` gives the version alone, which is the same for every state of the clone. Then
-nothing tells you, and every update ends and starts both again where their entries had started them.
+log. So you can tell whether they have been started again since. For about fifteen seconds after an
+update the status can also say that the server has not answered: the recorder is started first, and
+asks again after that time. After an install from a clone `jobos --version` gives the version alone,
+which is the same for every state of the clone. Then nothing tells you, and every update ends and
+starts both again where their entries had started them.
 
 On Windows, do not run a command that makes uv build the installation anew while the server or the
 recorder runs: `uv tool install --force`, `uv tool install --reinstall`, or an install that names
