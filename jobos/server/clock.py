@@ -30,7 +30,7 @@ import time
 import zoneinfo
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from itertools import pairwise
 from typing import Callable
 
@@ -114,7 +114,7 @@ def _rules(name: str) -> Callable[[float], int] | None:
     except Exception:
         # The name has not the form of one, no database here has the zone, or its file is damaged.
         return None
-    return lambda seconds: int(_utc(seconds).astimezone(zone).utcoffset().total_seconds())
+    return lambda seconds: int(_in(zone, seconds).utcoffset().total_seconds())
 
 
 def _own(seconds: float) -> int:
@@ -126,11 +126,12 @@ def _own(seconds: float) -> int:
         return time.localtime(0).tm_gmtoff
 
 
-def _utc(seconds: float) -> datetime:
-    """A moment by UTC. It is counted from 1970, because `datetime.fromtimestamp` refuses some
-    moments on Windows. Raises `ValueError` for one before the year 1 or after the year 9999."""
+def _in(zone: tzinfo, seconds: float) -> datetime:
+    """The date and time of a zone at a moment. It is counted from 1970, because
+    `datetime.fromtimestamp` refuses some moments on Windows. Raises `ValueError` for a moment that
+    lies before the year 1 or after the year 9999 in the zone or by UTC."""
     try:
-        return _1970 + timedelta(seconds=seconds)
+        return (_1970 + timedelta(seconds=seconds)).astimezone(zone)
     except OverflowError:
         raise ValueError(f"no calendar has a day for the moment {seconds}") from None
 
@@ -159,8 +160,9 @@ class Clock:
                                         # or by this computer's own clock
 
     def at(self, seconds: float) -> datetime:
-        """The date and time that the clock shows at a moment, with the offset of that moment."""
-        return _utc(seconds).astimezone(timezone(timedelta(seconds=self.offset(seconds))))
+        """The date and time that the clock shows at a moment, with the offset of that moment.
+        Raises `ValueError` for a moment to which no calendar has a day."""
+        return _in(timezone(timedelta(seconds=self.offset(seconds))), seconds)
 
     def said(self) -> str:
         """Whose clock the times are by, as the last line of what a command prints of them. Nothing

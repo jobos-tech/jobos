@@ -8,8 +8,10 @@ other commands have modules of their own beside this one.
 import unittest
 from datetime import date
 from types import SimpleNamespace
+from unittest import mock
 
 from jobos.server import cli as server_cli
+from jobos.server import timeline
 from jobos.server.clock import by_zone
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
 from tests.job_times_case import (BACK, CASE, FORWARD, HOUR, OWN, SAID, START, TimesCase,
@@ -81,6 +83,49 @@ class TheClockByItsZone(unittest.TestCase):
             by = by_zone("acme", None)
             self.assertEqual((by.job, by.name, by.known, by.said()), ("acme", None, False, ""))
             self.assertEqual(by.written(START, sure=True), FORWARD.written(START))
+
+
+class AtTheEndsOfTheCalendar(TimesCase):
+    """What lies in the year 1 or in 9999 by UTC, and by the clock before the one or after the
+    other. A command prints a `ValueError` as one line, and any other error as a traceback."""
+
+    FIRST, LAST = -62135596800, 253402300799
+    """0001-01-01 00:00:00 and 9999-12-31 23:59:59, both UTC."""
+
+    def refusal(self, moment: int) -> str:
+        return f"no calendar has a day for the moment {moment}"
+
+    def test_a_moment_that_the_offset_carries_over_an_end_is_refused_with_a_sentence(self):
+        for case, last, step, day in (
+                (WEST, self.FIRST - WEST.before, -1, date.min),
+                (FORWARD, self.LAST - FORWARD.after, 1, date.max)):
+            with zones({NOBODYS_ZONE: zone_file(case)}), own_clock(case):
+                for by in (clock(case.offset), by_zone("acme", NOBODYS_ZONE),
+                           by_zone("acme", None)):
+                    with self.subTest(case=case.name, name=by.name, known=by.known):
+                        self.assertEqual((by.at(last).timestamp(), by.date(last)), (last, day))
+                        for show in (by.at, by.date, by.written):
+                            with self.assertRaises(ValueError) as caught:
+                                show(last + step)
+                            self.assertEqual(str(caught.exception), self.refusal(last + step))
+
+    def test_a_command_that_meets_such_a_moment_ends_with_that_sentence(self):
+        """A computer whose clock is wrong names its recordings by it. Windows has no name for one
+        of the year 9999, so none is made here."""
+        start = self.LAST - 299
+        stretch = {"client": self.client.id, "start": start, "end": self.LAST, "video_bytes": 1,
+                   "audio_bytes": 0, "video_deleted": False}
+        with mock.patch.object(timeline, "stretches", return_value=[stretch]), \
+                mock.patch.object(timeline, "frame", return_value=b"a picture"):
+            for with_the_clock in (self.zone(FORWARD), own_clock(FORWARD)):
+                with with_the_clock:
+                    for words in (("timeline", "acme"), ("frame", "acme", "--at", str(start))):
+                        with self.subTest(words=words):
+                            self.assertEqual(self.command(*words),
+                                             (1, "", f"jobos: {self.refusal(start)}\n"))
+                    with self.store.transaction() as db:
+                        db.execute("DELETE FROM job_settings")
+        self.assertEqual(list(self.here.iterdir()), [])
 
 
 class TheMomentThatIsTyped(unittest.TestCase):
