@@ -56,13 +56,13 @@ import stat
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
 from jobos import files, ring
 from jobos.hermes_plugin.tools import pictures_dir
-from jobos.server import meetings, play, text_pass, timeline
+from jobos.server import clock, meetings, play, text_pass, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Client, Store, StoreError
 
@@ -253,7 +253,9 @@ class _Plan:
     """The records of those meetings that go."""
 
     day_notes: list[dict]
-    """The records of the days that the stretch lies in, each with whether it `goes`."""
+    """The records of the days that the stretch lies in, and of those around it that can hold some
+    of it as well (`Deletions._days`): each with whether it `goes`, and whether it is one `near`
+    the stretch alone."""
 
     copies: list[str]
 
@@ -300,7 +302,8 @@ class _Plan:
                              for meeting in self.meetings],
                 "notes": [{key: note[key] for key in ("id", "title", "meeting")}
                           for note in self.notes],
-                "day_notes": [{key: note[key] for key in ("id", "title", "day", "goes")}
+                "day_notes": [{**{key: note[key] for key in ("id", "title", "day", "goes")},
+                               **({"near": True} if note["near"] else {})}
                               for note in self.day_notes],
                 "copies": self.copies}
 
@@ -488,13 +491,13 @@ class Deletions:
             judged[client] = span
         notes, days, theirs = [], [], {meeting["id"] for meeting in noted}
         sounds = {meeting["id"]: meeting["sound"] for meeting in every}
-        # A meeting stands in the record of the day on which it began.
-        over = {_date(meeting["start"]) for meeting in noted}
+        within, around = self._days(job, first, last, [meeting["start"] for meeting in noted])
         for note in db.execute("SELECT id, title, meeting, input, day FROM notes WHERE job = ? "
                                "AND kind IN ('meeting', 'day') ORDER BY day, meeting", (job,)):
             if note["day"] is not None:
-                if _date(first) <= note["day"] <= _date(last - 1) or note["day"] in over:
-                    days.append({**dict(note), "goes": note["id"] in day_notes})
+                near = note["day"] in around
+                if near or any(begins <= note["day"] <= ends for begins, ends in within):
+                    days.append({**dict(note), "goes": note["id"] in day_notes, "near": near})
             elif not keep_notes and (note["meeting"] in theirs or (
                     sounds.get(note["meeting"]) != note["input"]
                     and self._was_heard(note, sound, noted))):
@@ -503,6 +506,29 @@ class Deletions:
         return _Plan([client for client in paired.values()
                       if client.id in (losing if named is None else named)],
                      rows, noted, judged, notes, days, copies(self.store.path))
+
+    def _days(self, job: str, first: int, last: int,
+              began: list[int]) -> tuple[set[tuple[str, str]], set[str]]:
+        """The days whose records can tell of a stretch, and of the meetings that `began` at these
+        moments: those that all this lies in, each as a first and a last one, and those around
+        them. A meeting stands in the record of the day on which it began.
+
+        The record of a day has its date by the clock of the job, or by this computer's from before
+        the job had a time zone. So both are asked. It can also be by the clock of another zone, if
+        the job's was set, changed or cleared since the stretch began. Then the day before the first
+        and the one after the last are named as well, and so they are where the two clocks give
+        other days and where this computer does not know the one of the job."""
+        by, own = clock.of(self.store, job), clock.by_zone(job, None)
+        of_the_job, of_this_computer = (
+            {(one.date(first), one.date(last - 1)), *((one.date(at), one.date(at)) for at in began)}
+            for one in (by, own))
+        within, around = of_the_job | of_this_computer, set()
+        changed = self.store.job_settings.changed(job, "zone")
+        if (of_the_job != of_this_computer or by.name and not by.known
+                or changed is not None and changed > first):
+            around = {min(begins for begins, _ in within) - timedelta(days=1),
+                      max(ends for _, ends in within) + timedelta(days=1)}
+        return {(str(begins), str(ends)) for begins, ends in within}, {str(day) for day in around}
 
     def _was_heard(self, note: sqlite3.Row, gone: dict[str, list[dict]],
                    noted: list[dict]) -> bool:
@@ -828,11 +854,6 @@ _UNDER_THE_LOCK = {"child": Deletions._child, "meetings": Deletions._meetings,
 _AFTER_IT = {"reading": Deletions._reading, "recording": Deletions._recording,
              "rest": Deletions._rest, "pictures": Deletions._pictures}
 """Those that are done after it was given back."""
-
-
-def _date(moment: int) -> str:
-    """The day of a moment as the note of a day names it, by this computer's own calendar."""
-    return f"{datetime.fromtimestamp(moment):%Y-%m-%d}"
 
 
 def _planned(plan: _Plan) -> dict:

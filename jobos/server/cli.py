@@ -501,7 +501,8 @@ def _delete(args: argparse.Namespace) -> int:
         elif not _agreed(terminal):
             terminal.say("Nothing was deleted.")
             return 1
-        days = [note["id"] for note in answer["plan"]["day_notes"]] if args.day_notes else []
+        days = [note["id"] for note in answer["plan"]["day_notes"]
+                if args.day_notes and not note.get("near")]
         try:
             status, answer = _deletion(dirs, args.job, {
                 **asked, "day_notes": days,
@@ -663,12 +664,18 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
     if plan["notes"]:
         lines.append("These records of the meetings are deleted:")
         lines += _columns([(note["id"], note["title"]) for note in plan["notes"]])
-    if plan["day_notes"]:
+    within = [note for note in plan["day_notes"] if not note.get("near")]
+    around = [note for note in plan["day_notes"] if note.get("near")]
+    if within:
         lines.append("These records of days are deleted:" if args.day_notes else
                      "These records of days may mention that time and are kept. `--day-notes` "
                      "deletes them as well:")
-        lines += _columns([(note["id"], note["day"], note["title"])
-                           for note in plan["day_notes"]])
+        lines += _columns([(note["id"], note["day"], note["title"]) for note in within])
+    if around:
+        lines.append("These records of the days around it can hold some of that time too, because "
+                     "the job's time zone was changed since or is not this computer's. One goes "
+                     f"with `jobos server note remove {args.job} ID`:")
+        lines += _columns([(note["id"], note["day"], note["title"]) for note in around])
     if plan["copies"]:
         lines.append("These copies of the server's records keep what they hold of that time:")
         lines += _columns([(path,) for path in plan["copies"]])
