@@ -1289,21 +1289,29 @@ class InATerminal(Signing):
                 (self.tmp / "waits.json").unlink()
 
     def test_claudes_program_hears_ctrl_c_itself(self):
+        """It has its last word, and it is ended where it goes on after that."""
         self.world.install("claude")
-        started = self.open("sign-in", "claude", "--yes")
+        self.world.play(lingers=True)
+        started = self.open("sign-in", "claude", "--yes", outlives=True)
         self.until("Paste code here if prompted > ")
         self.waits("auth login")
+        self.left.append(int(self.world_program("login")))
         self.types("\x03")
         self.until("Login canceled.\n\njobos: The sign-in was canceled.")
         self.assertEqual(started.wait(WAIT), 130)
+        self.is_gone(self.left[-1])
 
     def test_on_windows_hermes_hears_ctrl_c_itself(self):
-        started = self.open("sign-in", "chatgpt", first="accounts.WINDOWS = True")
+        """It is ended in the same way."""
+        self.world.play(lingers=True)
+        started = self.open("sign-in", "chatgpt", first="accounts.WINDOWS = True", outlives=True)
         self.until("Waiting for sign-in...")
         self.waits("auth add")
+        self.left.append(int(self.world_program()))
         self.types("\x03")
         self.until("Login canceled.\n\njobos: The sign-in was canceled. Nothing was changed.")
         self.assertEqual(started.wait(WAIT), 130)
+        self.is_gone(self.left[-1])
 
     def test_a_program_in_the_terminal_is_ended_when_the_time_is_over(self):
         started = self.open("sign-in", "chatgpt", first="accounts.SIGN_IN_SECONDS = 2",
@@ -1321,10 +1329,11 @@ class InATerminal(Signing):
         _, err = started.communicate(timeout=WAIT)
         self.assertIn("The agent is set to the provider openrouter now. --yes has it", err)
 
-    def world_program(self):
-        """The number of the program that waited, which the name of its call ends in."""
+    def world_program(self, word="add"):
+        """The number of the program that signs in, which the name of its call ends in. `word`
+        stands in that call alone."""
         return next(path.stem.rpartition("-")[2] for path in (self.tmp / "calls").iterdir()
-                    if "add" in json.loads(path.read_text())["words"])
+                    if word in json.loads(path.read_text())["words"])
 
     def test_a_sign_in_that_does_not_work_leaves_the_programs_words_where_they_are(self):
         self.world.approve("refused")

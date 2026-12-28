@@ -39,6 +39,7 @@ PLAY = {
     "hangs": [],                # the first words of calls that never end
     "shows": "",                # what `hermes auth add` shows in place of its own lines
     "starts": False,            # whether a call that waits has started another program
+    "lingers": False,           # whether a sign-in goes on after its last word at Ctrl-C
     "claude_code": "a-code#of-the-page",    # the code that Claude's page shows
     "checks": True,             # whether Claude's program checks a code that is typed
     "trial": {},                # what the answer to a question has in place of its own
@@ -135,6 +136,10 @@ class Player:
         self.start_another()
         write(self.top / "waits.json", " ".join(self.words))
         time.sleep(120)
+
+    def linger(self):
+        if self.play["lingers"]:
+            time.sleep(60)
 
     def decided(self):
         """What the person did with the sign-in, once something was done."""
@@ -247,7 +252,9 @@ class Player:
                 raise
             decided = "canceled"
         if decided == "canceled":
-            fail("Login canceled.", 130)
+            print("Login canceled.", file=sys.stderr, flush=True)
+            self.linger()
+            sys.exit(130)
         if decided == "refused":
             fail("Login failed: The sign-in was refused on the provider's page.")
         agent = self.agent()
@@ -361,6 +368,7 @@ class Player:
         except KeyboardInterrupt:
             time.sleep(0.3)
             print("\nLogin canceled.", flush=True)
+            self.linger()
             os._exit(130)
         if not self.play["checks"]:
             time.sleep(60)

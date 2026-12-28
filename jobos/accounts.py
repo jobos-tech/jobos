@@ -1111,7 +1111,10 @@ class _SignIn:
 
         Ctrl-C reaches it as well, and Claude's program has its own last word then. Hermes can
         answer it with a page of Python's errors, so it is started to ignore it, and JobOS ends
-        it. Such a start is one of Linux and macOS: on Windows Hermes hears Ctrl-C too."""
+        it. Such a start is one of Linux and macOS: on Windows Hermes hears Ctrl-C too. It is safe
+        only where JobOS runs no second thread, and none runs here: `_side_by_side` waits for the
+        end of its threads, and `talk.Program`, which has one, is not used before Hermes has
+        signed in."""
         hears = WINDOWS or self.plan is CLAUDE
         child = subprocess.Popen(command, env=env, preexec_fn=None if hears else _ignore_ctrl_c)
         try:
