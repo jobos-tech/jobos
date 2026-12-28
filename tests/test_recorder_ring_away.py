@@ -1,7 +1,10 @@
 """A ring in a directory that the recorder's settings name, on a volume that is not attached. The
 recorder makes no directory in its place, because recordings in it would lie hidden once the volume
 is back, and a deletion would take it for the ring. It waits in the default ring, records nothing,
-says why, and goes on by itself once the directory is there."""
+says why, and goes on by itself once the directory is there.
+
+The status of the recorder is in the ring that the settings name, also where they name no file for
+it."""
 
 import contextlib
 import io
@@ -17,9 +20,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, cli, logfile, paths, setup, update
+from jobos import autostart, cli, logfile, paths, ring, setup, update
 from jobos.client import cli as client_cli
-from jobos.client import describe, pairing
+from jobos.client import describe, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import AlreadyRunning, helper_environment, macos_build
 from jobos.client.recorder import supervisor as S
@@ -261,6 +264,87 @@ class WhatIsMade(OnAVolume):
         self.assertEqual((cfg["root"], "default_root" in cfg), (5, False))
 
 
+class TheNameOfTheRingAlone(OnAVolume):
+    """The settings name the ring and no file for the status. The status is in that ring, where
+    every command looks for the recorder and the uploader reads which files are open."""
+
+    def setUp(self):
+        super().setUp()
+        self.settings(root=self.named)
+
+    def test_the_status_is_in_that_ring(self):
+        self.assertEqual(S.load_config(self.file)["status_path"], str(self.named / "status.json"))
+        self.named.mkdir()
+        self.passes(self.recorder(), lambda: self.assertEqual(
+            self.says(self.named)["capture"]["gate"], "recording"))
+        self.assertEqual(self.says(self.named)["video"]["state"], "stopped")
+        self.assertFalse(self.default.exists())
+
+    def test_a_file_that_the_settings_name_for_it_is_taken(self):
+        other = Path(self.tmp, "other", "the status.json")
+        self.settings(root=self.named, status_path=other)
+        self.named.mkdir()
+        self.passes(self.recorder(), lambda: self.assertTrue(other.exists()))
+        self.assertFalse((self.named / "status.json").exists())
+
+    def test_a_default_ring_keeps_it_where_it_was(self):
+        there = str(self.default / "status.json")
+        self.assertEqual(S.load_config(Path(self.tmp, "no such file"))["status_path"], there)
+        for name in (self.default, f"{self.default}{os.sep}", 5, None):
+            with self.subTest(name):
+                self.file.write_text(json.dumps(
+                    {"root": str(name) if isinstance(name, Path) else name}), encoding="utf-8")
+                self.assertEqual(S.load_config(self.file)["status_path"], there)
+
+    def test_a_computer_that_has_never_recorded_has_none_to_print(self):
+        self.file.unlink()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(S.main(["--status"]), 1)
+        self.assertTrue(err.getvalue().startswith("no status: "), err.getvalue())
+
+    def test_the_uploader_has_the_recorders_word_on_the_files_that_are_open(self):
+        self.named.mkdir()
+        made = self.recorder()
+
+        def says():
+            for writer in made.writers:
+                writer.encoders = [(writer.proc, os.path.basename(writer.target()))]
+
+        def reads():
+            name = self.says(self.named)["writing"]["v"]
+            self.assertEqual(uploader.being_written(pairing.ring_dir(self.dirs))["v"],
+                             ring.parse_name(name)[1])
+
+        self.passes(made, says, reads)
+
+    def test_one_that_waits_says_so_in_the_default_ring_and_then_goes_on_in_its_own(self):
+        """The recorder's own program prints the one as well as the other."""
+        def printed():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(S.main(["--status"]), 0)
+            return json.loads(out.getvalue())
+
+        def waits():
+            self.assertEqual(self.says(self.default)["ring_away"], self.why())
+            self.assertEqual(printed(), self.says(self.default))
+            self.named.mkdir()
+
+        def records():
+            self.assertEqual(self.says(self.named)["capture"]["gate"], "recording")
+            self.assertEqual(printed(), self.says(self.named))
+            self.assertFalse((self.default / "status.json").exists())
+
+        for more in ({}, {"status_path": self.named / "status.json"}):
+            with self.subTest(**more):
+                shared.shutil.rmtree(self.named, ignore_errors=True)
+                self.settings(root=self.named, **more)
+                made = self.recorder()
+                self.passes(made, waits, records)
+                made.lock.close()
+
+
 class WhoAsksForTheRecorder(OnAVolume):
     """Every command that asks whether the recorder runs, or what it does, finds the one that
     waits."""
@@ -376,30 +460,53 @@ class ARealOne(OnAVolume):
     def test_it_waits_goes_on_and_is_ended_by_the_command_wherever_it_is(self):
         """It ends well also while it waits, so the entry that has started it does not start it
         again: systemd and launchd do so after a failure only."""
+        for more in ({"status_path": str(self.named / "status.json")}, {}):
+            for back in (False, True):
+                with self.subTest(back=back, **more):
+                    shared.shutil.rmtree(self.named, ignore_errors=True)
+                    self.names(**more)
+                    program = self.runs()
+                    self.wait_for(lambda: self.is_in(self.default, program),
+                                  "status while it waits")
+                    self.assertEqual(list(self.volume.iterdir()), [])
+                    if back:
+                        self.named.mkdir()
+                        self.wait_for(lambda: "ring_away" not in client_cli._read(
+                            self.default / "status.json"), "end of the wait")
+                        self.wait_for(self.wrote, "status")
+                    self.is_seen_and_ended(program, waits=not back)
+
+    def test_it_is_seen_and_ended_where_the_settings_name_the_ring_alone(self):
+        self.names()
+        self.named.mkdir()
+        program = self.runs()
+        self.wait_for(self.wrote, "status")
+        self.is_seen_and_ended(program, waits=False)
+
+    def names(self, **more):
         self.file.write_text(json.dumps({
-            "root": str(self.named), "status_path": str(self.named / "status.json"),
-            "capture": "none", "display": ":7", "far_source": "far", "near_source": "near",
-            "ffmpeg": sys.executable, "signal_poll_seconds": 0.25}), encoding="utf-8")
-        for back in (False, True):
-            with self.subTest(back=back):
-                program = self.runs()
+            "root": str(self.named), "capture": "none", "display": ":7", "far_source": "far",
+            "near_source": "near", "ffmpeg": sys.executable, "signal_poll_seconds": 0.25, **more}),
+            encoding="utf-8")
 
-                def is_in(where):
-                    return client_cli._read(where / "status.json").get("pid") == program.pid
+    def wrote(self):
+        """The status files of this computer's JobOS, wherever they are."""
+        return list(Path(self.tmp).rglob("status.json"))
 
-                self.wait_for(lambda: is_in(self.default), "status in the default ring")
-                self.assertEqual(list(self.volume.iterdir()), [])
-                if back:
-                    self.named.mkdir()
-                    self.wait_for(lambda: is_in(self.named), "status in the ring")
-                self.assertTrue(autostart.runs("client"))
-                self.assertEqual(self.why() in self.status(), not back)
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out):
-                    self.assertEqual(cli.main(["client", "stop"]), 0)
-                self.assertEqual(out.getvalue(), "The recorder has ended.\n")
-                self.assertEqual(program.wait(60), 0)
-                self.assertFalse(autostart.runs("client"))
+    def is_in(self, where, program):
+        return client_cli._read(where / "status.json").get("pid") == program.pid
+
+    def is_seen_and_ended(self, program, waits):
+        self.assertTrue(autostart.runs("client"))
+        _paired, said, *_ = self.status().splitlines()
+        self.assertRegex(said, "^The recorder runs")
+        self.assertEqual(self.why() in said, waits)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["client", "stop"]), 0)
+        self.assertEqual(out.getvalue(), "The recorder has ended.\n")
+        self.assertEqual(program.wait(60), 0)
+        self.assertFalse(autostart.runs("client"))
 
 
 class TheSentence(unittest.TestCase):

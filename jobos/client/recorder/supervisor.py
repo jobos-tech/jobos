@@ -237,11 +237,12 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
     that saves it, a virus scanner. The read is tried again for as long as the server's read
     of its settings is, and a file that stays refused raises the system's error.
 
-    Where the file names another ring than the default one, the settings also hold the directory
-    of that one as `default_root`, and the file as `settings_path`. `Ring` then does not make the
+    Where the file names another ring than the default one, the recorder's status is in that ring,
+    unless the file names a place for it as `status_path`. The settings then also hold the directory
+    of the default one as `default_root`, and the file as `settings_path`. `Ring` does not make the
     directory that is named, and waits in the default ring while it is not there.
     """
-    cfg = defaults()
+    cfg, loaded = defaults(), {}
     default = cfg["root"]
     if path and os.path.exists(path):
         loaded = json.loads(files.patiently(Path(path).read_text, "utf-8-sig"))
@@ -253,6 +254,8 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
     root = cfg["root"]
     if isinstance(root, str) and os.path.realpath(root) != os.path.realpath(default):
         cfg.update(default_root=default, settings_path=str(path))
+        if "status_path" not in loaded:
+            cfg["status_path"] = os.path.join(root, "status.json")
     return cfg
 
 
@@ -1461,6 +1464,9 @@ def main(argv: list[str] | None = None) -> int:
         cfg["log_path"] = os.path.join(cfg["root"], "recorder.log")
 
     if args.status:
+        default = cfg.get("default_root")
+        if default and not os.path.isdir(cfg["root"]):      # a recorder waits there (`Ring.place`)
+            cfg["status_path"] = os.path.join(default, "status.json")
         try:
             with open(cfg["status_path"], encoding="utf-8") as source:
                 print(source.read())
