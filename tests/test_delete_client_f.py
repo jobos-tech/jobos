@@ -333,7 +333,9 @@ class ADeletionWithoutTheRing(Settings):
                           ("reader", "status"), ("leave",), ("leave", "--delete-recordings")):
                 with self.subTest(words):
                     status, _out, err = self.command(*words)
-                    self.assertEqual(status, 1 if words[0] == "delete" else 0, err)
+                    # What was to be deleted can still be there.
+                    fails = words[0] == "delete" or "--delete-recordings" in words
+                    self.assertEqual(status, 1 if fails else 0, err)
 
 
 class ARingThatComesBack(Settings):

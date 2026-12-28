@@ -119,6 +119,7 @@ def _join(args: argparse.Namespace) -> int:
                            job=answer["job"])
     before = pairing.recorded_for(dirs)
     try:
+        unknown = pairing.ring_unknown(dirs)
         aside, where = run.set_aside(dirs, made)
     except OSError as error:
         return _not_paired(
@@ -145,6 +146,10 @@ def _join(args: argparse.Namespace) -> int:
         whose = f"made for {before['job']}" if before else "made before this pairing"
         print(f"{_recordings(aside)} that {_was(aside)} {whose} and never sent "
               f"{_was(aside)} moved to {where}. Nothing there is sent to this server.")
+    if unknown is not None:
+        print(f"This command could not look for recordings of an earlier pairing. {unknown} What "
+              f"lies there from before this computer recorded for {_job(made)} is not sent to this "
+              "server, and the recorder sets it aside once it finds the directory.")
     return 0
 
 
@@ -223,6 +228,15 @@ def _leave(args: argparse.Namespace) -> int:
               f"{'is' if len(unsent) == 1 else 'are'} still in {pairing.ring_dir(dirs)}. "
               "`jobos client leave --delete-recordings` deletes "
               f"{'it' if len(unsent) == 1 else 'them'}.")
+    if left.unknown is None:
+        return 0
+    there = "What this computer recorded can be in a directory that was not found"
+    if args.delete_recordings:
+        print(f"jobos: the recordings could not be deleted. {there}. {left.unknown} Then give the "
+              "same command once more.", file=sys.stderr)
+        return 1
+    print(f"{there}, and was neither delivered nor deleted there. {left.unknown} After that, "
+          "`jobos client leave --delete-recordings` deletes what is there.")
     return 0
 
 

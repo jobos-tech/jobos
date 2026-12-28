@@ -39,6 +39,9 @@ class Left:
     """Why the server does not have it, where that was noted (`run.standstill`)."""
     paused: bool
     """Whether recording was paused here for the delivery. That pause has ended."""
+    unknown: str | None = None
+    """Why nobody can tell what is in the ring, where that is not found (`pairing.ring_unknown`).
+    What is there was neither delivered nor deleted, and `recordings` does not have it."""
 
 
 def leave(dirs: paths.Dirs, delete_recordings: bool = False,
@@ -75,6 +78,8 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
         if paused:
             files.remove(pairing.paused_flag(dirs))
     undeleted = deletions.give_up(dirs, undeleted)
+    # Asked here: a volume that has come back meanwhile is looked into by what follows.
+    unknown = pairing.ring_unknown(dirs)
     run.drop_delivered(dirs)
     if delete_recordings:
         root = pairing.ring_dir(dirs)
@@ -83,7 +88,7 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
                 files.remove(root / segment.name)
             except OSError:
                 pass   # still being written; it is counted below as left
-    return Left(known, server, undeleted, run.unsent(dirs), still, paused)
+    return Left(known, server, undeleted, run.unsent(dirs), still, paused, unknown)
 
 
 def deliver_the_last(dirs: paths.Dirs, clock=time) -> bool:
