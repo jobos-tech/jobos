@@ -103,7 +103,7 @@ class OnAVolume(shared.Case):
                 signal.signal(number, handler)
 
     def says(self, where):
-        return json.loads(Path(where, "status.json").read_text(encoding="utf-8"))
+        return files.read_json(Path(where, "status.json"))
 
     def why(self):
         return (f"The directory that `root` in {self.file} names is not there: {self.named}. "
