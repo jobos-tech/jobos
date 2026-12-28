@@ -1265,6 +1265,29 @@ again from the recording it came from. A note cannot: nothing makes it again fro
 recordings, so the records file is what to back up. Copy it while no server runs (`jobos server
 stop`), as [What is recorded, and where it goes](#what-is-recorded-and-where-it-goes) says.
 
+## What you set for a job
+
+Four things can be set for each job. None of them has a value until you give it one.
+
+```
+jobos server job set acme --zone UTC --description "Stock of the north shelves"
+jobos server job set acme --person "Sam Example" --also Sam --also "S. Example"
+jobos server job show acme
+```
+
+`--zone` is the time zone of the job, by its name in the IANA database: `UTC`, or a name of the form
+`Region/City`. `--description` is the job in one line. `--person` is what you are called there, and
+`--also` is another name that colleagues use for you. It can be given up to five times, and the
+names that are given replace those that were there. `--clear zone` takes a setting away again, and
+so does `--clear` with the word of another option.
+
+`job show` prints what is set, and the command that sets what is not. `--json` prints it for a
+program.
+
+So far JobOS keeps these settings and does not use them. The other commands print and read the times
+of a job by the clock of the computer that they run on, as before, and the job's agent is told
+neither the description nor your name.
+
 ## More computers
 
 One server takes the recordings of any number of computers, each paired for one job. The
@@ -1691,12 +1714,12 @@ pass and a capture module do what their programs do.
 credentials, `data` for the recordings and the records, and `state` for logs and for what JobOS
 notes about what runs. On the server, `jobs/<job>/recordings` under `data` holds the recordings of
 a job, `jobs/<job>/meetings` the transcripts, `passes/<pass>` what a pass of a package keeps, and
-the file `server.db` the records: the jobs, the pairings, the index of the recordings, the
-meetings, the words that were read on the screens, the notes, and the messages of your chats with
-their tasks. What to back up is `data`, which is the archive and the records file, and `config`,
-which is small. Copy `server.db` while no server runs (`jobos server stop`): a running server keeps
-its newest entries in two more files beside it. `jobos update --copy-records` makes such a copy
-before an update ([Bringing JobOS up to date](#bringing-jobos-up-to-date)).
+the file `server.db` the records: the jobs and what was set for each, the pairings, the index of the
+recordings, the meetings, the words that were read on the screens, the notes, and the messages of
+your chats with their tasks. What to back up is `data`, which is the archive and the records file,
+and `config`, which is small. Copy `server.db` while no server runs (`jobos server stop`): a running
+server keeps its newest entries in two more files beside it. `jobos update --copy-records` makes
+such a copy before an update ([Bringing JobOS up to date](#bringing-jobos-up-to-date)).
 
 The owner token is the key to everything the server keeps: whoever holds it can ask the server for
 the recordings, the pictures of the screen and the words on them, the transcripts, the notes and

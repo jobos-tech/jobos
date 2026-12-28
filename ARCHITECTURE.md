@@ -471,7 +471,8 @@ GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, 
 GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript
 GET  /v1/owner/jobs/<job>/notes           POST /v1/owner/jobs/<job>/notes
 GET  /v1/owner/jobs/<job>/notes/<id>      POST /v1/owner/jobs/<job>/notes/<id>/remove
-GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind
+GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind, the
+                                          description and what the person is called there
 GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages a reader delivered
 GET  /v1/owner/jobs/<job>/tasks/<id>      one task: its message, what was said before and after
                                           it, and its drafts
@@ -483,6 +484,9 @@ POST /v1/owner/jobs/<job>/tasks/<id>/card
                                           report the card on which an agent works on it
 GET  /v1/owner/jobs/<job>/reader          how the reading of chats goes on each computer
 GET  /v1/owner/jobs/<job>/changes         what was changed of a job, the newest first
+GET  /v1/owner/jobs/<job>/settings        POST /v1/owner/jobs/<job>/settings
+GET  /v1/owner/jobs/<job>/clock           the job's clock: how far it is from UTC, and from
+                                          which moment on
 GET  /v1/owner/jobs/<job>/search?words=...
                                           when words stood on the recorded screens
 GET  /v1/owner/jobs/<job>/activity?start=...&end=...
@@ -783,9 +787,9 @@ and the log that it keeps beside that file is emptied, so neither the text of a 
 word of a deleted screen stays in the two.
 
 These stay on the server: the record of a day, unless the owner has it deleted as well, the brief,
-the facts and the documents, what a reader delivered of the person's chats, with the tasks and the
-drafts, the record of what was changed ([The page](#the-page)), which holds nothing of a recording,
-and the server's log, which names a meeting by its first minute.
+the facts and the documents, what was set for the job, what a reader delivered of the person's
+chats, with the tasks and the drafts, the record of what was changed ([The page](#the-page)), which
+holds nothing of a recording, and the server's log, which names a meeting by its first minute.
 
 A deletion does not reach what has left the server: what an agent or its model provider kept of an
 answer, a copy that a person made, a backup, and what a pass of a package derived. An agent that
@@ -1219,7 +1223,8 @@ POST /v1/owner/jobs/<job>/notes              write a note: 201 for one that was 
                                              for one that was replaced
 GET  /v1/owner/jobs/<job>/notes/<id>         one note, whole
 POST /v1/owner/jobs/<job>/notes/<id>/remove  remove it
-GET  /v1/owner/jobs/<job>/brief              the job, and its brief or none
+GET  /v1/owner/jobs/<job>/brief              the job, its brief or none, and the
+                                             description and the names that were set
 ```
 
 These are the owner's, and a page key reads none of them. What a page key reads of the notes is
@@ -1261,6 +1266,34 @@ Nothing here can be made again from the recordings, and the pass that deletes ol
 touches a note. A deletion of a stretch removes the records of the meetings in it, unless the owner
 keeps them, and the record of a day where the owner asks for that. The records file is the only
 copy.
+
+### A job's settings and its clock
+
+A person can set four things of a job: the time zone of its times, the job in one line, the person's
+name there, and other names that colleagues use. `KINDS` in `jobos/server/job_settings.py` is the
+one list of them. The options of `jobos server job set`, the requests and the lines in the record of
+changes are made from it, and a setting that is on or off is one more entry. JobOS makes no value
+up.
+
+A change checks everything that it names before it writes any of it. Each setting has the number of
+the line that its last change left in the record of changes, and the highest is the revision of the
+job's settings. Whoever saves what was read before names the revision that was read, and is refused,
+with what is there now, where something was changed since. A save that would change nothing is let
+through whatever it names, so that a request can be sent again when its answer was lost. The command
+names no revision: what it sets holds over whatever is there.
+
+`jobos/server/clock.py` is the clock of a job. It answers every question about a time from one
+function, which says how far the clock is from UTC at a moment. A clock that is put back shows some
+times twice. Such a time is written with its offset, and refused where it is typed without one,
+because a command that deletes could otherwise take the wrong hour. A day begins with the first
+moment at which the clock shows its date, so one on which the clock is changed is shorter or longer
+than 24 hours. The rules of a zone are those of the system's database or, where that lacks the name,
+of the package `tzdata` ([Decisions](#decisions)). Where neither has the zone, the clock is the
+computer's own, and `jobos server job show` says so.
+
+That command, which prints the time there, and the request for the clock are all that goes by it
+yet. The other commands and the agent's tools go by the clock of the computer that they run on, and
+the plugin passes over the description and the names that the answer with the brief has.
 
 ### The page
 
@@ -1846,4 +1879,5 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Other agents | `jobos mcp JOB`: the plugin's tools for an agent that speaks the Model Context Protocol over standard input and output, in five of its revisions from 2024-11-05 to 2026-07-28, with the picture of the screen in the answer and the job's brief at the opening or in `server/discover`; built, and tested on Linux by a program that speaks with it through pipes beside a real server; tried on Debian 13 with Xfce with Hermes Agent 1.1.1 as the agent, which speaks 2026-07-28: its model used all seven tools through the program, and the answers did not differ in substance from those by the plugin; no other agent has used it, an older revision has been spoken by the tests alone, and nothing of it has been tried on macOS or Windows |
 | Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it, opens a task in place and dismisses it; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
 | Changes on the page | built: a list of what the page may change, with the checks of each change; a sign-in that changes nothing, whose page has no control that would; the record of what was changed, with `jobos server changes`; the page itself has one control so far, which dismisses a task, and the list has a job's settings and variables besides, for views that are not built; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands: a task dismissed with the mouse and with the keyboard, its line in the record, and the address of `jobos server page --read-only` opened in the same tab; in Safari on macOS 27.2 the page signed in and dismissed a task when a script pressed the button, and after the sign-in that only reads the same script sent no request and the task stayed open; not yet clicked by a person in a window, and not yet tried on Windows or through a forwarded port |
+| A job's settings and its clock | in part: the time zone, the description and the names of a job are set, shown and cleared by `jobos server job`, and the server answers requests for them and for the job's clock; the commands were tried on Debian 13, with a zone of the system's database; nothing uses the settings yet: the other commands and the agent's tools go by the clock of their computer, and no agent is told the description or the names; not yet tried: an installation that brings `tzdata`, and anything on Windows or macOS |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; not yet tried with an agent on macOS or Windows |
