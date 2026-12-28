@@ -320,18 +320,22 @@ waits grow to five minutes. The first pass after a failure spends one second on 
 next one follows at once with the rest: what the server took is known only at the end of a pass, and
 the note stands until then.
 
-A recording is delivered only under the pairing it was made under. So `jobos client leave` has the
-ring delivered before it ends the pairing, unless it is told to delete the recordings. A recorder
-that runs is paused for that, which closes its files, and its uploader sends them; where none runs,
-the command makes the pass itself. Either way has thirty seconds. The uploader may be in one of its
-waits then, so the command writes `deliver-now.request` into the client's state directory, once at
-the start and once more when the files are closed, and the uploader looks for that file every second
-while it waits. The file holds a word by which the uploader knows a request that it has taken and
-could not remove. What did not reach the server stays in the ring, and the command says how much it
-is, and why where a note tells. When a computer is paired anew, what is still in its ring goes to
-the new server only if the earlier pairing was with the same server, at the same address, for the
-same job. Otherwise the recordings that no server has are moved out of the ring, to a directory
-where nothing sends them.
+A recording is to be delivered only under the pairing it was made under. So `jobos client leave` has
+the ring delivered before it ends the pairing, unless it is told to delete the recordings. A
+recorder that runs is paused for that, which closes its files, and its uploader sends them; where
+none runs, the command makes the pass itself. Either way has thirty seconds. The uploader may be in
+one of its waits then, so the command writes `deliver-now.request` into the client's state
+directory, once at the start and once more when the files are closed, and the uploader looks for
+that file every second while it waits. The file holds a word by which the uploader knows a request
+that it has taken and could not remove. What did not reach the server stays in the ring, and the
+command says how much it is, and why where a note tells. When a computer is paired anew, what is
+still in its ring goes to the new server only if the earlier pairing was with the same server, at
+the same address, for the same job. Otherwise the recordings that no server has are moved out of the
+ring, to a directory where nothing sends them. That is decided once, when the pairing is made, and
+for the directory that the settings name then. The note of whom the recordings were made for,
+`recorded-for.json` in the client's state directory, is one for the whole computer and names the new
+pairing from then on. So recordings in a directory that is away at that moment, or that the settings
+do not name, are sent to the new server once that directory is the ring again.
 
 A person can take back a stretch of time at the computer that recorded it (`jobos client delete`).
 The deletion is written to `deletions.json` in the client's state directory before anything is

@@ -1400,7 +1400,9 @@ that did not reach the server in that time stay on the computer. The command say
 where that is known: that the server has not answered, or what it refused them with. `jobos client
 leave --delete-recordings` deletes them, and has none delivered first. Where the directory of the
 recordings is not there, as on a volume that is not attached, it deletes nothing and does not say
-so. A recorder that ran goes on running and waits for the next pairing.
+so. With or without that option, the command looks only into the directory that the recorder's
+settings name now. What an earlier one still holds is neither delivered nor deleted, and the command
+does not mention it. A recorder that ran goes on running and waits for the next pairing.
 
 A deletion that still waits for the server ([Deleting a stretch](#deleting-a-stretch)) is asked for
 once more before the pairing ends. Where the server does not take it, the command names the
@@ -1413,6 +1415,13 @@ leave` or by `jobos server revoke`, depends on the next pairing. One for the sam
 server, at the same address, sends them. One for another job or with another server does not:
 `jobos client join` moves them to `set-aside` in the computer's data directory and says so, and
 nothing sends them from there.
+
+`jobos client join` looks for them only in the directory that the recorder's settings name at that
+moment. Where that directory is on a volume that is not attached, or where the settings name another
+one just then, it moves nothing and does not say so. The recordings are then sent to the new server,
+for the new job, once the volume is attached or the settings name their directory again. So before
+you pair the computer for another job, attach the volume and have the settings name the directory in
+which the recordings lie, or delete those recordings by hand.
 
 A pairing that the computer cannot save, as on a full disk, is ended on the server at once: `jobos
 client join` says that the computer was not paired and that the code is used up. A paired computer
