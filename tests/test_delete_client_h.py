@@ -13,7 +13,7 @@ from unittest import mock
 
 from jobos import files, paths
 from jobos.client import pairing
-from jobos.client.recorder import linux, macos
+from jobos.client.recorder import linux, macos, supervisor
 from tests import care_client_support as support
 from tests import test_recorder_macos as on_macos
 from tests import test_recorder_wayland as on_wayland
@@ -321,9 +321,36 @@ class TheCommand(support.Computer):
     def test_it_promises_no_recording_while_nobody_knows_who_ended_the_share(self):
         """The recorder decides that some seconds later, when the command is done and its pause has
         ended."""
+        self.says_what_the_recorder_says()
+
+    def test_it_asks_a_recorder_that_waits_and_not_the_ring_of_a_corrected_setting(self):
+        """That recorder has its status in the default ring and knows nothing of the setting. The
+        ring that is named now can hold the status of a recorder that ended long ago."""
+        corrected = self.names_a_ring()
+        waits = supervisor.claim(str(self.root))
+        self.addCleanup(waits.close)
+        self.says_what_the_recorder_says(left=corrected)
+
+    def test_it_asks_a_recorder_in_the_ring_that_is_named_and_not_the_default_one(self):
+        """The default ring can hold the status of a recorder from before the setting."""
+        default, self.root = self.root, self.names_a_ring()
+        self.says_what_the_recorder_says(left=default)
+
+    def names_a_ring(self):
+        named = self.home / "named"
+        named.mkdir()
+        files.write_json(self.dirs.config / "recorder.json", {"root": str(named)})
+        return named
+
+    def says_what_the_recorder_says(self, left=None):
+        """Delete a recording from the ring while a recorder runs whose status is in `root`. It has
+        seen the share end, or not. A status in the directory `left` says the contrary."""
+        ring_now = pairing.ring_dir(self.dirs)
         for ended, said, not_said in ((True, SHARE_ENDED, GOES_ON), (False, GOES_ON, SHARE_ENDED)):
             with self.subTest(ended):
-                self.recording("v", T0 + 900, ended=NOW - 1)
+                name = self.recording("v", T0 + 900, ended=NOW - 1, where=ring_now)
+                if left:
+                    files.write_json(left / "status.json", {"capture": {"share_ended": not ended}})
                 self.a_recorder_runs()
                 closes, status = self.clock.passes, self.root / "status.json"
 
@@ -336,7 +363,7 @@ class TheCommand(support.Computer):
 
                 self.clock.passes = passes
                 code, out, err = self.delete("--last", "10m")
-                self.assertEqual((code, err, self.in_the_ring()), (0, "", []))
+                self.assertEqual((code, err, (ring_now / name).exists()), (0, "", False))
                 self.assertIsNone(pairing.whose_pause(self.dirs))
                 self.assertIn(said, out)
                 self.assertNotIn(not_said, out)

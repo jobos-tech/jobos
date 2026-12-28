@@ -472,7 +472,7 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
     elif done.paused:
         # The recorder ends the share itself for a pause, so it knows by then whether the desktop
         # had ended it, and decides some seconds later whether that was the person.
-        capture = _read(pairing.ring_dir(dirs) / "status.json").get("capture")
+        capture = _read(pairing.recorder_dir(dirs) / "status.json").get("capture")
         ended = isinstance(capture, dict) and capture.get("share_ended") is True
         print(describe.SHARE_ENDED if ended else "Recording goes on.")
     print("The logs of this computer are kept: they say when it recorded, and nothing of what it "
