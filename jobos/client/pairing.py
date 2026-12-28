@@ -237,15 +237,31 @@ def recorded_since(dirs: paths.Dirs, pairing: Pairing) -> int:
         raise Undated(errno.EINVAL, "it is about another job or another server than this computer "
                                     "is paired with, so it does not say which recordings are for "
                                     f"this one, and nothing is sent. {_PAIR_ANEW}", str(path))
-    since = noted.get("since") if whose is not None else None
-    if type(since) is int:      # `isinstance` takes true and false for numbers
-        return since
     try:
-        return int(os.stat(path).st_mtime)
+        return _since(noted if whose is not None else None, path)
     except FileNotFoundError:
         raise Undated(errno.ENOENT, "it is not there. It says since when this computer records for "
                                     f"its job, and nothing is sent without it. {_PAIR_ANEW}",
                       str(path)) from None
+
+
+def _since(noted: dict | None, path: Path) -> int:
+    """The moment that the note says, which was read from `path`, or else the time of that file."""
+    since = noted.get("since") if noted is not None else None
+    # `isinstance` takes true and false for numbers.
+    return since if type(since) is int else int(os.stat(path).st_mtime)
+
+
+def recorded_before(dirs: paths.Dirs, start: int) -> str | None:
+    """The job that a recording was made for which began in the second `start` and before the
+    pairing in force: that of the pairing before, where the recording is not older than that one as
+    well. None where the note does not tell it."""
+    noted = files.read_json(recorded_for_file(dirs))
+    before = noted.get("before") if _whose(noted) is not None else None
+    whose = _whose(before)
+    if whose is None or type(before.get("since")) is not int or start < before["since"]:
+        return None
+    return whose["job"]
 
 
 def load(dirs: paths.Dirs) -> Pairing | None:
@@ -265,12 +281,22 @@ def save(dirs: paths.Dirs, pairing: Pairing) -> None:
     server and the same job already, they are the pairing's from the moment that it says, and what
     an earlier pairing has left in the ring goes with this one. A moment that is still to come does
     not go on: a clock wrote it that has been set back since, and until then nothing would be sent.
+
+    Where the note names another server or another job, it goes on to say from which moment to which
+    those were recorded for (`recorded_before`).
     """
-    since = int(time.time())
-    if recorded_for(dirs) == records_for(pairing):
-        since = min(since, recorded_since(dirs, pairing))
+    path, now = recorded_for_file(dirs), int(time.time())
+    noted = files.read_json(path)
+    whose = _whose(noted)
+    if whose is None:
+        since, before = now, None
+    elif whose == records_for(pairing):
+        since, before = min(now, _since(noted, path)), noted.get("before")
+    else:
+        since, before = now, {**whose, "since": _since(noted, path)}
     files.write_json(settings_file(dirs), asdict(pairing), private=True)
-    files.write_json(recorded_for_file(dirs), {**records_for(pairing), "since": since})
+    files.write_json(path, {**records_for(pairing), "since": since,
+                            **({} if before is None else {"before": before})})
     files.write_atomic(paired_flag(dirs), pairing.job.get("slug", "") + "\n")
 
 

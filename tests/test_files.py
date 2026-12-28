@@ -1,12 +1,28 @@
+import errno
 import os
+import shutil
 import stat
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from jobos import files
+
+
+def another_volume(case, volume):
+    """Let the directory `volume` be on a file system of its own for the rest of this test: the
+    system renames no file from there to another place, or the other way."""
+    replace = os.replace
+
+    def refused(source, target):
+        if (volume in Path(source).parents) != (volume in Path(target).parents):
+            raise OSError(errno.EXDEV, "Invalid cross-device link", str(source), None, str(target))
+        return replace(source, target)
+
+    case.enterContext(mock.patch.object(os, "replace", refused))
 
 
 class AtomicFiles(unittest.TestCase):
@@ -136,6 +152,158 @@ class Patience(unittest.TestCase):
         self.assertTrue(files.remove(target))
         self.assertFalse(target.exists())
         self.assertFalse(files.remove(target))
+
+
+class Moved(unittest.TestCase):
+    """A file that is moved, on one volume and to another one."""
+
+    WRITTEN = 1773483300_123456700      # to the tenth of a microsecond, as Windows keeps it
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.volume, self.home = Path(tmp.name) / "volume", Path(tmp.name) / "home"
+        self.volume.mkdir()
+        self.home.mkdir()
+        self.source, self.target = self.volume / "one.mkv", self.home / "one.mkv"
+        self.content = os.urandom(3_000_000)
+        self.source.write_bytes(self.content)
+        os.utime(self.source, ns=(self.WRITTEN, self.WRITTEN))
+
+    def assertMoved(self):
+        self.assertEqual(self.target.read_bytes(), self.content)
+        self.assertEqual(self.target.stat().st_mtime_ns // 1000, self.WRITTEN // 1000)
+        self.assertEqual((list(self.volume.iterdir()), list(self.home.iterdir())),
+                         ([], [self.target]))
+
+    def assertNotMoved(self, error, words, where=None):
+        """That the move fails with this error, and that nothing of the file is at the new place."""
+        with self.assertRaises(OSError) as raised:
+            files.move(self.source, self.target, keep_free=1000)
+        self.assertEqual((raised.exception.errno, raised.exception.filename),
+                         (error, str(where or self.source)))
+        self.assertIn(words, raised.exception.strerror)
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def assertStays(self):
+        self.assertEqual(self.source.read_bytes(), self.content)
+
+    def test_on_one_volume(self):
+        with mock.patch.object(files.shutil, "copyfileobj") as copies:
+            files.move(self.source, self.target)
+        self.assertMoved()
+        copies.assert_not_called()
+
+    def test_to_another_volume(self):
+        another_volume(self, self.volume)
+        files.move(self.source, self.target)
+        self.assertMoved()
+
+    def test_the_copy_is_on_the_disk_before_the_file_goes(self):
+        another_volume(self, self.volume)
+        done, sync, replace, unlink = [], os.fsync, os.replace, os.unlink
+        with mock.patch.object(os, "fsync", lambda handle: (done.append("synced"), sync(handle))), \
+                mock.patch.object(os, "replace", lambda source, target: (
+                    replace(source, target), done.append("in its place"))), \
+                mock.patch.object(os, "unlink", lambda path: (
+                    done.append("removed"), unlink(path))):
+            files.move(self.source, self.target)
+        self.assertEqual(done, ["synced", "in its place", "removed"])
+        self.assertMoved()
+
+    def test_a_refusal_for_another_reason_is_no_other_volume(self):
+        refused = PermissionError(errno.EACCES, "Permission denied", str(self.source))
+        with mock.patch.object(os, "replace", side_effect=refused), \
+                mock.patch.object(files.time, "sleep"), \
+                mock.patch.object(files.shutil, "copyfileobj") as copies:
+            self.assertNotMoved(errno.EACCES, "Permission denied")
+        copies.assert_not_called()
+        self.assertStays()
+
+    def test_no_copy_is_made_where_too_little_is_free(self):
+        another_volume(self, self.volume)
+        for free, moved in ((len(self.content) + 999, False), (len(self.content) + 1000, True)):
+            with self.subTest(moved=moved), mock.patch.object(
+                    files.shutil, "disk_usage", return_value=SimpleNamespace(free=free)) as asked:
+                if moved:
+                    files.move(self.source, self.target, keep_free=1000)
+                    self.assertMoved()
+                else:
+                    self.assertNotMoved(errno.ENOSPC, "too little is free there", self.home)
+                    self.assertStays()
+                asked.assert_called_once_with(self.home)
+
+    def test_none_is_made_where_the_file_could_not_be_removed_afterward(self):
+        """As on a volume that is mounted for reading alone."""
+        another_volume(self, self.volume)
+        with mock.patch.object(os, "access", lambda path, mode: (path, mode) != (
+                self.volume, os.W_OK)), mock.patch.object(files.shutil, "copyfileobj") as copies:
+            self.assertNotMoved(errno.EACCES, "nothing can be removed from its directory")
+        copies.assert_not_called()
+        self.assertStays()
+
+    def test_none_stays_where_the_system_does_not_remove_the_file(self):
+        """Windows removes none that a program has open."""
+        another_volume(self, self.volume)
+        remove = files.remove
+
+        def refused(path):
+            if path == self.source:
+                raise PermissionError(errno.EACCES, "in use", str(path))
+            return remove(path)
+
+        with mock.patch.object(files, "remove", refused):
+            self.assertNotMoved(errno.EACCES, "in use")
+        self.assertStays()
+
+    def while_it_is_copied(self, happens):
+        """Let this happen once every byte is copied, and before the copy gets its name."""
+        another_volume(self, self.volume)
+        copy = shutil.copyfileobj
+
+        def copies(source, out):
+            copy(source, out)
+            happens()
+
+        return mock.patch.object(files.shutil, "copyfileobj", copies)
+
+    def test_one_that_grows_while_it_is_copied_stays(self):
+        with self.while_it_is_copied(lambda: self.grow()):
+            self.assertNotMoved(errno.EBUSY, "it is still being written")
+        self.assertStays()
+
+    def grow(self):
+        with open(self.source, "ab") as writer:
+            writer.write(b"more")
+        os.utime(self.source, ns=(self.WRITTEN, self.WRITTEN))      # Windows can leave it there
+        self.content += b"more"
+
+    def test_one_that_is_written_anew_while_it_is_copied_stays(self):
+        with self.while_it_is_copied(lambda: os.utime(self.source)):
+            self.assertNotMoved(errno.EBUSY, "it is still being written")
+        self.assertStays()
+
+    def test_a_copy_that_breaks_off_leaves_nothing(self):
+        def full():
+            raise OSError(errno.ENOSPC, "No space left on device", str(self.source))
+
+        with self.while_it_is_copied(full):
+            self.assertNotMoved(errno.ENOSPC, "No space left on device")
+        self.assertStays()
+
+    def test_one_that_is_removed_while_it_is_copied_is_gone(self):
+        """A person has deleted it, or the recorder has made room."""
+        another_volume(self, self.volume)
+        remove = files.remove
+
+        def gone(path):
+            if path == self.source:
+                os.unlink(path)
+            return remove(path)
+
+        with mock.patch.object(files, "remove", gone):
+            self.assertNotMoved(errno.ENOENT, os.strerror(errno.ENOENT))
+        self.assertFalse(self.source.exists())
 
 
 @unittest.skipUnless(os.name == "nt", "only Windows refuses a file that is in use")

@@ -11,7 +11,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 import jobos
 from jobos import files, paths, programs, ring
@@ -213,8 +213,11 @@ def ask_for_a_pass(dirs: paths.Dirs) -> None:
 
 
 def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
-    """What this computer tells its server about itself."""
-    segments = ring.list_segments(pairing.ring_dir(dirs))
+    """What this computer tells its server about itself. Of the ring that is what was recorded for
+    the pairing in force (`_ours`)."""
+    since = _ours(dirs)
+    segments = [segment for segment in ring.list_segments(pairing.ring_dir(dirs))
+                if segment.start >= since]
     return {
         "client": {"version": jobos.__version__, "system": system_name()},
         "paused": pairing.paused_flag(dirs).exists(),
@@ -229,9 +232,33 @@ def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
     }
 
 
+def _ours(dirs: paths.Dirs) -> int:
+    """From which second on a recording in the ring counts as one for the pairing in force
+    (`pairing.recorded_since`). Every one does where this computer is not paired, and where nobody
+    can tell it: nothing is sent then, and nothing can be said to be of another pairing."""
+    try:
+        current = pairing.load(dirs)
+        return 0 if current is None else pairing.recorded_since(dirs, current)
+    except OSError:
+        return 0
+
+
 def unsent(dirs: paths.Dirs) -> list[ring.Segment]:
     """The segments in the ring that hold a recording, that no server has confirmed and that no
-    deletion is about to remove."""
+    deletion is about to remove. While this computer is paired they are those that wait to be sent:
+    none of them is of an earlier pairing (`of_an_earlier_pairing`)."""
+    since = _ours(dirs)
+    return [segment for segment in _undelivered(dirs) if segment.start >= since]
+
+
+def of_an_earlier_pairing(dirs: paths.Dirs) -> list[ring.Segment]:
+    """Those in the ring that would be `unsent` but for having been recorded before the pairing in
+    force was made. No pass sends them, and the next one sets them aside."""
+    since = _ours(dirs)
+    return [segment for segment in _undelivered(dirs) if segment.start < since]
+
+
+def _undelivered(dirs: paths.Dirs) -> list[ring.Segment]:
     from jobos.client import deletions      # which uses this module itself
 
     root = pairing.ring_dir(dirs)
@@ -257,8 +284,34 @@ def _delete(path: Path) -> None:
         pass
 
 
+KEEP_FREE = 2 * 1024 ** 3
+"""Bytes that stay free on the disk of what is set aside, as many as a recorder keeps free for its
+ring. A recording from another volume is copied there, and nothing makes room there again."""
+
+
 def set_aside_dir(dirs: paths.Dirs) -> Path:
     return dirs.data / "set-aside"
+
+
+def _aside_for(dirs: paths.Dirs, job: str | None, now: float) -> Path:
+    """The directory for what is set aside at the moment `now` and was recorded for `job`."""
+    known = re.fullmatch("[a-z0-9-]+", job or "") is not None
+    stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime(now))
+    return set_aside_dir(dirs) / f"{stamp}-{job if known else 'unknown'}"
+
+
+def _move_aside(recording: Path, where: Path) -> None:
+    """Move a recording into the directory `where`, which is made for it. A ring can be on another
+    volume than the person's home."""
+    files.private_dir(where)
+    try:
+        files.move(recording, where / recording.name, keep_free=KEEP_FREE)
+    except OSError:
+        try:
+            where.rmdir()       # which the system does where it is empty
+        except OSError:
+            pass
+        raise
 
 
 def set_aside(dirs: paths.Dirs, new: pairing.Pairing) -> tuple[list[ring.Segment], Path | None]:
@@ -278,18 +331,33 @@ def set_aside(dirs: paths.Dirs, new: pairing.Pairing) -> tuple[list[ring.Segment
     if not ring.list_segments(root) or before == pairing.records_for(new):
         return [], None
     have = delivered(root, uploaded_file(dirs))
-    job = (before or {}).get("job", "")
-    stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
-    where = set_aside_dir(dirs) / f"{stamp}-{job if re.fullmatch('[a-z0-9-]+', job) else 'unknown'}"
+    where = _aside_for(dirs, (before or {}).get("job"), time.time())
     moved = []
     for segment in ring.list_segments(root):
         if segment.name in have or ring.holds_nothing(root / segment.name):
             _delete(root / segment.name)
             continue
-        files.private_dir(where)
-        files.patiently(os.replace, root / segment.name, where / segment.name)
+        _move_aside(root / segment.name, where)
         moved.append(segment)
     return moved, where if moved else None
+
+
+def _sets_aside(dirs: paths.Dirs) -> Callable[[ring.Segment], bool]:
+    """What a pass does with a segment that was recorded before the pairing in force was made, as
+    `set_aside` does when a pairing is made: the recordings of one pass and one job get a directory
+    of their own. The job is the one that this computer recorded for at that time, as far as it is
+    known (`pairing.recorded_before`)."""
+    root, now = pairing.ring_dir(dirs), time.time()
+
+    def aside(segment: ring.Segment) -> bool:
+        if ring.holds_nothing(root / segment.name):
+            _delete(root / segment.name)
+            return False
+        job = pairing.recorded_before(dirs, segment.start)
+        _move_aside(root / segment.name, _aside_for(dirs, job, now))
+        return True
+
+    return aside
 
 
 def sent(done: Pass) -> str:
@@ -297,6 +365,13 @@ def sent(done: Pass) -> str:
     count = len(done.sent)
     return (f"sent {count} segment{'' if count == 1 else 's'}, {done.sent_bytes} bytes; "
             f"{done.waiting} waiting")
+
+
+def moved_aside(dirs: paths.Dirs, done: Pass) -> str:
+    """The log's line for a pass that set aside what an earlier pairing had left."""
+    count = len(done.aside)
+    return (f"moved {count} segment{' that was' if count == 1 else 's that were'} recorded before "
+            f"this pairing to {set_aside_dir(dirs)}; nothing there is sent")
 
 
 def closed_for_a_pause(dirs: paths.Dirs) -> bool:
@@ -356,6 +431,7 @@ def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
 
     return Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs), ffprobe=_ffprobe,
                     since=lambda: _since(dirs, api),
+                    aside=_sets_aside(dirs),
                     covered=lambda: deletions.covered(dirs),
                     deleting=lambda name, ended: deletions.holds(dirs, name, ended),
                     delete=lambda name: deletions.remove_named(dirs, name))
@@ -425,6 +501,8 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
         except Refused as refused:
             note_refusal(dirs, current, refused)
             raise
+        if last.aside:
+            log.info("%s", moved_aside(dirs, last))
         heard = bool(last.sent or last.deleted or last.undeleted)
         try:
             api.status(report(dirs, last))
@@ -510,6 +588,7 @@ class _Loop:
         self.reported = float("-inf")
         self.last: Pass | None = None
         self.taken: str | None = None       # the word of the request that was taken last
+        self.unmoved: str | None = None     # why the last pass could not set something aside
 
     def step(self) -> float:
         """One pass. Returns the seconds to wait before the next."""
@@ -532,6 +611,13 @@ class _Loop:
             self.last = uploader.run_once(budget_seconds=budget, quiet=quiet)
             if self.last.sent:
                 log.info("%s", sent(self.last))
+            if self.last.aside:
+                log.info("%s", moved_aside(dirs, self.last))
+            unmoved = self.last.unmoved and paths.refused(self.last.unmoved)
+            if unmoved and unmoved != self.unmoved:
+                log.warning("a segment that was recorded before this pairing cannot be set aside: "
+                            "%s; it stays where it is and is not sent", unmoved)
+            self.unmoved = unmoved
             # A pass with nothing to send and no report to make has asked the server nothing.
             heard = bool(self.last.sent or self.last.deleted or self.last.undeleted)
             if time.monotonic() - self.reported >= self.report_every:

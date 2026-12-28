@@ -63,6 +63,11 @@ class Pass:
     in none of the other counts either."""
     waiting: int = 0
     """Finished segments the server does not have yet and is to get."""
+    aside: list[str] = field(default_factory=list)
+    """Segments of an earlier pairing that were set aside. They are in none of the other counts."""
+    unmoved: OSError | None = None
+    """Why one of those could not be set aside, None where each was. It stays in the ring, is not
+    sent, and the next pass tries it again."""
 
 
 class Uploader:
@@ -70,6 +75,7 @@ class Uploader:
                  clock: Callable[[], float] = time.time, piece: int = PIECE,
                  keep_seconds: float = 0.0, ffprobe: Callable[[], str] | None = None,
                  since: Callable[[], int] | None = None,
+                 aside: Callable[[ring.Segment], bool] | None = None,
                  covered: Callable[[], set[str]] | None = None,
                  deleting: Callable[[str, int | None], bool] | None = None,
                  delete: Callable[[str], bool] | None = None):
@@ -88,6 +94,10 @@ class Uploader:
         One that began earlier was recorded under another pairing and is not sent. A pass that
         this raises an error for sends and removes nothing. Without it every segment is the
         pairing's."""
+        self.aside = aside if aside is not None else lambda segment: False
+        """Takes a segment of an earlier pairing out of the ring, and says whether it was set aside:
+        one that holds nothing is removed. Raises `OSError` where the system does not let it.
+        Without it such a segment stays in the ring."""
         self.covered = covered if covered is not None else set
         """Names the segments that a person is deleting at this computer. None of them is
         sent."""
@@ -113,7 +123,9 @@ class Uploader:
         what is left. Raises `api.Unreachable` or `api.Refused` when the server stops the pass.
         Whatever was delivered before that is remembered.
 
-        A segment of an earlier pairing is neither sent nor said to wait (`since`).
+        A segment of an earlier pairing is neither sent nor said to wait (`since`). It is set
+        aside in the time that is left. One that a deletion holds is left to that, and one that a
+        recorder may have open is left where it is.
         """
         done = Pass()
         started = time.monotonic()
@@ -136,9 +148,15 @@ class Uploader:
         pending = [s for s in finished
                    if s.start >= since and delivered.get(s.name) != _mark(s)
                    and s.name not in covered and not self._holds_nothing(s)]
+        earlier = [s for s in finished if s.start < since and delivered.get(s.name) != _mark(s)
+                   and writing.get(s.track) != s.start]
         done.waiting = len(pending)
+
+        def over() -> bool:
+            return budget_seconds is not None and time.monotonic() - started >= budget_seconds
+
         for segment in pending:
-            if budget_seconds is not None and time.monotonic() - started >= budget_seconds:
+            if over():
                 break
             if segment.name in self.covered():      # since this pass began
                 done.waiting -= 1
@@ -164,6 +182,19 @@ class Uploader:
             for name in done.removed:
                 delivered.pop(name, None)
             self._remember(delivered)
+
+        for segment in earlier:
+            if over():
+                break
+            if self.deleting(segment.name, None):       # which looks for it in the ring
+                continue
+            try:
+                if self._set_aside(segment):
+                    done.aside.append(segment.name)
+            except FileNotFoundError:
+                pass       # deleted by the person, or pruned
+            except OSError as error:
+                done.unmoved = error
         return done
 
     def _send(self, segment: ring.Segment) -> bool:
@@ -251,6 +282,10 @@ class Uploader:
                     "could not be deleted here; nothing of it is sent, and it is deleted as soon "
                     "as it can be"))
         return gone
+
+    def _set_aside(self, segment: ring.Segment) -> bool:
+        """Take a segment of an earlier pairing out of the ring (`aside`)."""
+        return self.aside(segment)
 
     def _remove(self, segments: list[ring.Segment], finished: list[ring.Segment],
                 delivered: dict) -> list[str]:

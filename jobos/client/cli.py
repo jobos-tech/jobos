@@ -550,12 +550,20 @@ def _status(args: argparse.Namespace) -> int:
         return _without_the_list(unreadable)
     for line in undeleted:
         print(line)
-    held = found["ring"]
+    held, earlier = ring.list_segments(pairing.ring_dir(dirs)), run.of_an_earlier_pairing(dirs)
     # The ring keeps the newest recording of each track, delivered or not.
-    waiting = (f", {len(run.unsent(dirs)) or 'none'} still to be delivered" if held["segments"]
-               else "")
-    print(f"{_counted(held['segments'], held['bytes'])} in the ring at "
-          f"{pairing.ring_dir(dirs)}{waiting}.")
+    waiting = f", {len(run.unsent(dirs)) or 'none'} still to be delivered" if held else ""
+    print(f"{_recordings(held)} in the ring at {pairing.ring_dir(dirs)}{waiting}.")
+    if earlier:
+        be, they, them = (("is", "It is", "it") if len(earlier) == 1
+                          else ("are", "They are", "them"))
+        print(f"{len(earlier)} of these {be} from before this pairing. {they} not sent, and the "
+              f"recorder sets {them} aside while it runs.")
+    try:
+        if known is not None:
+            pairing.recorded_since(dirs, known)
+    except OSError as error:
+        print(f"Nothing is sent: {paths.refused(error)}.")
     print("The reader of your chats is on; `jobos client reader status` says how it goes."
           if reader_run.switch(dirs).on else "The reader of your chats is off.")
     return 0
@@ -621,6 +629,13 @@ def _upload(args: argparse.Namespace) -> int:
         api.close()
     print(f"Sent {_counted(len(done.sent), done.sent_bytes)}; "
           f"{done.waiting} {'is' if done.waiting == 1 else 'are'} waiting.")
+    if done.aside:
+        was = _was(done.aside)
+        print(f"{_number(done.aside)} that {was} made before this pairing {was} moved to "
+              f"{run.set_aside_dir(dirs)}. Nothing there is sent to this server.")
+    if done.unmoved is not None:
+        print("A recording that was made before this pairing is not sent and could not be set "
+              f"aside: {paths.refused(done.unmoved)}. The recorder tries it again while it runs.")
     if done.deleted:
         print(f"The server had deleted the stretch of {_number(done.deleted)}, "
               f"{'which is' if len(done.deleted) == 1 else 'which are'} deleted here as well.")

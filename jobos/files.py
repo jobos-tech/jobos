@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -68,6 +70,65 @@ def write_atomic(path: Path | str, data: bytes | str, private: bool = False) -> 
         except OSError:
             pass
         raise
+
+
+def move(source: Path | str, target: Path | str, keep_free: int = 0) -> None:
+    """Move a file to `target`, which can be on another volume. A reader never sees half of it.
+
+    No system renames a file across volumes. It is copied there, with the time at which it was last
+    written, and removed at its old place once the copy is whole and on the disk. No copy is made
+    where fewer than `keep_free` bytes would stay free beside it.
+
+    Raises `OSError` where the file cannot be moved. It is at its old place then, unless another
+    program has removed it, and nothing of it is at the new one.
+    """
+    source, target = Path(source), Path(target)
+    try:
+        patiently(os.replace, source, target)
+        return
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+    if not os.access(source.parent, os.W_OK):
+        # A volume that is mounted for reading alone, for one. The copy would be for nothing.
+        raise PermissionError(errno.EACCES, "nothing can be removed from its directory",
+                              str(source))
+    _copy(source, target, keep_free)
+    try:
+        there = remove(source)
+    except OSError:
+        remove(target)
+        raise
+    if not there:
+        remove(target)      # whoever has removed the one meant the other
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(source))
+
+
+def _copy(source: Path, target: Path, keep_free: int) -> None:
+    """The copy that `move` makes. Raises `OSError` where the file changes meanwhile."""
+    with open(source, "rb") as original:
+        before = os.fstat(original.fileno())
+        if shutil.disk_usage(target.parent).free - before.st_size < keep_free:
+            raise OSError(errno.ENOSPC, "too little is free there for a copy from another volume",
+                          str(target.parent))
+        handle, temporary = tempfile.mkstemp(dir=target.parent, prefix=target.name + ".",
+                                             suffix=".tmp")
+        try:
+            with os.fdopen(handle, "wb") as out:
+                shutil.copyfileobj(original, out)
+                out.flush()
+                os.fsync(out.fileno())
+            os.utime(temporary, ns=(before.st_atime_ns, before.st_mtime_ns))
+            after = os.stat(source)
+            if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+                raise OSError(errno.EBUSY, "it is still being written", str(source))
+            patiently(os.replace, temporary, target)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
 
 
 def private_dir(path: Path | str) -> Path:
