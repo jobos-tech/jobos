@@ -504,11 +504,17 @@ def _status(args: argparse.Namespace) -> int:
     known = pairing.load(dirs)
     found = run.report(dirs)
     if args.json:
-        shown = dict(found)
+        shown, unreadable = dict(found), None
         shown["pairing"] = ({"server": known.server, "client": known.client, "job": known.job}
                             if known else None)
+        shown["deletions"] = shown["deletions_unreadable"] = None
+        try:
+            shown["deletions"] = describe.for_programs(
+                deletions.as_they_stand(dirs), time.time(), pairing.ring_unknown(dirs))
+        except deletions.Unreadable as error:
+            shown["deletions_unreadable"], unreadable = describe.unreadable(error), error
         print(json.dumps(shown, indent=2))
-        return 0
+        return 0 if unreadable is None else _without_the_list(unreadable)
     if known is None:
         print("Not paired. Pair this computer with: jobos client join SERVER CODE")
     else:

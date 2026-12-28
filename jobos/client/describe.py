@@ -141,6 +141,33 @@ def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> l
     return said
 
 
+def for_programs(kept: list[Deletion], now: float, unknown: str | None = None) -> list[dict]:
+    """The deletions in `kept` of which `undeleted` has something to say, for a program that reads
+    `jobos client status --json`. For each of them:
+
+    from, to          the stretch, in seconds since 1970. `to` is None while the command is at work
+                      that asked for one up to now
+    recordings        how many recordings it names, whose time was deleted on the server. There is
+                      no stretch then, and `from` and `to` are None. None for every other one
+    server            the address of the server that is asked, None where there is none
+    request           how the request to it stands (`deletions.WAITING`, `DONE` and `CLOSED`)
+    reason, words     why it is closed, as the entry has them
+    left_there        how much the server has still to remove, None where it has not said
+    here              whether something of it is still on this computer, or can be where the ring is
+                      not found
+    says              the sentences of `undeleted`
+    """
+    said = [(one, undeleted([one], now, unknown)) for one in kept]
+    return [{"from": one.first if one.names is None else None,
+             "to": one.last if one.names is None else None,
+             "recordings": None if one.names is None else len(one.names),
+             "server": one.server, "request": one.request, "reason": one.reason,
+             "words": one.words,
+             "left_there": None if one.answer is None else one.answer["unfinished"],
+             "here": one.here, "says": says}
+            for one, says in said if says]
+
+
 def things(count: int) -> str:
     """How much a server has still to remove of a deletion, in words."""
     return f"{count} thing{'' if count == 1 else 's'}"

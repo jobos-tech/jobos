@@ -1,10 +1,12 @@
 """What `jobos client status` says of the deletions that are not finished: what the server has not
 carried out, and what is still on this computer."""
 
+import json
 import unittest
+from unittest import mock
 
 from jobos import files
-from jobos.client import deletions, pairing
+from jobos.client import deletions, describe, pairing
 from tests import care_client_support as support
 
 T0, NOW = support.T0, support.NOW
@@ -22,6 +24,9 @@ class OfADeletion(support.Computer):
         self.assertTrue(lines[0].startswith("Paired with "), lines)
         self.assertTrue(lines[1].startswith("The recorder "), lines)
         self.assertRegex(lines[-2], r"\A\d+ recordings? \(.*\) in the ring at ")
+        found = json.loads(self.command("status", "--json")[1])["deletions"]
+        self.assertEqual([said for one in found for said in one["says"]], lines[2:-2],
+                         "a program is told of the same deletions, in the same words")
         return lines[2:-2]
 
     def refused(self, reason, words=None, ago=0):
@@ -121,6 +126,85 @@ class OfADeletion(support.Computer):
         self.assertEqual(self.command("leave")[0], 0)
         out = self.command("status")[1]
         self.assertIn(f"\nThe server at {self.known.server} has not deleted what this ", out)
+
+
+class InJson(support.Computer):
+    """`jobos client status --json`, for a program. It is told what the sentences tell a person."""
+
+    KEYS = {"client", "paused", "ring", "waiting", "recorder", "pairing"}
+
+    def json(self):
+        status, out, err = self.command("status", "--json")
+        return status, json.loads(out), err
+
+    def deletions(self):
+        status, found, err = self.json()
+        self.assertEqual((status, err, found["deletions_unreadable"]), (0, "", None))
+        return found["deletions"]
+
+    def test_nothing_is_said_where_there_is_none(self):
+        status, found, err = self.json()
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(found.keys(), self.KEYS | {"deletions", "deletions_unreadable"})
+        self.assertEqual((found["deletions"], found["deletions_unreadable"]), ([], None))
+        self.deletion(FIRST, LAST, request=deletions.DONE)
+        self.assertEqual(self.deletions(), [], "no recording of it is here, whatever was noted")
+
+    def test_each_that_waits_for_the_server_or_is_not_finished_here(self):
+        self.recording("v", FIRST)
+        self.deletion(FIRST, None, ago=0)
+        self.deletion(T0, T0 + 60, answer={"unfinished": 2})
+        with mock.patch.object(describe, "moment", lambda at, now: str(at)):
+            waits, left = self.deletions()
+        self.assertEqual({name: waits[name] for name in waits if name != "says"}, {
+            "from": FIRST, "to": None, "recordings": None, "server": self.known.server,
+            "request": "waiting", "reason": None, "words": None, "left_there": None,
+            "here": True})
+        self.assertEqual([said.split(":")[0] for said in waits["says"]],
+                         ["A deletion waits for the server at http", "A deletion is not finished"])
+        self.assertEqual((left["from"], left["to"], left["left_there"], left["here"]),
+                         (T0, T0 + 60, 2, False))
+        self.assertIn(f" 2 things of what this computer recorded from {T0} to {T0 + 60} are "
+                      "still to be removed there. ", left["says"][0])
+
+    def test_a_refusal_with_its_reason_for_as_long_as_the_sentences_say_it(self):
+        self.deletion(FIRST, LAST, here=False, request=deletions.CLOSED, reason="too_old",
+                      words="it began more than 24 hours ago", closed=NOW)
+        [refused] = self.deletions()
+        self.assertEqual((refused["request"], refused["reason"], refused["words"]),
+                         ("closed", "too_old", "it began more than 24 hours ago"))
+        self.assertEqual((refused["here"], len(refused["says"])), (False, 1))
+        self.clock.now = NOW + 7 * DAY
+        self.assertEqual(self.deletions(), [])
+
+    def test_recordings_whose_time_was_deleted_on_the_server(self):
+        """They have no stretch here, and are told of together in a sentence."""
+        name = self.recording("v", FIRST)
+        with self.in_use(name):
+            self.assertFalse(deletions.remove_named(self.dirs, name))
+        [left] = self.deletions()
+        self.assertEqual((left["from"], left["to"], left["recordings"], left["request"],
+                          left["here"]), (None, None, 1, None, True))
+        self.assertIn(": 1 recording whose time was deleted on the server is still on this ",
+                      left["says"][0])
+
+    def test_a_ring_that_is_not_found(self):
+        missing = self.home / "volume"
+        files.write_json(self.dirs.config / "recorder.json", {"root": str(missing)})
+        self.deletion(FIRST, LAST, request=deletions.DONE)
+        [left] = self.deletions()
+        self.assertEqual((left["request"], left["here"]), ("done", True))
+        self.assertIn(str(missing), left["says"][0])
+
+    def test_a_list_that_cannot_be_read_ends_it_as_it_ends_the_sentences(self):
+        deletions.deletions_file(self.dirs).write_text("{", encoding="utf-8")
+        plain, _out, why = self.command("status")
+        status, found, err = self.json()
+        self.assertEqual((status, err), (1, why))
+        self.assertEqual(plain, 1)
+        self.assertIsNone(found["deletions"])
+        self.assertEqual(f"jobos: {found['deletions_unreadable']}\n", why)
+        self.assertEqual(found["pairing"]["server"], self.known.server, "the rest is told")
 
 
 if __name__ == "__main__":

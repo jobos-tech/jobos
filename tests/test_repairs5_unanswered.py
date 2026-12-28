@@ -231,12 +231,13 @@ class TheServerThatDoesNotAnswer(Computers):
         self.assertIsNone(self.server_line())
         self.assertFalse(self.note.exists())
 
-    def test_the_status_for_a_program_is_as_it_was(self):
+    def test_the_status_for_a_program_does_not_tell_of_it(self):
         self.unanswered(self.loop())
         code, out, err = self.client("status", "--json")
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(sorted(json.loads(out)), ["client", "pairing", "paused", "recorder",
-                                                   "ring", "waiting"])
+        self.assertEqual(sorted(json.loads(out)), [
+            "client", "deletions", "deletions_unreadable", "pairing", "paused", "recorder", "ring",
+            "waiting"])
 
 
 if __name__ == "__main__":

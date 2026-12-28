@@ -138,12 +138,12 @@ class TheCommand(unittest.TestCase):
         self.assertTrue(said.endswith("Start it with: jobos client autostart on"), said)
         self.assertEqual(self.versions, 0)
 
-    def test_the_status_for_a_program_is_the_one_from_before(self):
+    def test_the_status_for_a_program_does_not_tell_of_another_jobos(self):
         found = status(OLD, written=time.time())
         shown = self.said(found, json_too=True)
         self.assertEqual(shown["recorder"], found)
         self.assertEqual(set(shown), {"client", "paused", "ring", "waiting", "recorder",
-                                      "pairing"})
+                                      "pairing", "deletions", "deletions_unreadable"})
         self.assertEqual((self.versions, self.asked), (0, []))
 
 
