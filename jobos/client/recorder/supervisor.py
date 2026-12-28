@@ -62,6 +62,10 @@ settings and the status file state it as `profile`."""
 PASS_SECONDS = 5
 """Seconds between two passes while recording runs."""
 
+STOP_SECONDS, STOP_LOOK = 5, 0.1
+"""How long an encoder and its feeder have in all to end once they were told to, and the seconds
+from one look at them to the next (`Writer._stop_pair`)."""
+
 WINDOWS = os.name == "nt"
 
 _PR_SET_PDEATHSIG = 1
@@ -931,6 +935,13 @@ class Writer:
         at most: the caller goes on as if nothing wrote the file any more. Windows has no
         signal that ffmpeg would take so: there only the feeder is ended, and the encoder
         writes the trailer when its input ends with it.
+
+        The five seconds are counted in waits and read from no clock. A computer can go to
+        sleep while an encoder ends, for one because its screen locks right before, which ends
+        the encoders. No program runs then, and the wall clock goes on: on waking the five
+        seconds would be over, and the encoder killed before it had written the trailer.
+        Whether another clock goes on as well differs from system to system. A wait in which
+        the computer slept counts as one wait on each.
         """
         for process in ((feeder,) if WINDOWS else (proc, feeder)):
             if process is None or process.poll() is not None:
@@ -939,12 +950,13 @@ class Writer:
                 process.send_signal(signal.SIGINT if process is proc else signal.SIGTERM)
             except OSError:
                 pass
-        deadline = now() + 5
+        waits = round(STOP_SECONDS / STOP_LOOK)
         for process in (proc, feeder):
             if process is None:
                 continue
-            while process.poll() is None and now() < deadline:
-                time.sleep(0.1)
+            while process.poll() is None and waits > 0:
+                time.sleep(STOP_LOOK)
+                waits -= 1
             if process.poll() is None:
                 try:
                     process.kill()

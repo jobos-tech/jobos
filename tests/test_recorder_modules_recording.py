@@ -525,7 +525,8 @@ class RealWriters(packaged.Case):
 
         saved = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
         watcher = threading.Thread(target=watch)
-        with mock.patch.object(S, "now", clock.now), mock.patch.object(S, "PASS_SECONDS", 0.5):
+        with mock.patch.object(S, "now", clock.now), \
+                mock.patch.object(S, "PASS_SECONDS", 0.5), recorders.patient():
             watcher.start()
             try:
                 self.assertEqual(made.run(), 0)

@@ -1325,13 +1325,17 @@ class CaptureSeam(Case):
 class Tenths:
     """The supervisor's clock and its sleep in a test of `_stop_pair`. Time passes only while
     the code under test sleeps, and is counted in tenths of a second, so that it adds up
-    exactly. A wait that goes on for a minute fails the test instead of holding it up."""
+    exactly. A wait that goes on for a minute fails the test instead of holding it up.
 
-    def __init__(self):
-        self.passed = 0
+    `suspended` says in which of these tenths the computer is suspended, and for how many
+    seconds. The clock goes on in that time, and no program does."""
+
+    def __init__(self, suspended=()):
+        self.passed, self.suspended = 0, dict(suspended)
 
     def now(self):
-        return 100 + self.passed / 10
+        return 100 + self.passed / 10 + sum(
+            seconds for tenth, seconds in self.suspended.items() if tenth < self.passed)
 
     def sleep(self, seconds):
         self.passed += round(seconds * 10)
@@ -1341,10 +1345,9 @@ class Tenths:
 
 class Held:
     """The supervisor's clock in a test with real writers. It stands still at the moment it
-    was given, so that no period ends and no deadline of the supervisor comes while this
-    computer takes its time over a real program. A moment that was held for a minute is let
-    go and runs on from there: a program that never ends then meets the supervisor's
-    deadline, and the test fails instead of waiting for ever."""
+    was given, so that no period ends while this computer takes its time over a real program.
+    A moment that was held for a minute is let go and runs on from there. The time that a
+    writer has to end is not read from this clock (`patient`)."""
 
     def __init__(self, moment):
         self.hold(moment)
@@ -1354,6 +1357,12 @@ class Held:
 
     def now(self):
         return self.moment + max(0.0, time.monotonic() - self.let_go)
+
+
+def patient():
+    """Give a real program a minute in the place of five seconds to end, on a computer that takes
+    its time over it."""
+    return mock.patch.object(S, "STOP_SECONDS", 60)
 
 
 class Stopping(unittest.TestCase):
@@ -1384,23 +1393,20 @@ class Stopping(unittest.TestCase):
             None if ends_after is None or self.clock.passed < ends_after else code)
         return child
 
-    def stop(self, encoder, feeder):
-        """`_stop_pair` on the test's clock. Returns the tenths of a second that it took."""
+    def stop(self, encoder, feeder, windows=False):
+        """`_stop_pair` on the test's clock, which every clock of the system follows. Returns the
+        tenths of a second that it took."""
         began = self.clock.passed
-        with mock.patch.object(S, "WINDOWS", False), \
-                mock.patch.object(S, "now", side_effect=self.clock.now), \
-                mock.patch.object(S.time, "sleep", side_effect=self.clock.sleep):
+        clocks = types.SimpleNamespace(**{**vars(time), "sleep": self.clock.sleep, **dict.fromkeys(
+            ("time", "monotonic", "perf_counter"), self.clock.now)})
+        with mock.patch.object(S, "WINDOWS", windows), mock.patch.object(S, "time", clocks):
             S.Writer._stop_pair(encoder, feeder)
         return self.clock.passed - began
 
     @unittest.skipUnless(os.name == "posix", "needs signals that a process can answer")
     def test_the_encoder_is_interrupted_and_the_feeder_terminated(self):
         encoder, feeder = self.child(), self.child()
-        # The supervisor's clock stands still, so its deadline does not come: each child has
-        # the time that this computer takes to let it answer its signal, up to a minute.
-        patience = time.monotonic() + 60
-        with mock.patch.object(
-                S, "now", side_effect=lambda: 100.0 if time.monotonic() < patience else 200.0):
+        with patient():
             S.Writer._stop_pair(encoder, feeder)
         self.assertEqual((encoder.poll(), feeder.poll()), (21, 22))
 
@@ -1429,6 +1435,27 @@ class Stopping(unittest.TestCase):
             # A killed process is not gone in that moment, so its end is waited for.
             self.assertEqual(child.mock_calls[-2:],
                              [mock.call.kill(), mock.call.wait(timeout=3)])
+
+    def test_an_encoder_has_its_five_seconds_also_where_the_computer_sleeps_meanwhile(self):
+        """It goes on with the end of its file when the computer has woken. A screen that locks
+        right before the computer sleeps has the encoders ended at that moment."""
+        for windows in (False, True):
+            for asleep in (7, 60, 8 * 3600):
+                for ends in (4, 11, 50):
+                    with self.subTest(windows=windows, asleep=asleep, ends=ends):
+                        self.clock = Tenths({3: asleep})
+                        encoder, feeder = self.process(ends), self.process(1)
+                        self.assertEqual(self.stop(encoder, feeder, windows), ends)
+                        encoder.kill.assert_not_called()
+
+    def test_it_has_no_more_than_those_however_often_the_computer_sleeps(self):
+        for suspended in ({}, {0: 7}, {49: 60}, {0: 600, 20: 600, 49: 600}):
+            with self.subTest(suspended):
+                self.clock = Tenths(suspended)
+                encoder = self.process(ends_after=51)
+                self.assertEqual(self.stop(encoder, self.process(1)), 50)
+                encoder.kill.assert_called_once_with()
+                encoder.wait.assert_called_once_with(timeout=3)
 
     def test_a_process_that_answered_its_signal_is_not_killed(self):
         encoder, feeder = self.process(ends_after=10), self.process()
@@ -1839,7 +1866,7 @@ class RealWriters(unittest.TestCase):
             # however long this computer takes to start an ffmpeg, and is then moved to the
             # boundary at which the file has to end.
             clock = Held(audio.segment_started_at)
-            with mock.patch.object(S, "now", clock.now):
+            with mock.patch.object(S, "now", clock.now), patient():
                 until(lambda: files(ring.VIDEO), "the first picture file")
                 seen = time.time()
                 boundaries = []
@@ -1854,8 +1881,6 @@ class RealWriters(unittest.TestCase):
                 until(lambda: sound_files(3), "sound in sound file 3")
                 until(two_cuts_on_end, "picture files named by two boundaries on end")
                 self.assertEqual([state["state"] for state in states], ["running", "running"])
-                # The supervisor's clock still stands, so each ffmpeg has the time that this
-                # computer takes to let it write its trailer.
                 for writer in made.writers:
                     writer.stop()
 
