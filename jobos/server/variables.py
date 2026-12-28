@@ -273,13 +273,35 @@ class Variables:
 
     def asked(self, job: str, environment: str = DEFAULT) -> dict[str, str]:
         """The values that a tool gets which asks for this environment, by the names of their
-        variables and in the order of these: those of `default`, and over them its own."""
+        variables and in the order of these."""
+        return {row["name"]: row["value"] for row in self._given(job, environment)}
+
+    def asked_one(self, job: str, environment: str, name: str) -> str:
+        """The value that a tool gets for this name which asks for this environment. A name that
+        neither the environment nor `default` has is refused with 404 `no_variable`."""
+        values = self.asked(job, environment)
+        if name not in values:
+            raise _no_variable(job, environment, name)
+        return values[name]
+
+    def listed_for(self, job: str, environment: str = DEFAULT) -> list[dict]:
+        """The variables that a tool gets which asks for this environment, in the order of their
+        names. Each is as in `listed`, with the `environment` that it comes from."""
+        return [{"name": row["name"], "environment": row["environment"],
+                 "description": row["description"], "changed_at": row["changed_at"],
+                 "revision": row["revision"], "empty": not row["value"]}
+                for row in self._given(job, environment)]
+
+    def _given(self, job: str, environment: str) -> list[sqlite3.Row]:
+        """What a tool gets which asks for this environment: the variables of `default` and its own,
+        and where both have a name its own. They are in the order of their names. An environment
+        that is not there is refused."""
         rows = [] if bad_environment(environment) else self._store._all(
-            "SELECT environment, name, value FROM variables WHERE job = ? AND environment "
-            "IN (?, ?) ORDER BY name, environment <> ?", (job, DEFAULT, environment, DEFAULT))
+            "SELECT * FROM variables WHERE job = ? AND environment IN (?, ?) "
+            "ORDER BY name, environment <> ?", (job, DEFAULT, environment, DEFAULT))
         if environment != DEFAULT and environment not in [row["environment"] for row in rows]:
             raise self._no_environment(job, environment)
-        return {row["name"]: row["value"] for row in rows}
+        return list({row["name"]: row for row in rows}.values())
 
     def _held(self, job: str, environment: Any, name: Any) -> dict:
         """What the records have of a variable: its value, its description and its revision, which

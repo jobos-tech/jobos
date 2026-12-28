@@ -189,6 +189,48 @@ class WhatIsKept(VariablesCase):
                              {"API_URL": "http://192.0.2.7", "LOG_LEVEL": "info"})
         self.assertEqual(self.variables.asked("globex"), {}, "the default is always there")
 
+    def test_the_list_for_an_environment_says_where_each_variable_comes_from_and_no_value(self):
+        for environment, name, value, description in (
+                ("default", "API_URL", "http://192.0.2.7", "of the test system"),
+                ("default", "LOG_LEVEL", "info", "how much is told"),
+                ("dev", "LOG_LEVEL", "", "nothing at all"), ("dev", "DB_HOST", "one", ""),
+                ("prod", "LOG_LEVEL", "other", "")):
+            self.store.clock.now += 1
+            self.set(name, value, environment, description=description)
+        now, given = self.store.clock.now, self.variables.listed_for("acme", "dev")
+        self.assertEqual(given, [
+            {"name": name, "environment": environment, "description": description,
+             "changed_at": now - 5 + revision, "revision": revision, "empty": empty}
+            for name, environment, description, revision, empty in (
+                ("API_URL", "default", "of the test system", 1, False),
+                ("DB_HOST", "dev", "", 4, False),
+                ("LOG_LEVEL", "dev", "nothing at all", 3, True))])
+        self.assertNotIn("192.0.2.7", str(given))
+        for asked in ((), ("default",), ("dev",), ("prod",)):
+            self.assertEqual([one["name"] for one in self.variables.listed_for("acme", *asked)],
+                             list(self.variables.asked("acme", *asked)), "what a tool gets")
+        self.assertEqual({one["environment"] for one in self.variables.listed_for("acme")},
+                         {"default"})
+        self.assertEqual(self.variables.listed_for("globex"), [], "the default is always there")
+
+    def test_one_value_that_a_tool_gets_is_the_own_or_that_of_the_default(self):
+        for environment, name, value in (("default", "API_URL", "http://192.0.2.7"),
+                                         ("default", "LOG_LEVEL", "info"),
+                                         ("dev", "LOG_LEVEL", ""), ("dev", "DB_HOST", VALUE),
+                                         ("prod", "LOG_LEVEL", "other")):
+            self.set(name, value, environment)
+        for environment in ("default", "dev", "prod"):
+            for name, value in self.variables.asked("acme", environment).items():
+                self.assertEqual(self.variables.asked_one("acme", environment, name), value)
+        for environment, name in (("dev", "DB_NAME"), ("dev", "db_host"), ("prod", "DB_HOST"),
+                                  ("default", "DB_HOST"), ("dev", "3DB")):
+            said = self.refused((404, "no_variable"), self.variables.asked_one, "acme",
+                                environment, name)
+            self.assertEqual(str(said), f"acme has no variable {name} in {environment}")
+        said = self.refused((404, "no_variable"), self.variables.asked_one, "globex", "default",
+                            "API_URL")
+        self.assertEqual(str(said), "globex has no variable API_URL in default")
+
     def test_the_value_that_is_asked_for_is_that_of_the_environment_and_never_the_defaults(self):
         self.set("API_URL", "http://192.0.2.7", "default")
         self.set("DB_HOST", "one")
@@ -196,10 +238,15 @@ class WhatIsKept(VariablesCase):
         self.assertEqual(str(said), "acme has no variable API_URL in dev")
 
     def test_an_environment_that_is_not_there_is_refused_with_the_names_of_those_that_are(self):
+        """Also where `default` has variables, which a tool would get that was meant for another
+        place."""
+        self.set("API_URL", "http://192.0.2.7", "default")
         for held in ("default", "default and dev", "default, dev and prod"):
             for asked, shown in (("prdo", "prdo"), ("Dev", "Dev"), ("", '""'), (None, "null"),
                                  ("a\ud83d", '"a\\ud83d"')):
-                for read, *more in ((self.variables.asked,), (self.variables.value, "DB_HOST")):
+                for read, *more in ((self.variables.asked,), (self.variables.value, "DB_HOST"),
+                                    (self.variables.listed_for,),
+                                    (self.variables.asked_one, "DB_HOST")):
                     said = self.refused((404, "no_environment"), read, "acme", asked, *more)
                     self.assertEqual(str(said), f"acme has no environment {shown}; it has {held}")
             said = self.refused((404, "no_environment"), self.set, "DB_HOST", environment="prdo",
