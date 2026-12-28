@@ -355,6 +355,7 @@ def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
 
     return Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs), ffprobe=_ffprobe,
                     covered=lambda: deletions.covered(dirs),
+                    deleting=lambda name, ended: deletions.holds(dirs, name, ended),
                     delete=lambda name: deletions.remove_named(dirs, name))
 
 

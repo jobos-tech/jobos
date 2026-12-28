@@ -44,6 +44,10 @@ class _DeletedThere(Exception):
     """The server keeps nothing of a segment, because its stretch was deleted there."""
 
 
+class _DeletedHere(Exception):
+    """A person is deleting a segment at this computer, so nothing more of it is sent."""
+
+
 @dataclass
 class Pass:
     """What one pass over the ring did."""
@@ -66,6 +70,7 @@ class Uploader:
                  clock: Callable[[], float] = time.time, piece: int = PIECE,
                  keep_seconds: float = 0.0, ffprobe: Callable[[], str] | None = None,
                  covered: Callable[[], set[str]] | None = None,
+                 deleting: Callable[[str, int | None], bool] | None = None,
                  delete: Callable[[str], bool] | None = None):
         self.api = api
         self.ring_dir = Path(ring_dir)
@@ -80,6 +85,11 @@ class Uploader:
         self.covered = covered if covered is not None else set
         """Names the segments that a person is deleting at this computer. None of them is
         sent."""
+        self.deleting = (deleting if deleting is not None
+                         else lambda name, _ended: name in self.covered())
+        """Says of the segment of this name, which ended in this second, whether a person is
+        deleting it, also where its file has gone from the ring by now. It is asked before each
+        request that a segment takes. Without it `covered` is asked."""
         self.delete = delete if delete is not None else lambda name: False
         """Deletes the segment of this name, because its stretch was deleted on the server, and
         says whether it is gone. Without it the segment stays, and the next pass asks again."""
@@ -126,6 +136,9 @@ class Uploader:
                 continue
             try:
                 sent = self._send(segment)
+            except _DeletedHere:
+                done.waiting -= 1
+                continue
             except _DeletedThere:
                 (done.deleted if self._delete(segment) else done.undeleted).append(segment.name)
                 done.waiting -= 1
@@ -148,7 +161,8 @@ class Uploader:
         """Deliver one segment. False when it changed under the upload or the bytes that
         arrived were not the bytes that were read here; the next pass takes it up again. Nothing
         more is sent of a file once it is seen to have changed. Raises `_DeletedThere` where the
-        server says so in the place of taking it."""
+        server says so in the place of taking it, and `_DeletedHere` once a person is deleting it
+        at this computer. A piece that is on its way at that moment still arrives."""
         path = self.ring_dir / segment.name
         try:
             before = os.stat(path)
@@ -163,6 +177,8 @@ class Uploader:
         stands = None
         checksum_failures = 0
         while stands is None:
+            if self.deleting(segment.name, ended):
+                raise _DeletedHere
             try:
                 stands = self.api.upload_stands(segment.name, digest, total, ended)
             except Refused as refused:
@@ -182,6 +198,8 @@ class Uploader:
             while not stands["complete"]:
                 source.seek(stands["received"])
                 data = source.read(self.piece)
+                if self.deleting(segment.name, ended):
+                    raise _DeletedHere
                 # Looked at after the read: what was read from a file that has changed can reach
                 # beyond the bytes that were announced, and is not what the digest stands for.
                 if not data or _state(os.fstat(source.fileno())) != _state(before):

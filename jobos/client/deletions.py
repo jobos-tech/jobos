@@ -213,7 +213,8 @@ def waiting(dirs: paths.Dirs) -> list[Deletion]:
 def add(dirs: paths.Dirs, first: int, last: int | None,
         current: pairing.Pairing | None) -> Deletion:
     """Write down that the stretch from `first` to `last` is to be deleted here and on the server
-    of `current`, the pairing that is in force. From now on nothing of it is delivered."""
+    of `current`, the pairing that is in force. From now on nothing of it is delivered but a piece
+    of a recording that is on its way at this moment."""
     whose = {} if current is None else {"server": current.server, "client": current.client,
                                         "job": current.job, "request": WAITING}
     return _write_down(dirs, Deletion(secrets.token_hex(16), first, last, int(time.time()),
@@ -367,6 +368,22 @@ def covered(dirs: paths.Dirs) -> set[str]:
             for name in (entry.names if entry.names is not None else
                          [one.path.name for one in _in_the_ring(dirs, entry.first, entry.last,
                                                                 not entry.unfinished())])}
+
+
+def holds(dirs: paths.Dirs, name: str, ended: int | None) -> bool:
+    """Whether a deletion of the list holds the recording `name`, which ended in the second `ended`
+    (`ring.may_hold`), for whoever is sending it and asks before each piece.
+
+    `covered` does not answer that. It names what is in the ring, and the file can be gone from
+    there: the uploader has it open and could send it to its end all the same. It also goes through
+    the ring for each deletion, which takes some tenths of a second where there are many of both.
+    This reads the list alone. A deletion that is done has left the list, and its server turns away
+    what still comes."""
+    start = ring.parse_name(name)[1]
+    return any(name in entry.names if entry.names is not None else
+               ring.may_hold(start, ended, entry.first,
+                             math.inf if entry.last is None else entry.last)
+               for entry in entries(dirs))
 
 
 def _aside(dirs: paths.Dirs) -> list[Path]:
