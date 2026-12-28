@@ -313,9 +313,7 @@ Each step of the setup is a command of its own. With the server and the recorder
    one more line says that it goes on in the earlier one: `It was started before its settings were
    changed, and its ring is /home/you/.local/share/jobos/ring. It takes /mnt/jobos/ring, which they
    name now, at its next start.` The line then names `jobos client stop`. End the recorder with it
-   before you start it again, because a second one would record beside the first. On Windows the
-   line leaves the command out, because it does not find the recorder there: put the earlier setting
-   back before you run it, or press Ctrl-C in the recorder's terminal.
+   before you start it again, because a second one would record beside the first.
 
    The line about the ring says how many recordings are in it and how many of them are still to be
    delivered, which includes those that are being recorded at the moment. Recordings from before the
@@ -2315,20 +2313,22 @@ stretch, it does not end: the server turns such a recording away whenever it is 
 computer deletes it then.
 
 The command looks for the recordings in the directory that the recorder's settings name now. If you
-have changed that directory, what the earlier one holds of that time stays there, and the command
-does not say so. That is so as well while the recorder still runs by the earlier settings and writes
-into that one. So end the recorder and start it again before you give the command, and delete by
-hand what the earlier directory still holds.
+have changed that directory and the recorder still runs by the earlier settings, what the earlier
+directory holds of that time is not deleted. The command says how many recordings there are and
+where, and ends with an error. As soon as that recorder has ended, neither the command nor `jobos
+client status` mentions what the earlier directory holds, and the command can say that nothing of
+that time was on this computer. Either way, have the settings name the earlier directory again and
+give the command once more for the same time, or delete the files by hand. That works also once the
+recorder runs by the new settings. A `--last` counts from the new moment, so after a while name the
+time with `--from` and `--to`.
 
 If you end the share of the screen at the desktop's own sign, or in the menu bar on macOS, shortly
 before you give the command or while it is at work, that stop is kept. The command says that the
 share has just ended or that recording is paused, and it stays paused until `jobos client resume`.
 For macOS this was built from the log of one trial, and it has not been tried on a Mac since.
 
-After a stop in the menu bar both recordings, that of the screen and that of the sound, go on for
-some seconds, until the recorder has looked again. A stop in the two seconds before a change of
-files, which comes every five minutes, can be lost, and recording goes on then. `jobos client
-status` says whether it is paused.
+After a stop in the menu bar the recording can go on for some seconds, until the recorder has
+looked. `jobos client status` says whether it is paused.
 
 A server that does not answer is asked again by the recorder until it has deleted the stretch, and
 one that could not remove everything at once until nothing is left. `jobos client status` names
