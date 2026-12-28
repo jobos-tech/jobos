@@ -263,11 +263,14 @@ class Capture(shared.Capture):
         self.ask()
         feeders = [writer.feeder for writer in (self.video, self.audio) if writer.feeder]
         screen = super().signal(desktop_signal)
-        # Where recording is paused, the gate has ended both writers, and `Writer.tick` finds no
-        # feeder any more whose end tells that the person has stopped the recording. It would go
-        # on once the pause of a deletion has ended. A feeder that the recorder has ended tells it
-        # only where the person was first (`main`).
-        if self.gate == "paused" and any(feeder.poll() == STOPPED for feeder in feeders):
+        # The person's stop is read here and not first in `Writer.tick`. While recording is
+        # allowed, the pause is made before the recorder looks at it, which then ends both writers
+        # and starts neither again. Where recording is paused, the gate has ended them, and `tick`
+        # finds no feeder any more whose end tells of the stop. Recording would go on once the
+        # pause of a deletion has ended. A feeder that the recorder has ended tells of a stop only
+        # where the person was first (`main`).
+        if (self.gate in ("recording", "paused")
+                and any(feeder.poll() == STOPPED for feeder in feeders)):
             self.feeder_exit(STOPPED)
         return screen
 

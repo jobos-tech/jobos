@@ -266,8 +266,8 @@ class InOnePass(on_wayland.Passes):
 
 
 class OnMacOS(TheStop, unittest.TestCase):
-    """The stop in the menu bar ends the stream of the pictures. A deletion can begin between the
-    recorder's look at the pause and its look at the stream, in one pass."""
+    """The stop in the menu bar ends the stream of the pictures. It can come in the middle of a
+    pass, after a deletion that has begun in the same pass."""
 
     def setUp(self):
         # For its set-up and its pass alone. Its tests are run where they are.
@@ -278,16 +278,18 @@ class OnMacOS(TheStop, unittest.TestCase):
         self.assertEqual(pairing.paused_flag(self.dirs), self.recorder.capture.pause)
 
     def ends_the_share(self, happens, session=(True, False)):
+        """The stream ends after the last look at the pause and before the writers have their turn.
+        At that moment alone the writer finds the end (`Writer.tick`) and not the module."""
         looks = self.recorder.capture.signal
 
         def signal(desktop_signal):
             screen = looks(desktop_signal)
             happens()
+            self.recorder.video.feeder.code = macos.STOPPED
             self.recorder.session = session
             return screen
 
         self.recorder.tick()
-        self.recorder.video.feeder.code = macos.STOPPED
         with mock.patch.object(self.recorder.capture, "signal", signal):
             self.recorder.tick()
 
@@ -295,6 +297,19 @@ class OnMacOS(TheStop, unittest.TestCase):
         """The screen was locked, and macOS ends the stream then."""
         self.ends_the_share(lambda: pairing.pause_for(self.dirs, DELETION), session=(True, True))
         self.assertEqual(pairing.whose_pause(self.dirs), DELETION)
+
+    def test_an_end_that_is_no_stop_pauses_nothing(self):
+        """Neither one of a feeder that ended for another reason, nor that of a stream which macOS
+        ends because the screen was locked right after the module had asked for it."""
+        for code, then in ((macos.REFUSED, (True, False)), (macos.NO_PICTURE, (True, False)),
+                           (0, (True, False)), (macos.STOPPED, (True, True))):
+            with self.subTest(code=code, then=then):
+                self.recorder.tick()
+                self.recorder.video.feeder.code = code
+                with mock.patch.object(macos, "session_state",
+                                       side_effect=[(True, False), then, then]):
+                    self.assertEqual(self.recorder.tick()["gate"], "recording")
+                self.assertIsNone(pairing.whose_pause(self.dirs))
 
     # A deletion that pauses before the pass begins. The pass that finds recording paused ends both
     # writers, and no later one can learn how a feeder had ended before that.
@@ -404,6 +419,41 @@ class OnMacOSInTheRecordersLoop(recorders.OnAVolume):
     def test_the_stop_outlasts_the_deletion(self):
         self.assertEqual(self.deletes(macos.STOPPED), ("paused", 0))
         self.assertEqual(pairing.whose_pause(self.dirs), "")
+
+    def after_a_stop(self, writer):
+        """The feeder of the writer with this number tells of the person's stop between two passes.
+        Returns what stands after the second: the gate in the status, whose pause it is, how many
+        writers were started since the stop, and which were ended."""
+        def stop():
+            self.made.writers[writer].feeder.poll.return_value = macos.STOPPED
+
+        found = []
+        self.passes(self.made, stop, lambda: found.append((
+            self.says(self.named)["capture"]["gate"], pairing.whose_pause(self.dirs),
+            len(self.started) - 2, list(self.stopped))))
+        return found[0]
+
+    def test_the_pass_that_learns_of_a_stop_records_nothing_more(self):
+        """Both writers end in it, and neither is started again."""
+        self.assertEqual(self.after_a_stop(0), ("paused", "", 0, ["video", "audio"]))
+
+    def test_nor_does_the_one_that_learns_it_from_the_sound(self):
+        self.assertEqual(self.after_a_stop(1), ("paused", "", 0, ["video", "audio"]))
+
+    def test_the_stop_outlasts_a_deletion_that_pauses_after_the_modules_look(self):
+        """The recorder looks at the pause itself as soon as the module has answered. The module has
+        made the pause the person's by then, and the deletion makes none."""
+        looks, made = self.made.capture.signal, []
+
+        def signal(desktop_signal):
+            screen = looks(desktop_signal)
+            if self.started:
+                made.append(pairing.pause_for(self.dirs, DELETION))
+            return screen
+
+        with mock.patch.object(self.made.capture, "signal", signal):
+            self.assertEqual(self.after_a_stop(0)[:3], ("paused", "", 0))
+        self.assertEqual(made, [False])
 
     def test_without_a_stop_it_records_again(self):
         self.assertEqual(self.deletes(None), ("recording", 2))
