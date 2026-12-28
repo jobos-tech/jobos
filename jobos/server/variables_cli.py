@@ -1,26 +1,68 @@
 """`jobos server env`: the environment variables of a job (`jobos.server.variables`), read from the
-server's records.
+server's records and written into them.
 
 Like the other managing commands these work on the records directly and do not need the server to be
 running. What an environment gives, and the sentence of what is refused, are those of `Variables`.
-Only `get` prints a value.
+
+Only `get` prints a value. No command takes one as an argument, because the list of running programs
+and the history of a shell keep these. `set` asks for it at a terminal, which does not show what is
+typed, or reads it from a file. What a command is given and does not take it does not repeat.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import getpass
 import json
+import re
 import sys
+import warnings
 
-from jobos import paths
-from jobos.server import run
+from jobos import files, paths
+from jobos.server import run, variables
+from jobos.server.refused import Refused
 from jobos.server.store import Store
-from jobos.server.variables import DEFAULT
+from jobos.server.variables import DEFAULT, VALUE_BYTES
 
+FILE_BYTES = VALUE_BYTES + len("\ufeff\r\n".encode("utf-8"))
+"""How much a file with one value may hold: the value, a byte order mark in front of it and a line
+break behind it."""
+
+LINE_BYTES = 4095
+"""How much of a line a terminal of Linux hands over. It drops what is typed beyond that, without a
+word."""
+
+NARROWED = ("Other accounts of this computer could read the directory of the records. It is closed "
+            "to them now, because values lie in it.")
 UNSETTLED = ("A value that was replaced or removed can still be read in the files of the records, "
              "because another program had them open. JobOS tries again at the next change of a "
              "value, at the next deletion and when the server next starts.")
+
+
+class _Parser(argparse.ArgumentParser):
+    """The parser of a command on whose line somebody can type a value. It answers whatever it does
+    not take with the sentence `says`, where there is one: those of argparse repeat what was
+    typed."""
+
+    says: str | None = None
+
+    def parse_known_args(self, args=None, namespace=None):
+        namespace, left = super().parse_known_args(args, namespace)
+        if left and self.says:
+            self.error(self.says)
+        return namespace, left
+
+    def error(self, message):
+        super().error(self.says or message)
+
+
+def _name(typed: str) -> str:
+    """The name of a variable as it is typed. Whether one can be called so is for the records to
+    say, but not of `NAME=value`: their sentence shows the name."""
+    if "=" in typed:
+        raise argparse.ArgumentTypeError("the name stands here alone, without a value")
+    return typed
 
 
 def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
@@ -28,7 +70,8 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     the terminal, as it does for the other commands."""
     env = actions.add_parser("env", help="the environment variables of a job: the passwords, keys "
                                          "and addresses that its tools read")
-    env_actions = env.add_subparsers(dest="env_action", metavar="ACTION", required=True)
+    env_actions = env.add_subparsers(dest="env_action", metavar="ACTION", required=True,
+                                     parser_class=_Parser)
 
     listing = env_actions.add_parser(
         "list", help="list the variables of each environment of a job, without their values")
@@ -41,9 +84,34 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
 
     get = env_actions.add_parser("get", help="print the value that a tool gets for a name")
     get.add_argument("job")
-    get.add_argument("name", metavar="NAME")
+    get.add_argument("name", metavar="NAME", type=_name)
     _environment(get)
     get.set_defaults(run=guarded(_get))
+
+    setting = env_actions.add_parser(
+        "set", help="set a variable, whose value is asked for or read from a file")
+    setting.says = ("this takes a job, the name of a variable and the options above, and no value: "
+                    "the list of running programs and the history of a shell would keep it. Leave "
+                    "the value out to be asked for it, or name a file that holds it with --file")
+    setting.add_argument("job")
+    setting.add_argument("name", metavar="NAME", type=_name)
+    _environment(setting)
+    setting.add_argument("--description", metavar="TEXT",
+                         help="what the variable is for, in one line that the list shows; given "
+                              "alone it leaves the value as it is")
+    setting.add_argument("--file", metavar="FILE",
+                         help="read the value from this file, as UTF-8 and without the line break "
+                              "at its end; - is the standard input")
+    setting.add_argument("--replace", action="store_true",
+                         help="put the new value in the place of another one without asking")
+    setting.set_defaults(run=guarded(_set))
+
+    unset = env_actions.add_parser("unset", help="remove a variable")
+    unset.add_argument("job")
+    unset.add_argument("name", metavar="NAME", type=_name)
+    _environment(unset)
+    unset.add_argument("--yes", action="store_true", help="remove it without asking")
+    unset.set_defaults(run=guarded(_unset))
 
 
 def _environment(command: argparse.ArgumentParser) -> None:
@@ -89,6 +157,8 @@ def _list(args: argparse.Namespace) -> int:
         for one in held:
             comes = f"{_title(one['environment']):{places}}  " if "environment" in one else ""
             print(f"  {_label(one):{names}}  {comes}{one['description']}".rstrip())
+    if args.environment is None and not every:
+        print(f"Add one with: jobos server env set {args.job} NAME")
     if found["unsettled"]:
         print(UNSETTLED)
     return 0
@@ -112,6 +182,150 @@ def _get(args: argparse.Namespace) -> int:
         value = store.variables.asked_one(args.job, args.env, args.name)
     _write(value + "\n")
     return 0
+
+
+def _set(args: argparse.Namespace) -> int:
+    # Before a value is typed for nothing.
+    wrong = variables.bad_name(args.name) or variables.bad_environment(args.env)
+    if wrong:
+        raise ValueError(wrong)
+    what, terminal = f"{args.env}/{args.name}", _terminal()
+    # A value from the standard input has taken the place where an answer would be typed.
+    asks = terminal.interactive() and args.file != "-"
+    with _records(args.job) as store:
+        kept = store.variables
+        try:
+            there, revision = kept.value(args.job, args.env, args.name)
+        except Refused:
+            there, revision = None, 0
+        if args.file is not None:
+            text = _read(args.file, FILE_BYTES, f"a value has {VALUE_BYTES:,} bytes at the most")
+            value = re.sub(r"\r?\n\Z", "", text)
+        elif revision and args.description is not None:
+            value = None            # it stays
+        elif asks:
+            try:
+                value = _typed(args.name)
+            except (KeyboardInterrupt, EOFError):
+                print("\nNothing was changed.")
+                return 1
+        else:
+            raise ValueError("nobody is there to be asked for the value: `--file FILE` reads it "
+                             "from a file, and `--file -` from the standard input")
+        if revision and value not in (None, there) and not args.replace:
+            if not asks:
+                raise ValueError(f"{what} has a value already, and nobody is there to be asked. "
+                                 "`--replace` puts the new one in its place, and the old one is "
+                                 "gone then")
+            if not _agreed(terminal, f"{what} has a value already. Put the new one in its place? "
+                                     "The old one is gone then. [y/N]"):
+                print("Nothing was changed.")
+                return 1
+        new = args.env not in [one["name"] for one in kept.listed(args.job)]
+        outcome = kept.set(args.job, args.env, args.name, "command", revision, value,
+                           args.description)
+        if outcome == "same":
+            print(f"{what} was like this already, so nothing was changed.")
+            return 0
+        print(f"{outcome.capitalize()} {what}{', which is empty' if value == '' else ''}.")
+        _news(store, args.env if new else None)
+    return 0
+
+
+def _unset(args: argparse.Namespace) -> int:
+    what, terminal = f"{args.env}/{args.name}", _terminal()
+    with _records(args.job) as store:
+        _, revision = store.variables.value(args.job, args.env, args.name)
+        if not args.yes and not terminal.interactive():
+            raise ValueError(f"this removes {what} for good, and nobody is there to be asked. "
+                             "`--yes` removes it without the question")
+        if not args.yes and not _agreed(
+                terminal, f"Remove {what}? The tools that read it no longer get it, and it cannot "
+                          "be brought back. [y/N]"):
+            print("Nothing was removed.")
+            return 1
+        store.variables.remove(args.job, args.env, args.name, "command", revision)
+        print(f"Removed {what}.")
+        _news(store)
+    return 0
+
+
+def _news(store: Store, new: str | None = None) -> None:
+    """What else there is to tell of a change, behind the line of the command: that the environment
+    `new` is one, that the directory of the records was open to others, and that a value which went
+    can still be read."""
+    if new:
+        print(f"The environment {new} is new.")
+    if store.variables.narrowed():
+        print(NARROWED)
+    if store.unsettled():
+        print(UNSETTLED)
+
+
+def _terminal():
+    from jobos.setup import Terminal
+    return Terminal()
+
+
+def _agreed(terminal, question: str) -> bool:
+    try:
+        answer = terminal.line(question)
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return False
+    return answer.lower() in ("y", "yes")
+
+
+def _typed(name: str) -> str:
+    """The value that a person types at the question for it, which the terminal does not show."""
+    try:
+        with warnings.catch_warnings():
+            # `getpass` warns before it reads from a terminal that goes on showing what is typed.
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            value = getpass.getpass(f"Value of {name} (it is not shown while you type): ")
+    except getpass.GetPassWarning:
+        raise ValueError("this terminal would show the value while you type it: put it into a file "
+                         "and name that with --file") from None
+    except UnicodeDecodeError:
+        raise ValueError("what was typed did not arrive as text: put the value into a file and "
+                         "name that with --file") from None
+    if len(value.encode("utf-8", "surrogatepass")) >= LINE_BYTES and not files.WINDOWS:
+        raise ValueError("the terminal may not have handed over the whole value, because it takes "
+                         f"no more than {LINE_BYTES:,} bytes of a line: put the value into a file "
+                         "and name that with --file")
+    # Windows hands over a character beyond the first 65,536 in two halves, which are joined here.
+    return value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
+
+
+def _read(file: str, most: int, holds: str) -> str:
+    """The text of `file`, or of the standard input for `-`: UTF-8, with or without a byte order
+    mark. One with more than `most` bytes is not read to its end, and `holds` says what it may
+    hold.
+
+    Raises `ValueError` with a sentence that names the file and shows nothing of what it holds.
+    """
+    source = "the standard input" if file == "-" else file
+    try:
+        if file != "-":
+            with open(file, "rb") as opened:
+                data = opened.read(most + 1)
+        elif sys.stdin is None:
+            raise OSError("there is none")
+        else:
+            if sys.stdin.isatty():
+                ends = "Ctrl-Z and Enter" if files.WINDOWS else "Ctrl-D"
+                print("What you type or paste here can be seen, and is in the recording if this "
+                      f"computer is recorded. End it with {ends} on a line of its own.",
+                      file=sys.stderr)
+            data = sys.stdin.buffer.read(most + 1)
+    except OSError as error:
+        raise ValueError(f"{source} cannot be read: {error.strerror or error}") from None
+    if len(data) > most:
+        raise ValueError(f"{source} is too large: {holds}")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError(f"{source} is not UTF-8 text") from None
 
 
 def _write(text: str) -> None:
