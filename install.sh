@@ -14,6 +14,14 @@
 # nothing here needs elevated rights. It stops at the first step that fails, with one line
 # that says which.
 #
+# On a Mac without Xcode's command line tools, the `python3` of macOS and its
+# `install_name_tool` are programs of Apple's that open a dialog, which offers to install the
+# tools. uv starts both, the second for a Python that it has fetched. So uv is started with
+# DEVELOPER_DIR=/var/empty there: the two then look for the tools in that empty directory of
+# macOS and end with an error instead. What remains is a warning of uv's that it could not
+# patch the install name of its Python's library. That matters for building extensions of
+# Python, and JobOS builds none.
+#
 # Two environment variables change what is fetched:
 #
 #   JOBOS_SOURCE        what uv installs: a directory, a Git repository as `git+ADDRESS`, or
@@ -48,6 +56,20 @@ installed_uv() {
     return 1
 }
 
+# Starts uv, which itself starts programs of macOS that open a dialog on a Mac without the
+# command line tools. Where DEVELOPER_DIR names a directory without tools, they end with an
+# error instead. Nothing but uv is given the variable: under it `xcode-select -p` says that
+# the tools are there, and JobOS goes by that. So it stands in front of uv itself. In front of
+# a function, such as this one, it stays set after the call in some shells, the `sh` of macOS
+# among them.
+run_uv() {
+    if [ -n "$no_tools" ]; then
+        DEVELOPER_DIR=/var/empty "$uv" "$@"
+    else
+        "$uv" "$@"
+    fi
+}
+
 # All of it is one function that the last line calls. A shell that is handed this text
 # through a pipe then runs nothing of a download that broke off, and no program started here
 # can take the rest of the text for its own input.
@@ -73,10 +95,19 @@ main() {
             fail "uv was installed, but it is not found; try again in a new terminal"
     fi
 
+    # Whether this is a Mac without the command line tools. `xcode-select -p` fails on one, and
+    # opens no dialog. A DEVELOPER_DIR that the person has set is passed on as it is. An empty
+    # one names no directory and counts as none.
+    no_tools=
+    if [ -z "${DEVELOPER_DIR:-}" ] && [ "$(uname -s 2>/dev/null)" = Darwin ] &&
+        ! xcode-select -p >/dev/null 2>&1; then
+        no_tools=yes
+    fi
+
     # uv keeps a tool in a directory of the tool's name. Whether JobOS is installed is read
     # there, and not from a `jobos` on the PATH, which can be another program's.
-    tools=$("$uv" tool dir) || fail "uv did not say where it keeps its tools"
-    bin=$("$uv" tool dir --bin) || fail "uv did not say where it puts the commands of its tools"
+    tools=$(run_uv tool dir) || fail "uv did not say where it keeps its tools"
+    bin=$(run_uv tool dir --bin) || fail "uv did not say where it puts the commands of its tools"
     jobos=$bin/jobos
     had=
     before=
@@ -93,7 +124,7 @@ main() {
     upgraded=
     if [ -n "$had" ] && [ -z "${JOBOS_SOURCE:-}" ]; then
         echo "Bringing the installed JobOS up to date, with what was installed beside it."
-        if "$uv" tool upgrade jobos --reinstall-package jobos; then
+        if run_uv tool upgrade jobos --reinstall-package jobos; then
             upgraded=yes
         else
             echo "uv could not bring JobOS up to date. Installing it anew from $from"
@@ -107,7 +138,7 @@ main() {
         # whole. One that runs is not: were the source not to build, nothing would be left.
         broken=
         [ -n "$had" ] && ! "$jobos" --version >/dev/null 2>&1 && broken=yes
-        "$uv" tool install --python "$python" --upgrade --reinstall-package jobos \
+        run_uv tool install --python "$python" --upgrade --reinstall-package jobos \
             ${broken:+--force} "$from" || fail "uv could not install JobOS from $from"
     fi
 

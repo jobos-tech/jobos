@@ -111,6 +111,13 @@ Windows and macOS, and for no newer Python on all three. `jobos update` brings t
 up to date later ([Bringing JobOS up to date](#bringing-jobos-up-to-date)), and so does a script
 that is run again.
 
+On a Mac without Xcode's command line tools, the `python3` of macOS and its `install_name_tool` are
+programs of Apple's that open a dialog, which offers to install the tools. uv starts both, the
+second for a Python that it has fetched. So the script starts uv with `DEVELOPER_DIR=/var/empty`
+there: the two then look for the tools in that empty directory of macOS and end with an error
+instead. What remains is a warning of uv's that it could not patch the install name of its Python's
+library. That matters for building extensions of Python, and JobOS builds none.
+
 Where the shell does not find `jobos` yet, the script names the command with its full path. A
 terminal in which the script has just installed uv finds neither `jobos` nor `uv` by its name.
 The script then says to open a new terminal, because uv's installer has put both on the `PATH`

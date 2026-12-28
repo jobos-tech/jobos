@@ -2,8 +2,8 @@
 
 `install.sh` and `install.ps1` are run as a person runs them, with a `PATH` that holds
 nothing but stand-ins: a `uv` that notes what it is asked, the `jobos` it would have
-installed, and what fetches uv's installer. No test reaches the network, and none installs
-anything outside its temporary directory.
+installed, what fetches uv's installer and, where the system matters, the programs that name
+it. No test reaches the network, and none installs anything outside its temporary directory.
 
 The stand-in for uv answers as uv 0.12 and uv 0.14 were seen to answer. That shows which
 steps a script takes. What uv itself does at each step is not shown here.
@@ -90,12 +90,33 @@ commit before. Nothing is said of an older version then."""
 UNKNOWN = "\nInstalled: jobos 0.0.1\n"
 """What a run says of a version that names no commit, whatever was installed before."""
 
+COMPUTERS = {
+    "a Mac without the tools": {"STAND_IN_SYSTEM": "Darwin", "STAND_IN_FAILS": "xcode-select"},
+    "a Mac with the tools": {"STAND_IN_SYSTEM": "Darwin"},
+    "Linux": {"STAND_IN_SYSTEM": "Linux", "STAND_IN_FAILS": "xcode-select"}}
+"""The computers that `install.sh` tells apart, by what their `uname` and their `xcode-select`
+answer. The tools are Xcode's command line tools. Linux has no `xcode-select`: a script that
+asked for one there would be noted, and would take the computer for a Mac without the tools."""
+
+EMPTY = "/var/empty"
+"""The directory that `install.sh` gives uv in DEVELOPER_DIR on a Mac without the tools. It is
+part of macOS, and nothing is in it."""
+
+
+def seeing(calls, directory, program=""):
+    """These calls as they are noted where DEVELOPER_DIR is `directory`: for the one `program`
+    where that is named, and else for every program."""
+    return [f"DEVELOPER_DIR={directory} {call}" if call.startswith(program) else call
+            for call in calls]
+
+
 STAND_IN = '''"""A stand-in for the programs an install script runs: `uv`, the `jobos` that uv has
 installed, what fetches uv's installer, and that installer. Each is a small script of the
 program's name that starts this one with the name in front.
 
 Every call is noted in the file STAND_IN_CALLS, a line each. A call that begins with
-STAND_IN_FAILS fails.
+STAND_IN_FAILS fails. Where a program sees the variable DEVELOPER_DIR, that stands in front of
+its call, as a shell would have it.
 
 As uv does, the stand-in keeps a tool in a directory of the tool's name, `jobos` in
 STAND_IN_TOOLS. A file `damaged` in it stands for an environment that uv removed in part.
@@ -109,6 +130,9 @@ JobOS that is installed for what the source holds, whatever commit that is, beca
 commit carries one version of the package. It installs what the source holds where no JobOS
 is installed, where it is told to install the package of JobOS anew, and where it is told
 to force the install.
+
+`uname` names the system STAND_IN_SYSTEM. `xcode-select` answers as on a Mac that has the
+command line tools, unless it is the call that fails.
 """
 import os
 import shutil
@@ -117,8 +141,10 @@ from pathlib import Path
 
 name, words = sys.argv[1], sys.argv[2:]
 call = " ".join([name] + words)
+directory = os.environ.get("DEVELOPER_DIR")
+seen = "" if directory is None else f"DEVELOPER_DIR={directory} "
 with open(os.environ["STAND_IN_CALLS"], "a", encoding="utf-8") as calls:
-    calls.write(call + "\\n")
+    calls.write(seen + call + "\\n")
 if os.environ.get("STAND_IN_READS_INPUT"):
     sys.stdin.read()
 fails = os.environ.get("STAND_IN_FAILS")
@@ -158,6 +184,10 @@ elif words[:2] == ["tool", "install"]:
         tool.mkdir(parents=True, exist_ok=True)
         installed.write_text(holds, encoding="utf-8")
     print("Installed 1 executable: jobos")
+elif name == "uname":
+    print(os.environ["STAND_IN_SYSTEM"])
+elif name == "xcode-select":
+    print("/Library/Developer/CommandLineTools")
 elif name == "jobos":
     if damaged:
         sys.exit("error: this stand-in is the command of a damaged environment")
@@ -649,6 +679,106 @@ class InstallSh(SecondRun, Stage):
                     self.assertTrue(
                         out.endswith(f"\nInstalled: jobos 0.0.1\n{BESIDE}{OLDER}"), out)
 
+    def name_the_system(self):
+        """Put the programs on the `PATH` that tell the script what computer it is on. The
+        other tests have none of them: what cannot be told is taken for no Mac, and nothing is
+        said of it."""
+        self.stand_in("uname", self.bin)
+        self.stand_in("xcode-select", self.bin)
+
+    def first_run(self, shell, computer, **changes):
+        """Install JobOS on one of the COMPUTERS, as the README's line does it: the script comes
+        through a pipe. Returns what the stand-ins were asked."""
+        self.forget()
+        code, _, err = self.run_script(shell, piped=True, **COMPUTERS[computer], **changes)
+        self.assertEqual((code, err), (0, ""))
+        return self.calls()
+
+    def test_on_a_mac_without_the_tools_uv_alone_is_given_an_empty_directory(self):
+        """uv starts programs of macOS that open a dialog there, which offers to install the
+        tools: `python3`, and `install_name_tool` for a Python that it has fetched. Where
+        DEVELOPER_DIR names a directory without tools, they end with an error instead. Every
+        call of uv is given it, whichever steps the script takes. No other program is: under
+        the variable `xcode-select -p` says that the tools are there, and that is what JobOS
+        goes by before it builds with them."""
+        self.name_the_system()
+        self.stand_in("uv", self.staged)
+        asked = ["uname -s", "xcode-select -p"]
+        mac = dict(COMPUTERS["a Mac without the tools"], STAND_IN_READS_INPUT="1",
+                   STAND_IN_INSTALLS_TO=str(self.tools))
+        for name, shell in SHELLS:
+            for fetch in (self.fetch, "wget -qO- https://astral.sh/uv/install.sh"):
+                with self.subTest(name, step="uv is installed, and then JobOS", fetch=fetch):
+                    (self.tools / "uv").unlink(missing_ok=True)
+                    self.forget()
+                    fetches = self.stand_in(fetch.split()[0], self.bin)
+                    code, _, err = self.run_script(shell, piped=True, **mac)
+                    fetches.unlink()
+                    self.assertEqual((code, err), (0, ""))
+                    self.assertEqual(self.calls(), [fetch, "installer"] + asked
+                                     + seeing(self.installed, EMPTY, "uv "))
+            with self.subTest(name, step="JobOS is brought up to date"):
+                code, _, err = self.run_script(shell, piped=True, JOBOS_SOURCE=None, **mac)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.calls(), asked + seeing(
+                    HAD + [UPGRADE, "jobos --version"], EMPTY, "uv "))
+            with self.subTest(name, step="JobOS is installed anew after that has failed"):
+                self.install_before(damaged=True)
+                code, _, err = self.run_script(shell, piped=True, JOBOS_SOURCE=None, **mac)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(self.calls(), asked + seeing(HAD + [
+                    UPGRADE, "jobos --version", INSTALL + "--force " + REPOSITORY,
+                    "jobos --version"], EMPTY, "uv "))
+
+    def test_on_no_other_computer_is_uv_given_a_directory(self):
+        """And only a Mac is asked for the tools."""
+        self.name_the_system()
+        self.stand_in("uv", self.bin)
+        for name, shell in SHELLS:
+            with self.subTest(name):
+                self.assertEqual(self.first_run(shell, "a Mac with the tools"),
+                                 ["uname -s", "xcode-select -p"] + self.installed)
+                self.assertEqual(self.first_run(shell, "Linux"), ["uname -s"] + self.installed)
+
+    def test_a_directory_that_the_person_has_named_is_passed_on_as_it_is(self):
+        """To every program, as the rest of the environment is, and nothing is asked."""
+        self.name_the_system()
+        self.stand_in("uv", self.bin)
+        theirs = "/Applications/Xcode-beta.app/Contents/Developer"
+        for name, shell in SHELLS:
+            for computer in COMPUTERS:
+                with self.subTest(name, computer=computer):
+                    self.assertEqual(self.first_run(shell, computer, DEVELOPER_DIR=theirs),
+                                     seeing(self.installed, theirs))
+
+    def test_an_empty_name_of_a_directory_counts_as_none(self):
+        """It names no directory that the person wants to have used. So the Mac is asked for the
+        tools as one without the variable is, and where it has them the empty name is passed
+        on."""
+        self.name_the_system()
+        self.stand_in("uv", self.bin)
+        calls = ["uname -s", "xcode-select -p"] + self.installed
+        for name, shell in SHELLS:
+            with self.subTest(name):
+                self.assertEqual(
+                    self.first_run(shell, "a Mac without the tools", DEVELOPER_DIR=""),
+                    [f"DEVELOPER_DIR={EMPTY if call.startswith('uv ') else ''} {call}"
+                     for call in calls])
+                self.assertEqual(self.first_run(shell, "a Mac with the tools", DEVELOPER_DIR=""),
+                                 seeing(calls, ""))
+
+    def test_the_same_is_said_on_every_computer(self):
+        """What uv is given is said in the comment at the top of the script, and not at the
+        terminal."""
+        self.name_the_system()
+        self.stand_in("uv", self.bin)
+        said = {}
+        for computer, answers in COMPUTERS.items():
+            self.forget()
+            said[computer] = self.run_script(**answers)
+        self.assertEqual(said, dict.fromkeys(COMPUTERS, said["Linux"]))
+        self.assertEqual(said["Linux"][::2], (0, ""))
+
     def test_it_stops_where_nothing_can_fetch_uvs_installer(self):
         self.assertStopped(self.run_script(), "neither curl nor wget", [])
 
@@ -700,8 +830,8 @@ class InstallPs1(SecondRun, Stage):
         # PowerShell needs the rest of its environment. The places in which a program or a
         # home is looked for are the test's, and no proxy stands before this computer.
         ours = ("PATH", "XDG_BIN_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
-                "XDG_STATE_HOME", "JOBOS_SOURCE", "JOBOS_UV_INSTALLER", "HTTP_PROXY",
-                "HTTPS_PROXY", "ALL_PROXY")
+                "XDG_STATE_HOME", "JOBOS_SOURCE", "JOBOS_UV_INSTALLER", "DEVELOPER_DIR",
+                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
         env = {key: value for key, value in os.environ.items() if key.upper() not in ours}
         env.update(self.env)
         env.update(USERPROFILE=str(self.home), NO_PROXY="127.0.0.1")
@@ -1046,6 +1176,12 @@ class WhatTheScriptsAre(unittest.TestCase):
         self.texts = {name: (ROOT / name).read_text(encoding="utf-8")
                       for name in ("install.sh", "install.ps1")}
 
+    def head(self, name):
+        """The comment at the top of a script, with one blank between two words."""
+        lines = self.texts[name].splitlines()
+        code = next(number for number, line in enumerate(lines) if not line.startswith("#"))
+        return " ".join(" ".join(line.lstrip("#") for line in lines[:code]).split())
+
     def code(self, name):
         """The text of a script without the lines that are comments."""
         return "\n".join(line for line in self.texts[name].splitlines()
@@ -1054,16 +1190,38 @@ class WhatTheScriptsAre(unittest.TestCase):
     def test_each_begins_with_a_comment_that_says_what_it_does_and_what_it_leaves_alone(self):
         self.assertTrue(self.texts["install.sh"].startswith("#!/bin/sh\n# Installs JobOS"))
         self.assertTrue(self.texts["install.ps1"].startswith("# Installs JobOS"))
-        for name, text in self.texts.items():
+        for name in self.texts:
             with self.subTest(name):
-                lines = text.splitlines()
-                head = "\n".join(lines[:next(number for number, line in enumerate(lines)
-                                             if not line.startswith("#"))])
+                head = self.head(name)
                 for part in ("uv's own installer", "`uv tool install`", "what to run next",
                              "Nothing else is changed", "no package manager is run",
                              "nothing is started", "elevated rights", "first step that fails",
                              "JOBOS_SOURCE", "JOBOS_UV_INSTALLER", REPOSITORY):
                     self.assertIn(part, head)
+
+    def test_what_uv_is_given_on_a_mac_without_the_tools_is_said_before_a_run(self):
+        """The script prints nothing of it, so a person learns it in the comment at the top of
+        the script and in the README: why, what uv is given and what that does, and which warning
+        of uv's remains."""
+        readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        installing = readme.split(" ## Installing ")[1].split(" ## ")[0]
+        for name, text in (("install.sh", self.head("install.sh")), ("README.md", installing)):
+            with self.subTest(name):
+                self.assertRegex(text, ".*".join((
+                    "On a Mac without Xcode's command line tools", "`python3` of macOS",
+                    "`install_name_tool`", "open a dialog", f"DEVELOPER_DIR={EMPTY}",
+                    "look for the tools in that empty directory", "error instead",
+                    "warning of uv's", "install name of its Python's library",
+                    "extensions of Python", "JobOS builds none")))
+
+    def test_one_variable_of_the_environment_is_set_and_it_stands_in_front_of_uv_itself(self):
+        """In front of a program it holds for that program alone. In front of a function of the
+        script it stays set after the call in some shells, the `sh` of macOS among them, and
+        every later program sees it. Other shells take it back, so a run shows this on some
+        systems only."""
+        code = " ".join(self.code("install.sh").replace("\\\n", " ").split())
+        self.assertEqual(re.findall(r"\b([A-Z][A-Z_]*)=(\S*) (\S+)", code),
+                         [("DEVELOPER_DIR", EMPTY, '"$uv"')])
 
     def test_each_is_short_and_plain_enough_to_read_before_it_is_run(self):
         for name, text in self.texts.items():
@@ -1123,7 +1281,7 @@ class WhatTheScriptsAre(unittest.TestCase):
                 self.assertEqual(code.count(ANEW), 2)
 
     def test_only_the_powershell_script_looks_for_programs_that_run(self):
-        """The one step that the two scripts do not share. Windows cannot replace a program
+        """A step that `install.sh` does not take. Windows cannot replace a program
         that runs: where the server or the recorder runs, uv removes the installed JobOS in
         part and stops, and no `jobos` command is left. So `install.ps1` looks for programs
         that run from the directory of uv's tool before the first command that changes it,
