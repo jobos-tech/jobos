@@ -146,8 +146,9 @@ class Uploader:
 
     def _send(self, segment: ring.Segment) -> bool:
         """Deliver one segment. False when it changed under the upload or the bytes that
-        arrived were not the bytes that were read here; the next pass takes it up again. Raises
-        `_DeletedThere` where the server says so in the place of taking it."""
+        arrived were not the bytes that were read here; the next pass takes it up again. Nothing
+        more is sent of a file once it is seen to have changed. Raises `_DeletedThere` where the
+        server says so in the place of taking it."""
         path = self.ring_dir / segment.name
         try:
             before = os.stat(path)
@@ -181,8 +182,10 @@ class Uploader:
             while not stands["complete"]:
                 source.seek(stands["received"])
                 data = source.read(self.piece)
-                if not data:
-                    return False   # the file is shorter than it was a moment ago
+                # Looked at after the read: what was read from a file that has changed can reach
+                # beyond the bytes that were announced, and is not what the digest stands for.
+                if not data or _state(os.fstat(source.fileno())) != _state(before):
+                    return False
                 try:
                     stands = self.api.upload_piece(segment.name, digest, total,
                                                    stands["received"], data, ended)
@@ -204,7 +207,7 @@ class Uploader:
             after = os.stat(path)
         except FileNotFoundError:
             return True        # delivered, and pruned since
-        return (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+        return _state(after) == _state(before)
 
     def _ended(self, segment: ring.Segment, written: float) -> int | None:
         """When the recording in `segment` ended, None where nobody can tell (`recording_end`).
@@ -349,6 +352,12 @@ def _mark(segment: ring.Segment) -> list[int]:
     """What identifies the file that was delivered: a segment that changed afterward no longer
     matches and is sent again."""
     return [segment.size, int(segment.mtime * 1_000_000)]
+
+
+def _state(info: os.stat_result) -> tuple[int, int]:
+    """What tells whether a file has changed between two looks at it. A writer that appends to it
+    moves its size also where Windows does not move the time while the file is open."""
+    return info.st_size, info.st_mtime_ns
 
 
 def _sha256(path: Path) -> str:

@@ -7,8 +7,10 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos import ring
+from jobos.client import uploader
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.client.uploader import Uploader
 from jobos.server.app import Service, make_server
@@ -368,6 +370,108 @@ class EndToEnd(unittest.TestCase):
         done = self.uploader().run_once()
         self.assertEqual(done.sent, [name])
         self.assertEqual(self.archived(name).read_bytes(), path.read_bytes())
+
+    def changing(self, start, moment, change):
+        """A pass over one segment of three pieces, 70,000 bytes. Its file is changed at `moment`:
+        before its digest is made, once the server has been asked about it, or once this many of
+        its pieces have been sent. Returns the segment's name, what the pass did, each piece as
+        the bytes from which and up to which it was sent, and the server's refusals."""
+        name = self.segment("v", start, size=70_000)
+        path, pieces, refusals = self.ring / name, [], []
+
+        def reached(what):
+            if what == moment:
+                change(path)
+
+        class Watched(Api):
+            def upload_stands(self, *args):
+                answer = super().upload_stands(*args)
+                reached("asked")
+                return answer
+
+            def upload_piece(self, name, digest, total, first, data, ended):
+                pieces.append((first, first + len(data)))
+                answer = super().upload_piece(name, digest, total, first, data, ended)
+                reached(len(pieces))
+                return answer
+
+            def _ask(self, *request, **more):
+                try:
+                    return super()._ask(*request, **more)
+                except Refused as refused:
+                    refusals.append(refused.error)
+                    raise
+
+        real = uploader._sha256
+        watched = Watched(self.url, self.api.token)
+        self.addCleanup(watched.close)
+        with mock.patch.object(uploader, "_sha256",
+                               side_effect=lambda path: (reached("digest"), real(path))[1]):
+            done = self.uploader(watched, piece=30_000).run_once()
+        return name, done, pieces, refusals
+
+    def test_a_file_that_changes_before_its_last_piece_is_read_is_left_to_the_next_pass(self):
+        """No byte is sent beyond those that were announced, and none that the digest does not
+        stand for. The server would refuse either. A writer that ends its file makes it longer and
+        changes its beginning, and on Windows the time of the last write can stay where it was."""
+        def grows(path):
+            with open(path, "ab") as grown:
+                grown.write(b"more" * 20_000)
+
+        def grows_in_silence(path):
+            before = os.stat(path)
+            grows(path)
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+        def begins_otherwise(path):
+            with open(path, "r+b") as changed:
+                changed.write(b"how long it is")
+
+        cases = [(change, moment, count)
+                 for change in (grows, grows_in_silence, begins_otherwise)
+                 for moment, count in (("digest", 0), ("asked", 0), (1, 1), (2, 2))]
+        for number, (change, moment, count) in enumerate(cases):
+            with self.subTest(change=change.__name__, moment=moment):
+                name, done, pieces, refusals = self.changing(T0 + number, moment, change)
+                left = (self.ring / name).read_bytes()
+                self.assertEqual((done.sent, done.removed, done.waiting), ([], [], 1))
+                self.assertEqual(pieces, [(0, 30_000), (30_000, 60_000)][:count])
+                self.assertEqual(refusals, [])
+                os.utime(self.ring / name, (self.now - 100, self.now - 100))
+                self.assertEqual(self.uploader().run_once().sent, [name])
+                self.assertEqual(self.archived(name).read_bytes(), left)
+            (self.ring / name).unlink()
+
+    def test_a_file_that_grows_as_its_last_piece_is_read_is_left_to_the_next_pass(self):
+        """The piece is read first and the file is looked at then."""
+        name = self.segment("v", T0, size=70_000)
+        opens = []
+
+        def opening(path, mode):
+            opens.append(open(path, mode))
+            if len(opens) == 2:         # the first is for the digest
+                read = opens[1].read
+                opens[1] = mock.MagicMock(wraps=opens[1])
+                opens[1].__exit__.side_effect = lambda *_: opens[1].close()
+                opens[1].read.side_effect = lambda size: (grows(), read(size))[1]
+            return opens[-1]
+
+        def grows():
+            with open(self.ring / name, "ab") as grown:
+                grown.write(b"more")
+
+        with mock.patch.object(uploader, "open", opening, create=True):
+            done = self.uploader().run_once()
+        self.assertEqual((done.sent, done.waiting), ([], 1))
+        self.assertFalse((self.root / "server" / "incoming").exists(), "nothing was sent")
+
+    def test_a_server_that_holds_every_byte_and_finishes_nothing_is_sent_no_empty_piece(self):
+        self.segment("v", T0)
+        self.api.upload_stands = lambda name, digest, total, ended: {
+            "complete": False, "received": total}
+        self.api.upload_piece = mock.Mock(side_effect=AssertionError("a piece of no bytes"))
+        done = self.uploader().run_once()
+        self.assertEqual((done.sent, done.waiting), ([], 1))
 
     def test_empty_segments_are_dropped_not_sent(self):
         empty = self.segment("v", T0, size=0)
