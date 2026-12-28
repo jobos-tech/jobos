@@ -83,12 +83,12 @@ const state = {
 
 /* The views with what this script keeps of each: its section and its link, its module once that is
    loaded, what ends its requests when it is left (`stay`, null until `init` was called), and the
-   functions that hear the answers to the question of every minute. */
+   functions that hear the answers to the question of every minute and the keys. */
 const views = VIEWS.map(function (one) {
   const view = {
     name: one.name, label: one.label, words: one.words, lasting: one.lasting,
     section: byId("view-" + one.name), link: make("a", "", one.label), module: null, stay: null,
-    heard: null, missed: null
+    heard: null, missed: null, pressed: null
   };
   view.loading = loaded(view, import(one.file));
   return view;
@@ -586,6 +586,12 @@ function given(view) {
       };
     },
 
+    /* Call `pressed(event)` with every key that is pressed while this view is shown and no field
+       has the keyboard's place. One that the view takes it keeps from the browser. */
+    keys: function (pressed) {
+      view.pressed = guarded(view, pressed);
+    },
+
     /* The player. What a view gives `play` to be told of its recording is called like every other
        function of the view. */
     player: Object.assign({}, player, {
@@ -909,6 +915,17 @@ video.addEventListener("ended", function () {
 video.addEventListener("error", function () {
   if (playing) {
     playing.failed();
+  }
+});
+
+/* The keys of the view that is shown. In a field a key is what the person types. With Alt, Ctrl or
+   the command key it is the browser's. A sign for which a keyboard needs AltGr is no such key,
+   although a browser can say of it that Alt and Ctrl are held down. */
+document.addEventListener("keydown", function (event) {
+  const sign = event.getModifierState("AltGraph") || !(event.altKey || event.ctrlKey);
+  if (sign && !event.metaKey && !document.activeElement.matches("input, select, textarea") &&
+      state.view && state.view.pressed) {
+    state.view.pressed(event);
   }
 });
 

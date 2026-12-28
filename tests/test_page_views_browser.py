@@ -973,8 +973,8 @@ class Late(StoodIn):
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Broken(Viewed):
     """A view whose file is missing, does not parse, lacks one of the three functions, or fails in
-    one of them or in what it gave to hear the answers of the minute. Each is tried in a page of its
-    own."""
+    one of them or in what it gave to hear the answers of the minute or the keys. Each is tried in a
+    page of its own."""
 
     # It says that it ran, and fails when it hears the first answer.
     MINUTE = ("page.minute(function () { window.hears = (window.hears || 0) + 1;"
@@ -1005,6 +1005,11 @@ class Broken(Viewed):
             MINUTE, "page.minute(null, function (trouble) { throw trouble; });")),
         "missed fails later": ("tasks.js", UNANSWERED.replace(
             MINUTE, "page.minute(null, async function (trouble) { await null; throw trouble; });")),
+        "pressed fails": ("tasks.js", WHOLE.replace(
+            MINUTE, MINUTE.replace("page.minute", "page.keys"))),
+        "pressed fails later": ("tasks.js", WHOLE.replace(
+            MINUTE, MINUTE.replace("page.minute(function () {", "page.keys(async function () {"
+                                                                " await null;"))),
         "leave fails": ("tasks.js", WHOLE.replace(MINUTE, "").replace(
             "leave(over) {", "leave(over) { throw over;")),
         "the timeline": ("timeline.js", None),
@@ -1024,6 +1029,11 @@ class Broken(Viewed):
     seen.first = sight();
     seen.bars = document.querySelectorAll("#bars .bar").length;
     seen.tasks = await chosen("Tasks");
+    for (const sign of ["j", "k"]) {
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown",
+        { key: sign, bubbles: true }));
+      await sleep(100);
+    }
     seen["view-tasks"] = broken("tasks");
     seen.ran = document.body.id === "ran";
     seen.listed = document.querySelectorAll("#open .task").length;
@@ -1086,10 +1096,11 @@ class Broken(Viewed):
                 self.assertEqual(seen["other"]["title"], "globex, Tasks")
 
     def test_a_view_that_has_failed_is_not_called_any_more(self):
-        """Neither is it shown again, nor does it hear another answer."""
+        """Neither is it shown again, nor does it hear another answer or another key."""
         self.assertEqual(self.pages["show fails"]["shows"], 1)
         self.assertEqual({fault: seen["hears"] for fault, seen in self.pages.items()
-                          if seen["hears"]}, {"heard fails": 1, "heard fails later": 1})
+                          if seen["hears"]}, {"heard fails": 1, "heard fails later": 1,
+                                              "pressed fails": 1, "pressed fails later": 1})
 
     def test_a_view_that_gives_nothing_to_hear_that_no_answer_came_is_whole(self):
         self.assertNotIn(UNLOADED, self.pages["none"]["view-tasks"]["says"])

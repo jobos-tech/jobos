@@ -453,11 +453,12 @@ class Walked(Dismissing):
     START = f"job=acme&view=tasks&task=TASK&day=2026-03-14&client=CLIENT&at={DAY + 8 * 3600 + 900}"
 
     STEPS = """
-    /* What a person can press. A box can act at once, as a button does. */
-    const PRESSED = ["button", "[role=button]", "input[type=checkbox]", "input[type=radio]"].map(
-      function (kind) {
-        return "header " + kind + ", main > .view:not([hidden]) " + kind;
-      }).join(", ");
+    /* What a person can press. A box can act at once, as a button does, and so can a line that
+       opens something. */
+    const PRESSED = ["button", "[role=button]", "input[type=checkbox]", "input[type=radio]",
+                     "summary"].map(function (kind) {
+      return "header " + kind + ", main > .view:not([hidden]) " + kind;
+    }).join(", ");
     /* From the last to the first, so that what is within something that is open is pressed before
        the button that closes it. A button that says something else afterward can be one that asks
        whether it is meant, and is pressed again once it takes a click, after half a second. */
@@ -516,7 +517,7 @@ class ReadsOnly(Walked):
     def test_the_walk_is_through_every_view_and_presses_what_is_in_it(self):
         views = re.findall(r'\{ name: "(\w+)",', page.file("page.js").decode())
         self.assertEqual(list(self.seen["pressed"]), views)
-        self.assertLessEqual({"Play from here"}, set(self.seen["pressed"]["timeline"]))
+        self.assertLessEqual({"Play from here", "Keys"}, set(self.seen["pressed"]["timeline"]))
         self.assertEqual(self.seen["pressed"]["tasks"].count("Copy the command"), 2,
                          "one for each task, which the walk opens")
 

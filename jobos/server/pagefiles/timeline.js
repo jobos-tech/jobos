@@ -91,6 +91,7 @@ function turned() {
 export function init(given) {
   page = given;
   page.minute(again, missed);
+  page.keys(keyed);
   byId("play").addEventListener("click", function () {
     if (state.client && state.at !== null) {
       play([state.client], Math.floor(state.at), null);
@@ -708,12 +709,7 @@ function list() {
     }
     button.appendChild(make("span", "more", more));
     button.addEventListener("click", function () {
-      /* This meeting is meant, also where another one holds the moment too. */
-      if (meeting.id !== state.heard) {
-        hear(meeting);
-      }
-      choose(meeting.client, Math.max(meeting.start, state.start));
-      byId("screen-head").scrollIntoView({ block: "nearest" });
+      chooseMeeting(meeting);
     });
     const item = make("li");
     item.appendChild(button);
@@ -722,6 +718,30 @@ function list() {
   });
   byId("met").textContent = state.meetings.length ? "" : "No meeting was found " +
     (state.day === null ? "in the last 12 hours." : "on this day.");
+}
+
+/* Choose the first moment of a meeting. `held` is that of `choose`. */
+function chooseMeeting(meeting, held) {
+  /* This meeting is meant, also where another one holds the moment too. */
+  if (meeting.id !== state.heard) {
+    hear(meeting);
+  }
+  const chosen = choose(meeting.client, Math.max(meeting.start, state.start), held);
+  byId("screen-head").scrollIntoView({ block: "nearest" });
+  return chosen;
+}
+
+/* The keys of the view: `j` chooses the next meeting of the list, and `k` the one before. Where
+   none is chosen both choose the last one. */
+function keyed(event) {
+  const way = { j: 1, k: -1 }[event.key];
+  if (!way || !state.meetings.length || state.drawn === null) {
+    return null;
+  }
+  event.preventDefault();
+  const here = state.meetings.findIndex(function (one) { return one.id === state.heard; });
+  const next = state.meetings[here < 0 ? state.meetings.length - 1 : here + way];
+  return next ? chooseMeeting(next, true) : null;
 }
 
 /* The screen at a moment, and the recording played from there */
