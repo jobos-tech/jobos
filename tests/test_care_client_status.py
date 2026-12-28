@@ -82,21 +82,25 @@ class OfADeletion(support.Computer):
                 files.remove(deletions.deletions_file(self.dirs))
 
     def test_both_sides_of_one_and_what_is_left_of_another(self):
-        """Also while the command is at work, which is less than a minute old."""
+        """Also while the command is at work, which is less than a minute old. The other one had
+        found nothing more when it was finished."""
         self.recording("v", FIRST)
         self.deletion(FIRST, None, ago=0)
         self.refused("not_allowed", "it does not")
-        waits, here, refused = self.says()
+        waits, here, refused, turned_up = self.says()
         self.assertTrue(waits.startswith("A deletion waits for the server at "), waits)
         self.assertEqual(here, support.STILL_HERE.format(self.at(FIRST), "now"))
         self.assertTrue(refused.startswith("The server at "), refused)
+        self.assertEqual(turned_up, support.STILL_HERE.format(self.at(FIRST), self.at(LAST)))
 
-    def test_a_recording_that_no_deletion_will_remove_is_not_said_to_be_left_of_one(self):
-        """It began in the stretch when all of that was gone: the clock had been set back."""
+    def test_a_recording_that_turned_up_when_all_of_the_stretch_was_gone(self):
+        """It was on a volume that was away. One that began in the stretch because the clock was
+        set back is not told apart from it: its name says the same."""
         self.recording("v", FIRST)
         self.deletion(FIRST, LAST, here=False)
-        [waits] = self.says()
+        waits, here = self.says()
         self.assertTrue(waits.startswith("A deletion waits for the server at "))
+        self.assertEqual(here, support.STILL_HERE.format(self.at(FIRST), self.at(LAST)))
 
     def test_what_is_still_here_is_said_of_a_computer_that_is_not_paired(self):
         self.recording("v", FIRST)

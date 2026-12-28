@@ -104,7 +104,7 @@ def _recorder_runs() -> bool:
     from jobos.client import cli, describe, pairing
 
     dirs = paths.dirs()
-    status = cli._read(pairing.ring_dir(dirs) / "status.json")
+    status = cli._read(pairing.recorder_dir(dirs) / "status.json")
     return describe.runs(status, time.time(), cli._held(dirs))
 
 

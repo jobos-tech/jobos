@@ -67,10 +67,15 @@ class NothingOfTheStretchIsDelivered(support.Computer):
                 client_run.deliver_the_rest(self.dirs)
                 self.assertNotIn(self.within, self.server.kept)
 
-    def test_one_of_which_nothing_is_left_to_do_keeps_nothing_back(self):
-        self.deletion(WITHIN, AFTER, here=False, request=deletions.CLOSED, closed=NOW)
+    def test_one_of_which_nothing_is_left_to_do_keeps_it_back_while_it_is_in_the_list(self):
+        """A recording of the stretch can turn up later, as on a volume that was away."""
+        kept = self.deletion(WITHIN, AFTER, here=False, request=deletions.CLOSED, closed=NOW)
+        client_run.deliver_the_rest(self.dirs)
+        self.held_back()
         self.loop().step()
-        self.assertEqual(sorted(self.server.kept), sorted([*self.beside, self.within]))
+        self.assertEqual(sorted(self.server.kept), self.beside)
+        self.assertNotIn(self.within, self.in_the_ring())
+        self.assertEqual(self.entry(), deletions.note(self.dirs, kept, shut=True))
 
     def test_one_that_is_asked_for_while_a_pass_runs(self):
         """The first of three is on its way as the person asks."""

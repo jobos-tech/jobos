@@ -255,7 +255,12 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     else:
         # Without a capture module the signal is the display, and empty while none answers.
         capture, gate = {}, "recording" if status.get("signal") else "no_session"
-    if paused and gate in _TAKES_A_PAUSE or paused is False and gate == "paused":
+    away = status.get("ring_away")
+    if isinstance(away, str) and away:
+        said = ["The recorder runs and records nothing, because its ring is not found. "
+                f"{away} It looks for the ring every few seconds, and takes a corrected setting "
+                "at its next start."]
+    elif paused and gate in _TAKES_A_PAUSE or paused is False and gate == "paused":
         change = "pause" if paused else "end of the pause"
         said = [f"The recorder runs and has not taken up the {change} yet. That takes it a few "
                 "seconds."]

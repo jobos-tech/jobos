@@ -434,7 +434,7 @@ def runs(role: str) -> bool:
     # No lock tells, and no start of the process tells the recorder from another program
     # that has its number by now. So its status has to be a new one, and must not say that
     # the recorder stopped.
-    return describe.runs(_wrote(pairing.ring_dir(dirs) / "status.json"), time.time())
+    return describe.runs(_wrote(pairing.recorder_dir(dirs) / "status.json"), time.time())
 
 
 def _came_up(role: str) -> bool:
@@ -1008,7 +1008,7 @@ class _RunKey:
         else:
             from jobos.client import pairing
 
-            pid = _wrote(pairing.ring_dir(dirs) / "status.json").get("pid")
+            pid = _wrote(pairing.recorder_dir(dirs) / "status.json").get("pid")
         return isinstance(pid, int) and pid == logfile.writer(dirs.state / f"{self.role}.log")
 
     def install(self, start: bool, active: bool) -> None:

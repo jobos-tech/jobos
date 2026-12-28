@@ -855,11 +855,15 @@ def _allow(args: argparse.Namespace) -> int:
         return _allow_macos(cfg)
 
     # Whether it runs, and the command that starts it, are what `jobos client status` says.
-    if not describe.runs(_read(pairing.ring_dir(dirs) / "status.json"), time.time(),
-                         _held(dirs)):
+    status = _read(pairing.recorder_dir(dirs) / "status.json")
+    if not describe.runs(status, time.time(), _held(dirs)):
         start = describe.START_AT_LOGIN if _starts_at_login() else describe.START
         print("jobos: the recorder is not running, and it is the recorder that asks the "
               f"desktop. {start}", file=sys.stderr)
+        return 1
+    if status.get("ring_away"):
+        print("jobos: the recorder does not ask the desktop while its ring is not found. "
+              f"{status['ring_away']}", file=sys.stderr)
         return 1
     state = Path(cfg["state_dir"])
     request, asked = state / "allow-screen.request", secrets.token_hex(8)
@@ -970,7 +974,7 @@ def _held(dirs: paths.Dirs) -> bool | None:
     from jobos.client.recorder import supervisor
 
     try:
-        return supervisor.claimed(pairing.ring_dir(dirs))
+        return supervisor.claimed(pairing.recorder_dir(dirs))
     except OSError:
         return None
 
@@ -985,7 +989,7 @@ def _recorder_pid(dirs: paths.Dirs) -> int | None:
     """
     from jobos.client.recorder import supervisor
 
-    status = _read(pairing.ring_dir(dirs) / "status.json")
+    status = _read(pairing.recorder_dir(dirs) / "status.json")
     pid, started = status.get("pid"), status.get("started")
     if not isinstance(pid, int) or pid <= 1 or not isinstance(started, str) or not started:
         return None

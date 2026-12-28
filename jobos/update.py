@@ -150,7 +150,7 @@ def look(dirs: paths.Dirs) -> Found:
 def _role(dirs: paths.Dirs, role: str, ended: float | None) -> Role:
     runs = autostart.runs(role)
     wrote = autostart._wrote(running.state_file(dirs) if role == "server" else
-                             pairing.ring_dir(dirs) / "status.json") if runs else {}
+                             pairing.recorder_dir(dirs) / "status.json") if runs else {}
     try:
         way = autostart._way(role)
         entry = way.exists()

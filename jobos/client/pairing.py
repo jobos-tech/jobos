@@ -93,6 +93,24 @@ def ring_dir(dirs: paths.Dirs) -> Path:
     return Path(root) if isinstance(root, str) and root else dirs.data / "ring"
 
 
+def recorder_dir(dirs: paths.Dirs) -> Path:
+    """Where a recorder that runs has its lock and its status: in the ring. While the directory that
+    its settings name is not there, both are in the default ring, in which it waits
+    (`supervisor.Ring`). A recorder that waits is looked for there also where the settings name
+    another directory by now. It knows nothing of that, and a person who corrected them has to be
+    able to end it."""
+    from jobos.client.recorder import supervisor
+
+    named, default = ring_dir(dirs), dirs.data / "ring"
+    if named == default or not os.path.isdir(named):
+        return default
+    try:
+        waits = supervisor.claimed(default)
+    except OSError:
+        waits = None
+    return default if waits else named
+
+
 def ring_unknown(dirs: paths.Dirs) -> str | None:
     """Why it cannot be told whether the recordings of this computer are in `ring_dir`, in
     sentences that end with what the person can do. None where it can.
@@ -105,7 +123,11 @@ def ring_unknown(dirs: paths.Dirs) -> str | None:
     settings, why = _recorder_settings(dirs)
     if why is not None or "root" not in settings:
         return why
-    root, file = settings["root"], dirs.config / "recorder.json"
+    return not_found(settings["root"], dirs.config / "recorder.json")
+
+
+def not_found(root: object, file: Path | str) -> str | None:
+    """What `ring_unknown` says of a ring that the settings in `file` put into `root`."""
     if not isinstance(root, str) or not Path(root).is_absolute():
         return (f"`root` in {file} does not name a directory by its whole path. Correct the "
                 "setting.")

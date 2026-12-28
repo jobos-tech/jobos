@@ -245,7 +245,8 @@ class Capture:
                 "[0:a]asplit[l][r];[l]pan=mono|c0=c0[far];[r]pan=mono|c0=c1[near]"]
 
     def signal(self, desktop_signal) -> str:
-        """Decide the gate, once per pass of the supervisor.
+        """Decide the gate, once per pass of the supervisor. While the recorder waits for its ring,
+        which can be on a volume that is not attached, the module is not asked.
 
         Returns the screen's name while recording may run. Otherwise it returns "" after
         stopping both writers, and `gate` names the first thing that stands against recording.

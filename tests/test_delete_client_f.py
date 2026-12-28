@@ -2,6 +2,8 @@
 because one can have been moved in between. And where the ring itself cannot be found, nobody says
 that this computer has nothing: the deletion stays until the ring is known again."""
 
+import contextlib
+import dataclasses
 import errno
 import json
 import os
@@ -10,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, ring
-from jobos.client import deletions, pairing
+from jobos.client import api, deletions, pairing
 from jobos.client import run as client_run
 from tests import care_client_support as support
 
@@ -101,9 +103,9 @@ class Settings(support.Computer):
 
 
 class WhereTheRingIs(Settings):
-    """What the recorder's settings file says of it. The recorder makes the directory that is named
-    there when it starts, and does not start with a name that is no text or with a file that holds
-    no JSON object."""
+    """What the recorder's settings file says of it. The recorder waits for the directory that is
+    named there, and does not start with a name that is no text or with a file that holds no JSON
+    object."""
 
     def setUp(self):
         super().setUp()
@@ -332,6 +334,187 @@ class ADeletionWithoutTheRing(Settings):
                 with self.subTest(words):
                     status, _out, err = self.command(*words)
                     self.assertEqual(status, 1 if words[0] == "delete" else 0, err)
+
+
+class ARingThatComesBack(Settings):
+    """The directory of the ring is there and empty, as one on the bare mount point of a volume that
+    is away. A deletion finds nothing in it and is finished. Then the volume is back, with the
+    recordings of the stretch."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch("jobos.autostart.runs", return_value=False))
+        self.volume, self.detached = self.home / "volume", self.home / "detached"
+        self.volume.mkdir()
+        self.settings.write_text(json.dumps({"root": str(self.volume)}), encoding="utf-8")
+        self.within = [self.recording(track, FIRST, where=self.volume) for track in "va"]
+        self.beside = [self.recording("v", T0, ended=FIRST - 1, where=self.volume),
+                       self.recording("v", LAST, where=self.volume)]
+        self.volume.rename(self.detached)
+        self.volume.mkdir()
+
+    def comes_back(self):
+        self.volume.rmdir()
+        self.detached.rename(self.volume)
+
+    def deletes(self):
+        """The command, on the empty directory, and a minute after it."""
+        status, out, err = self.delete("--from", str(FIRST), "--to", str(LAST))
+        self.assertIn("\nNothing of that time was on this computer.\n", out)
+        self.clock.now += deletions.AT_WORK_SECONDS
+        return status, err
+
+    def refused(self):
+        """Let the server refuse it for good, as one that lets no computer delete."""
+        self.server.refuses = (403, "not_allowed", "only the owner deletes recordings here")
+        self.assertEqual(self.deletes()[0], 1)
+        entry = self.entry()
+        self.assertEqual((entry.here, entry.request), (False, deletions.CLOSED))
+
+    def on_the_volume(self):
+        return sorted(one.name for one in ring.list_segments(self.volume))
+
+    def assertNeverSent(self):
+        """The server has not been asked for a recording of the stretch, let alone been sent one."""
+        asked = [path for _method, path in self.server.requests if path.endswith(".mkv")]
+        self.assertEqual([path for path in asked if path.rsplit("/", 1)[1] in self.within], [])
+
+    def assertGone(self):
+        self.assertEqual(self.on_the_volume(), [self.beside[1]], "the newest stays in the ring")
+        self.assertEqual(sorted(self.server.kept), self.beside)
+        self.assertNeverSent()
+
+    def test_what_the_server_refused_is_removed_by_the_next_pass_and_not_delivered(self):
+        self.refused()
+        kept = self.entry()
+        self.comes_back()
+        self.loop().step()
+        self.assertGone()
+        self.assertEqual(self.entry(), kept, "the refusal is said for as long as before")
+
+    def test_an_earlier_ring_that_the_settings_name_again(self):
+        """The deletion was asked for while they named another directory, which held nothing of
+        it."""
+        self.comes_back()
+        named = self.settings.read_text(encoding="utf-8")
+        other = self.home / "other"
+        other.mkdir()
+        self.settings.write_text(json.dumps({"root": str(other)}), encoding="utf-8")
+        self.refused()
+        self.settings.write_text(named, encoding="utf-8")
+        self.assertIn(support.STILL_HERE.format(self.at(FIRST), self.at(LAST)),
+                      self.command("status")[1])
+        self.assertEqual(deletions.covered(self.dirs), set(self.within))
+        self.loop().step()
+        self.assertGone()
+
+    def test_no_pass_delivers_it_before_it_is_removed(self):
+        self.refused()
+        self.comes_back()
+        self.assertEqual(deletions.covered(self.dirs), set(self.within))
+        done = client_run.deliver_the_rest(self.dirs)
+        self.assertEqual((sorted(done.sent), done.waiting), (self.beside, 0))
+        self.assertEqual(self.command("upload", "--once")[0], 0)
+        self.assertNeverSent()
+        self.assertEqual(client_run.unsent(self.dirs), [])
+
+    def test_status_names_it_as_not_finished_meanwhile(self):
+        self.refused()
+        still = support.STILL_HERE.format(self.at(FIRST), self.at(LAST))
+        self.assertNotIn(still, self.command("status")[1])
+        self.comes_back()
+        said = self.command("status")[1]
+        self.assertIn(still, said)
+        self.assertIn(" has not deleted what this computer recorded from ", said)
+        self.loop().step()
+        self.assertNotIn(still, self.command("status")[1])
+
+    def test_status_does_not_doubt_one_that_was_finished_while_the_ring_is_away_again(self):
+        """What the entry noted stands: a look at a ring that is not found tells nothing new."""
+        self.refused()
+        self.volume.rmdir()
+        self.assertIsNotNone(pairing.ring_unknown(self.dirs))
+        self.assertFalse(deletions.as_they_stand(self.dirs)[0].here)
+        self.assertNotIn("A deletion is not finished: ", self.command("status")[1])
+
+    def test_a_pass_that_finds_nothing_of_one_writes_nothing(self):
+        """There is a pass every few seconds for seven days. The newest recording began before the
+        stretch, and no writer of a finished one has a file open, also while the recorder runs."""
+        self.refused()
+        self.comes_back()
+        for name in (*self.within, self.beside[1]):
+            (self.volume / name).unlink()
+        with mock.patch("jobos.autostart.runs", return_value=True), \
+                mock.patch.object(deletions, "clear", side_effect=AssertionError("gone on with")):
+            self.loop().step()
+
+    def test_one_that_waits_for_the_server_is_removed_here_without_it(self):
+        self.server.away = True
+        self.assertEqual(self.deletes()[0], 1)
+        self.assertEqual((self.entry().here, self.entry().request), (False, deletions.WAITING))
+        self.comes_back()
+        with self.assertLogs("jobos.client", "WARNING"):
+            client_run.log.warning("a pass")
+            with contextlib.suppress(api.Unreachable):
+                self.loop().step()
+        self.assertEqual(self.on_the_volume(), self.beside)
+        self.server.away = False
+        self.loop().step()
+        self.assertEqual(deletions.entries(self.dirs), [])
+        self.assertGone()
+
+    def test_the_pairing_that_it_was_made_for_does_not_matter(self):
+        """This computer has left since and is paired anew, for the same job of the same server, so
+        nothing in the ring is set aside."""
+        self.server.away = True
+        self.deletes()
+        deletions.give_up(self.dirs, deletions.waiting(self.dirs))
+        self.assertEqual(self.entry().reason, deletions.UNPAIRED)
+        self.server.away = False
+        pairing.save(self.dirs, dataclasses.replace(self.known, client="c_ba9876543210"))
+        self.comes_back()
+        self.assertEqual(client_run.set_aside(self.dirs, pairing.load(self.dirs)), ([], None))
+        self.loop().step()
+        self.assertGone()
+
+    def test_one_that_is_in_use_is_removed_by_a_later_pass(self):
+        self.refused()
+        self.comes_back()
+        with self.in_use(self.within[0]):
+            self.loop().step()
+        self.assertEqual((self.entry().here, self.entry().shut), (True, True))
+        self.assertNeverSent()
+        self.loop().step()
+        self.assertFalse(self.entry().here)
+        self.assertGone()
+
+    def test_what_was_set_aside_goes_as_well(self):
+        self.refused()
+        where = self.aside()
+        self.recording("v", FIRST, where=where)
+        self.loop().step()
+        self.assertEqual(list(where.iterdir()), [])
+
+    def test_the_newest_that_ended_before_the_stretch_is_delivered_all_the_same(self):
+        """While recording is paused, no newer one comes that would show its end. One that is
+        finished has found every file closed, so what the file says is believed."""
+        self.refused()
+        self.comes_back()
+        for name in (*self.within, self.beside[1]):
+            (self.volume / name).unlink()
+        self.assertEqual(deletions.covered(self.dirs), set())
+        self.loop().step()
+        self.assertEqual(list(self.server.kept), self.beside[:1])
+        self.assertEqual(self.on_the_volume(), self.beside[:1])
+
+    def test_one_that_the_server_carried_out_leaves_the_list_and_is_turned_away_there(self):
+        self.assertEqual(self.deletes(), (0, ""))
+        self.assertEqual(deletions.entries(self.dirs), [])
+        self.comes_back()
+        with self.assertLogs("jobos.client", "INFO"):
+            self.loop().step()
+        self.assertEqual(self.on_the_volume(), [self.beside[1]])
+        self.assertEqual(sorted(self.server.kept), self.beside)
 
 
 if __name__ == "__main__":

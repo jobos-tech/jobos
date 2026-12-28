@@ -1036,7 +1036,7 @@ class Setup:
     def status(self) -> dict:
         """What the recorder's status file says; nothing when it is missing or half written."""
         try:
-            found = files.read_json(pairing.ring_dir(self.dirs) / "status.json")
+            found = files.read_json(pairing.recorder_dir(self.dirs) / "status.json")
         except (OSError, ValueError):
             return {}
         return found if isinstance(found, dict) else {}

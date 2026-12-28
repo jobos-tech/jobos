@@ -1,9 +1,11 @@
 """Deleting what this computer recorded in a stretch of time, here and on its server.
 
 A deletion is an entry of `deletions.json` in the state directory. It is written before anything
-is removed and kept until nothing is left to do of it. So neither a command that is broken off nor
-a server that is away leaves a deletion half done, and in between no pass of the uploader delivers
-a recording that holds a moment of the stretch (`covered`).
+is removed and kept until nothing is left to do of it, or to say (`SAID_SECONDS`). So neither a
+command that is broken off nor a server that is away leaves a deletion half done, and as long as it
+is kept no pass of the uploader delivers a recording that holds a moment of the stretch
+(`covered`). A recording can turn up when everything was done, as on a volume that was away: it is
+removed then.
 
 Two things are to do, and neither waits for the other. What is still on this computer is removed
 (`delete`), and the server of the pairing that the deletion was made for is asked to delete the
@@ -121,7 +123,8 @@ class Deletion:
     hold: it has no stretch, and `first` and `last` are both 0. None for every other one."""
 
     def unfinished(self) -> bool:
-        """Whether something is left to do. Only then does it keep recordings from delivery."""
+        """Whether something is left to do, as far as is known. Another recording of the stretch
+        can turn up after that."""
         return self.here or self.request == WAITING
 
     def over(self, now: float) -> bool:
@@ -189,15 +192,16 @@ def _is_whole(one: object) -> bool:
 
 def as_they_stand(dirs: paths.Dirs) -> list[Deletion]:
     """`entries` for a person who asks now, with `here` as a look at the recordings answers it. The
-    entry says what was so when the deletion was last gone on with, and its recordings can have
-    gone since: `jobos client leave --delete-recordings` deletes every one in the ring. Where the
-    ring is not found, no look answers it, and what the entry says stands. A stretch to the present
-    whose command is gone ends where `go_on` will let it end (`_with_its_end`)."""
+    entry says what was so when the deletion was last gone on with. Its recordings can have gone
+    since: `jobos client leave --delete-recordings` deletes every one in the ring. And one can have
+    turned up. Where the ring is not found, no look answers it, and what the entry says stands. A
+    stretch to the present whose command is gone ends where `go_on` will let it end
+    (`_with_its_end`)."""
     unknown = pairing.ring_unknown(dirs)
     kept = [entry if entry.last is not None or _at_work(entry) else
             replace(entry, last=entry.asked) for entry in entries(dirs)]
-    return [replace(entry, here=entry.here and (unknown is not None or bool(
-                held_for(dirs, entry, entry.shut))))
+    return [replace(entry, here=entry.here and unknown is not None or bool(
+                held_for(dirs, entry, entry.shut)))
             for entry in kept]
 
 
@@ -354,11 +358,15 @@ def held_for(dirs: paths.Dirs, entry: Deletion, closed: bool = False) -> list[He
 
 
 def covered(dirs: paths.Dirs) -> set[str]:
-    """The names of the recordings in the ring that a deletion holds which is not finished. No
-    pass delivers one of them, whichever pairing the deletion was made for."""
-    return {name for entry in entries(dirs) if entry.unfinished()
+    """The names of the recordings in the ring that a deletion of the list holds. No pass delivers
+    one of them, whichever pairing the deletion was made for, and also where it was finished before
+    the recording turned up. One that is finished has found that no writer has a recording of its
+    stretch open. So the newest of a track that ended before the stretch is none of them then, and
+    does not wait until the deletion leaves the list."""
+    return {name for entry in entries(dirs)
             for name in (entry.names if entry.names is not None else
-                         [one.path.name for one in _in_the_ring(dirs, entry.first, entry.last)])}
+                         [one.path.name for one in _in_the_ring(dirs, entry.first, entry.last,
+                                                                not entry.unfinished())])}
 
 
 def _aside(dirs: paths.Dirs) -> list[Path]:
@@ -619,8 +627,9 @@ def give_up(dirs: paths.Dirs, left: list[Deletion]) -> list[Deletion]:
 def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
           closed: bool) -> None:
     """Go on with each deletion that is not finished: remove again what is still here, and send
-    each request that waits, once. Then end the pause that a command has left behind. For the start
-    of a pass of the upload loop, which then delivers whatever no deletion covers.
+    each request that waits, once. Of a finished one that is still kept, remove what has turned up
+    since. Then end the pause that a command has left behind. For the start of a pass of the upload
+    loop, which then delivers whatever no deletion covers.
 
     `current` is the pairing in force and `api` its server, both None on a computer that is not
     paired. `closed` is what `clear` takes. A request that the server does not take now, or of which
@@ -631,7 +640,7 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
     for entry in entries(dirs):
         if _at_work(entry):
             continue
-        if entry.here:
+        if entry.here or held_for(dirs, entry, closed or entry.shut):
             entry = clear(dirs, _with_its_end(dirs, entry), closed).entry
         if entry.request != WAITING:
             continue

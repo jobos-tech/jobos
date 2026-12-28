@@ -33,6 +33,7 @@ capture module that an installed package registers (see `modules`).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ctypes
 import importlib
 import json
@@ -47,6 +48,7 @@ import traceback
 from pathlib import Path
 
 from jobos import about, files, paths, programs, ring
+from jobos.client import pairing
 from jobos.client.recorder import AlreadyRunning, helper_environment, modules, needs
 
 VERSION = "1"
@@ -230,14 +232,23 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
     Windows refuses for a moment to open a file that another program has open: the editor
     that saves it, a virus scanner. The read is tried again for as long as the server's read
     of its settings is, and a file that stays refused raises the system's error.
+
+    Where the file names another ring than the default one, the settings also hold the directory
+    of that one as `default_root`, and the file as `settings_path`. `Ring` then does not make the
+    directory that is named, and waits in the default ring while it is not there.
     """
     cfg = defaults()
+    default = cfg["root"]
     if path and os.path.exists(path):
         loaded = json.loads(files.patiently(Path(path).read_text, "utf-8-sig"))
         if not isinstance(loaded, dict):
             raise ValueError(f"{path} does not hold a JSON object")
         cfg.update(loaded)
     cfg["profile"] = PROFILE
+    cfg.pop("default_root", None)
+    root = cfg["root"]
+    if isinstance(root, str) and os.path.realpath(root) != os.path.realpath(default):
+        cfg.update(default_root=default, settings_path=str(path))
     return cfg
 
 
@@ -572,6 +583,14 @@ def process_start(pid: int) -> str | None:
     if len(said) < 2 or said[0].startswith("Z"):
         return None
     return " ".join(said[1:])
+
+
+def _make_private(directory: str) -> None:
+    """Make a directory if it is not there. Recordings are the person's own: one that is made here
+    is closed to other accounts. Not on Windows, where the per-user directory around it is closed
+    already and a new directory should take its rights from that one, which the mode would
+    prevent."""
+    os.makedirs(directory, exist_ok=True, **({} if WINDOWS else {"mode": 0o700}))
 
 
 def disk_free(path: str) -> int:
@@ -1089,19 +1108,27 @@ def capture_for(cfg: dict, writers: list[Writer]):
 # -- the supervisor ------------------------------------------------------------------------
 
 class Ring:
-    """The supervisor of one ring: its writers, its size and its status file."""
+    """The supervisor of one ring: its writers, its size and its status file.
+
+    A ring that the person's settings name (`load_config`) can be on a volume that is not attached.
+    Its directory is then not made: it would be on another disk, where nobody finds the recordings
+    once the volume is back, and a deletion would take the empty directory for the ring. While it is
+    not there, nothing is recorded, and the lock and the status are in the default ring. Each pass
+    looks again, because a volume can also go while it is recorded on (`follow`).
+    """
 
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
-        # Recordings are the person's own: a directory made here is closed to other accounts.
-        # Not on Windows, where the per-user directory around it is closed already and a new
-        # directory should take its rights from that one, which the mode would prevent.
-        mode = {} if WINDOWS else {"mode": 0o700}
-        for directory in (cfg["root"], os.path.dirname(os.path.abspath(cfg["log_path"]))):
-            os.makedirs(directory, exist_ok=True, **mode)
+        self.at = self.place()
+        if self.away() and Path(os.path.abspath(cfg["log_path"])).is_relative_to(
+                os.path.abspath(cfg["root"])):
+            # For as long as this recorder runs, so that its log is in one place.
+            cfg["log_path"] = os.path.join(self.at, "recorder.log")
+        for directory in (self.at, os.path.dirname(os.path.abspath(cfg["log_path"]))):
+            _make_private(directory)
         # First of all, so that a recorder which finds another one at work ends without
         # having opened the log, loaded a capture module or written a status.
-        self.lock = claim(cfg["root"])
+        self.lock = claim(self.at)
         remove_leftovers(cfg)
         self.logfh = open(cfg["log_path"], "a", encoding="utf-8")
         # Every command line starts the ffmpeg that was found, which the system need not
@@ -1135,6 +1162,41 @@ class Ring:
         self.jobos = about.version()
         self.deleted = 0
         self.deleted_bytes = 0
+
+    def place(self) -> str:
+        """The directory for the lock and the status at this moment, which is where
+        `pairing.recorder_dir` looks for them: the ring, or the default one while the ring that the
+        settings name is not there."""
+        root, default = self.cfg["root"], self.cfg.get("default_root")
+        return default if default and not os.path.isdir(root) else root
+
+    def away(self) -> bool:
+        """Whether this recorder waits for its ring, as the last look has found."""
+        return self.at != self.cfg["root"]
+
+    def follow(self) -> None:
+        """Take the lock and the status to where the ring has gone, or to where it is again.
+
+        The writers of a ring that is gone are ended here, because `tick` takes a writer that has
+        lost one of its two processes for one that has ended. In a ring that is there again, another
+        recorder can be at work by now: this one then ends as at a start.
+        """
+        place = self.place()
+        if place == self.at:
+            return
+        waits = place != self.cfg["root"]
+        if waits:
+            for writer in self.writers:
+                writer.stop()
+            _make_private(place)
+        lock = claim(place)
+        with contextlib.suppress(OSError):      # the disk that it was on is gone
+            self.lock.close()
+        if not waits:
+            files.remove(os.path.join(self.at, "status.json"))      # nothing waits any more
+            remove_leftovers(self.cfg)
+        self.at, self.lock = place, lock
+        log(self.logfh, f"the ring is {'gone' if waits else 'there'}: {self.cfg['root']}")
 
     def signal(self, *_args) -> None:
         """The handler of the signals that end the recorder: the present pass is the last."""
@@ -1179,8 +1241,9 @@ class Ring:
         state and the file that it has open, what the ring holds, what was pruned and, with a
         capture module, that module's own report, in which the word for the gate is the
         recorder's where it has overruled the module. Where the module has sentences for words
-        of its own, they are in it for `jobos client status`, which loads no module. `version`
-        is the number of the file's form."""
+        of its own, they are in it for `jobos client status`, which loads no module. `ring_away`
+        is there while the recorder waits for its ring, and says why. `version` is the number of
+        the file's form."""
         cfg = self.cfg
         if listing is None:
             listing = self.listing()
@@ -1218,15 +1281,21 @@ class Ring:
         sentences = getattr(type(self.capture), "sentences", None)
         if sentences:
             status["sentences"] = sentences
+        if self.away():
+            status["ring_away"] = pairing.not_found(cfg["root"], cfg["settings_path"])
         return status
 
     def write_status(self, status: dict) -> None:
         """Replace the status file in one step. A status that cannot be written is skipped:
-        the next pass writes a newer one."""
+        the next pass writes a newer one. So is one for a ring that has gone since this pass began:
+        the write would make its directory anew."""
         if self.capture:
             self.capture.write_status(status["capture"])
+        if self.place() != self.at:
+            return
+        path = os.path.join(self.at, "status.json") if self.away() else self.cfg["status_path"]
         try:
-            files.write_json(self.cfg["status_path"], status)
+            files.write_json(path, status)
         except OSError:
             pass
 
@@ -1268,7 +1337,12 @@ class Ring:
         last_signal: str | None = None
         try:
             while not self.stop_flag:
-                if self.capture:
+                self.follow()
+                if self.away():
+                    # The module is not asked. It could open the screen, and nothing would be
+                    # recorded.
+                    sig, self.overruled = "", "ring_away"
+                elif self.capture:
                     # Also during a pause, so that what the module reports of the login stays
                     # current.
                     sig = self.allowed(self.capture.signal(desktop_signal))
@@ -1370,6 +1444,7 @@ def main(argv: list[str] | None = None) -> int:
         if value is not None:
             cfg[key] = value
     if args.root:
+        cfg.pop("default_root", None)       # it is named for this run, which may make it
         cfg["status_path"] = os.path.join(cfg["root"], "status.json")
         cfg["log_path"] = os.path.join(cfg["root"], "recorder.log")
 

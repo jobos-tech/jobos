@@ -199,6 +199,8 @@ class ACommandThatIsGone(Pauses):
         self.assertIsNone(self.whose())
 
     def test_it_ends_it_for_an_entry_that_has_nothing_to_do_here_any_more(self):
+        for name in self.in_the_ring():
+            files.remove(self.root / name)
         deletions.note(self.dirs, self.left, here=False)
         self.server.refuses = 503, "busy", "not now"
         self.step()

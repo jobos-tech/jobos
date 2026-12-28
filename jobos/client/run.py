@@ -223,7 +223,7 @@ def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
             "newest": segments[-1].start if segments else None,
         },
         "waiting": last.waiting if last is not None else None,
-        "recorder": files.read_json(pairing.ring_dir(dirs) / "status.json"),
+        "recorder": files.read_json(pairing.recorder_dir(dirs) / "status.json"),
     }
 
 
