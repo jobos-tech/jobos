@@ -10,12 +10,13 @@ import threading
 import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import Iterator
 
 import jobos
 from jobos import files, paths, programs, ring
 from jobos.client import pairing
 from jobos.client.api import Api, Refused, Unreachable, system_name
-from jobos.client.uploader import Pass, Uploader, delivered
+from jobos.client.uploader import Pass, Uploader, delivered, open_files
 
 INTERVAL = 15.0
 """Seconds between passes over the ring when there is nothing left to send."""
@@ -298,20 +299,39 @@ def sent(done: Pass) -> str:
 
 
 def closed_for_a_pause(dirs: paths.Dirs) -> bool:
-    """Whether recording is paused and the recorder has closed its files for the pause.
+    """Whether recording is paused and the recorder has closed its files for the pause: its
+    writers are stopped (`_stopped_for_a_pause`), and it names no file that an encoder still has.
+    From then on the newest file of each track is finished, and a pass over the ring need not
+    wait until it has been still for `ring.QUIET` seconds.
+
+    The recorder of an earlier JobOS, which can still run beside a newer uploader, names no open
+    file in its status. It is believed as soon as its writers are stopped.
+    """
+    return any(not open_files(status) for status in _stopped_for_a_pause(dirs))
+
+
+def still_open_in_a_pause(dirs: paths.Dirs) -> bool:
+    """Whether recording is paused, the recorder has stopped its writers, and an encoder that it
+    could not end within seconds still has its file. The system can hold a program in that state for
+    any length of time, and a longer pause does not make it end."""
+    return any(open_files(status) for status in _stopped_for_a_pause(dirs))
+
+
+def _stopped_for_a_pause(dirs: paths.Dirs) -> Iterator[dict]:
+    """The statuses in which a recorder says that its writers are stopped for the pause that is in
+    force.
 
     While the flag of a pause exists, no writer is started. A recorder stops the writers
     that ran within one of its passes, and then says of both tracks in its status that
-    they have no signal. From then on the newest file of each track is finished, and a pass
-    over the ring need not wait until it has been still for `ring.QUIET` seconds. A status
-    that says anything else of a track, or no status, leaves the wait as it is.
+    they have no signal. A status that says anything else of a track is none of these.
 
-    So does a status that was not written after the pause began. A recorder that said that
+    Nor is a status that was not written after the pause began. A recorder that said that
     its writers are stopped, as it does while the screen is locked, may have started them
     since, and says so only at the end of its pass.
 
-    A recorder whose settings name a ring of another place, and no file for its status, writes
-    its status into the default ring. So that one is looked at as well.
+    A recorder that waits for its ring has its status in the default one, and so has a recorder of
+    an earlier JobOS whose settings name a ring of another place and no file for the status. So
+    that one is looked at as well.
     """
     flag = pairing.paused_flag(dirs)
     for place in (pairing.ring_dir(dirs), dirs.data / "ring"):
@@ -325,8 +345,7 @@ def closed_for_a_pause(dirs: paths.Dirs) -> bool:
         if isinstance(status, dict) and all(
                 (status.get(track) or {}).get("state") in ("no_signal", "stopped")
                 for track in ("video", "audio")):
-            return True
-    return False
+            yield status
 
 
 def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:

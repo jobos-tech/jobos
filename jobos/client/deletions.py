@@ -430,7 +430,8 @@ def delete(dirs: paths.Dirs, entry: Deletion) -> Cleared:
     A recorder that does not close its files within `CLOSE_SECONDS`, or that is allowed to record
     again before it has, keeps the newest of each track. The entry stays then, and so does the
     pause: nothing of the stretch is delivered, and the upload loop removes it once the files are
-    closed, and ends the pause (`go_on`).
+    closed, and ends the pause (`go_on`). For an encoder that does not end, the pause lasts no
+    longer than `AT_WORK_SECONDS` (`_end_a_pause_left_behind`).
     """
     found = held(dirs, entry.first, entry.last)
     maybe_open = any(one.ended is None for one in found)
@@ -681,10 +682,15 @@ def _end_a_pause_left_behind(dirs: paths.Dirs, closed: bool) -> None:
     gone, and the recorder has closed its files, or every recording of the stretch before, or none
     is left. The pause of a deletion that is not in the list ends as well: that one is done, or its
     entry was lost. The flag is read before the list, because a command writes its entry down before
-    it pauses."""
+    it pauses.
+
+    It ends too where the recorder could not end an encoder (`run.still_open_in_a_pause`): nothing
+    would be recorded for as long as that one runs. The entry stays, and what it covers is removed
+    once the recorder has begun the next files."""
     whose = pairing.whose_pause(dirs)
     if not pauses(whose):
         return
     entry = next((one for one in entries(dirs) if one.id == whose), None)
-    if entry is None or not _at_work(entry) and (closed or entry.shut or not entry.here):
+    if entry is None or not _at_work(entry) and (
+            closed or entry.shut or not entry.here or run.still_open_in_a_pause(dirs)):
         pairing.end_pause_of(dirs, whose)

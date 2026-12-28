@@ -270,9 +270,18 @@ class Uploader:
                                            if os.path.exists(self.ring_dir / name)})
 
 
+def open_files(status: object) -> dict[str, int]:
+    """For each track the start of the segment that a recorder has open, as this status says it
+    (`writing`, by `supervisor.Writer.writing`). A track of which it names no file is missing, and
+    so is each where the status lacks the word or has one that is not understood."""
+    said = status.get("writing") if isinstance(status, dict) else None
+    names = said.values() if isinstance(said, dict) else ()
+    return dict(filter(None, (ring.parse_name(name) for name in names if isinstance(name, str))))
+
+
 def being_written(ring_dir: Path) -> dict[str, int]:
     """For each track the start of the segment that the recorder of the ring has open, as the
-    status in the ring says it (`writing`, by `supervisor.Writer.writing`).
+    status in the ring says it (`open_files`).
 
     A track that is missing is one of which nothing is known: no writer has a file of it open,
     the recorder is an older one whose status lacks the word, or its status is at another place
@@ -284,10 +293,7 @@ def being_written(ring_dir: Path) -> dict[str, int]:
 
     try:
         status = files.read_json(ring_dir / "status.json")
-        said = status.get("writing") if isinstance(status, dict) else None
-        names = said.values() if isinstance(said, dict) else ()
-        found = dict(filter(None, (ring.parse_name(name) for name in names
-                                   if isinstance(name, str))))
+        found = open_files(status)
         runs = found and describe.runs(status, time.time(), supervisor.claimed(ring_dir))
     except OSError:
         return {}
