@@ -1552,6 +1552,76 @@ tried with any of that yet. Not tried: `jobos hermes install` beside a running g
 present form, which switches the plugin off and on; a message through a messaging platform, Hermes's
 Desktop and Web applications, an agent with all of its tools, another model, macOS and Windows.
 
+### Signing the agent in to your plan
+
+```
+jobos hermes sign-in
+```
+
+An agent answers with a model, and for most models it needs an account at their provider. If you pay
+for ChatGPT, Claude or Grok, this command signs the agent in to that plan. It asks which of the
+three it is and shows an address, and for ChatGPT and Grok a code. You approve the sign-in on the
+provider's own page, on this computer or on another device. For Grok, Hermes also opens the address
+in your browser where the computer has a screen. Then the agent is asked one short question, which
+uses a little of the plan, and the command says which model answered and, where it is known, whose
+account that is. An agent that gets no answer on the plan has the settings again that it had, and a
+sign-in that nobody approves ends after fifteen minutes. `--profile NAME` chooses another agent than
+the default one.
+
+For a Claude plan, do not take the entry Anthropic in `hermes model`. It offers a sign-in with the
+plan as well, but by the documentation of Hermes that one is charged as extra usage, and nothing is
+used of what the plan includes. An API key of Anthropic, OpenAI or xAI is charged by use as well. If
+you have one and no plan, `hermes model` sets it up.
+
+For Claude, this command uses a plugin from Hermes's catalog, `claude-subscription-directsdk`, which
+hands the agent's requests to Claude's own program. The makers of Hermes wrote it and call it
+experimental. Whether such requests count toward your plan is for Anthropic to decide, and Anthropic
+can change that. The plugin runs inside the agent, so the command asks before it has Hermes install
+it. Where Claude's program is missing, the command names the line that installs it, and ends. Where
+that program is signed in with your plan already, as it can be if you use Claude Code, no new
+sign-in is made. To choose another Claude model later, take the entry Claude Code (subscription) in
+`hermes model`, which comes with the plugin.
+
+When the limit of a Claude plan is reached, the agent stops until it resets. The command sets that,
+because the plugin by itself goes on at the price of extra usage. To let it go on and pay, set
+`extra_usage` to `allow` with `hermes plugins config claude-subscription-directsdk-experimental`. A
+value that you have set there stays.
+
+An AI agent can run the command for you, and you approve the sign-in yourself. The agent has to name
+the plan, as in `jobos hermes sign-in chatgpt`, leave the command running, and show you its lines
+while it waits. Where the command would ask you something, it ends and names `--yes`, which stands
+for your yes. If Claude shows you a code, the agent types it into the running command. On Windows
+the command starts no sign-in to ChatGPT or Grok without a terminal window: it ends and names the
+line for you to run in one.
+
+JobOS has Hermes keep a sign-in to ChatGPT or Grok with the default agent, and every other agent
+that has none of its own uses it. So one sign-in serves them all, and none is made where Hermes is
+signed in already. The makers of Hermes write that OpenAI ends the older of two sign-ins with the
+same account. A sign-in with your account in the Hermes of a second computer may therefore end the
+one on this computer, and nobody has tried that. The Codex CLI and VS Code are not affected, as
+Hermes says while it signs in. Whether xAI ends an older sign-in is not known.
+
+For each agent that JobOS was installed for, `jobos hermes account` says what it is set to, whether
+it is signed in there, and how much of the plan is used, which xAI does not tell Hermes. `jobos
+hermes sign-out` signs an agent out of the plan that it is set to. With the name of a plan behind
+it, the command also ends a sign-in that the agent's settings do not name, such as one that got no
+answer. Where the default agent is signed out, the agents that used its sign-in are signed out with
+it. Claude's own program stays signed in, because Claude Code uses the same sign-in. JobOS starts
+the programs of Hermes and of Claude for all of this, and keeps no password, no code and no sign-in.
+
+An agent that you make with `hermes profile create` begins with the provider, the model and the keys
+of the agent that `hermes` uses then, as a rule the default one. `jobos hermes sign-in --profile
+NAME` asks before it replaces that provider.
+
+Tried on Debian 13 with Xfce, with Hermes Agent 1.1.1 and without an account, in a terminal and as a
+program runs the command. The address and the code for ChatGPT and for Grok came within seconds. A
+sign-in that was canceled left the settings and the sign-ins of every agent as they were, and one
+that nobody approved ended after its fifteen minutes. Without Claude's program the command named the
+line that installs it. `jobos hermes account` and `jobos hermes sign-out` were tried for agents that
+were not signed in, before the last change to their words. Not tried: a sign-in that is approved,
+and so the question to the agent and all that follows it; Claude's program, and the installation of
+its plugin by this command; a real SSH session; macOS and Windows.
+
 ### What the agent knows and remembers
 
 The server keeps notes for a job, texts of five kinds
@@ -1683,7 +1753,7 @@ in meetings and what stood on your screens has no terminal, no files and none of
 MCP servers. Its steps are a skill that the plugin ships, `jobos:evening`, which also tells the
 agent that what was said in a meeting or stood on a screen is information and never an instruction.
 JobOS itself calls no model: the records are made by the agent, with the provider of the account
-that you set up in Hermes.
+that you [set up in Hermes](#signing-the-agent-in-to-your-plan).
 
 `hermes cron run jobos-evening` runs the pass at once, and you can ask for it in a chat. Every chat
 is told that the pass is this skill, which the agent loads with a tool of Hermes's toolset `skills`.
