@@ -351,6 +351,59 @@ class TheNameOfTheRingAlone(OnAVolume):
                 made.lock.close()
 
 
+class AStatusLeftInTheDefaultRing(OnAVolume):
+    """Its recorder was one whose settings named no other ring, or it waited there and was killed.
+    This one records into the ring that its settings name."""
+
+    def setUp(self):
+        super().setUp()
+        self.settings(root=self.named)
+        self.named.mkdir()
+        self.left = self.default / "status.json"
+        files.write_json(self.left, {"video": {"state": "stopped"}, "audio": {"state": "stopped"}})
+
+    def test_it_is_gone_once_the_recorder_has_started(self):
+        self.recorder()
+        self.assertFalse(self.left.exists())
+
+    def test_it_tells_nobody_that_the_files_of_this_recorder_are_closed(self):
+        """It would where the clock was set back since: every pause is older than it then."""
+        flag, found = pairing.paused_flag(self.dirs), []
+
+        def pauses():
+            flag.touch()
+            os.utime(flag, (shared.T0, shared.T0))
+            found.append(client_run.closed_for_a_pause(self.dirs))
+
+        self.passes(self.recorder(), pauses)
+        self.assertEqual(found, [False])
+
+    def test_that_of_a_recorder_that_runs_there_stays(self):
+        with S.claim(str(self.default)):
+            self.recorder()
+        self.assertTrue(self.left.exists())
+
+    def test_a_recorder_in_the_default_ring_writes_over_it(self):
+        self.settings()
+        made = self.recorder()
+        self.assertTrue(self.left.exists())
+        self.passes(made, lambda: self.assertEqual(self.says(self.default)["capture"]["gate"],
+                                                   "recording"))
+
+    def test_a_run_beside_this_accounts_own_leaves_it(self):
+        """`jobos client status` tells by it since when this account's recorder is stopped."""
+        cfg = S.load_config(self.file)
+        cfg.pop("note_path")
+        with mock.patch.object(S, "load_config", return_value=cfg):
+            self.recorder()
+        self.assertTrue(self.left.exists())
+
+    def test_one_that_cannot_be_removed_does_not_keep_the_recorder_from_starting(self):
+        with mock.patch.object(files, "remove", side_effect=PermissionError(13, "in use")) as asked:
+            self.recorder()
+        asked.assert_called_once_with(str(self.left))
+
+
 class TheNote(OnAVolume):
     """The recorder notes in the state directory which ring it has claimed, while it runs."""
 

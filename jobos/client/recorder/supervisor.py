@@ -526,6 +526,25 @@ def remove_leftovers(cfg: dict) -> None:
                     pass
 
 
+def remove_left_status(cfg: dict) -> None:
+    """Remove the status that an earlier recorder has left in the default ring, for a recorder whose
+    settings name another one.
+
+    Nothing writes it any more, and whoever asks whether the files are closed for a pause looks at
+    it beside the one in the ring (`run.closed_for_a_pause`). It counts for nothing there while it
+    is older than the pause. Once the clock was set back, it can be newer, and would say that the
+    files of this recorder are closed while they are written.
+
+    It is left where a recorder holds the lock there: another one, or this one, which waits there
+    for its ring. A run beside this account's own recorder leaves it as well, because `jobos client
+    status` tells by it since when that one is stopped. And one that cannot be removed is left.
+    """
+    default = cfg.get("default_root")
+    if default and "note_path" in cfg and not pairing.is_claimed(default):
+        with contextlib.suppress(OSError):
+            files.remove(os.path.join(default, "status.json"))
+
+
 def vaapi_usable(cfg: dict) -> bool:
     """Whether H.264 can be encoded through VA-API here: one short test encode.
 
@@ -1155,6 +1174,7 @@ class Ring:
         # having opened the log, loaded a capture module or written a status.
         self.lock = claim(self.at)
         remove_leftovers(cfg)
+        remove_left_status(cfg)
         self.logfh = open(cfg["log_path"], "a", encoding="utf-8")
         # Every command line starts the ffmpeg that was found, which the system need not
         # find by the name in the settings (see `jobos.programs`). The capture module and
