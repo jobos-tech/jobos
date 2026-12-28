@@ -552,7 +552,8 @@ def _dict(value: object) -> dict:
 
 
 def state(status: object, age: float | None) -> str | None:
-    """What is known of a computer from its last report, `age` seconds old, as one word.
+    """What is known of a computer from its last report, `age` seconds old, as one word: for a
+    server that does not say it by itself (`computers`).
 
     `stopped`: its recorder said that it stopped, which stays true however old the report
     gets. `silent`: it has not reported for longer than `SILENT_SECONDS` and did not say that
@@ -590,7 +591,9 @@ def computers(settings: dict, args: dict) -> dict:
             "system": client.get("system"),
             "last_report": _local(seen, clock) if seen else None,
             "seconds_since_report": int(clock.now - seen) if seen else None,
-            "state": state(client.get("status"), clock.now - seen if seen else None),
+            # The server's word is taken as it is, also where that is null.
+            "state": (client["state"] if "state" in client
+                      else state(client.get("status"), clock.now - seen if seen else None)),
             "waiting_to_be_sent": _dict(client.get("status")).get("waiting"),
         })
     return {"job": server.job, "clock": clock.said, "computers": listed}

@@ -798,6 +798,37 @@ class Wired(unittest.TestCase):
         return json.loads(context.tools[name][2](args))
 
 
+class TheState(Wired):
+    """The `state` of a computer, beside a server that says it and one that does not."""
+
+    def told(self, **more):
+        """What the list has as the state of a computer that said half a minute ago that it records,
+        where the server gives `more` of it."""
+        self.wire.answers["/v1/owner/clients"] = 200, {"clients": [{
+            "id": "c_1", "name": "laptop", "job": "acme", "seen_at": time.time() - 30,
+            "status": {"recorder": {"capture": {"gate": "recording"}}}} | more]}
+        [computer] = self.call("jobos_computers", {})["computers"]
+        return computer["state"]
+
+    def test_the_state_of_the_server_is_taken_as_it_is_null_too(self):
+        """Also a word that the tool does not know."""
+        for state in ("recording", "paused", "silent", "a_word_to_come", None):
+            with self.subTest(state=state):
+                self.assertEqual(self.told(state=state), state)
+
+    def test_with_a_server_that_sends_none_the_tool_says_what_it_says_today(self):
+        locked = {"recorder": {"capture": {"gate": "locked"}}}
+        stopped = {"recorder": {track: {"state": "stopped"} for track in ("video", "audio")}}
+        for state, more in (
+                ("recording", {}), ("locked", {"status": locked}),
+                ("paused", {"status": locked | {"paused": True}}),
+                ("silent", {"seen_at": time.time() - tools.SILENT_SECONDS - 30}),
+                ("stopped", {"status": stopped, "seen_at": 5.0}),
+                (None, {"status": None, "seen_at": None})):
+            with self.subTest(state=state):
+                self.assertEqual(self.told(**more), state)
+
+
 class OnThisComputerOnly(Wired):
     """The owner token opens the whole server. The plugin sends it to this computer and
     nowhere else, whatever the setting `server` says."""
