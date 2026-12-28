@@ -8,7 +8,6 @@ uploader can fall into it.
 """
 
 import ctypes
-import json
 import os
 import select
 import shutil
@@ -20,6 +19,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from jobos import files, ring
@@ -116,7 +116,7 @@ class Recording(recorders.Case):
 
         def waits(_seconds):
             if taking:
-                return              # the step itself waits, for the lock on the ring
+                return              # the step itself asks the lock on the ring
             if not steps:
                 self.made.stop_flag = True
                 for encoder in self.encoders:
@@ -129,9 +129,12 @@ class Recording(recorders.Case):
             finally:
                 taking.clear()
 
+        # The waits of the recorder alone. A file that Windows refuses for a moment is waited for
+        # as well (`files.patiently`), and that is no step.
+        clock = SimpleNamespace(**{**vars(time), "sleep": waits})
         saved = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
         try:
-            with mock.patch.object(S.time, "sleep", side_effect=waits):
+            with mock.patch.object(S, "time", clock):
                 self.assertEqual(self.made.run(), 0)
         finally:
             for number, handler in saved.items():
@@ -140,7 +143,7 @@ class Recording(recorders.Case):
 
     def says(self):
         """What the recorder's status says of the files that are open."""
-        return json.loads(Path(self.cfg["status_path"]).read_text(encoding="utf-8"))["writing"]
+        return files.read_json(self.cfg["status_path"])["writing"]
 
     def next_period(self):
         self.moment += ring.PERIOD
