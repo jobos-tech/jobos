@@ -1172,7 +1172,7 @@ class Help(CommandCase):
             self.assertEqual(self.paragraphs("set")[1], (
                 "On Linux and macOS a value of up to 512 bytes can be typed or pasted, and a "
                 "longer one goes in with --file. A terminal there hands over only part of a long "
-                "line without a word: 4,095 bytes on Linux and 1,023 on macOS. One of macOS takes "
+                "line without a word: 4,095 bytes on Linux and 1,023 on macOS. On macOS it takes "
                 "no key any more, not even Enter, once a line has 1,024 bytes, until a character "
                 "is deleted or the question is ended with Ctrl-C."))
 
