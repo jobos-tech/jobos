@@ -201,9 +201,10 @@ kinds of request, which `Content-Range` tells apart:
 most 64 MiB, and a file may be sent as a single piece. Every request of a delivery, question
 or piece, carries `X-JobOS-SHA256` with the SHA-256 of the whole file. The server knows a
 delivery by the client, the name and that digest, and what it has of one it keeps until the
-rest arrives, however long that takes. A file that has changed on the client has another
-digest, so its delivery begins at its first byte, and when it is complete it replaces the
-file that the server had under the name.
+rest arrives, however long that takes, or until a deletion takes it ([What was deleted stays
+deleted](#what-was-deleted-stays-deleted)). A file that has changed on the client has another
+digest, so its delivery begins at its first byte, and when it is complete it replaces the file that
+the server had under the name.
 
 The pieces of a delivery are sent in order. Each has to begin at the byte where the delivery
 stands, which is the `received` of the answer before it.
@@ -212,10 +213,12 @@ stands, which is the `received` of the answer before it.
 digits alone and in at most twelve of them. For a file that its writer closed, that is when it
 was last written. For a file that was never closed, as after a loss of power, it is where its
 content ends: Windows, for one, gives a file the time of its last write only when it is closed.
-The server takes the value from the request that completes the delivery, so a client that knows
-it sends it with every request. It is kept as the end of the recording when it lies between the
-start that the name gives and 10 seconds after the end of that period. Any other value is left
-out of the records, and the delivery is taken all the same.
+A client that cannot tell where the content ends sends no such header. A deletion then takes the
+recording to reach 10 seconds past the end of its period. The server takes the value from the
+request that completes the delivery, so a client that knows it sends it with every request. It is
+kept as the end of the recording when it lies between the start that the name gives and 10 seconds
+after the end of that period. Any other value is left out of the records, and the delivery is taken
+all the same.
 
 | Status | Body | When |
 |---|---|---|
@@ -241,7 +244,10 @@ A person can have a stretch of time deleted on the server: its owner there, or t
 with [`POST /v1/delete`](#post-v1delete). From then on the server takes no recording that the
 deletion covers. It answers every request that delivers one with `deleted: true`, which says that
 it holds no copy, by a person's word. `complete` stands beside it, so a client that does not know
-`deleted` goes on with its next recording. One that knows it deletes its own copy at once.
+`deleted` goes on with its next recording. One that knows it deletes its own copy at once. What had
+arrived of a delivery that was not finished goes with the deletion where the recording may hold a
+moment of the stretch. Nobody knows when that recording ended, so this can be one that ended before
+the stretch. A question about it is then answered with `received` 0, and the client sends it again.
 
 A deletion covers two kinds of recording:
 
@@ -254,9 +260,11 @@ A deletion covers two kinds of recording:
   when it ended, and may be turned away where it does not.
 
 A deletion holds for the computer and not for one pairing. A client that was paired anew for the
-same job under the same name is covered as its earlier pairing was, once that one has ended: two
-pairings in force under one name are two computers to the server. So is a client with another name.
-A deletion of a whole job covers every client of the job, also one that is paired later.
+same job under the same name is covered as its earlier pairing was, where that one had ended by then
+and no other computer of the job had had the name. A client that is paired while another pairing of
+its name is in force is another computer to the server, and stays one when that pairing ends. So is
+a client with another name. A deletion of a whole job covers every client of the job, also one that
+is paired later.
 
 ### When the server has no room
 
@@ -273,7 +281,9 @@ and a small piece may still be taken where a larger one is refused.
 
 That room is kept free from recordings alone. The server goes on writing its records and what it
 makes of the recordings, and other programs write on the same disk, so the disk can fill all the
-same. A piece that the server then cannot write is refused with `storage`.
+same. A piece that the server then cannot write is refused with `storage`. So is a question about a
+delivery that has arrived whole, while the records have no room for it. What arrived stays, and the
+first question that finds room finishes the delivery.
 
 | Status | `error` | When |
 |---|---|---|
@@ -322,14 +332,15 @@ away](#what-was-deleted-stays-deleted).
 
 `removed` reaches from the start of the first recording that went to the end of the last, which is
 usually more than was asked for. It is `null` where the server had no such recording. `recordings`,
-`bytes`, `meetings` and `notes` count the recordings, what they took on the server's disk, the
-meetings that lost their transcript and the records of meetings that went. `unfinished` counts
-the things that the server could not remove yet, such as a file that another program has open. It
-goes on trying by itself. `number` is what the server's owner finds the deletion under.
+`bytes`, `meetings` and `notes` count the recordings, their size by the server's records, the
+meetings that lost their transcript and the records of meetings that went. `unfinished` counts the
+things that the server has not removed yet, such as a file that another program has open or a
+deleted recording that is being played at that moment. It goes on trying by itself. `number` is what
+the server's owner finds the deletion under.
 
-A client that got no answer sends the request again with the same `id`. Where the server has
-carried it out, it answers with that deletion, says how much of it is unfinished now, and deletes
-nothing more.
+A client that got no answer sends the request again with the same `id`, `from` and `to`. So does one
+that was told of something unfinished, until nothing is. Where the server has carried the deletion
+out, it answers with it, says how much of it is unfinished now, and deletes nothing more.
 
 | Status | `error` | When |
 |---|---|---|

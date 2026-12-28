@@ -251,9 +251,16 @@ The ring has two limits: 40 GiB of its own (`max_bytes`), and 2 GiB that are to 
 disk (`min_free_bytes`). Beyond either of them the recorder deletes the oldest segments, delivered
 or not. The client always dials out; the server never opens a connection to a client, so a client
 needs no open port, no tunnel and no inbound firewall rule. The server says that it has a segment
-only while the file lies in its archive with the size that its index holds, and an upload whose last
-piece arrived in a request that did not finish is completed when the client next asks where it
-stands.
+only while the file lies in its archive with the size that its index holds and no upload of the same
+bytes waits to be moved there. An upload whose last piece arrived in a request that did not finish
+is completed when the client next asks where it stands. A segment is sent again when its file grew
+after the first delivery. The server checks the new bytes, takes them into its index, and only then
+moves the file over the earlier one, so a delivery that the index refuses leaves the earlier file as
+it was. The moved file is written to the disk before the client is told, because the client then
+deletes its own copy. On Linux and macOS the directory that holds its new name is written as well,
+and where directories were made for it, each of them and the one above. Windows writes no directory
+on request, and a file system that refuses it for one does not keep the server from taking the
+recording.
 
 The newest file of a track may still be open in its writer, so the uploader leaves it alone until it
 has been still for a minute. While recording is paused it need not wait: once a status that the
@@ -285,17 +292,34 @@ where nothing sends them.
 
 A person can take back a stretch of time at the computer that recorded it (`jobos client delete`).
 The deletion is written to `deletions.json` in the client's state directory before anything is
-removed, and stays there until the recordings are gone here and the server has decided. Until then
-the uploader sends no recording that holds a moment of the stretch, under this pairing or a later
-one, and at the start of each of its passes it goes on with what is left to do. Which recordings
-hold a moment of a stretch is one rule for both sides (`ring.may_hold`): a recording holds every
-second from its start to its end, and the newest of a track, whose end nobody knows, is taken to
-reach ten seconds past its period. Where the recorder may be writing such a file, recording is
-paused until it is closed. A file that a writer may hold is never deleted. One that another program
-holds does not keep recording paused: the deletion notes that its writer had closed it, and the
-uploader removes it once it is free. A deletion that the server refuses for good, because the
-stretch began too long ago or its owner lets no computer delete, is kept for seven days, for `jobos
-client status` to say.
+removed, and stays there until the recordings are gone here and the server has removed everything.
+Until then the uploader sends no recording that holds a moment of the stretch, under this pairing or
+a later one, and at the start of each of its passes it goes on with what is left to do. A list that
+is there and cannot be read ends each pass before anything is sent: nobody knows then what must
+stay. A stretch up to now ends when it was asked for, or where the command's own pause has closed
+the files. The end is written down before the server hears of it, so a request that is repeated
+names the same two moments.
+
+Which recordings hold a moment of a stretch is one rule for both sides (`ring.may_hold`): a
+recording holds every second from its start to its end. One whose end nobody knows is taken to reach
+ten seconds past its period: the newest of a track while its writer may have it open, and a file
+that was never closed and cannot be read. A file that a writer may hold is never deleted, so where
+the recorder may be writing a recording of the stretch, recording is paused until it is closed. The
+flag of that pause holds the deletion's identifier, by which the uploader ends the pause where the
+command is gone. A pause of the person's has a flag without a text, which `jobos client pause` and a
+stop at the desktop's own sign write also over a deletion's, and no deletion ends it. The pause that
+`jobos client leave` makes for its last delivery has none either, so where that command is killed,
+recording stays paused until the person resumes it. One stop is lost: the recorder looks every five
+seconds, and where a person ends the share and a deletion pauses between the same two looks, it
+closes the share for the pause before it has read who ended it.
+
+A file that another program holds does not keep recording paused: the deletion notes that its writer
+had closed it, and the uploader removes it once it is free. After the removals the recordings are
+looked for once more, and where their directory is not found, the deletion waits until it is. A
+recording that the server calls deleted and that cannot be removed here is entered in the same list
+by the name of its file. A deletion that the server refuses for good, because the stretch began too
+long ago or its owner lets no computer delete, is kept for seven days, for `jobos client status` to
+say.
 
 ### Capture per system
 
@@ -637,7 +661,7 @@ Windows writes the time of the last write when a file is closed, so a recording 
 with the power looks as if it had ended where it began. Where the last write is no later than a
 second after the second in the file's name, the client therefore reads the file's packets with the
 `ffprobe` beside the recorder's ffmpeg, and reports the latest moment that one of them reaches.
-Where they cannot be read, it reports the last write.
+Where they cannot be read, nobody knows the end, and it reports none.
 
 The server keeps the value as the end of the recording only if it can be true of a segment of that
 name: a whole number of at most twelve digits, not before the segment's start, and not more than ten
@@ -754,7 +778,11 @@ A person can have a stretch of time deleted: the server's owner for a job or for
 computers (`jobos server delete`), and a recorded computer for what its own pairing delivered
 (`jobos/server/deletion.py`). One rule says which recordings go (`ring.may_hold`): every one that
 may hold a moment of the stretch. A recording whose end was not reported may reach ten seconds past
-the end of its period and is taken to. Whole recordings go, so more is removed than was asked for.
+the end of its period and is taken to. The first seconds after a computer's waking are in the
+recording that was open when it fell asleep, until the recorder begins a new file. The server takes
+no end that lies more than ten seconds past a recording's period, so a deletion of the time after
+the waking leaves those seconds. One that reaches back to the moment at which the computer fell
+asleep takes them with that recording. Whole recordings go, so more is removed than was asked for.
 The owner is shown it first, and where more would go by the time the deletion is confirmed, nothing
 is deleted and the answer is the new plan. A computer is taken at its word only for a stretch that
 began within the last 24 hours, or as many as `client_delete_hours` says. Ten minutes more are let
@@ -764,15 +792,41 @@ The rows of the recordings are deleted and no mark is left on them: when and how
 recorded is part of what the person deletes, and a reader of the records needs no condition that one
 of them could miss. In the same transaction the records get the entry of the deletion, the names of
 the removed recordings, and a line for each thing that has to be removed besides. A line is struck
-when its thing is gone. A server that was ended in the middle goes on by these lines before it
-answers its first request, and one that runs tries again every hour what it could not remove.
+when its thing is gone. The bytes that a deletion counts are the sizes that the records have for the
+files of its recordings, and not the room that was freed. A server that was ended in the middle goes
+on by these lines before it answers its first request, and one that runs tries again every hour what
+it could not remove. The thread of the request that made a deletion does its work, and the hourly
+one passes over a deletion that such a thread still has.
+
+No line names what a server left that ended at the wrong moment, so a server that starts looks for
+it every time, before it answers anybody. It empties the directory in which recordings are made to
+be played, and it holds the kept transcripts of each job against the meetings. What a write that was
+cut off left goes, and so does a transcript whose meeting is gone or is made of other sound since.
+One that somebody asked for anew stays until the new one is there. What cannot be removed is named
+in the log, and the next start tries it again.
+
+Two things are left to whoever uses them. A recording that is being played when it is deleted is
+sent to its end, and a picture that the agent's tool is writing is left alone until a minute after
+its last change. The deletion is not done as long as one of them is there. Nor is it where the
+system does not let the server look into a directory that can hold such files, because nobody knows
+then what is in it.
 
 A delivery is turned away where its name is one of those that were removed, and where the recording
 that it describes may hold a moment of a deleted stretch. It is answered as complete, so that a
 client which does not know deletions goes on to its next recording, with `deleted` beside it. That
-is judged by computer and not by pairing, so a computer that is paired anew under its name, once its
-earlier pairing has ended, brings nothing back. A question for the screen of a deleted moment is
-answered with the error `not_kept`, which then says when it was deleted.
+is judged by computer and not by pairing, so a computer that has left and is paired anew under its
+name brings nothing back. Which pairings are one computer is judged for each as of the moment at
+which it was made: it continues the computer of its name where that one alone has had the name in
+the job and every pairing of it had ended by then. A pairing that is made beside one in force is
+another computer, also after the other has ended. So a pairing that is made or ends later changes
+nothing for the others, and a deletion that names a computer goes by it for good. A question for the
+screen of a deleted moment is answered with the error `not_kept`, which then says when it was
+deleted.
+
+What has arrived of a delivery that was not finished goes too, where the recording may hold a moment
+of the stretch. Of a recording that ended before the stretch and stays, every upload of other bytes
+than its own goes, because a longer form of it can reach into the stretch and its computer may never
+finish it.
 
 Four locks keep other work from writing something of the stretch down again: the records' own
 transaction for the rows, the lock of the pass for meetings for measurements, meetings and
@@ -788,9 +842,16 @@ records still have the recording, and the deletion asks for it after it has take
 The meetings whose sound held a removed recording lose their transcripts and, unless the owner keeps
 them, the records that were written of them, and are looked for again in the sound that is left. A
 record names the sound that it was written from, so one that was written while its meeting had
-another beginning or end is found as well. SQLite overwrites what is deleted from the records file,
-and the log that it keeps beside that file is emptied, so neither the text of a deleted record nor a
-word of a deleted screen stays in the two.
+another beginning or end is found as well. In one case it is not: where the meeting began before the
+stretch by what the record says and the sound that it was written from was replaced since, nothing
+shows that it reached into the stretch, and the record stays.
+
+SQLite overwrites a row that is deleted from the records file, and the log that it keeps beside that
+file is emptied. Where another program reads the records for longer than half a minute the log stays
+as it is, and the deletion counts as done all the same. The server notes that, and tries again after
+the next deletion, after the next change of a variable's value and when it starts. When SQLite moves
+rows from page to page it can leave a copy of one in the unused part of a page, which it does not
+overwrite. So now and then the text of a deleted record can still be read in the file.
 
 These stay on the server: the record of a day, unless the owner has it deleted as well, the brief,
 the facts and the documents, what was set for the job, its environment variables, what a reader
@@ -799,10 +860,12 @@ page](#the-page)), which holds nothing of a recording, and the server's log, whi
 by its first minute.
 
 A deletion does not reach what has left the server: what an agent or its model provider kept of an
-answer, a copy that a person made, a backup, and what a pass of a package derived. An agent that
-read a transcript before the deletion can still write a record of that meeting afterward, as long as
-the server finds the meeting: it does not hold the `input` of a record against anything
-([Notes](#notes)). Copies of the records file that lie beside it are named to the owner. Of the
+answer, a copy that a person made, a backup, and what a pass of a package derived. The record of a
+meeting that an agent writes after the deletion, from the transcript that it read before, is
+refused, because that transcript is no longer in force ([Notes](#notes)). The server cannot tell
+what an agent puts into a fact or into the record of a day, or a record whose transcript was read in
+another process of the agent, which the plugin sends with the `input` that the meeting has by then
+([Hermes](#hermes)). Copies of the records file that lie beside it are named to the owner. Of the
 pictures that the job's agent looked at, the server removes those that lie in the temporary
 directory which it uses itself. Hermes gives its programs another one, so what a Hermes agent looked
 at stays until the plugin, a day later or more, writes its next picture and removes the old ones
@@ -1264,10 +1327,14 @@ has a record of it, and `jobos server meetings` prints the same. `record` is `no
 was written from, the digest over the meeting's sound, and is `current` for as long as the
 meeting has that input: a transcript that is made again from the same sound leaves it current. A
 segment that arrives late changes the meeting's sound, and its record is `older` from then on.
-The server stores the `input` that comes with a note and compares it nowhere else, so a record
-that names another input than the meeting's is `older` from the start. A note of a meeting that
-is no longer found stays, with the identifier it had; it can be read and removed, and not written
-again.
+The server takes a record only while the meeting's transcript is ready and was made from the `input`
+that the record names, also one that replaces an earlier record. Otherwise it answers with the error
+`stale` and the status 409, and says that the transcript is to be read again. Where the job has no
+such meeting any more, the error is `no_meeting`. Both are asked in the transaction that writes the
+record. A deletion takes the transcripts of its meetings out of force in the transaction that takes
+the recordings out, so there is no moment between the two in which a record of the deleted words
+comes in. A note of a meeting that is no longer found stays, with the identifier it had; it can be
+read and removed, and not written again.
 
 Nothing here can be made again from the recordings, and the pass that deletes old video never
 touches a note. A deletion of a stretch removes the records of the meetings in it, unless the owner
@@ -1373,18 +1440,20 @@ are, so each finds its words again. When another job is chosen, a day stays, bec
 nothing of a job, and the other words go. When a view is left, what it asked to read is given up,
 and no answer reaches it any more.
 
-The pairings of a job under one name are one computer, unless two of them are in force: then two
-computers share the name. `timeline.computers` decides it, for the page and for
-`jobos server frame --client` alike. The bar of a computer shows what all of its pairings recorded,
-and the page asks for a picture and for a recording by the pairing that recorded the moment. At the
-end of a recording it asks the pairing of the same bar that recorded next, if that one began within
-ten seconds, so playing goes on over the moment at which a computer was paired anew. A stretch lasts
-as long as its sound and can go on after its last picture, so where the first pairing it asks has
-nothing that follows, it asks the next. On a day on which two pairings of one name recorded at the
-same time, each pairing of that name has a bar of its own, told apart by their identifiers, because
-one bar could not say whose picture a click means. Pairings that overlap by ten seconds or less
-still share a bar: a recorder goes on with a file until the next one is open, and the next pairing
-of a computer delivers what the one before had left.
+A computer that has left and is paired anew under its name is one computer across its pairings. A
+pairing that is made while another one of its name is in force is another computer that shares the
+name, and so is every later one, also when the first has ended since. `timeline.computers` decides
+it by the times of the pairings, for the page, for `jobos server frame --client` and for a deletion
+alike. The bar of a computer shows what all of its pairings recorded, and the page asks for a
+picture and for a recording by the pairing that recorded the moment. At the end of a recording it
+asks the pairing of the same bar that recorded next, if that one began within ten seconds, so
+playing goes on over the moment at which a computer was paired anew. A stretch lasts as long as its
+sound and can go on after its last picture, so where the first pairing it asks has nothing that
+follows, it asks the next. On a day on which two pairings of one name recorded at the same time,
+each pairing of that name has a bar of its own, told apart by their identifiers, because one bar
+could not say whose picture a click means. Pairings that overlap by ten seconds or less still share
+a bar: a recorder goes on with a file until the next one is open, and the next pairing of a computer
+delivers what the one before had left.
 
 The owner token never reaches a browser. `jobos server page` asks the running server for a
 ticket, 32 random bytes that are good once and for two minutes, and prints the page's address
@@ -1434,15 +1503,18 @@ Browsers play neither of the two files that the archive keeps of a recording. Fo
 server makes one MP4 file of the picture segment that holds it: the picture is copied as it was
 recorded, and every sound segment of the same computer that overlaps it is laid under it, with
 both of its sides mixed into one stream. The file is made when it is asked for, two at a time at
-most, in the system's temporary directory, and is removed once it is sent; the making is ended
-when the browser that asked has gone. A server that ends does both for what is still under way:
-it ends every ffmpeg that is making such a file, waits until the program is gone, and removes
-every file that was made and is still there, so that no copy of a recording stays behind in the
-temporary directory. A request that was being served then ends without an answer. A file that
-cannot be removed stays, with a warning in the server's log: Windows removes no file that a
-program has open, as a file is while it is being sent. A server that is killed outright leaves
-the file that it was making. Which file holds a second is decided in one place, for its picture and
-for the recording that is played from it.
+most, in the directory `play` below the state directory, which is made for the account alone, and is
+removed once it is sent; the making is ended when the browser that asked has gone. A server that
+ends does both for what is still under way: it ends every ffmpeg that is making such a file, waits
+until the program is gone, and removes every file that was made and is still there. A request that
+was being served then ends without an answer. A file that cannot be removed stays, with a warning in
+the server's log: Windows removes no file that a program has open, as a file is while it is being
+sent. A server that is killed outright leaves its files too. So a server that starts empties the
+directory before it answers anybody, whatever was deleted since, and removes what an earlier JobOS
+of the account made in the system's temporary directory. The name of a file says its job and when
+its picture began, by which a deletion finds it ([Deleting a stretch](#deleting-a-stretch)). Which
+file holds a second is decided in one place, for its picture and for the recording that is played
+from it.
 
 ## Install and upgrade
 
@@ -1660,9 +1732,10 @@ gives out, by job and meeting and for as long as the plugin's process lives, so 
 carries nothing from the one tool to the other and `jobos_remember` does not ask for the meeting
 again. A later part of a transcript that was made again since its first part was given out is
 refused, with the advice to read from part 1, and what is noted stays the sound that was read: a
-record that is written before the reading begins anew names that sound, and the server calls it
-`older`. Where the transcript was read in another process, `jobos_remember` asks for the meeting
-and sends the `input` that it has then.
+record that is written before the reading begins anew names that sound, and the server refuses it
+with `stale`, whose sentence the model is shown. Where the transcript was read in another process,
+`jobos_remember` asks for the meeting and sends the `input` that it has then. While a transcript of
+that `input` is ready, the server takes such a record, whatever it was written from.
 
 The recurring work is the daily pass. JobOS calls no model, so the records are made by the
 agent, in a cron job of Hermes: once a day it writes the record of each meeting of the last
@@ -1904,9 +1977,9 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Server: store, pairing, uploads | built; tried on Debian 13, on macOS 27.2 and on Windows 11: a computer ended its own pairing with the server there and with the server away, before `jobos client leave` had the ring delivered first; the owner ended a pairing while the recorder ran, and the recorder stopped recording; and the end that a client reports for a segment showed in the timelines of real recordings; on Windows 11 the records of an older JobOS were upgraded when a newer one first opened them, before the upgrade that gives each recording the number of its arrival, and on Debian 13 that one numbered 710 recordings within a tenth of a second, in the order in which the server had taken them; built and not yet tried on a real system: that a question finishes an upload whose last piece had arrived, that a segment whose file is gone is taken again, that a command of `jobos server` says what it left out of a settings file that the server refuses, that `jobos server invite` says when no other computer reaches the address in its line, and that a connection that falls silent leaves no line in the log |
 | Server: how long video is kept | built: `keep_video_days` deletes old picture segments while the server runs; tried on Debian 13 and on macOS 27.2 with recordings of a real recorder that had been given older dates: the old pictures were deleted, the sound stayed, and the timeline and `jobos server frame` said that the pictures are no longer kept; not yet tried on Windows or with recordings that grew old by themselves |
 | Server: room that stays free on its disk | built: `min_free_gb` keeps 5 GB free unless it says otherwise, and a recording that would leave less is refused and delivered later; tried on Debian 13 with a server whose data lay on a file system of about a gigabyte and a recorder with the made-up picture of the example package: the server refused the recorder, `jobos client status` and `jobos server clients` said so, and the delivery went on from the same byte once another file was deleted; the page's sentence was seen in Chrome and in Firefox without a window, with a stand-in for the free room; not yet tried on macOS, on Windows or with a real screen |
-| Server: deleting a stretch | built: `jobos server delete` and a recorded computer's own request delete the recordings of a stretch with their transcripts and records, turn later deliveries of it away and finish after a crash; tried on Debian 13 with Xfce, together with the recorder of the same computer on its own screen and sound: the owner deleted while a recording was on its way, which was turned away and deleted on the computer, and a deletion that was asked for at the computer while the server was ended was carried out once the server ran again; with GNOME 48 the owner deleted two minutes, which took the whole recording that held them, the command for the picture of such a moment then said when it had been deleted, a meeting whose listed time reached into the stretch lost its transcript and got another one from the sound that was left, and a recording of five minutes was deleted at the request of the recorded computer; not yet tried on a real system: a stretch with the records of a meeting in it, a day that is named by its date, and anything on macOS or Windows |
+| Server: deleting a stretch | built: `jobos server delete` and a recorded computer's own request delete the recordings of a stretch with their transcripts and records, turn later deliveries of it away and finish after a crash; tried on Debian 13 with Xfce, together with the recorder of the same computer on its own screen and sound: the owner deleted while a recording was on its way, which was turned away and deleted on the computer, and a deletion that was asked for at the computer while the server was ended was carried out once the server ran again; with GNOME 48 the owner deleted two minutes, which took the whole recording that held them, the command for the picture of such a moment then said when it had been deleted, a meeting whose listed time reached into the stretch lost its transcript and got another one from the sound that was left, and a recording of five minutes was deleted at the request of the recorded computer; changed since then, and tried on Debian 13 with a real server and with programs in the place of the recorders, the recognizer and the agent: a longer form of a recording whose delivery was cut off, a record of a meeting that was written late, three pairings of one name, a recording that was being played, and what a killed server had left: a file made to be played, half a transcript, and the transcript of a meeting that had changed since; not yet tried on a real system: a stretch with the records of a meeting in it, a day that is named by its date, and anything on macOS or Windows |
 | Client: uploader | built; tried from Debian 13 and from Windows 11: recordings went to a server on another computer, and what was recorded while that server was stopped arrived once it was back; tried on Debian 13, with the server on the same computer: `jobos client status` said how many recordings were still to be delivered; while the server was away for three minutes over the end of a recording, the status named it after eight seconds, everything had arrived within a minute of its return, and the timeline had no gap; and `jobos client leave` delivered everything, with the files that the recorder had just closed, in sixteen seconds where the server had answered all along, and nothing in its thirty seconds where the server had been away for four and a half minutes before, because the uploader then waited for up to five; built since then and not yet tried on a real system: a server that is away is looked at every minute, `jobos client leave` ends a wait of the uploader, the status says when the recorder tries again and with what words a server refuses the recordings, and a recording that lost its writer with the power is delivered with the end of its content |
-| Client: deleting a stretch | built: `jobos client delete`; tried on Debian 13 with Xfce, with the recorder on the computer's own screen and sound and the server beside it: the computer deleted its last seconds here and on the server, and recording went on; with GNOME 48 on Wayland it deleted its last five minutes, the recording that was being written here and the one before it on the server, and ten seconds later it recorded again without a question of the desktop; with the recorder on test pictures and a stand-in for the server also a stretch in the past, a file in use, a recorder that hung and a computer that left; not yet tried on macOS or on Windows |
+| Client: deleting a stretch | built: `jobos client delete`; tried on Debian 13 with Xfce, with the recorder on the computer's own screen and sound and the server beside it: the computer deleted its last seconds here and on the server, and recording went on; with GNOME 48 on Wayland it deleted its last five minutes, the recording that was being written here and the one before it on the server, and ten seconds later it recorded again without a question of the desktop; with the recorder on test pictures and a stand-in for the server also a stretch in the past, a file in use, a recorder that hung and a computer that left; changed since then, and tried against a real server with the recorder's part played by a script: a command that was ended after it had written the deletion down, in its pause and during the removal, and a server that could not remove everything at once; not yet tried on macOS or on Windows |
 | Client: recorder on Linux | records on X11 (tried with Xfce on Debian 13, most recently as the unit that starts at login) and on Wayland (tried with GNOME 48 on Debian 13, also as the unit that starts at login: after the one sharing dialog it recorded again without a question after a start, an unlock, a resume and a new pairing; a share that the desktop ended for a dark or a locked screen, another resolution or another scale was opened again by itself, and one that the person ended paused the recording; a second recorder for the same ring was turned away); all of that was tried while the recorder took thirty pictures a second unless told otherwise, with a key frame every two seconds; with ten pictures a second and a key frame every five seconds, which are the defaults now, it recorded on Wayland over many changes of files without a break: each file of the picture was named by the second in which it began, within five seconds of its boundary, and the timeline showed one stretch; in two days of recordings no file began before its boundary; there too, while the share could not be opened the status went on saying so until an opening succeeded, and a recorder that started removed what an unfinished save of the permission had left; a recorder that was ended with `kill -9` was said to have ended 0.3 seconds later, by the lock on the ring, and where it was the one that starts at login, systemd started it again and it recorded sixteen seconds after its end without a question of the desktop; the recorder as it is now, which holds every capture module to the pairing and the pause, recorded on Wayland for more than half an hour, and once the sharing dialog had been answered it recorded again without another question six seconds after a resume, five after a start and nine after a command had unlocked the screen; on X11, on Debian 13 with Xfce, a second copy of JobOS (`jobos --home DIR`) recorded with the present defaults for 25 minutes, in files of five minutes, while the first copy recorded the same screen; no Wayland desktop but GNOME has been tried |
 | Client: recorder on Windows | records through GDI (tried on Windows 11 in a virtual machine without a graphics chip, where Desktop Duplication cannot begin: at every start the recorder gave way to GDI at once, and the picture began within seconds; pause, resume, Ctrl-C and a restart of the computer were tried there too); Desktop Duplication has not run on a real graphics chip yet; a second recorder for the same ring said that one runs already and ended, while a mutex alone claimed the ring; that a lock on `recorder.lock` claims it and tells at once whether a recorder runs, that ffmpeg is found among winget's links, and that a recording has a key frame every five seconds and not every two, are built and not yet tried on Windows |
 | Client: recorder on macOS | records through the helper application, started by launchd at login, and from a terminal with that terminal's permissions; tried on macOS 27.2 on Apple silicon, in a virtual machine: `jobos client helper build` built the application, signed ad hoc, `jobos setup` and `jobos client allow` had macOS ask in the application's name, the build replaced no application under a running recorder, and after a build that differed macOS was asked anew; nothing was recorded while the display slept or the screen was locked, the recording went on by itself once the display woke, and Stop Sharing in the menu bar paused it; a second recorder for the same ring was turned away, before the lock on the ring also told whether a recorder runs, which is built and not yet tried on a Mac; with a key frame every five seconds, which is the default now, only a still screen has been recorded; not tried: an earlier macOS, a Mac that is not a virtual machine, an Intel processor, a second screen, a microphone that hears something, and whether the recording goes on after an unlock |
