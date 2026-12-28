@@ -1288,6 +1288,31 @@ So far JobOS keeps these settings and does not use them. The other commands prin
 of a job by the clock of the computer that they run on, as before, and the job's agent is told
 neither the description nor your name.
 
+### The variables of a job
+
+The server can also keep the environment variables of a job: the passwords, keys, addresses and
+settings that its tools read, for each environment of the job, such as `dev` and `prod`. There is no
+command for them yet, and the page does not show them. Only a program that sends the server's
+requests with the owner token can set one or read it
+([ARCHITECTURE.md](ARCHITECTURE.md#environment-variables)).
+
+Know what protects a value before you have a program put one there:
+
+- **A value is not encrypted.** It stands in the server's records, the file `server.db` under
+  `data`, as it was written.
+- **Every program of your account can read it there,** and so can an administrator of the computer.
+  That holds for an AI agent too, if it may read files or run commands under your account. The tools
+  that JobOS gives an agent tell it neither a value nor the name of a variable.
+- **Other accounts of the computer are kept out on Linux and macOS,** by the rights of the files.
+  Before a value is written, JobOS closes the directory of the records and the files of the records
+  to them. Where that cannot be done, it takes no value. An access list that lets another account in
+  all the same is not looked for. On Windows JobOS changes no rights of files.
+- **A value that you replace or remove is taken out of the file,** and no earlier one is kept. A
+  copy of the file that was made before still has it. While another program reads the records the
+  old value can stay beside them, until the next change of a value, the next deletion or the next
+  start of the server.
+- **A backup of `data` holds your passwords and keys.** Keep it where nobody else can read it.
+
 ## More computers
 
 One server takes the recordings of any number of computers, each paired for one job. The
@@ -1715,25 +1740,26 @@ credentials, `data` for the recordings and the records, and `state` for logs and
 notes about what runs. On the server, `jobs/<job>/recordings` under `data` holds the recordings of
 a job, `jobs/<job>/meetings` the transcripts, `passes/<pass>` what a pass of a package keeps, and
 the file `server.db` the records: the jobs and what was set for each, the pairings, the index of the
-recordings, the meetings, the words that were read on the screens, the notes, and the messages of
-your chats with their tasks. What to back up is `data`, which is the archive and the records file,
-and `config`, which is small. Copy `server.db` while no server runs (`jobos server stop`): a running
-server keeps its newest entries in two more files beside it. `jobos update --copy-records` makes
-such a copy before an update ([Bringing JobOS up to date](#bringing-jobos-up-to-date)).
+recordings, the meetings, the words that were read on the screens, the notes, the messages of your
+chats with their tasks, and [the variables of your jobs](#the-variables-of-a-job) with their values.
+What to back up is `data`, which is the archive and the records file, and `config`, which is small.
+Copy `server.db` while no server runs (`jobos server stop`): a running server keeps its newest
+entries in two more files beside it. `jobos update --copy-records` makes such a copy before an
+update ([Bringing JobOS up to date](#bringing-jobos-up-to-date)).
 
 The owner token is the key to everything the server keeps: whoever holds it can ask the server for
-the recordings, the pictures of the screen and the words on them, the transcripts, the notes and
-the chats of every job. JobOS makes it the first time it is needed and keeps it in the file
-`owner-token` in the `config` directory, which only your account can read. The commands of JobOS
-and the Hermes plugin read it there, the server gives it to the passes of packages that its
-settings name, and the server takes it only from a program on its own computer. Another account on
-the same computer cannot read the file. It can run a program that listens where the server is
-expected, so before JobOS sends the token anywhere it asks the listener to show that it already
-holds the token, and sends nothing to one that cannot. What such a program can still do is stand in
-the server's way: no server can start on a port that it holds, and where a command or a tool finds
-it in the server's place, it says that what answers there did not show that it holds the owner
-token. A program that runs under your own account can read the file as JobOS does, and so can an
-administrator of the computer. Keep that in mind on a computer that you share.
+the recordings, the pictures of the screen and the words on them, the transcripts, the notes, the
+chats and the variables of every job, with their values. JobOS makes it the first time it is needed
+and keeps it in the file `owner-token` in the `config` directory, which only your account can read.
+The commands of JobOS and the Hermes plugin read it there, the server gives it to the passes of
+packages that its settings name, and the server takes it only from a program on its own computer.
+Another account on the same computer cannot read the file. It can run a program that listens where
+the server is expected, so before JobOS sends the token anywhere it asks the listener to show that
+it already holds the token, and sends nothing to one that cannot. What such a program can still do
+is stand in the server's way: no server can start on a port that it holds, and where a command or a
+tool finds it in the server's place, it says that what answers there did not show that it holds the
+owner token. A program that runs under your own account can read the file as JobOS does, and so can
+an administrator of the computer. Keep that in mind on a computer that you share.
 
 Where the records cannot be used, a command of `jobos server` ends with one line that names the
 file and says why: that a newer JobOS wrote it, that it has no schema number that this JobOS can
@@ -1927,8 +1953,8 @@ With the recordings go the words that were read on their screens, the transcript
 that were heard in them and the records that an agent wrote of those meetings; `--keep-notes` keeps
 the records. Where enough of a meeting is left, a new transcript is made of that. The record of a
 day is kept, because most of it is about other things, and the command names it; `--day-notes`
-deletes it too. The facts, the documents and the brief of the job are kept, and so is what was read
-of its chats.
+deletes it too. The facts, the documents and the brief of the job are kept, and so are what was set
+for it, its variables, and what was read of its chats.
 
 What was deleted stays deleted. A computer that was away and delivers that time later is turned
 away, also when it was paired anew under the same name and its earlier pairing has ended. Under

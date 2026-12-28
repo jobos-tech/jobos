@@ -485,6 +485,12 @@ POST /v1/owner/jobs/<job>/tasks/<id>/card
 GET  /v1/owner/jobs/<job>/reader          how the reading of chats goes on each computer
 GET  /v1/owner/jobs/<job>/changes         what was changed of a job, the newest first
 GET  /v1/owner/jobs/<job>/settings        POST /v1/owner/jobs/<job>/settings
+GET  /v1/owner/jobs/<job>/variables       the environment variables of a job, without their
+                                          values
+POST /v1/owner/jobs/<job>/variables       add a variable, or change its value or description
+POST /v1/owner/jobs/<job>/variables/remove
+POST /v1/owner/jobs/<job>/variables/value
+                                          the value of one variable, which the body names
 GET  /v1/owner/jobs/<job>/clock           the job's clock: how far it is from UTC, and from
                                           which moment on
 GET  /v1/owner/jobs/<job>/search?words=...
@@ -787,9 +793,10 @@ and the log that it keeps beside that file is emptied, so neither the text of a 
 word of a deleted screen stays in the two.
 
 These stay on the server: the record of a day, unless the owner has it deleted as well, the brief,
-the facts and the documents, what was set for the job, what a reader delivered of the person's
-chats, with the tasks and the drafts, the record of what was changed ([The page](#the-page)), which
-holds nothing of a recording, and the server's log, which names a meeting by its first minute.
+the facts and the documents, what was set for the job, its environment variables, what a reader
+delivered of the person's chats, with the tasks and the drafts, the record of what was changed ([The
+page](#the-page)), which holds nothing of a recording, and the server's log, which names a meeting
+by its first minute.
 
 A deletion does not reach what has left the server: what an agent or its model provider kept of an
 answer, a copy that a person made, a backup, and what a pass of a package derived. An agent that
@@ -1294,6 +1301,42 @@ computer's own, and `jobos server job show` says so.
 That command, which prints the time there, and the request for the clock are all that goes by it
 yet. The other commands and the agent's tools go by the clock of the computer that they run on, and
 the plugin passes over the description and the names that the answer with the brief has.
+
+### Environment variables
+
+The passwords, keys and addresses that a job's tools read are rows of the table `variables` in the
+server's records (`jobos/server/variables.py`), each in an environment of the job. They are not
+notes, because an agent reads notes with a tool whose answers go to the provider of its model. A job
+always has the environment `default`, and another one for as long as it has a variable.
+
+`Variables` is the one place that knows the rules, for a request and for a command that is to come.
+The name of a variable has letters, digits and underscores, 128 at the most, and no digit in front.
+The name of an environment has lower-case letters, digits and hyphens, 32 at the most, and no hyphen
+in front. A value is any text of up to 12 KiB without a NUL character, and a description is one line
+of up to 500 characters. Two names of a job that differ by their capitals alone are refused, because
+Windows takes them for one. No earlier value is kept. A change and a removal name the revision that
+the person was shown, which is the number of the variable's last line in the record of changes, and
+another one is refused.
+
+A list holds no value and says only which values are empty. A value leaves the server in the answer
+to one request, which names its variable in the body, because the server's log has the address of a
+request. A browser is given a value only with a key that may change something, although reading
+changes nothing: a key from `jobos server page --read-only` is for a screen that others see.
+
+The values are not encrypted, so whoever can read the files of the records can read them. Before one
+is written, the directory of the records and its files are closed to other accounts, on Linux and
+macOS. Where that cannot be done no value is taken. That goes by the mode of a file: an access list
+beside it is not looked at. On Windows the rights of the files stay as they are. A value that is
+replaced or removed leaves the files: the rows of the table are written anew in the same
+transaction, which overwrites the pages that they stood on, and the log that SQLite keeps beside the
+records is emptied afterward. Another program that reads the records can keep the log for a while.
+That is noted (`unsettled` in the answer with the list) until the log was emptied, which is tried
+again after the next change of a value, after the next deletion and when the server starts.
+
+Three things are built and tested that no command and no request uses yet: `Variables.take` imports
+a file of lines `NAME=value`, all of it or nothing, `written` gives the text of such a file, and
+`Variables.asked` gives what a tool gets that asks for an environment: the variables of `default`,
+and over them that one's own.
 
 ### The page
 
@@ -1880,4 +1923,5 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it, opens a task in place and dismisses it; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
 | Changes on the page | built: a list of what the page may change, with the checks of each change; a sign-in that changes nothing, whose page has no control that would; the record of what was changed, with `jobos server changes`; the page itself has one control so far, which dismisses a task, and the list has a job's settings and variables besides, for views that are not built; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands: a task dismissed with the mouse and with the keyboard, its line in the record, and the address of `jobos server page --read-only` opened in the same tab; in Safari on macOS 27.2 the page signed in and dismissed a task when a script pressed the button, and after the sign-in that only reads the same script sent no request and the task stayed open; not yet clicked by a person in a window, and not yet tried on Windows or through a forwarded port |
 | A job's settings and its clock | in part: the time zone, the description and the names of a job are set, shown and cleared by `jobos server job`, and the server answers requests for them and for the job's clock; the commands were tried on Debian 13, with a zone of the system's database; nothing uses the settings yet: the other commands and the agent's tools go by the clock of their computer, and no agent is told the description or the names; not yet tried: an installation that brings `tzdata`, and anything on Windows or macOS |
+| Environment variables | in part: the server keeps them for each environment of a job, with four requests; tried on Debian 13 with a real server, which was asked by a program: a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; a file of variables is read and written by functions that nothing calls yet; no command, no view of the page and no tool of an agent; not tried on macOS or Windows |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; not yet tried with an agent on macOS or Windows |
