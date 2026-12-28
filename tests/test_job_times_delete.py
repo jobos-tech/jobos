@@ -2,11 +2,12 @@
 so the times that a person confirms have their offsets, and a time that can mean another moment
 than the one that was meant deletes nothing."""
 
+import dataclasses
 import unittest
 
 from tests.clock_case import CASES, NOBODYS_ZONE
 from tests.job_times_case import (BACK, CASE, CHANGED, FORWARD, HOUR, OWN, SAID, START, UNKNOWN,
-                                  TimesCase, confirmed, session, shown, this_computer, told)
+                                  TimesCase, confirmed, session, shown, span, this_computer, told)
 from tests.test_care_records_commands import Keyboard
 from tests.test_clock import own_clock
 
@@ -36,6 +37,8 @@ class TheStretchOfADeletion(TimesCase):
 
     def test_a_day_is_one_of_the_jobs_calendar(self):
         for case in CASES:
+            if case.begins == case.ends:
+                continue        # the clock passes over it: the test below
             self.doCleanups()
             self.setUp()
             self.at(case.ends + HOUR)
@@ -45,10 +48,23 @@ class TheStretchOfADeletion(TimesCase):
             with self.subTest(case=case.name), self.zone(case), this_computer():
                 _, out, _ = self.deletes("--day", case.day, keyboard=Keyboard("n"))
                 self.assertIn("This deletes what was recorded for acme from "
-                              f"{shown(case, first + 300, sure=True)} to "
-                              f"{shown(case, last - 1, '%H:%M:%S', sure=True)}: 2 recordings", out)
+                              f"{span(case, first + 300, last - 1, sure=True)}: 2 recordings", out)
                 self.assertEqual(self.deleted("--day", case.day), (case.begins, case.ends))
         self.assertEqual(len(self.names(self.client)), 2)
+
+    def test_a_day_that_the_clock_passes_over_deletes_nothing(self):
+        # At the end of the 13th by this clock the 15th begins.
+        change = START // (24 * HOUR) * 24 * HOUR + 10 * HOUR
+        clock = dataclasses.replace(CASE["none"], before=-10 * HOUR, change=change, after=14 * HOUR)
+        self.recorded(change - HOUR, change + HOUR)
+        there = self.names(self.client)
+        with self.zone(clock), this_computer():
+            self.assertEqual(self.deleted("--from", "2026-07-13T23:55", "--to", "2026-07-15T00:05"),
+                             (change - 300, change + 300))
+            for more in ((), ("--yes",)):
+                status, out, _ = self.deletes("--day", "2026-07-14", *more, keyboard=Keyboard("y"))
+                self.assertEqual((status, out), (1, ""))
+        self.assertEqual(len(there) - len(self.names(self.client)), 2)
 
     def test_a_stretch_of_which_nothing_was_recorded_is_asked_about_with_its_offsets(self):
         self.at(BACK.change + 9 * HOUR)
@@ -89,7 +105,7 @@ class TheStretchOfADeletion(TimesCase):
                 with self.subTest(case=case.name), self.zone(case), this_computer():
                     _, out, _ = self.deletes("--from", one.time, keyboard=Keyboard("n"))
                     self.assertIn(f"for acme from {shown(case, one.read, sure=True)} to ", out)
-                    self.assertNotIn(one.time[11:], out)
+                    self.assertNotIn(one.time.replace("T", " "), out)
                     self.assertEqual(self.deleted("--from", one.time)[0], one.read)
 
     def test_where_the_zone_is_not_known_delete_takes_a_time_with_an_offset_alone_and_says_why(
@@ -109,6 +125,19 @@ class TheStretchOfADeletion(TimesCase):
                     line = told(line, OWN, sure=True)
                     with self.subTest(line=line):
                         self.assertEqual(self.run_line(line), confirmed(printed, OWN, said=UNKNOWN))
+
+    def test_seconds_since_1970_need_no_clock(self):
+        self.recorded(START, START + HOUR)
+        with self.zone_that_is_not_known(), this_computer():
+            self.assertEqual(self.deleted("--from", str(START), "--to", str(START + 600)),
+                             (START, START + 600))
+
+    def test_a_job_that_is_not_there_is_refused_before_what_is_wrong_with_the_stretch(self):
+        """The clock by which the stretch is read is that of the job."""
+        for words in (("--day", "someday"), ("--from", "2026-07-14T11:32"), ("--last", "1h")):
+            with self.subTest(words=words):
+                self.assertEqual(self.command("delete", "globex", *words),
+                                 (1, "", "jobos: there is no job called globex\n"))
 
     def test_the_question_that_is_asked_again_says_whose_clock_it_is_as_well(self):
         def later():

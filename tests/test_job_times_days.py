@@ -2,6 +2,7 @@
 job's clock, of this computer's from before the job had a time zone, or of another zone's from
 before that was changed."""
 
+import contextlib
 import unittest
 
 from tests.clock_case import NOBODYS_ZONE
@@ -100,6 +101,18 @@ class TheRecordsOfDays(TimesCase):
             f"  {self.notes[13]}  2026-07-13  The 13th\n"
             f"  {self.notes[15]}  2026-07-15  The 15th\n", out)
         self.assertEqual(self.left(), [11, 12, 13, 15, 16, 17, 18])
+
+    def test_day_notes_deletes_the_records_of_the_days_by_both_clocks(self):
+        evening = MIDNIGHT - HOUR
+        for case, gone in ((None, [14]), (FORWARD, [14, 15])):
+            self.doCleanups()
+            self.setUp()
+            with self.zone(case) if case else contextlib.nullcontext():
+                status, _, err = self.deletes("--from", str(evening), "--to", str(evening + 60),
+                                              "--day-notes", "--yes")
+            with self.subTest(case=case and case.name):
+                self.assertEqual((status, err), (0, ""))
+                self.assertEqual([day for day in self.notes if day not in self.left()], gone)
 
     def test_without_day_notes_both_kinds_are_kept_and_each_is_said(self):
         with self.zone(FORWARD):
