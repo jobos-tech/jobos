@@ -15,10 +15,11 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     # A job that hangs, or whose packages come slowly, ends here and not after the six hours
-    # a job may otherwise run. The tests took fifteen minutes when this limit was set, at
-    # 5,200 tests, and the suite grows: raise the limit before a job reaches it, because a
-    # job that is cut off here shows as a failed run although no test has failed.
-    timeout-minutes: 25
+    # a job may otherwise run. The slowest job took twenty-two minutes when this limit was
+    # set, nineteen of them for 6,400 tests, and the suite grows: raise the limit before a
+    # job reaches it, because a job that is cut off here shows as a failed run although no
+    # test has failed.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
