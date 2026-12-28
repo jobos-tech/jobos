@@ -4,13 +4,18 @@ A link that names no heading leads a reader to the top of the page, and a fence 
 without its partner shows prose as code from there on. Neither is seen in the file itself.
 """
 
+import contextlib
+import io
 import re
+import shlex
 import unittest
 from pathlib import Path
 
+from jobos import cli
 from jobos.hermes_plugin import schemas
 
-README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+ROOT = Path(__file__).resolve().parent.parent
+README = (ROOT / "README.md").read_text(encoding="utf-8")
 
 # The sections that the pages of the project's website link to. The website is in a repository
 # of its own, so nothing else here says that a heading is needed there.
@@ -41,6 +46,15 @@ def slug(heading):
     return kept.replace(" ", "-")
 
 
+def refused(command):
+    """What JobOS says to a command that it does not take, and nothing to one that it does."""
+    said = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+        with contextlib.suppress(SystemExit):
+            cli.build_parser().parse_args(shlex.split(command)[1:])
+    return said.getvalue()
+
+
 class Readme(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -67,6 +81,32 @@ class Readme(unittest.TestCase):
         self.assertEqual(sorted(named), sorted(
             value["name"] for value in vars(schemas).values()
             if isinstance(value, dict) and "name" in value))
+
+    def test_the_command_takes_every_line_that_a_block_gives(self):
+        lines = [line.strip() for line in self.inside if line.strip().startswith("jobos ")]
+        self.assertIn("jobos server changes acme", lines)
+        for line in lines:
+            with self.subTest(line):
+                self.assertEqual(refused(line), "")
+
+    def test_a_command_in_a_sentence_has_every_option_that_is_named_with_it(self):
+        """A sentence can leave out what the command needs besides, such as the job."""
+        for document in ("README.md", "ARCHITECTURE.md"):
+            _, around = fenced((ROOT / document).read_text(encoding="utf-8"))
+            forms = {" ".join(form.split())
+                     for form in re.findall(r"`(jobos [^`]* --[^`]+)`", around)}
+            self.assertIn("jobos server page --read-only", forms)
+            for form in sorted(forms):
+                with self.subTest(document, form=form):
+                    self.assertNotIn("unrecognized arguments", refused(form))
+
+    def test_every_file_that_a_document_names_is_there(self):
+        for document in ("README.md", "ARCHITECTURE.md", "docs/protocol.md"):
+            text = (ROOT / document).read_text(encoding="utf-8")
+            named = re.findall(r"`((?:jobos|docs|examples|tests)/[\w./-]+)`", text)
+            for name in sorted(set(named)):
+                with self.subTest(document, name=name):
+                    self.assertTrue((ROOT / name).exists())
 
 
 if __name__ == "__main__":

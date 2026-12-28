@@ -554,10 +554,15 @@ jobos server page
 ```
 
 prints an address that opens the server's page in a browser on the same computer, and `jobos
-server page --open` hands it to that computer's browser. The page shows one job and one day: a
-bar for each computer with the stretches that were recorded and a mark for each meeting, the
-screen at any moment, the recording played from there with its sound, and the transcript of a
-meeting beside the player ([Meetings and transcripts](#meetings-and-transcripts)).
+server page --open` hands it to that computer's browser. The page shows one job in two views, and a
+link under its head leads to each. Timeline shows one day: a bar for each computer with the
+stretches that were recorded and a mark for each meeting, the screen at any moment, the recording
+played from there with its sound, and the transcript of a meeting beside the player ([Meetings and
+transcripts](#meetings-and-transcripts)). Tasks shows what awaits your answer.
+
+The address in the browser names the job, the view, the day, the moment and the task that is open.
+You can keep it and open it again in a tab that is signed in, and the browser's Back button leads to
+the view before. When you choose another job, the page stays on the day that you looked at.
 
 A computer that ended its pairing and was paired again has one bar, with what it recorded under
 each pairing. A recording that is played goes on from one pairing to the next where the next one
@@ -578,20 +583,40 @@ browsers.
 On a recorded computer the sound that the page plays is recorded like any other sound, so about a
 minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
 
-Under the day the page lists what awaits you in the chosen job: the messages of its chats that you
-owe an answer to ([Tasks](#tasks)). A click on a message opens it in place, with what was said
-before it and after it, and the address then names that task, so that a link to it can be kept. The
-page changes nothing: under an open task it shows the command that dismisses it. The list is asked
-for again once a minute while the tab is in front. Where the last delivery of a reader failed, the
-page says so with the reader's reason, and until the reader of a computer has delivered for that
-job, it says there `Nothing is read for this job yet: no reader has delivered its chats.`
+Tasks lists the messages of the job's chats that you owe an answer to ([Tasks](#tasks)), and its
+link says how many drafts are ready. A click on a message opens it in place, with what was said
+before it and after it. Under an open task stands the button Dismiss, the one thing that the page
+changes so far. A click makes it ask "Dismiss?", and a second click within three seconds closes the
+task, as `jobos server dismiss` does. The second click of a double click counts too, and nothing
+opens a closed task again. The list is asked for again once a minute while the tab is in front.
+Where the last delivery of a reader failed, the page says so with the reader's reason, and until the
+reader of a computer has delivered for that job, it says there `Nothing is read for this job yet: no
+reader has delivered its chats.`
 
 The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and
-ends when the server starts again; `jobos server page` then prints a new address. The page only
-reads, it loads nothing from another computer, and the server shows it to a browser on its own
-computer only. On a computer that other people have accounts on, paste the address and leave
-`--open` out: a browser that is started with an address shows it to the other accounts until the
-page has used it.
+ends when the server starts again; `jobos server page` then prints a new address. Opened in a tab
+that shows the page already, an address begins a clean page there, and one that was used before
+signs that tab out. The page loads nothing from another computer, and the server shows it to a
+browser on its own computer only. On a computer that other people have accounts on, paste the
+address and leave `--open` out: a browser that is started with an address shows it to the other
+accounts until the page has used it.
+
+Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
+Nothing can be changed with that sign-in. The page says "reads only" beside its name then, and in
+the place of the button Dismiss it shows the command that dismisses the task.
+
+```
+jobos server changes acme
+```
+
+lists what was changed of the job, the newest first, with the time and the way: `page` for the page,
+`command` for a command in a terminal, and `program` for a program that holds the owner token. There
+is a line for each task that was dismissed or that a program closed because it needs no reply, for
+each setting of the job that was set or cleared, and for each of its variables that was added,
+changed or removed. It names a task by its number and the others by their names, and holds no word
+of a task and no value. Without a job the command lists the changes of every job. It gives the
+newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its own
+([Deleting a stretch](#deleting-a-stretch)).
 
 To see the page from another computer, forward the server's port to yours with the same number
 on both sides, run `jobos server page` on the server's computer and open the address it prints
@@ -607,9 +632,12 @@ moment that was clicked, the recording played from there, and a meeting with its
 the player. In Chrome on macOS all of this but the meeting was tried. In that Firefox the bar of a
 computer that was paired several times, the keys of a bar, an older link to a moment, and a
 recording that plays on into the next one were tried as well, before the repair that leaves a key
-with Alt, Ctrl or the command key to the browser. What the page has gained since, such as a
-recording that plays on over a new pairing, has run without a window only, against recordings that
-were made for the test. The page has not been tried through a forwarded port.
+with Alt, Ctrl or the command key to the browser. What the page has gained since has run without a
+window only, in Chrome and in Firefox on Debian 13 and against recordings and tasks that were made
+for the test: a recording that plays on over a new pairing, the two views and their addresses, the
+button Dismiss, and the sign-in that only reads. In Safari on macOS 27.2 the page signed in and
+dismissed a task when a script pressed the button. Nobody has clicked it in a window yet, and none
+of this was tried on Windows. The page has not been tried through a forwarded port.
 
 ## Meetings and transcripts
 
@@ -1059,7 +1087,8 @@ It has no draft yet.
 
 The third closes a task that needs no reply, or that you have answered: your own answer in the chat
 closes a task only where it is a draft that was kept for it, and nothing writes one yet. `--note`
-keeps a sentence with the task.
+keeps a sentence with the task. The button Dismiss on the server's page closes a task as well,
+without a note ([Looking at a day](#looking-at-a-day)).
 
 The fourth says how the reading goes on each computer: when its reader last delivered, when it last
 delivered well, and what the last delivery said where it failed. Under that it lists what you
@@ -1322,9 +1351,9 @@ two things to do:
 - Mark what it passes on with an `X-Forwarded-For` or a `Forwarded` header. What is under
   `/v1/owner/` is for the owner alone, and the server answers there only for a request that
   arrives over loopback from the server's own computer and has neither of the two headers. Such a
-  request also has to carry the owner token, or for what the server's page reads the sign-in of
-  that page; one address alone asks for neither, and there the server shows that it holds the
-  token. A proxy on that computer connects over loopback too, so the header is what tells a
+  request also has to carry the owner token, or, for what the server's page shows and changes, the
+  sign-in of that page; one address alone asks for neither, and there the server shows that it holds
+  the token. A proxy on that computer connects over loopback too, so the header is what tells a
   request it passed on from one of your own.
 
 With a proxy on the server's computer the server goes on listening on that computer only, and
@@ -1733,7 +1762,7 @@ number:
 
 A recording that would leave less is not taken. The computer that sent it keeps it in its ring and
 tries again, and `jobos client status` there gives the server's reason. `jobos server clients` says
-it after its list, and the server's page above the bars:
+it after its list, and the server's page at its top, in every view:
 
 ```
 The server takes no recordings now: 3.1 GB are free on its disk, and it keeps 5 GB free. It goes on by itself when there is more room.

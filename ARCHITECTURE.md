@@ -444,7 +444,7 @@ The server listens on `127.0.0.1:8760` unless told otherwise. Three kinds of cal
 |---|---|---|
 | A client | its own token, issued when it is paired | report its status, upload segments, ask what the server already holds of its own uploads, have what it delivered of a stretch deleted, end its own pairing, ask for the plan of a reader of the person's chats and deliver what one read |
 | The owner | the owner token, a file in the server's configuration directory that only the owner's account can read | everything; accepted only on the server's own computer |
-| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks, the state of its readers, when words stood on its screens and how far these are read; nothing else, and nothing that changes anything |
+| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks, the state of its readers, when words stood on its screens, how far these are read, what was changed, its settings, and its variables without their values; and from the server's own page, unless the browser was signed in to look only, dismiss a task, set the job's settings, set and remove a variable and be given its value; nothing else |
 
 ```
 GET  /v1/health                           whether a JobOS server answers here (no token)
@@ -482,6 +482,7 @@ POST /v1/owner/jobs/<job>/tasks/<id>/close
 POST /v1/owner/jobs/<job>/tasks/<id>/card
                                           report the card on which an agent works on it
 GET  /v1/owner/jobs/<job>/reader          how the reading of chats goes on each computer
+GET  /v1/owner/jobs/<job>/changes         what was changed of a job, the newest first
 GET  /v1/owner/jobs/<job>/search?words=...
                                           when words stood on the recorded screens
 GET  /v1/owner/jobs/<job>/activity?start=...&end=...
@@ -489,11 +490,13 @@ GET  /v1/owner/jobs/<job>/activity?start=...&end=...
 GET  /v1/owner/jobs/<job>/text            how far the recorded screens are read
 GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its sound
 GET  /v1/owner/jobs/<job>/deletions       POST /v1/owner/jobs/<job>/deletions
-POST /v1/owner/page-ticket                a ticket that signs a browser in to the page
+POST /v1/owner/page-ticket                a ticket that signs a browser in to the page; with
+                                          {"read_only": true} one whose key changes nothing
 POST /v1/owner/stop                       end the server
 
-GET  /                                    the page, and under /page/ its style sheet and script
-POST /v1/page/session                     exchange a ticket for a page key
+GET  /                                    the page, and under /page/ its style sheet and scripts
+POST /v1/page/session                     exchange a ticket for a page key; the answer says
+                                          whether that key may change something
 ```
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has `error`,
@@ -513,7 +516,7 @@ stands, such as when it was read last and the identifier of its newest message, 
 conversations have a task that is being worked on or has a draft. It holds no word of what was said.
 What is under `/v1/owner/` is answered only for a request whose connection comes from a loopback
 address and that has neither a `Forwarded` nor an `X-Forwarded-For` header, and only for one that
-carries the owner token, with two exceptions: a page key reads some of it ([The page](#the-page)),
+carries the owner token, with two exceptions: a page key opens some of it ([The page](#the-page)),
 and one address asks for no token. So the owner API is for programs on the server's own computer: a
 person on another computer reaches JobOS through Hermes, whose own sign-in protects it.
 
@@ -781,7 +784,8 @@ word of a deleted screen stays in the two.
 
 These stay on the server: the record of a day, unless the owner has it deleted as well, the brief,
 the facts and the documents, what a reader delivered of the person's chats, with the tasks and the
-drafts, and the server's log, which names a meeting by its first minute.
+drafts, the record of what was changed ([The page](#the-page)), which holds nothing of a recording,
+and the server's log, which names a meeting by its first minute.
 
 A deletion does not reach what has left the server: what an agent or its model provider kept of an
 answer, a copy that a person made, a backup, and what a pass of a package derived. An agent that
@@ -844,9 +848,10 @@ it with its fraction, as `1773496890.204` or `1773496890.000`, the server takes 
 the picture was read before all others, and the answer is that very picture, or `not_kept` where its
 video was deleted. The last picture of a file and the first of the next can have the same moment.
 The file that began later is taken then. Where a picture of each of two computers was read at the
-moment, the asker has to choose. A moment without a fraction asks for the second, as the page does.
-Where two files overlap, that second is answered from the file that began later, which can show
-another picture than the one that was read.
+moment, the asker has to choose. A moment without a fraction asks for the second, as the page does
+for a click on a bar. An address of the page that names a moment with its fraction asks for that
+very picture. Where two files overlap, that second is answered from the file that began later, which
+can show another picture than the one that was read.
 
 ### Meetings and transcripts
 
@@ -1259,19 +1264,38 @@ copy.
 
 ### The page
 
-The server shows what it recorded on a page of its own, at `/`: one job and one day, with a bar for
-each computer that shows the stretches of its recording and its meetings, the screen at a chosen
-moment, the recording played from there, and a meeting's transcript. The picture of a moment and the
-button that plays from there are in sight together: the script gives the picture the height that the
-window leaves under the bars, and where that is too little it moves the page to them. Under the day
-the page lists the job's open tasks, each ready draft with a button that copies it, and what the
-job's readers reported last. One task at a time opens in place and is named in the address, and a
-reader whose last delivery failed is named above the list. Where no reader has delivered for the
-job, the page says so there. While the server takes no recordings for want of room, a sentence above
-the bars says so. The page is three files that are shipped with the package, an HTML file, a style
-sheet and a script. It loads nothing else, and what it shows it asks the server for. A server reads
-the three files when it starts and answers with them until it ends. An update replaces the installed
-ones under a server that runs, and a newer page expects answers that the older server does not give.
+The server shows what it recorded on a page of its own, at `/`. The page shows one job in one of its
+views, and a row of links leads to them. The timeline shows one day: a bar for each computer with
+the stretches of its recording and its meetings, the screen at a chosen moment, the recording played
+from there, and a meeting's transcript. The picture of a moment and the button that plays from there
+are in sight together: the script gives the picture the height that the window leaves under the
+bars, and where that is too little it moves the page to them. The view of the tasks lists the job's
+open tasks, each ready draft with a button that copies it, and what the job's readers reported last.
+One task at a time opens in place and is named in the address. A button under it dismisses it, which
+a second click within three seconds has to confirm. A reader whose last delivery failed is named
+above the list, and where no reader has delivered for the job, the view says so. While the server
+takes no recordings for want of room, a sentence above every view says so.
+
+The page is an HTML file, a style sheet and a script in several modules, which are shipped with the
+package and need no build step. It loads nothing else, and what it shows it asks the server for. A
+server reads these files when it starts and answers with them until it ends. An update replaces the
+installed ones under a server that runs, and a newer page expects answers that the older server does
+not give.
+
+`page.js` is the entry module: it signs in, asks the server, writes the address and has the player.
+No other file has the key or sends a request. `timeline.js` and `tasks.js` are the views. Each
+exports `init`, `show` and `leave`, and gets from `page.js` one object with all that it may call.
+`common.js` has what several files use, and `clock.js` alone reads a clock and writes times. A
+further view is a file with those three functions, an entry in `VIEWS`, its addresses in
+`ADDRESSES`, a line in `page.FILES` and an empty section in `index.html`. A view whose file is
+missing says so in its place, and so does one in which a function fails, whether that is one of the
+three or one that it gave to be called later. The other views go on without it.
+
+What stands after the `#` of the address names the job, the view and the words of all views, such as
+the day, the moment and the open task. A view writes its own words and leaves the others as they
+are, so each finds its words again. When another job is chosen, a day stays, because it names
+nothing of a job, and the other words go. When a view is left, what it asked to read is given up,
+and no answer reaches it any more.
 
 The pairings of a job under one name are one computer, unless two of them are in force: then two
 computers share the name. `timeline.computers` decides it, for the page and for
@@ -1290,12 +1314,38 @@ The owner token never reaches a browser. `jobos server page` asks the running se
 ticket, 32 random bytes that are good once and for two minutes, and prints the page's address
 with the ticket after the `#`, a part of an address that is not sent to a server. The page's
 script exchanges the ticket for a page key, keeps the key in the tab and sends it with every
-request. A key is good for twelve hours and reads twelve kinds of address (`READS` in
-`jobos/server/page.py`), with `GET`, and nothing else: ten that the page shows, the search of the
-screens and how far these are read. The page has no search yet. It is kept in the tab and not in a
-cookie, because a cookie belongs to a host and not to a port: every other program that serves a page
-on the same computer would be sent it. The server holds tickets and keys in memory alone, as their
-SHA-256, so none outlives the server's process.
+request. A ticket that is opened in a tab which shows the page already makes the page forget its key
+and load itself again before the ticket is exchanged. So nothing of the earlier sign-in stays on it,
+and a ticket that is refused leaves the tab signed out.
+
+A key is good for twelve hours. It opens what stands on one of two lists in `jobos/server/page.py`
+and nothing else: `READS`, what the page may read, with `GET`, and `CHANGES`, what it may ask with
+`POST`. Both lists hold more than the page uses today. The search of the screens, how far these are
+read, the record of changes, and a job's settings and variables are there for views that it does not
+have yet. The key is kept in the tab and not in a cookie, because a cookie belongs to a host and not
+to a port: every other program that serves a page on the same computer would be sent it. The server
+holds tickets and keys in memory alone, as their SHA-256, so none outlives the server's process.
+
+`CHANGES` has five entries: a task is dismissed, a job's settings are set or cleared, a variable of
+a job is set, one is removed, and the value of one is asked for. The last changes nothing. It stands
+there because a key that only looks is for a screen that others see. An entry names the words that
+the body may have, and for the dismissal the one body that is taken, because the address alone would
+grant more than the page offers: the request that closes a task also takes a note and another reason
+from a program with the owner token. A change from the page has to come from this computer, to an
+address of that list, with a key that may change something, and from the server's own page, which
+the browser names in `Origin`. Its body is held against the list last. `jobos server page
+--read-only` gives a key that opens nothing of this list. The page then says beside its name that it
+reads only, and makes no control that would change something.
+
+Each change that the page can make leaves a line in the records, whichever way it was made
+(`jobos/server/changes.py`): the moment, the way, the job, a word for what was changed and the name
+of the thing. The line is written in the transaction that makes the change. A task is named by its
+number, and a setting or a variable by its name; no text, no value and no description stands in a
+line. A program that closes a task because it needs no reply leaves a line too. A task that is
+closed because its draft was read in the chat, or because an agent's card for it has ended, leaves
+none, and a deletion has a list of its own ([Deleting a stretch](#deleting-a-stretch)). `jobos
+server changes` prints the lines. An older JobOS leaves the table alone, and what is changed with
+that one is missing from it.
 
 The page is served, a ticket is exchanged and a key is honored only for a browser on the server's
 own computer: the connection comes from a loopback address, no proxy says that it passed the
@@ -1788,11 +1838,12 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; tried, before their last changes, on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11: each script installed from a directory on the computer, and the setup was run at a terminal with its questions answered, to its first picture; on Debian 13 also with questions declined and interrupted, and with GNOME 48 for a server on another computer; the wait for the first recording counted down in one row of the terminal with GNOME 48, on macOS 27.2 and on Windows 11, and a terminal that is made narrower meanwhile keeps pieces of the row; on Debian 13 with GNOME 48 and on macOS 27.2 `install.sh` brought a JobOS from a Git repository on the computer up to date while the server and the recorder ran, and kept what was installed beside it, and `jobos --version`, the first line of the server's log and, with GNOME 48, the recorder's status named the commit; on Debian 13 it used a uv that was in the directory of uv's own installer and not on the `PATH`; with GNOME 48 it brought JobOS up to date twice more, beside an archive of 700 recordings of which nothing was lost, kept the recognizer and two other packages, and said at a third time that JobOS was up to date already, and `jobos client status` and `jobos server autostart status` named the recorder and the server that still ran from the older JobOS; on Debian 13 with Xfce `install.sh` as it is now brought a JobOS up to date from a directory into which a packed archive had been unpacked, and named its commit; the scripts install JobOS on Python 3.13 from the packed archive of the main branch, for which a computer needs no Git ([Install and upgrade](#install-and-upgrade)); each script has installed JobOS from its network address, and so from that archive, on a computer without JobOS and without uv: `install.sh` on Debian 13 with GNOME 48, fetched with wget where there was neither curl nor Git, and on macOS 27.2, and `install.ps1` on Windows 11 in Windows PowerShell 5.1, and `jobos --version` named the commit of the main branch each time; on that Mac, which lacked Apple's command line developer tools, macOS offered to install them while the script ran, and the install went on to its end unanswered; nothing has been brought up to date with `install.ps1` as it is now; the setup was tried on Debian 13 with GNOME 48 before its last changes: with `--join` it paired a computer whose recorder ran and asked nothing, where the person refused to share the screen it went on to its end and said there that the computer is not recording, it ended its wait for the first recording when the server was stopped, and on a terminal of forty columns three of its sentences still broke within words; `install.sh` and the setup as they are now were tried with GNOME 48 on a computer without uv: the script installed uv and, from a clone, JobOS on the Python 3.13 of the system, and the setup, given the job, the computer's name and `--yes`, had the computer recording after 54 seconds, of which about 40 were the wait for the answer to the desktop's dialog, where the only screen was chosen already and a click on it took the choice away; built and not yet tried on a real system: that a script installs JobOS anew where the upgrade fails, also over an installation that uv left damaged, that it does not say of a version without a commit that JobOS was up to date already, and that `install.ps1` brings an installed JobOS up to date and changes nothing while a program of it runs; and of the setup, that it starts the recorder of a computer that is paired already, and ends with status 1 where the settings file of the recorder or of the server is refused or another program has the server's port |
 | Installing through a person's own agent | built: `docs/agent-install.md`, which a coding agent follows and which the README names in one sentence to say to it; tests hold that the README gives every command in it and that it says what is recorded before the command that starts the recording; not yet tried: that an agent follows it |
 | Updating | built: `jobos update`, with `--copy-records`, and `jobos update --finish`; tried on Debian 13 with a real server, and with stand-ins for uv and systemd: `jobos update --finish` ended the server, copied its records, brought them to the newer schema and started the server from the newer JobOS; `jobos update` went from one commit to the next, left the server running where nothing was newer, and left everything as it was where uv failed; with the copy in the place of the records the older JobOS listed its job again; and a server that was started by hand went on beside the newer records and was named, with the two commands that start the newer one; the lines that the window on Windows runs were tried with stand-ins for uv and for JobOS, in PowerShell 7 on Linux and in Windows PowerShell 5.1 on Windows 11; not yet tried: uv itself, a real service manager, a recorder, the window itself, a build of the Mac's helper application, a Hermes agent, and any update on macOS or Windows |
-| Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, tried with the files of real recorders on Debian 13, on macOS 27.2 and on Windows 11; a page of the server that shows one job and one day and plays a recording with its sound (`jobos server page`), tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME 48, in Safari and in Chrome on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the picture at a clicked moment, the recording played from there and, in each of them but Chrome, a meeting's transcript beside the player; changed since then, and tried in Firefox 153 on Debian 13 with GNOME 48, in a window of three sizes down to 1024 by 600, with the recordings of a real recorder over two days: one bar for a computer that was paired seven times in a day, a click and a key that land on a recorded moment, the picture and the button below it in sight together, a link from before the change, and a recording that plays on into the next file with a break of less than a second; built since then, run in Chrome and in Firefox without a window against recordings made for the test, and not yet tried on a real desktop: a recording that plays on over a new pairing, and a key with Alt, Ctrl or the command key that is left to the browser; built and not yet tried on a real system: the picture where one pairing of a computer follows another, and the page of a server under which an update has replaced the installed files; the page as it is now was used in Firefox with GNOME 48 on a computer's first day: after two and a half minutes of recording the recorded time was one or two pixels wide in the bar, a click chose a moment before it, the arrow keys led to recorded ones, the times and the pictures were right and the recording played to its end, but the keys go by whole minutes and gave no way to choose a second, and the transcript beside the player showed the first nine of its 37 lines whatever moment of the meeting was chosen; not yet tried through a forwarded port; no clips |
+| Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, tried with the files of real recorders on Debian 13, on macOS 27.2 and on Windows 11; a page of the server whose timeline shows one day of a job and plays a recording with its sound (`jobos server page`), tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME 48, in Safari and in Chrome on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the picture at a clicked moment, the recording played from there and, in each of them but Chrome, a meeting's transcript beside the player; changed since then, and tried in Firefox 153 on Debian 13 with GNOME 48, in a window of three sizes down to 1024 by 600, with the recordings of a real recorder over two days: one bar for a computer that was paired seven times in a day, a click and a key that land on a recorded moment, the picture and the button below it in sight together, a link from before the change, and a recording that plays on into the next file with a break of less than a second; built since then, run in Chrome and in Firefox without a window against recordings made for the test, and not yet tried on a real desktop: a recording that plays on over a new pairing, a key with Alt, Ctrl or the command key that is left to the browser, two views with a link and an address for each, and an address that begins a clean page in a tab that was signed in; built and not yet tried on a real system: the picture where one pairing of a computer follows another, and the page of a server under which an update has replaced the installed files; the page as it was before it had views was used in Firefox with GNOME 48 on a computer's first day: after two and a half minutes of recording the recorded time was one or two pixels wide in the bar, a click chose a moment before it, the arrow keys led to recorded ones, the times and the pictures were right and the recording played to its end, but the keys go by whole minutes and gave no way to choose a second, and the transcript beside the player showed the first nine of its 37 lines whatever moment of the meeting was chosen; not yet tried through a forwarded port; no clips |
 | Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried with synthetic voices on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11, with the built-in recognizer installed by uv beside JobOS: what was played to the computer, and on Debian 13 also what was played into a stand-in for its microphone, was found as one meeting, and the transcript held each sentence as one turn of the right side, in the order said; on Windows 11 the recognizer needed Microsoft's Visual C++ runtime, which JobOS named with the line that installs it, and no process of a transcript outlived its server, before `taskkill` was started by its path; a recognizer as `command` was tried on Debian 13 with a program that prints a fixed list; the line that JobOS prints to install the recognizer was run there as printed, for a JobOS from a Git repository with three other packages beside it, and kept all three; with GNOME 48 a talk of three and a half minutes was listed as one meeting a quarter of an hour after its end, that line installed the recognizer for a JobOS from a clone while the server and the recorder ran, and a minute and a half later the transcript was there: 37 lines, all of them of the other side, as they should be, with four wrong words, one of which turned a sentence into its opposite; over two transcripts the server's unit took 1.7 GB of memory at its peak; not yet tried with a call in a meeting program, with people's voices or, on macOS and Windows, with anything said at the computer; built and not yet tried on a real system: the lines of the server's log about a transcript, the line that installs the recognizer for a JobOS from a packed archive, and a recognizer of the person's own that is found among winget's links; that a transcript asks nobody once the model is there was tried on Debian 13, in a place without a network where every name and every connection that the process asked for was written down, and has not been tried on macOS or Windows |
 | The words of the screens | built: where a recognizer is installed, the package `rapidocr` or the program Tesseract, the server reads the words on the recorded screens by itself and keeps them; `jobos server search`, `activity` and `text` and three requests of the owner answer from them, and an exact moment gives the picture that was read; tried on Debian 13 with Tesseract 5.5.0 and a server that was given recordings of made pages, each of five minutes in 1920 by 1080 pixels with nine pages: the first words were there 31 seconds after the delivery and those of all nine pages after 134, for 28 seconds of one processor, and on a busier computer after 264; a server that was ended in the middle of a picture left none behind, one that was killed there left four until the next start, and the next server read what was missing; a recording that was deleted while it was read was gone half a second later, with its words and its pictures; the two recognizers read pictures made for the test, with RapidOCR 3.10.1 and Tesseract 5.5.0, and with a model of the package missing or damaged nothing was fetched; the search and the text of a stretch were tried with words written for the test, among them an invented hour, and each place led to the picture that was read, in recordings that ffmpeg made; the first search in the records of a made-up year, with nothing of them in the computer's memory, took between 4 and 29 seconds, and mostly less than one second when it was asked again; not yet tried: the words of a real screen and a day of them, what the reading costs of the processor and the disk over a day, `rapidocr` in the server's own reading, the line that installs it, and anything on macOS or Windows |
 | Extension points | a speech-recognition engine, a pass over the recordings and a capture module of the recorder as Python packages (entry-point groups `jobos.engines`, `jobos.passes` and `jobos.capture`, listed by `jobos server engines`, `jobos server passes` and `jobos client modules`), each with an example package; an engine that reads the words on a screen has a group too (`jobos.text_engines`), with an example package: the server reads with the one that its settings name, no command lists the group, and an engine of it that was installed beside a JobOS has not been tried yet; the example engine for speech was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server made transcripts with it, which were empty, because the example put its words into the first second then; it puts them where the sound begins now, and that has not been tried there yet; the example pass and the example capture module were installed with uv beside a JobOS on Debian 13: the pass counted 374 recordings in the first second after the server's start and each later one at its next look, with the seconds that the server's records have, and the capture module recorded for 32 minutes in a second copy of JobOS that had nothing of a desktop's session in its environment, and the page showed its pictures and played its tone; beside a package whose entry points cannot be read the server and the desktop's recorder ran on, without what any package adds, and said so; that such a package costs its own names alone is built since then and not yet tried on a real system; no pass and no capture module of a package has been tried on Windows or macOS; the client's protocol is written down in `docs/protocol.md`, and a script with `wget` that was written from it paired, reported, delivered a file in two pieces and left, on Debian 13 |
 | Hermes plugin | tools for a job's computers, its timeline, the screen at a moment, its meetings and their transcripts, and its notes (find, read, write); the job's name and brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting, that runs a skill the plugin ships and whose answer Hermes sends where the person chose; `jobos hermes remove`, and a list of the agents that have the plugin; tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal, with the agent's tools set to JobOS's and the one that looks at pictures: the model used all seven tools without being told their names, and a chat began with the job's name and brief; Hermes's gateway was started sixteen times as a service and never gave the plugin up; the daily pass ran by hand and by Hermes's own clock, without the tools of an MCP server that was switched on beside it, and wrote the records of three meetings and of the days, which were true to the transcripts; it sent nothing on a day without a recording, and Hermes noted its other messages as delivered to Hermes's inbox, which nobody opened; another time, `off` and another delivery reached the job when Hermes next loaded the plugin, a job of the earlier plugin was made anew between two of its runs, and `jobos hermes remove` took all of it out again; not tried: a message through a messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another model, a start of the whole computer, and anything on macOS or Windows; no commands, pages or model calls of its own |
 | Other agents | `jobos mcp JOB`: the plugin's tools for an agent that speaks the Model Context Protocol over standard input and output, in five of its revisions from 2024-11-05 to 2026-07-28, with the picture of the screen in the answer and the job's brief at the opening or in `server/discover`; built, and tested on Linux by a program that speaks with it through pipes beside a real server; tried on Debian 13 with Xfce with Hermes Agent 1.1.1 as the agent, which speaks 2026-07-28: its model used all seven tools through the program, and the answers did not differ in substance from those by the plugin; no other agent has used it, an older revision has been spoken by the tests alone, and nothing of it has been tried on macOS or Windows |
-| Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it and opens a task in place; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
+| Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it, opens a task in place and dismisses it; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
+| Changes on the page | built: a list of what the page may change, with the checks of each change; a sign-in that changes nothing, whose page has no control that would; the record of what was changed, with `jobos server changes`; the page itself has one control so far, which dismisses a task, and the list has a job's settings and variables besides, for views that are not built; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands: a task dismissed with the mouse and with the keyboard, its line in the record, and the address of `jobos server page --read-only` opened in the same tab; in Safari on macOS 27.2 the page signed in and dismissed a task when a script pressed the button, and after the sign-in that only reads the same script sent no request and the task stayed open; not yet clicked by a person in a window, and not yet tried on Windows or through a forwarded port |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; not yet tried with an agent on macOS or Windows |
