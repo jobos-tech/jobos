@@ -518,16 +518,20 @@ class Set(CommandCase):
                          "takes the two for one")
 
     def test_a_value_that_a_terminal_may_have_cut_is_refused(self):
-        """Linux hands over 4,095 bytes of a line and drops the rest of it without a word."""
-        cut = ("the terminal may not have handed over the whole value, because it takes no more "
-               "than 4,095 bytes of a line: put the value into a file and name that with --file")
-        with self.windows(False):
-            for value in ("x" * 4_095, "\u4e2d" * 1_365, "x" * 5_000):
-                self.assertEqual(self.refused("set", "acme", "DB_HOST", typed="", hidden=value),
-                                 cut)
-            for value in ("x" * 4_094, "\u4e2d" * 1_364 + "x"):
-                self.printed("set", "acme", "DB_HOST", "--replace", typed="", hidden=value)
-                self.assertEqual(self.held(environment="default")[0], value)
+        """Linux hands over 4,095 bytes of a line and drops the rest of it without a word. macOS
+        hands over 1,023 of a line that was full, once a character of it is deleted."""
+        for system, most in (("linux", 4_095), ("darwin", 1_023), ("freebsd14", 4_095)):
+            cut = ("the terminal may not have handed over the whole value, because it takes no "
+                   f"more than {most:,} bytes of a line: put the value into a file and name that "
+                   "with --file")
+            with self.subTest(system=system), self.windows(False), mock.patch.object(
+                    variables_cli, "sys", mock.Mock(wraps=sys, platform=system)):
+                for value in ("x" * most, "\u4e2d" * (most // 3), "x" * 5_000):
+                    self.assertEqual(self.refused("set", "acme", "DB_HOST", typed="",
+                                                  hidden=value), cut)
+                for value in ("x" * (most - 1), "\u4e2d" * (most // 3 - 1) + "xx"):
+                    self.printed("set", "acme", "DB_HOST", "--replace", typed="", hidden=value)
+                    self.assertEqual(self.held(environment="default")[0], value)
         with self.windows(True):
             self.printed("set", "acme", "DB_HOST", "--replace", typed="", hidden="x" * 12_288)
         self.assertEqual(self.held(environment="default")[0], "x" * 12_288)
@@ -1161,6 +1165,14 @@ class Help(CommandCase):
         self.assertEqual(self.paragraphs()[1:4], [self.WHO, self.AGENT, self.USE])
         self.assertEqual(self.paragraphs("run")[1], self.USE)
 
+    def test_the_help_of_set_says_how_much_of_a_typed_value_a_terminal_hands_over(self):
+        with mock.patch.dict(os.environ, {"COLUMNS": "80"}):
+            self.assertEqual(self.paragraphs("set")[1], (
+                "A terminal hands over no more than 4,095 bytes of a typed value on Linux and "
+                "1,023 on macOS, where it then takes no key, not even Enter, until a character "
+                "is deleted or the question is ended with Ctrl-C: a longer value goes in with "
+                "--file."))
+
     def test_no_line_of_the_help_is_wider_than_a_terminal(self):
         with mock.patch.dict(os.environ, {"COLUMNS": "80"}):
             for words in ((), *((name,) for name in ("list", "get", "set", "unset", "import",
@@ -1412,7 +1424,7 @@ class AtATerminal(CommandCase):
     def types(self, text):
         data = text.encode("utf-8")
         while data:
-            select.select([], [self.terminal], [])
+            self.assertTrue(select.select([], [self.terminal], [], 120)[1], "it takes no key")
             data = data[os.write(self.terminal, data[:512]):]
 
     def test_a_value_that_is_typed_is_shown_nowhere(self):
@@ -1432,10 +1444,11 @@ class AtATerminal(CommandCase):
     def test_a_long_line_is_not_cut_without_a_word(self):
         self.open("set", "acme", "DB_HOST", "--env", "dev")
         self.until(ASKS.format("DB_HOST"))
-        if sys.platform == "darwin":
-            self.skipTest("a terminal of macOS takes no key any more, Enter neither, once a line "
-                          "has 1,024 characters")
         self.types("x" * 5_000 + "\n")
+        if sys.platform == "darwin":
+            # There a line that is full takes no key, Enter neither, until a character is deleted.
+            import termios
+            self.types(termios.tcgetattr(self.terminal)[6][termios.VERASE].decode() + "\n")
         self.until("--file\n")
         self.assertEqual(self.started.wait(120), 1)
         self.assertIn("jobos: the terminal may not have handed over the whole value",

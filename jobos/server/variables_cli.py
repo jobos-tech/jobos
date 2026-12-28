@@ -44,6 +44,10 @@ LINE_BYTES = 4095
 """How much of a line a terminal of Linux hands over. It drops what is typed beyond that, without a
 word."""
 
+MAC_LINE_BYTES = 1023
+"""The same for macOS. A longer line takes no key there, Enter neither. Once a character of it is
+deleted, Enter hands over this much."""
+
 NARROWED = ("Other accounts of this computer could read the directory of the records. It is closed "
             "to them now, because values lie in it.")
 UNSETTLED = ("A value that was replaced or removed can still be read in the files of the records, "
@@ -136,7 +140,11 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     get.set_defaults(run=guarded(_get))
 
     setting = env_actions.add_parser(
-        "set", help="set a variable, whose value is asked for or read from a file")
+        "set", help="set a variable, whose value is asked for or read from a file",
+        description=f"A terminal hands over no more than {LINE_BYTES:,} bytes of a typed value on "
+                    f"Linux and {MAC_LINE_BYTES:,} on macOS, where it then takes no key, not even "
+                    "Enter, until a character is deleted or the question is ended with Ctrl-C: a "
+                    "longer value goes in with --file.")
     setting.says = ("this takes a job, the name of a variable and the options above, and no value: "
                     "the list of running programs and the history of a shell would keep it. Leave "
                     "the value out to be asked for it, or name a file that holds it with --file")
@@ -505,10 +513,13 @@ def _typed(name: str) -> str:
     except UnicodeDecodeError:
         raise ValueError("what was typed did not arrive as text: put the value into a file and "
                          "name that with --file") from None
-    if len(value.encode("utf-8", "surrogatepass")) >= LINE_BYTES and not files.WINDOWS:
+    # A line that was full and from which more was deleted is shorter than this. It cannot be told
+    # from a whole value here.
+    most = MAC_LINE_BYTES if sys.platform == "darwin" else LINE_BYTES
+    if len(value.encode("utf-8", "surrogatepass")) >= most and not files.WINDOWS:
         raise ValueError("the terminal may not have handed over the whole value, because it takes "
-                         f"no more than {LINE_BYTES:,} bytes of a line: put the value into a file "
-                         "and name that with --file")
+                         f"no more than {most:,} bytes of a line: put the value into a file and "
+                         "name that with --file")
     # Windows hands over a character beyond the first 65,536 in two halves, which are joined here.
     return value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
 
