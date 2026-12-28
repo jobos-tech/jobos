@@ -12,7 +12,7 @@ from unittest import mock
 from jobos import files, paths
 from jobos.client import cli as client_cli
 from jobos.client import pairing
-from jobos.server import cli, deletion, run, text_pass
+from jobos.server import cli, clock, deletion, run, text_pass
 from tests.care_records_case import P, T0, Doing
 from tests.text_pass_case import SCREEN, WAIT, Reading
 from tests.test_text_pass import WithProcesses
@@ -305,9 +305,10 @@ class WhatAPersonIsTold(Reading):
     def said(self, answer: dict) -> tuple[str, str]:
         """What `jobos server delete` says of such a deletion before it and afterward, without
         the times."""
-        stretch = cli._span(answer["removed"]["from"], answer["removed"]["to"])
-        before = cli._planned(answer, self.ARGUMENTS, T0, T0 + 1)[0]
-        return tuple(said.replace(stretch, "THEN") for said in (before, cli._deleted(answer)))
+        by, gone = clock.by_zone("acme", None), (answer["removed"]["from"], answer["removed"]["to"])
+        before = cli._planned(answer, self.ARGUMENTS, by, T0, T0 + 1)[0]
+        return (before.replace(by.span(*gone, sure=True), "THEN"),
+                cli._deleted(answer, by).replace(by.span(*gone), "THEN"))
 
     def test_the_server_names_the_words_before_a_deletion_and_afterward(self):
         self.assertEqual(self.said(self.answer(3, 400_000)), (

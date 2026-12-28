@@ -12,8 +12,8 @@ from types import SimpleNamespace
 from jobos.server import cli as server_cli
 from jobos.server.clock import by_zone
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
-from tests.job_times_case import (BACK, CASE, FORWARD, HOUR, SAID, START, TimesCase, session,
-                                  shown, this_computer)
+from tests.job_times_case import (BACK, CASE, FORWARD, HOUR, OWN, SAID, START, TimesCase,
+                                  confirmed, session, shown, this_computer)
 from tests.test_clock import changed, clock, own_clock, zone_file, zones
 
 DAY = 24 * HOUR
@@ -22,9 +22,12 @@ WEST = CASE["west of UTC, back at 2:00"]
 
 class BeforeAJobHadAZone(TimesCase):
     def test_every_command_of_a_job_without_a_zone_prints_what_it_printed_before(self):
+        """But for the offsets in the question of `delete`."""
         self.lay()
         with this_computer():
             for line, printed in session():
+                if line.startswith("delete "):
+                    printed = confirmed(printed, OWN, said="")
                 with self.subTest(line=line):
                     self.assertEqual(self.run_line(line), printed)
 

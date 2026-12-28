@@ -13,6 +13,7 @@ to each clock of `clock_case`, and the records of the job can lie around the cha
 """
 
 import contextlib
+import dataclasses
 import json
 import math
 import os
@@ -43,6 +44,8 @@ AHEAD = HOUR
 CASE = {case.name: case for case in CASES}
 CHANGED = [case for case in CASES if case.change is not None]
 BACK, FORWARD = CASE["back at 3:00"], CASE["forward at 2:00"]
+OWN = dataclasses.replace(CASE["none"], before=AHEAD)
+"""The clock of the computer in the session, on the days of which that tells."""
 
 SAID = f"Times are acme's clock, {NOBODYS_ZONE}.\n"
 """The last line of what a command prints of the times of a job whose zone is known."""
@@ -135,6 +138,18 @@ def told(text: str, case, start: int = START, sure: bool = False) -> str:
     return _ALONE.sub(without_a_day, text)
 
 
+def listed(printed: str, case, start: int = START, said: str = SAID) -> str:
+    """What a command prints in place of a text of the session."""
+    return told(printed, case, start) + said
+
+
+def confirmed(printed: str, case, start: int = START, said: str = SAID) -> str:
+    """The same for `delete`. Each time that a person confirms has its offset, and the last of the
+    lines above the question says whose clock it is."""
+    plan, between, answered = printed.partition("...\n")
+    return told(plan, case, start, sure=True) + between + said + told(answered, case, start)
+
+
 @contextlib.contextmanager
 def this_computer():
     """This computer in the invented zone of the session: by the system where that has a zone for
@@ -193,11 +208,11 @@ class TimesCase(CommandCase):
         with zones({NOBODYS_ZONE: zone_file(case)}):
             yield
 
-    def goes_by_the_clock_of_the_job(self, *commands: str) -> None:
+    def goes_by_the_clock_of_the_job(self, *commands: str, says=listed) -> None:
         """That each of these commands of the session, typed by the clock of the job's zone, prints
-        by that clock what stands in the session, and under it whose clock it is. The computer has
-        another one. Where the clock of the zone changes, it does so in the hour that has something
-        of every kind.
+        by that clock what stands in the session, and whose clock it is, as `says` has the two. The
+        computer has another clock. Where that of the zone changes, it does so in the hour that has
+        something of every kind.
 
         A day is another stretch by another clock, so a line with `--day` is left out. So is one
         that was refused."""
@@ -213,7 +228,7 @@ class TimesCase(CommandCase):
                         continue
                     with self.subTest(case=name, line=line):
                         self.assertEqual(self.run_line(told(line, case, start)),
-                                         told(printed, case, start) + SAID)
+                                         says(printed, case, start))
 
     def goes_on_by_this_computers_clock(self, *commands: str) -> None:
         """That each of these commands prints what it printed before the job had a zone, where this

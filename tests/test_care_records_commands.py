@@ -26,14 +26,21 @@ OWN = clock.by_zone("acme", None)
 """The clock of a job without a time zone: this computer's own."""
 
 
-def at(moment: float, form: str = "%Y-%m-%d %H:%M:%S") -> str:
-    """A moment as this computer's clock shows it."""
-    return datetime.fromtimestamp(moment).strftime(form)
+def at(moment: float, form: str = "%Y-%m-%d %H:%M:%S", sure: bool = False) -> str:
+    """A moment as this computer's clock shows it, with `sure` as somebody confirms it: its offset
+    behind it."""
+    shown = datetime.fromtimestamp(moment)
+    if not sure:
+        return shown.strftime(form)
+    # Only the offset needs the zone, which Windows refuses to name for the first days of 1970.
+    shown = shown.astimezone()
+    return f"{shown.strftime(form)} {shown.isoformat()[-6:]}"
 
 
-def span(first: float, last: float) -> str:
+def span(first: float, last: float, sure: bool = False) -> str:
     same = at(first, "%Y-%m-%d") == at(last, "%Y-%m-%d")
-    return f"{at(first)} to {at(last, '%H:%M:%S') if same else at(last)}"
+    until = "%H:%M:%S" if same else "%Y-%m-%d %H:%M:%S"
+    return f"{at(first, sure=sure)} to {at(last, until, sure)}"
 
 
 class Keyboard(io.StringIO):
@@ -107,22 +114,24 @@ class ThePlan(CommandCase):
 
     def shown(self, *, records=(), days=(), wider="begins earlier") -> str:
         """The plan as it is printed."""
-        gone = (T0 + 8 * P, T0 + 15 * P - 1)
+        gone = span(T0 + 8 * P, T0 + 15 * P - 1, sure=True)
+        tower = span(T0 + 8 * P + 3, T0 + 9 * P, sure=True)
+        minute = "%Y-%m-%d %H:%M"
         lines = [
-            f"This deletes what was recorded for acme from {span(*gone)}: 8 recordings (2.0 MB) "
+            f"This deletes what was recorded for acme from {gone}: 8 recordings (2.0 MB) "
             "and the words read from them.",
             f"Whole recordings of five minutes are deleted, so it {wider} than you asked.",
             *sorted([
-                f"  laptop ({self.client.id})  {span(*gone)}  7 recordings (0.0 MB)",
-                f"  tower ({self.other.id})   {span(T0 + 8 * P + 3, T0 + 9 * P)}  1 recording "
+                f"  laptop ({self.client.id})  {gone}  7 recordings (0.0 MB)",
+                f"  tower ({self.other.id})   {tower}  1 recording "
                 "(2.0 MB), 1 without a known end"],
                 key=lambda line: self.order.index(line.split("(")[1].split(")")[0])),
             "A recording without a known end counts to the end of its five minutes.",
             "The transcripts of these meetings are deleted:",
-            f"  {self.longer['id']}  {at(T0 + 3 * P, '%Y-%m-%d %H:%M')} to "
-            f"{at(T0 + 9 * P, '%H:%M')}  laptop  made again from the sound that is left",
-            f"  {self.shorter['id']}  {at(T0 + 11 * P, '%Y-%m-%d %H:%M')} to "
-            f"{at(T0 + 16 * P, '%H:%M')}  laptop  not made again: what is left is no meeting",
+            f"  {self.longer['id']}  {at(T0 + 3 * P, minute, True)} to "
+            f"{at(T0 + 9 * P, '%H:%M', True)}  laptop  made again from the sound that is left",
+            f"  {self.shorter['id']}  {at(T0 + 11 * P, minute, True)} to "
+            f"{at(T0 + 16 * P, '%H:%M', True)}  laptop  not made again: what is left is no meeting",
             *records, *days,
             "These copies of the server's records keep what they hold of that time:",
             f"  {self.data / 'server.db.before-0.0.1'}",
@@ -224,7 +233,7 @@ class ThePlan(CommandCase):
                 status, out, _ = self.deletes(*self.words, "--client", named,
                                               keyboard=Keyboard("n"))
                 self.assertEqual(status, 1)
-                gone = span(T0 + 8 * P + 3, T0 + 9 * P)
+                gone = span(T0 + 8 * P + 3, T0 + 9 * P, sure=True)
                 self.assertTrue(out.startswith(
                     f"This deletes what tower recorded for acme from {gone}: 1 recording "
                     "(2.0 MB) and the words read from it.\nWhole recordings of five minutes are "
@@ -265,7 +274,7 @@ class ThePlan(CommandCase):
                     self.assertTrue(between, out)
                     self.assertTrue(again.startswith(
                         "This deletes what was recorded for acme from "
-                        f"{span(T0 + 8 * P, T0 + 15 * P + 7)}: 9 recordings (2.0 MB) and the "
+                        f"{span(T0 + 8 * P, T0 + 15 * P + 7, True)}: 9 recordings (2.0 MB) and the "
                         "words read from them.\n"
                         "Whole recordings of five minutes are deleted, so it begins earlier and "
                         "ends later than you asked.\n"), again)
@@ -394,9 +403,9 @@ class TheStretch(CommandCase):
         status, out, err = self.deletes(*self.stretch(first, last), keyboard=Keyboard("y"))
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(out, (
-            f"The server has no recording for acme from {span(first, last)}.\n{STAYS}\n{LATER}"
-            "\n\nIt cannot be undone. Go on? [y/N] Deleted: the server had no recording of that "
-            "time, and turns away what comes of it later.\n"))
+            f"The server has no recording for acme from {span(first, last, True)}.\n"
+            f"{STAYS}\n{LATER}\n\nIt cannot be undone. Go on? [y/N] Deleted: the server had no "
+            "recording of that time, and turns away what comes of it later.\n"))
         self.assertEqual(len(self.store.deletions()), 1)
 
     def test_the_recording_that_is_being_made_is_turned_away_as_the_plan_says(self):
@@ -413,23 +422,26 @@ class TheStretch(CommandCase):
         _, out, _ = self.deletes(*self.stretch(T0, T0 + 60), "--client", "laptop",
                                  keyboard=Keyboard("n"))
         self.assertTrue(out.startswith(f"The server has no recording of laptop for acme from "
-                                       f"{span(T0, T0 + 60)}.\n"), out)
+                                       f"{span(T0, T0 + 60, sure=True)}.\n"), out)
 
     def test_a_whole_recording_that_lies_in_the_stretch_makes_it_no_wider(self):
         self.deliver(self.client, T0 + 10, T0 + 20)
+        gone = span(T0 + 10, T0 + 20, sure=True)
         for first, last in ((T0, T0 + 60), (T0 + 10, T0 + 20)):
             with self.subTest(first=first - T0):
                 _, out, _ = self.deletes(*self.stretch(first, last), keyboard=Keyboard("n"))
                 self.assertTrue(out.startswith(
-                    f"This deletes what was recorded for acme from {span(T0 + 10, T0 + 20)}: 1 "
+                    f"This deletes what was recorded for acme from {gone}: 1 "
                     "recording (0.0 MB) and the words read from it.\n"
                     f"  laptop ({self.client.id})  "
-                    f"{span(T0 + 10, T0 + 20)}  1 recording (0.0 MB)\n"), out)
+                    f"{gone}  1 recording (0.0 MB)\n"), out)
 
     def test_a_stretch_over_midnight_is_shown_with_both_days(self):
         _, out, _ = self.deletes("--day", "2026-03-13", keyboard=Keyboard("n"))
-        self.assertTrue(out.startswith("The server has no recording for acme from 2026-03-13 "
-                                       "00:00:00 to 2026-03-14 00:00:00.\n"), out)
+        ends = [at(datetime(2026, 3, day).timestamp(), sure=True) for day in (13, 14)]
+        self.assertTrue(out.startswith("The server has no recording for acme from "
+                                       f"{ends[0]} to {ends[1]}.\n"), out)
+        self.assertEqual([end[:19] for end in ends], ["2026-03-13 00:00:00", "2026-03-14 00:00:00"])
 
 
 class TheServer(CommandCase):

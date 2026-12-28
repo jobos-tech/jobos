@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Collection, Iterable, Iterator
 
 from jobos import programs, ring
+from jobos.server import clock
 from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Client, Store
 
@@ -183,16 +184,19 @@ def absent(store: Store, job: str, at: int, clients: Collection[str] | None,
     """The error for a moment of which there is no picture, for the pairings `clients` or
     without them for every one: `not_kept` with the time of the deletion where a person had
     deleted what one of these computers recorded then, and otherwise `no_picture` with the
-    sentence `said`."""
+    sentence `said`. The time is by the clock of the job's time zone. The sentence stands alone, so
+    where there is no such clock, the time is in UTC and says so."""
     stands = computers(store.clients())
     asked = None if clients is None else {stands.get(client) for client in clients}
     deleted = [when for computer, when in _deleted(store, job, at, stands).items()
                if asked is None or computer in asked]
     if not deleted:
         return TimelineError("no_picture", said)
+    by = clock.of(store, job)
+    when = (by.written(max(deleted), "%Y-%m-%d at %H:%M") if by.known else
+            time.strftime("%Y-%m-%d at %H:%M UTC", time.gmtime(max(deleted))))
     return TimelineError("not_kept", "what was recorded at that time was deleted at a person's "
-                         f"word on {time.strftime('%Y-%m-%d at %H:%M', time.gmtime(max(deleted)))}"
-                         " UTC")
+                                     f"word on {when}")
 
 
 def holding(store: Store, job: str, at: int,
