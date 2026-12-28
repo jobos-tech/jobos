@@ -16,6 +16,10 @@ A recorder that writes a recording of the stretch is made to close it by a pause
 pause holds the deletion's identifier, so the loop can end it where the command is gone, and nobody
 ends the person's own with it.
 
+A recorder goes by the settings that it was started with. Where they name another directory by now,
+what it records is in neither of the places that a deletion looks into (`out_of_reach`). It is left
+there, and the deletion is not finished until the settings name that directory again.
+
 A stretch can have been deleted on the server alone. Its recordings are then removed here as they
 are about to be delivered. The list also names those of them that the system does not remove at
 once (`remove_named`).
@@ -194,14 +198,15 @@ def as_they_stand(dirs: paths.Dirs) -> list[Deletion]:
     """`entries` for a person who asks now, with `here` as a look at the recordings answers it. The
     entry says what was so when the deletion was last gone on with. Its recordings can have gone
     since: `jobos client leave --delete-recordings` deletes every one in the ring. And one can have
-    turned up. Where the ring is not found, no look answers it, and what the entry says stands. A
-    stretch to the present whose command is gone ends where `go_on` will let it end
-    (`_with_its_end`)."""
+    turned up. Those out of reach are still here as well (`out_of_reach`). Where the ring is not
+    found, no look answers it, and what the entry says stands. A stretch to the present whose
+    command is gone ends where `go_on` will let it end (`_with_its_end`)."""
     unknown = pairing.ring_unknown(dirs)
     kept = [entry if entry.last is not None or _at_work(entry) else
             replace(entry, last=entry.asked) for entry in entries(dirs)]
     return [replace(entry, here=entry.here and unknown is not None or bool(
-                held_for(dirs, entry, entry.shut)))
+                held_for(dirs, entry, entry.shut)
+                or out_of_reach(dirs, entry.first, entry.last, entry.shut)))
             for entry in kept]
 
 
@@ -321,6 +326,8 @@ class Cleared:
     """Those that a writer may have open."""
     failed: list[tuple[Held, OSError]]
     """Those that the system did not remove, each with its error."""
+    beyond: list[Held]
+    """Those that are `out_of_reach`."""
     unknown: str | None = None
     """Why nobody can tell what is still here, where the ring is not found
     (`pairing.ring_unknown`)."""
@@ -340,12 +347,21 @@ def held(dirs: paths.Dirs, first: int, last: int | None = None,
     no writer has a file open. Nor has one whose file does not tell it, and that one is treated as
     one that may be open.
     """
-    found = _in_the_ring(dirs, first, last, closed)
+    found = _in_a_ring(pairing.ring_dir(dirs), first, last, closed)
     for directory in _aside(dirs):
         # The name is the moment at which it was made and the job, with a hyphen between them.
         job = directory.name.partition("-")[2]
         found += _of(directory, ring.list_segments(directory), set(), first, last, job)
     return sorted(found, key=lambda one: (one.start, one.path.name))
+
+
+def out_of_reach(dirs: paths.Dirs, first: int, last: int | None = None,
+                 closed: bool = False) -> list[Held]:
+    """The recordings that hold a moment of the stretch, which is told as `held` is told it, and
+    that no deletion removes: those in the directory that the recorder records into while its
+    settings name another one (`pairing.earlier_ring`)."""
+    at = pairing.earlier_ring(dirs)
+    return [] if at is None else _in_a_ring(at, first, last, closed)
 
 
 def held_for(dirs: paths.Dirs, entry: Deletion, closed: bool = False) -> list[Held]:
@@ -366,8 +382,9 @@ def covered(dirs: paths.Dirs) -> set[str]:
     does not wait until the deletion leaves the list."""
     return {name for entry in entries(dirs)
             for name in (entry.names if entry.names is not None else
-                         [one.path.name for one in _in_the_ring(dirs, entry.first, entry.last,
-                                                                not entry.unfinished())])}
+                         [one.path.name for one in _in_a_ring(
+                             pairing.ring_dir(dirs), entry.first, entry.last,
+                             not entry.unfinished())])}
 
 
 def holds(dirs: paths.Dirs, name: str, ended: int | None) -> bool:
@@ -394,9 +411,7 @@ def _aside(dirs: paths.Dirs) -> list[Path]:
         return []
 
 
-def _in_the_ring(dirs: paths.Dirs, first: int, last: int | None,
-                 closed: bool = False) -> list[Held]:
-    root = pairing.ring_dir(dirs)
+def _in_a_ring(root: Path, first: int, last: int | None, closed: bool = False) -> list[Held]:
     segments = ring.list_segments(root)
     # They come oldest first, so the last of each track stands.
     newest = {segment.track: segment.name for segment in segments}
@@ -430,10 +445,10 @@ def being_written(found: list[Held]) -> bool:
 def _records_elsewhere(dirs: paths.Dirs) -> bool:
     """Whether the recorder that runs was started by other settings, into a ring that is looked at
     no more. It has none of the recordings open that are found by the settings of now, and
-    `run.closed_for_a_pause` would not see it close its own."""
-    at = os.path.realpath(pairing.recorder_dir(dirs))
-    return at not in (os.path.realpath(pairing.ring_dir(dirs)),
-                      os.path.realpath(dirs.data / "ring"))
+    `run.closed_for_a_pause`, which looks into the default ring as well, would not see it close its
+    own."""
+    at = pairing.earlier_ring(dirs)
+    return at is not None and os.path.realpath(at) != os.path.realpath(dirs.data / "ring")
 
 
 def delete(dirs: paths.Dirs, entry: Deletion) -> Cleared:
@@ -500,7 +515,8 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
 
     What is left is what a second look finds. Another program can have moved a recording since the
     first, as pairing a computer anew does. Where the ring is not found, neither look tells
-    anything, and the entry stays as it is for whoever finds it.
+    anything, and the entry stays as it is for whoever finds it. It also stays while something of
+    the stretch is out of reach (`out_of_reach`), and nobody has seen that closed.
     """
     closed = closed or entry.shut
     removed, failed = [], []
@@ -514,10 +530,11 @@ def clear(dirs: paths.Dirs, entry: Deletion, closed: bool) -> Cleared:
             failed.append((one, error))
     _forget_the_gone(dirs)
     left, unknown = held_for(dirs, entry, closed), pairing.ring_unknown(dirs)
+    beyond = out_of_reach(dirs, entry.first, entry.last, entry.shut)
     kept = [one for one in left if one.ended is None and not closed]
-    entry = note(dirs, entry, here=bool(left) or unknown is not None,
-                 shut=entry.shut or not kept and unknown is None)
-    return Cleared(entry, removed, kept, failed, unknown)
+    entry = note(dirs, entry, here=bool(left or beyond) or unknown is not None,
+                 shut=entry.shut or not kept and not beyond and unknown is None)
+    return Cleared(entry, removed, kept, failed, beyond, unknown)
 
 
 def remove_named(dirs: paths.Dirs, name: str) -> bool:
@@ -712,11 +729,13 @@ def _end_a_pause_left_behind(dirs: paths.Dirs, closed: bool) -> None:
 
     It ends too where the recorder could not end an encoder (`run.still_open_in_a_pause`): nothing
     would be recorded for as long as that one runs. The entry stays, and what it covers is removed
-    once the recorder has begun the next files."""
+    once the recorder has begun the next files. And it ends where the recorder records into another
+    directory than its settings name now: nobody sees it close its files there."""
     whose = pairing.whose_pause(dirs)
     if not pauses(whose):
         return
     entry = next((one for one in entries(dirs) if one.id == whose), None)
     if entry is None or not _at_work(entry) and (
-            closed or entry.shut or not entry.here or run.still_open_in_a_pause(dirs)):
+            closed or entry.shut or not entry.here or run.still_open_in_a_pause(dirs)
+            or pairing.earlier_ring(dirs) is not None):
         pairing.end_pause_of(dirs, whose)

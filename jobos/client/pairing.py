@@ -152,6 +152,18 @@ def recorder_dir(dirs: paths.Dirs) -> Path:
     return default if is_claimed(default) else named
 
 
+def earlier_ring(dirs: paths.Dirs) -> Path | None:
+    """The directory that the recorder records into, where its settings have been changed since its
+    start and name another one by now. For as long as they do, nothing of what it records there is
+    delivered or deleted. None where it records into the ring that they name, where it waits for its
+    ring and records nothing, and where no recorder runs."""
+    at = recorder_dir(dirs)
+    if os.path.realpath(at) == os.path.realpath(ring_dir(dirs)) or not is_claimed(at):
+        return None
+    status = files.read_json(at / "status.json")
+    return None if isinstance(status, dict) and status.get("ring_away") else at
+
+
 def ring_unknown(dirs: paths.Dirs) -> str | None:
     """Why it cannot be told whether the recordings of this computer are in `ring_dir`, in
     sentences that end with what the person can do. None where it can.

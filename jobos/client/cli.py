@@ -269,12 +269,13 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
     # Nobody is asked for something that cannot be written down.
     earlier = {one.id for one in deletions.entries(dirs)}
     known, found = pairing.load(dirs), deletions.held(dirs, first, last)
+    beyond = deletions.out_of_reach(dirs, first, last)
     lost = pairing.ring_unknown(dirs) is not None
-    if known is None and not found and not lost:
+    if known is None and not found and not beyond and not lost:
         print("This computer has no recording of that time, and it is not paired with a server "
               "that could have one. Nothing is to be deleted.")
         return 0
-    if not _agreed(_what_goes(found, first, last, known, now, lost), yes):
+    if not _agreed(_what_goes(found, first, last, known, now, lost, beyond), yes):
         return 1
     entry, refused, before = None, None, pairing.whose_pause(dirs)
     try:
@@ -342,10 +343,12 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
 
 
 def _what_goes(found: list[deletions.Held], first: int, last: int | None,
-               known: pairing.Pairing | None, now: int, lost: bool = False) -> str:
+               known: pairing.Pairing | None, now: int, lost: bool = False,
+               beyond: list[deletions.Held] | None = None) -> str:
     """What `jobos client delete` is about to delete of the stretch from `first` to `last`, and
     where. `found` is what this computer holds of it, and `lost` says that its ring is not found,
-    so that nobody can count what that holds.
+    so that nobody can count what that holds. `beyond` is what the recorder holds of it in another
+    directory (`deletions.out_of_reach`), which stays.
 
     A recording goes as a whole, so what is said to go is wider than what was asked. What is here
     tells how much wider for a computer that is not paired. A server has most of what is older than
@@ -360,7 +363,8 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
     ends = min(now, max([ends, *(one.until for one in found)]))
     to = "now" if ends == now else describe.moment(ends, now)
     here = (f"{_number(found)} here ({_size(sum(one.size for one in found))})" if found
-            else "no recordings here")
+            else "no recordings here" if not beyond
+            else "no recordings in the directory that the recorder's settings name now")
     if lost:
         there = "the recordings in its ring, which is not found now"
         here = f"{here} and {there}" if found else there
@@ -384,6 +388,10 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
     if wider:
         said.append(f"Whole recordings of five minutes are deleted, so it {' and '.join(wider)} "
                     "than you asked.")
+    if beyond:
+        said.append(f"It does not delete {_number(beyond)} of that time "
+                    f"({_size(sum(one.size for one in beyond))}) in {beyond[0].path.parent}, "
+                    "where the recorder records.")
     return " ".join([*said, "It cannot be undone."])
 
 
@@ -449,12 +457,20 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
         trouble.append(
             f"{names} could not be deleted. Nothing of {them} is sent, and the recorder deletes "
             f"{them} as soon as it can.")
+    if done.beyond:
+        one, at = len(done.beyond) == 1, done.beyond[0].path.parent
+        trouble.append(
+            f"{_number(done.beyond)} of that time {'is' if one else 'are'} not deleted. "
+            f"{'It is' if one else 'They are'} in {at}, where the recorder records: it was started "
+            "before its settings were changed, and a deletion looks into the directory that they "
+            f"name now. Name {at} as `root` in {dirs.config / 'recorder.json'} and give the same "
+            f"command once more, or remove the {'file' if one else 'files'} there by hand.")
     if done.unknown is not None:
         trouble.append(
             "what this computer recorded of that time can still be on it, because its ring is not "
             f"found now. {done.unknown} The deletion is written down: nothing of that time is "
             "sent, and the recorder deletes it once it finds the ring.")
-    elif done.entry.here and not done.kept and not done.failed:
+    elif done.entry.here and not (done.kept or done.failed or done.beyond):
         trouble.append(
             "something of that time is still on this computer. Nothing of it is sent, and the "
             "recorder deletes it as soon as it can.")
