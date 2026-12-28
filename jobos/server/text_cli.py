@@ -9,6 +9,9 @@ the answers, and with `--json` a command prints what the owner's request of the 
 What stood on a screen can be anything, and a computer gives itself its name. Both are printed the
 way `tasks_cli` prints the words of a chat: control characters are written out, so that nothing in
 them drives the terminal, and a line of a screen stands deeper than the lines of the command's own.
+
+The times are those of the job's clock (`jobos.server.clock`). `search` and `activity` say whose
+clock that is also where they print no time, because the stretch that was asked for is read by it.
 """
 
 from __future__ import annotations
@@ -17,7 +20,7 @@ import argparse
 import json
 import re
 import time
-from datetime import datetime
+from itertools import pairwise
 
 from jobos import paths
 from jobos.server import (clock, engines, run, tasks_cli, text_api, text_engines, text_search,
@@ -77,10 +80,12 @@ def _name_a_stretch(parser: argparse.ArgumentParser, otherwise: str) -> None:
                               f"(default: {otherwise})")
     stretch.add_argument("--from", dest="begin", metavar="MOMENT",
                          help="the stretch from this moment on, given as for "
-                              "`jobos server frame --at`")
+                              "`jobos server frame --at`: in the job's time, or with an offset "
+                              "as in 2026-03-14T10:17+00:00")
     stretch.add_argument("--day", help="a day such as 2026-03-14")
     parser.add_argument("--to", dest="end", metavar="MOMENT",
-                        help="with --from: where the stretch ends (default: now)")
+                        help="with --from: where the stretch ends, in the job's time, or with an "
+                             "offset as in 2026-03-14T10:17+00:00 (default: now)")
     parser.add_argument("--client", metavar="COMPUTER",
                         help="only the screens of this computer, by its name or its identifier")
 
@@ -100,9 +105,10 @@ def _search(args: argparse.Namespace) -> int:
     if not 1 <= args.limit <= MOST:
         raise ValueError(f"--limit is a whole number from 1 to {MOST}")
     now = int(time.time())
-    first, last = _stretch(args, now) or (None, None)
     question = " ".join(args.words)
     with tasks_cli._records(args.job) as store:
+        by = clock.of(store, args.job)
+        first, last = _stretch(args, now, by) or (None, None)
         settings, clients = run.command_settings(paths.dirs()), _asked_for(store, args)
         if args.json:
             return _print(text_api.found(store, args.job, settings, question, first, last, clients,
@@ -114,11 +120,11 @@ def _search(args: argparse.Namespace) -> int:
         read = text_search.progress(store, args.job, settings, now, first or 0, last, clients)
         names, stands = _names(store, args.job), store.screen_text.state()
     places = found["places"]
-    tasks_cli._say(_heading(args, question.split(), found, first, last))
+    tasks_cli._say(_heading(args, question.split(), found, by, first, last))
     if places:
         tasks_cli._say()
     for place in places:
-        tasks_cli._say(f"{_cli()._span(place['from'], place['to'])}  {names[place['client']]}  "
+        tasks_cli._say(f"{by.span(place['from'], place['to'])}  {names[place['client']]}  "
                        f"{tasks_cli._line(place['title'])}")
         for line in place["lines"]:
             tasks_cli._say(QUOTED + tasks_cli._line(line["text"]))
@@ -129,16 +135,17 @@ def _search(args: argparse.Namespace) -> int:
     if found["next"]:
         tasks_cli._say(f"There are older ones: ask again with --next {found['next']}")
     if read["reading"]["sentence"]:
-        tasks_cli._say(text_engines.standing(settings, stands))
+        tasks_cli._say(text_engines.standing(settings, stands, by))
     for name, numbers, its in _by_name(read, names):
-        tasks_cli._say(_how_far(name, numbers, its, args.job, settings, first is not None))
+        tasks_cli._say(_how_far(name, numbers, its, args.job, settings, by, first is not None))
     if places:
         # A name can be one that a shell would take apart, and one that two computers share.
         client = places[0]["client"]
         named = names[client] if _PLAIN.fullmatch(names[client]) else client
         tasks_cli._say("See the first of these screens with:")
         tasks_cli._say(f"jobos server frame {args.job} --client {named} --at "
-                       f"{_moment(places[0]['at'])}")
+                       f"{_moment(places[0]['at'], by)}")
+    tasks_cli._say_whose(by)
     return 0
 
 
@@ -146,11 +153,11 @@ def _activity(args: argparse.Namespace) -> int:
     if args.last is args.begin is args.day is args.end is None:
         args.last = "1h"
     now = int(time.time())
-    first, last = _stretch(args, now)
     with tasks_cli._records(args.job) as store:
+        by = clock.of(store, args.job)
+        first, last = _stretch(args, now, by)
         settings, clients = run.command_settings(paths.dirs()), _asked_for(store, args)
-        answer = text_api.told(store, args.job, settings, first, last, now,
-                               time.localtime(last).tm_gmtoff // 60, clients)
+        answer = _told(store, args.job, settings, first, last, now, by, clients)
         stands = store.screen_text.state()
     if args.json:
         return _print(answer)
@@ -167,7 +174,8 @@ def _activity(args: argparse.Namespace) -> int:
             tasks_cli._say(tasks_cli._escaped(row))
     if answer["reading"]["sentence"]:
         tasks_cli._say()
-        tasks_cli._say(text_engines.standing(settings, stands))
+        tasks_cli._say(text_engines.standing(settings, stands, by))
+    tasks_cli._say_whose(by)
     return 0
 
 
@@ -178,14 +186,15 @@ def _text(args: argparse.Namespace) -> int:
             engine, sentence = text_engines.choose(settings)
             return _print({"engine": text_engines.named(engine) if engine else None,
                            "sentence": sentence})
-        tasks_cli._say(text_engines.standing(settings, None))
+        tasks_cli._say(text_engines.standing(settings, None, clock.by_zone("", None)))
         return 0
     with tasks_cli._records(args.job) as store:
+        by = clock.of(store, args.job)
         read = text_search.progress(store, args.job, settings, int(time.time()))
         names, stands = _names(store, args.job), store.screen_text.state()
     if args.json:
         return _print(read)
-    tasks_cli._say(text_engines.standing(settings, stands))
+    tasks_cli._say(text_engines.standing(settings, stands, by))
     if not read["computers"]:
         tasks_cli._say(_nobody(args.job))
     days = text_search.back_days(settings)
@@ -194,6 +203,8 @@ def _text(args: argparse.Namespace) -> int:
     wide = max((len(name) for name, _, _ in computers), default=0)
     for name, numbers, its in computers:
         tasks_cli._say(f"{name:{wide}}  {_counts(numbers, its, since, args.job, settings)}")
+    if stands and stands["sentence"]:       # Since when that is so is the one time printed here.
+        tasks_cli._say_whose(by)
     return 0
 
 
@@ -205,13 +216,14 @@ def _cli():
     return cli
 
 
-def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int] | None:
-    """The stretch that a command names, cut at now, and None where it names none."""
+def _stretch(args: argparse.Namespace, now: int, by: clock.Clock) -> tuple[int, int] | None:
+    """The stretch that a command names by the clock of the job, cut at now, and None where it names
+    none."""
     if args.end is not None and args.begin is None:
         args.refuse("--to goes with --from")
     if args.last is args.begin is args.day is None:
         return None
-    return _cli()._asked_stretch(args, now, clock.by_zone(args.job, None), cut=True)
+    return _cli()._asked_stretch(args, now, by, cut=True)
 
 
 def _asked_for(store: Store, args: argparse.Namespace) -> list[str] | None:
@@ -221,6 +233,30 @@ def _asked_for(store: Store, args: argparse.Namespace) -> list[str] | None:
 
 def _paired(store: Store, job: str) -> list[Client]:
     return [client for client in store.clients() if client.job == job]
+
+
+def _told(store: Store, job: str, settings: dict, first: int, last: int, now: int,
+          by: clock.Clock, clients: list[str] | None) -> dict:
+    """What stood on the screens in a stretch, as the request `activity` answers it
+    (`text_api.told`), with the text by the clock of the job.
+
+    One text has one offset from UTC for all of its times, and does not say which. So a stretch in
+    which the clock changes is asked for in two, and the two texts stand under each other. A line
+    above each says from when to when it goes, with the offset. A text in which a time comes twice
+    has that line as well."""
+    whole = text_api.told(store, job, settings, first, last, now, by.offset(first) // 60, clients)
+    parts = list(pairwise([first, *by.turns(first, last), last]))
+    if len(parts) == 1 and not by.twice(first) and not by.twice(last - 1):
+        return whole
+    told = []
+    for begins, ends in parts:
+        text = text_api.told(store, job, settings, begins, ends, now, by.offset(begins) // 60,
+                             clients)["text"]
+        if text:
+            # With its last second and not its end, which can be the moment at which the clock
+            # changes and shows another time already.
+            told.append(f"{by.span(begins, ends - 1, sure=True)}:\n{text}")
+    return {**whole, "text": "\n".join(told)}
 
 
 # What is said
@@ -248,12 +284,12 @@ def _by_name(read: dict, names: dict[str, str]) -> list[tuple[str, dict, dict]]:
                    zip(read["computers"], read["reading"]["computers"])), key=lambda one: one[0])
 
 
-def _heading(args: argparse.Namespace, words: list[str], found: dict, first: int | None,
-             last: int | None) -> str:
+def _heading(args: argparse.Namespace, words: list[str], found: dict, by: clock.Clock,
+             first: int | None, last: int | None) -> str:
     """The first line of an answer to a search: how often the words stood on a screen."""
     said = engines._and([f'"{tasks_cli._line(word)}"' for word in words])
     together = " together" if len(words) > 1 else ""
-    within = f" from {_cli()._span(first, last)}" if first is not None else ""
+    within = f" from {by.span(first, last)}" if first is not None else ""
     count = len(found["places"])
     if not count:
         whose = tasks_cli._line(args.client) if args.client else args.job
@@ -270,7 +306,8 @@ def _heading(args: argparse.Namespace, words: list[str], found: dict, first: int
     return f"{stood} {count} times{within}, the newest first:"
 
 
-def _how_far(name: str, numbers: dict, its: dict, job: str, settings: dict, within: bool) -> str:
+def _how_far(name: str, numbers: dict, its: dict, job: str, settings: dict, by: clock.Clock,
+             within: bool) -> str:
     """The sentence after a search that says how far the screen of a computer is read. `within` says
     whether the search was about a stretch."""
     if not numbers["recordings"]:
@@ -290,7 +327,7 @@ def _how_far(name: str, numbers: dict, its: dict, job: str, settings: dict, with
     if its["read_from"] is None:
         return (f"The screen of {name} is not read: there {'is' if missing[0][0] == 1 else 'are'} "
                 f"{engines._and(said)}.")
-    return (f"The screen of {name} is read from {_cli()._span(its['read_from'], its['read_to'])}"
+    return (f"The screen of {name} is read from {by.span(its['read_from'], its['read_to'])}"
             f"{', but for ' + engines._and(said) if said else ''}.")
 
 
@@ -320,8 +357,8 @@ def _nobody(job: str) -> str:
             f"{job}")
 
 
-def _moment(at: float) -> str:
-    """A moment as `jobos server frame --at` takes it, to the thousandth of a second. An hour comes
-    twice when the clocks are set back, and the second one needs its distance from UTC."""
-    local = datetime.fromtimestamp(at)
-    return (local.astimezone() if local.fold else local).isoformat(timespec="milliseconds")
+def _moment(at: float, by: clock.Clock) -> str:
+    """A moment as `jobos server frame --at` takes it, to the thousandth of a second. It is one word
+    also for a time that comes twice, which has its offset."""
+    exact = f".{by.at(at).microsecond // 1000:03}"
+    return by.written(at, f"%Y-%m-%dT%H:%M:%S{exact}").replace(" ", "")

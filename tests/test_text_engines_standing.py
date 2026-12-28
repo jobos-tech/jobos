@@ -6,8 +6,11 @@ from datetime import datetime
 from unittest import mock
 
 from jobos import programs
-from jobos.server import engines, text_engines
+from jobos.server import clock, engines, text_engines
 from tests import test_text_engines_seam as seam
+
+OWN = clock.by_zone("acme", None)
+"""The clock of a job without a time zone: this computer's own."""
 
 SOURCE = "https://example.com/user/jobos/archive/refs/heads/main.tar.gz"
 NOT_READ = "The words on the screen are not read: "
@@ -38,7 +41,7 @@ class Case(seam.Case):
             self.addCleanup(patch.stop)
 
     def standing(self, state=None, engine=None, **more):
-        return text_engines.standing(seam.settings(engine, **more), state)
+        return text_engines.standing(seam.settings(engine, **more), state, OWN)
 
 
 class NotRead(Case):

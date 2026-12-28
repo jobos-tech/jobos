@@ -770,15 +770,6 @@ def _deletions(args: argparse.Namespace) -> int:
     return 0
 
 
-def _span(first: float, last: float, form: str = "%H:%M:%S") -> str:
-    """A stretch of time as this computer's clock shows it, with the day of its end where that
-    is another one."""
-    # Not by `_local`: a stretch can begin with 1970, and Windows has no such time with a zone.
-    start, end = datetime.fromtimestamp(first), datetime.fromtimestamp(last)
-    until = form if start.date() == end.date() else f"%Y-%m-%d {form}"
-    return f"{start.strftime(f'%Y-%m-%d {form}')} to {end.strftime(until)}"
-
-
 def _counted(count: int, noun: str) -> str:
     return f"{count} {noun}{'' if count == 1 else 's'}"
 

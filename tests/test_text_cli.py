@@ -15,8 +15,9 @@ from unittest import mock
 from urllib.parse import urlencode
 
 from jobos import cli, files, paths
-from jobos.server import engines, text_cli, text_engines
+from jobos.server import clock, engines, text_cli, text_engines
 from tests import text_digest_hour as hour
+from tests.clock_case import signed
 from tests.text_search_case import FAILED, P, T0, WAITS, Served, line
 
 HOUR = 3600
@@ -302,7 +303,7 @@ class Search(CommandCase):
     def test_a_moment_in_the_hour_that_comes_twice_has_its_distance_from_utc(self):
         back = int(datetime(2026, 10, 25, 1, tzinfo=timezone.utc).timestamp())
         with clocks_that_change():
-            for moment, said in ((back - 1800, "2026-10-25T01:30:00.204"),
+            for moment, said in ((back - 1800, f"2026-10-25T01:30:00.204{signed(HOUR)}"),
                                  (back + 1800, "2026-10-25T01:30:00.204+00:00"),
                                  (back + 5400, "2026-10-25T02:30:00.204")):
                 with self.subTest(said=said):
@@ -349,7 +350,7 @@ class Activity(CommandCase):
                          self.printed("activity", "acme", "--last", "1h"))
 
     @unittest.skipUnless(hasattr(time, "tzset"), "this system has no zone for one program alone")
-    def test_its_times_are_those_of_this_computers_clock_at_the_end_of_the_stretch(self):
+    def test_its_times_are_those_of_this_computers_clock(self):
         june = int(datetime(2026, 6, 14, 14, tzinfo=timezone.utc).timestamp())
         self.shown(june, (0, "in June"), ended=june + 300)
         with clocks_that_change():
@@ -361,7 +362,11 @@ class Activity(CommandCase):
             begins = int(datetime(2026, 3, 29, 0, 30, tzinfo=timezone.utc).timestamp())
             self.now = begins + 3 * HOUR
             out = self.printed("activity", "acme", "--from", str(begins))
-            self.assertEqual(out, ["01:30:00 to 04:30:00  (no recording of the screen)"])
+            self.assertEqual(out, [
+                "2026-03-29 00:30:00 +00:00 to 01:59:59 +00:00:",
+                "00:30:00 to 02:00:00  (no recording of the screen)",
+                f"2026-03-29 03:00:00 {signed(HOUR)} to 04:29:59 {signed(HOUR)}:",
+                "03:00:00 to 04:30:00  (no recording of the screen)"])
 
     def test_what_stood_on_a_screen_drives_no_terminal(self):
         self.shown(T0 + 1300, (0, ["Notes", "a bell\x07 and\x1b[2J"]), ended=T0 + 1500)
@@ -446,7 +451,7 @@ class Text(CommandCase):
                              {"engine": "rapidocr 3.10.1", "sentence": None})
             self.there = False
             [said] = self.printed("text")
-            self.assertEqual(said, text_engines.standing({}, None))
+            self.assertEqual(said, text_engines.standing({}, None, clock.by_zone("acme", None)))
             self.assertIn("no text recognition is installed. Install it with: ", said)
             answer = json.loads("\n".join(self.printed("text", "--json")))
             self.assertEqual(answer, {"engine": None, "sentence": text_engines.choose({})[1]})

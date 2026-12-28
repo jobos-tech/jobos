@@ -197,12 +197,15 @@ class Clock:
         offsets = dict.fromkeys((self.offset(wall - FURTHEST), self.offset(wall + FURTHEST)))
         return [wall - offset for offset in offsets if self.offset(wall - offset) == offset]
 
+    def twice(self, seconds: float) -> bool:
+        """Whether the clock shows the time of a moment at another moment as well."""
+        return len(self.moments(int(seconds) + self.offset(seconds))) > 1
+
     def written(self, seconds: float, form: str = "%Y-%m-%d %H:%M:%S", sure: bool = False) -> str:
         """A moment as it is printed. Its offset stands behind a time that comes twice, and with
         `sure` behind every time."""
-        offset = self.offset(seconds)
-        twice = len(self.moments(int(seconds) + offset)) > 1
-        return self.at(seconds).strftime(form) + (f" {_signed(offset)}" if sure or twice else "")
+        offset = f" {_signed(self.offset(seconds))}" if sure or self.twice(seconds) else ""
+        return self.at(seconds).strftime(form) + offset
 
     def span(self, first: float, last: float, form: str = "%H:%M:%S", sure: bool = False) -> str:
         """A stretch of time as it is printed, with the day of its end where that is another one.

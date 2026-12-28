@@ -63,12 +63,11 @@ import operator
 import os
 import re
 import struct
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Collection, Iterable, Mapping
 
 from jobos import entrypoints, files, paths, programs
-from jobos.server import engines
+from jobos.server import clock, engines
 from jobos.server.store import Client
 
 log = logging.getLogger("jobos.server.text_engines")
@@ -671,15 +670,16 @@ def named(engine: Engine) -> str:
     return " ".join(filter(None, [engine.name, engine.model]))
 
 
-def standing(settings: dict, state: dict | None) -> str:
+def standing(settings: dict, state: dict | None, by: clock.Clock) -> str:
     """How the reading of the words on the screen stands, as sentences for a person: that it is
     turned off, that the engine cannot be used and why, since when the reading has failed and why,
     or with what the words are read.
 
     `state` is what the server's records hold of the reading, None where it never began: `engine`,
     as `named` gives it, `sentence`, which is None where the reading works, and `since`, the
-    moment in seconds since 1970. What the settings ask for now goes before it. A sentence in it
-    is told whatever engine it is about, because the server reads its settings when it starts.
+    moment in seconds since 1970, which is told by the clock `by`. What the settings ask for now
+    goes before it. A sentence in it is told whatever engine it is about, because the server reads
+    its settings when it starts.
     """
     if _asked(settings) == OFF:
         return ("Reading the words on the screen is turned off: `screen_text.engine` is `off` in "
@@ -691,9 +691,8 @@ def standing(settings: dict, state: dict | None) -> str:
     if engine is None:
         return f"The words on the screen are not read: {sentence}"
     if state and state["sentence"]:
-        since = datetime.fromtimestamp(state["since"])
-        return (f"The words on the screen are not read since {since:%Y-%m-%d %H:%M}: "
-                f"{state['sentence']}")
+        return ("The words on the screen are not read since "
+                f"{by.written(state['since'], '%Y-%m-%d %H:%M')}: {state['sentence']}")
     share = options(settings).get("share")
     much = "a quarter" if share == SHARE or type(share) is not int else f"{share} percent"
     return f"The words on the screen are read with {named(engine)}, at {much} of one processor."

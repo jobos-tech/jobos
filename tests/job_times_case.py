@@ -97,6 +97,14 @@ def shown(case, moment: float, form: str = "%Y-%m-%d %H:%M:%S", sure: bool = Fal
     return f"{text[:-6]} {text[-6:]}" if sure or comes_twice(case, moment) else text[:-6]
 
 
+def span(case, first: int, last: int, sure: bool = False) -> str:
+    """A stretch as a command has to print it by the clock of a case, with the day of its end where
+    that is another one."""
+    same = shown(case, first, "%Y-%m-%d")[:10] == shown(case, last, "%Y-%m-%d")[:10]
+    form = "%H:%M:%S" if same else "%Y-%m-%d %H:%M:%S"
+    return f"{shown(case, first, sure=sure)} to {shown(case, last, form, sure)}"
+
+
 def told(text: str, case, start: int = START, sure: bool = False) -> str:
     """A text of the session as it has to read where the job goes by the clock of a case and its
     records begin at `start`."""

@@ -15,7 +15,7 @@ from jobos.server import timeline
 from jobos.server.clock import by_zone
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
 from tests.job_times_case import (BACK, CASE, FORWARD, HOUR, OWN, SAID, START, TimesCase,
-                                  confirmed, session, shown, this_computer)
+                                  comes_twice, confirmed, session, shown, this_computer)
 from tests.test_clock import changed, clock, own_clock, zone_file, zones
 
 DAY = 24 * HOUR
@@ -83,6 +83,21 @@ class TheClockByItsZone(unittest.TestCase):
             by = by_zone("acme", None)
             self.assertEqual((by.job, by.name, by.known, by.said()), ("acme", None, False, ""))
             self.assertEqual(by.written(START, sure=True), FORWARD.written(START))
+
+
+class ATimeThatComesTwice(unittest.TestCase):
+    def test_the_clock_says_of_each_moment_whether_its_time_comes_twice(self):
+        for case in CASES:
+            by = clock(case.offset)
+            for moment in range(case.begins - HOUR, case.ends + HOUR, 60):
+                if by.twice(moment) is not comes_twice(case, moment):
+                    self.fail(f"{case.name}: {moment}")
+            if case.change is not None:
+                for away in (-HOUR, -1, 0, HOUR - 1):
+                    for part in (0, 0.5):
+                        moment = case.change + away + part
+                        with self.subTest(case=case.name, moment=moment):
+                            self.assertIs(by.twice(moment), comes_twice(case, moment))
 
 
 class AtTheEndsOfTheCalendar(TimesCase):
