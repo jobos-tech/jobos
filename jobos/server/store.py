@@ -653,6 +653,10 @@ class Store:
             values.append(track)
         return [dict(row) for row in self._all(query + " ORDER BY start, track, client", values)]
 
+    def newest(self, job: str) -> int | None:
+        """When the newest segment of the job begins, and None for a job without one."""
+        return self._one("SELECT MAX(start) FROM segments WHERE job = ?", (job,))[0]
+
     def arrived(self, after: int, limit: int, job: str | None = None,
                 track: str | None = None) -> list[dict]:
         """The segments whose arrival is larger than `after`, the oldest arrival first and
@@ -727,12 +731,16 @@ class Store:
                 (client, name, job, start, sha256, measured.get("far"), measured.get("near"),
                  measured.get("seconds"), self.clock()))
 
-    def sound(self, client: str, since: int) -> list[dict]:
-        """What was measured of the client's sound segments that begin at or after `since`,
-        oldest first."""
-        rows = self._all("SELECT name, start, sha256, far, near, seconds FROM sound "
-                         "WHERE client = ? AND start >= ? ORDER BY start, name", (client, since))
-        return [dict(row) for row in rows]
+    def sound(self, client: str, since: int, until: int | None = None) -> list[dict]:
+        """What was measured of the client's sound segments that begin at or after `since`, and
+        before `until` where that is given, oldest first."""
+        query = ("SELECT name, start, sha256, far, near, seconds FROM sound "
+                 "WHERE client = ? AND start >= ?")
+        values: list[Any] = [client, since]
+        if until is not None:
+            query += " AND start < ?"
+            values.append(until)
+        return [dict(row) for row in self._all(query + " ORDER BY start, name", values)]
 
     def sound_clients(self) -> list[dict]:
         """The clients whose meetings have to be worked out again: those with a measurement

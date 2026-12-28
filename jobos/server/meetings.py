@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Callable, Collection
 
 from jobos import programs, ring
-from jobos.server import engines
+from jobos.server import engines, timeline
 from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store
 
@@ -221,6 +221,54 @@ def sounding(rows: list[dict]) -> list[int]:
         total[1] += row["seconds"]
     return sorted(period for period, (far, seconds) in heard.items()
                   if level > 0 and far * PERIOD > level * FACTOR * seconds)
+
+
+def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]:
+    """For each pairing what its sound files of `[start, end)` hold, as spans `[from, to, word]` in
+    the order of time: `speech`, `quiet`, or `unheard` for a file that was not measured and for
+    every file while no silence is known to hold it against. A pairing without such a file is left
+    out.
+
+    Each pairing is judged by its own measurements, those of the range and of `WINDOW` to both sides
+    of it. A span goes from the start of a file to the end of its recording, or of its period where
+    nobody said when the recording ended, but not past the start of the next file and not out of the
+    stretch in which it was recorded. Neighbors with one word are one span.
+    """
+    # No file that began before that has a moment of the range.
+    first = start - PERIOD - ring.LATE_SECONDS
+    files: dict[str, list[dict]] = {}
+    for segment in store.segments(job, first, end, ring.AUDIO):
+        files.setdefault(segment["client"], []).append(segment)
+    stretches = timeline.stretches(store, job, first, end)
+    spans = {}
+    for client, own in files.items():
+        rows = store.sound(client, start - WINDOW, end + WINDOW)
+        known, loud = floor(rows) > 0, set(sounding(rows))
+        # What was measured of other bytes, before the computer sent the file again, is not its own.
+        measured = {(row["name"], row["sha256"]) for row in _measured(rows)}
+        found: list[list] = []
+        for segment, following in zip(own, [*(one["start"] for one in own[1:]), end]):
+            begins, ended = segment["start"], segment["ended"]
+            # The stretch of the file is the last one that had begun by then. There is none where
+            # the file was deleted after the first question to the records.
+            recorded = max((stretch["end"] for stretch in stretches
+                            if stretch["client"] == client and stretch["start"] <= begins),
+                           default=begins)
+            last = min(ring.period_end(begins) if ended is None else ended, recorded, following)
+            begins = max(begins, start)
+            if last <= begins:
+                continue
+            if not known or (segment["name"], segment["sha256"]) not in measured:
+                word = "unheard"
+            else:
+                word = "speech" if segment["start"] // PERIOD in loud else "quiet"
+            if found and found[-1][2] == word and begins - found[-1][1] <= ring.LATE_SECONDS:
+                found[-1][1] = last
+            else:
+                found.append([begins, last, word])
+        if found:
+            spans[client] = found
+    return spans
 
 
 def runs(periods: list[int]) -> list[tuple[int, int]]:

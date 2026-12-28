@@ -21,7 +21,9 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/segments        the recordings, in the order of time; with
                                               `after`, those above that arrival in the order
                                               of their arrival, `limit` of them at most
-    GET  /v1/owner/jobs/<job>/timeline        stretches of recording
+    GET  /v1/owner/jobs/<job>/timeline        stretches of recording; with `sound=1`, for a
+                                              range, also where its sound has speech, and when
+                                              the job's newest recording begins
     GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG: at a whole
                                               second, or with a fraction such as `.204` or
                                               `.000` at exactly that moment, which gives the
@@ -429,9 +431,18 @@ class Service:
         return {"segments": self.store.arrived(after, limit, job, track)}
 
     def timeline(self, job: str, query: dict[str, list[str]]) -> dict:
+        """The stretches of a job. With `sound=1` also what the sound files of the range hold
+        (`meetings.heard`), and under `newest` when the newest recording of the job begins."""
         self.store.job(job)
-        return {"stretches": timeline.stretches(self.store, job, _number(query, "start"),
-                                                _number(query, "end"))}
+        start, end = _number(query, "start"), _number(query, "end")
+        answer = {"stretches": timeline.stretches(self.store, job, start, end)}
+        if query.get("sound") != ["1"]:
+            return answer
+        if start is None or end is None:
+            raise Refusal(400, "bad_query", "sound=1 is asked for a range: give start and end too, "
+                                            "in seconds since 1970")
+        return {**answer, "sound": meetings.heard(self.store, job, start, end),
+                "newest": self.store.newest(job)}
 
     def frame(self, job: str, query: dict[str, list[str]]) -> bytes:
         self.store.job(job)
