@@ -1235,13 +1235,40 @@ class InATerminal(Signing):
             self.assertNotIn(text, self.shown)
         self.assertEqual(self.world.settings()["model.provider"], CHATGPT)
 
-    def test_ctrl_c_reaches_the_program_and_jobos_alike(self):
-        started = self.open("sign-in", "chatgpt")
-        self.until("Waiting for sign-in...")
+    def test_ctrl_c_ends_the_sign_in_with_one_sentence_and_without_errors_of_hermes(self):
+        """Nor is Hermes waited for, which does not hear it."""
+        for word, waits in (("chatgpt", "Waiting for sign-in..."),
+                            ("grok", "Waiting for approval")):
+            with self.subTest(plan=word):
+                started = self.open("sign-in", word, outlives=True,
+                                    first=f"accounts.talk.GRACE = {2 * WAIT}")
+                self.until(waits)
+                self.waits("auth add")
+                self.left += self.programs()
+                self.types("\x03")
+                self.until("Nothing was changed.\n")
+                self.assertEqual(self.shown.partition("^C")[2],
+                                 "\njobos: The sign-in was canceled. Nothing was changed.\n")
+                self.assertEqual(started.wait(WAIT), 130)
+                self.is_gone(*self.programs())
+                (self.tmp / "waits.json").unlink()
+
+    def test_claudes_program_hears_ctrl_c_itself(self):
+        self.world.install("claude")
+        started = self.open("sign-in", "claude", "--yes")
+        self.until("Paste code here if prompted > ")
+        self.waits("auth login")
         self.types("\x03")
-        self.until("The sign-in was canceled. Nothing was changed.")
+        self.until("Login canceled.\n\njobos: The sign-in was canceled.")
         self.assertEqual(started.wait(WAIT), 130)
-        self.is_gone(int(self.world_program()))
+
+    def test_on_windows_hermes_hears_ctrl_c_itself(self):
+        started = self.open("sign-in", "chatgpt", first="accounts.WINDOWS = True")
+        self.until("Waiting for sign-in...")
+        self.waits("auth add")
+        self.types("\x03")
+        self.until("Login canceled.\n\njobos: The sign-in was canceled. Nothing was changed.")
+        self.assertEqual(started.wait(WAIT), 130)
 
     def test_a_program_in_the_terminal_is_ended_when_the_time_is_over(self):
         started = self.open("sign-in", "chatgpt", first="accounts.SIGN_IN_SECONDS = 2",

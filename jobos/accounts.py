@@ -1099,8 +1099,13 @@ class _SignIn:
 
     def _in_the_terminal(self, command: list[str], env: dict[str, str]) -> int:
         """Run the program with the terminal of this command, and return its status. What it shows
-        and what is typed is between it and the person, and Ctrl-C reaches it as well."""
-        child = subprocess.Popen(command, env=env)
+        and what is typed is between it and the person.
+
+        Ctrl-C reaches it as well, and Claude's program has its own last word then. Hermes can
+        answer it with a page of Python's errors, so it is started to ignore it, and JobOS ends
+        it. Such a start is one of Linux and macOS: on Windows Hermes hears Ctrl-C too."""
+        hears = WINDOWS or self.plan is CLAUDE
+        child = subprocess.Popen(command, env=env, preexec_fn=None if hears else _ignore_ctrl_c)
         try:
             while True:
                 try:
@@ -1108,8 +1113,9 @@ class _SignIn:
                 except subprocess.TimeoutExpired:
                     self._go_on()
         except KeyboardInterrupt:
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                child.wait(talk.GRACE)          # it was told as well, and has its own last word
+            if hears:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    child.wait(talk.GRACE)
             raise
         finally:
             talk.end_gently(child)
@@ -1293,6 +1299,11 @@ class _SignIn:
         return self._stopped("no_answer", (
             f"You are signed in to {self.plan.name}, but the agent got no answer on it: {why}."),
             to_do, command, LEFT, besides)
+
+
+def _ignore_ctrl_c() -> None:
+    """What a program does before it begins that is to ignore Ctrl-C, with all that it starts."""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
 
 
 def _span(seconds: float) -> str:

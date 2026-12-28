@@ -236,9 +236,16 @@ class Player:
                   f"priority={number - 1} manual:device_code {marker}".rstrip())
 
     def auth_add(self, provider, *words):
+        """At Ctrl-C it takes its leave from ChatGPT with a word, and from Grok with the errors of
+        Python."""
         print(self.play["shows"] or DEVICE[provider])
         self.start_another()
-        decided = self.decided()
+        try:
+            decided = self.decided()
+        except KeyboardInterrupt:
+            if provider == GROK:
+                raise
+            decided = "canceled"
         if decided == "canceled":
             fail("Login canceled.", 130)
         if decided == "refused":
@@ -348,8 +355,13 @@ class Player:
         threading.Thread(target=read_codes, daemon=True).start()
         write(self.top / "waits.json", " ".join(words))
         until = time.monotonic() + 60
-        while not (self.top / "go").exists() and not typed and time.monotonic() < until:
-            time.sleep(0.02)
+        try:
+            while not (self.top / "go").exists() and not typed and time.monotonic() < until:
+                time.sleep(0.02)
+        except KeyboardInterrupt:
+            time.sleep(0.3)
+            print("\nLogin canceled.", flush=True)
+            os._exit(130)
         if not self.play["checks"]:
             time.sleep(60)
         if typed and typed[0].strip() != self.play["claude_code"]:
