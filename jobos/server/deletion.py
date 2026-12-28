@@ -17,8 +17,8 @@ recordings is being read, the process that reads it is ended, and the pictures t
 go (`text_pass.Pass.forget`).
 
 Last go the pictures that were made of these recordings and lie outside of the archive: those
-that the job's agent looked at, where it runs under the server's account, the one that
-`jobos setup` showed, and what a server that was killed had made to be played.
+that the job's agent looked at, where it has the server's account and temporary directory, the
+one that `jobos setup` showed, and what a server that was killed had made to be played.
 
 The records keep three things of a deletion:
 
@@ -746,8 +746,12 @@ that writes it."""
 def _looked_at(job: str, first: int, last: int, now: float) -> tuple[list[Path], bool]:
     """The pictures of the job that an agent of this account looked at and that may show what was
     recorded between the two moments, whatever computer they are named after, with what a write
-    of one that was cut off left. The agent's plugin removes them itself a day later, when it
-    writes the next one. Returns them, and whether that is every one.
+    of one that was cut off left. Returns them, and whether that is every one.
+
+    The agent's tools remove the same ones before they next do their work (`_drop_deleted` in
+    `jobos.hermes_plugin.tools`), which reaches them where the agent has another temporary
+    directory or another account. A change of this rule is a change of that one:
+    `tests/test_hermes_plugin_deleted.py` holds the two against each other.
 
     A picture is named after the moment that was asked for, and is of a recording that began up to
     `ring.LATE_SECONDS` later where none was being written then. Nothing is taken from a directory
