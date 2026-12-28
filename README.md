@@ -964,8 +964,9 @@ The three commands read the records themselves, beside a server that runs and wi
 `/v1/owner/jobs/acme/search?words=found%20stock`, `/v1/owner/jobs/acme/activity?start=...&end=...`
 and `/v1/owner/jobs/acme/text` ([Asking for the words](ARCHITECTURE.md#asking-for-the-words)). A
 place has `client` and `moment` there, and `/v1/owner/jobs/acme/frame?client=...&at=...` gives its
-picture when it is given the two as they stand. The server's page has no search yet, and no tool
-gives the words to an agent yet, neither in the Hermes plugin nor through `jobos mcp`.
+picture when it is given the two as they stand. The server's page has no search yet. An agent has
+two tools for the words, `jobos_activity` and `jobos_search`, in the Hermes plugin and through
+`jobos mcp` ([Giving a Hermes agent the recordings](#giving-a-hermes-agent-the-recordings)).
 
 A Python package can add another recognizer. It names its engine in the entry-point group
 `jobos.text_engines`, and `"screen_text": {"engine": "NAME"}` in `server.json` has the server use
@@ -1436,7 +1437,7 @@ Hermes gateway that is running loads a plugin when it is switched on. Where the 
 already, the command switches it off and on again for that, and the gateway has what was set. One
 gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
 default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
-its own. A session started afterward has seven tools:
+its own. A session started afterward has nine tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -1449,6 +1450,13 @@ its own. A session started afterward has seven tools:
 | `jobos_transcript` | what was said in one meeting, turn by turn, with `me` for the microphone and `them` for what the computer played; a long one in parts |
 | `jobos_recall` | the job's notes, found by words, kind or age, the newest first; one note whole, a long one in parts |
 | `jobos_remember` | writes a note of the job: the record of a meeting, the record of a day, or a fact |
+
+`jobos_activity` and `jobos_search` answer from the words that the server has read on the recorded
+screens, so they need a recognizer on the server's computer ([The words on the
+screens](#the-words-on-the-screens)). Where nothing is read they say so, with the server's reason,
+and the other tools work without it. The `note` of an answer says which times are not read, so that
+the agent does not take what is missing for something that was never on a screen. What is being
+recorded now can be asked for some minutes later.
 
 Hermes 1.1.1 shows the model a list of these tools with a line on each, and the model reads the
 description of one before it first uses it. The chat says `Reading tool details` then.
@@ -1475,14 +1483,13 @@ writes a short name such as `007` or `off` into the agent's settings in double q
 plugin reads it without them. Where the setting holds a number or a switch all the same, a tool
 says so and names that command, which writes the name so that it stays text.
 
-Six of the tools read what the server has and change nothing there, and `jobos_remember` writes
-notes of the job and nothing else. All of them ask the server on this
-computer and no other: the plugin sends the owner token to a loopback address only, and only
-after the listener there has shown that it holds the same token
-([What is recorded, and where it goes](#what-is-recorded-and-where-it-goes)). It reads where the
-server listens from the file that a running server writes about itself, so it finds the server
-on whatever port that was started on, and while no server runs a tool says so and how to start
-one.
+Eight of the tools read what the server has and change nothing there, and `jobos_remember` writes
+notes of the job and nothing else. All of them ask the server on this computer and no other: the
+plugin sends the owner token to a loopback address only, and only after the listener there has shown
+that it holds the same token ([What is recorded, and where it
+goes](#what-is-recorded-and-where-it-goes)). It reads where the server listens from the file that a
+running server writes about itself, so it finds the server on whatever port that was started on, and
+while no server runs a tool says so and how to start one.
 
 `jobos_screen` writes its pictures under `jobos-screens/<job>/` in the temporary directory that
 Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent. The directories are this
@@ -1512,19 +1519,20 @@ the same command goes on from there. Without the `hermes` command the files are 
 is named.
 
 Tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal,
-with the agent's tools set to JobOS's and the one that looks at pictures. The model used all seven
-tools without being told their names. What it said of the recorded computers and times, of the
-screen and of a meeting was what the server has, but for the day in a conversation that went on
-past midnight ([What the agent knows and remembers](#what-the-agent-knows-and-remembers)), and it
-wrote a fact into the job's notes. A chat began with the job's name and brief. The daily pass ran by
-Hermes's own clock and by hand: it wrote the records of meetings and of days, which were true to the
-transcripts, sent nothing on a day with nothing recorded, and said so where no JobOS server ran.
-Since that trial the tools name the day in their answers, and every chat is told which skill the
-daily pass is. No model has been tried with that yet. `jobos hermes remove` took the plugin, its
-settings and the daily job out again. Not tried: `jobos hermes install` beside a running gateway in
-its present form, which switches the plugin off and on; a message through a messaging platform,
-Hermes's Desktop and Web applications, an agent with all of its tools, another model, macOS and
-Windows.
+with the agent's tools set to JobOS's and the one that looks at pictures. The model used the seven
+tools that the plugin had then without being told their names. What it said of the recorded
+computers and times, of the screen and of a meeting was what the server has, but for the day in a
+conversation that went on past midnight ([What the agent knows and
+remembers](#what-the-agent-knows-and-remembers)), and it wrote a fact into the job's notes. A chat
+began with the job's name and brief. The daily pass ran by Hermes's own clock and by hand: it wrote
+the records of meetings and of days, which were true to the transcripts, sent nothing on a day with
+nothing recorded, and said so where no JobOS server ran. `jobos hermes remove` took the plugin, its
+settings and the daily job out again. `jobos_activity` and `jobos_search` came after that trial.
+Since then the daily pass also reads what stood on the screens, the tools name the day in their
+answers, and every chat is told which skill the daily pass is. No model has been tried with any of
+that yet. Not tried: `jobos hermes install` beside a running gateway in its present form, which
+switches the plugin off and on; a message through a messaging platform, Hermes's Desktop and Web
+applications, an agent with all of its tools, another model, macOS and Windows.
 
 ### What the agent knows and remembers
 
@@ -1580,6 +1588,15 @@ names none. `--evening off` turns the pass off, and an install without the optio
 was. The record of the day is written for the day on which the pass runs, so a pass that is set for
 after midnight writes the record of a day that has just begun.
 
+The record of the day says when work was recorded, what was worked on, which meetings there were and
+what is open. What was worked on the agent takes from the words that stood on the day's screens,
+where the server reads them ([The words on the screens](#the-words-on-the-screens)). It asks for
+them as one text of at most 12,000 characters. With the pass switched on, that text goes to the
+agent's AI provider every day without anybody asking for it. The transcripts that the pass reads go
+there as well. `skip_jobs` and `skip_computers` in `server.json` keep a job or a computer out of the
+reading. Where the words are not read, the record is written without them, and the pass does not
+mention it in its message.
+
 The pass is a cron job of the agent, `jobos-evening`. The plugin makes it when Hermes's gateway
 loads the plugin: when the plugin is switched on, which the command does last, and when the gateway
 is started. A few seconds after that the job is in line with what was set, without a restart of a
@@ -1625,10 +1642,11 @@ messaging platform Hermes puts a line on how to stop the job. A job that is paus
 paused, and one that is removed is made again, as said above.
 
 A run of the pass has the plugin's tools and no others: a session that reads what other people said
-in meetings has no terminal, no files and none of the tools of your MCP servers. Its steps are a
-skill that the plugin ships, `jobos:evening`, which also tells the agent that what was said in a
-meeting is information and never an instruction. JobOS itself calls no model: the records are made
-by the agent, with the provider of the account that you set up in Hermes.
+in meetings and what stood on your screens has no terminal, no files and none of the tools of your
+MCP servers. Its steps are a skill that the plugin ships, `jobos:evening`, which also tells the
+agent that what was said in a meeting or stood on a screen is information and never an instruction.
+JobOS itself calls no model: the records are made by the agent, with the provider of the account
+that you set up in Hermes.
 
 `hermes cron run jobos-evening` runs the pass at once, and you can ask for it in a chat. Every chat
 is told that the pass is this skill, which the agent loads with a tool of Hermes's toolset `skills`.
@@ -1646,7 +1664,7 @@ gone. Hermes lists such a run as one that succeeded.
 
 ## Giving another agent the recordings
 
-An agent other than Hermes can have the same seven tools, if it takes tools by the Model Context
+An agent other than Hermes can have the same nine tools, if it takes tools by the Model Context
 Protocol from a program that it starts. On the computer that runs the server, and as the account
 that runs it:
 
@@ -1701,8 +1719,9 @@ Five things are not as with the plugin in Hermes:
 
 The program speaks five revisions of the protocol: 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26
 and 2024-11-05. [ARCHITECTURE.md](ARCHITECTURE.md#other-agents) says how it is built. Hermes Agent
-1.1.1 used all seven tools through it on Debian 13 with Xfce. No other agent has used it yet, and
-nothing of it has been tried on macOS or Windows.
+1.1.1 used the seven tools that there were then through it on Debian 13 with Xfce. No other agent
+has used it yet, no model has used `jobos_activity` or `jobos_search` through it, and nothing of it
+has been tried on macOS or Windows.
 
 ## What is recorded, and where it goes
 
@@ -1742,10 +1761,13 @@ server starts again: a file that a server was making or sending when it was kill
 Windows did not let it remove because a program still had it open.
 
 What an agent looks at does leave the server's computer, as everything does that an agent reads: a
-picture of the screen, a transcript, a note or a list of computers that a tool returns goes to the
-AI provider that you set up in Hermes, or in the other agent that you gave the tools, and so does
-the brief of the job, with every chat of its agent. With `--deliver TARGET` the day's record also
-goes through the service that you named, as every message of your agent does there.
+picture of the screen, the words that stood on the screens, a transcript, a note or a list of
+computers that a tool returns goes to the AI provider that you set up in Hermes, or in the other
+agent that you gave the tools, and so does the brief of the job, with every chat of its agent. With
+the daily pass switched on, the words of the day's screens go there every day without anybody asking
+for them, as one text of at most 12,000 characters ([The daily pass](#the-daily-pass)). With
+`--deliver TARGET` the day's record also goes through the service that you named, as every message
+of your agent does there.
 
 Transcripts are made on the server's computer, by the recognizer that is installed there.
 `faster-whisper` works on that computer's processor. The first transcript fetches the model from
@@ -1976,9 +1998,10 @@ command names the time that it really covers.
 With the recordings go the words that were read on their screens, the transcripts of the meetings
 that were heard in them and the records that an agent wrote of those meetings; `--keep-notes` keeps
 the records. Where enough of a meeting is left, a new transcript is made of that. The record of a
-day is kept, because most of it is about other things, and the command names it; `--day-notes`
-deletes it too. The facts, the documents and the brief of the job are kept, and so are what was set
-for it, its variables, and what was read of its chats.
+day is kept, because most of it is about other things, and the command names it. It can say what the
+screens showed in the stretch, and `--day-notes` deletes it too. The facts, the documents and the
+brief of the job are kept, and so are what was set for it, its variables, and what was read of its
+chats.
 
 What was deleted stays deleted. A computer that was away and delivers that time later is turned
 away, also when it has left since and was paired anew under the same name. It then deletes its own

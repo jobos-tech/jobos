@@ -11,8 +11,8 @@ import shlex
 import unittest
 from pathlib import Path
 
-from jobos import cli
-from jobos.hermes_plugin import schemas
+from jobos import cli, mcp
+from jobos.hermes_plugin import TOOLS, schemas
 
 ROOT = Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -37,6 +37,11 @@ def fenced(text):
         else:
             (inside if block else around).append(line)
     return inside, "\n".join(around)
+
+
+def flat(document):
+    """A document in one line, so that a sentence is found wherever its lines end."""
+    return " ".join((ROOT / document).read_text(encoding="utf-8").split())
 
 
 def slug(heading):
@@ -81,6 +86,20 @@ class Readme(unittest.TestCase):
         self.assertEqual(sorted(named), sorted(
             value["name"] for value in vars(schemas).values()
             if isinstance(value, dict) and "name" in value))
+
+    def test_the_documents_count_the_tools_that_there_are(self):
+        """How many tools the plugin has and `jobos mcp` offers, and how many of them only read."""
+        counts = "no one two three four five six seven eight nine ten eleven twelve".split()
+        every, reads = counts[len(TOOLS)], counts[len(mcp.READS)]
+        for told in (f"A session started afterward has {every} tools:",
+                     f"{reads.capitalize()} of the tools read what the server has",
+                     f"can have the same {every} tools"):
+            with self.subTest(told):
+                self.assertIn(told, flat("README.md"))
+        listed = re.search(r"The tools are (`jobos_[^.]*)\. The first (\w+) read",
+                           flat("ARCHITECTURE.md"))
+        self.assertEqual(re.findall(r"`(\w+)`", listed[1]), [schema["name"] for schema, _ in TOOLS])
+        self.assertEqual(listed[2], reads)
 
     def test_the_command_takes_every_line_that_a_block_gives(self):
         lines = [line.strip() for line in self.inside if line.strip().startswith("jobos ")]
