@@ -32,13 +32,13 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # line has room in advance.
 SIZES = {
     "clock.js": 13_000,
-    "common.js": 10_000,
+    "common.js": 11_000,
     "index.html": 5_000,
     "page.css": 20_000,
     "page.js": 33_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
-    "timeline.js": 34_000,
+    "timeline.js": 37_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]

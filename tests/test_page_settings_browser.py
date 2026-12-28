@@ -180,6 +180,7 @@ class Everywhere(Settled):
     await after(function () { document.querySelector("#meetings button").click(); });
     seen.chosen = day();
     seen.value = document.querySelector(".bar").getAttribute("aria-valuetext");
+    seen.line = byId("under").textContent;
     seen.picture = byId("picture").alt;
     await opened("job=acme&view=tasks&task=" + WHO.task);
     seen.tasks = tasks();
@@ -225,9 +226,9 @@ class Everywhere(Settled):
         return job
 
     def test_every_time_on_the_page_is_the_jobs(self):
-        """The hours under the bars and the meetings, the moment that is chosen in words, for a
-        screen reader and under the picture, the lines of a transcript, and in the view of the tasks
-        the messages, the drafts and what the readers reported."""
+        """The hours under the bars and the meetings, the moment that is chosen in words, under the
+        bars, for a screen reader and under the picture, the lines of a transcript, and in the view
+        of the tasks the messages, the drafts and what the readers reported."""
         day, chosen, tasks = (self.seen[name] for name in ("day", "chosen", "tasks"))
         self.assertEqual(day["hours"], [self.writes(f"hour {number}", "hour")
                                         for number in range(24)])
@@ -235,7 +236,10 @@ class Everywhere(Settled):
                                            f"{self.writes('ends', 'minute')}"])
         moment = self.writes("begins", "time")
         self.assertEqual((chosen["moment"], self.seen["value"], self.seen["picture"]),
-                         (f"laptop, {moment}", moment, f"The screen of laptop at {moment}"))
+                         (f"laptop, {moment}", f"{moment}, recorded without sound, meeting "
+                          + day["meetings"][0], f"The screen of laptop at {moment}"))
+        self.assertEqual(self.seen["line"], f"{self.writes('begins', 'minute')}, recorded without "
+                                            f"sound, meeting {day['meetings'][0]}")
         self.assertEqual(chosen["turns"], [self.writes("turn", "time")])
         for found, name in ((tasks["by"][0], "sent"), (tasks["by"][1], "drafted"),
                             (tasks["failing"][0].partition("last delivery ")[2], "last"),
@@ -251,7 +255,7 @@ class Everywhere(Settled):
                          ("Acme Ltd, Friday, March 13, 2026", "2026-03-13"))
         begins, ends = DAY - 24 * HOUR + BEHIND, DAY + BEHIND
         self.assertEqual([one for one in self.seen["asked"] if one[0] in ("timeline", "meetings")],
-                         [["timeline", {"start": str(begins), "end": str(ends)}],
+                         [["timeline", {"start": str(begins), "end": str(ends), "sound": "1"}],
                           ["meetings", {"start": str(begins - 12 * HOUR), "end": str(ends)}]])
         self.assertEqual(day["stretches"], [[20 * HOUR, HOUR]])
         self.assertEqual(self.seen["moments"], ["2026-03-13", "2026-03-14"])

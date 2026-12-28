@@ -312,7 +312,8 @@ h2 {
   height: 100%;
 }
 
-.bar .stretch {
+.bar .stretch,
+.bar .speech {
   fill: var(--accent);
 }
 
@@ -436,6 +437,12 @@ h2 {
 
 .hours :is(li:last-child, .twice:nth-last-child(-n + 2), .dated:nth-last-child(-n + 7)) > * {
   min-width: calc(100% - 1px);
+}
+
+/* What is under the pointer. On a narrow screen the longest words need two lines, and the others
+   take as much, so that nothing below moves with the pointer. */
+.under {
+  min-height: 3em;
 }
 
 /* The screen at the moment, and the recording played from there. The script gives the two
@@ -871,6 +878,10 @@ main {
 }
 
 @media (min-width: 62rem) {
+  .under {
+    min-height: 1.5em;
+  }
+
   .stage {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
@@ -990,6 +1001,15 @@ main {
     flex: 1 1 0;
     max-width: none;
     margin-top: 0;
+  }
+
+  /* What is under the pointer and the sentence of the last hours share a line where both fit. */
+  .recorded .under {
+    flex: 1 1 44rem;
+  }
+
+  #soon {
+    flex: 0 1 auto;
   }
 
   /* In a line of their own. */

@@ -1164,7 +1164,8 @@ class BrokenLater(Playing):
     MOVED, OVER, FAILED = ("moved: function (second) {", "over: function () {",
                            "failed: function () {")
     PLAY, CHOOSE, DRAW = ("async function play(clients, at, after) {",
-                          "async function choose(named, at, held) {", "function draw(stretches) {")
+                          "async function choose(named, at, held) {",
+                          "function draw(stretches, sound) {")
     FAULTS = {
         "none": ("", ""),
         "moved": (MOVED, MOVED + " throw second;"),

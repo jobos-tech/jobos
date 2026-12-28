@@ -22,6 +22,7 @@ from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
 from tests.test_page_clock_browser import BACK, CASE, MADE_UP, OVER
 from tests.test_page_settings_browser import HOUR, Settled
+from tests.test_page_sound_browser import HOW
 from tests.test_page_tasks_browser import UNREACHABLE
 
 NOTHING = "Nothing was recorded for this job in the last 12 hours."
@@ -67,6 +68,7 @@ class Lately(Settled):
       return Object.assign(day(), {
         tab: document.title, said: byId("said").textContent, met: byId("met").textContent,
         soon: shows(byId("soon")) ? byId("soon").textContent : null,
+        under: byId("under").textContent,
         hours: Array.from(document.querySelectorAll("#bars .hours li")).map(function (hour) {
           return hour.firstChild.textContent;
         }),
@@ -356,6 +358,10 @@ class ComesIn(Lately):
     seen["asked at the same"] = questions();
     seen.still = document.querySelector(".bar") === bar;
 
+    /* The pointer stands on the bar when it is drawn anew. */
+    bar.dispatchEvent(new PointerEvent("pointermove", { bubbles: true,
+      clientX: bar.getBoundingClientRect().left + 5 }));
+    seen.pointed = byId("under").textContent;
     await record("12:50", "12:55");
     asked.length = 0;
     seen.grown = await minute();
@@ -405,8 +411,9 @@ class ComesIn(Lately):
         self.assertEqual(chosen["stretches"], [[8 * HOUR, HOUR]])
         self.assertEqual(grown["stretches"],
                          [[8 * HOUR, HOUR], [12 * HOUR + 50 * 60, 5 * 60]])
-        self.assertEqual((self.moment("grown"), grown["now"]),
-                         (self.moment("chosen"), chosen["now"]))
+        self.assertEqual((self.moment("grown"), grown["now"], grown["under"]),
+                         (self.moment("chosen"), chosen["now"], chosen["under"]))
+        self.assertIn("no recording", self.seen["pointed"])
         self.assertTrue(self.seen["picture"])
         self.assertEqual([name for name, _ in self.seen["asked at the grown"]],
                          ["timeline", "meetings"])
@@ -441,6 +448,7 @@ class ComesIn(Lately):
         begins = DAY + 9 * HOUR
         self.assertEqual((self.seen["left"]["now"], self.moment("left")[:1]),
                          (None, self.moment("chosen")[:1]))
+        self.assertEqual(self.seen["left"]["under"], HOW)
         self.assertEqual(self.seen["left"]["words"], self.seen["chosen"]["words"])
         first = DAY + 12 * HOUR + 50 * 60 - begins
         self.assertEqual(self.seen["left"]["stretches"], [[first, 7 * 60]])
@@ -799,6 +807,41 @@ class JustWide(NotSoWide):
     """One in which the line on the clock stands between the two."""
 
     WINDOW = (1215, 768)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class FourBars(Lately, Sized):
+    """The last hours of four computers, in a window that is wide and not high."""
+
+    WINDOW = (1366, 768)
+
+    STEPS = LIES + """
+    await begun();
+    await sleep(500);
+    await after(function () { document.querySelector("#meetings button").click(); });
+    seen.moved = scrollY;
+    seen.high = document.documentElement.clientHeight;
+    for (const name of ["picture", "play", "under", "soon"]) {
+      seen[name] = lies(byId(name));
+    }
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        for number, name in enumerate(("desk", "kiosk", "tower")):
+            cls.paired(name, name, f"{number * 40:02x}8080")
+            cls.recorded(name, "08:00", "12:00")
+
+    def test_the_picture_and_its_button_are_in_sight_and_the_page_did_not_move(self):
+        """As on a day, although the date and the sentence of the last hours stand above them."""
+        self.assertEqual(self.seen["moved"], 0)
+        _, _, top, bottom = self.seen["picture"]
+        self.assertGreater(bottom - top, 140)
+        self.assertLessEqual(self.seen["play"][3], self.seen["high"])
+
+    def test_the_two_sentences_under_the_bars_share_a_line(self):
+        self.assertEqual(self.seen["under"][2:], self.seen["soon"][2:])
 
 
 def looked(case, now):

@@ -36,6 +36,14 @@ const STANDS = {
   failed: "no transcript"
 };
 
+/* What a sound file holds, in words, by the word that the server has for it. A video counts as
+   speech, because the measurement cannot tell the two apart. */
+const HEARD = {
+  speech: "somebody spoke or a video played",
+  quiet: "quiet",
+  unheard: "recorded, its sound is not measured"
+};
+
 /* What the entry module gives this view (`init`). */
 let page = null;
 
@@ -50,7 +58,8 @@ const state = {
   drawn: null,          /* what the bars and the list say, or null while they wait for it */
   clients: {},          /* the pairings of the job, by identifier */
   apart: [],            /* the computers that have a bar for each pairing now */
-  rows: [],             /* the bars, with the stretches that each shows */
+  rows: [],             /* the bars, with the stretches that each shows and what is heard in them */
+  pointer: null,        /* the bar and the moment under the pointer */
   meetings: [],
   client: null,         /* the pairing and the moment chosen */
   at: null,
@@ -138,6 +147,7 @@ export function leave(over) {
     empty(byId("bars"));
     empty(byId("meetings"));
     byId("met").textContent = "";
+    under();
     byId("day").value = "";
     byId("shown").hidden = true;
   }
@@ -150,13 +160,12 @@ export function range() {
 
 /* The last hours, or one day */
 
-/* What the server has of a stretch: its recordings and its meetings. With the last hours it names
-   the newest recording of the job, for which `sound` is asked. */
+/* What the server has of a stretch: its recordings, with what is heard in them and the newest one
+   of the job, and its meetings. */
 async function asked(start, end) {
   const job = { job: page.job().slug };
-  const lately = state.day === null ? { sound: 1 } : {};
   const answers = await Promise.all([
-    page.ask("timeline", job, Object.assign({ start: start, end: end }, lately)),
+    page.ask("timeline", job, { start: start, end: end, sound: 1 }),
     page.ask("meetings", job, { start: start - REACH, end: end })
   ]);
   return Promise.all(answers.map(function (answer) {
@@ -293,7 +302,7 @@ function taken(clients, found) {
   state.meetings = found[1].meetings.filter(function (meeting) {
     return meeting.end > state.start && meeting.start < state.end;
   });
-  draw(stretches);
+  draw(stretches, found[0].sound);
   list();
   byId("soon").hidden = state.day !== null;
   if (stretches.length) {
@@ -316,6 +325,21 @@ function taken(clients, found) {
 
 function meetingOf(id) {
   return state.meetings.filter(function (one) { return one.id === id; })[0];
+}
+
+/* The meeting that holds a moment of a bar, or null. The server finds the meetings pairing by
+   pairing and widens each a little, so two of one computer can hold the same moment. The one whose
+   transcript is shown already stays. */
+function meetingAt(client, at) {
+  const held = state.meetings.filter(function (one) {
+    return barOf(one.client) === client && one.start <= at && at < one.end;
+  });
+  return held.filter(function (one) { return one.id === state.heard; })[0] || held[0] || null;
+}
+
+/* From when to when a meeting lasts. */
+function lasts(meeting) {
+  return minute(meeting.start) + " to " + minute(meeting.end);
 }
 
 /* Say that nothing was recorded in the stretch that is shown. In the last hours a link leads to the
@@ -428,7 +452,7 @@ function within(from, to) {
   return { x: first - state.start, width: Math.max(0, Math.min(to, state.end) - first) };
 }
 
-function draw(stretches) {
+function draw(stretches, sound) {
   const bars = byId("bars");
   const length = state.end - state.start;
   const began = {};
@@ -473,10 +497,24 @@ function draw(stretches) {
     const own = stretches.filter(function (stretch) {
       return barOf(stretch.client) === client;
     });
+    const heard = Object.keys(sound).filter(function (one) {
+      return barOf(one) === client;
+    }).flatMap(function (one) {
+      return sound[one];
+    });
+    /* What was recorded is low, and where somebody spoke it is high. So the two are told apart
+       without their color. */
     own.forEach(function (stretch) {
       const place = within(stretch.start, stretch.end);
       drawing.appendChild(drawn("rect", "stretch",
-        { x: place.x, y: 5, width: place.width, height: 7 }));
+        { x: place.x, y: 10, width: place.width, height: 2 }));
+    });
+    heard.forEach(function (span) {
+      if (span[2] === "speech") {
+        const place = within(span[0], span[1]);
+        drawing.appendChild(drawn("rect", "speech",
+          { x: place.x, y: 5, width: place.width, height: 7 }));
+      }
     });
     state.meetings.forEach(function (meeting) {
       if (barOf(meeting.client) === client) {
@@ -495,14 +533,48 @@ function draw(stretches) {
     bar.addEventListener("keydown", function (event) {
       stepped(event, client, own);
     });
+    bar.addEventListener("pointermove", function (event) {
+      state.pointer = { client: client,
+                        at: pointed(event.clientX, drawing.getBoundingClientRect(), own) };
+      under();
+    });
+    bar.addEventListener("pointerleave", function () {
+      state.pointer = null;
+      under();
+    });
     row.appendChild(name);
     row.appendChild(bar);
     bars.appendChild(row);
-    return { client: client, own: own, bar: bar, now: now };
+    return { client: client, own: own, heard: heard, bar: bar, now: now };
   });
   if (clients.length) {
     bars.appendChild(ruler());
   }
+  state.pointer = null;
+  under();
+}
+
+/* What a bar holds at a moment, and in which meeting the moment lies, in words. Only what was
+   measured so is called quiet: a low block can also be sound that nobody has measured, or a picture
+   without sound. */
+function holds(row, at) {
+  function has(from, to) {
+    return from <= at && at < to;
+  }
+  const span = row.heard.filter(function (one) { return has(one[0], one[1]); })[0];
+  const recorded = row.own.some(function (one) { return has(one.start, one.end); });
+  const meeting = meetingAt(row.client, at);
+  return (span ? HEARD[span[2]] : recorded ? "recorded without sound" : "no recording") +
+    (meeting ? ", meeting " + lasts(meeting) : "");
+}
+
+/* The line under the bars: what is under the pointer, and without a pointer what the chosen moment
+   is. Where the bars show neither, it says how a moment is chosen. */
+function under() {
+  const place = state.pointer || { client: barOf(state.client), at: state.at };
+  const row = place.at !== null && place.at >= state.start && rowOf(place.client);
+  byId("under").textContent = row ? minute(place.at) + ", " + holds(row, place.at)
+    : state.rows.length ? SAYS.how : "";
 }
 
 /* The hours under the bars, as the clock shows them. Each begins where it does on the bars, because
@@ -624,8 +696,7 @@ function list() {
   state.meetings.forEach(function (meeting) {
     const button = make("button", "");
     button.type = "button";
-    button.appendChild(make("span", "span",
-      minute(meeting.start) + " to " + minute(meeting.end)));
+    button.appendChild(make("span", "span", lasts(meeting)));
     button.appendChild(document.createTextNode(" "));
     let more = Math.round((meeting.end - meeting.start) / 60) + " min, " +
       nameOf(meeting.client) + ", " + (STANDS[meeting.transcript] || meeting.transcript);
@@ -684,22 +755,16 @@ function marked() {
       row.now.setAttribute("x1", String(state.at - state.start));
       row.now.setAttribute("x2", String(state.at - state.start));
       row.bar.setAttribute("aria-valuenow", String(state.at));
-      row.bar.setAttribute("aria-valuetext", time(state.at));
+      row.bar.setAttribute("aria-valuetext", time(state.at) + ", " + holds(row, state.at));
     } else {
       row.bar.setAttribute("aria-valuenow", String(state.start));
       row.bar.setAttribute("aria-valuetext", SAYS.choose);
     }
   });
   byId("moment").textContent = nameOf(state.client) + ", " + time(state.at);
+  under();
   note();
-  /* The server finds the meetings pairing by pairing and widens each a little, so two of
-     one computer can hold the same moment. The one that is shown already stays. */
-  const held = state.meetings.filter(function (one) {
-    return barOf(one.client) === client && one.start <= state.at && state.at < one.end;
-  });
-  const meeting = held.filter(function (one) {
-    return one.id === state.heard;
-  })[0] || held[0] || null;
+  const meeting = meetingAt(client, state.at);
   state.meetings.forEach(function (one) {
     if (one === meeting) {
       one.button.setAttribute("aria-current", "true");
