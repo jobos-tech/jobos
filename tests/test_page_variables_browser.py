@@ -34,6 +34,12 @@ HINT = ("Passwords, keys, addresses and settings that the job's programs read. E
         "environment: Default, which every environment has, or one that you name, such as dev or "
         "prod.")
 ONLY_READS = "This sign-in only reads, so no value is shown."
+RECORDED = ("The recorder records this screen, so what you see here is in the recording, if this "
+            "computer is one that JobOS records.")
+BY_ACCIDENT = ("Shown by accident? Change the value where it is used. jobos server delete removes "
+               "it only from the recording of this job and of the time that you name.")
+NOT_COPIED = "This browser did not let the page copy it. Show it to copy it yourself."
+REMOVED = "{} was removed since you looked at it."
 OF_DEFAULT = "A program that asks for no environment gets these."
 OF_ANOTHER = ("A program that asks for {} gets these and those of Default. Where both have a name, "
               "the one here counts.")
@@ -66,6 +72,18 @@ class InVariables(Settled):
     function lineOf(item) {
       return { name: sees(item, ".called").join(), empty: sees(item, ".empty").join(),
                about: sees(item, ".about").join(), day: sees(item, ".day").join() };
+    }
+    /* Press a button once the view takes a press again, and wait for what comes of it. */
+    async function press(holder, says) {
+      await sleep(500);
+      button(holder, says).click();
+      await sleep(300);
+    }
+    /* What can be pressed in the line of a variable, and what stands under its buttons. */
+    function under(item) {
+      const value = item.querySelector(".value pre");
+      return { buttons: sees(item, "button"), value: value && value.innerText,
+               says: sees(item, ".hint"), trouble: sees(item, ".trouble") };
     }
     /* What stands in the view: its own sentences, each card, and the parts under them. */
     function view() {
@@ -284,6 +302,7 @@ class ListedAgain(InVariables):
     }
     const kept = item("dev", "DB_HOST");
     const card = kept.closest(".environment");
+    button(kept, "Show").focus();
     window.getSelection().selectAllChildren(kept.querySelector(".about"));
     asked.length = 0;
     await beside("", { environment: "dev", name: "A_NEW_ONE", revision: 0, value: "x" });
@@ -294,7 +313,7 @@ class ListedAgain(InVariables):
     seen.after = view().cards;
     seen.asked = asked.splice(0).map(function (one) { return one[0]; }).sort();
     seen.kept = [item("dev", "DB_HOST") === kept, kept.closest(".environment") === card,
-      String(window.getSelection())];
+      document.activeElement === button(kept, "Show"), String(window.getSelection())];
     await elsewhere("dev", "DB_HOST", { value: "", description: "somewhere else" });
     await minute();
     seen.changed = lineOf(kept);
@@ -369,7 +388,7 @@ class ListedAgain(InVariables):
     def test_a_line_that_is_there_already_is_changed_in_place(self):
         """So neither the keyboard's place nor what is selected is lost to a list that comes
         again."""
-        self.assertEqual(self.seen["kept"], [True, True, "where the records are"])
+        self.assertEqual(self.seen["kept"], [True, True, True, "where the records are"])
         self.assertEqual(self.seen["changed"], {
             "name": "DB_HOST", "empty": "empty", "about": "somewhere else",
             "day": f"changed on {self.seen['day']}"})
@@ -398,13 +417,13 @@ class Handed(InVariables):
       })[0];
       return { says: sees(part, "p.hint"), command: sees(part, "code") };
     }
-    const press = button(byId("view-variables"), "Copy the command");
+    const copying = button(byId("view-variables"), "Copy the command");
     seen.alone = how();
-    press.click();
+    copying.click();
     await sleep(20);
-    seen.copied = [press.textContent, byId("copied").textContent];
+    seen.copied = [copying.textContent, byId("copied").textContent];
     refuses = true;
-    press.click();
+    copying.click();
     await sleep(20);
     seen.refused = [sees(byId("view-variables"), ".trouble"), String(window.getSelection())];
     refuses = false;
@@ -590,6 +609,396 @@ class OnlyReads(InVariables):
                 ("prod, 1 variable", (("DB_HOST", ""),)))])
         self.assertEqual((self.seen["controls"], self.seen["commands"], view["parts"]), (0, 0, []))
         self.assertEqual((self.seen["held"], self.seen["sent"]), ([], []))
+
+
+LINES = " a value of 'two' lines, \"quoted\"\n\tand the second one  \n"
+"""A value with quotes, blanks at its ends and line breaks."""
+
+SECRETS = (("default", "API_URL", "http:8080/made-up", ""),
+           ("dev", "DB_HOST", "a made-up host", ""),
+           ("dev", "TLS_KEY", LINES, "a key"),
+           ("dev", "UNUSED", "", ""))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Shown(InVariables):
+    """A value that a person asks to see."""
+
+    HAS = SECRETS
+    BUDGET = 900_000
+
+    STEPS = """
+    const key = item("dev", "TLS_KEY");
+    const host = item("dev", "DB_HOST");
+    /* How often a value was asked for, and with which bodies since the last look. */
+    function values() {
+      return [asked.filter(function (one) { return one[0] === "value"; }).length, sent.splice(0)];
+    }
+    seen.before = [under(key), under(host), values()];
+    await press(key, "Show");
+    seen.shown = [under(key), under(host), values()];
+    seen.looks = getComputedStyle(key.querySelector("pre")).whiteSpace;
+    await press(host, "Show");
+    await press(item("dev", "UNUSED"), "Show");
+    seen.others = [under(host), under(item("dev", "UNUSED")), under(key).buttons, values()];
+    await press(key, "Hide");
+    seen.hidden = [under(key), anywhere("the second one"), values()];
+
+    /* The list comes again: first as it was, and then with another revision of one that is open. */
+    await press(key, "Show");
+    const block = key.querySelector(".value");
+    await sleep(60000);
+    seen.stays = [key.querySelector(".value") === block, under(host).value];
+    await elsewhere("dev", "TLS_KEY", { description: "of the page" });
+    await sleep(60000);
+    seen.closes = [under(key), under(host).value, anywhere("the second one")];
+
+    /* The answer has a revision that the list has not said yet. */
+    await elsewhere("dev", "TLS_KEY", { value: "a newer one" });
+    await press(key, "Show");
+    await sleep(60000);
+    seen.newer = under(key).value;
+
+    /* Hide is pressed before the value has come, and then Show once more. */
+    await press(key, "Hide");
+    let comes = null;
+    late = { value: new Promise(function (go) { comes = go; }) };
+    await press(key, "Show");
+    late = {};
+    await press(key, "Show");
+    seen.twice = [under(key).value];
+    await press(key, "Hide");
+    comes();
+    await sleep(300);
+    seen.twice.push(under(key).value, under(key).buttons);
+    """
+
+    def test_no_value_is_asked_for_before_a_press(self):
+        """And with a press that of the one variable whose button it is."""
+        (_, _, before), (_, _, shown) = self.seen["before"], self.seen["shown"]
+        self.assertEqual((before, shown), ([0, []], [1, [
+            {"environment": "dev", "name": "TLS_KEY"}]]))
+        self.assertEqual(self.seen["hidden"][2], [3, []], "to hide one asks for nothing")
+
+    def test_show_opens_the_value_under_its_line_with_its_line_breaks_and_becomes_hide(self):
+        before, other, _ = self.seen["before"]
+        self.assertEqual(before, {"buttons": ["Copy", "Show"], "value": None, "says": [],
+                                  "trouble": []})
+        shown, still, _ = self.seen["shown"]
+        self.assertEqual(shown, {"buttons": ["Copy", "Hide"], "value": LINES,
+                                 "says": [RECORDED, BY_ACCIDENT], "trouble": []})
+        self.assertEqual((still, self.seen["looks"]), (other, "pre-wrap"))
+        host, unused, buttons, _ = self.seen["others"]
+        self.assertEqual((host["value"], unused["value"], buttons),
+                         ("a made-up host", "", ["Copy", "Hide"]), "each by itself")
+
+    def test_hide_takes_the_value_out_of_the_page(self):
+        hidden, there, _ = self.seen["hidden"]
+        self.assertEqual((hidden, there), (self.seen["before"][0], False))
+
+    def test_a_value_that_is_open_closes_when_the_list_says_another_revision_of_it(self):
+        """The others stay open, and so does one that is newer than the list was."""
+        self.assertEqual(self.seen["stays"], [True, "a made-up host"])
+        closed, host, there = self.seen["closes"]
+        self.assertEqual((closed["value"], closed["buttons"], host, there),
+                         (None, ["Copy", "Show"], "a made-up host", False))
+        self.assertEqual(self.seen["newer"], "a newer one")
+
+    def test_an_answer_that_a_later_press_has_overtaken_opens_nothing(self):
+        self.assertEqual(self.seen["twice"], ["a newer one", None, ["Copy", "Show"]])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class PressedTwice(InVariables):
+    """The second half of a double click, and Enter that is held down. The one can fall on another
+    button than the first half, because what was pressed opens or closes something."""
+
+    HAS = SECRETS
+
+    STEPS = """
+    const host = item("dev", "DB_HOST");
+    function twice(first, second) {
+      first.click();
+      second.click();
+      return sleep(300);
+    }
+    await twice(button(host, "Show"), button(host, "Show"));
+    seen.shown = under(host).buttons;
+    await sleep(200);
+    await twice(button(host, "Hide"), button(item("dev", "TLS_KEY"), "Show"));
+    seen.hidden = [under(host).buttons, VALUES.filter(anywhere)];
+    await sleep(190);
+    button(host, "Show").click();
+    await sleep(300);
+    seen.within = under(host).buttons;
+    await press(host, "Show");
+    seen.after = under(host).buttons;
+
+    function held(key, repeat) {
+      const event = new KeyboardEvent("keydown",
+        { key: key, repeat: repeat, bubbles: true, cancelable: true });
+      return !button(host, "Hide").dispatchEvent(event);
+    }
+    seen.held = [held("Enter", false), held("Enter", true), held("Tab", true)];
+    """
+
+    def test_the_second_half_of_a_double_click_does_nothing_on_whichever_button_it_falls(self):
+        """So a value that is shown stays shown, and no other one is shown by accident."""
+        self.assertEqual(self.seen["shown"], ["Copy", "Hide"])
+        self.assertEqual(self.seen["hidden"], [["Copy", "Show"], []])
+        self.assertEqual(self.seen["within"], ["Copy", "Show"], "until half a second is over")
+        self.assertEqual(self.seen["after"], ["Copy", "Hide"])
+
+    def test_enter_that_is_held_down_is_one_press(self):
+        """The browser clicks at each repetition that nobody prevents. Every other key stays."""
+        self.assertEqual(self.seen["held"], [False, True, False])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Copied(InVariables):
+    """A value that a person copies. All that comes into the page meanwhile is looked at, in an
+    element, in an attribute and in what is selected."""
+
+    HAS = SECRETS
+
+    STEPS = """
+    const came = [];
+    function keeps(text) {
+      came.push(text || "");
+    }
+    /* It is told a moment later, when what came can have gone again, so it is given the old values
+       and what was removed as well. */
+    new MutationObserver(function (records) {
+      records.forEach(function (record) {
+        keeps(record.target.textContent);
+        keeps(record.oldValue);
+        keeps(record.attributeName && record.target.getAttribute(record.attributeName));
+        [record.addedNodes, record.removedNodes].forEach(function (nodes) {
+          nodes.forEach(function (node) { keeps(node.textContent); });
+        });
+      });
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true,
+                           attributeOldValue: true, characterDataOldValue: true });
+    document.addEventListener("selectionchange", function () {
+      keeps(String(window.getSelection()));
+    });
+    const key = item("dev", "TLS_KEY");
+    const host = item("dev", "DB_HOST");
+    const copying = button(key, "Copy");
+    await press(key, "Copy");
+    seen.copied = [copying.textContent, byId("copied").textContent, under(key), sent.splice(0)];
+    await sleep(2000);
+    seen.later = [copying.textContent, byId("copied").textContent];
+    refuses = true;
+    await press(key, "Copy");
+    seen.refused = [copying.textContent, under(key), String(window.getSelection())];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    await press(host, "Copy");
+    seen.none = under(host).trouble;
+    seen.wrote = wrote.slice();
+    seen.came = [came.length > 5, came.filter(function (text) {
+      return VALUES.some(function (value) { return text.indexOf(value.trim()) >= 0; });
+    }), VALUES.filter(anywhere)];
+    """
+
+    def test_copy_writes_the_value_to_the_clipboard_and_says_so_for_a_moment(self):
+        says, aloud, line, sent = self.seen["copied"]
+        self.assertEqual((says, aloud), ("Copied", "The value is on the clipboard."))
+        self.assertEqual((line["value"], line["trouble"]), (None, []))
+        self.assertEqual(sent, [{"environment": "dev", "name": "TLS_KEY"}])
+        self.assertEqual(self.seen["later"], ["Copy", ""])
+        self.assertEqual(self.seen["wrote"], [LINES], "byte for byte, and once")
+
+    def test_copy_never_puts_the_value_into_the_page_also_when_it_is_refused(self):
+        looked, came, there = self.seen["came"]
+        self.assertTrue(looked, "what came into the page was seen")
+        self.assertEqual((came, there), ([], []))
+
+    def test_where_the_browser_refuses_the_line_says_how_to_copy_it_by_hand(self):
+        """Also where it gives the page no clipboard. Nothing is selected."""
+        says, line, selected = self.seen["refused"]
+        self.assertEqual((says, line["trouble"], line["value"], selected),
+                         ("Copy", [NOT_COPIED], None, ""))
+        self.assertEqual(self.seen["none"], [NOT_COPIED])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Forgotten(InVariables):
+    """What stays of a value when the view, the job or the sign-in ends: nothing."""
+
+    HAS = SECRETS
+    BUDGET = 400_000
+
+    STEPS = """
+    /* The variables of the job are shown, with the value of one of them. */
+    async function open() {
+      await opened("job=acme&view=variables");
+      await reached();
+      await press(item("dev", "DB_HOST"), "Show");
+      return anywhere("a made-up host");
+    }
+    seen.view = [await open()];
+    await chosen("Timeline");
+    seen.view.push(anywhere("a made-up host"));
+    await chosen("Environment");
+    seen.view.push(anywhere("a made-up host"), under(item("dev", "DB_HOST")).buttons);
+    seen.job = [await open()];
+    await job("globex");
+    seen.job.push(anywhere("a made-up host"));
+    await job("acme");
+    seen.job.push(anywhere("a made-up host"));
+
+    /* The answers come after the view was left, and once more after it was shown again. */
+    seen.late = [];
+    for (const back of [false, true]) {
+      let comes = null;
+      late = { value: new Promise(function (go) { comes = go; }) };
+      await press(item("dev", "DB_HOST"), "Show");
+      await press(item("dev", "TLS_KEY"), "Copy");
+      await chosen("Timeline");
+      if (back) {
+        await chosen("Environment");
+      }
+      comes();
+      await sleep(500);
+      seen.late.push(VALUES.filter(anywhere), wrote.slice());
+      late = {};
+      await opened("job=acme&view=variables");
+    }
+
+    /* The view is there, and what was asked for is not wanted any more. */
+    let comes = null;
+    late = { value: new Promise(function (go) { comes = go; }) };
+    await press(item("dev", "TLS_KEY"), "Copy");
+    late = {};
+    await press(item("dev", "DB_HOST"), "Copy");
+    comes();
+    await sleep(300);
+    seen.last = [wrote.splice(0), sees(byId("view-variables"), ".variable button")];
+
+    seen.out = [await open()];
+    window.fetch = async function () {
+      return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+    };
+    await press(item("dev", "TLS_KEY"), "Show");
+    seen.out.push(anywhere("a made-up host"), byId("said").textContent,
+      byId("view-variables").childNodes.length);
+    """
+
+    def test_a_value_is_gone_from_the_page_with_the_view_the_job_and_the_sign_in(self):
+        self.assertEqual(self.seen["view"], [True, False, False, ["Copy", "Show"]])
+        self.assertEqual(self.seen["job"], [True, False, False])
+        self.assertEqual(self.seen["out"], [True, False, SIGNED_OUT, 0])
+
+    def test_a_value_that_comes_after_the_view_was_left_is_nowhere_on_the_page(self):
+        """Nor on the clipboard, and not in a view that was shown anew by then either."""
+        self.assertEqual(self.seen["late"], [[], [], [], []])
+
+    def test_of_two_values_that_are_copied_the_later_press_counts(self):
+        """Whichever is answered first. The button of the other does not say that it copied."""
+        wrote, buttons = self.seen["last"]
+        self.assertEqual(wrote, ["a made-up host"])
+        self.assertEqual(buttons, ["Copy", "Show", "Copied", "Show", "Copy", "Show",
+                                   "Copy", "Show"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class NotGiven(InVariables):
+    """A value that the server does not give: no answer comes, or the variable is gone."""
+
+    HAS = SECRETS
+    BUDGET = 400_000
+
+    STEPS = """
+    const works = window.fetch;
+    const host = item("dev", "DB_HOST");
+    window.fetch = async function (address, more) {
+      if (String(address).endsWith("/value")) {
+        throw new TypeError("no answer");
+      }
+      return works(address, more);
+    };
+    for (const name of ["Show", "Copy"]) {
+      await press(host, name);
+      seen[name] = under(host);
+    }
+    window.fetch = works;
+    await press(host, "Show");
+    seen.after = under(host);
+
+    function gone() {
+      return sees(byId("view-variables"), ":scope > .trouble");
+    }
+    /* What has the keyboard's place. */
+    function place() {
+      const at = document.activeElement;
+      return at.id || (at.className === "variable" ? lineOf(at).name : at.textContent);
+    }
+    /* A line on which a press finds that its variable is gone. */
+    await elsewhere("dev", "TLS_KEY");
+    button(item("dev", "TLS_KEY"), "Copy").focus();
+    await press(item("dev", "TLS_KEY"), "Copy");
+    seen.pressed = [gone(), item("dev", "TLS_KEY") === undefined, wrote.slice()];
+    seen.places = [place()];
+    await press(item("dev", "UNUSED"), "Copy");
+    seen.next = gone();
+
+    /* One with an open value, which the list no longer has, and those with nothing open. */
+    await elsewhere("dev", "DB_HOST");
+    byId("job").focus();
+    await sleep(60000);
+    seen.open = [gone(), anywhere("a made-up host"), view().cards.map(function (card) {
+      return card.head;
+    })];
+    seen.places.push(place());
+    await press(item("Default", "API_URL"), "Copy");
+    await beside("", { environment: "dev", name: "DB_HOST", revision: 0, value: "x" });
+    await sleep(60000);
+    for (const name of ["UNUSED", "DB_HOST"]) {
+      button(item("dev", name), "Show").focus();
+      await elsewhere("dev", name);
+      await sleep(60000);
+      seen.places.push(place());
+    }
+    button(item("Default", "API_URL"), "Show").focus();
+    await elsewhere("default", "API_URL");
+    await sleep(60000);
+    seen.places.push(place());
+    seen.silent = [gone(), view().cards.length];
+
+    /* The environment went with its last variable, and a press on another line finds that. */
+    await beside("", { environment: "dev", name: "DB_HOST", revision: 0, value: "x" });
+    await sleep(60000);
+    await elsewhere("dev", "DB_HOST");
+    await press(item("dev", "DB_HOST"), "Show");
+    seen.last = [gone(), view().cards.length];
+    """
+
+    def test_where_no_answer_comes_the_line_says_so_until_the_next_press(self):
+        for name in ("Show", "Copy"):
+            with self.subTest(button=name):
+                self.assertEqual(self.seen[name], {"buttons": ["Copy", "Show"], "value": None,
+                                                   "says": [], "trouble": [UNREACHABLE]})
+        self.assertEqual((self.seen["after"]["value"], self.seen["after"]["trouble"]),
+                         ("a made-up host", []))
+
+    def test_the_view_says_that_a_variable_is_gone_on_which_something_was_pressed(self):
+        """The line is not there any more to say it. The sentence goes with the next press."""
+        self.assertEqual(self.seen["pressed"], [[REMOVED.format("TLS_KEY in dev")], True, []])
+        self.assertEqual(self.seen["next"], [])
+        self.assertEqual(self.seen["last"], [[REMOVED.format("DB_HOST in dev")], 1])
+
+    def test_the_view_says_that_a_variable_is_gone_whose_value_was_open(self):
+        """And nothing of one on which nothing was pressed."""
+        self.assertEqual(self.seen["open"], [[REMOVED.format("DB_HOST in dev")], False, [
+            "Default, 1 variable", "dev, 1 variable"]])
+        self.assertEqual(self.seen["silent"], [[], 1])
+
+    def test_the_keyboards_place_goes_from_a_line_that_goes_to_the_nearest_one(self):
+        """To the next line, to the one before where there is none, to the heading of the page where
+        the card has gone with its last line, and to that of the card where it stays. A place that
+        is elsewhere is left alone."""
+        self.assertEqual(self.seen["places"], ["UNUSED", "job", "DB_HOST", "title", "Default"])
 
 
 class Sheet(unittest.TestCase):

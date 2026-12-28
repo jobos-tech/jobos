@@ -49,7 +49,7 @@ const VIEWS = [
 
 /* Every address this script asks the server for. At the first a ticket is exchanged for a key. At
    `close` a key that may change something closes a task, and at `save` it saves settings of a job.
-   A key reads all the others. */
+   At `value` it is given the value of one variable. A key reads all the others. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -66,7 +66,8 @@ const ADDRESSES = {
   settings: "/v1/owner/jobs/{job}/settings",
   save: "/v1/owner/jobs/{job}/settings",
   changes: "/v1/owner/jobs/{job}/changes",
-  variables: "/v1/owner/jobs/{job}/variables"
+  variables: "/v1/owner/jobs/{job}/variables",
+  value: "/v1/owner/jobs/{job}/variables/value"
 };
 
 /* The name under which the storage of this tab keeps the key. */

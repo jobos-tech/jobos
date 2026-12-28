@@ -42,7 +42,7 @@ SIZES = {
     "computers.js": 8_000,
     "computers.css": 1_000,
     "variables.css": 2_000,
-    "variables.js": 9_000,
+    "variables.js": 16_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -288,7 +288,6 @@ class Files(unittest.TestCase):
         sent_later = (
             "/v1/owner/jobs/acme/variables",
             "/v1/owner/jobs/acme/variables/remove",
-            "/v1/owner/jobs/acme/variables/value",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}
@@ -358,9 +357,11 @@ class Files(unittest.TestCase):
         (copy,) = re.findall(r"function copy\(text\) \{(.*?)\n\}", self.script, re.DOTALL)
         self.assertIn("return navigator.clipboard.writeText(text);", copy)
         # One function writes, and a button's click is all that calls it: with the text of
-        # the element that the button stands beside.
+        # the element that the button stands beside, or with the value of a variable that the
+        # server has just answered, which is in no element.
         self.assertEqual(re.findall(r"\bcopy\((.*?)\)", self.script),
-                         ["text", "source.textContent"])
+                         ["text", "source.textContent", "found.value"])
+        self.assertIn("    await copy(found.value);\n", read("variables.js"))
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
                          ["button, source, denied, aloud", "button, code, denied, page.aloud",
                           "button, words, denied, page.aloud",

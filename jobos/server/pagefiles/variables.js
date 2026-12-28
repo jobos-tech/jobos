@@ -1,11 +1,14 @@
 /* The view of a job's environment variables: a card for each environment, and in it a line for each
    of its variables.
 
-   The page can stand on a screen that is recorded. So no value is on it, and the server's list,
-   which this view asks for, has none. On a page that only reads the view has names and descriptions
-   alone, and nothing in it can be pressed. */
+   The page can stand on a screen that is recorded. So a value is on it only while the person has
+   asked to see it. The server's list, which this view asks for, has none, and one is asked for at a
+   press of Show or of Copy. What is copied goes from the server's answer to the clipboard and into
+   no element. With the view every value and every answer is forgotten. On a page that only reads
+   the view has names and descriptions alone, and nothing in it can be pressed. */
 
-import { byId, copier, empty, make, ordered, put, quoted, sentence } from "./common.js";
+import { byId, copier, copy, empty, joined, make, ordered, put, quoted, sentence,
+         teller } from "./common.js";
 import { dayOf, longDay } from "./clock.js";
 
 /* The environment that every job has, and what the page calls it. */
@@ -27,6 +30,14 @@ const WHO = [
     "recording of a screen on which a value was shown.",
   "JobOS gives the agent no tool that reads a value. That is a rule of its tools and no wall."
 ];
+
+/* What stands under a value that is shown, and what a line says where the browser does not copy. */
+const RECORDED = "The recorder records this screen, so what you see here is in the recording, if " +
+  "this computer is one that JobOS records.";
+const BY_ACCIDENT = ["Shown by accident? Change the value where it is used. ",
+  "jobos server delete",
+  " removes it only from the recording of this job and of the time that you name."];
+const NOT_COPIED = "This browser did not let the page copy it. Show it to copy it yourself.";
 
 /* What `jobos server env list` says of the files of the records. */
 const UNSETTLED = "A value that was replaced or removed can still be read in the files of the " +
@@ -50,6 +61,15 @@ let lines = null;
 /* How many questions for the list were asked, and the number of the one whose answer is shown. */
 let asked = 0;
 let shown = 0;
+
+/* For how many milliseconds after a press no button of this view takes another one. */
+const PAUSE = 500;
+
+/* Whether these are not over yet. */
+let resting = false;
+
+/* How often Copy was pressed, on any line. */
+let copies = 0;
 
 /* The view, as the entry module calls it */
 
@@ -117,9 +137,19 @@ function keyOf(environment, name) {
   return JSON.stringify([environment, name]);
 }
 
-/* Bring the cards and their lines to what the server has. */
+/* The sentence for a variable that is not there any more. */
+function removed(environment, name) {
+  return name + " in " + titled(environment) + " was removed since you looked at it.";
+}
+
+/* Bring the cards and their lines to what the server has. Where the keyboard's place is in a line
+   that goes, it goes to the next one of the card, or to the one before, and else to a heading.
+   Where something stood under a line that goes, the view says why that is gone. */
 function listed(environments) {
   const before = { cards: cards, lines: lines };
+  const item = document.activeElement.closest(".variable");
+  const near = item && [item.nextSibling, item.previousSibling,
+                        item.closest(".environment").firstChild, byId("title")];
   cards = new Map();
   lines = new Map();
   ordered(parts.cards, environments.map(function (one) {
@@ -131,13 +161,25 @@ function listed(environments) {
     card.none.hidden = count > 0;
     ordered(card.list, one.variables.map(function (variable) {
       const key = keyOf(one.name, variable.name);
-      const line = before.lines.get(key) || lineOf(variable.name);
+      const line = before.lines.get(key) || lineOf(one.name, variable.name);
       lines.set(key, line);
       told(line, variable);
       return line.item;
     }));
     return card.block;
   }));
+  before.lines.forEach(function (line, key) {
+    if (!lines.has(key) && (line.open !== null || line.denied.textContent)) {
+      parts.gone.textContent = removed(line.environment, line.name);
+    }
+  });
+  if (item && !item.isConnected) {
+    const next = near.filter(function (one) {
+      return one && one.isConnected;
+    })[0];
+    next.tabIndex = -1;
+    page.focus(next);
+  }
   if (parts.command) {
     commanded(environments);
   }
@@ -159,16 +201,24 @@ function cardOf(environment) {
 }
 
 /* The line of a variable, which `told` fills. The name and the description are what a person or a
-   program wrote. */
-function lineOf(name) {
-  const line = { item: make("li", "variable"), empty: make("span", "empty", "empty"),
-                 about: quoted("about"), day: make("span", "day") };
+   program wrote. Under its buttons stands its value while that is shown, and under that what went
+   wrong with a press (`denied`). `open` is the revision of the value that is shown, and null while
+   none is. `turn` counts how often that changed or was to, so that an answer which was overtaken
+   opens nothing. */
+function lineOf(environment, name) {
+  const line = { environment: environment, name: name, item: make("li", "variable"),
+                 empty: make("span", "empty", "empty"), about: quoted("about"),
+                 day: make("span", "day"), value: make("div", "below"),
+                 denied: make("p", "trouble"), open: null, turn: 0 };
   line.item.appendChild(quoted("called", name));
   if (page.changes()) {
     line.item.appendChild(line.empty);
     line.item.appendChild(line.day);
   }
   line.item.appendChild(line.about);
+  if (page.changes()) {
+    pressable(line);
+  }
   return line;
 }
 
@@ -176,6 +226,131 @@ function told(line, variable) {
   line.empty.hidden = !variable.empty;
   put(line.about, variable.description);
   put(line.day, "changed on " + longDay(dayOf(variable.changed_at)));
+  if (line.open !== null && line.open !== variable.revision) {
+    hidden(line);
+  }
+}
+
+/* A value */
+
+/* The buttons of a line and what stands under them. */
+function pressable(line) {
+  const copying = pressed("Copy", function () {
+    return copied(line, told);
+  });
+  const told = teller(copying, "Copied", "The value is on the clipboard.", page.aloud);
+  line.show = pressed("Show", function () {
+    return showed(line);
+  });
+  line.denied.setAttribute("role", "alert");
+  line.item.appendChild(joined(make("p", "controls"), [copying, line.show]));
+  line.item.appendChild(line.value);
+  line.item.appendChild(line.denied);
+}
+
+/* A button of the view. What is pressed can open or close something, so that another button comes
+   to where it was, and Show and Hide are one button. The second half of a double click is meant for
+   neither, so no button takes a press in the half second after another one. Enter clicks again and
+   again while it is held down, and that is one press too. */
+function pressed(says, act) {
+  const button = make("button", "quiet", says);
+  button.type = "button";
+  button.addEventListener("keydown", function (event) {
+    if (event.repeat && event.key === "Enter") {
+      event.preventDefault();
+    }
+  });
+  button.addEventListener("click", function () {
+    if (resting) {
+      return null;
+    }
+    resting = true;
+    setTimeout(function () {
+      resting = false;
+    }, PAUSE);
+    return act();
+  });
+  return button;
+}
+
+/* The answer to a request about one variable, which has just been `sent` with the body `asks`. Null
+   where there is none: then `trouble` says why. A command, a program or another tab can have
+   removed the variable since the list came. Then the list is read again, and what would be said in
+   a line that is gone is said above the cards. */
+async function answered(sent, asks, trouble) {
+  let said;
+  trouble.textContent = "";
+  parts.gone.textContent = "";
+  try {
+    return await sent;
+  } catch (refusal) {
+    said = sentence(refusal);
+    if (refusal.error === "no_variable" || refusal.error === "no_environment") {
+      await read();
+      if (!lines.has(keyOf(asks.environment, asks.name))) {
+        said = removed(asks.environment, asks.name);
+      }
+    }
+  }
+  (trouble.isConnected ? trouble : parts.gone).textContent = said;
+  return null;
+}
+
+/* Ask for the value of a variable. It is given to who asked for it and kept nowhere. */
+function valueOf(line) {
+  const asks = { environment: line.environment, name: line.name };
+  return answered(page.change("value", { job: page.job().slug }, asks), asks, line.denied);
+}
+
+function hidden(line) {
+  line.turn += 1;
+  line.open = null;
+  line.show.textContent = "Show";
+  empty(line.value);
+}
+
+/* Show the value of a variable below its line, or hide it again. */
+async function showed(line) {
+  if (line.open !== null) {
+    hidden(line);
+    return;
+  }
+  const mine = ++line.turn;
+  const found = await valueOf(line);
+  if (found && mine === line.turn) {
+    line.open = found.revision;
+    line.show.textContent = "Hide";
+    line.value.appendChild(valued(found.value));
+  }
+}
+
+/* A value as it stands there, with its line breaks, and what to know of one that is shown. */
+function valued(value) {
+  const block = make("div", "value");
+  const accident = make("p", "hint", BY_ACCIDENT[0]);
+  accident.appendChild(make("code", "", BY_ACCIDENT[1]));
+  accident.append(BY_ACCIDENT[2]);
+  [make("pre", "", value), make("p", "hint", RECORDED), accident].forEach(function (one) {
+    block.appendChild(one);
+  });
+  return block;
+}
+
+/* Copy the value of a variable, from the server's answer and into no element, also where the
+   browser refuses. Of two presses the later one counts, whichever is answered first. */
+async function copied(line, told) {
+  const mine = ++copies;
+  told(false);
+  const found = await valueOf(line);
+  if (!found || mine !== copies) {
+    return;
+  }
+  try {
+    await copy(found.value);
+    told(true);
+  } catch (error) {
+    line.denied.textContent = NOT_COPIED;
+  }
 }
 
 /* Bring the keyboard's place to the environment that the address names. One that the job has not is
@@ -217,6 +392,8 @@ function made() {
     section.appendChild(parts.cards);
     return;
   }
+  parts.gone = section.appendChild(make("p", "trouble"));
+  parts.gone.setAttribute("role", "alert");
   section.appendChild(parts.cards);
   handed(part("How a program gets them"));
   parts.unsettled = section.appendChild(make("p", "trouble"));

@@ -215,7 +215,7 @@ export function teller(button, did, words, aloud) {
 }
 
 /* Write a text to the clipboard, from which nothing in the page's script reads. */
-function copy(text) {
+export function copy(text) {
   try {
     return navigator.clipboard.writeText(text);
   } catch (error) {
