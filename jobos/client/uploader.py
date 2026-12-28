@@ -1,10 +1,11 @@
 """Store and forward: send finished segments to the server, then let the ring drop them.
 
-A segment is sent once its writer has finished it. It counts as delivered only when the server
-has said that it holds the same bytes, by SHA-256, and when the file did not change while it
-was being sent. Only then may it be removed here. If the server cannot be reached the ring
-simply keeps the segments, up to the size the recorder allows it, and the next pass goes on
-where this one stopped.
+A segment is sent once its writer has finished it, which the recorder's status and the ring tell
+(`being_written`, `jobos.ring.closed`). It counts as delivered only when the server has said that
+it holds the same bytes, by SHA-256, and when the file did not change while it was being sent.
+Only then may it be removed here. If the server cannot be reached the ring simply keeps the
+segments, up to the size the recorder allows it, and the next pass goes on where this one
+stopped.
 """
 
 from __future__ import annotations
@@ -88,7 +89,8 @@ class Uploader:
         """Send what is finished and not yet delivered; remove what is delivered.
 
         The newest segment of a track counts as finished once it has not grown for `quiet`
-        seconds. A caller that knows the recorder has ended passes 0.
+        seconds, and an older one once its writer has ended (`ring.closed`). A caller that knows
+        the recorder has ended passes 0, and nothing is waited for.
 
         With a budget the pass stops starting new segments once that much time has gone by, so
         that a large backlog does not keep the caller from its other duties; `waiting` says
@@ -98,6 +100,8 @@ class Uploader:
         done = Pass()
         started = time.monotonic()
         delivered = self._delivered()
+        # Asked before the listing, which then has every file that has ended as it was left.
+        writing = being_written(self.ring_dir) if quiet else {}
         segments = ring.list_segments(self.ring_dir)
         present = {segment.name for segment in segments}
         gone = [name for name in delivered if name not in present]
@@ -106,7 +110,7 @@ class Uploader:
         if gone:
             self._remember(delivered)
 
-        finished = ring.closed(segments, self.clock(), quiet)
+        finished = ring.closed(segments, self.clock(), quiet, writing)
         # Sound first: it is small, and the server can work on it before the pictures arrive.
         finished.sort(key=lambda s: (s.track != ring.AUDIO, s.start, s.track))
         covered = self.covered()
@@ -133,7 +137,7 @@ class Uploader:
                 done.waiting -= 1
                 self._remember(delivered)
 
-        done.removed = self._remove(segments, delivered)
+        done.removed = self._remove(segments, finished, delivered)
         if done.removed:
             for name in done.removed:
                 delivered.pop(name, None)
@@ -218,20 +222,23 @@ class Uploader:
                     "as it can be"))
         return gone
 
-    def _remove(self, segments: list[ring.Segment], delivered: dict) -> list[str]:
+    def _remove(self, segments: list[ring.Segment], finished: list[ring.Segment],
+                delivered: dict) -> list[str]:
         """Delete delivered segments, and those that hold nothing to deliver: a file without
         a byte, or with a header and no picture or sound after it.
 
-        Only a segment that has a later one of its track goes. The newest of a track is left
-        alone even when it looks finished: a writer that was only held up, by a suspended
-        computer for one, goes on writing the file it has open.
+        Only a finished segment that has a later one of its track goes. What a writer still
+        wrote into a file that was removed would be lost, and one that holds nothing yet can get
+        all of its pictures as its writer ends. The newest of a track is left alone even when it
+        looks finished: a writer that was only held up, by a suspended computer for one, goes on
+        writing the file it has open.
         """
         newest: dict[str, int] = {}
         for segment in segments:
             newest[segment.track] = max(newest.get(segment.track, segment.start), segment.start)
         removed = []
         now = self.clock()
-        for segment in segments:
+        for segment in finished:
             if segment.start >= newest[segment.track]:
                 continue
             is_delivered = (delivered.get(segment.name) == _mark(segment)
@@ -258,6 +265,30 @@ class Uploader:
         deleted by a person since this pass read the note, and is not to be named again."""
         files.write_json(self.state_file, {name: mark for name, mark in delivered.items()
                                            if os.path.exists(self.ring_dir / name)})
+
+
+def being_written(ring_dir: Path) -> dict[str, int]:
+    """For each track the start of the segment that the recorder of the ring has open, as the
+    status in the ring says it (`writing`, by `supervisor.Writer.writing`).
+
+    A track that is missing is one of which nothing is known: no writer has a file of it open,
+    the recorder is an older one whose status lacks the word, or its status is at another place
+    or cannot be read. Nothing is taken from the status of a recorder that no longer runs. It can
+    name a file for ever that nobody writes.
+    """
+    from jobos.client import describe       # which uses this module itself
+    from jobos.client.recorder import supervisor
+
+    try:
+        status = files.read_json(ring_dir / "status.json")
+        said = status.get("writing") if isinstance(status, dict) else None
+        names = said.values() if isinstance(said, dict) else ()
+        found = dict(filter(None, (ring.parse_name(name) for name in names
+                                   if isinstance(name, str))))
+        runs = found and describe.runs(status, time.time(), supervisor.claimed(ring_dir))
+    except OSError:
+        return {}
+    return found if runs else {}
 
 
 def delivered(ring_dir: Path | str, state_file: Path | str) -> set[str]:

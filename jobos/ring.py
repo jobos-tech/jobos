@@ -19,7 +19,7 @@ from calendar import timegm
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Mapping
 
 PERIOD = 300
 """Seconds one segment covers."""
@@ -29,7 +29,9 @@ AUDIO = "a"
 
 QUIET = 60.0
 """Seconds without growth after which the newest segment of a track counts as closed. A writer
-flushes about once a second, so a file that has been still this long is no longer written."""
+flushes about once a second, so a file that has been still this long is no longer written. An
+older one of which nobody says more counts as closed this long after the next one began
+(`closed`)."""
 
 CLUSTER = b"\x1f\x43\xb6\x75"
 """The four bytes that open every cluster of a Matroska file. Pictures and sound are kept in
@@ -152,17 +154,34 @@ def holds_nothing(path: Path | str) -> bool:
         return False
 
 
-def closed(segments: Iterable[Segment], now: float, quiet: float = QUIET) -> list[Segment]:
+def closed(segments: Iterable[Segment], now: float, quiet: float = QUIET,
+           writing: Mapping[str, int] | None = None) -> list[Segment]:
     """The segments that their writer has finished, in the order given.
 
-    A segment is finished when a later one of the same track exists, or when it has not grown for
-    `quiet` seconds: recording stopped, was paused, or the screen was locked.
+    The newest of a track is finished when it has not grown for `quiet` seconds: recording
+    stopped, was paused, or the screen was locked.
+
+    One that has a later one of its track can still be written. The recorder opens the next file
+    before it ends the writer of the one before, which then writes what it has held back and the
+    length of its file. `writing` has for a track the start of the segment that the recorder says
+    it has open. Every one before that is finished. That one is not, however long ago the next
+    one began. Of any other nobody says it, and it is finished when the next one began `quiet`
+    seconds ago, because the recorder ends a writer within seconds or kills it. The time of its
+    last write is no sign: on Windows it can stay where it was for as long as the file is open.
     """
-    segments = list(segments)
-    newest: dict[str, int] = {}
-    for segment in segments:
-        newest[segment.track] = max(newest.get(segment.track, segment.start), segment.start)
-    return [
-        s for s in segments
-        if s.start < newest[s.track] or now - s.mtime >= quiet
-    ]
+    segments, writing = list(segments), writing or {}
+    began: dict[str, int] = {}
+    finished = set()
+    for segment in sorted(segments, key=lambda s: s.start, reverse=True):
+        after, open_from = began.get(segment.track), writing.get(segment.track)
+        began[segment.track] = segment.start
+        if after is None:
+            over = now - segment.mtime >= quiet
+        elif open_from is not None and segment.start <= open_from:
+            over = segment.start < open_from
+        else:
+            # One that begins in the future got its name before the clock was set back.
+            over = not 0 <= now - after < quiet
+        if over:
+            finished.add(segment.name)
+    return [segment for segment in segments if segment.name in finished]

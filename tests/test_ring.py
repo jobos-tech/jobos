@@ -103,18 +103,62 @@ class Closed(unittest.TestCase):
     def segment(self, track, start, mtime):
         return ring.Segment(ring.segment_name(track, start), track, start, 10, mtime)
 
-    def test_a_segment_is_closed_as_soon_as_its_track_has_a_later_one(self):
-        # One second after the roll: the old files were written a moment ago and are closed
-        # all the same, because their writers have moved on.
+    def found(self, segments, now, **more):
+        return [(s.track, s.start) for s in ring.closed(segments, now, **more)]
+
+    def after_a_change(self, now):
+        """Both tracks have a new file, and the last write of every file was a moment ago."""
+        return [self.segment(track, start, now - 1) for start in (T0, T0 + 300) for track in "va"]
+
+    def test_a_segment_with_a_later_one_is_closed_a_minute_after_that_one_began(self):
+        """Where nobody says more: the next file is begun before the writer of the one before is
+        ended. The last write tells nothing, neither one of just now nor one of long ago."""
+        for now, closed in ((T0 + 300, []), (T0 + 301, []), (T0 + 359.9, []),
+                            (T0 + 360, [("v", T0), ("a", T0)])):
+            self.assertEqual(self.found(self.after_a_change(now), now), closed, now)
+            still = [self.segment("v", T0, T0), self.segment("v", T0 + 300, now)]
+            self.assertEqual(self.found(still, now), closed[:1], now)
+
+    def test_the_recorder_says_it_at_once(self):
+        """By naming a later file as the one that it has open, for each track by itself."""
         now = T0 + 301
-        segments = [
-            self.segment("v", T0, now - 1),
-            self.segment("a", T0, now - 1),
-            self.segment("v", T0 + 300, now),
-            self.segment("a", T0 + 300, now),
-        ]
-        self.assertEqual([(s.track, s.start) for s in ring.closed(segments, now)],
-                         [("v", T0), ("a", T0)])
+        segments = [self.segment("v", T0 - 300, now - 300), *self.after_a_change(now)]
+        self.assertEqual(self.found(segments, now, writing={"v": T0 + 300}),
+                         [("v", T0 - 300), ("v", T0)])
+        self.assertEqual(self.found(segments, now, writing={"v": T0 + 300, "a": T0 + 300}),
+                         [("v", T0 - 300), ("v", T0), ("a", T0)])
+
+    def test_the_segment_that_the_recorder_has_open_is_not_closed_however_late_it_is(self):
+        for now in (T0 + 301, T0 + 360, T0 + 86400):
+            segments = [self.segment("v", T0 - 300, now - 300), *self.after_a_change(now)]
+            closed = self.found(segments, now, writing={"v": T0})
+            self.assertEqual([start for track, start in closed if track == "v"], [T0 - 300], now)
+
+    def test_a_segment_after_the_one_that_is_named_is_judged_by_the_next(self):
+        """The recorder's word is behind there, as where its status can no longer be written."""
+        for now, closed in ((T0 + 301, [("v", T0 - 600)]),
+                            (T0 + 360, [("v", T0 - 600), ("v", T0)])):
+            segments = [self.segment("v", start, now - 1)
+                        for start in (T0 - 600, T0 - 300, T0, T0 + 300)]
+            self.assertEqual(self.found(segments, now, writing={"v": T0 - 300}), closed, now)
+
+    def test_after_the_clock_was_set_back(self):
+        """The file that is open bears an earlier name than those before it. When the next of
+        those began is a moment that has still to come, and tells nothing of how long ago it is."""
+        now = T0 - 3000
+        segments = [self.segment("v", start, now) for start in (now - 10, T0, T0 + 300)]
+        self.assertEqual(self.found(segments, now, writing={"v": now - 10}), [("v", T0)])
+        self.assertEqual(self.found(segments, now), [("v", now - 10), ("v", T0)])
+
+    def test_a_caller_that_knows_that_nothing_is_written_waits_for_nothing(self):
+        now = T0 + 300
+        self.assertEqual(len(self.found(self.after_a_change(now), now, quiet=0.0)), 4)
+
+    def test_they_come_in_the_order_in_which_they_were_given(self):
+        now = T0 + 86400
+        segments = [self.segment(track, start, T0) for track, start in (
+            ("v", T0 + 300), ("a", T0), ("v", T0), ("a", T0 + 300), ("v", T0 + 600))]
+        self.assertEqual(ring.closed(segments, now), segments)
 
     def test_the_newest_is_closed_once_it_stopped_growing(self):
         now = T0 + 400

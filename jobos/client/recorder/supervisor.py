@@ -711,6 +711,10 @@ class Writer:
         # grab started.
         self.grabs_display = name == "video"
         self.display_size_at_start: str | None = None
+        # The encoders that were started and have not ended, the oldest first, each with the
+        # name of its file. For one that cuts its files itself it is the earliest name that the
+        # first of them can have.
+        self.encoders: list[tuple[subprocess.Popen, str]] = []
 
     # -- commands --------------------------------------------------------------------------
 
@@ -877,6 +881,7 @@ class Writer:
             self.proc = subprocess.Popen(
                 command, stdin=self.feeder.stdout if self.feeder else subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self._env(), **CHILD)
+            self.encoders.append((self.proc, os.path.basename(target)))
         finally:
             if self.feeder:
                 # The pipe is the encoder's now. Without a copy here, a feeder whose encoder
@@ -958,6 +963,25 @@ class Writer:
         if not found:
             return -1
         return sum(size for _path, size, _mtime in found[-2:])
+
+    def writing(self, listing: Listing) -> str | None:
+        """The name of the file of this track that an encoder has open, None where none has one.
+        The uploader goes by it: whatever began before that file is finished, and that file is
+        not (`jobos.ring.closed`).
+
+        At a change of files two encoders run, and the file is that of the older one until it
+        has ended, also where it could not be ended in time (`_stop_pair`). Where ffmpeg cuts the
+        files, it ends one before it opens the next, so the newest that this encoder has begun is
+        the open one. `listing` is the pass's read of the ring.
+        """
+        self.encoders = [one for one in self.encoders if one[0].poll() is None]
+        if not self.encoders:
+            return None
+        _encoder, name = self.encoders[0]
+        if self.cut_by_ffmpeg():
+            begun = (os.path.basename(path) for path, *_ in listing.segments(self.prefix))
+            return max((one for one in begun if one >= name), default=None)
+        return name
 
     # -- supervision -----------------------------------------------------------------------
 
@@ -1152,11 +1176,11 @@ class Ring:
 
     def status(self, per_writer: list[dict], listing: Listing | None = None) -> dict:
         """What the status file says: the JobOS that records, the signal, each writer's
-        state, what the ring holds, what was pruned and, with a capture module, that module's
-        own report, in which the word for the gate is the recorder's where it has overruled the
-        module. Where the module has sentences for words of its own, they are in it for
-        `jobos client status`, which loads no module. `version` is the number of the file's
-        form."""
+        state and the file that it has open, what the ring holds, what was pruned and, with a
+        capture module, that module's own report, in which the word for the gate is the
+        recorder's where it has overruled the module. Where the module has sentences for words
+        of its own, they are in it for `jobos client status`, which loads no module. `version`
+        is the number of the file's form."""
         cfg = self.cfg
         if listing is None:
             listing = self.listing()
@@ -1173,6 +1197,8 @@ class Ring:
             "signal": self.signal_text,
             "video": per_writer[0],
             "audio": per_writer[1],
+            # Looked at after every writer's pass, in which an encoder that was replaced ends.
+            "writing": {writer.prefix: writer.writing(listing) for writer in self.writers},
             "segments": {"video": len(video), "audio": len(audio),
                          "video_bytes": sum(size for _path, size, _mtime in video),
                          "audio_bytes": sum(size for _path, size, _mtime in audio),
