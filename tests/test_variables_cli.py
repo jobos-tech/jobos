@@ -1390,10 +1390,11 @@ class News(CommandCase):
 class AtATerminal(CommandCase):
     """The command with a person before it: its input and its output are a pseudo-terminal."""
 
+    WAIT = 120      # seconds, for whatever a program is waited for here
+
     def open(self, *words):
         import pty
         ours, its = pty.openpty()
-        self.addCleanup(os.close, ours)
 
         def takes_the_terminal():
             import fcntl
@@ -1405,26 +1406,45 @@ class AtATerminal(CommandCase):
             [sys.executable, "-B", "-m", "jobos", "server", "env", *words], cwd=ROOT, stdin=its,
             stdout=its, stderr=its, preexec_fn=takes_the_terminal)
         os.close(its)
-        self.addCleanup(self.started.wait)
+        # They run from the last to the first. On macOS a program that began its session does not
+        # finish ending, killed or not, while its terminal holds something that nobody has read:
+        # so the terminal is closed before the program is waited for.
+        self.addCleanup(self.started.wait, self.WAIT)
+        self.addCleanup(os.close, ours)
         self.addCleanup(self.started.kill)
+
+    def read(self):
+        """Add what the terminal shows to `shown`. Returns the bytes that came: `b""` once the
+        program has closed the terminal, `None` where nothing came within a tenth of a second."""
+        if not select.select([self.terminal], [], [], 0.1)[0]:
+            return None
+        try:
+            came = os.read(self.terminal, 65536)
+        except OSError:         # what Linux says when the program has ended
+            came = b""
+        self.shown += came.decode("utf-8", "replace").replace("\r\n", "\n")
+        return came
 
     def until(self, text):
         """Read what the terminal shows until `text` stands there."""
-        until = time.monotonic() + 120
+        until = time.monotonic() + self.WAIT
         while text not in self.shown:
             self.assertLess(time.monotonic(), until, f"no {text!r}")
-            if select.select([self.terminal], [], [], 0.1)[0]:
-                try:
-                    came = os.read(self.terminal, 65536)
-                except OSError:         # what Linux says when the program has ended
-                    came = b""
-                self.assertTrue(came, f"it ended without {text!r}")
-                self.shown += came.decode("utf-8", "replace").replace("\r\n", "\n")
+            self.assertNotEqual(self.read(), b"", f"it ended without {text!r}")
+
+    def ends(self):
+        """Read on until the program has ended, as the window of a terminal does, and return its
+        status."""
+        until = time.monotonic() + self.WAIT
+        while (came := self.read()) or (came is None and self.started.poll() is None):
+            self.assertLess(time.monotonic(), until, "it does not end")
+        return self.started.wait(max(0, until - time.monotonic()))
 
     def types(self, text):
         data = text.encode("utf-8")
         while data:
-            self.assertTrue(select.select([], [self.terminal], [], 120)[1], "it takes no key")
+            self.assertTrue(select.select([], [self.terminal], [], self.WAIT)[1],
+                            "it takes no key")
             data = data[os.write(self.terminal, data[:512]):]
 
     def test_a_value_that_is_typed_is_shown_nowhere(self):
@@ -1436,7 +1456,7 @@ class AtATerminal(CommandCase):
         self.until("[y/N] ")
         self.types("y\n")
         self.until("Changed dev/DB_HOST.\n")
-        self.assertEqual(self.started.wait(120), 0)
+        self.assertEqual(self.ends(), 0)
         self.assertEqual(self.held(), (value, ""))
         for part in ("the-value", SCRIPTS[0], "#1"):
             self.assertNotIn(part, self.shown)
@@ -1450,7 +1470,7 @@ class AtATerminal(CommandCase):
             import termios
             self.types(termios.tcgetattr(self.terminal)[6][termios.VERASE].decode() + "\n")
         self.until("--file\n")
-        self.assertEqual(self.started.wait(120), 1)
+        self.assertEqual(self.ends(), 1)
         self.assertIn("jobos: the terminal may not have handed over the whole value",
                       self.shown.replace("\n", " ").replace("  ", " "))
         self.assertNotIn("xxx", self.shown)
@@ -1463,7 +1483,7 @@ class AtATerminal(CommandCase):
                 self.open("run", "acme", "--", "waits", *words)
             self.until("here\n")
             self.types("\x03")
-            self.assertEqual(self.started.wait(120), status)
+            self.assertEqual(self.ends(), status)
 
 
 class Get(CommandCase):
