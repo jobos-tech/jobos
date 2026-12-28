@@ -37,6 +37,10 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends
           ffmpeg gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
           gstreamer1.0-plugins-ugly python3-gi python3-dbus
+      # What an install brings beside JobOS: the tests run from the checkout, where nothing
+      # has brought it. Without it the tests that ask for a real time zone are skipped on
+      # Windows, which has no database of zones that Python reads.
+      - run: python -m pip install tzdata
       - run: python -B -m unittest -v
 
   macos-and-windows:
@@ -65,6 +69,8 @@ jobs:
       # the test run that asks the built application what macOS allows.
       - if: runner.os == 'macOS'
         run: sh jobos/client/recorder/macos_app/build.sh
+      # As in the Linux job: what an install brings beside JobOS.
+      - run: python -m pip install tzdata
       - run: python -B -m unittest -v
       # The command a person runs for the helper application, with the runner's own compiler.
       - if: runner.os == 'macOS'
