@@ -59,6 +59,12 @@ class Leftovers(shared.Case):
         self.assertFalse(os.path.exists(left))
         self.assertEqual([path for path in others if not os.path.exists(path)], [])
 
+    def test_a_start_removes_what_is_left_of_the_note_of_the_ring(self):
+        note = os.path.join(self.state, "the note.json")
+        left = self.cut_off(self.state, "the note.json")
+        self.new_ring(note_path=note)
+        self.assertFalse(os.path.exists(left))
+
     def test_a_status_that_is_written_elsewhere_is_looked_for_there(self):
         elsewhere = os.path.join(self.tmp, "elsewhere")
         os.mkdir(elsewhere)

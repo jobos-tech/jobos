@@ -93,22 +93,50 @@ def ring_dir(dirs: paths.Dirs) -> Path:
     return Path(root) if isinstance(root, str) and root else dirs.data / "ring"
 
 
-def recorder_dir(dirs: paths.Dirs) -> Path:
-    """Where a recorder that runs has its lock and its status: in the ring. While the directory that
-    its settings name is not there, both are in the default ring, in which it waits
-    (`supervisor.Ring`). A recorder that waits is looked for there also where the settings name
-    another directory by now. It knows nothing of that, and a person who corrected them has to be
-    able to end it."""
+def ring_note(dirs: paths.Dirs) -> Path:
+    """The file in which a recorder notes the ring that it has claimed (`supervisor.Ring.note`)."""
+    return dirs.state / "recorder-ring.json"
+
+
+def noted_ring(note: Path | str) -> str | None:
+    """The ring that the file `note` names. None where there is no such file, or none that can be
+    read. Whether a recorder runs there, only the lock on that ring tells: a recorder that was
+    killed leaves its note."""
+    try:
+        said = files.read_json(note)
+    except OSError:
+        return None
+    ring = said.get("ring") if isinstance(said, dict) else None
+    return ring if isinstance(ring, str) else None
+
+
+def is_claimed(ring: Path | str) -> bool:
+    """Whether a recorder holds the lock on the ring in the directory `ring`. No where the lock does
+    not tell, or cannot be asked."""
     from jobos.client.recorder import supervisor
 
+    try:
+        return bool(supervisor.claimed(ring))
+    except (OSError, ValueError):       # a `ValueError` is that of a name that no file can have
+        return False
+
+
+def recorder_dir(dirs: paths.Dirs) -> Path:
+    """Where a recorder that runs has its lock and its status: in the ring that it has noted. It
+    goes by the settings that it was started with, and a person who has changed them since has to be
+    able to end it.
+
+    Where no recorder holds a ring that is noted, the settings of this moment tell the directory:
+    the ring, or the default one, in which a recorder waits while the directory that its settings
+    name is not there (`supervisor.Ring`). One that waits and has made no note is found there also
+    where they name another directory by now."""
+    noted = noted_ring(ring_note(dirs))
+    if noted is not None and is_claimed(noted):
+        return Path(noted)
     named, default = ring_dir(dirs), dirs.data / "ring"
     if named == default or not os.path.isdir(named):
         return default
-    try:
-        waits = supervisor.claimed(default)
-    except OSError:
-        waits = None
-    return default if waits else named
+    return default if is_claimed(default) else named
 
 
 def ring_unknown(dirs: paths.Dirs) -> str | None:

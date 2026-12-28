@@ -531,6 +531,12 @@ def _status(args: argparse.Namespace) -> int:
     for line in describe.lines(found["recorder"], now, entry=entry, held=held,
                                installed=installed, paused=found["paused"]):
         print(line)
+    named = pairing.ring_dir(dirs)
+    if runs and not found["recorder"].get("ring_away") and named.is_absolute():
+        # One that waits says by itself which ring it waits for.
+        at = pairing.recorder_dir(dirs)
+        if os.path.realpath(at) != os.path.realpath(named):
+            print(describe.by_other_settings(at, named, _system()))
     if found["paused"]:
         print(describe.PAUSED_FOR_A_DELETION if deletions.pauses(pairing.whose_pause(dirs))
               else describe.PAUSED)
@@ -736,13 +742,18 @@ def _stop(args: argparse.Namespace) -> int:
             time.sleep(0.5)
         still = found and windows.request_stop(ring)
     else:
-        pid = _recorder_pid(dirs)
-        found = pid is not None
+        from jobos.client.recorder import supervisor
+
+        process = _recorder(dirs)
+        found = still = process is not None
         if found:
+            # That process is waited for, and not looked up anew: a recorder that ends has no note
+            # any more, by which it is found where the settings name another ring by now.
+            pid, started = process
             os.kill(pid, signal.SIGTERM)
-        while found and _recorder_pid(dirs) == pid and time.monotonic() < deadline:
-            time.sleep(0.25)
-        still = found and _recorder_pid(dirs) == pid
+            while (still := supervisor.process_start(pid) == started) \
+                    and time.monotonic() < deadline:
+                time.sleep(0.25)
     if not found:
         print("No recorder runs on this computer.")
         return 0
@@ -990,7 +1001,14 @@ def _held(dirs: paths.Dirs) -> bool | None:
 
 
 def _recorder_pid(dirs: paths.Dirs) -> int | None:
-    """The process that the recorder's status file names, if it is still that recorder.
+    """The number of the process that `_recorder` finds."""
+    found = _recorder(dirs)
+    return None if found is None else found[0]
+
+
+def _recorder(dirs: paths.Dirs) -> tuple[int, str] | None:
+    """The process that the recorder's status file names, by its number and its start
+    (`supervisor.process_start`), if it is still that recorder.
 
     A status file outlives a recorder that was killed, and its number may by then belong to
     another program, which must not be sent a signal. So the recorder writes down when its
@@ -1003,7 +1021,7 @@ def _recorder_pid(dirs: paths.Dirs) -> int | None:
     pid, started = status.get("pid"), status.get("started")
     if not isinstance(pid, int) or pid <= 1 or not isinstance(started, str) or not started:
         return None
-    return pid if supervisor.process_start(pid) == started else None
+    return (pid, started) if supervisor.process_start(pid) == started else None
 
 
 def _job(known: pairing.Pairing) -> str:

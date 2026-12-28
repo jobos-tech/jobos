@@ -4,7 +4,8 @@ is back, and a deletion would take it for the ring. It waits in the default ring
 says why, and goes on by itself once the directory is there.
 
 The status of the recorder is in the ring that the settings name, also where they name no file for
-it."""
+it. The recorder notes which ring it has claimed. So the commands find it also once the settings
+name another one, which it takes at its next start only."""
 
 import contextlib
 import io
@@ -20,7 +21,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, cli, logfile, paths, ring, setup, update
+from jobos import autostart, cli, files, logfile, paths, ring, setup, update
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing, uploader
 from jobos.client import run as client_run
@@ -348,6 +349,160 @@ class TheNameOfTheRingAlone(OnAVolume):
                 made.lock.close()
 
 
+class TheNote(OnAVolume):
+    """The recorder notes in the state directory which ring it has claimed, while it runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.settings(root=self.named)
+        self.note = pairing.ring_note(self.dirs)
+
+    def noted(self):
+        return pairing.noted_ring(self.note)
+
+    def corrected(self):
+        """Have the settings name another ring, and return it."""
+        other = Path(self.tmp, "other")
+        other.mkdir(exist_ok=True)
+        self.settings(root=other)
+        return other
+
+    def test_it_follows_the_claim_and_goes_at_the_end(self):
+        found = []
+
+        def looks():
+            found.append((self.noted(), pairing.recorder_dir(self.dirs)))
+
+        def comes_back():
+            looks()
+            self.named.mkdir()
+
+        self.passes(self.recorder(), comes_back, looks)
+        self.assertEqual(found, [(str(place), place) for place in (self.default, self.named)])
+        self.assertFalse(self.note.exists())
+
+    def test_the_ring_that_it_names_is_asked_first(self):
+        self.named.mkdir()
+        made = self.recorder()
+        other = self.corrected()
+        self.assertEqual(pairing.recorder_dir(self.dirs), other, "there is no note yet")
+        self.passes(made, lambda: self.assertEqual(pairing.recorder_dir(self.dirs), self.named))
+        self.assertEqual(pairing.recorder_dir(self.dirs), other, "the recorder has ended")
+
+    def test_that_of_a_recorder_that_was_killed_is_not_believed(self):
+        """Its lock is gone with its process. The next recorder puts its own in the place."""
+        killed, other = Path(self.tmp, "killed"), self.corrected()
+        killed.mkdir()
+        S.claim(str(killed)).close()
+        files.write_json(self.note, {"ring": str(killed)})
+        self.assertEqual(pairing.recorder_dir(self.dirs), other)
+        self.passes(self.recorder(), lambda: self.assertEqual(self.noted(), str(other)))
+
+    def test_one_that_cannot_be_read_is_none(self):
+        self.named.mkdir()
+        made = self.recorder()
+        for text in ("", "{", '["ring"]', "{}", '{"ring": 5}', '{"ring": null}',
+                     '{"ring": "/a\\u0000b"}', "\udcff"):
+            with self.subTest(text):
+                self.note.write_text(text, encoding="utf-8", errors="surrogateescape")
+                self.assertEqual(pairing.recorder_dir(self.dirs), self.named)
+        self.note.unlink()
+        self.note.mkdir()                       # what no program can read or write as a file
+        self.assertEqual(pairing.recorder_dir(self.dirs), self.named)
+        self.passes(made, lambda: self.assertEqual(self.says(self.named)["capture"]["gate"],
+                                                   "recording"))
+
+    def test_one_that_cannot_be_removed_does_not_keep_the_recorder_from_ending_well(self):
+        """An entry that has started it would start it again after a failure."""
+        self.named.mkdir()
+        remove = files.remove
+
+        def refuses(path):
+            if Path(path) == self.note:
+                raise PermissionError(13, "not allowed")
+            return remove(path)
+
+        with mock.patch.object(files, "remove", refuses):
+            self.passes(self.recorder(), lambda: self.assertTrue(self.note.exists()))
+        self.assertTrue(self.note.exists())
+
+    def test_one_that_is_lost_is_written_again(self):
+        self.named.mkdir()
+        self.passes(self.recorder(), lambda: files.remove(self.note),
+                    lambda: self.assertEqual(self.noted(), str(self.named)))
+
+    def test_that_of_an_older_recorder_stands_for_as_long_as_that_one_runs(self):
+        """The settings were changed, and another one was started while the first still runs."""
+        self.named.mkdir()
+        older = S.claim(str(self.named))
+        self.addCleanup(older.close)
+        files.write_json(self.note, {"ring": str(self.named)})
+        other, noted = self.corrected(), []
+        newer = self.recorder()
+        self.passes(newer, lambda: noted.append(self.noted()))
+        self.assertEqual(noted + [self.noted()], [str(self.named)] * 2, "also at its end")
+        newer.lock.close()
+
+        def ends():
+            older.close()
+            files.remove(self.note)
+
+        self.passes(self.recorder(), ends, lambda: self.assertEqual(self.noted(), str(other)))
+
+    def test_a_run_whose_ring_the_command_line_names_makes_none(self):
+        """It is a run beside the recorder of this computer, which the commands are about."""
+        self.named.mkdir()
+        cfg = S.load_config(self.file)
+        cfg.pop("note_path")
+        with mock.patch.object(S, "load_config", return_value=cfg):
+            made = self.recorder()
+        self.passes(made, lambda: self.assertFalse(self.note.exists()))
+
+    def status(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                mock.patch.object(client_cli, "_system", lambda: "linux"), \
+                mock.patch.object(client_cli, "_starts_at_login", lambda: False):
+            self.assertEqual(cli.main(["client", "status"]), 0)
+        return out.getvalue().splitlines()
+
+    def test_the_status_says_that_the_settings_have_changed_since(self):
+        self.named.mkdir()
+        said = []
+        self.passes(self.recorder(), lambda: said.append(self.status()),
+                    lambda: (self.corrected(), said.append(self.status())))
+        before, after = said
+        sentence = (f"It was started before its settings were changed, and its ring is "
+                    f"{self.named}. It takes {Path(self.tmp, 'other')}, which they name now, at "
+                    "its next start.")
+        self.assertNotIn(sentence, "\n".join(before))
+        self.assertEqual(after[1:3], [before[1], f"{sentence} `jobos client stop` ends it."])
+        self.assertEqual(describe.by_other_settings(self.named, Path(self.tmp, "other"), "win32"),
+                         sentence, "`stop` does not find it there")
+
+    def test_the_status_says_it_of_no_other_recorder(self):
+        """One that waits says by itself which ring it waits for. A name that is not a whole path
+        tells nobody but the recorder which directory it is. And the same directory can have two
+        names."""
+        waits, said = self.recorder(), []
+        self.passes(waits, lambda: said.append(self.status()))
+        waits.lock.close()
+        self.named.mkdir()
+        (self.volume / "another").mkdir()
+
+        def named(root):
+            self.settings(root=root)
+            said.append(self.status())
+
+        self.passes(self.recorder(), lambda: named("ring"),
+                    lambda: named(self.volume / "another" / ".." / "ring"))
+        said.append(self.status())                      # it has ended
+        self.assertEqual(len(said), 4)
+        for lines in said:
+            self.assertRegex(lines[1], "^The recorder ")
+            self.assertNotIn("It was started before", "\n".join(lines))
+
+
 class WhoAsksForTheRecorder(OnAVolume):
     """Every command that asks whether the recorder runs, or what it does, finds the one that
     waits."""
@@ -486,6 +641,112 @@ class ARealOne(OnAVolume):
         self.wait_for(self.wrote, "status")
         self.is_seen_and_ended(program, waits=False)
 
+    def test_it_is_seen_and_ended_also_once_the_settings_name_another_ring(self):
+        """It goes by the settings that it was started with."""
+        other = Path(self.tmp, "other")
+        for before, after in ((self.named, None), (self.named, other), (None, self.named)):
+            with self.subTest(before=before, after=after):
+                for ring_dir in (self.named, other):
+                    ring_dir.mkdir(exist_ok=True)
+                self.names(root=before and str(before))
+                program = self.runs()
+                self.wait_for(lambda: self.is_in(before or self.default, program), "status")
+                self.names(root=after and str(after))
+                self.is_seen_and_ended(program, waits=False)
+
+    def test_it_is_seen_and_ended_from_any_directory_where_the_name_is_not_whole(self):
+        """`root` is then taken from the directory in which the recorder was started."""
+        Path(self.tmp, "rings").mkdir()
+        self.names(root="rings")
+        program = self.runs()
+        self.wait_for(lambda: self.is_in(Path(self.tmp, "rings"), program), "status")
+        self.assertFalse(Path("rings").exists(), "the test runs in another directory")
+        self.is_seen_and_ended(program, waits=False)
+
+    def test_one_that_was_killed_is_not_taken_for_one_that_runs(self):
+        self.named.mkdir()
+        self.names()
+        program = self.runs()
+        self.wait_for(lambda: self.is_in(self.named, program), "status")
+        program.kill()
+        program.wait()
+        self.assertTrue(pairing.ring_note(self.dirs).exists())
+        for root in (str(self.named), None):
+            with self.subTest(root):
+                self.names(root=root)
+                self.assertFalse(autostart.runs("client"))
+                self.assertEqual(self.stop(), "No recorder runs on this computer.\n")
+
+    def test_two_that_were_started_by_other_settings_are_ended_one_after_the_other(self):
+        self.named.mkdir()
+        self.names()
+        older = self.runs()
+        self.wait_for(lambda: self.is_in(self.named, older), "status")
+        self.names(root=None)
+        newer = self.runs()
+        self.wait_for(lambda: self.is_in(self.default, newer), "status")
+        self.assertEqual(client_cli._recorder(self.dirs)[0], older.pid)
+        for program in (older, newer):
+            self.assertEqual(self.stop(), "The recorder has ended.\n")
+            self.assertEqual(program.poll(), 0)
+        self.assertEqual(self.stop(), "No recorder runs on this computer.\n")
+
+    def test_another_jobos_has_a_note_of_its_own(self):
+        """Both were started by other settings than they have now, which name the same ring."""
+        homes, programs = (self.home, os.path.join(self.tmp, "another home")), []
+        for number, home in enumerate(homes):
+            ring_dir = Path(self.tmp, f"ring {number}")
+            ring_dir.mkdir()
+            with self.at_home(home):
+                self.names(root=str(ring_dir))
+                programs.append(self.runs())
+                self.wait_for(lambda: self.is_in(ring_dir, programs[-1]), "status")
+                self.names(root=str(self.volume))
+        for home, program in zip(homes, programs):
+            with self.at_home(home):
+                self.is_seen_and_ended(program, waits=False)
+
+    @contextlib.contextmanager
+    def at_home(self, home):
+        """As the JobOS whose home is `home`."""
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": home}):
+            before = self.dirs, self.file
+            self.dirs = paths.prepare(paths.dirs())
+            self.file = self.dirs.config / "recorder.json"
+            try:
+                yield
+            finally:
+                self.dirs, self.file = before
+
+    def test_stop_waits_for_the_program_that_it_has_asked(self):
+        """The note goes before the program ends, which first delivers the rest. The status that is
+        found from then on is another one, or none."""
+        self.named.mkdir()
+        self.names()
+        ring_dir, looks = self.named, []
+        files.write_json(ring_dir / "status.json", {"pid": 4711, "started": "then"})
+
+        def process_start(pid):
+            looks.append(pid)
+            return "then" if len(looks) < 5 else None
+
+        def asks(pid, number):
+            self.assertEqual((pid, number), (4711, signal.SIGTERM))
+            self.names(root=None)
+
+        with mock.patch.object(S, "process_start", process_start), \
+                mock.patch.object(client_cli.os, "kill", asks), \
+                mock.patch.object(client_cli.time, "sleep", lambda seconds: None):
+            self.assertEqual(self.stop(), "The recorder has ended.\n")
+            self.assertGreaterEqual(looks.count(4711), 5)
+            err = io.StringIO()
+            self.names()
+            looks.clear()                       # one that has not ended when the time is over
+            with mock.patch.object(client_cli, "STOP_SECONDS", 0), contextlib.redirect_stderr(err):
+                self.assertEqual(cli.main(["client", "stop"]), 1)
+            self.assertEqual(err.getvalue(),
+                             "jobos: the recorder did not end within 0 seconds\n")
+
     def test_one_that_finds_another_in_its_ring_ends_as_at_a_start(self):
         """Another recorder can be at work in the ring by the time it is back."""
         self.names()
@@ -505,10 +766,19 @@ class ARealOne(OnAVolume):
                          (self.dirs.state / "recorder.log").read_text(encoding="utf-8"))
 
     def names(self, **more):
-        self.file.write_text(json.dumps({
+        """Write the settings, without the names whose value is None."""
+        settings = {
             "root": str(self.named), "capture": "none", "display": ":7", "far_source": "far",
-            "near_source": "near", "ffmpeg": sys.executable, "signal_poll_seconds": 0.25, **more}),
+            "near_source": "near", "ffmpeg": sys.executable, "signal_poll_seconds": 0.25, **more}
+        self.file.write_text(json.dumps(
+            {name: value for name, value in settings.items() if value is not None}),
             encoding="utf-8")
+
+    def stop(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["client", "stop"]), 0)
+        return out.getvalue()
 
     def wrote(self):
         """The status files of this computer's JobOS, wherever they are."""
@@ -522,11 +792,8 @@ class ARealOne(OnAVolume):
         _paired, said, *_ = self.status().splitlines()
         self.assertRegex(said, "^The recorder runs")
         self.assertEqual(self.why() in said, waits)
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            self.assertEqual(cli.main(["client", "stop"]), 0)
-        self.assertEqual(out.getvalue(), "The recorder has ended.\n")
-        self.assertEqual(program.wait(60), 0)
+        self.assertEqual(self.stop(), "The recorder has ended.\n")
+        self.assertEqual(program.poll(), 0)
         self.assertFalse(autostart.runs("client"))
 
 

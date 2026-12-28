@@ -167,6 +167,7 @@ class Settings(Case):
         self.assertEqual(cfg["state_dir"], state)
         self.assertEqual(cfg["pause_path"], os.path.join(state, "paused"))
         self.assertEqual(cfg["bound_path"], os.path.join(state, "paired"))
+        self.assertEqual(cfg["note_path"], os.path.join(state, "recorder-ring.json"))
         self.assertEqual((cfg["python"], cfg["ffmpeg"], cfg["capture"]),
                          (sys.executable, "ffmpeg", "auto"))
         self.assertEqual(cfg["segment_seconds"], ring.PERIOD)
@@ -1524,6 +1525,7 @@ class EntryPoint(Case):
         code, started, _out, err = self.main()
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(started, self.defaults())
+        self.assertIn("note_path", started)
 
     def test_the_settings_file_of_the_configuration_directory_is_applied(self):
         os.makedirs(os.path.join(self.home, "config"))
@@ -1591,6 +1593,7 @@ class EntryPoint(Case):
         code, started, _out, _err = self.main("--config", path, "--segment-seconds", "120",
                                               "--max-bytes", "7")
         self.assertEqual((code, started["segment_seconds"], started["max_bytes"]), (0, 120, 7))
+        self.assertNotIn("note_path", started, "the commands are not about this run")
 
     def test_a_named_directory_takes_the_status_and_the_log_with_it(self):
         code, started, _out, _err = self.main("--root", self.root)
@@ -1598,6 +1601,7 @@ class EntryPoint(Case):
         self.assertEqual((started["root"], started["status_path"], started["log_path"]),
                          (self.root, os.path.join(self.root, "status.json"),
                           os.path.join(self.root, "recorder.log")))
+        self.assertNotIn("note_path", started, "the commands are not about this run")
 
     def test_the_status_file_is_printed(self):
         code, started, _out, err = self.main("--root", self.root, "--status")

@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, paths
-from jobos.client import pairing
+from jobos.client import deletions, pairing
 from jobos.client import run as client_run
 from jobos.client.recorder import linux, macos, supervisor
 from tests import care_client_support as support
@@ -452,6 +452,36 @@ class TheCommand(support.Computer):
         """The default ring can hold the status of a recorder from before the setting."""
         default, self.root = self.root, self.names_a_ring()
         self.says_what_the_recorder_says(left=default)
+
+    def test_a_recorder_in_another_ring_is_not_waited_for(self):
+        """It was started by other settings, and has none of the files open that are deleted. Nobody
+        would see it close its own (`run.closed_for_a_pause`), and recording would stay paused."""
+        elsewhere = self.home / "elsewhere"
+        elsewhere.mkdir()
+        runs = supervisor.claim(str(elsewhere))
+        self.addCleanup(runs.close)
+        files.write_json(pairing.ring_note(self.dirs), {"ring": str(elsewhere)})
+        files.write_json(elsewhere / "status.json", {
+            "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "video": {"state": "running"}, "audio": {"state": "running"}})
+        self.recording("v", T0 + 900, ended=NOW - 1)
+        slept = self.clock.monotonic()
+        status, out, err = self.delete("--last", "10m")
+        self.assertEqual((status, err, self.in_the_ring()), (0, "", []))
+        self.assertIsNone(pairing.whose_pause(self.dirs))
+        self.assertEqual(self.clock.monotonic(), slept, "nothing was waited for")
+
+    def test_one_in_the_same_ring_by_another_name_is_waited_for(self):
+        named = self.names_a_ring()
+        (self.home / "another").mkdir()
+        self.recording("v", T0 + 900, ended=NOW - 1, where=named)
+        runs = supervisor.claim(str(named))
+        self.addCleanup(runs.close)
+        files.write_json(pairing.ring_note(self.dirs), {"ring": str(named)})
+        files.write_json(self.dirs.config / "recorder.json",
+                         {"root": str(self.home / "another" / ".." / "named")})
+        with mock.patch.object(deletions.autostart, "runs", lambda role: True):
+            self.assertTrue(deletions.being_written(deletions.held(self.dirs, T0, None)))
 
     def names_a_ring(self):
         named = self.home / "named"

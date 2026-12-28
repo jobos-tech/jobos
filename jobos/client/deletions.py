@@ -422,9 +422,18 @@ def being_written(found: list[Held]) -> bool:
     if all(one.ended is not None for one in found):
         return False
     try:
-        return autostart.runs("client")
+        return autostart.runs("client") and not _records_elsewhere(paths.dirs())
     except OSError:
         return True
+
+
+def _records_elsewhere(dirs: paths.Dirs) -> bool:
+    """Whether the recorder that runs was started by other settings, into a ring that is looked at
+    no more. It has none of the recordings open that are found by the settings of now, and
+    `run.closed_for_a_pause` would not see it close its own."""
+    at = os.path.realpath(pairing.recorder_dir(dirs))
+    return at not in (os.path.realpath(pairing.ring_dir(dirs)),
+                      os.path.realpath(dirs.data / "ring"))
 
 
 def delete(dirs: paths.Dirs, entry: Deletion) -> Cleared:

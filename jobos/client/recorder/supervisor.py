@@ -163,6 +163,8 @@ def defaults() -> dict:
         # does: it is there for as long as this computer is paired with a server.
         "pause_path": str(found.state / "paused"),
         "bound_path": str(found.state / "paired"),
+        # Where the recorder notes which ring it has claimed, for the commands.
+        "note_path": str(pairing.ring_note(found)),
         "python": sys.executable,
         "ffmpeg": "ffmpeg",
         "segment_seconds": ring.PERIOD,
@@ -495,20 +497,22 @@ first and then moves into the file's place."""
 
 
 def remove_leftovers(cfg: dict) -> None:
-    """Remove the temporary files that an earlier run has left of three files which are
+    """Remove the temporary files that an earlier run has left of four files which are
     replaced in one step: the recorder's status and the kept sizes of the sound tracks in the
-    ring, and the capture module's status in the state directory.
+    ring, and the capture module's status and the note of the ring (`Ring.note`) in the state
+    directory.
 
     A run that ends between the writing and the move, as at a loss of power, leaves such a
     file, and nothing uses it again. The caller has claimed the ring, so no other recorder is
-    writing the status. The two other files may be written at this moment, by a call for the
+    writing the status. The other files may be written at this moment, by a call for the
     sizes and by the recorder of another ring with the same state directory. Either does
     without a write that fails and writes the file anew later.
 
     A file that cannot be removed is left where it is.
     """
+    note = [cfg["note_path"]] if "note_path" in cfg else []
     for written in (cfg["status_path"], os.path.join(cfg["root"], TRACKS_CACHE),
-                    os.path.join(cfg["state_dir"], "capture.json")):
+                    os.path.join(cfg["state_dir"], "capture.json"), *note):
         directory, name = os.path.split(os.path.abspath(written))
         try:
             found = os.listdir(directory)
@@ -1213,6 +1217,29 @@ class Ring:
         self.at, self.lock = place, lock
         log(self.logfh, f"the ring is {'gone' if waits else 'there'}: {self.cfg['root']}")
 
+    def note(self) -> None:
+        """Keep the note of the ring that this recorder has claimed. By it the commands find the
+        recorder also once the settings name another ring (`pairing.recorder_dir`).
+
+        The note of another recorder that runs is left. That one was started before the settings
+        were changed, and nothing else leads to it. This one makes its own once that one has ended,
+        and is found by the settings until then. A note that cannot be written is tried again in
+        the next pass.
+        """
+        path, mine = self.cfg.get("note_path"), os.path.abspath(self.at)
+        noted = pairing.noted_ring(path) if path else mine
+        if noted == mine or noted is not None and pairing.is_claimed(noted):
+            return
+        with contextlib.suppress(OSError):
+            files.write_json(path, {"ring": mine})
+
+    def forget(self) -> None:
+        """Remove the note of this recorder, which ends."""
+        path = self.cfg.get("note_path")
+        if path and pairing.noted_ring(path) == os.path.abspath(self.at):
+            with contextlib.suppress(OSError):
+                files.remove(path)
+
     def signal(self, *_args) -> None:
         """The handler of the signals that end the recorder: the present pass is the last."""
         self.stop_flag = True
@@ -1353,6 +1380,7 @@ class Ring:
         try:
             while not self.stop_flag:
                 self.follow()
+                self.note()
                 if self.away():
                     # The module is not asked. It could open the screen, and nothing would be
                     # recorded.
@@ -1388,6 +1416,7 @@ class Ring:
             log(self.logfh, "recorder stopped")
             self.write_status(self.status(
                 [writer._state("stopped", alive=False) for writer in self.writers]))
+            self.forget()
         return 0
 
 
@@ -1462,6 +1491,9 @@ def main(argv: list[str] | None = None) -> int:
         cfg.pop("default_root", None)       # it is named for this run, which may make it
         cfg["status_path"] = os.path.join(cfg["root"], "status.json")
         cfg["log_path"] = os.path.join(cfg["root"], "recorder.log")
+
+    if args.root or args.config:
+        cfg.pop("note_path")        # the commands are not about a run beside this account's own
 
     if args.status:
         default = cfg.get("default_root")
