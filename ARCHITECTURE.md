@@ -292,13 +292,13 @@ where nothing sends them.
 
 A person can take back a stretch of time at the computer that recorded it (`jobos client delete`).
 The deletion is written to `deletions.json` in the client's state directory before anything is
-removed, and stays there until the recordings are gone here and the server has removed everything.
-Until then the uploader sends no recording that holds a moment of the stretch, under this pairing or
-a later one, and at the start of each of its passes it goes on with what is left to do. A list that
-is there and cannot be read ends each pass before anything is sent: nobody knows then what must
-stay. A stretch up to now ends when it was asked for, or where the command's own pause has closed
-the files. The end is written down before the server hears of it, so a request that is repeated
-names the same two moments.
+removed, and leaves it only when it is finished: when no recording of the stretch is found here any
+more, and the server has removed everything or refused for good. Until then the uploader sends no
+recording that holds a moment of the stretch, under this pairing or a later one, and at the start of
+each of its passes it goes on with what is left to do. A list that is there and cannot be read ends
+each pass before anything is sent: nobody knows then what must stay. A stretch up to now ends when
+it was asked for, or where the command's own pause has closed the files. The end is written down
+before the server hears of it, so a request that is repeated names the same two moments.
 
 Which recordings hold a moment of a stretch is one rule for both sides (`ring.may_hold`): a
 recording holds every second from its start to its end. One whose end nobody knows is taken to reach
@@ -309,17 +309,21 @@ flag of that pause holds the deletion's identifier, by which the uploader ends t
 command is gone. A pause of the person's has a flag without a text, which `jobos client pause` and a
 stop at the desktop's own sign write also over a deletion's, and no deletion ends it. The pause that
 `jobos client leave` makes for its last delivery has none either, so where that command is killed,
-recording stays paused until the person resumes it. One stop is lost: the recorder looks every five
-seconds, and where a person ends the share and a deletion pauses between the same two looks, it
-closes the share for the pause before it has read who ended it.
+recording stays paused until the person resumes it. One stop is lost. The recorder looks every five
+seconds. Where a deletion pauses before the recorder has learned that the person ended the share, it
+closes the share for the pause and never reads who ended it. On Wayland a look can also come too
+early to learn that: the process that holds the share there tells of the end only about a second
+after it, when it has asked the desktop a second time ([Capture per system](#capture-per-system)).
 
 A file that another program holds does not keep recording paused: the deletion notes that its writer
 had closed it, and the uploader removes it once it is free. After the removals the recordings are
 looked for once more, and where their directory is not found, the deletion waits until it is. A
-recording that the server calls deleted and that cannot be removed here is entered in the same list
-by the name of its file. A deletion that the server refuses for good, because the stretch began too
-long ago or its owner lets no computer delete, is kept for seven days, for `jobos client status` to
-say.
+directory that the recorder has made anew counts as found, so a deletion can be finished while the
+recordings are still on a volume that is away. Once the volume is back, the uploader sends them. A
+server that has deleted the stretch turns them away, and they are removed here then. A recording
+that the server calls deleted and that cannot be removed here is entered in the same list by the
+name of its file. A deletion that the server refuses for good, because the stretch began too long
+ago or its owner lets no computer delete, is kept for seven days, for `jobos client status` to say.
 
 ### Capture per system
 
