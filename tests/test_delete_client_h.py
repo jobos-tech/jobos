@@ -377,9 +377,9 @@ class OnMacOS(TheStop, unittest.TestCase):
         self.assertIsNone(pairing.whose_pause(self.dirs))
 
 
-class OnMacOSInTheRecordersLoop(recorders.OnAVolume):
-    """The same in the recorder's own passes, with its own writers. The programs that these start
-    and what macOS answers are the stand-ins."""
+class MacOSInTheRecordersLoop(recorders.OnAVolume):
+    """The module of macOS in a recorder that makes its own passes, with its own writers. The
+    programs that these start and what macOS answers are the stand-ins."""
 
     def setUp(self):
         super().setUp()
@@ -394,6 +394,10 @@ class OnMacOSInTheRecordersLoop(recorders.OnAVolume):
         self.cfg = supervisor.load_config(self.file)
         with mock.patch.object(supervisor, "capture_module", return_value=macos):
             self.made = self.new_ring(capture="auto")
+
+
+class OnMacOSInTheRecordersLoop(MacOSInTheRecordersLoop):
+    """The same in the recorder's own passes."""
 
     def deletes(self, code):
         """A deletion that pauses once the picture's feeder has ended with `code`, or while it runs,

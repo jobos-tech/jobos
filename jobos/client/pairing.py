@@ -47,8 +47,13 @@ def paused_flag(dirs: paths.Dirs) -> Path:
 def whose_pause(dirs: paths.Dirs) -> str | None:
     """Whose pause is in force: the text that `pause_for` was given, an empty one for the
     person's own, None while recording is not paused."""
+    return whose(paused_flag(dirs))
+
+
+def whose(flag: Path) -> str | None:
+    """`whose_pause` for the recorder, which has the flag from its settings."""
     try:
-        return files.patiently(paused_flag(dirs).read_text, "utf-8", "replace")
+        return files.patiently(flag.read_text, "utf-8", "replace")
     except FileNotFoundError:
         return None
 

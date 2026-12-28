@@ -229,6 +229,11 @@ def recorded_size(wide, high, scale) -> tuple[int, int]:
 class Capture(shared.Capture):
     kind = "macos"
 
+    stop_codes = (STOPPED,)
+    """The exit codes by which a feeder tells that the person has stopped the recording, also where
+    it is the supervisor that ends it. At a change of files the supervisor hands an old feeder that
+    ends with such a code to `feeder_exit`, like one that has ended by itself (`Writer.tick`)."""
+
     def __init__(self, cfg, writers, die_with_parent):
         super().__init__(cfg, writers, die_with_parent)
         self.app = app_program(cfg)
@@ -310,8 +315,9 @@ class Capture(shared.Capture):
                       python=self.cfg["python"])
 
     def feeder_exit(self, code, writer="video"):
-        """A writer's feeder ended by itself. A stream that the person ended in the menu bar is
-        a pause, which lasts until the person resumes the recording."""
+        """A writer's feeder has ended: by itself, or as the recorder ended it, where it tells of
+        the person's stop all the same (`stop_codes`). A stream that the person ended in the menu
+        bar is a pause, which lasts until the person resumes the recording."""
         self.ask_at = 0.0
         if code == STOPPED:
             # Not while the screen is locked: a stream that ends then is not taken for the

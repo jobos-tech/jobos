@@ -1054,6 +1054,12 @@ class Writer:
             self.start()
             self.restarts -= 1              # a new file is not a restart
             self._stop_pair(old_proc, old_feeder)
+            # The old feeder can tell only now that the person has stopped the recording. The module
+            # of macOS names the codes for that, and no module is told of any other end here. A
+            # feeder that was killed because it did not end has said nothing.
+            code = old_feeder.poll() if old_feeder else None
+            if code in getattr(self.capture, "stop_codes", ()):
+                self.capture.feeder_exit(code, self.name)
         if not self.alive():
             if self.proc is not None:
                 # It ended by itself, or one half of a pair did.
@@ -1369,6 +1375,28 @@ class Ring:
             writer.stop()
         return ""
 
+    def stopped_since(self) -> bool:
+        """Whether the person has paused recording since `allowed` has looked at the pause. The
+        capture module does it for them where the end of a feeder tells a writer, in its turn, that
+        the person has stopped the recording.
+
+        The pause of a deletion is left to the next pass. The module ends the writers then and hears
+        how their feeders end, and a stop that followed that pause is not lost."""
+        pause = self.cfg.get("pause_path")
+        try:
+            return bool(pause) and pairing.whose(Path(pause)) == ""
+        except OSError:
+            return False            # the next pass looks again
+
+    def turns(self, sig: str, listing: Listing) -> list[dict]:
+        """Let each writer have its turn (`Writer.tick`) with `sig`, the signal of this pass.
+        Returns their parts of the status."""
+        if sig != self.signal_text:
+            log(self.logfh, f"signal: {sig or 'none'}")
+        self.signal_text = sig
+        return [dict(writer.tick(bool(sig), listing), **writer.report())
+                for writer in self.writers]
+
     def run(self) -> int:
         """Make passes until the process is told to end, then close the files and say so in
         the status file."""
@@ -1376,7 +1404,6 @@ class Ring:
         signal.signal(signal.SIGINT, self.signal)
         log(self.logfh, f"recorder {VERSION} starting: root={self.cfg['root']} "
                         f"segment={self.cfg['segment_seconds']}s limit={self.cfg['max_bytes']}")
-        last_signal: str | None = None
         try:
             while not self.stop_flag:
                 self.follow()
@@ -1391,19 +1418,17 @@ class Ring:
                     sig = self.allowed(self.capture.signal(desktop_signal))
                 else:
                     sig = desktop_signal(self.cfg)
-                have = bool(sig)
-                if sig != last_signal:
-                    log(self.logfh, f"signal: {sig or 'none'}")
-                    last_signal = sig
-                self.signal_text = sig
                 # One read of the directory serves the whole pass. Pruning is part of every
                 # pass, because the limits are a promise about the disk.
                 listing = self.listing()
-                per = [dict(writer.tick(have, listing), **writer.report())
-                       for writer in self.writers]
+                per = self.turns(sig, listing)
+                if sig and self.capture and self.stopped_since():
+                    # What a writer has started in its turn ends in this pass as well.
+                    sig = self.allowed(sig)
+                    per = self.turns(sig, listing)
                 self.prune(listing)
                 self.write_status(self.status(per, listing))
-                pause = PASS_SECONDS if have else self.cfg["signal_poll_seconds"]
+                pause = PASS_SECONDS if sig else self.cfg["signal_poll_seconds"]
                 for _ in range(int(pause * 4)):
                     if self.stop_flag:
                         break
