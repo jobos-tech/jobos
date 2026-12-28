@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import re
@@ -350,13 +351,27 @@ def _stopped_for_a_pause(dirs: paths.Dirs) -> Iterator[dict]:
 
 def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
     """What delivers this computer's ring to the server behind `api`: every pass is one of its,
-    and none sends what a deletion covers."""
+    and none sends what a deletion covers or what was recorded under an earlier pairing."""
     from jobos.client import deletions      # which uses this module itself
 
     return Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs), ffprobe=_ffprobe,
+                    since=lambda: _since(dirs, api),
                     covered=lambda: deletions.covered(dirs),
                     deleting=lambda name, ended: deletions.holds(dirs, name, ended),
                     delete=lambda name: deletions.remove_named(dirs, name))
+
+
+def _since(dirs: paths.Dirs, api: Api) -> int:
+    """From which second on the recordings are those of the pairing that `api` sends for
+    (`pairing.recorded_since`). Between the moment at which its caller read the pairing and this
+    one the person can have left the job and paired the computer for another. What is recorded since
+    then is not for the server behind `api`, so an `Undated` ends the pass."""
+    current = pairing.load(dirs)
+    if current is None or current.token != api.token:
+        raise pairing.Undated(errno.EINVAL, "the pairing has ended or is another one since this "
+                                            "pass over the ring began",
+                              str(pairing.settings_file(dirs)))
+    return pairing.recorded_since(dirs, current)
 
 
 def go_on_with_deletions(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,

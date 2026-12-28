@@ -69,6 +69,7 @@ class Uploader:
     def __init__(self, api: Api, ring_dir: Path | str, state_file: Path | str,
                  clock: Callable[[], float] = time.time, piece: int = PIECE,
                  keep_seconds: float = 0.0, ffprobe: Callable[[], str] | None = None,
+                 since: Callable[[], int] | None = None,
                  covered: Callable[[], set[str]] | None = None,
                  deleting: Callable[[str, int | None], bool] | None = None,
                  delete: Callable[[str], bool] | None = None):
@@ -82,6 +83,11 @@ class Uploader:
         self.ffprobe = ffprobe
         """Names the `ffprobe` that reads how much a file holds, and is asked when a file has
         to be read. Without it no file is read, and the end of such a recording is not known."""
+        self.since = since if since is not None else lambda: 0
+        """Says from which second on the segments are those of the pairing that a pass sends for.
+        One that began earlier was recorded under another pairing and is not sent. A pass that
+        this raises an error for sends and removes nothing. Without it every segment is the
+        pairing's."""
         self.covered = covered if covered is not None else set
         """Names the segments that a person is deleting at this computer. None of them is
         sent."""
@@ -106,9 +112,12 @@ class Uploader:
         that a large backlog does not keep the caller from its other duties; `waiting` says
         what is left. Raises `api.Unreachable` or `api.Refused` when the server stops the pass.
         Whatever was delivered before that is remembered.
+
+        A segment of an earlier pairing is neither sent nor said to wait (`since`).
         """
         done = Pass()
         started = time.monotonic()
+        since = self.since()
         delivered = self._delivered()
         # Asked before the listing, which then has every file that has ended as it was left.
         writing = being_written(self.ring_dir) if quiet else {}
@@ -125,8 +134,8 @@ class Uploader:
         finished.sort(key=lambda s: (s.track != ring.AUDIO, s.start, s.track))
         covered = self.covered()
         pending = [s for s in finished
-                   if delivered.get(s.name) != _mark(s) and s.name not in covered
-                   and not self._holds_nothing(s)]
+                   if s.start >= since and delivered.get(s.name) != _mark(s)
+                   and s.name not in covered and not self._holds_nothing(s)]
         done.waiting = len(pending)
         for segment in pending:
             if budget_seconds is not None and time.monotonic() - started >= budget_seconds:

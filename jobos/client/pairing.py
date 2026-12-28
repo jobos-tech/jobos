@@ -5,13 +5,17 @@ the flag exists this computer is paired and may record. Removing the pairing rem
 and the recorder stops within one of its passes. A second flag pauses the recording while it
 exists (`paused_flag`).
 
-A third file notes for which server and job the ring was last recorded. It outlives the
-pairing, so that a later pairing can tell whether what is still in the ring is its own.
+A third file notes for which server and job this computer records, and since when. It outlives the
+pairing, so that a later pairing can tell whether what is still in the ring is its own. A recording
+that began before that moment was made under an earlier pairing, wherever it lies and whenever it is
+found, and is never sent under this one (`recorded_since`).
 """
 
 from __future__ import annotations
 
+import errno
 import os
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -79,6 +83,15 @@ def end_pause_of(dirs: paths.Dirs, whose: str) -> None:
     of another work, goes on."""
     if whose_pause(dirs) == whose:
         files.remove(paused_flag(dirs))
+
+
+class Undated(OSError):
+    """Nobody can tell which of the recordings of this computer were made for the pairing in force.
+    It names the file that would say it, as an error of the system does. Whoever meets it sends
+    nothing."""
+
+    def __str__(self) -> str:
+        return paths.refused(self)
 
 
 def ring_dir(dirs: paths.Dirs) -> Path:
@@ -185,9 +198,13 @@ def recorded_for_file(dirs: paths.Dirs) -> Path:
 
 def recorded_for(dirs: paths.Dirs) -> dict | None:
     """The server and the job's slug that the ring's recordings were made for, if noted."""
-    found = files.read_json(recorded_for_file(dirs))
+    return _whose(files.read_json(recorded_for_file(dirs)))
+
+
+def _whose(noted: object) -> dict | None:
+    """The server and the job that a note names, None for one that does not name both."""
     try:
-        return {"server": str(found["server"]), "job": str(found["job"])}
+        return {"server": str(noted["server"]), "job": str(noted["job"])}
     except (TypeError, KeyError):
         return None
 
@@ -195,6 +212,40 @@ def recorded_for(dirs: paths.Dirs) -> dict | None:
 def records_for(pairing: Pairing) -> dict:
     """What `recorded_for` says while `pairing` is the pairing."""
     return {"server": pairing.server, "job": str(pairing.job.get("slug", ""))}
+
+
+_PAIR_ANEW = "`jobos client leave` and `jobos client join` pair this computer anew"
+
+
+def recorded_since(dirs: paths.Dirs, pairing: Pairing) -> int:
+    """From which second on the recordings of this computer are those of `pairing`, in seconds
+    since 1970 by this computer's clock. The name of a recording says in which one it began.
+
+    The note of whom this computer records for says it (`save`). One that an earlier JobOS wrote
+    does not say it, and neither does a damaged one. Then it is the time at which the file was last
+    written: `save` alone writes it, and nothing is recorded under a pairing before its note is
+    there.
+
+    Raises `Undated` where the note is about another pairing, or where there is none, and the
+    `OSError` of the system where it cannot be read. A pairing is saved before its note. So the
+    loop of a running recorder can meet the one of now beside the note of the one before.
+    """
+    path = recorded_for_file(dirs)
+    noted = files.read_json(path)
+    whose = _whose(noted)
+    if whose is not None and whose != records_for(pairing):
+        raise Undated(errno.EINVAL, "it is about another job or another server than this computer "
+                                    "is paired with, so it does not say which recordings are for "
+                                    f"this one, and nothing is sent. {_PAIR_ANEW}", str(path))
+    since = noted.get("since") if whose is not None else None
+    if type(since) is int:      # `isinstance` takes true and false for numbers
+        return since
+    try:
+        return int(os.stat(path).st_mtime)
+    except FileNotFoundError:
+        raise Undated(errno.ENOENT, "it is not there. It says since when this computer records for "
+                                    f"its job, and nothing is sent without it. {_PAIR_ANEW}",
+                      str(path)) from None
 
 
 def load(dirs: paths.Dirs) -> Pairing | None:
@@ -208,9 +259,18 @@ def load(dirs: paths.Dirs) -> Pairing | None:
 
 def save(dirs: paths.Dirs, pairing: Pairing) -> None:
     """Keep the pairing. The flag comes last: with it the recorder starts to record, and by
-    then the note of whom it records for has to be right."""
+    then the note of whom it records for has to be right.
+
+    The recordings of this computer are the pairing's from now on. Where the note names the same
+    server and the same job already, they are the pairing's from the moment that it says, and what
+    an earlier pairing has left in the ring goes with this one. A moment that is still to come does
+    not go on: a clock wrote it that has been set back since, and until then nothing would be sent.
+    """
+    since = int(time.time())
+    if recorded_for(dirs) == records_for(pairing):
+        since = min(since, recorded_since(dirs, pairing))
     files.write_json(settings_file(dirs), asdict(pairing), private=True)
-    files.write_json(recorded_for_file(dirs), records_for(pairing))
+    files.write_json(recorded_for_file(dirs), {**records_for(pairing), "since": since})
     files.write_atomic(paired_flag(dirs), pairing.job.get("slug", "") + "\n")
 
 

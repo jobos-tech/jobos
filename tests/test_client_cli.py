@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -70,6 +71,11 @@ class TwoComputers(unittest.TestCase):
         undelivered = mock.patch.object(client_cli, "_deliver_the_last", lambda dirs: False)
         undelivered.start()
         self.addCleanup(undelivered.stop)
+
+        # The recordings of the tests began on a day in the past. The computer was paired before
+        # it made them, and sends none that is older than its pairing.
+        paired = types.SimpleNamespace(time=lambda: T0 - 86400)
+        self.enterContext(mock.patch.object(pairing, "time", paired))
 
         # `jobos client run` sets up logging for its process. Here that process is the test
         # run, so what one test set up is taken down again before the next.

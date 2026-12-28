@@ -164,6 +164,9 @@ class Computer(unittest.TestCase):
         self.flag = pairing.paused_flag(self.dirs)
         self.known = pairing.Pairing(server="http://192.0.2.10:8760", client="c_0123456789ab",
                                      token=TOKEN, job={"slug": "acme", "name": "Acme Ltd"})
+        # A computer sends no recording that is older than its pairing. This one was paired on the
+        # day before.
+        self.enterContext(mock.patch.object(pairing, "time", Clock(T0 - 86400)))
         pairing.save(self.dirs, self.known)
         self.clock = Clock()
         for module in (deletions, client_cli):
