@@ -465,6 +465,78 @@ class Delivery(ListenerCase):
         self.assertEqual(self.stored().read_bytes(), longer)
         self.assertEqual(self.store.segment(self.client, NAME)["bytes"], len(longer))
 
+    def arrived(self):
+        """The uploads that are not finished, each by its name and the beginning of its digest."""
+        return sorted(path.name.removesuffix(".part")
+                      for path in (self.root / "incoming").rglob("*.part"))
+
+    def part(self, data, name=NAME):
+        return f"{name}.{sha(data)[:16]}"
+
+    def test_a_segment_that_was_placed_leaves_no_unfinished_upload_of_its_name(self):
+        """A file that changed while it was sent is sent anew with another digest, and nobody goes
+        on with what had arrived of the first try. The uploads of other names and of other
+        computers stay, and until the segment is in its place so do those of its own name."""
+        first, second, sound = b"a first try", b"a second one", "a-20260314T101500.mkv"
+        _other, token = self.paired(name="desk")
+        for whose, data, name in ((self.token, first, NAME), (self.token, second, NAME),
+                                  (self.token, first, sound), (token, second, NAME)):
+            self.put(whose, data, first=0, piece=data[:5], name=name)
+        self.put(self.token, self.data, first=0, piece=self.data[:5000])
+        before = sorted([self.part(first), self.part(second), self.part(first, sound),
+                         self.part(second), self.part(self.data)])
+        self.assertEqual(self.arrived(), before)
+        self.put(self.token, self.data)
+        self.assertEqual(self.arrived(), before, "a question finishes nothing here")
+        status, _ = self.put(self.token, self.data, first=5000, piece=self.data[5000:])
+        self.assertEqual(status, 201)
+        self.assertEqual(self.arrived(), sorted([self.part(first, sound), self.part(second)]))
+        self.assertEqual(self.archive.received(self.client, NAME, sha(second)), 0,
+                         "the one that is left is the other computer's")
+
+    def test_nor_does_one_that_a_question_has_finished(self):
+        self.put(self.token, b"a first try", first=0, piece=b"a fi")
+        self.left_in_the_part(self.data)
+        self.assertEqual(self.put(self.token, self.data)[0], 201)
+        self.assertEqual(self.arrived(), [])
+
+    def test_a_delivery_that_is_not_placed_leaves_the_other_uploads(self):
+        first = b"a first try"
+        self.put(self.token, first, first=0, piece=first[:5])
+        status, _ = self.put(self.token, self.data, first=0, piece=b"X" + self.data[1:])
+        self.assertEqual((status, self.arrived()), (422, [self.part(first)]))
+        with mock.patch.object(self.archive, "place", side_effect=OSError("no space")), \
+                self.assertLogs("jobos.server", "ERROR"):
+            status, _ = self.put(self.token, self.data, first=0)
+        self.assertEqual((status, self.arrived()),
+                         (507, sorted([self.part(first), self.part(self.data)])))
+        self.assertEqual(self.put(self.token, self.data + b"grown", first=0)[0], 201)
+        self.assertEqual(self.arrived(), [], "also the one of the row that this one has replaced")
+
+    def test_who_still_sends_such_an_upload_is_told_to_begin_again(self):
+        """Two programs of one computer can send one name, each with the file as it found it."""
+        longer = self.data + b"grown"
+        self.put(self.token, longer, first=0, piece=longer[:5000])
+        self.put(self.token, self.data, first=0)
+        status, answer = self.put(self.token, longer, first=5000, piece=longer[5000:])
+        self.assertEqual((status, answer["error"], answer["received"]), (409, "out_of_step", 0))
+        self.assertEqual(self.put(self.token, longer, first=0)[0], 201)
+        self.assertEqual(self.stored().read_bytes(), longer)
+
+    def test_an_upload_that_cannot_be_removed_does_not_fail_the_delivery(self):
+        """As where another program has it open on Windows. The recording is held, and that is
+        what its client is told."""
+        self.put(self.token, b"a first try", first=0, piece=b"a fi")
+        refused = PermissionError(13, "in use", "it.part")
+        with mock.patch("jobos.server.archive.files.remove", side_effect=refused), \
+                self.assertLogs("jobos.server", "WARNING") as said:
+            status, answer = self.put(self.token, self.data, first=0)
+        self.assertEqual((status, answer), (201, {"complete": True, "received": len(self.data)}))
+        self.assertEqual([record.getMessage() for record in said.records],
+                         [f"an unfinished upload of {NAME} of {self.client} stays: "
+                          "it.part cannot be used: in use"])
+        self.assertEqual(self.stored().read_bytes(), self.data)
+
     def test_the_end_a_client_reports_is_kept_with_the_segment(self):
         self.put(self.token, self.data, first=0, piece=self.data[:5000], ended=T0 + 170)
         status, _ = self.put(self.token, self.data, first=5000, piece=self.data[5000:],

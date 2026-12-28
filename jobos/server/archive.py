@@ -6,7 +6,9 @@
 A segment arrives in pieces. The pieces are appended to a file under `incoming` and the file is
 moved into place only when it is complete and its SHA-256 is the one the client announced, so
 the archive never holds a file that is half there or damaged on the way. An upload that stopped
-is continued from the size of its part file; nothing else has to be remembered about it.
+is continued from the size of its part file; nothing else has to be remembered about it. A file
+that changed at its client in the meantime is another upload, with another digest. When one of
+them is in its place, the others of its name are removed (`Archive.drop`).
 
 The disk has other files than these on it, so the archive can be told to keep room free there
 (`min_free_gb` in the settings). A piece that would leave less is refused before any of it is

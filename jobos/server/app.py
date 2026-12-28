@@ -132,7 +132,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
 import jobos
-from jobos import ring
+from jobos import paths, ring
 from jobos.server import deletion
 from jobos.server import timeline
 from jobos.server import meetings, transcribe
@@ -358,6 +358,15 @@ class Service:
                     resumed=first is None):
                 # The deletion was made while the last piece arrived.
                 return self._turn_away(client, name, total)
+            # An upload of other bytes is one of the file as it was before it changed. Its client
+            # does not go on with it, because it asks by the digest that the file has now. Whoever
+            # still sends one is told `out_of_step` and begins it again. The recording is held,
+            # whatever becomes of the removal.
+            try:
+                self.archive.drop(client.id, name)
+            except OSError as error:
+                log.warning("an unfinished upload of %s of %s stays: %s", name, client.id,
+                            paths.refused(error) or error)
             return 201, {"complete": True, "received": total}
 
     def _turn_away(self, client: Client, name: str, total: int) -> tuple[int, dict]:
