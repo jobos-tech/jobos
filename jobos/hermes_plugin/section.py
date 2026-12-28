@@ -1,9 +1,10 @@
 """The section of the system prompt that tells an agent which job it works for.
 
 Hermes asks for the section's text when a session begins and keeps that text for the whole
-session. It names the job and gives what the person wrote about it, the brief. No other note
-is put there: what stands in the system prompt is the footing of every chat, and the brief
-is the one note that only the person writes.
+session. It names the job. Where the person has set them, it says in one line what the job is
+and what the person is called there (`_introduced`). And it gives what the person wrote about
+the job, the brief. No other note is put there: what stands in the system prompt is the footing
+of every chat, and the brief is the one note that only the person writes.
 
 A chat never waits for JobOS. Finding the server and asking it have `SECONDS` together.
 After that, and whenever anything fails, the section says in one sentence that the server
@@ -34,6 +35,11 @@ model, and `jobos_recall` gives a longer brief whole."""
 NAME_CHARACTERS = 100
 """How much of the job's name the section shows. A name is the person's text and has no
 bound in the server's records, and the section is part of every request to the model."""
+
+DESCRIPTION_CHARACTERS, PERSON_CHARACTERS, OTHERS = 200, 60, 5
+"""How many characters the server keeps of a job's description and of each name of the person, and
+how many names beside the first. The numbers are those of `jobos.server.job_settings`, which this
+directory cannot import where Hermes has it."""
 
 THREAD = "jobos-brief"
 """The name of the thread that asks the server."""
@@ -106,6 +112,32 @@ def _asked(settings: dict) -> dict | None:
     return answers[0] if answers else None
 
 
+def _line(text: object, most: int) -> str:
+    """A text of the person's as one line, so that nothing in it reads as a line of the section."""
+    return " ".join(str(text or "").split())[:most]
+
+
+def _introduced(kept: dict) -> str:
+    """The paragraph on the job in one line and on the person, by the settings that the server has
+    `kept` for the job. It has the sentences whose setting is there, and is empty without one."""
+    description = _line(kept.get("description"), DESCRIPTION_CHARACTERS)
+    person = _line(kept.get("person"), PERSON_CHARACTERS)
+    others = [_line(name, PERSON_CHARACTERS) for name in (kept.get("others") or [])[:OTHERS]]
+    called = " or ".join(filter(None, (", ".join(others[:-1]), *others[-1:])))
+    said = []
+    if description:
+        said.append(f"In one line, the job is: {description}")
+    if person:
+        said.append(f"The person is {person}"
+                    + (f", whom colleagues also call {called}" if called else ""))
+    elif called:
+        said.append(f"Colleagues call the person {called}")
+    if person or called:
+        said.append("Another name in a meeting or a chat is another person")
+    # A person can have ended the description, or a name, with a period.
+    return " ".join(one if one.endswith((".", "!", "?")) else f"{one}." for one in said)
+
+
 def _told(job: str, answer: dict | None, always: str) -> str:
     """The section, from what the server answered, with what it `always` says. It raises for no
     answer, for one that is not what a server gives, and for one about another job than the one
@@ -113,14 +145,17 @@ def _told(job: str, answer: dict | None, always: str) -> str:
     about = answer["job"]
     if about["slug"] != job:
         raise ValueError("the answer is about another job")
-    # The name is shown as one line, so that nothing in it reads as a line of the section.
-    name = " ".join(str(about.get("name") or "").split())[:NAME_CHARACTERS] or job
+    name = _line(about.get("name"), NAME_CHARACTERS) or job
     said = [f"This agent works for the job {name}, whose short name on the JobOS server is "
             f"`{job}`. The `jobos_` tools look into the recordings, the meetings and the notes "
             f"of this job and of no other. {always}"]
+    kept = answer.get("settings") or {}     # an older server sends none
+    if paragraph := _introduced(kept):
+        said.append(paragraph)
     brief = answer["brief"]
     if brief is None:
-        said.append("The person has written nothing about this job yet. The command for it "
+        nothing = "nothing more" if kept.get("description") else "nothing"
+        said.append(f"The person has written {nothing} about this job yet. The command for it "
                     f"is `jobos server brief {job} FILE`.")
         return "\n\n".join(said)
     written = brief["text"]

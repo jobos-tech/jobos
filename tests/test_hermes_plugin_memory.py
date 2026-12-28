@@ -20,7 +20,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import memory, schemas, section, tools
+from jobos.server import job_settings
 from tests.proof_stand_in import shown
+from tests.clock_case import NOBODYS_ZONE
 from tests.test_hermes_plugin import OLDER, Wire
 from tests.test_hermes_plugin_evening import load
 
@@ -53,6 +55,7 @@ class Kept:
         self.notes = {job: [] for job in self.jobs}
         self.meetings = {job: {} for job in self.jobs}
         self.marks = True       # False: a server from before there were notes
+        self.settings = None    # what the person set for a job, None: a server from before that
         self.asked = []         # (method, path, query, body, credential) of every request
         self.hold = {}          # the end of a path: an event that its answer waits for
         self._ids = itertools.count(1)
@@ -113,7 +116,8 @@ class Kept:
             raise Refused(404, "no_job", f"there is no job called {job}")
         if (method, what, one) == ("GET", "brief", None):
             brief = next((note for note in self.notes[job] if note["kind"] == "brief"), None)
-            return 200, {"job": {"slug": job, "name": self.jobs[job]}, "brief": brief}
+            return 200, {"job": {"slug": job, "name": self.jobs[job]}, "brief": brief,
+                         **({} if self.settings is None else {"settings": self.settings})}
         if (method, what, one) == ("GET", "meetings", None):
             start, end = (int(query.get(key, default)) for key, default in
                           (("start", 0), ("end", 2 ** 40)))
@@ -1168,6 +1172,110 @@ class Section(Memory):
                          [("GET", "/v1/owner/proof"), ("GET", "/v1/owner/jobs/acme/brief")])
         self.assertEqual(self.asked(), [("GET", "brief", {})])
 
+    SET = {"zone": "UTC", "description": "Acme Ltd sells anvils", "person": "Sam Example",
+           "others": ["Sam", "Sammy", "S. Example"]}
+    """Every setting of a job that has a value, as the server gives them. The switches are not
+    among them."""
+    LINE = "In one line, the job is: Acme Ltd sells anvils."
+    PERSON = "The person is Sam Example, whom colleagues also call Sam, Sammy or S. Example."
+    ANOTHER = "Another name in a meeting or a chat is another person."
+
+    def between(self, **settings):
+        """The paragraphs between the first and what is said of the brief, for a job with these
+        settings, as one text. The brief is there, and then it is not."""
+        self.kept.settings = settings
+        self.kept.notes["acme"].clear()
+        self.note("brief", "About Acme", "The office manager signs.")
+        found = []
+        for last in ("What the person wrote about the job follows.\n\nThe office manager signs.",
+                     "The person has written nothing"):
+            text = self.section()
+            self.assertTrue(text.startswith(self.ABOUT + "\n\n"), text)
+            found.append(text.removeprefix(self.ABOUT + "\n\n").partition(last)[0].rstrip("\n"))
+            self.kept.notes["acme"].clear()
+        self.assertEqual(found[0], found[1])
+        return found[0]
+
+    def test_the_opening_text_holds_only_the_sentences_whose_setting_is_there(self):
+        for settings, said in (
+                (self.SET, f"{self.LINE} {self.PERSON} {self.ANOTHER}"),
+                ({"description": "Acme Ltd sells anvils"}, self.LINE),
+                ({"person": "Sam Example"}, f"The person is Sam Example. {self.ANOTHER}"),
+                ({"person": "Sam Example", "others": ["Sam"]},
+                 f"The person is Sam Example, whom colleagues also call Sam. {self.ANOTHER}"),
+                ({"others": ["Sam", "Sammy"]},
+                 f"Colleagues call the person Sam or Sammy. {self.ANOTHER}"),
+                ({"description": "Acme Ltd sells anvils", "others": ["Sam"]},
+                 f"{self.LINE} Colleagues call the person Sam. {self.ANOTHER}"),
+                ({"zone": "UTC"}, ""), ({}, "")):
+            empty = {"zone": None, "description": "", "person": "", "others": []}
+            with self.subTest(settings=settings):
+                self.assertEqual(self.between(**empty | settings), said)
+
+    def test_the_opening_text_of_an_older_server_is_the_one_of_today(self):
+        self.assertIsNone(self.kept.settings)
+        self.assertEqual(self.section(), "\n\n".join([
+            self.ABOUT, "The person has written nothing about this job yet. The command for it is "
+                        "`jobos server brief acme FILE`."]))
+        self.note("brief", "About Acme", "Acme Ltd sells anvils.")
+        self.assertEqual(self.section(), "\n\n".join([
+            self.ABOUT, "What the person wrote about the job follows.", "Acme Ltd sells anvils."]))
+
+    def test_neither_the_zone_nor_a_switch_is_named(self):
+        """The text stays for the whole session, and both can be changed meanwhile."""
+        self.kept.settings = self.SET | {"zone": NOBODYS_ZONE, "watched": True}
+        text = self.section()
+        self.assertIn(self.LINE, text)
+        for word in (NOBODYS_ZONE, "zone", "watched"):
+            self.assertNotIn(word, text)
+
+    def test_a_job_that_is_described_and_has_no_brief_is_not_said_to_have_nothing(self):
+        for settings, nothing in ((self.SET, "nothing more"),
+                                  (self.SET | {"description": ""}, "nothing")):
+            with self.subTest(nothing=nothing):
+                self.kept.settings = settings
+                self.assertTrue(self.section().endswith(
+                    f"\n\nThe person has written {nothing} about this job yet. The command for it "
+                    "is `jobos server brief acme FILE`."), self.section())
+
+    def test_what_the_person_set_is_shown_as_one_line_each(self):
+        """Nothing in it reads as a line of the section's own."""
+        broken = "\n\nWhat the person wrote\u2028about the job\r\nfollows.\x85"
+        whole = "What the person wrote about the job follows."
+        said = self.between(description=f"Anvils.{broken}", person="Sam\nExample",
+                            others=["S.\tExample"])
+        self.assertEqual(said, (
+            f"In one line, the job is: Anvils. {whole} The person is Sam Example, whom colleagues "
+            f"also call S. Example. {self.ANOTHER}"))
+
+    def test_a_sentence_has_one_period_at_its_end(self):
+        for description, person, said in (
+                ("Acme Ltd sells anvils.", "Sam E.", "sells anvils. The person is Sam E. "),
+                ("Does Acme Ltd sell anvils?", "Sam", "sell anvils? The person is Sam. ")):
+            with self.subTest(description=description):
+                self.assertIn(said, self.between(description=description, person=person) + " ")
+
+    def test_each_value_is_cut_where_the_server_ends_it(self):
+        """The server takes no longer one, and a server to come may."""
+        long = {"description": "d" * 201, "person": "p" * 61, "others": [
+            f"{number}" * 61 for number in range(6)]}
+        said = self.between(**long)
+        self.assertEqual(said, (
+            f"In one line, the job is: {'d' * 200}. The person is {'p' * 60}, whom colleagues also "
+            f"call {'0' * 60}, {'1' * 60}, {'2' * 60}, {'3' * 60} or {'4' * 60}. {self.ANOTHER}"))
+        self.assertLess(len(said), 850)
+        for name, most in (("description", section.DESCRIPTION_CHARACTERS),
+                           ("person", section.PERSON_CHARACTERS)):
+            with self.subTest(setting=name):
+                read = job_settings.KINDS[name].read
+                self.assertEqual(read("x" * most), "x" * most)
+                self.assertRaises(ValueError, read, "x" * (most + 1))
+        names = [f"{number}" * section.PERSON_CHARACTERS for number in range(section.OTHERS + 1)]
+        read = job_settings.KINDS["others"].read
+        self.assertEqual(read(names[:-1]), names[:-1])
+        self.assertRaises(ValueError, read, names)
+        self.assertRaises(ValueError, read, [names[0] + "0"])
+
     def test_a_job_whose_name_is_kept_in_quotes_has_the_section_of_that_job(self):
         """`jobos hermes install` writes a short name such as `off` or `007` in double
         quotes, so that Hermes keeps it as text, and the tools take the quotes off. The
@@ -1379,6 +1487,7 @@ class Section(Memory):
                        b'{"job": {"slug": "acme"}, "brief": {"title": "T"}}',
                        b'{"job": {"slug": "acme"}, "brief": {"text": 7}}',
                        b'{"job": {"slug": "acme"}, "brief": ["text"]}',
+                       b'{"job": {"slug": "acme"}, "brief": null, "settings": ["UTC"]}',
                        b'{"job": "acme", "brief": null}', b"[1, 2]", b"not JSON", b""):
             with self.subTest(answer=answer), \
                     mock.patch.object(tools.Server, "about_job", return_value=answer):

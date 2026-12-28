@@ -38,6 +38,13 @@ class Instructions(Served):
         self.assertIn(section.INFORMATION, told)
         self.assertTrue(told.endswith("\n\nAcme Ltd sells anvils.\nCaf\u00e9s buy them."), told)
 
+    def test_who_the_person_is(self):
+        self.store.job_settings.change("acme", {"person": "Sam Example"}, "command")
+        told = instructions(self.program())
+        self.assertEqual(told, section.text(hermes.settings(self.dirs, "acme") | {"mcp": True}))
+        self.assertIn(f"{section.CLOCK}\n\nThe person is Sam Example. Another name in a meeting "
+                      "or a chat is another person.\n\n", told)
+
     def test_a_job_that_has_no_brief(self):
         told = instructions(self.program(job="globex"))
         self.assertEqual(told, section.text(hermes.settings(self.dirs, "globex") | {"mcp": True}))

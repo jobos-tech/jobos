@@ -371,6 +371,18 @@ class Section(Memory):
         self.assertEqual((brief["title"], brief["text"]),
                          (notes.BRIEF_TITLE, "Acme builds bridges.\nThe client is Globex."))
 
+    def test_what_the_person_set_for_the_job_stands_before_the_brief(self):
+        self.store.job_settings.change("acme", {
+            "zone": "UTC", "description": "Acme Ltd sells anvils.", "person": "Sam Example",
+            "others": ["Sam"]}, "command")
+        self.store.notes.write("acme", {"kind": "brief", "title": notes.BRIEF_TITLE,
+                                        "text": "The client is Globex."})
+        self.assertTrue(self.section().endswith("\n\n".join((
+            section.PASS, "In one line, the job is: Acme Ltd sells anvils. The person is Sam "
+            "Example, whom colleagues also call Sam. Another name in a meeting or a chat is "
+            "another person.", "What the person wrote about the job follows.",
+            "The client is Globex."))))
+
     def test_a_brief_longer_than_the_section_holds_is_cut_there_and_read_whole_by_the_tool(self):
         text = "Acme builds bridges. " * 200
         self.assertGreater(len(text.rstrip()), section.BRIEF_CHARACTERS)
