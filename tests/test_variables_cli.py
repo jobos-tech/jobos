@@ -7,22 +7,26 @@ import errno
 import getpass
 import io
 import json
+import logging
 import os
 import select
+import signal
 import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import unittest
 import warnings
 from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, paths
-from jobos.server import run, variables, variables_cli
+from jobos.server import changes, run, variables, variables_cli
 from jobos.server.store import Store
+from tests.test_server_tasks import Failing
 from tests.test_variables import SCRIPTS, VALUE
 from tests.test_variables_file import NAMES, without_quotes
 
@@ -41,6 +45,26 @@ NARROWED = ("Other accounts of this computer could read the directory of the rec
 UNSETTLED = ("A value that was replaced or removed can still be read in the files of the records, "
              "because another program had them open. JobOS tries again at the next change of a "
              "value, at the next deletion and when the server next starts.")
+
+TOOL = """\
+import json, os, sys
+names = {os.fsencode(name).decode("utf-8"): os.fsencode(value).decode("utf-8", "replace")
+         for name, value in os.environ.items()}
+with open(sys.argv[1], "w", encoding="utf-8") as out:
+    json.dump({"names": names, "given": sys.argv[1:], "process": os.getpid(),
+               "place": os.path.basename(os.path.dirname(os.path.abspath(__file__)))}, out)
+sys.exit(int(sys.argv[2]))
+"""
+"""A program that writes its environment and what it was given into the file that its first word
+names, and ends with the status that is its second."""
+
+WAITS = """\
+import signal, sys, time
+signal.signal(signal.SIGINT, signal.SIG_DFL if len(sys.argv) < 2 else lambda *_: sys.exit(9))
+print("here", flush=True)
+time.sleep(100)
+"""
+"""A program that waits until it is stopped. With a word it has its own way with Ctrl-C."""
 
 
 class Keyboard(io.TextIOWrapper):
@@ -88,9 +112,12 @@ class CommandCase(unittest.TestCase):
                 return hidden
             raise hidden
 
+        # A program that took the place of this one would end the tests without a word.
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 mock.patch.object(sys, "stdin", given), \
-                mock.patch.object(getpass, "getpass", question):
+                mock.patch.object(getpass, "getpass", question), \
+                mock.patch.object(os, "execvpe", self.become), \
+                mock.patch.object(subprocess, "Popen", self.popen):
             try:
                 code = cli.main(["server", "env", *words])
             except SystemExit as stop:      # argparse ends so, for wrong usage and for help
@@ -98,10 +125,41 @@ class CommandCase(unittest.TestCase):
             out.flush()
         return code, out.buffer.getvalue().decode("utf-8"), err.getvalue()
 
+    def become(self, program, given, environment):
+        """What happens in the place of `os.execvpe` where a command runs within the tests."""
+        self.fail(f"{program} would be started")
+
+    def popen(self, words, env):
+        """And in the place of `subprocess.Popen`."""
+        self.fail(f"{words[0]} would be started")
+
+    def tool(self, name="tool", place="first", text=TOOL):
+        """Write a program under this name into a directory of its own or that one. The system
+        starts it by its first line, and Windows by the ending of its name."""
+        where = self.tmp / place
+        where.mkdir(exist_ok=True)
+        (where / f"{name}.py").write_text(text, encoding="utf-8")
+        if files.WINDOWS:
+            path = where / f"{name}.cmd"
+            starts = f'@"{sys.executable}" "%~dp0{name}.py" %*\r\n'
+        else:
+            path = where / name
+            starts = f'#!/bin/sh\nexec "{sys.executable}" "{path}.py" "$@"\n'
+        path.write_bytes(starts.encode("utf-8"))
+        path.chmod(0o755)
+        return path
+
     def windows(self, there):
         """Have the commands take this system for Windows, or not. The records go by the real one:
         there are no modes of files on Windows, whatever a test says."""
         return mock.patch.object(variables_cli, "files", mock.Mock(WINDOWS=there))
+
+    def restore_signals(self):
+        """Put back at the end what a command that runs within the tests makes of the signals."""
+        for name in ("SIGPIPE", "SIGXFSZ"):
+            if hasattr(signal, name):
+                number = getattr(signal, name)
+                self.addCleanup(signal.signal, number, signal.getsignal(number))
 
     def printed(self, *words, **more):
         """What a command prints that ends well and says nothing on stderr."""
@@ -740,6 +798,443 @@ class Dotenv(CommandCase):
         self.assertEqual(self.refused("dotenv", "nowhere"), "there is no job called nowhere")
 
 
+class Run(CommandCase):
+    """`run` as a program of its own, with programs that the test wrote. They are looked for in the
+    directories that the test hands over, and nowhere else."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin, self.out = self.tmp / "first", self.tmp / "out"
+        self.tool()
+
+    def run_it(self, *words, path=None, **caller):
+        """Run `jobos server env run acme ...` with this `PATH` and these variables of the caller.
+        Returns the status and what stands on its two outputs."""
+        self.out.unlink(missing_ok=True)
+        env = {**os.environ, "PATH": str(path or self.bin), **caller}
+        done = self.program("run", "acme", *words, env=env, stdout=subprocess.PIPE)
+        return done.returncode, done.stdout, done.stderr.replace(b"\r\n", b"\n").decode("utf-8")
+
+    def told(self):
+        """What the program wrote. Windows has every name in capitals."""
+        return json.loads(self.out.read_text(encoding="utf-8"))
+
+    def test_run_gives_the_programs_status_and_its_options_and_wins_over_the_callers_environment(
+            self):
+        self.keep("DB_HOST", "192.0.2.7")
+        self.keep("LOG_LEVEL", "info", "default")
+        self.keep("API_URL", "http://192.0.2.7", "default")
+        self.keep("API_URL", "")
+        given = [str(self.out), "7", "--env", "prod", "-h", "--", "--help", "a b"]
+        self.assertEqual(self.run_it("--env", "dev", "--", "tool", *given, DB_HOST="left over",
+                                     API_URL="left over", KEPT="the caller's"), (7, b"", ""))
+        told = self.told()
+        self.assertEqual(told["given"], given)
+        for name, value in (("DB_HOST", "192.0.2.7"), ("LOG_LEVEL", "info"), ("API_URL", ""),
+                            ("KEPT", "the caller's")):
+            self.assertEqual(told["names"].get(name), value, name)
+        self.assertEqual(self.run_it("--", "tool", str(self.out), "0", DB_HOST="the caller's"),
+                         (0, b"", ""))
+        self.assertEqual(self.told()["names"]["DB_HOST"], "the caller's")
+
+    def test_a_value_comes_to_the_program_byte_for_byte(self):
+        """Also where the caller's system writes text in an encoding that lacks its characters."""
+        self.keep("QUERY", VALUE)
+        for more in ({}, {} if files.WINDOWS else {"LC_ALL": "C", "PYTHONUTF8": "0",
+                                                   "PYTHONCOERCECLOCALE": "0"}):
+            self.assertEqual(self.run_it("--env", "dev", "--", "tool", str(self.out), "0", **more),
+                             (0, b"", ""))
+            self.assertEqual(self.told()["names"]["QUERY"], VALUE)
+
+    def test_run_finds_the_program_on_the_path_that_it_hands_over(self):
+        self.tool(place="second")
+        self.tool("other")
+        words = ("tool", str(self.out), "0")
+        self.assertEqual(self.run_it("--env", "default", "--", *words), (0, b"", ""))
+        self.assertEqual(self.told()["place"], "first")
+        # On Windows the name of this variable has other capitals in most places.
+        self.keep("Path" if files.WINDOWS else "PATH", str(self.tmp / "second"))
+        self.assertEqual(self.run_it("--env", "dev", "--", *words), (0, b"", ""))
+        self.assertEqual(self.told()["place"], "second")
+        self.assertEqual(self.run_it("--env", "dev", "--", "other", str(self.out), "0"),
+                         (127, b"", "jobos: no program is called other\n"))
+        self.assertFalse(self.out.exists())
+
+    def test_a_program_is_also_named_by_its_path(self):
+        path = str(self.tool("named", "elsewhere"))
+        for named in (path, path.removesuffix(".cmd")):
+            self.assertEqual(self.run_it("--", named, str(self.out), "3"), (3, b"", ""))
+        missing = str(self.tmp / "elsewhere" / "missing")
+        self.assertEqual(self.run_it("--", missing),
+                         (127, b"", f"jobos: no program is called {missing}\n"))
+
+    def test_run_ends_with_127_and_126_and_one_sentence_without_a_path(self):
+        self.keep("Path" if files.WINDOWS else "PATH", str(self.tmp / "the-value"))
+        there = self.tmp / "the-value"
+        there.mkdir()
+        (there / ("plain.exe" if files.WINDOWS else "plain")).write_text("no program")
+        self.assertEqual(self.run_it("--env", "dev", "--", "missing"),
+                         (127, b"", "jobos: no program is called missing\n"))
+        code, out, err = self.run_it("--env", "dev", "--", "plain")
+        self.assertEqual((code, out), (126, b""))
+        self.assertRegex(err, r"^jobos: plain could not be started: \S.*\n$")
+        self.assertNotIn("the-value", err)
+
+    @unittest.skipUnless(files.WINDOWS, "a name has no case and a program an ending there alone")
+    def test_windows_takes_a_name_in_other_capitals_for_the_same_and_the_endings_of_the_job(self):
+        self.keep("Db_Host", "of the job")
+        words = ("--env", "dev", "--", "tool", str(self.out))
+        self.assertEqual(self.run_it(*words, "0", DB_HOST="left over"), (0, b"", ""))
+        self.assertEqual(self.told()["names"]["DB_HOST"], "of the job")
+        self.keep("PathExt", ".EXE")
+        self.assertEqual(self.run_it(*words, "0"),
+                         (127, b"", "jobos: no program is called tool\n"))
+        self.keep("PathExt", ".EXE;.CMD")
+        self.assertEqual(self.run_it(*words, "4"), (4, b"", ""))
+
+    @unittest.skipIf(files.WINDOWS, "a script is started by its first line and its mode elsewhere")
+    def test_what_the_system_says_of_a_program_that_is_there_and_does_not_start(self):
+        orphan = self.bin / "orphan"
+        orphan.write_text("#!/nowhere/at/all\n")
+        orphan.chmod(0o755)
+        self.assertEqual(self.run_it("--", "orphan"), (126, b"", (
+            f"jobos: orphan could not be started: {os.strerror(errno.ENOENT)}\n")))
+        (self.bin / "plain").write_text("#!/bin/sh\n")
+        for named in ("plain", os.path.relpath(self.bin / "plain", ROOT)):
+            self.assertEqual(self.run_it("--", named), (126, b"", (
+                f"jobos: {named} could not be started: {os.strerror(errno.EACCES)}\n")))
+        closed = self.tmp / "closed"
+        closed.mkdir()
+        closed.chmod(0)
+        self.addCleanup(closed.chmod, 0o700)
+        self.assertEqual(self.run_it("--", "missing", path=f"{closed}{os.pathsep}{self.bin}"),
+                         (127, b"", "jobos: no program is called missing\n"),
+                         "a directory that nobody may look into has no program of that name")
+
+    @unittest.skipIf(files.WINDOWS, "there no process becomes another one")
+    def test_the_command_becomes_the_program_so_signals_and_the_status_are_its_own(self):
+        started = subprocess.Popen(
+            [sys.executable, "-B", "-m", "jobos", "server", "env", "run", "acme", "--", "tool",
+             str(self.out), "5"], cwd=ROOT, env={**os.environ, "PATH": str(self.bin)})
+        self.assertEqual(started.wait(120), 5)
+        self.assertEqual(self.told()["process"], started.pid)
+        (self.bin / "ends").write_text(f'#!/bin/sh\nkill -PIPE $$\necho alive > "{self.out}"\n')
+        (self.bin / "ends").chmod(0o755)
+        self.assertEqual(self.run_it("--", "ends"), (-signal.SIGPIPE, b"", ""))
+
+    def test_what_is_not_there_starts_no_program(self):
+        self.keep("DB_HOST", "one")
+        for words, says in ((("--env", "prdo"), "acme has no environment prdo; it has default and "
+                                                "dev"),
+                            (("--env", "Dev"), "acme has no environment Dev; it has default and "
+                                               "dev")):
+            self.assertEqual(self.run_it(*words, "--", "tool", str(self.out), "0"),
+                             (1, b"", f"jobos: {says}\n"))
+        self.assertFalse(self.out.exists())
+        self.assertEqual(self.refused("run", "nowhere", "--", "tool"),
+                         "there is no job called nowhere")
+
+    def test_what_stands_in_front_of_the_two_hyphens_is_the_commands_and_is_not_repeated(self):
+        for words in (("acme",), ("acme", "--"), ("acme", "--", ""), ("--", "tool"),
+                      ("acme", "tool", "-x"), ("acme", "hidden=in-this", "--", "tool"),
+                      ("acme", "--env", "--", "tool")):
+            with self.subTest(words=words):
+                code, out, err = self.run_command("run", *words)
+                self.assertEqual((code, out), (2, ""))
+                self.assertNotIn("in-this", err)
+                self.assertEqual(err, (
+                    "usage: jobos server env run [-h] [--env ENVIRONMENT] job\n"
+                    "                            -- PROGRAM [ARGUMENT ...]\n"
+                    "jobos server env run: error: this takes a job and the options above, then "
+                    "`--`, and behind it the program to start with everything that it is given. A "
+                    "variable is set with `jobos server env set`\n"))
+
+    @unittest.skipIf(files.WINDOWS, "there no process becomes another one")
+    def test_the_records_are_closed_and_the_signals_heeded_when_the_program_starts(self):
+        """Python ignores two signals, and a program takes over what is ignored."""
+        self.restore_signals()
+        events, close = [], Store.close
+
+        def closed(store):
+            events.append("closed")
+            close(store)
+
+        def started(*_):
+            events.extend(map(signal.getsignal, (signal.SIGPIPE, signal.SIGXFSZ)))
+            sys.exit(0)
+        with mock.patch.object(Store, "close", closed), \
+                mock.patch.object(self, "become", started):
+            self.run_command("run", "acme", "--", "tool")
+        self.assertEqual(events, ["closed", signal.SIG_DFL, signal.SIG_DFL])
+
+
+class RunOnWindows(CommandCase):
+    """The way of `run` on Windows, held on every system: there no process can become another one,
+    a program is looked for by the endings of its name, and names of variables have no case."""
+
+    def setUp(self):
+        super().setUp()
+        self.started, self.ends = [], [0]
+        self.enterContext(self.windows(True))
+        self.enterContext(mock.patch.dict(os.environ, {
+            "PATH": str(self.tmp), "PATHEXT": os.pathsep.join((".COM", ".EXE", ".CMD"))}))
+
+    def popen(self, words, env):
+        self.started.append((words, env))
+        waits = iter(self.ends)
+
+        def wait():
+            ended = next(waits)
+            if isinstance(ended, BaseException):
+                raise ended
+            return ended
+        return mock.Mock(wait=wait)
+
+    def file_at(self, *name):
+        path = self.tmp.joinpath(*name)
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"")
+        return str(path)
+
+    def run_it(self, *words):
+        return self.run_command("run", "acme", *words)
+
+    def found(self, name):
+        """The file that is started under this name, None where none is."""
+        self.started.clear()
+        code, out, err = self.run_it("--env", "dev", "--", name, "-x", "a b")
+        if not self.started:
+            self.assertEqual((code, out, err), (127, "", f"jobos: no program is called {name}\n"))
+            return None
+        self.assertEqual((code, out, err), (0, "", ""))
+        [(words, _)] = self.started
+        self.assertEqual(words[1:], ["-x", "a b"])
+        self.assertIsNotNone(words[0], "what is not found is not started")
+        return words[0]
+
+    def test_a_name_is_looked_for_with_the_endings_of_a_program(self):
+        self.keep("DB_HOST", "one")
+        exe, cmd = self.file_at("both.EXE"), self.file_at("both.CMD")
+        small = self.file_at("small.cmd")
+        for longer in ("both.CMD.EXE", "small.cmd.EXE"):
+            self.file_at(longer)
+        self.assertEqual([self.found(name) for name in ("both", "both.CMD", "small.cmd")],
+                         [exe, cmd, small])
+        self.assertEqual(self.found("python3.11"), None)
+        dotted, bare = self.file_at("python3.11.EXE"), self.file_at("bare")
+        script = self.file_at("script.py")
+        (self.tmp / "folder.EXE").mkdir()
+        self.assertEqual(self.found("python3.11"), dotted)
+        self.assertEqual(self.found("script.py"), script, "which Windows says something of")
+        self.assertEqual(self.found("bare"), None, "a file without an ending is no program")
+        self.assertEqual(self.found("folder"), None)
+        self.assertEqual((self.found(bare), self.found(exe.removesuffix(".EXE"))), (None, exe))
+        for place in (("own",), ("own", "deep")):
+            self.file_at(*place, "tool.EXE")
+        with contextlib.chdir(self.tmp / "own"):
+            for named in ("deep/tool", "./deep/tool.EXE", os.path.join("deep", "tool")):
+                self.assertEqual(self.found(named), os.path.abspath(
+                    os.path.join("deep", "tool.EXE")), "a path is not looked for on the PATH")
+
+    def test_the_path_and_the_endings_are_those_that_the_program_will_have(self):
+        self.keep("Path", os.pathsep.join(("", str(self.tmp / "own"), str(self.tmp / "later"))))
+        self.keep("PathExt", os.pathsep.join((".RUN", ".exe", "")))
+        self.file_at("tool.EXE")
+        later, own = self.file_at("later", "tool.exe"), self.file_at("own", "tool.RUN")
+        self.assertEqual(self.found("tool"), own)
+        os.unlink(own)
+        self.assertEqual(self.found("tool"), later)
+        self.file_at("caller", "here.exe")
+        with contextlib.chdir(self.tmp / "caller"):
+            self.assertIsNone(self.found("here"), "an empty entry is no directory")
+        self.assertEqual(self.found("missing"), None)
+        with mock.patch.dict(os.environ):
+            del os.environ["PATHEXT"]
+            self.kept.remove("acme", "dev", "PathExt", "page",
+                             self.kept.value("acme", "dev", "PathExt")[1])
+            usual = self.file_at("own", "usual.CMD")
+            self.assertEqual(self.found("usual"), usual, "the usual endings where none are named")
+
+    def test_the_jobs_variable_takes_the_place_of_every_one_with_the_same_letters(self):
+        self.file_at("tool.EXE")
+        self.keep("Db_Host", "of the job")
+        with mock.patch.dict(os.environ, {"DB_HOST": "left over", "KEPT": "one"}):
+            self.assertEqual(self.run_it("--env", "dev", "--", "tool"), (0, "", ""))
+        [(_, environment)] = self.started
+        self.assertEqual({name: value for name, value in environment.items()
+                          if name.upper() in ("DB_HOST", "KEPT")},
+                         {"Db_Host": "of the job", "KEPT": "one"})
+
+    def test_ctrl_c_is_passed_over_and_the_status_is_the_programs(self):
+        self.file_at("tool.EXE")
+        for ends, code in (([5], 5), ([KeyboardInterrupt(), KeyboardInterrupt(), 0], 0),
+                           ([KeyboardInterrupt(), 0xC000013A], 0xC000013A - 2 ** 32),
+                           ([2 ** 31 - 1], 2 ** 31 - 1), ([2 ** 31], -2 ** 31), ([-1], -1)):
+            self.ends = ends
+            self.assertEqual(self.run_it("--", "tool"), (code, "", ""))
+
+    def test_what_windows_says_of_a_file_that_is_no_program(self):
+        path = self.file_at("the-value", "tool.EXE")
+        self.keep("PATH", str(self.tmp / "the-value"))
+        error = OSError(errno.ENOEXEC, "%1 is not a valid Win32 application", path)
+        with mock.patch.object(self, "popen", side_effect=error):
+            self.assertEqual(self.run_it("--env", "dev", "--", "tool"), (126, "", (
+                "jobos: tool could not be started: %1 is not a valid Win32 application\n")))
+
+
+class Help(CommandCase):
+    WHO = ("These can read a value: every program that runs under your account, and so an agent "
+           "that has a terminal or can read files; whoever holds the owner token of this server, "
+           "which a pass of a package that you installed is given; a program that you start with "
+           "`run`, and what that program starts itself; and an administrator of the computer. A "
+           "copy of the records holds the values too: a backup, a snapshot of the disk. So does a "
+           "recording of a screen on which a value was shown.")
+    AGENT = ("What an agent reads goes to the provider of its model. JobOS gives the agent no tool "
+             "that reads a value. That is a rule of its tools and no wall.")
+    USE = ("To have a tool use a value without putting it into a command or into a request to a "
+           "model, start it with `jobos server env run acme --env dev -- PROGRAM`. An agent can be "
+           "told to use this line. It sees what the program prints: a program that prints its "
+           "environment shows the values to the agent too. `run` isolates nothing.")
+
+    def paragraphs(self, *words):
+        return [" ".join(part.split()) for part in self.printed(*words, "--help").split("\n\n")]
+
+    def test_the_help_says_who_can_read_a_value_and_that_run_isolates_nothing(self):
+        self.assertEqual(self.paragraphs()[1:4], [self.WHO, self.AGENT, self.USE])
+        self.assertEqual(self.paragraphs("run")[1], self.USE)
+
+    def test_no_line_of_the_help_is_wider_than_a_terminal(self):
+        with mock.patch.dict(os.environ, {"COLUMNS": "80"}):
+            for words in ((), *((name,) for name in ("list", "get", "set", "unset", "import",
+                                                     "dotenv", "run"))):
+                for line in self.printed(*words, "--help").splitlines():
+                    self.assertLessEqual(len(line), 80, line)
+
+
+class Closing(Failing):
+    """A connection whose disk fails, as `tests.test_server_tasks.Failing` has it, and that a
+    command closes."""
+
+    def close(self):
+        self.connection.close()
+
+
+class NoValueAnywhere(CommandCase):
+    """A value goes through every command, also with each fault that a command can meet, and is
+    looked for in all that is printed and logged and in the record of changes."""
+
+    HELD = "the-value-that-is-looked-for"
+
+    def setUp(self):
+        super().setUp()
+        self.restore_signals()
+        self.become = lambda *_: sys.exit(0)
+        self.popen = lambda *_, **__: mock.Mock(wait=lambda: 0)
+        (self.tmp / "bin").mkdir()
+        (self.tmp / "bin" / ("tool.EXE" if files.WINDOWS else "tool")).write_bytes(b"")
+        self.enterContext(mock.patch.dict(os.environ, {"PATH": str(self.tmp / "bin")}))
+        self.given = self.file(f"{self.HELD}, from a file\n")
+        self.lines = self.file(f"QUERY={self.HELD}\nDB_HOST={self.HELD}, imported\n", "lines")
+        self.bad = [self.file(content, f"bad-{number}") for number, content in enumerate((
+            f"{self.HELD}\u00e9".encode("latin-1"), self.HELD * 1000, f"{self.HELD}\0",
+            f"QUERY={self.HELD}\n{self.HELD}\n", f"QUERY={self.HELD}\0\n",
+            f"db_host={self.HELD}\n"))]
+
+    def commands(self):
+        """Every command, in the forms that take a value or could show one: its words, and what is
+        given to it besides."""
+        yield ("list", "acme"), {}
+        yield ("list", "acme", "dev"), {}
+        yield ("list", "acme", "--json"), {}
+        yield ("list", "acme", "dev", "--json"), {}
+        for more in ({"typed": "y\n"}, {"typed": "n\n"}, {"typed": ""}):
+            yield ("set", "acme", "DB_HOST", "--env", "dev"), {"hidden": f"{self.HELD}, typed",
+                                                                 **more}
+        broken = UnicodeDecodeError("utf-8", f"{self.HELD}\u00e9".encode("latin-1"),
+                                    len(self.HELD), len(self.HELD) + 1, "unexpected end of data")
+        yield ("set", "acme", "DB_HOST", "--env", "dev"), {"typed": "", "hidden": broken}
+        yield ("set", "acme", "DB_HOST", "--env", "dev", self.HELD), {}
+        yield ("set", "acme", f"DB_HOST={self.HELD}"), {}
+        yield ("set", "acme", "db_host", "--env", "dev", "--file", self.given), {}
+        yield ("set", "acme", "DB_HOST", "--env", "dev", "--replace", "--description", "a host",
+               "--file", self.given), {}
+        yield ("set", "acme", "DB_HOST", "--env", "dev", "--replace", "--file", "-"), {
+            "typed": f"{self.HELD}\nsecond"}
+        for words in (("import", "acme", self.lines, "--env", "dev"),
+                      ("import", "acme", "-", "--env", "stage")):
+            for more in ((), ("--dry-run",), ("--replace",)):
+                yield (*words, *more), {"stdin": Path(self.lines).read_bytes()}
+        for path in self.bad:
+            yield ("set", "acme", "DB_HOST", "--env", "dev", "--replace", "--file", path), {}
+            yield ("import", "acme", path, "--env", "dev", "--replace"), {}
+        for name in ("get", "dotenv", "run"):
+            for environment in ("dev", "default", "prdo"):
+                yield ({"get": ("get", "acme", "DB_HOST"), "dotenv": ("dotenv", "acme"),
+                        "run": ("run", "acme")}[name] + ("--env", environment)
+                       + (("--", "tool") if name == "run" else ())), {}
+        yield ("run", "acme", "--", "missing"), {}
+        yield ("run", "acme", f"DB_HOST={self.HELD}", "--", "tool"), {}
+        yield ("unset", "acme", "DB_HOST", "--env", "dev"), {"typed": "y\n"}
+        yield ("unset", "acme", "QUERY", "--env", "stage", "--yes"), {}
+
+    def faults(self):
+        """What fails in the middle of a command: the disk at each kind of statement, the closing
+        of the files, the start of a program, and the code itself."""
+        yield contextlib.nullcontext()
+        for text in ("BEGIN", "FROM variables", "INTO variables", "INTO changes", "COMMIT",
+                     "wal_checkpoint", "meta"):
+            def opened(path, text=text):
+                store = Store(path)
+                store._connection = Closing(store._connection, text)
+                return store
+            yield mock.patch.object(variables_cli, "Store", opened)
+        yield mock.patch.object(changes, "made", side_effect=KeyError("a fault"))
+        yield mock.patch.object(variables.Variables, "_renew", side_effect=ValueError("a fault"))
+        refused = PermissionError(errno.EPERM, "Not permitted", str(self.path))
+        yield mock.patch.object(variables.Variables, "_close_to_others", side_effect=refused)
+        path = str(self.tmp / self.HELD / "tool")
+        for error in (PermissionError(errno.EACCES, "Permission denied", path),
+                      FileNotFoundError(errno.ENOENT, "No such file or directory", path)):
+            yield mock.patch.multiple(self, become=mock.Mock(side_effect=error),
+                                      popen=mock.Mock(side_effect=error))
+
+    def test_the_list_the_record_of_changes_the_log_and_every_refusal_hold_no_value(self):
+        logged, seen = io.StringIO(), {}
+        root, handler = logging.getLogger(), logging.StreamHandler(logged)
+        handler.setLevel(logging.DEBUG)
+        root.addHandler(handler)
+        self.addCleanup(root.removeHandler, handler)
+        for fault in self.faults():
+            self.keep("DB_HOST", f"{self.HELD}, the first")
+            self.keep("QUERY", self.HELD, "stage")
+            self.keep("PLAIN", self.HELD, "default")
+            with fault:
+                for words, more in self.commands():
+                    try:
+                        code, out, err = self.run_command(*words, **more)
+                    except Exception:       # the code itself failed: Python prints this
+                        code, out, err = "traceback", "", traceback.format_exc()
+                    seen.setdefault(words[0], set()).add(code)
+                    if words[0] not in ("get", "dotenv"):
+                        self.assertNotIn(self.HELD, out, words)
+                    self.assertNotIn(self.HELD, err, words)
+        self.assertNotIn(self.HELD, logged.getvalue())
+        with contextlib.closing(sqlite3.connect(self.path)) as raw:
+            lines = raw.execute("SELECT * FROM changes").fetchall()
+        self.assertGreater(len(lines), 20)
+        self.assertNotIn(self.HELD, str(lines))
+        for name in ("list", "set", "unset", "import", "get", "dotenv", "run"):
+            self.assertLessEqual({0, 1}, seen[name], f"{name} did well and was refused")
+        self.assertLessEqual({2, 126, 127}, seen["set"] | seen["run"])
+        self.assertIn("traceback", seen["set"])
+
+    def test_a_value_that_is_asked_for_is_found(self):
+        """So the search above finds one where there is one."""
+        self.keep("DB_HOST", self.HELD)
+        self.assertIn(self.HELD, self.printed("get", "acme", "DB_HOST", "--env", "dev"))
+        self.assertIn(self.HELD, self.printed("dotenv", "acme", "--env", "dev"))
+
+
 class News(CommandCase):
     """What a command tells once behind its own line."""
 
@@ -878,6 +1373,15 @@ class AtATerminal(CommandCase):
                       self.shown.replace("\n", " ").replace("  ", " "))
         self.assertNotIn("xxx", self.shown)
         self.assertIsNone(self.held())
+
+    def test_ctrl_c_is_for_the_program_that_run_started(self):
+        self.tool("waits", text=WAITS)
+        for words, status in ((("heeds",), 9), ((), -signal.SIGINT)):
+            with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "first")}):
+                self.open("run", "acme", "--", "waits", *words)
+            self.until("here\n")
+            self.types("\x03")
+            self.assertEqual(self.started.wait(120), status)
 
 
 class Get(CommandCase):

@@ -8,6 +8,10 @@ Only `get` and `dotenv` print values. No command takes one as an argument, becau
 running programs and the history of a shell keep these. `set` asks for it at a terminal, which does
 not show what is typed, or reads it from a file. What a command is given and does not take it does
 not repeat.
+
+`run` starts a program with the variables of an environment in its own. On Linux and macOS the
+command becomes the program. On Windows, where no process can, it starts the program and waits for
+it.
 """
 
 from __future__ import annotations
@@ -16,7 +20,10 @@ import argparse
 import contextlib
 import getpass
 import json
+import os
 import re
+import signal
+import subprocess
 import sys
 import warnings
 
@@ -43,18 +50,51 @@ UNSETTLED = ("A value that was replaced or removed can still be read in the file
              "because another program had them open. JobOS tries again at the next change of a "
              "value, at the next deletion and when the server next starts.")
 
+WHO = """\
+These can read a value: every program that runs under your account, and so an
+agent that has a terminal or can read files; whoever holds the owner token of
+this server, which a pass of a package that you installed is given; a program
+that you start with `run`, and what that program starts itself; and an
+administrator of the computer. A copy of the records holds the values too: a
+backup, a snapshot of the disk. So does a recording of a screen on which a
+value was shown.
+
+What an agent reads goes to the provider of its model. JobOS gives the agent no
+tool that reads a value. That is a rule of its tools and no wall."""
+"""Who can read a value, for the help of the commands."""
+
+USE = """\
+To have a tool use a value without putting it into a command or into a request
+to a model, start it with `jobos server env run acme --env dev -- PROGRAM`. An
+agent can be told to use this line. It sees what the program prints: a program
+that prints its environment shows the values to the agent too. `run` isolates
+nothing."""
+"""What `run` is for and what it is not, for its help."""
+
 
 class _Parser(argparse.ArgumentParser):
     """The parser of a command on whose line somebody can type a value. It answers whatever it does
     not take with the sentence `says`, where there is one: those of argparse repeat what was
-    typed."""
+    typed.
+
+    With `starts` everything behind `--` is a program and what it is given, options too. It is taken
+    off here, because argparse would also take a program without the `--`, and read the options of
+    that one as those of the command.
+    """
 
     says: str | None = None
+    starts = False
 
     def parse_known_args(self, args=None, namespace=None):
+        program = []
+        if self.starts:
+            at = args.index("--") if "--" in args else len(args)
+            args, program = args[:at], args[at + 1:]
         namespace, left = super().parse_known_args(args, namespace)
-        if left and self.says:
+        if self.says and (left or self.starts and not any(program[:1])):
             self.error(self.says)
+        if self.starts:
+            namespace.program = program
         return namespace, left
 
     def error(self, message):
@@ -73,7 +113,9 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     """Add the commands to `jobos server`. `guarded` turns what the records refuse into one line on
     the terminal, as it does for the other commands."""
     env = actions.add_parser("env", help="the environment variables of a job: the passwords, keys "
-                                         "and addresses that its tools read")
+                                         "and addresses that its tools read",
+                             description=f"{WHO}\n\n{USE}",
+                             formatter_class=argparse.RawDescriptionHelpFormatter)
     env_actions = env.add_subparsers(dest="env_action", metavar="ACTION", required=True,
                                      parser_class=_Parser)
 
@@ -139,6 +181,19 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     dotenv.add_argument("job")
     _environment(dotenv)
     dotenv.set_defaults(run=guarded(_dotenv))
+
+    start = env_actions.add_parser(
+        "run", help="start a program with the variables that a tool gets in its environment",
+        usage="%(prog)s [-h] [--env ENVIRONMENT] job\n"
+              "                            -- PROGRAM [ARGUMENT ...]",
+        description=USE, formatter_class=argparse.RawDescriptionHelpFormatter)
+    start.starts = True
+    start.says = ("this takes a job and the options above, then `--`, and behind it the program to "
+                  "start with everything that it is given. A variable is set with `jobos server "
+                  "env set`")
+    start.add_argument("job")
+    _environment(start)
+    start.set_defaults(run=guarded(_run))
 
 
 def _environment(command: argparse.ArgumentParser) -> None:
@@ -324,6 +379,82 @@ def _dotenv(args: argparse.Namespace) -> int:
               f"{', '.join(quoted)}. `docker run --env-file` and `jobos server env import` take "
               "such quotes for a part of the value.", file=sys.stderr)
     return 0
+
+
+def _run(args: argparse.Namespace) -> int:
+    with _records(args.job) as store:
+        values = store.variables.asked(args.job, args.env)
+    return (_start if files.WINDOWS else _become)(args.program, values)
+
+
+def _become(program: list[str], values: dict[str, str]) -> int:
+    """Have this process become the program, with these variables over those of its environment.
+    Signals and the exit status are the program's own then. Returns only where it does not start."""
+    environment = {**os.environb, **{name.encode("ascii"): value.encode("utf-8")
+                                     for name, value in values.items()}}
+    # Python ignores these two, and a program takes over what is ignored.
+    for ignored in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(ignored, signal.SIG_DFL)
+    try:
+        os.execvpe(program[0], program, environment)
+    except OSError as error:
+        # The system also says so of a script whose interpreter is gone, or of a directory on the
+        # PATH that nobody may look into.
+        places = [""] if os.path.dirname(program[0]) else os.get_exec_path(environment)
+        there = any(os.path.exists(os.path.join(place, program[0])) for place in places)
+        return _not_started(program[0], error if there else None)
+
+
+def _start(program: list[str], values: dict[str, str]) -> int:
+    """Start the program on Windows, with these variables over those of this process, and return its
+    status when it has ended. A variable there has one name, however its letters are written."""
+    replaced = {name.upper() for name in values}
+    environment = {name: value for name, value in os.environ.items()
+                   if name.upper() not in replaced} | values
+    found = _found(program[0], environment)
+    if found is None:
+        return _not_started(program[0], None)
+    try:
+        process = subprocess.Popen([found, *program[1:]], env=environment)
+    except OSError as error:
+        return _not_started(program[0], error)
+    while True:
+        # The console gives Ctrl-C to both, and the program decides what becomes of it.
+        with contextlib.suppress(KeyboardInterrupt):
+            status = process.wait()
+            break
+    # Windows has a status without a sign, and Python ends with one that has it.
+    return status - 2 ** 32 if status >= 2 ** 31 else status
+
+
+def _found(name: str, environment: dict[str, str]) -> str | None:
+    """The file that Windows would start under this name in this environment: one on its `PATH`, by
+    the endings of its `PATHEXT` where the name has none of these. `shutil.which` takes the endings
+    of its own process.
+
+    It is a whole path, also for a name like `./tool`: the shell that runs a `.cmd` file takes a
+    slash for the beginning of an option.
+    """
+    own = {key.upper(): value for key, value in environment.items()}
+    endings = list(filter(None, own.get("PATHEXT", os.pathsep.join(
+        (".COM", ".EXE", ".BAT", ".CMD"))).split(os.pathsep)))
+    names = [name]
+    if not name.lower().endswith(tuple(ending.lower() for ending in endings)):
+        # A name with another ending is a file that Windows says something of when it is started.
+        names = [name + ending for ending in endings] + names * bool(os.path.splitext(name)[1])
+    places = [""] if os.path.dirname(name) else filter(None, own.get("PATH", "").split(os.pathsep))
+    return next((os.path.abspath(at) for place in places for one in names
+                 if os.path.isfile(at := os.path.join(place, one))), None)
+
+
+def _not_started(name: str, error: OSError | None) -> int:
+    """Say that a program did not start, and why where the system said it, by the name that was
+    typed and by no path: a path can hold a value. Returns the status that a shell has for it."""
+    if error is None:
+        print(f"jobos: no program is called {name}", file=sys.stderr)
+        return 127
+    print(f"jobos: {name} could not be started: {error.strerror}", file=sys.stderr)
+    return 126
 
 
 def _in_quotes(names: list[str]) -> str:
