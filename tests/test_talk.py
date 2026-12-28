@@ -58,7 +58,12 @@ class Talk(unittest.TestCase):
     def end_what_was_left(self):
         for pid in self.left:
             if alive(pid):
-                os.kill(pid, signal.SIGTERM)
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    # One that the program has just ended can go between the look and the signal.
+                    if alive(pid):
+                        raise
 
     def program(self, code, terminal=False, typed=subprocess.DEVNULL, seconds=WAIT):
         """Start `code`, in which `waits()` is a wait for the file `go`."""
