@@ -41,8 +41,8 @@ SIZES = {
     "timeline.js": 40_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
-    "variables.css": 3_000,
-    "variables.js": 23_000,
+    "variables.css": 4_000,
+    "variables.js": 31_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -286,7 +286,6 @@ class Files(unittest.TestCase):
                  )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
-            "/v1/owner/jobs/acme/variables/remove",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}

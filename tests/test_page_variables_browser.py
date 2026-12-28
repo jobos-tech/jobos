@@ -45,6 +45,11 @@ ONE_LINE = ("One line. For a value of several lines, such as a key, open the oth
 SEEN = ("What you type or paste here can be seen, and is in the recording if this computer is "
         "recorded. To add it without showing it: ")
 REMOVED = "{} was removed since you looked at it."
+NOTHING = " Nothing was changed now."
+STAYS = "The value stays unless you write another one."
+REPLACES = ("{} has a value already. Put the new one in its place? The old one cannot be brought "
+            "back.")
+REMOVES = "Remove {}? The programs that read it no longer get it. This cannot be undone."
 OF_DEFAULT = "A program that asks for no environment gets these."
 OF_ANOTHER = ("A program that asks for {} gets these and those of Default. Where both have a name, "
               "the one here counts.")
@@ -78,10 +83,11 @@ class InVariables(Settled):
       return { name: sees(item, ".called").join(), empty: sees(item, ".empty").join(),
                about: sees(item, ".about").join(), day: sees(item, ".day").join() };
     }
-    /* Press a button once the view takes a press again, and wait for what comes of it. */
+    /* Press a button once the view takes a press again, and wait for what comes of it. One that
+       says for a moment what it did is given itself in the place of what it says. */
     async function press(holder, says) {
       await sleep(500);
-      button(holder, says).click();
+      (typeof says === "string" ? button(holder, says) : says).click();
       await sleep(300);
     }
     /* What can be pressed in the line of a variable, and what stands under its buttons. */
@@ -145,6 +151,24 @@ class InVariables(Settled):
       ["input", "change"].forEach(function (kind) {
         field.dispatchEvent(new Event(kind, { bubbles: true }));
       });
+    }
+    /* The question that stands in a part of the view: its words and its buttons. */
+    function question(holder) {
+      const asks = holder.querySelector(".question:not(:empty)");
+      return asks && [asks.querySelector("p").textContent, sees(asks, "button")];
+    }
+    /* Press one of its buttons, and wait for what comes of it. */
+    function answer(holder, says) {
+      return press(holder.querySelector(".question:not(:empty)"), says);
+    }
+    /* What has the keyboard's place: a button or a field by its words, a line by its name. */
+    function place() {
+      const at = document.activeElement;
+      if (byId("view-variables").contains(at)) {
+        return at.className === "variable" ? lineOf(at).name
+          : (at.labels && at.labels[0] || at).textContent;
+      }
+      return at.id;
     }
     /* What the fields say by their labels, and what else there is to press and to read. */
     function form(holder) {
@@ -552,9 +576,6 @@ class Named(InVariables):
     BUDGET = 200_000
 
     STEPS = """
-    function place() {
-      return document.activeElement.textContent;
-    }
     seen.led = [place(), words()];
     byId("job").focus();
     await sleep(60000);
@@ -649,6 +670,10 @@ class OnlyReads(InVariables):
         self.assertEqual((self.seen["held"], self.seen["sent"]), ([], []))
 
 
+SHOWS = ["Copy", "Show", "Change", "Remove"]
+HIDES = ["Copy", "Hide", "Change", "Remove"]
+"""The buttons of a line whose value is not shown, and of one whose value is."""
+
 LINES = " a value of 'two' lines, \"quoted\"\n\tand the second one  \n"
 """A value with quotes, blanks at its ends and line breaks."""
 
@@ -720,15 +745,14 @@ class Shown(InVariables):
 
     def test_show_opens_the_value_under_its_line_with_its_line_breaks_and_becomes_hide(self):
         before, other, _ = self.seen["before"]
-        self.assertEqual(before, {"buttons": ["Copy", "Show"], "value": None, "says": [],
-                                  "trouble": []})
+        self.assertEqual(before, {"buttons": SHOWS, "value": None, "says": [], "trouble": []})
         shown, still, _ = self.seen["shown"]
-        self.assertEqual(shown, {"buttons": ["Copy", "Hide"], "value": LINES,
+        self.assertEqual(shown, {"buttons": HIDES, "value": LINES,
                                  "says": [RECORDED, BY_ACCIDENT], "trouble": []})
         self.assertEqual((still, self.seen["looks"]), (other, "pre-wrap"))
         host, unused, buttons, _ = self.seen["others"]
         self.assertEqual((host["value"], unused["value"], buttons),
-                         ("a made-up host", "", ["Copy", "Hide"]), "each by itself")
+                         ("a made-up host", "", HIDES), "each by itself")
 
     def test_hide_takes_the_value_out_of_the_page(self):
         hidden, there, _ = self.seen["hidden"]
@@ -739,11 +763,11 @@ class Shown(InVariables):
         self.assertEqual(self.seen["stays"], [True, "a made-up host"])
         closed, host, there = self.seen["closes"]
         self.assertEqual((closed["value"], closed["buttons"], host, there),
-                         (None, ["Copy", "Show"], "a made-up host", False))
+                         (None, SHOWS, "a made-up host", False))
         self.assertEqual(self.seen["newer"], "a newer one")
 
     def test_an_answer_that_a_later_press_has_overtaken_opens_nothing(self):
-        self.assertEqual(self.seen["twice"], ["a newer one", None, ["Copy", "Show"]])
+        self.assertEqual(self.seen["twice"], ["a newer one", None, SHOWS])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -782,10 +806,10 @@ class PressedTwice(InVariables):
 
     def test_the_second_half_of_a_double_click_does_nothing_on_whichever_button_it_falls(self):
         """So a value that is shown stays shown, and no other one is shown by accident."""
-        self.assertEqual(self.seen["shown"], ["Copy", "Hide"])
-        self.assertEqual(self.seen["hidden"], [["Copy", "Show"], []])
-        self.assertEqual(self.seen["within"], ["Copy", "Show"], "until half a second is over")
-        self.assertEqual(self.seen["after"], ["Copy", "Hide"])
+        self.assertEqual(self.seen["shown"], HIDES)
+        self.assertEqual(self.seen["hidden"], [SHOWS, []])
+        self.assertEqual(self.seen["within"], SHOWS, "until half a second is over")
+        self.assertEqual(self.seen["after"], HIDES)
 
     def test_enter_that_is_held_down_is_one_press(self):
         """The browser clicks at each repetition that nobody prevents. Every other key stays."""
@@ -919,7 +943,9 @@ class Forgotten(InVariables):
     await press(item("dev", "DB_HOST"), "Copy");
     comes();
     await sleep(300);
-    seen.last = [wrote.splice(0), sees(byId("view-variables"), ".variable button")];
+    seen.last = [wrote.splice(0), inner(".variable").map(function (one) {
+      return button(one, "Copied") !== undefined;
+    })];
 
     seen.out = [await open()];
     window.fetch = async function () {
@@ -932,7 +958,7 @@ class Forgotten(InVariables):
 
     def test_a_value_is_gone_from_the_page_with_the_view_the_job_and_the_sign_in(self):
         """One that was shown, and one that was typed and not added."""
-        self.assertEqual(self.seen["view"], [self.OPEN, [], [], ["Copy", "Show"]])
+        self.assertEqual(self.seen["view"], [self.OPEN, [], [], SHOWS])
         self.assertEqual(self.seen["job"], [self.OPEN, [], []])
         self.assertEqual(self.seen["out"], [self.OPEN, [], SIGNED_OUT, 0])
 
@@ -942,10 +968,7 @@ class Forgotten(InVariables):
 
     def test_of_two_values_that_are_copied_the_later_press_counts(self):
         """Whichever is answered first. The button of the other does not say that it copied."""
-        wrote, buttons = self.seen["last"]
-        self.assertEqual(wrote, ["a made-up host"])
-        self.assertEqual(buttons, ["Copy", "Show", "Copied", "Show", "Copy", "Show",
-                                   "Copy", "Show"])
+        self.assertEqual(self.seen["last"], [["a made-up host"], [False, True, False, False]])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -974,11 +997,6 @@ class NotGiven(InVariables):
 
     function gone() {
       return sees(byId("view-variables"), ":scope > .trouble");
-    }
-    /* What has the keyboard's place. */
-    function place() {
-      const at = document.activeElement;
-      return at.id || (at.className === "variable" ? lineOf(at).name : at.textContent);
     }
     /* A line on which a press finds that its variable is gone. */
     await elsewhere("dev", "TLS_KEY");
@@ -1023,8 +1041,8 @@ class NotGiven(InVariables):
     def test_where_no_answer_comes_the_line_says_so_until_the_next_press(self):
         for name in ("Show", "Copy"):
             with self.subTest(button=name):
-                self.assertEqual(self.seen[name], {"buttons": ["Copy", "Show"], "value": None,
-                                                   "says": [], "trouble": [UNREACHABLE]})
+                self.assertEqual(self.seen[name], {"buttons": SHOWS, "value": None, "says": [],
+                                                   "trouble": [UNREACHABLE]})
         self.assertEqual((self.seen["after"]["value"], self.seen["after"]["trouble"]),
                          ("a made-up host", []))
 
@@ -1355,9 +1373,7 @@ class NotAdded(InVariables):
         "a sign that was pasted": ({"Value": "made\0up"}, "the value of TLS_KEY holds a NUL "
                                    "character, which no environment can hold"),
         "a description": ({"Description": "x" * 501},
-                          "a description is one line of 500 characters at the most"),
-        "one that is there": ({"Name": "DB_HOST"}, "dev/DB_HOST has another value by now than the "
-                                                   "one that you were shown")}
+                          "a description is one line of 500 characters at the most")}
     TYPED = {"Environment": "dev", "Name": "TLS_KEY", "Value": "made up", "Description": "a key"}
 
     STEPS = """
@@ -1441,6 +1457,531 @@ class NotAdded(InVariables):
 
     def test_the_button_does_not_say_that_it_added_when_the_next_one_is_refused(self):
         self.assertEqual(self.seen["corrected"], ["Several lines", "Add"])
+
+
+HELD = (("default", "API_URL", "http:8080/made-up", "the address"),
+        ("dev", "DB_HOST", "a made-up host", "where the records are"),
+        ("dev", "DB_NAME", "a made-up name", ""),
+        ("dev", "TLS_KEY", LINES, "a key"),
+        ("dev", "UNUSED", "", ""))
+
+
+class Held(InVariables):
+    """The variables `HELD`, in whose lines and beside which the steps change something. What they
+    change is of another day."""
+
+    HAS = HELD
+    BUDGET = 400_000
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.now = LATER
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "LINES": LINES, "LATER": LATER}
+
+    def since(self, what):
+        """The sentence for one that was changed meanwhile, which the steps have written."""
+        return (f"{what} was changed since you looked at it, on {self.seen['when']['day']} at "
+                f"{self.seen['when']['minute']}.")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Changes(Held):
+    """The fields that Change opens under the line of a variable."""
+
+    STEPS = """
+    const key = item("dev", "TLS_KEY");
+    const host = item("dev", "DB_HOST");
+    const changes = button(host, "Change");
+    async function value(name) {
+      return (await beside("value", { environment: "dev", name: name })).value;
+    }
+
+    /* The old value is shown when Change is pressed. */
+    await press(key, "Show");
+    sent.length = 0;
+    await press(key, "Change");
+    const group = key.querySelector("[role=group]");
+    seen.opened = { value: under(key).value, there: VALUES.filter(anywhere), form: form(key),
+                    head: group.querySelector("h3").textContent, sent: sent.slice(),
+                    label: group.getAttribute("aria-label"), place: place(),
+                    kinds: [fieldOf(key, "Value").type, fieldOf(key, "Description").type],
+                    described: described(fieldOf(key, "Value")),
+                    alert: group.lastElementChild.getAttribute("role"),
+                    looks: Array.from(group.querySelectorAll("button")).map(function (one) {
+                      return one.className; }) };
+
+    /* Change once more, with something typed, and Cancel. */
+    type(key, "Value", "half typed");
+    byId("job").focus();
+    await press(key, "Change");
+    seen.again = [form(key).fields, place()];
+    await press(key, "Show");
+    seen.beside = [under(key).value, form(key).fields.Value];
+    await press(key, "Hide");
+    await press(key, "Cancel");
+    seen.canceled = [form(key).fields, anywhere("half typed"), place()];
+    await press(key, "Change");
+    seen.anew = form(key).fields;
+    await press(key, "Cancel");
+
+    /* The description alone. */
+    sent.length = 0;
+    await press(host, changes);
+    type(host, "Description", "somewhere else");
+    await press(host, "Save");
+    seen.about = { sent: sent.splice(0), asks: question(host), form: form(host).fields,
+                   line: lineOf(host).about, value: await value("DB_HOST"), place: place(),
+                   says: [changes.textContent, byId("copied").textContent] };
+
+    /* A value in the place of another. */
+    await sleep(2000);
+    await press(host, changes);
+    type(host, "Value", " a newer host ");
+    button(host, "Save").focus();
+    await sleep(500);
+    button(host, "Save").click();
+    await sleep(490);
+    seen.asks = question(host);
+    host.querySelector(".question button").click();
+    await sleep(100);
+    seen.early = [question(host) !== null, sent.length];
+    await answer(host, "Cancel");
+    seen.kept = [question(host), form(host).fields.Value, sent.length, place()];
+    await press(host, "Save");
+    host.querySelector(".question button").focus();
+    await answer(host, "Replace");
+    seen.replaced = { sent: sent.splice(0), form: form(host).fields, value: await value("DB_HOST"),
+                      place: place(), there: anywhere("a newer host") };
+
+    /* What is typed after the question was asked is not what the question was about. */
+    await press(host, changes);
+    seen.gone = [];
+    type(host, "Value", "one");
+    await press(host, "Save");
+    type(host, "Description", "another one");
+    seen.gone.push(question(host));
+    await press(host, "Save");
+    await press(host, "Several lines");
+    seen.gone.push(question(host), form(host).fields.Value);
+    seen.instead = host.querySelector(".warning code").textContent;
+    type(host, "Value", /*LINES*/);
+    await press(host, "Save");
+    await answer(host, "Replace");
+    seen.lines = [sent.splice(0)[0].value, await value("DB_HOST")];
+
+    /* The empty value, by its own button, and a value for one that is empty. */
+    await press(host, changes);
+    await press(host, "Make it empty");
+    seen.emptying = [question(host), sent.length];
+    await answer(host, "Replace");
+    seen.emptied = [sent.splice(0)[0].value, lineOf(host).empty, await value("DB_HOST")];
+    await press(host, changes);
+    type(host, "Value", "a first one");
+    await press(host, "Save");
+    seen.first = [question(host), sent.splice(0)[0].value, lineOf(host).empty];
+
+    /* Save once more while the first is not answered. */
+    await press(host, changes);
+    type(host, "Description", "once");
+    let comes = null;
+    late = { variables: new Promise(function (go) { comes = go; }) };
+    await press(host, "Save");
+    late = {};
+    await press(host, "Save");
+    seen.twice = sent.splice(0).length;
+    comes();
+    await sleep(300);
+    seen.once = [form(host).fields, lineOf(host).about];
+    """
+
+    def test_the_fields_open_under_the_line_without_the_old_value(self):
+        """One that was shown is hidden, so that it is on no screen while the new one is written."""
+        opened = self.seen["opened"]
+        self.assertEqual((opened["value"], opened["there"], opened["sent"]), (None, [], []))
+        self.assertEqual((opened["head"], opened["label"]), ("Change TLS_KEY in dev",) * 2)
+        self.assertEqual(opened["form"], {
+            "fields": {"Value": "", "Description": "a key"}, "trouble": [],
+            "buttons": [*SHOWS, "Several lines", "Make it empty", "Save", "Cancel"]})
+        self.assertEqual(opened["looks"], ["quiet", "quiet", "button", "quiet"])
+        self.assertEqual((opened["kinds"], opened["place"]), (["password", "text"], "Value"))
+        self.assertEqual(opened["described"], [STAYS, EXACTLY, ONE_LINE])
+        self.assertEqual(opened["alert"], "alert", "the part in which a refusal is said")
+
+    def test_change_leads_to_the_fields_that_are_open_and_keeps_what_was_typed(self):
+        """Also while Show has the old value above them, because the person asked for it."""
+        self.assertEqual(self.seen["again"], [
+            {"Value": "half typed", "Description": "a key"}, "Value"])
+        self.assertEqual(self.seen["beside"], [LINES, "half typed"])
+
+    def test_cancel_closes_the_fields_and_forgets_what_was_typed(self):
+        self.assertEqual(self.seen["canceled"], [{}, False, "Change"])
+        self.assertEqual(self.seen["anew"], {"Value": "", "Description": "a key"})
+
+    def test_a_change_of_the_description_leaves_the_value(self):
+        about = self.seen["about"]
+        self.assertEqual(about["sent"], [
+            {"environment": "dev", "name": "DB_HOST", "description": "somewhere else",
+             "revision": self.revision("DB_HOST")}], "without a value, and nobody was asked")
+        self.assertEqual((about["asks"], about["value"], about["line"], about["form"]),
+                         (None, "a made-up host", "somewhere else", {}))
+        self.assertEqual(about["says"], ["Saved", "The variable is saved."])
+        self.assertEqual(about["place"], "Saved", "the button that opened the fields")
+
+    def revision(self, name):
+        """That of a variable before the steps changed anything: the job's settings have the first
+        line of the record of changes."""
+        return 2 + [name for _, name, _, _ in HELD].index(name)
+
+    def test_the_page_asks_before_a_value_takes_the_place_of_another(self):
+        """In the first half second the question takes no press."""
+        words = REPLACES.format("DB_HOST in dev")
+        self.assertEqual(self.seen["asks"], [words, ["Replace", "Cancel"]])
+        self.assertEqual(self.seen["early"], [True, 0])
+        self.assertEqual(self.seen["kept"], [None, " a newer host ", 0, "Save"])
+        replaced = self.seen["replaced"]
+        self.assertEqual([(one["value"], one["description"]) for one in replaced["sent"]],
+                         [(" a newer host ", "somewhere else")])
+        self.assertEqual((replaced["value"], replaced["form"], replaced["place"],
+                          replaced["there"]), (" a newer host ", {}, "Saved", False))
+
+    def test_a_question_goes_when_something_else_is_typed(self):
+        self.assertEqual(self.seen["gone"], [None, None, ""])
+
+    def test_a_value_of_several_lines_takes_the_place_of_another(self):
+        self.assertEqual(self.seen["instead"],
+                         "jobos server env set acme DB_HOST --env dev --file FILE")
+        self.assertEqual(self.seen["lines"], [LINES, LINES])
+
+    def test_a_value_is_made_empty_by_a_button_of_its_own(self):
+        """Because an empty field leaves it as it is. An empty one is none, so nobody is asked
+        before another comes in its place."""
+        self.assertEqual(self.seen["emptying"], [
+            [REPLACES.format("DB_HOST in dev"), ["Replace", "Cancel"]], 0])
+        self.assertEqual(self.seen["emptied"], ["", "empty", ""])
+        self.assertEqual(self.seen["first"], [None, "a first one", ""])
+
+    def test_a_press_while_the_one_before_is_not_answered_saves_nothing_again(self):
+        self.assertEqual((self.seen["twice"], self.seen["once"]), (1, [{}, "once"]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Faster(Held):
+    """A change and a removal from a line that is not what the server has any more, because another
+    tab or a command was faster."""
+
+    STEPS = """
+    seen.when = writes(/*LATER*/, ZONE);
+    const host = item("dev", "DB_HOST");
+    const changes = button(host, "Change");
+    const key = item("dev", "TLS_KEY");
+    function says(holder) {
+      return [form(holder).trouble, question(holder), lineOf(holder).about];
+    }
+    function above() {
+      return sees(byId("view-variables"), ":scope > .trouble");
+    }
+
+    /* The fields were opened before the other one was faster. The list says so before Save. */
+    await press(host, changes);
+    type(host, "Value", "mine");
+    await elsewhere("dev", "DB_HOST", { value: "the other one", description: "by another tab" });
+    await sleep(60000);
+    await press(host, "Save");
+    await answer(host, "Replace");
+    seen.changed = [says(host), form(host).fields, sent.splice(0).length,
+      (await beside("value", { environment: "dev", name: "DB_HOST" })).value];
+    await press(host, "Save");
+    seen.anew = [question(host)[0], form(host).trouble];
+    await answer(host, "Replace");
+    seen.done = [form(host).fields,
+      (await beside("value", { environment: "dev", name: "DB_HOST" })).value];
+
+    /* The list cannot be read again, so nothing has the time of the change. */
+    await press(host, changes);
+    type(host, "Description", "mine");
+    await elsewhere("dev", "DB_HOST", { description: "by another tab" });
+    const works = window.fetch;
+    window.fetch = async function (address, more) {
+      if (more.method !== "POST") {
+        throw new TypeError("no answer");
+      }
+      return works(address, more);
+    };
+    await press(host, "Save");
+    seen.unread = form(host).trouble;
+    window.fetch = works;
+    await press(host, "Save");
+    seen.read = form(host).trouble;
+    await press(host, "Cancel");
+
+    /* A removal: the variable has another value by now, and then it is gone. */
+    await elsewhere("dev", "TLS_KEY", { value: "the other one" });
+    await press(key, "Remove");
+    await answer(key, "Remove");
+    seen.removal = [says(key), key.isConnected];
+    await press(key, "Remove");
+    seen.asks = question(key);
+    await elsewhere("dev", "TLS_KEY");
+    await answer(key, "Remove");
+    seen.removed = [above(), key.isConnected];
+
+    /* The same for a change, and for a line that goes with the list while its fields are open or
+       while the page asks. */
+    const name = item("dev", "DB_NAME");
+    await press(name, "Change");
+    seen.cleared = above();
+    type(name, "Description", "mine");
+    await elsewhere("dev", "DB_NAME");
+    await press(name, "Save");
+    seen.lost = [above(), name.isConnected];
+    seen.went = [];
+    for (const [what, environment, one] of [["Change", "dev", "UNUSED"],
+                                            ["Remove", "default", "API_URL"]]) {
+      const there = environment === "default" ? "Default" : environment;
+      await press(item(there, one), what);
+      await elsewhere(environment, one);
+      await sleep(60000);
+      seen.went.push(above());
+    }
+    """
+
+    def test_a_change_from_an_older_revision_changes_nothing_and_says_when_it_was_changed(self):
+        """What was typed stays, and the list has what is there now. The next press is about
+        that."""
+        self.assertEqual(self.seen["changed"], [
+            [[self.since("DB_HOST in dev") + NOTHING], None, "by another tab"],
+            {"Value": "mine", "Description": "where the records are"}, 1, "the other one"])
+        self.assertEqual(self.seen["anew"], [REPLACES.format("DB_HOST in dev"), []])
+        self.assertEqual(self.seen["done"], [{}, "mine"])
+
+    def test_without_the_list_the_sentence_has_no_time(self):
+        self.assertEqual(self.seen["unread"], [
+            "DB_HOST in dev was changed since you looked at it." + NOTHING])
+        self.assertEqual(self.seen["read"], [self.since("DB_HOST in dev") + NOTHING])
+
+    def test_a_removal_of_another_revision_removes_nothing(self):
+        self.assertEqual(self.seen["removal"], [
+            [[self.since("TLS_KEY in dev") + NOTHING], None, "a key"], True])
+        self.assertEqual(self.seen["asks"], [REMOVES.format("TLS_KEY from dev"),
+                                             ["Remove", "Cancel"]])
+
+    def test_what_was_removed_meanwhile_is_said_above_the_cards(self):
+        """The line that could say it is gone."""
+        self.assertEqual(self.seen["removed"], [[REMOVED.format("TLS_KEY in dev") + NOTHING],
+                                                False])
+        self.assertEqual(self.seen["lost"], [[REMOVED.format("DB_NAME in dev") + NOTHING], False])
+
+    def test_a_line_that_goes_under_open_fields_or_a_question_is_told_of(self):
+        self.assertEqual(self.seen["went"], [[REMOVED.format("UNUSED in dev")],
+                                             [REMOVED.format("API_URL in Default")]])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Removes(Held):
+    """The removal of a variable, and the two questions of the page."""
+
+    STEPS = """
+    const host = item("dev", "DB_HOST");
+    const removing = button(host, "Remove");
+    removing.focus();
+    removing.click();
+    const first = host.querySelector(".question button");
+    first.click();
+    await sleep(490);
+    seen.asks = [question(host), first.className,
+      host.querySelector(".question").getAttribute("role")];
+    host.querySelector(".question button").click();
+    await sleep(100);
+    seen.early = [question(host) !== null, sent.length];
+    host.querySelectorAll(".question button")[1].focus();
+    await answer(host, "Cancel");
+    seen.canceled = [question(host), host.isConnected, sent.length, place()];
+    byId("job").focus();
+    await press(host, "Remove");
+    await answer(host, "Cancel");
+    seen.elsewhere = place();
+
+    /* No answer comes, and then one that takes its time. */
+    const works = window.fetch;
+    window.fetch = async function (address, more) {
+      if (String(address).endsWith("/remove")) {
+        throw new TypeError("no answer");
+      }
+      return works(address, more);
+    };
+    await press(host, "Remove");
+    await answer(host, "Remove");
+    seen.silent = [form(host).trouble, question(host), host.isConnected];
+    await press(host, "Remove");
+    seen.cleared = [form(host).trouble];
+    await answer(host, "Remove");
+    await press(host, "Change");
+    seen.cleared.push(form(host).trouble);
+    window.fetch = works;
+    await press(host, "Show");
+    sent.length = 0;
+    type(host, "Value", "half typed");
+    await press(host, "Save");
+    seen.replaces = [question(host), sent.length];
+    await answer(host, "Cancel");
+    let comes = null;
+    late = { remove: new Promise(function (go) { comes = go; }) };
+    await press(host, "Remove");
+    host.querySelector(".question button").focus();
+    await answer(host, "Remove");
+    seen.waits = [question(host), host.isConnected, form(host).trouble, place()];
+    late = {};
+    await press(host, "Remove");
+    await answer(host, "Remove");
+    seen.twice = sent.splice(0);
+    comes();
+    await sleep(300);
+    seen.done = { there: host.isConnected, above: view().says, place: place(),
+                  head: view().cards[1].head, typed: anywhere("half typed"),
+                  trouble: sees(byId("view-variables"), ".trouble") };
+
+    /* Another one, whose fields were never open. */
+    await press(item("dev", "DB_NAME"), "Remove");
+    await answer(item("dev", "DB_NAME"), "Remove");
+    seen.next = [sent.splice(0), view().cards[1].head];
+    """
+
+    def test_the_page_asks_before_it_replaces_and_before_it_removes(self):
+        """In the first half second a question takes no press, so a double click only asks."""
+        self.assertEqual(self.seen["replaces"], [
+            [REPLACES.format("DB_HOST in dev"), ["Replace", "Cancel"]], 0])
+        words, role = [REMOVES.format("DB_HOST from dev"), ["Remove", "Cancel"]], "alert"
+        self.assertEqual(self.seen["asks"], [words, "quiet", role])
+        self.assertEqual(self.seen["early"], [True, 0])
+        self.assertEqual(self.seen["canceled"], [None, True, 0, "Remove"])
+        self.assertEqual(self.seen["elsewhere"], "job", "where the place was not in the question")
+
+    def test_where_no_answer_comes_the_line_says_so(self):
+        self.assertEqual(self.seen["silent"], [[UNREACHABLE], None, True])
+        self.assertEqual(self.seen["cleared"], [[], []], "until Remove or Change is pressed")
+
+    def test_a_variable_is_removed_once_with_all_that_stood_under_its_line(self):
+        """Nothing is said of what was open there, because it went at this press. The keyboard's
+        place goes to the next line."""
+        self.assertEqual(self.seen["waits"], [None, True, [], "Remove"])
+        self.assertEqual(self.seen["twice"], [
+            {"environment": "dev", "name": "DB_HOST", "revision": 3}])
+        self.assertEqual(self.seen["done"], {
+            "there": False, "above": [HINT], "place": "DB_NAME", "head": "dev, 3 variables",
+            "typed": False, "trouble": []})
+        self.assertEqual(self.seen["next"], [
+            [{"environment": "dev", "name": "DB_NAME", "revision": 4}], "dev, 2 variables"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class AddedOver(Held):
+    """The name of a variable that is there already, in the fields of a new one."""
+
+    STEPS = """
+    seen.when = writes(/*LATER*/, ZONE);
+    const adding = part("Add a variable");
+    const adds = button(adding, "Add");
+    async function add(name, value, description) {
+      type(adding, "Environment", "dev");
+      type(adding, "Name", name);
+      type(adding, "Value", value);
+      type(adding, "Description", description);
+      await sleep(500);
+      adds.click();
+      await sleep(300);
+    }
+    async function value(name) {
+      return (await beside("value", { environment: "dev", name: name })).value;
+    }
+    adds.focus();
+    await add("TLS_KEY", "another key", "");
+    seen.asks = [question(adding), sent.length, form(adding).fields.Value];
+    await sleep(60000);
+    seen.stays = question(adding) !== null;
+    type(adding, "Name", "TLS_KEYS");
+    seen.typed = question(adding);
+    await add("TLS_KEY", "another key", "");
+    adding.querySelectorAll(".question button")[1].focus();
+    await answer(adding, "Cancel");
+    seen.canceled = [question(adding), form(adding).fields.Value, sent.length, place()];
+    await add("TLS_KEY", "another key", "");
+    await answer(adding, "Replace");
+    seen.replaced = { sent: sent.splice(0), says: [adds.textContent, byId("copied").textContent],
+                      about: lineOf(item("dev", "TLS_KEY")).about, value: await value("TLS_KEY"),
+                      form: form(adding).fields };
+    await add("TLS_KEY", "one more", "another text");
+    await answer(adding, "Replace");
+    seen.about = lineOf(item("dev", "TLS_KEY")).about;
+
+    /* One is added while the button says that it saved one, and one is saved while it says that it
+       added one. An empty value is none that would go. */
+    await add("ANOTHER", "a new one", "");
+    await sleep(1000);
+    seen.last = [adds.textContent];
+    sent.length = 0;
+    await add("UNUSED", "a first one", "");
+    seen.last.push(adds.textContent);
+    seen.empty = [question(adding), sent.splice(0).length, await value("UNUSED")];
+    await add("3DB", "wrong", "");
+    seen.refused = [form(adding).trouble.length, adds.textContent];
+
+    /* Another tab has added one of the name since the list came. */
+    await beside("", { environment: "dev", name: "DB_PORT", revision: 0, value: "the other one" });
+    await add("DB_PORT", "mine", "");
+    seen.faster = [form(adding).trouble, form(adding).fields.Value, await value("DB_PORT")];
+    await add("DB_PORT", "mine", "");
+    seen.then = [question(adding)[0], form(adding).trouble];
+    await answer(adding, "Replace");
+    seen.mine = await value("DB_PORT");
+
+    /* The same, and the list cannot be read again. */
+    await beside("", { environment: "dev", name: "DB_USER", revision: 0, value: "the other one" });
+    const works = window.fetch;
+    window.fetch = async function (address, more) {
+      if (more.method !== "POST") {
+        throw new TypeError("no answer");
+      }
+      return works(address, more);
+    };
+    await add("DB_USER", "mine", "");
+    seen.unread = form(adding).trouble;
+    """
+
+    def test_the_page_asks_before_a_new_one_takes_the_place_of_one_that_is_there(self):
+        words = REPLACES.format("TLS_KEY in dev")
+        self.assertEqual(self.seen["asks"], [[words, ["Replace", "Cancel"]], 0, "another key"])
+        self.assertIs(self.seen["stays"], True, "also when the list comes again")
+        self.assertIsNone(self.seen["typed"], "and not when another name is typed")
+        self.assertEqual(self.seen["canceled"], [None, "another key", 0, "Add"])
+
+    def test_one_that_is_replaced_keeps_its_description_unless_another_one_is_typed(self):
+        replaced = self.seen["replaced"]
+        self.assertEqual(replaced["sent"], [{"environment": "dev", "name": "TLS_KEY",
+                                             "value": "another key", "revision": 5}])
+        self.assertEqual((replaced["value"], replaced["about"]), ("another key", "a key"))
+        self.assertEqual(replaced["says"], ["Saved", "The variable is saved."])
+        self.assertEqual(replaced["form"], {"Environment": "dev", "Name": "", "Value": "",
+                                            "Description": ""})
+        self.assertEqual(self.seen["about"], "another text")
+
+    def test_the_button_says_what_it_did_last_for_as_long_as_ever(self):
+        self.assertEqual(self.seen["last"], ["Added", "Saved"])
+        self.assertEqual(self.seen["refused"], [1, "Add"], "and not when the next is refused")
+
+    def test_nobody_is_asked_before_an_empty_value_is_replaced(self):
+        self.assertEqual(self.seen["empty"], [None, 1, "a first one"])
+
+    def test_one_that_somebody_else_added_meanwhile_is_not_replaced(self):
+        self.assertEqual(self.seen["faster"], [[self.since("DB_PORT in dev") + NOTHING], "mine",
+                                               "the other one"])
+        self.assertEqual(self.seen["then"], [REPLACES.format("DB_PORT in dev"), []])
+        self.assertEqual(self.seen["mine"], "mine")
+        self.assertEqual(self.seen["unread"], [
+            "DB_USER in dev was changed since you looked at it." + NOTHING])
 
 
 class Sheet(unittest.TestCase):

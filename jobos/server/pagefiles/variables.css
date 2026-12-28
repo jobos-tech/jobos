@@ -66,6 +66,34 @@
   padding-bottom: 0;
 }
 
+/* The fields for a change, set apart from the line that they stand under. */
+.change {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: var(--paper);
+}
+
+.change .controls,
+#view-variables .part > .controls {
+  margin-top: 0.75rem;
+}
+
+/* A question before something is taken away, with its two buttons. */
+.question:not(:empty) {
+  max-width: 46rem;
+  margin-top: 0.75rem;
+  padding: 0.625rem 0.875rem 0.875rem;
+  border: 1px solid var(--ink);
+  border-radius: 0.25rem;
+  background: var(--surface);
+}
+
+.question .controls {
+  margin-top: 0.625rem;
+}
+
 /* What a field of text looks like is said in `page.css`, and these two look the same. */
 .field select,
 .field input[type="password"] {

@@ -9,13 +9,18 @@
    and all that was typed is forgotten. On a page that only reads the view has names and
    descriptions alone, and nothing in it can be pressed.
 
+   No earlier value is kept anywhere. So the page asks before one takes the place of another and
+   before one is removed, and a change names the revision of the variable that the person was shown.
+   Where somebody else was faster, nothing is changed: the list is read again, the page says so, and
+   the person decides anew.
+
    What a name, a value and a description may be is the server's to know
    (`jobos.server.variables`). So what was typed is sent as it was typed, and this file has no bound
    of its own. */
 
 import { byId, copier, copy, empty, joined, make, ordered, put, quoted, sentence,
          teller } from "./common.js";
-import { dayOf, longDay } from "./clock.js";
+import { dayOf, longDay, minute } from "./clock.js";
 
 /* The environment that every job has, and what the page calls it. */
 const DEFAULT = "default";
@@ -46,6 +51,7 @@ const BY_ACCIDENT = ["Shown by accident? Change the value where it is used. ",
 const NOT_COPIED = "This browser did not let the page copy it. Show it to copy it yourself.";
 
 /* What stands at the two fields for a value. */
+const STAYS = "The value stays unless you write another one.";
 const EXACTLY = "Kept exactly as written, quotes and spaces included.";
 const ONE_LINE = "One line. For a value of several lines, such as a key, open the other field: " +
   "this one takes the line breaks out.";
@@ -78,6 +84,9 @@ let lines = null;
 /* How many questions for the list were asked, and the number of the one whose answer is shown. */
 let asked = 0;
 let shown = 0;
+
+/* The words of the server for a variable that is not what the person was shown any more. */
+const MEANWHILE = ["changed_since", "no_variable", "no_environment"];
 
 /* For how many milliseconds after a press no button of this view takes another one. */
 const PAUSE = 500;
@@ -183,13 +192,15 @@ function listed(environments) {
       const key = keyOf(one.name, variable.name);
       const line = before.lines.get(key) || lineOf(one.name, variable.name);
       lines.set(key, line);
-      told(line, variable);
+      filled(line, variable);
       return line.item;
     }));
     return card.block;
   }));
   before.lines.forEach(function (line, key) {
-    if (!lines.has(key) && (line.open !== null || line.denied.textContent)) {
+    if (!lines.has(key) && [line.value, line.form, line.asking, line.denied].some(function (one) {
+      return one.firstChild;
+    })) {
       parts.gone.textContent = removed(line.environment, line.name);
     }
   });
@@ -223,16 +234,21 @@ function cardOf(environment) {
   return card;
 }
 
-/* The line of a variable, which `told` fills. The name and the description are what a person or a
-   program wrote. Under its buttons stands its value while that is shown, and under that what went
-   wrong with a press (`denied`). `open` is the revision of the value that is shown, and null while
-   none is. `turn` counts how often that changed or was to, so that an answer which was overtaken
-   opens nothing. */
+/* The line of a variable, which `filled` fills. The name and the description are what a person or a
+   program wrote. Under its buttons stand its value while that is shown, the fields for a change
+   while they are open (`form`), the question before a removal (`asking`), and what went wrong with
+   a press (`denied`).
+
+   `stands` is the variable as the list has it. `based` is the revision that a change goes by, which
+   is that of the time at which the fields were opened, and `input` is the field for a new value
+   among them. `open` is the revision of the value that is shown, and null while none is. `turn`
+   counts how often that changed or was to, so that an answer which was overtaken opens nothing. */
 function lineOf(environment, name) {
   const line = { environment: environment, name: name, item: make("li", "variable"),
                  empty: make("span", "empty", "empty"), about: quoted("about"),
-                 day: make("span", "day"), value: make("div", "below"),
-                 denied: make("p", "trouble"), open: null, turn: 0 };
+                 day: make("span", "day"), value: make("div", "below"), form: make("div", "below"),
+                 asking: asker(), denied: make("p", "trouble"), stands: null, based: 0, input: null,
+                 open: null, turn: 0 };
   line.item.appendChild(quoted("called", name));
   if (page.changes()) {
     line.item.appendChild(line.empty);
@@ -245,7 +261,8 @@ function lineOf(environment, name) {
   return line;
 }
 
-function told(line, variable) {
+function filled(line, variable) {
+  line.stands = variable;
   line.empty.hidden = !variable.empty;
   put(line.about, variable.description);
   put(line.day, "changed on " + longDay(dayOf(variable.changed_at)));
@@ -254,7 +271,7 @@ function told(line, variable) {
   }
 }
 
-/* A value */
+/* What is pressed */
 
 /* The buttons of a line and what stands under them. */
 function pressable(line) {
@@ -265,10 +282,26 @@ function pressable(line) {
   line.show = pressed("Show", function () {
     return showed(line);
   });
+  line.change = pressed("Change", function () {
+    line.denied.textContent = "";
+    changing(line);
+  });
+  line.saved = teller(line.change, "Saved", "The variable is saved.", page.aloud);
+  const remove = once(removal);
+  const removing = pressed("Remove", function () {
+    const asks = { environment: line.environment, name: line.name,
+                   revision: line.stands.revision };
+    line.denied.textContent = "";
+    question(line.asking, "Remove " + line.name + " from " + titled(line.environment) + "? The " +
+      "programs that read it no longer get it. This cannot be undone.", "Remove", function () {
+      return remove(line, asks);
+    }, removing);
+  });
   line.denied.setAttribute("role", "alert");
-  line.item.appendChild(joined(make("p", "controls"), [copying, line.show]));
-  line.item.appendChild(line.value);
-  line.item.appendChild(line.denied);
+  line.item.appendChild(joined(make("p", "controls"), [copying, line.show, line.change, removing]));
+  [line.value, line.form, line.asking, line.denied].forEach(function (one) {
+    line.item.appendChild(one);
+  });
 }
 
 /* A button of the view. What is pressed can open or close something, so that another button comes
@@ -296,10 +329,44 @@ function pressed(says, act, className = "quiet") {
   return button;
 }
 
+/* A part in which the page asks whether something is meant. */
+function asker() {
+  const holder = make("div", "below question");
+  holder.setAttribute("role", "alert");
+  return holder;
+}
+
+/* Ask in `holder`. Whichever of the two buttons is pressed, the question goes. Like every button of
+   the view they take no press in the half second after the one that led to them. Neither is the
+   dark button of its block, because the one takes something away. */
+function question(holder, words, does, act, back) {
+  empty(holder);
+  holder.appendChild(make("p", "", words));
+  holder.appendChild(joined(make("p", "controls"), [pressed(does, function () {
+    closed(holder, back);
+    return act();
+  }), pressed("Cancel", function () {
+    closed(holder, back);
+  })]));
+}
+
+/* Empty a part that a button opened. Where the keyboard's place is in it, it goes back to that
+   button. */
+function closed(holder, back) {
+  const within = holder.contains(document.activeElement);
+  empty(holder);
+  if (within) {
+    page.focus(back);
+  }
+}
+
+/* What the server answers */
+
 /* The answer to a request about one variable, which has just been `sent` with the body `asks`. Null
    where there is none: then `trouble` says why. A command, a program or another tab can have
-   removed the variable since the list came. Then the list is read again, and what would be said in
-   a line that is gone is said above the cards. */
+   changed or removed the variable since the list came. Then the list is read again, so that the
+   person sees what is there now, and the next change goes by that. What would be said in a line
+   that is gone is said above the cards. */
 async function answered(sent, asks, trouble) {
   let said;
   trouble.textContent = "";
@@ -308,16 +375,58 @@ async function answered(sent, asks, trouble) {
     return await sent;
   } catch (refusal) {
     said = sentence(refusal);
-    if (refusal.error === "no_variable" || refusal.error === "no_environment") {
+    if (MEANWHILE.indexOf(refusal.error) >= 0) {
       await read();
-      if (!lines.has(keyOf(asks.environment, asks.name))) {
-        said = removed(asks.environment, asks.name);
+      const line = lines.get(keyOf(asks.environment, asks.name));
+      said = refusal.answer.revision ? since(asks, line) : removed(asks.environment, asks.name);
+      if (asks.revision !== undefined) {
+        said += " Nothing was changed now.";
+      }
+      if (line) {
+        line.based = line.stands.revision;
       }
     }
   }
   (trouble.isConnected ? trouble : parts.gone).textContent = said;
   return null;
 }
+
+/* The sentence for a variable that has another revision than the one that was sent. Its line has
+   the time of the change, unless the list could not be read again. */
+function since(asks, line) {
+  const at = line && line.stands.revision !== asks.revision ? line.stands.changed_at : null;
+  return asks.name + " in " + titled(asks.environment) + " was changed since you looked at it" +
+    (at === null ? "" : ", on " + longDay(dayOf(at)) + " at " + minute(at)) + ".";
+}
+
+/* Remove a variable, once the person has said that it is meant. It goes at this press, so nothing
+   is said of what stood under its line. */
+async function removal(line, asks) {
+  const found = await answered(page.change("remove", { job: page.job().slug }, asks), asks,
+    line.denied);
+  if (found) {
+    lines.delete(keyOf(line.environment, line.name));
+    came(found);
+  }
+}
+
+/* Add a variable or change one. Gives the server's answer, or null where it refused. */
+async function set(asks, trouble) {
+  const found = await answered(page.change("set", { job: page.job().slug }, asks), asks, trouble);
+  if (found) {
+    came(found);
+  }
+  return found;
+}
+
+/* The question before a value takes the place of another. One that is empty is none: nothing goes
+   with it, and the sentence would be untrue. */
+function replacing(environment, name) {
+  return name + " in " + titled(environment) + " has a value already. Put the new one in its " +
+    "place? The old one cannot be brought back.";
+}
+
+/* A value */
 
 /* Ask for the value of a variable. It is given to who asked for it and kept nowhere. */
 function valueOf(line) {
@@ -410,8 +519,9 @@ function typed(kind) {
    field hides several lines in every browser, and the sentence above it says so before the first
    key. What stood in the field that goes is forgotten: the one of several lines would show it, and
    the other one would take its line breaks out. `command` gives the command that takes the value
-   from a file, which `named` writes anew. */
-function valueField(command) {
+   from a file, which `named` writes anew. For a variable that is changed, `emptying` is the button
+   that makes the value empty, because an empty field leaves it as it is. */
+function valueField(command, emptying) {
   const instead = make("code");
   let input = null;
   let block = null;
@@ -427,12 +537,15 @@ function valueField(command) {
       input.spellcheck = false;
       seen.appendChild(instead);
     }
-    block = several ? field("Value", input, [seen], [exactly])
-      : field("Value", input, [], [exactly, make("p", "hint", ONE_LINE)]);
-    block.appendChild(pressed(several ? "One line" : "Several lines", function () {
+    block = field("Value", input, several ? [seen] : [],
+      (emptying ? [make("p", "hint", STAYS)] : []).concat(exactly,
+        several ? [] : make("p", "hint", ONE_LINE)));
+    joined(block, [pressed(several ? "One line" : "Several lines", function () {
       opened(!several);
       page.focus(input);
-    }));
+      /* What is typed is another one now, which the form is told as it is told of a key. */
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })].concat(emptying || []));
     if (before) {
       before.replaceWith(block);
     }
@@ -449,6 +562,9 @@ function valueField(command) {
     },
     forget: function () {
       opened(false);
+    },
+    focus: function () {
+      page.focus(input);
     }
   };
 }
@@ -464,11 +580,11 @@ function fromFile(environment, name) {
    does nothing. */
 function once(act) {
   let busy = false;
-  return async function () {
+  return async function (...given) {
     if (!busy) {
       busy = true;
       try {
-        await act();
+        await act(...given);
       } finally {
         busy = false;
       }
@@ -486,16 +602,19 @@ function adder(holder) {
   const value = valueField(function () {
     return fromFile(environment(), name.value);
   });
+  const asking = asker();
   const trouble = make("p", "trouble");
-  const button = pressed("Add", once(add), "button");
-  const told = teller(button, "Added", "The variable is added.", page.aloud);
+  const button = pressed("Add", add, "button");
+  const added = teller(button, "Added", "The variable is added.", page.aloud);
+  const saved = teller(button, "Saved", "The variable is saved.", page.aloud);
+  const send = once(sent);
   const all = holder.appendChild(make("div"));
 
   function environment() {
     return where.value || other.value;
   }
 
-  function changed() {
+  function follow() {
     otherField.hidden = where.value !== "";
     value.named();
   }
@@ -515,35 +634,126 @@ function adder(holder) {
       });
     }
     where.value = chosen;
-    changed();
+    follow();
   }
 
-  async function add() {
+  /* A variable that is there already is changed, and keeps its description where none is typed. */
+  function add() {
     const asks = { environment: environment(), name: name.value, value: value.read(),
                    description: about.value, revision: 0 };
-    told(false);
-    const found = await answered(page.change("set", { job: page.job().slug }, asks), asks, trouble);
+    const line = lines.get(keyOf(asks.environment, asks.name));
+    trouble.textContent = "";
+    added(false);
+    saved(false);
+    if (line) {
+      asks.revision = line.stands.revision;
+      asks.description = asks.description || undefined;
+      if (!line.stands.empty) {
+        question(asking, replacing(asks.environment, asks.name), "Replace", function () {
+          return send(asks);
+        }, button);
+        return null;
+      }
+    }
+    return send(asks);
+  }
+
+  async function sent(asks) {
+    const found = await set(asks, trouble);
     if (found) {
-      came(found);
       [other, name, about].forEach(function (input) {
         input.value = "";
       });
       value.forget();
       offer(Array.from(cards.keys()), asks.environment);
-      told(true);
+      (found.outcome === "added" ? added : saved)(true);
     }
   }
 
   name.spellcheck = false;
   trouble.setAttribute("role", "alert");
-  all.addEventListener("input", changed);
+  /* A question is about what was typed when it was asked, and goes when that changes. */
+  all.addEventListener("input", function () {
+    follow();
+    empty(asking);
+  });
   [field("Environment", where, [], []), otherField, field("Name", name, [], []), value.block,
    field("Description", about, [], [])].forEach(function (one) {
     all.appendChild(one);
   });
   holder.appendChild(make("p", "controls")).appendChild(button);
+  holder.appendChild(asking);
   holder.appendChild(trouble);
   parts.offer = offer;
+}
+
+/* Open the fields for a change under a line, or lead to them where they are open. The old value is
+   on no screen then, unless the person presses Show again: one that is shown is hidden, and the
+   field for the new one is empty. */
+function changing(line) {
+  if (line.form.firstChild) {
+    line.input.focus();
+    return;
+  }
+  const holder = make("div", "change");
+  const head = "Change " + line.name + " in " + titled(line.environment);
+  const about = typed("text");
+  const asking = asker();
+  const trouble = make("p", "trouble");
+  const send = once(sent);
+  const saving = pressed("Save", function () {
+    return save(line.input.read() || null, saving);
+  }, "button");
+  const emptying = pressed("Make it empty", function () {
+    return save("", emptying);
+  });
+
+  /* Save what is typed, with `text` for a value, or with null where that stays. `back` is the
+     button that was pressed. */
+  function save(text, back) {
+    trouble.textContent = "";
+    if (text === null || line.stands.empty) {
+      return send(text);
+    }
+    question(asking, replacing(line.environment, line.name), "Replace", function () {
+      return send(text);
+    }, back);
+    return null;
+  }
+
+  async function sent(text) {
+    const asks = { environment: line.environment, name: line.name, description: about.value,
+                   revision: line.based };
+    if (text !== null) {
+      asks.value = text;
+    }
+    if (await set(asks, trouble)) {
+      closed(line.form, line.change);
+      line.saved(true);
+    }
+  }
+
+  hidden(line);
+  line.based = line.stands.revision;
+  line.input = valueField(function () {
+    return fromFile(line.environment, line.name);
+  }, emptying);
+  line.input.named();
+  about.value = line.stands.description;
+  trouble.setAttribute("role", "alert");
+  holder.setAttribute("role", "group");
+  holder.setAttribute("aria-label", head);
+  holder.addEventListener("input", function () {
+    empty(asking);
+  });
+  [make("h3", "", head), line.input.block, field("Description", about, [], []),
+   joined(make("p", "controls"), [saving, pressed("Cancel", function () {
+     closed(line.form, line.change);
+   })]), asking, trouble].forEach(function (one) {
+    holder.appendChild(one);
+  });
+  line.form.appendChild(holder);
+  line.input.focus();
 }
 
 /* A change was made, and the server's answer has the list as it is after it. The whole is asked for
