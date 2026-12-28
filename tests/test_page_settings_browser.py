@@ -191,15 +191,6 @@ class Everywhere(Settled):
       await opened("job=acme&view=timeline&day=2026-03-20&client=" + WHO.laptop + "&at=" + at);
       seen.moments.push(byId("day").value);
     }
-    /* An address without a day leads to today. */
-    function today() {
-      return new Date(Date.now() - /*BEHIND*/ * 1000).toISOString().slice(0, 10);
-    }
-    seen.today = [today()];
-    await job("globex");
-    await opened("job=acme");
-    seen.today = seen.today.concat(today(), byId("day").value);
-
     seen.writes = {};
     Object.entries(/*MOMENTS*/).forEach(function (one) {
       seen.writes[one[0]] = [writes(one[1], ZONE), writes(one[1], "UTC")];
@@ -264,8 +255,6 @@ class Everywhere(Settled):
                           ["meetings", {"start": str(begins - 12 * HOUR), "end": str(ends)}]])
         self.assertEqual(day["stretches"], [[20 * HOUR, HOUR]])
         self.assertEqual(self.seen["moments"], ["2026-03-13", "2026-03-14"])
-        before, after, shown = self.seen["today"]
-        self.assertIn(shown, (before, after))
 
     def test_the_page_says_under_the_title_that_the_clock_is_the_jobs(self):
         self.assertEqual(self.seen["under"], "clock")

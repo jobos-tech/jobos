@@ -226,9 +226,7 @@ class Addresses(Viewed):
 
     /* An address that names another job. */
     await opened("job=acme&view=timeline&day=2026-03-14" + moment);
-    const today = new Date().toISOString().slice(0, 10);
     seen.begins = await opened("job=globex");
-    seen.today = [today, new Date().toISOString().slice(0, 10)];
     seen.across = await opened("job=acme&view=timeline&day=2026-03-14");
     """
 
@@ -286,12 +284,13 @@ class Addresses(Viewed):
         self.shows("unknown", "timeline")
 
     def test_a_word_or_a_value_that_no_view_knows_is_passed_over_and_not_written(self):
-        """An address without a day leaves the timeline on the day that it shows."""
-        self.assertEqual(self.words("unknown"), self.words("forward"))
+        """An address without a day leads to the last hours, whatever day was shown before, and so
+        does one with a day that there is not."""
+        self.assertEqual(self.words("unknown"),
+                         {"job": "acme", "view": "timeline", "task": str(self.task)})
         self.shows("unread", "tasks")
         self.assertNotIn("task", self.words("unread"))
-        self.assertEqual(self.words("passed"),
-                         {"job": "acme", "view": "timeline", "day": "2026-03-14"})
+        self.assertEqual(self.words("passed"), {"job": "acme", "view": "timeline"})
 
     def test_a_moment_decides_its_own_date(self):
         self.assertEqual((self.seen["day"], self.words("dated")["day"]), ("2026-03-15",) * 2)
@@ -314,11 +313,10 @@ class Addresses(Viewed):
                          ("No moment is chosen.", None))
 
     def test_an_address_that_names_another_job_is_read_as_it_stands(self):
-        """Without a day it leads to today, whatever day of the other job was shown."""
+        """Without a day it leads to the last hours, whatever day of the other job was shown."""
         self.shows("begins", "timeline")
-        begins = dict(self.words("begins"))
-        self.assertIn(begins.pop("day"), self.seen["today"])
-        self.assertEqual(begins, {"job": "globex", "view": "timeline"})
+        self.assertEqual(self.words("begins"), {"job": "globex", "view": "timeline"})
+        self.assertEqual(self.seen["begins"]["title"], "globex, Last 12 hours")
         self.shows("across", "timeline")
         self.assertEqual(self.words("across"), {"job": "acme", "view": "timeline",
                                                 "day": "2026-03-14"})
@@ -385,7 +383,9 @@ class ExactMoment(Viewed):
     const second = "/*AT*/".slice(0, -4);
     seen.second = await pictured(function () { location.hash = link + second; });
     seen.zero = await pictured(function () { location.hash = link + second + ".000"; });
-    seen.finer = await pictured(function () { location.hash = link + "/*AT*/1"; });
+    seen.finer = await pictured(function () {
+      location.hash = link + "/*AT*/1&day=2026-03-14";
+    });
     """
 
     @classmethod
@@ -1384,7 +1384,7 @@ class Tickets(Viewed):
         self.assertEqual(self.seen["at"], 5)
         for found, words in (
                 (second, {"job": "acme", "view": "tasks", "task": str(self.task)}),
-                (third, {"job": "globex", "view": "timeline", "day": third["words"]["day"]})):
+                (third, {"job": "globex", "view": "timeline"})):
             with self.subTest(words=words):
                 self.assertEqual((found["words"], found["views"], found["choose"]),
                                  (words, [f"view-{words['view']}"], True))

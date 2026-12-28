@@ -29,7 +29,8 @@ const FORMS = {
   minute: { hour: "2-digit", minute: "2-digit" },
   when: { dateStyle: "medium", timeStyle: "short" },
   hour: { hour: "numeric", timeZone: "UTC" },
-  day: { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }
+  day: { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" },
+  date: { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }
 };
 
 /* The form that the offset is read from. Nobody sees it, and it is the same in every language. */
@@ -246,6 +247,15 @@ export function marks(first, last, clock = offset) {
   return found;
 }
 
+/* The last hours before a moment, or before now where none is given, as `{ start, end }`. They end
+   with the hour that runs then (`marks`) and are thirteen hours long, so that the last twelve are
+   in them whole. */
+export function lastHours(moment = Date.now() / 1000, clock = offset) {
+  const now = Math.floor(moment);
+  const end = marks(now, now + HOUR + 1, clock)[1].start;
+  return { start: end - 13 * HOUR, end: end };
+}
+
 /* The moments of a time that a person typed for a day, 10:15 or 10:15:30, and none for any other
    text. A time that comes twice on the day has two, in the order of time. One that the day has not
    is read by the offset before the change, and `wall` gives another time for that moment. */
@@ -300,4 +310,9 @@ export function hour(moment, clock = offset) {
    clock passes over has none. */
 export function longDay(day) {
   return shows.day.format(dateOf(day));
+}
+
+/* The same in short, without the year, as it stands under an hour. */
+export function shortDay(day) {
+  return shows.date.format(dateOf(day));
 }

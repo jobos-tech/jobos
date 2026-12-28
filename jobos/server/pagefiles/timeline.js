@@ -1,20 +1,23 @@
-/* The view of one day: a bar for each computer with the stretches of its recording and its
-   meetings, the screen at the chosen moment and the recording played from there, the transcript
-   of the meeting that holds the moment, and the list of the meetings.
+/* The view of the last hours or of one day: a bar for each computer with the stretches of its
+   recording and its meetings, the screen at the chosen moment and the recording played from there,
+   the transcript of the meeting that holds the moment, and the list of the meetings.
 
    Its words in the address are the day, the pairing that is asked and the moment, so that a link
-   to a moment can be kept. */
+   to a moment can be kept. The last hours have no day in the address. They are asked for again
+   every minute, and a day is not. */
 
 import { SAYS, Trouble, byId, drawn, empty, make, reveal, sentence } from "./common.js";
-import { dayOf, longDay, marks, minute, moved, startOf, time, whose } from "./clock.js";
+import {
+  dayOf, lastHours, longDay, marks, minute, moved, shortDay, startOf, time, whose
+} from "./clock.js";
 
 /* A key that is held down moves the moment many times a second, and each picture is cut
    by a program that the server starts. So the picture is asked for once the moment has
    rested for this many milliseconds. */
 const REST = 200;
 
-/* A meeting that began on the day before can reach into this one. The day's meetings
-   are asked for from this many seconds before its start. */
+/* A meeting that began before the stretch that is shown can reach into it. So the meetings are
+   asked for from this many seconds before its start. */
 const REACH = 12 * 3600;
 
 /* A recorder goes on with a file until the next one is open, and the server believes an
@@ -37,13 +40,16 @@ const STANDS = {
 let page = null;
 
 const state = {
-  fresh: true,          /* whether nothing was asked for yet since the view came into sight */
+  fresh: true,          /* whether nothing was asked for since the view came into sight, or no
+                           answer came */
+  answered: false,      /* whether a question of the minute was answered since then */
   clock: null,          /* whose clock the times in the view go by */
-  day: null,            /* the day shown, as YYYY-MM-DD by that clock */
-  start: 0,             /* its first second and the first of the next day, since 1970 */
+  day: null,            /* the day shown, as YYYY-MM-DD by that clock, or null: the last hours */
+  start: 0,             /* the first second that is shown and the first one behind it, since 1970 */
   end: 0,
+  drawn: null,          /* what the bars and the list say, or null while they wait for it */
   clients: {},          /* the pairings of the job, by identifier */
-  apart: [],            /* the computers that have a bar for each pairing on this day */
+  apart: [],            /* the computers that have a bar for each pairing now */
   rows: [],             /* the bars, with the stretches that each shows */
   meetings: [],
   client: null,         /* the pairing and the moment chosen */
@@ -75,6 +81,7 @@ function turned() {
 
 export function init(given) {
   page = given;
+  page.minute(again, missed);
   byId("play").addEventListener("click", function () {
     if (state.client && state.at !== null) {
       play([state.client], Math.floor(state.at), null);
@@ -85,22 +92,30 @@ export function init(given) {
       load(byId("day").value, null, null);
     }
   });
+  byId("last").addEventListener("click", function () {
+    load(null, null, null);
+  });
   byId("earlier").addEventListener("click", function () {
-    load(moved(state.day, -1), null, null);
+    load(moved(state.day || dayOf(), -1), null, null);
   });
   byId("later").addEventListener("click", function () {
-    load(moved(state.day, 1), null, null);
+    load(state.day ? moved(state.day, 1) : dayOf(), null, null);
   });
 }
 
-/* Show the day and the moment that the address names. A moment decides its own date, whatever day
-   stands beside it, and has a fraction of three digits at most. An address with neither leads to
-   the day that was shown before, or to today. It ends once all of that is there, so that the entry
-   module learns of an error on the way. */
+/* Show the day and the moment that the address names, or the last hours where it names no day. A
+   moment decides its own date, whatever day stands beside it. One without a day is shown in the
+   last hours if it lies in them. It has a fraction of three digits at most. All of that is there
+   when this ends, so that the entry module learns of an error on the way. */
 export async function show(words) {
   const at = /^\d{1,12}(\.\d{1,3})?$/.test(words.at || "") ? words.at : null;
-  const named = at !== null ? dayOf(Number(at)) : words.day;
-  const day = startOf(named) === null ? state.day || dayOf() : named;
+  let day = startOf(words.day) === null ? null : words.day;
+  if (at !== null) {
+    const last = lastHours();
+    if (day !== null || Number(at) < last.start || Number(at) >= last.end) {
+      day = dayOf(Number(at));
+    }
+  }
   if (state.fresh || day !== state.day) {
     await load(day, words.client, at);
   } else if (words.client && at !== null &&
@@ -111,11 +126,12 @@ export async function show(words) {
   }
 }
 
-/* No recording plays on. The day is asked for anew when the view comes into sight again, and the
+/* No recording plays on. Everything is asked for anew when the view comes into sight again, and the
    moment is chosen again that the address has kept. With `over` nothing of the job stays, and
    which day of the next one is shown, the address says. */
 export function leave(over) {
   state.fresh = true;
+  state.answered = false;
   quiet();
   if (over) {
     Object.assign(state, { day: null, clients: {}, apart: [], rows: [], meetings: [] });
@@ -127,38 +143,68 @@ export function leave(over) {
   }
 }
 
-/* One day */
+/* The first moment that the view shows and the first one behind it, for what is built on it. */
+export function range() {
+  return { first: state.start, last: state.end };
+}
 
+/* The last hours, or one day */
+
+/* What the server has of a stretch: its recordings and its meetings. With the last hours it names
+   the newest recording of the job, for which `sound` is asked. */
+async function asked(start, end) {
+  const job = { job: page.job().slug };
+  const lately = state.day === null ? { sound: 1 } : {};
+  const answers = await Promise.all([
+    page.ask("timeline", job, Object.assign({ start: start, end: end }, lately)),
+    page.ask("meetings", job, { start: start - REACH, end: end })
+  ]);
+  return Promise.all(answers.map(function (answer) {
+    return answer.json();
+  }));
+}
+
+/* Show a day, or the last hours where `day` is null. */
 async function load(day, client, at) {
   const turn = ++turnOf.day;
-  const job = page.job();
   state.fresh = false;
   state.day = day;
-  state.start = startOf(day);
-  state.end = startOf(moved(day, 1));
+  state.drawn = null;
+  if (day === null) {
+    Object.assign(state, lastHours());
+  } else {
+    state.start = startOf(day);
+    state.end = startOf(moved(day, 1));
+  }
   quiet();
   if (state.clock !== whose()) {
     state.clock = whose();
     byId("shown").hidden = true;
   }
-  byId("day").value = day;
-  page.title(longDay(day));
-  /* In the name of the tab the day is short. */
-  document.title = "JobOS: " + job.name + ", " + day;
+  byId("day").value = day || "";
+  byId("later").setAttribute("aria-label", day === null ? "Today" : "The day after");
+  if (day === null) {
+    page.title(byId("last").textContent);
+  } else {
+    page.title(longDay(day));
+    /* In the name of the tab the day is short. */
+    document.title = "JobOS: " + page.job().name + ", " + day;
+  }
   /* The moment stays in the address until it is known whether there is a bar for it. */
   page.note({ day: day, client: client, at: at });
   let answers;
   try {
     answers = await Promise.all([
-      page.ask("clients"),
-      page.ask("timeline", { job: job.slug }, { start: state.start, end: state.end }),
-      page.ask("meetings", { job: job.slug }, { start: state.start - REACH, end: state.end })
+      page.ask("clients").then(function (answer) {
+        return answer.json();
+      }),
+      asked(state.start, state.end)
     ]);
-    answers = await Promise.all(answers.map(function (answer) {
-      return answer.json();
-    }));
   } catch (found) {
     if (turn === turnOf.day) {
+      /* What was asked for is kept, for when it is asked for again. */
+      state.fresh = true;
+      chose(client, at);
       byId("shown").hidden = true;
       page.say(sentence(found));
     }
@@ -167,26 +213,123 @@ async function load(day, client, at) {
   if (turn !== turnOf.day) {
     return;
   }
-  state.clients = {};
-  answers[0].clients.forEach(function (one) {
-    if (one.job === job.slug) {
-      state.clients[one.id] = one;
-    }
-  });
-  const stretches = answers[1].stretches.filter(function (stretch) {
-    return stretch.end > state.start && stretch.start < state.end;
-  });
-  state.meetings = answers[2].meetings.filter(function (meeting) {
-    return meeting.end > state.start && meeting.start < state.end;
-  });
-  draw(stretches);
-  list();
-  page.say(stretches.length ? "" : SAYS.nothing);
+  taken(answers[0].clients, answers[1]);
   byId("shown").hidden = false;
   if (client && at !== null && rowOf(client)) {
     await choose(client, at);
   } else {
     note();
+  }
+}
+
+/* The question of the minute was answered. While the last hours are shown, ask for them again: the
+   hour may be another one by now, and a computer that records sends a file every five minutes. The
+   first question since the view came into sight was asked together with what `load` asks for. Where
+   `load` had no answer it is called again, and while it waits for one it is let be. */
+async function again(found) {
+  const first = !state.answered;
+  state.answered = true;
+  if (first || state.day !== null) {
+    return;
+  }
+  if (state.fresh) {
+    return load(null, state.client, state.written);
+  }
+  if (state.drawn === null) {
+    return;
+  }
+  const turn = ++turnOf.day;
+  const now = lastHours();
+  let answer;
+  try {
+    answer = await asked(now.start, now.end);
+  } catch (trouble) {
+    if (turn === turnOf.day) {
+      missed(trouble);
+    }
+    return;
+  }
+  if (turn === turnOf.day) {
+    Object.assign(state, now);
+    taken(found.clients, answer);
+  }
+}
+
+/* No answer came. The last hours stay as they were drawn, and the page says why nothing new comes
+   in. The next answer is drawn whatever it says, which takes the sentence away. */
+function missed(trouble) {
+  state.answered = true;
+  if (state.day === null && state.drawn !== null) {
+    state.drawn = "";
+    page.say(sentence(trouble));
+  }
+}
+
+/* Draw what the server answered of the stretch that is shown, for these pairings. Where that is
+   drawn already it is left alone. Otherwise the bars and the list are made anew, and the chosen
+   moment, its screen and the keyboard's place stay. */
+function taken(clients, found) {
+  const own = clients.filter(function (one) {
+    return one.job === page.job().slug;
+  });
+  const says = JSON.stringify([state.start, state.end, found, own.map(function (one) {
+    return [one.id, one.name, one.computer];
+  })]);
+  if (says === state.drawn) {
+    return;
+  }
+  const place = document.activeElement;
+  const bar = state.rows.filter(function (row) { return row.bar === place; })[0];
+  const met = state.meetings.filter(function (one) { return one.button === place; })[0];
+  const open = meetingOf(state.heard);
+  state.drawn = says;
+  state.clients = {};
+  own.forEach(function (one) {
+    state.clients[one.id] = one;
+  });
+  const stretches = found[0].stretches.filter(function (stretch) {
+    return stretch.end > state.start && stretch.start < state.end;
+  });
+  state.meetings = found[1].meetings.filter(function (meeting) {
+    return meeting.end > state.start && meeting.start < state.end;
+  });
+  draw(stretches);
+  list();
+  byId("soon").hidden = state.day !== null;
+  if (stretches.length) {
+    page.say("");
+  } else {
+    none(found[0].newest);
+  }
+  const drawn = bar ? rowOf(bar.client) : met && meetingOf(met.id);
+  if (drawn) {
+    (drawn.bar || drawn.button).focus({ preventScroll: true });
+  }
+  if (state.at !== null) {
+    /* The transcript of the meeting that is open can have been made meanwhile. */
+    if (open && (meetingOf(open.id) || open).transcript !== open.transcript) {
+      state.heard = null;
+    }
+    marked();
+  }
+}
+
+function meetingOf(id) {
+  return state.meetings.filter(function (one) { return one.id === id; })[0];
+}
+
+/* Say that nothing was recorded in the stretch that is shown. In the last hours a link leads to the
+   day of the job's newest recording, which began at the moment `newest`, if it has one. */
+function none(newest) {
+  if (state.day !== null) {
+    page.say(SAYS.nothing);
+  } else if (newest === null) {
+    page.say(SAYS.nothing_lately);
+  } else {
+    const day = dayOf(newest);
+    const link = make("a", "", longDay(day));
+    link.href = page.link("timeline", { day: day });
+    page.say(SAYS.nothing_lately + " The newest recording is of ", link, ".");
   }
 }
 
@@ -228,11 +371,10 @@ function rowOf(client) {
   })[0];
 }
 
-/* The computers of which two pairings recorded at the same time on this day, for longer
-   than the files of one recorder can overlap. Only the name says that pairings are one
-   computer's, and these are taken for two computers that had one name. One bar could not
-   say whose picture a click on it means, so each of the pairings has a bar of its own on
-   such a day. */
+/* The computers of which two pairings recorded at the same time in the stretch that is shown,
+   for longer than the files of one recorder can overlap. Only the name says that pairings are
+   one computer's, and these are taken for two computers that had one name. One bar could not
+   say whose picture a click on it means, so each of the pairings has a bar of its own then. */
 function doubled(stretches) {
   const found = [];
   stretches.forEach(function (one) {
@@ -250,8 +392,8 @@ function doubled(stretches) {
 /* The pairing to ask for a moment of a bar: the one whose stretch holds it, or else the
    one that recorded last before it. Both are the one whose stretch was the last to begin
    by then, because the stretches of one bar follow one another, and where two overlap by
-   some seconds the later one holds them too. Where none had begun on this day, it is
-   `client`, the pairing that was named. */
+   some seconds the later one holds them too. Where none had begun by then, it is `client`,
+   the pairing that was named. */
 function askedOf(client, at) {
   const row = rowOf(client);
   let found = client;
@@ -279,8 +421,8 @@ function askedAfter(client, at) {
   return next.length ? next.map(function (stretch) { return stretch.client; }) : [client];
 }
 
-/* A stretch or a meeting as it lies within the day: where it begins, counted from the
-   day's start, and how long it is. */
+/* A stretch or a meeting as it lies within what is shown: where it begins, counted from the
+   first moment, and how long it is. */
 function within(from, to) {
   const first = Math.max(from, state.start);
   return { x: first - state.start, width: Math.max(0, Math.min(to, state.end) - first) };
@@ -292,8 +434,8 @@ function draw(stretches) {
   const began = {};
   state.apart = doubled(stretches);
   /* The server gives the stretches in the order of time, so the first of each bar is
-     where its recording of the day began. A bar can have a meeting and no stretch: a
-     meeting is widened, and one of the evening before can reach into the day. */
+     where its recording began. A bar can have a meeting and no stretch: a meeting is
+     widened, and one that was recorded before can reach into what is shown. */
   stretches.concat(state.meetings).forEach(function (found) {
     const client = barOf(found.client);
     if (began[client] === undefined) {
@@ -317,7 +459,8 @@ function draw(stretches) {
     const bar = make("div", "bar");
     bar.tabIndex = 0;
     bar.setAttribute("role", "slider");
-    bar.setAttribute("aria-label", "The day of " + nameOf(client));
+    bar.setAttribute("aria-label",
+      (state.day === null ? "The last 12 hours of " : "The day of ") + nameOf(client));
     bar.setAttribute("aria-describedby", "keys");
     bar.setAttribute("aria-valuemin", String(state.start));
     bar.setAttribute("aria-valuemax", String(state.end - 1));
@@ -362,13 +505,16 @@ function draw(stretches) {
   }
 }
 
-/* The hours of the day, as the clock shows them. Each begins where it does on the bars, because it
-   takes as much of the row as it is long: an hour that a change of the clock cuts short has a class
-   for that (`q0` to `q3`, the quarters of an hour that it has). The other classes say which hours
-   show their number (`page.css`). Behind the name of one that comes twice stands its offset. */
+/* The hours under the bars, as the clock shows them. Each begins where it does on the bars, because
+   it takes as much of the row as it is long: an hour that a change of the clock cuts short has a
+   class for that (`q0` to `q3`, the quarters of an hour that it has). The other classes say which
+   hours show their number (`page.css`). Behind the name of one that comes twice stands its offset.
+   In the last hours the first hour of a day has its date. That is the hour 0, or the hour 1 where
+   the clock is put forward over it. */
 function ruler() {
   const list = make("ol", "hours");
   list.setAttribute("aria-hidden", "true");
+  let changed = false;
   marks(state.start, state.end).forEach(function (one, index, all) {
     const next = all[index + 1];
     const quarters = Math.round(((next ? next.start : state.end) - one.start) / 900);
@@ -376,10 +522,20 @@ function ruler() {
     const item = make("li", quarters < 4 ? "q" + quarters : "");
     item.classList.toggle("third", number % 3 === 0);
     item.classList.toggle("sixth", number % 6 === 0);
-    item.classList.toggle("twice", one.name !== String(number));
+    const twice = one.name !== String(number);
+    item.classList.toggle("twice", twice);
+    changed = changed || twice;
     item.appendChild(make("span", "", one.label));
+    const day = dayOf(one.start);
+    if (state.day === null && index && day !== dayOf(all[index - 1].start)) {
+      const date = make("time", "", shortDay(day));
+      date.dateTime = day;
+      item.classList.add("dated");
+      item.appendChild(date);
+    }
     list.appendChild(item);
   });
+  list.classList.toggle("changed", changed);
   return list;
 }
 
@@ -413,7 +569,7 @@ function pointed(x, box, own) {
 }
 
 /* Where a step to the moment `at` lands: there where it was recorded, and else at the
-   nearest recorded moment of the day in the direction of the step, `way`, which is 1 for
+   nearest recorded moment that is shown in the direction of the step, `way`, which is 1 for
    forward and -1 for back. That is where the next stretch begins, or the last second of
    the stretch before. Null where nothing was recorded in that direction. */
 function landed(at, way, own) {
@@ -433,8 +589,8 @@ function landed(at, way, own) {
 /* The keys of a bar. An arrow key moves the moment by a minute, and with Shift by ten:
    right and up lead forward, left and down lead back. A step lands on a recorded moment
    (`landed`), and where there is none in its direction the moment stays. Home and End
-   lead to where the computer's recording of the day begins and ends, and Enter and the
-   space bar show the screen of the moment anew. Every other key is the browser's, the
+   lead to where the recording on the bar begins and ends, and Enter and the space bar
+   show the screen of the moment anew. Every other key is the browser's, the
    page keys among them, which scroll the page. So is every key that is pressed with Alt,
    Ctrl or the command key: Alt with an arrow key is a browser's way back and forward. */
 function stepped(event, client, own) {
@@ -493,7 +649,8 @@ function list() {
     meetings.appendChild(item);
     meeting.button = button;
   });
-  byId("met").textContent = state.meetings.length ? "" : "No meeting was found on this day.";
+  byId("met").textContent = state.meetings.length ? "" : "No meeting was found " +
+    (state.day === null ? "in the last 12 hours." : "on this day.");
 }
 
 /* The screen at a moment, and the recording played from there */
@@ -516,11 +673,12 @@ function quiet() {
 }
 
 /* Show where the chosen moment lies: on the bars, in words, in the address, in the
-   list of meetings and among the turns. */
+   list of meetings and among the turns. A moment stays chosen when it is no longer one of the last
+   hours, and is on no bar then. */
 function marked() {
   const client = barOf(state.client);
   state.rows.forEach(function (row) {
-    const chosen = row.client === client && state.at !== null;
+    const chosen = row.client === client && state.at !== null && state.at >= state.start;
     row.now.setAttribute("visibility", chosen ? "visible" : "hidden");
     if (chosen) {
       row.now.setAttribute("x1", String(state.at - state.start));

@@ -31,14 +31,14 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # beyond its line writes the new number there, so that somebody notices when the page grows. No
 # line has room in advance.
 SIZES = {
-    "clock.js": 12_000,
+    "clock.js": 13_000,
     "common.js": 10_000,
     "index.html": 5_000,
-    "page.css": 19_000,
-    "page.js": 32_000,
+    "page.css": 20_000,
+    "page.js": 33_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
-    "timeline.js": 29_000,
+    "timeline.js": 34_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -420,12 +420,14 @@ class Files(unittest.TestCase):
         lists = dict(re.findall(r"^const (\w+) = \{\n(.*?)\n\};", read("clock.js"),
                                 re.DOTALL | re.MULTILINE))
         self.assertEqual(re.findall(r"^  (\w+): \{", lists["FORMS"], re.MULTILINE),
-                         ["time", "minute", "when", "hour", "day"],
-                         "a time, a time without seconds, a day with its time, an hour and a day")
+                         ["time", "minute", "when", "hour", "day", "date"],
+                         "a time, a time without seconds, a day with its time, an hour, a day, and "
+                         "a day as it stands under the bars")
         self.assertIn('calendar: "gregory", numberingSystem: "latn", hourCycle: "h23"',
                       lists["NUMBERS"])
         self.assertEqual(re.findall(r"\bshows(\S+?)\(", self.script),
-                         [".numbers.formatToParts", "[form].format", ".hour.format", ".day.format"])
+                         [".numbers.formatToParts", "[form].format", ".hour.format", ".day.format",
+                          ".date.format"])
         for other in ("getHours", "getMinutes", "getSeconds", "toLocale", "toISOString",
                       "toTimeString", "hour12", "hourCycle"):
             with self.subTest(other=other):

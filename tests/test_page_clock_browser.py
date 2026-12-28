@@ -153,6 +153,11 @@ class Reckoned(Clocked):
     seen.over = ["2026-11-07", "2026-11-08"].map(function (day) {
       return clock.hours(day, by(/*OVER*/));
     });
+    seen.lately = CASES.map(function (one, number) {
+      return /*LATELY*/[number].map(function (moment) {
+        return clock.lastHours(moment, by(one));
+      });
+    });
     seen.missing = /*MISSING*/.map(function (typed) {
       const offset = by(CASES.filter(function (one) { return one.name === typed[0]; })[0]);
       return clock.read(typed[1], typed[2], offset).map(function (moment) {
@@ -191,11 +196,19 @@ class Reckoned(Clocked):
         ("forward from 23:30 to 0:30", "2026-05-08", "23:45", ["2026-05-09", "00:45:00"]),
         ("forward by half an hour at 2:00", "2026-10-04", "02:10:05", ["2026-10-04", "02:40:05"]))
 
+    @staticmethod
+    def around(case):
+        """Moments before and after the change of a case, or in its first hour where it has none."""
+        change = case.begins if case.change is None else case.change
+        return [change + away for away in (-2 * HOUR - 1, -HOUR, -HOUR + 0.25, -HOUR // 2, -1,
+                                           -0.5, 0, 1, HOUR - 1, HOUR, 2 * HOUR + 0.5)]
+
     @classmethod
     def given(cls):
         def numbers(case, **more):
             return {"before": case.before, "change": case.change, "after": case.after, **more}
         return {"OVER": numbers(OVER), "MISSING": [one[:3] for one in cls.MISSING],
+                "LATELY": [cls.around(case) for case in CASES],
                 "STRETCHES": [numbers(case, first=case.change + first * HOUR,
                                       last=case.change + last * HOUR)
                               for _, case, first, last, _ in cls.STRETCHES]}
@@ -228,6 +241,18 @@ class Reckoned(Clocked):
             for number in range(24)])
         self.assertEqual(new, [self.hour(OVER, one.start, one.hour, one.twice)
                                for one in OVER.hours])
+
+    def test_the_last_hours_end_with_the_hour_that_runs_and_hold_the_twelve_before(self):
+        """An hour ends where the clock shows the next full one, or is changed before that. Each
+        second is looked at here."""
+        for case, seen in zip(CASES, self.seen["lately"], strict=True):
+            for now, found in zip(self.around(case), seen, strict=True):
+                with self.subTest(case=case.name, now=now):
+                    end = next(at for at in range(int(now) + 1, int(now) + HOUR + 1)
+                               if (at + case.offset(at)) % HOUR == 0
+                               or case.offset(at) != case.offset(at - 1))
+                    self.assertEqual(found, {"start": end - 13 * HOUR, "end": end})
+                    self.assertLessEqual(found["start"], now - 12 * HOUR)
 
     def test_a_time_that_the_day_has_not_is_read_by_the_offset_before_and_shown_as_another(self):
         for (name, day, text, became), seen in zip(self.MISSING, self.seen["missing"], strict=True):
@@ -262,12 +287,17 @@ class Written(Clocked):
       made = by(one);
       return reckoned(one);
     });
-    const words = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
+    const words = {
+      longDay: { weekday: "long", year: "numeric", month: "long", day: "numeric" },
+      shortDay: { weekday: "short", month: "short", day: "numeric" }
+    };
     seen.days = CASES.map(function (one) {
       made = by(one);
-      return [clock.longDay(one.day),
-              new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: "UTC" }, words))
-                .format(Date.parse(one.day))];
+      return Object.keys(words).map(function (name) {
+        return [clock[name](one.day),
+                new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: "UTC" }, words[name]))
+                  .format(Date.parse(one.day))];
+      });
     });
     seen.around = /*AROUND*/.map(function (moments, number) {
       made = by(CASES[number]);
@@ -311,10 +341,12 @@ class Written(Clocked):
                                  [case.offset(moment) for moment in self.around(case)])
 
     def test_a_day_in_words_is_that_of_its_date(self):
-        """Also where the clock passes over the day, so that it has no moment."""
-        for name, (written, alone) in zip(CASE, self.seen["days"], strict=True):
-            with self.subTest(case=name):
-                self.assertEqual(written, alone)
+        """Whole, and short as under the bars. Also where the clock passes over the day, so that it
+        has no moment."""
+        for name, days in zip(CASE, self.seen["days"], strict=True):
+            for written, alone in days:
+                with self.subTest(case=name, day=alone):
+                    self.assertEqual(written, alone)
 
     def test_a_time_that_comes_twice_is_written_with_its_offset_and_no_other_one_is(self):
         """A time, one without seconds, and one with its day, each in the reader's language."""

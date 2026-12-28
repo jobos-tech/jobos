@@ -1,5 +1,5 @@
-/* The JobOS page: one job and one day of what a JobOS server recorded, and the messages of
-   the job's chats that await the person's reply, each with its draft.
+/* The JobOS page: what a JobOS server recorded of a job, in the last hours or on one day, and the
+   messages of the job's chats that await the person's reply, each with its draft.
 
    This is the entry module. It signs in, asks the server, writes the address and has the player.
    What the page shows of a job is in its views, each in a file of its own (`VIEWS`). A view gets
@@ -107,7 +107,7 @@ function viewOf(name) {
    as they stand. So each finds its words again when it is chosen. */
 
 /* What the address asks for. One without a view was kept before the page had several: it leads to
-   the task that it names, and else to the day. A word that no view has is passed over. */
+   the task that it names, and else to the timeline. A word that no view has is passed over. */
 function wanted() {
   const hash = new URLSearchParams(location.hash.slice(1));
   const words = {};
@@ -607,9 +607,14 @@ function title(text) {
   document.title = "JobOS: " + name;
 }
 
-/* The line of status. An empty text takes it away. */
-function say(text) {
-  byId("said").textContent = text;
+/* The line of status: texts, and elements such as a link among them. An empty text takes it away.
+   The keyboard's place goes to the heading where it was on a link in the line that goes. */
+function say(...parts) {
+  const line = byId("said");
+  if (line.contains(document.activeElement)) {
+    byId("title").focus();
+  }
+  line.replaceChildren(...parts);
 }
 
 /* Under the head a link leads to each view. They are ordinary links to the addresses of the views

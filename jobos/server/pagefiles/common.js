@@ -27,6 +27,7 @@ export const SAYS = {
   no_jobs: "This server has no job yet. Add one with jobos server job add NAME, and " +
     "pair a computer with jobos server invite NAME.",
   nothing: "Nothing was recorded for this job on this day.",
+  nothing_lately: "Nothing was recorded for this job in the last 12 hours.",
   no_picture: "Nothing was recorded at this moment.",
   no_ffmpeg: "The server found no ffmpeg, which it needs to show a picture and to " +
     "play a recording.",

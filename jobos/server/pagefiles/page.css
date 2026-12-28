@@ -264,12 +264,13 @@ h2 {
   text-wrap: pretty;
 }
 
-.hint a {
+.hint a,
+.said a {
   color: inherit;
 }
 
-/* The bars: one row to a computer, and the hours of the day under them. A bar is drawn
-   in seconds, from the day's first to its last, and stretched to the width it is given. */
+/* The bars: one row to a computer, and the hours under them. A bar is drawn in seconds, from the
+   first to the last that it shows, and stretched to the width it is given. */
 
 .bars {
   margin-top: 1rem;
@@ -372,20 +373,21 @@ h2 {
    third. From 75rem an hour is wider than a number, and every hour has its line. So no
    line goes through a number. That of an hour that comes twice can meet one, and goes behind it. */
 .hours .sixth,
-.hours .twice {
+.hours .twice,
+.hours .dated {
   box-shadow: inset 1px 0 var(--line);
 }
 
 .hours .sixth span,
-.hours .twice span {
+.hours .twice span,
+.hours .dated span {
   display: inline;
 }
 
 /* An hour that comes twice shows its number each time, with the offset that tells the two apart.
    There is no room for that between the others. So each has a row of its own under them, the
    first the lower one, and its line leads down to it. A third one in a row, on a day on which the
-   clock is put back over midnight, stands under both. At the end of the day, where they would be
-   cut, the two stand to the left of their lines. */
+   clock is put back over midnight, stands under both. */
 .hours .twice {
   height: 3.25rem;
   padding-top: 2.3125rem;
@@ -401,9 +403,39 @@ h2 {
   padding-top: 3.3125rem;
 }
 
-.hours .twice:nth-last-child(-n + 2) {
+/* In the last hours the first hour of a day has its date under its number, and under those of the
+   hours that come twice. */
+.hours .dated {
+  height: auto;
+}
+
+.hours time {
+  display: block;
+  position: relative;
+  margin-top: 0.25rem;
+  padding-bottom: 0.125rem;
+  background: var(--paper);
+}
+
+.hours.changed time {
+  margin-top: 2.25rem;
+}
+
+.hours.changed .twice time {
+  margin-top: 0.25rem;
+}
+
+/* What is wider than its hour lies over the hours after it. Where the end of the row would cut it,
+   it lies over those before: the number of the last hour, those of two that come twice there, and
+   the date in the second half of the last hours. */
+.hours :is(li:last-child, .twice:nth-last-child(-n + 2), .dated:nth-last-child(-n + 7)) {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.hours :is(li:last-child, .twice:nth-last-child(-n + 2), .dated:nth-last-child(-n + 7)) > * {
+  min-width: calc(100% - 1px);
 }
 
 /* The screen at the moment, and the recording played from there. The script gives the two
@@ -516,7 +548,7 @@ h2 {
   color: var(--accent);
 }
 
-/* The meetings of the day */
+/* The meetings */
 
 .meetings {
   margin-top: 0.75rem;
@@ -846,8 +878,9 @@ main {
     align-items: start;
   }
 
-  /* The choice of the day stands beside the title, which says the day. The title is above the
-     views and the choice is within its own, so both are laid out by what holds all of them. */
+  /* The choice of the last hours or of a day stands beside the title, which says what is shown. The
+     title is above the views and the choice is within its own, so both are laid out by what holds
+     all of them. */
   main {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -913,21 +946,11 @@ main {
     padding-block: 0.25rem;
   }
 
-  /* Whose clock it is stands between the title and the choice of the day, and takes no height. */
-  main {
-    grid-template-columns: auto minmax(8rem, 1fr) auto;
-  }
-
   #clock {
-    grid-column: 2;
-    grid-row: 2;
     margin-top: 0;
     padding-bottom: 0.125rem;
-    line-height: 1.2;
-  }
-
-  #view-timeline .days {
-    grid-column: 3;
+    font-size: 0.8125rem;
+    line-height: 1.15;
   }
 
   /* One line, so that the picture below keeps its place under four bars. */
@@ -1001,6 +1024,24 @@ main {
 
   .controls {
     margin-top: 0.5rem;
+  }
+}
+
+/* From here on whose clock it is stands between the title and the choice of the day, and takes no
+   height, also where the sentence needs two lines. A window that is less wide has no room for it
+   there. */
+@media (min-width: 75rem) and (max-height: 79.99rem) {
+  main {
+    grid-template-columns: auto minmax(8rem, 1fr) max-content;
+  }
+
+  #clock {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  #view-timeline .days {
+    grid-column: 3;
   }
 }
 
