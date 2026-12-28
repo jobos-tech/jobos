@@ -1382,18 +1382,67 @@ chat has begun with the description and the names. None of this has been tried o
 ### The variables of a job
 
 The server can also keep the environment variables of a job: the passwords, keys, addresses and
-settings that its tools read, for each environment of the job, such as `dev` and `prod`. There is no
-command for them yet, and the page does not show them. Only a program that sends the server's
-requests with the owner token can set one or read it
-([ARCHITECTURE.md](ARCHITECTURE.md#environment-variables)).
+settings that its programs read. Each belongs to an environment of the job: to Default, or to one
+that you name, such as `dev` or `prod`. The server's page has no view for them yet.
 
-Know what protects a value before you have a program put one there:
+```
+jobos server env set acme DB_PASSWORD --env dev
+jobos server env list acme
+jobos server env run acme --env dev -- ./deploy.sh --fast
+```
+
+The first command asks for the value, and the terminal does not show what you type. It takes no
+value on its line, because the list of running programs and the history of your shell would keep
+it. The second lists the variables of each environment by their names, and never with a value. The
+third starts a program that finds the variables in its environment.
+
+A program that is started with `--env dev` gets the variables of Default and those of `dev`. Where
+both have a name, that of `dev` counts. Without `--env` it gets those of Default alone, and `set`
+puts a variable there. `jobos server env list acme dev` shows what a program gets with `--env dev`,
+and where each variable comes from. `run` refuses an environment that is not there, so that a
+mistyped `--env prdo` does not hand the values of Default to a program that was meant for another
+place.
+
+For a value of several lines, such as a key, name a file:
+`jobos server env set acme TLS_KEY --env dev --file key.pem`. A value of more than 512 bytes goes
+in the same way: on Linux and macOS `set` refuses a longer one that is typed or pasted, because a
+terminal can cut a long line without a word. If Enter does nothing on a Mac, the line is full: end
+the question with Ctrl-C. `--file -` reads the standard input. Where the variable has another
+value, `set` asks before it puts the new one in its place, and `jobos server env unset` asks before
+it removes one. Where nobody can be asked, as in a script, the one needs `--replace` and the other
+`--yes`.
+
+`jobos server env import acme dev.env --env dev` sets the variables of a file of lines
+`NAME=value`, all of them or none: none where a line is wrong, and none where a variable has
+another value and `--replace` is not given. The value is everything behind the first `=`, quotes
+too. `--dry-run` says beforehand what would be added and changed. `jobos server env dotenv` prints
+such a file for other programs, with quotes around a value that many of them would cut or change
+without these, and `jobos server env get` prints one value. What these two print stands on your
+screen, and is in the recording if the computer is recorded.
+
+Behind `--` stands the program that `run` starts, with everything that it is given. It has your own
+environment too, and the job's value wins over one that is there. The exit status is the program's.
+A program that is not found ends the command with 127, and one that does not start with 126.
+
+These can read a value: every program that runs under your account, and so an agent that has a
+terminal or can read files; whoever holds the owner token of this server, which a pass of a package
+that you installed is given; a program that you start with `run`, and what that program starts
+itself; and an administrator of the computer. A copy of the records holds the values too: a backup,
+a snapshot of the disk. So does a recording of a screen on which a value was shown.
+
+What an agent reads goes to its AI provider. JobOS gives the agent no tool that reads a value. That
+is a rule of its tools and no wall.
+
+To have a program use a value without putting it into a command or into a request to a model, start
+it with `jobos server env run acme --env dev -- PROGRAM`. An agent can be told to use this line. It
+sees what the program prints: a program that prints its environment shows the values to the agent
+too. `run` isolates nothing.
+
+Know what protects a value before you put one there
+([ARCHITECTURE.md](ARCHITECTURE.md#environment-variables)):
 
 - **A value is not encrypted.** It stands in the server's records, the file `server.db` under
   `data`, as it was written.
-- **Every program of your account can read it there,** and so can an administrator of the computer.
-  That holds for an AI agent too, if it may read files or run commands under your account. The tools
-  that JobOS gives an agent tell it neither a value nor the name of a variable.
 - **Other accounts of the computer are kept out on Linux and macOS,** by the rights of the files.
   Before a value is written, JobOS closes the directory of the records and the files of the records
   to them. Where that cannot be done, it takes no value. An access list that lets another account in
@@ -1401,8 +1450,13 @@ Know what protects a value before you have a program put one there:
 - **A value that you replace or remove is taken out of the file,** and no earlier one is kept. A
   copy of the file that was made before still has it. While another program reads the records the
   old value can stay beside them, until the next change of a value, the next deletion or the next
-  start of the server.
+  start of the server. `jobos server env list` says so for as long as that is the case.
 - **A backup of `data` holds your passwords and keys.** Keep it where nobody else can read it.
+
+The commands were tried on Debian 13 by scripts, beside a real server and without one, and at a
+terminal at which a script typed. On macOS 27.2 their tests pass. On Windows nothing of them has
+run yet, so `run` has started no program there. No person has typed one of the commands on macOS or
+on Windows, and no agent has used them.
 
 ## More computers
 
@@ -2001,6 +2055,18 @@ characters, or of about twice that on a day on which the clock is put forward or
 keep the pass from the screens with `--evening-screens off` ([The daily pass](#the-daily-pass)).
 With `--deliver TARGET` the day's record also goes through the service that you named, as every
 message of your agent does there.
+
+JobOS itself sends [the variables of a job](#the-variables-of-a-job) to no other computer. A
+program that you start with `jobos server env run` gets the values of Default and of the
+environment that you name, and what becomes of them is up to that program. The tools that JobOS
+gives an agent tell it neither a value nor the name of a variable, and neither does what a chat
+begins with. An agent that runs commands under your account can run those of `jobos server env` all
+the same, as you can. What they print goes to its AI provider then: names with `list`, values with
+`get` and `dotenv`, and with `run` whatever the program prints. A browser is given a value only
+with a sign-in that may change something. With one that only reads (`jobos server page
+--read-only`) it can get the list of the variables, with their descriptions and without a value.
+The page asks for neither so far. With either sign-in it shows the names of the variables that were
+added, changed or removed, in the list of changes under Settings.
 
 Transcripts are made on the server's computer, by the recognizer that is installed there.
 `faster-whisper` works on that computer's processor. The first transcript fetches the model from

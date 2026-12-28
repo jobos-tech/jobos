@@ -1514,7 +1514,7 @@ server's records (`jobos/server/variables.py`), each in an environment of the jo
 notes, because an agent reads notes with a tool whose answers go to the provider of its model. A job
 always has the environment `default`, and another one for as long as it has a variable.
 
-`Variables` is the one place that knows the rules, for a request and for a command that is to come.
+`Variables` is the one place that knows the rules, for a request and for a command.
 The name of a variable has letters, digits and underscores, 128 at the most, and no digit in front.
 The name of an environment has lower-case letters, digits and hyphens, 32 at the most, and no hyphen
 in front. A value is any text of up to 12 KiB without a NUL character, and a description is one line
@@ -1538,10 +1538,32 @@ records is emptied afterward. Another program that reads the records can keep th
 That is noted (`unsettled` in the answer with the list) until the log was emptied, which is tried
 again after the next change of a value, after the next deletion and when the server starts.
 
-Three things are built and tested that no command and no request uses yet: `Variables.take` imports
-a file of lines `NAME=value`, all of it or nothing, `written` gives the text of such a file, and
-`Variables.asked` gives what a tool gets that asks for an environment: the variables of `default`,
-and over them that one's own.
+The commands are those of `jobos server env` (`jobos/server/variables_cli.py`). They read and write
+the records themselves and need no running server. What a tool gets that asks for an environment is
+said in one place, for `Variables.asked`, `asked_one` and `listed_for`: the variables of `default`,
+and over them that one's own. `Variables.take` imports a file of lines `NAME=value`, all of it or
+nothing, and `written` gives the text of such a file. Only `get` and `dotenv` print values. What
+they print is UTF-8 with the ends of its lines as they are, whatever the output is, so that a
+program reads the same bytes on every system.
+
+No command takes a value as an argument, because the list of running programs and the history of a
+shell keep these. None repeats a word that it does not take either. Such a word can be a value in
+the wrong place, and argparse would print it, so the parsers of these commands have sentences of
+their own.
+
+`set` asks for a value at a terminal that does not show it, or reads it from a file. A terminal
+hands over only part of a long line, without a word: the first 4,095 bytes on Linux, 1,023 on
+macOS, and fewer where something was deleted from a line that was full. Such a part looks like a
+whole value. So a value that is typed or pasted may have 512 bytes at the most (`TYPED_BYTES`), far
+below both numbers, and a longer one comes from a file. On Windows, where each key is read by
+itself, there is no such limit.
+
+`run` starts a program with the variables of an environment over those of its caller. On Linux and
+macOS the command becomes the program, after it has closed the records and set back the two signals
+that Python ignores. On Windows no process can become another one. There the command looks for the
+program on the `PATH` and by the endings of the `PATHEXT` that the program will have, starts it,
+passes over Ctrl-C while it waits, and ends with its status. A program that did not start is named
+as it was typed and never by its path, because a path can hold a value.
 
 ### The page
 
@@ -2295,5 +2317,5 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it, opens a task in place and dismisses it; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
 | Changes on the page | built: a list of what the page may change, with the checks of each change; a sign-in that changes nothing, whose page has no control that would; the record of what was changed, with `jobos server changes`; the page dismisses a task and sets a job's settings, and the list has a job's variables besides, for a view that is not built; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands: a task dismissed with the mouse and with the keyboard, its line in the record, settings saved with the mouse and with the keyboard, and in one tab after they were changed in another, and the address of `jobos server page --read-only` opened in the same tab; in Safari on macOS 27.2 the page signed in and dismissed a task when a script pressed the button as it was before a double click stopped confirming, and after the sign-in that only reads the same script sent no request and the task stayed open; not yet clicked by a person in a window, and not yet tried on Windows or through a forwarded port |
 | A job's settings and its clock | built: the time zone, the description and the names of a job are set, shown and cleared by `jobos server job` and in a view of the server's page, and the server answers requests for them and for the job's clock; the page, the commands of a job and the agent's tools go by that clock, and a chat of the agent begins with the description and the names; the commands were tried on Debian 13 beside a real server, with records made for the test, for a zone of the system's database whose clock never changes and for one around the two days of a year on which its clock changes; the page was tried there in Chrome 159 and Firefox ESR 153 without a window; the tools were asked by scripts there, beside a real server and through `jobos mcp`; not yet tried: Hermes or a model with any of that, Safari and Edge, an installation that brings `tzdata`, and anything on Windows or macOS |
-| Environment variables | in part: the server keeps them for each environment of a job, with four requests; tried on Debian 13 with a real server, which was asked by a program: a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; a file of variables is read and written by functions that nothing calls yet; no command, no view of the page and no tool of an agent; not tried on macOS or Windows |
+| Environment variables | in part: the server keeps them for each environment of a job, with four requests and the commands of `jobos server env`; tried on Debian 13 by scripts, with a real server and without one, and at a terminal at which a script typed: a value that was typed was not shown, and one of more than 512 bytes was refused, also where the terminal had cut it; a program that `run` started found the values as they were set, ended with a status of its own and by Ctrl-C; and a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; on macOS 27.2 on Apple silicon the tests of the commands pass, in which `run` starts programs and a script types at a terminal; not yet tried: a command that a person types at a terminal window on macOS, the commands on Windows, where their tests have not run and `run` has started no program, and an agent that uses them; no view of the page, and no tool of an agent that reads a value |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; not yet tried with an agent on macOS or Windows |
