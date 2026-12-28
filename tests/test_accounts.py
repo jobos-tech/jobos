@@ -45,7 +45,12 @@ class Signing(Case):
     def end_what_was_left(self):
         for pid in self.left + [pid for pair in self.all_started() for pid in pair]:
             if alive(pid):
-                os.kill(pid, signal.SIGTERM)
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    # One that the program has just ended can go between the look and the signal.
+                    if alive(pid):
+                        raise
 
     def command(self, *words, first="pass", **more):
         """Start `jobos hermes ...` as a program of its own, which runs the statement `first`
