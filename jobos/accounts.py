@@ -1085,9 +1085,10 @@ class _SignIn:
     def _program_signs_in(self) -> str:
         """Have the program sign in, and return its last line where JobOS has read it.
 
-        Hermes keeps the sign-in with its default agent, whichever agent answers on it: two
-        sign-ins of one account put each other out, and an agent that has none of its own uses
-        the default one's."""
+        For ChatGPT and for Grok JobOS has Hermes keep one sign-in, with the default agent,
+        whichever agent answers on it. An agent that has none of its own uses that one. Hermes
+        warns of a second sign-in of one OpenAI account, because OpenAI then ends the older one.
+        Of xAI it says nothing like it."""
         if self.plan is CLAUDE:
             command = [self.program, *CLAUDE_SIGNS_IN.split()]
             env = _claude_environment(self.own)
@@ -1103,8 +1104,8 @@ class _SignIn:
                 status, said = self._in_the_terminal(command, env), ""
             elif WINDOWS and self.plan is not CLAUDE:
                 raise Stopped("not_here", (
-                    "This sign-in shows a code while it waits, and on Windows only a terminal "
-                    "window shows it in time. Have the person run this in one:"), self.again)
+                    "This sign-in shows a code while it waits, and on Windows JobOS runs it in a "
+                    "terminal window alone. Have the person run this in one:"), self.again)
             else:
                 status, said = self._through_jobos(command, env)
         except _TooLong:

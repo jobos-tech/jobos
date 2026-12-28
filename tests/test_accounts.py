@@ -22,7 +22,7 @@ from tests.test_talk import WAIT, alive
 ROOT = Path(__file__).resolve().parent.parent
 COMMAND = "import sys; from jobos import accounts, cli; {}; sys.exit(cli.main(sys.argv[1:]))"
 ON_A_TERMINAL = unittest.skipIf(
-    files.WINDOWS, "the code of ChatGPT and Grok needs a pseudo-terminal, which Windows lacks")
+    files.WINDOWS, "JobOS reads these sign-ins at a pseudo-terminal: Python has none on Windows")
 
 OPENS = {
     "chatgpt": "Open https://auth.openai.com/codex/device and enter the code ABCD-12345 there.",
@@ -367,7 +367,8 @@ class SignIn(Signing):
         self.assertEqual(self.world.settings()["model.provider"], CHATGPT)
 
     def test_a_named_agent_is_signed_in_through_the_default_one(self):
-        """Two sign-ins of one account put each other out, and every agent finds this one."""
+        """There is one sign-in for all agents, and each of them finds it. Hermes warns that OpenAI
+        ends the older of two of one account."""
         self.world.agent("second")
         said = self.signs_in("chatgpt", "--profile", "second")
         home = self.world.agent("second")
@@ -1239,9 +1240,9 @@ class OnWindows(Signing):
             for word in ("chatgpt", "grok"):
                 status, _, err = self.jobos("sign-in", word)
                 self.assertEqual((status, err), (1, (
-                    "jobos: This sign-in shows a code while it waits, and on Windows only a "
-                    "terminal window shows it in time. Have the person run this in one: jobos "
-                    f"hermes sign-in {word}\n")))
+                    "jobos: This sign-in shows a code while it waits, and on Windows JobOS runs it "
+                    "in a terminal window alone. Have the person run this in one: jobos hermes "
+                    f"sign-in {word}\n")))
             self.assertFalse([call for call in self.world.calls() if "auth add" in call])
             # Where somebody is signed in already, no code is needed.
             self.world.set(logins=SIGNED_IN)

@@ -1,9 +1,9 @@
 """A program whose lines are read while it runs.
 
 A program that asks a person for something prints what to do and waits. Where its output is a
-pipe, it holds back what it prints until enough has come together or until it ends, as Python
-does unless it is told otherwise, and what was printed is read when the wait is over. Where its
-output is a terminal, each line is written at once. So `Program` can give a program a
+pipe, it can hold back what it prints until enough has come together or until it ends, as Python
+does unless it is told otherwise, and what was printed is then read when the wait is over. Where
+its output is a terminal, each line is written at once. So `Program` can give a program a
 pseudo-terminal: the system's stand-in for a terminal, at whose other end is this process in the
 place of a window. Python has none on Windows, and there a program gets a pipe.
 """
