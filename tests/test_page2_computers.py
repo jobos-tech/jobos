@@ -97,7 +97,7 @@ class OwnersAnswer(ListenerCase):
                          [(first, third), (second, third), (third, third), (other, other)])
         for found in answer["clients"]:
             with self.subTest(client=found["name"]):
-                self.assertEqual(set(found), self.KEYS | {"computer"},
+                self.assertEqual(set(found), self.KEYS | {"computer", "state"},
                                  "nothing else of the answer is new")
                 kept = self.store.client(found["id"])
                 self.assertEqual({key: found[key] for key in self.KEYS},

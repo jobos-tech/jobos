@@ -397,11 +397,16 @@ class Service:
                 "expires_in": PAIRING_SECONDS}
 
     def clients(self) -> dict:
-        """Every pairing, with the identifier of the one that stands for its computer. `no_room`
-        says beside them whether the server takes no recordings now (`Archive.no_room`)."""
+        """Every pairing, with the identifier of the one that stands for its computer and with the
+        `state` of the computer, which is null for one that never reported and for one that runs no
+        recorder (`timeline.state`). `no_room` says beside them whether the server takes no
+        recordings now (`Archive.no_room`)."""
         paired = self.store.clients()
         stands = timeline.computers(paired)
-        return {"clients": [{**_shown(client), "computer": stands[client.id]}
+        now = self.clock()
+        return {"clients": [{**_shown(client), "computer": stands[client.id],
+                             "state": timeline.state(client.status, None if client.seen_at is None
+                                                     else now - client.seen_at)}
                             for client in paired], "no_room": self.archive.no_room()}
 
     def revoke(self, identifier: str) -> dict:

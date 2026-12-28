@@ -37,6 +37,10 @@ name can give, the end of the year 9999, is a number of twelve digits in seconds
 The bound is on the text because Python refuses to make a number of a text of several
 thousand digits."""
 
+SILENT_SECONDS = 180
+"""A client reports once a minute. What it said longer ago than this is no longer known to be so:
+it is off, asleep or offline, or JobOS does not run there."""
+
 
 class TimelineError(Exception):
     """A question the recordings cannot answer. `code` is a stable word for the caller."""
@@ -97,6 +101,38 @@ def computers(paired: Iterable[Client]) -> dict[str, str]:
             known.append([client])
     return {client.id: pairings[-1].id
             for known in named.values() for pairings in known for client in pairings}
+
+
+def _part(whole: object, name: str) -> dict:
+    """The object that a client's report, or a part of one, has under `name`. An empty one where it
+    has none: the server keeps a report as it came and requires nothing of it."""
+    part = whole.get(name) if isinstance(whole, dict) else None
+    return part if isinstance(part, dict) else {}
+
+
+def state(status: object, age: float | None) -> str | None:
+    """What a computer does now, as one word, by its last report `status`, which came `age` seconds
+    ago.
+
+    `stopped`: its recorder said that it stopped, which stays true however old the report gets.
+    `silent`: it has not reported for longer than `SILENT_SECONDS` and did not say that it stopped.
+    `paused`, `recording`, or the word that the recorder has for why it records nothing. None for a
+    computer that never reported or runs no recorder.
+
+    The agent's plugin has the same rule, for an older server that does not say the word
+    (`jobos.hermes_plugin.tools.state`). A test gives both the same reports.
+    """
+    recorder = _part(status, "recorder")
+    if all(_part(recorder, track).get("state") == "stopped" for track in ("video", "audio")):
+        return "stopped"
+    if age is None:
+        return None
+    if age > SILENT_SECONDS:
+        return "silent"
+    if isinstance(status, dict) and status.get("paused"):
+        return "paused"
+    gate = _part(recorder, "capture").get("gate")
+    return gate if isinstance(gate, str) else None
 
 
 def stretches(store: Store, job: str, start: int | None = None,
