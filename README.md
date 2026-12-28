@@ -2144,15 +2144,16 @@ file that is being written goes as well: recording pauses for some seconds until
 closed it, and then goes on. A pause of your own stays. Recordings that were set aside when the
 computer was paired anew go too, and the question names their job.
 
-A deletion is written down before anything is removed, and nothing of its time is sent from then on,
-except in one rare case, which is named below. If the command is broken off, as by a terminal that
-is closed, the recorder goes on with the deletion after about a minute and ends the pause that the
-command had made. A stretch up to now then ends at the moment at which you asked, and recordings
-that began later stay. A recording that another program has open, such as a player on Windows,
-cannot be deleted at that moment. The command names it, and the recorder deletes it as soon as it is
-free. Where the recorder itself has not closed its file within twenty seconds, recording stays
-paused until it has. The recorder then deletes the file and records again, and the command says how
-to go on at once.
+A deletion is written down before anything is removed, and from then on no recording of its time is
+taken up for sending, except in one rare case, which is named below. One that is on its way at that
+moment still arrives, and a server that deletes the time deletes it with the rest. If the command is
+broken off, as by a terminal that is closed, the recorder goes on with the deletion after about a
+minute and ends the pause that the command had made. A stretch up to now then ends at the moment at
+which you asked, and recordings that began later stay. A recording that another program has open,
+such as a player on Windows, cannot be deleted at that moment. The command names it, and the
+recorder deletes it as soon as it is free. Where the recorder itself has not closed its file within
+twenty seconds, recording stays paused until it has. The recorder then deletes the file and records
+again, and the command says how to go on at once.
 
 Where the directory of the recordings is not there, as on a volume that is not attached, the
 deletion waits until it is, and the command says so. The recorder waits as well: it makes no
