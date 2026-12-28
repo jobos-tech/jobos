@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from jobos import cli, mcp
-from jobos.hermes_plugin import TOOLS, schemas
+from jobos.hermes_plugin import TOOLS, evening, schemas
 
 ROOT = Path(__file__).resolve().parent.parent
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -100,6 +100,12 @@ class Readme(unittest.TestCase):
                            flat("ARCHITECTURE.md"))
         self.assertEqual(re.findall(r"`(\w+)`", listed[1]), [schema["name"] for schema, _ in TOOLS])
         self.assertEqual(listed[2], reads)
+
+    def test_the_tools_that_a_pass_is_kept_from_are_those_of_the_plugins_list(self):
+        *others, last = (f"`{name}`" for name in evening.SCREENS)
+        for document in ("README.md", "ARCHITECTURE.md"):
+            with self.subTest(document):
+                self.assertIn(f"{', '.join(others)} and {last} then ", flat(document))
 
     def test_the_command_takes_every_line_that_a_block_gives(self):
         lines = [line.strip() for line in self.inside if line.strip().startswith("jobos ")]

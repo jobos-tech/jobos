@@ -1528,11 +1528,11 @@ began with the job's name and brief. The daily pass ran by Hermes's own clock an
 the records of meetings and of days, which were true to the transcripts, sent nothing on a day with
 nothing recorded, and said so where no JobOS server ran. `jobos hermes remove` took the plugin, its
 settings and the daily job out again. `jobos_activity` and `jobos_search` came after that trial.
-Since then the daily pass also reads what stood on the screens, the tools name the day in their
-answers, and every chat is told which skill the daily pass is. No model has been tried with any of
-that yet. Not tried: `jobos hermes install` beside a running gateway in its present form, which
-switches the plugin off and on; a message through a messaging platform, Hermes's Desktop and Web
-applications, an agent with all of its tools, another model, macOS and Windows.
+Since then the daily pass also reads what stood on the screens or is kept from them, the tools name
+the day in their answers, and every chat is told which skill the daily pass is. No model has been
+tried with any of that yet. Not tried: `jobos hermes install` beside a running gateway in its
+present form, which switches the plugin off and on; a message through a messaging platform, Hermes's
+Desktop and Web applications, an agent with all of its tools, another model, macOS and Windows.
 
 ### What the agent knows and remembers
 
@@ -1592,10 +1592,29 @@ The record of the day says when work was recorded, what was worked on, which mee
 what is open. What was worked on the agent takes from the words that stood on the day's screens,
 where the server reads them ([The words on the screens](#the-words-on-the-screens)). It asks for
 them as one text of at most 12,000 characters. With the pass switched on, that text goes to the
-agent's AI provider every day without anybody asking for it. The transcripts that the pass reads go
-there as well. `skip_jobs` and `skip_computers` in `server.json` keep a job or a computer out of the
+agent's AI provider every day without anybody asking for it, unless the pass is set to work without
+the screens. `skip_jobs` and `skip_computers` in `server.json` keep a job or a computer out of the
 reading. Where the words are not read, the record is written without them, and the pass does not
-mention it in its message.
+mention it in its message. The transcripts that the pass reads go to the provider in either case.
+
+```
+jobos hermes install acme --evening 18:30 --evening-screens off
+```
+
+keeps the pass from the screens. In a run of the pass `jobos_activity`, `jobos_search` and
+`jobos_screen` then give the agent nothing, whatever it asks for, and the server is not asked. The
+records of the meetings are written as before, and the record of the day from the times of the
+recordings and from the meetings. `--evening-screens on` gives the pass the screens back, and an
+install without the option leaves this as it was. The option does not cover everything:
+
+- A chat has the screens in either case, also one in which you ask for the pass. `hermes cron run
+  jobos-evening` runs the pass at once without them.
+- The pass can still read a note that says what a screen showed, from an earlier pass or from a
+  chat, and a transcript in which somebody read aloud from a screen.
+- What is kept from the screens is the cron job as the plugin made it. One that you rename in
+  Hermes, or give a toolset that hands work to other agents, is no longer kept from them.
+- Where Hermes cannot say which job is running, the three tools refuse in a chat as well, and say
+  so.
 
 The pass is a cron job of the agent, `jobos-evening`. The plugin makes it when Hermes's gateway
 loads the plugin: when the plugin is switched on, which the command does last, and when the gateway
@@ -1635,7 +1654,7 @@ run is written to a file under `cron/output` in the agent's home.
 `--deliver` can be given without a time, and an install without it leaves the delivery as it was.
 `--deliver off` ends the messages: the pass goes on, and its answer is only written to the file. The
 command refuses `none`, `no`, `false`, `null`, `nil` and `0` in its place, because Hermes takes none
-of them so. Both options take `off` in any case of its letters. As long as you have never used
+of them so. All three options take `off` in any case of its letters. As long as you have never used
 `--deliver`, the job keeps a delivery that you gave it with Hermes's own command. Once you have, the
 job is given what `--deliver` said last each time the gateway loads the plugin. Under a message on a
 messaging platform Hermes puts a line on how to stop the job. A job that is paused in that way stays
@@ -1765,9 +1784,9 @@ picture of the screen, the words that stood on the screens, a transcript, a note
 computers that a tool returns goes to the AI provider that you set up in Hermes, or in the other
 agent that you gave the tools, and so does the brief of the job, with every chat of its agent. With
 the daily pass switched on, the words of the day's screens go there every day without anybody asking
-for them, as one text of at most 12,000 characters ([The daily pass](#the-daily-pass)). With
-`--deliver TARGET` the day's record also goes through the service that you named, as every message
-of your agent does there.
+for them, as one text of at most 12,000 characters, unless you keep the pass from the screens with
+`--evening-screens off` ([The daily pass](#the-daily-pass)). With `--deliver TARGET` the day's
+record also goes through the service that you named, as every message of your agent does there.
 
 Transcripts are made on the server's computer, by the recognizer that is installed there.
 `faster-whisper` works on that computer's processor. The first transcript fetches the model from
