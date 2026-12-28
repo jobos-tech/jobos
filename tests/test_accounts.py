@@ -26,7 +26,8 @@ ON_A_TERMINAL = unittest.skipIf(
 
 OPENS = {
     "chatgpt": "Open https://auth.openai.com/codex/device and enter the code ABCD-12345 there.",
-    "grok": "Open https://accounts.x.ai/device and enter the code ABCD-1234 there."}
+    "grok": ("Open https://accounts.x.ai/oauth2/device?user_code=ABCD-1234 and enter the code "
+             "ABCD-1234 there.")}
 SHOW = ("Show the person the next lines at once, and leave this command running. It ends by "
         "itself, after twenty minutes at the latest.")
 QUESTION = "The agent is asked one short question now, which uses a little of the plan."

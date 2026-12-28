@@ -765,9 +765,10 @@ def _agent(command: list[str], profile: str | None) -> Agent:
 def has_button(plan: str) -> bool:
     """Whether a page can sign in to this plan on this system.
 
-    ChatGPT and Grok show a code while Hermes waits, and on Windows only a terminal shows it in
-    time: Python has no pseudo-terminal there. On a Mac Claude's program keeps its sign-in in the
-    keychain, and whether a server that was started at login can read it there has not been tried.
+    ChatGPT and Grok show a code while Hermes waits. On Windows Python has no pseudo-terminal, and
+    whether the code comes through a pipe in time there has not been tried. On a Mac Claude's
+    program keeps its sign-in in the keychain, and whether a server that was started at login can
+    read it there has not been tried either.
     """
     if sys.platform == "win32":
         return plan == CLAUDE.word
@@ -1127,10 +1128,11 @@ class _SignIn:
         a moment, and then it is passed on as it came: where a program words them anew, the person
         still reads them.
 
-        Hermes holds back what goes to a pipe, so it gets a pseudo-terminal, and it reads nothing.
-        Claude's program does not hold back, and it reads the code that its page shows. A page
-        hands it that code. What is typed into the command goes to it directly, and JobOS does not
-        have it."""
+        Hermes gets a pseudo-terminal, to which every program writes each line at once, and it
+        reads nothing. Hermes 1.1.1 does so at a pipe as well, but only because of the way in which
+        it sets up its logging. Claude's program gets a pipe, and it reads the code that its page
+        shows. A page hands it that code. What is typed into the command goes to it directly, and
+        JobOS does not have it."""
         claude, reads = self.plan is CLAUDE, subprocess.DEVNULL
         if claude:
             reads = subprocess.PIPE if self.page or _brings_nothing(0) else 0

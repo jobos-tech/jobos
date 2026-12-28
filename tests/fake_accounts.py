@@ -53,7 +53,7 @@ DEVICE = {
               "     \033[94mABCD-12345\033[0m\n\n"
               "Waiting for sign-in... (press Ctrl+C to cancel)"),
     GROK: ("\nTo continue:\n"
-           "  1. Open: https://accounts.x.ai/device\n"
+           "  1. Open: https://accounts.x.ai/oauth2/device?user_code=ABCD-1234\n"
            "  2. If prompted, enter code: ABCD-1234\n"
            "Waiting for approval (polling every 5s)..."),
 }
@@ -456,7 +456,8 @@ class World:
 
 
 if __name__ == "__main__":
-    # Hermes writes UTF-8 on every system, and holds back what goes to a pipe.
+    # Hermes writes UTF-8 on every system. Release 1.1.1 writes each line to a pipe at once. This
+    # one holds them back, as Python does by itself, and JobOS has to have them in time even so.
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
     player = Player(sys.argv[1], sys.argv[2], sys.argv[3:])
