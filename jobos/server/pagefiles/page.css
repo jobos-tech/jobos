@@ -316,7 +316,8 @@ h2 {
 }
 
 /* A number is wider than its hour where the bar is narrow, and lies over the hours after
-   it, which show none. The last one of a day of 25 hours has none after it and is cut. */
+   it, which show none. A line is a shadow, because a border would add to the width of an hour,
+   and each is as wide as it is long. */
 .hours {
   display: flex;
   margin-top: 0.25rem;
@@ -329,20 +330,59 @@ h2 {
   flex: 1 1 0;
   min-width: 0;
   height: 1.25rem;
-  padding: 0.3125rem 0 0 0.25rem;
-  border-left: 1px solid transparent;
+  padding-top: 0.3125rem;
+  text-indent: 0.25rem;
   white-space: nowrap;
+}
+
+.hours .q1 {
+  flex-grow: 0.25;
+}
+
+.hours .q2 {
+  flex-grow: 0.5;
+}
+
+.hours .q3 {
+  flex-grow: 0.75;
+}
+
+.hours span {
+  display: none;
+  position: relative;
+  background: var(--paper);
 }
 
 /* On a narrow screen every sixth hour has its line and its number, and from 44rem every
    third. From 75rem an hour is wider than a number, and every hour has its line. So no
-   line goes through a number. */
-.hours li:nth-child(6n + 1) {
-  border-left-color: var(--line);
+   line goes through a number. That of an hour that comes twice can meet one, and goes behind it. */
+.hours .sixth,
+.hours .twice {
+  box-shadow: inset 1px 0 var(--line);
 }
 
-.hours li:not(:nth-child(6n + 1)) span {
-  display: none;
+.hours .sixth span,
+.hours .twice span {
+  display: inline;
+}
+
+/* An hour that comes twice shows its number each time, with the offset that tells the two apart.
+   There is no room for that between the others. So each has a row of its own under them, the
+   first the lower one, and its line leads down to it. At the end of the day, where they would be
+   cut, the two stand to the left of their lines. */
+.hours .twice {
+  height: 3.25rem;
+  padding-top: 2.3125rem;
+}
+
+.hours .twice + .twice {
+  height: 2.25rem;
+  padding-top: 1.3125rem;
+}
+
+.hours .twice:nth-last-child(-n + 2) {
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* The screen at the moment, and the recording played from there. The script gives the two
@@ -730,16 +770,12 @@ main {
 }
 
 @media (min-width: 44rem) {
-  .hours li:nth-child(3n + 1) {
-    border-left-color: var(--line);
+  .hours .third {
+    box-shadow: inset 1px 0 var(--line);
   }
 
-  .hours li:not(:nth-child(6n + 1)) span {
+  .hours .third span {
     display: inline;
-  }
-
-  .hours li:not(:nth-child(3n + 1)) span {
-    display: none;
   }
 }
 
@@ -796,7 +832,7 @@ main {
 
 @media (min-width: 75rem) {
   .hours li {
-    border-left-color: var(--line);
+    box-shadow: inset 1px 0 var(--line);
   }
 }
 
@@ -911,7 +947,7 @@ main {
 
 /* Beside the names an hour is wider than a number only from 92rem on. */
 @media (min-width: 62rem) and (max-width: 91.99rem) and (max-height: 79.99rem) {
-  .hours li:not(:nth-child(3n + 1)) {
-    border-left-color: transparent;
+  .hours li:not(.third):not(.twice) {
+    box-shadow: none;
   }
 }

@@ -5,7 +5,8 @@ The clocks are the made-up ones of `clock_changes.json` (`tests/clock_case.py`),
 for everything that reckons with the clock of a job. The page's functions take a clock as a function
 from a moment to the offset, and the steps make one of the numbers of each case. No browser has such
 a clock among its time zones. So where a test is about what the page reads from the browser or
-writes with it, the steps change what the browser's own formats show.
+writes with it, the steps change what the browser shows of the one zone that a test may name
+(`MADE_UP`).
 
 A text with an offset is built from the numbers of the file, and a time in the reader's language by
 the browser. How the clock goes where no job was chosen is in `tests/test_page_views_browser.py`,
@@ -38,31 +39,36 @@ FORWARD = CASE["forward from 23:30 to 0:30"]
 OVER = replace(BACK, change=BACK.change + (5 * 24 - 2) * HOUR, after=BACK.before - 2 * HOUR)
 
 
+MADE_UP = """
+    /* The clock that the browser shows for the one zone, as a function from a moment to its
+       offset. While it is null the browser shows the zone's own. */
+    let made = null;
+    (function () {
+      const formats = Intl.DateTimeFormat.prototype;
+      const format = Object.getOwnPropertyDescriptor(formats, "format").get;
+      const parts = formats.formatToParts;
+      /* The moment that the zone's own clock shows as the made-up one shows `moment`. */
+      function instead(by, moment) {
+        return made && by.resolvedOptions().timeZone === /*ZONE*/
+          ? moment + (made(moment / 1000) + /*BEHIND*/) * 1000 : moment;
+      }
+      Object.defineProperty(formats, "format", { get: function () {
+        const by = this;
+        const write = format.call(by);
+        return function (moment) { return write(instead(by, moment)); };
+      } });
+      formats.formatToParts = function (moment) {
+        return parts.call(this, instead(this, moment));
+      };
+    }());
+"""
+"""Lines for the steps of a test: a stand-in for what the browser shows of `NOBODYS_ZONE`, for
+which `/*ZONE*/` stands in them, as `/*BEHIND*/` does for `BEHIND`."""
+
+
 def shown(case, moment):
     """The time that the clock of a case shows at a moment, HH:MM:SS."""
     return case.written(moment, "%H:%M:%S ").split()[0]
-
-
-def hour(case, start, number, twice):
-    """An hour as the page gives it: with the offset behind its name where it comes twice."""
-    return {"start": start, "name": f"{number} {signed(case.offset(start))}" if twice
-            else f"{number}"}
-
-
-def reckoned(case):
-    """What the function of that name in the steps has to find for a case."""
-    day = date.fromisoformat(case.day)
-    changes = [case.change] if case.change is not None else []
-    return {
-        "day": [case.begins, case.ends],
-        "dates": [f"{day + timedelta(days=by)}" for by in (-1, 0, 0, 1)],
-        "hours": [hour(case, one.start, one.hour, one.twice) for one in case.hours],
-        "shown": [shown(case, one.start) for one in case.hours],
-        # Of a time that comes twice the page gives both moments, and whoever typed it chooses.
-        "typed": [{"moments": list(one.moments), "read": list(one.moments) or [one.read]}
-                  for one in case.typed],
-        # A change with which the day begins is none within it.
-        "turns": [[one for one in changes if one != case.begins], changes]}
 
 
 class Clocked(Viewed):
@@ -71,6 +77,11 @@ class Clocked(Viewed):
     BEGIN = """
     const clock = await import("/page/clock.js");
     const CASES = /*CASES*/;
+    /* What the browser writes for each hour of a day. */
+    seen.labels = Array.from({ length: 24 }, function (_, number) {
+      return new Intl.DateTimeFormat(undefined, { hour: "numeric", timeZone: "UTC" })
+        .format(number * 3600000);
+    });
     /* The clock of a case, as the page's functions take one. */
     function by(one) {
       return function (moment) {
@@ -109,6 +120,28 @@ class Clocked(Viewed):
     def given(cls):
         """What else the steps are given, by the name that stands for it in them."""
         return {}
+
+    def hour(self, case, start, number, twice):
+        """An hour as the page gives it: its number and what the reader's language writes for it,
+        both with the offset behind them where the hour comes twice."""
+        behind = f" {signed(case.offset(start))}" if twice else ""
+        return {"start": start, "name": f"{number}{behind}",
+                "label": self.seen["labels"][number] + behind}
+
+    def reckoned(self, case):
+        """What the function of that name in the steps has to find for a case."""
+        day = date.fromisoformat(case.day)
+        changes = [case.change] if case.change is not None else []
+        return {
+            "day": [case.begins, case.ends],
+            "dates": [f"{day + timedelta(days=by)}" for by in (-1, 0, 0, 1)],
+            "hours": [self.hour(case, one.start, one.hour, one.twice) for one in case.hours],
+            "shown": [shown(case, one.start) for one in case.hours],
+            # Of a time that comes twice the page gives both moments, and whoever typed it chooses.
+            "typed": [{"moments": list(one.moments), "read": list(one.moments) or [one.read]}
+                      for one in case.typed],
+            # A change with which the day begins is none within it.
+            "turns": [[one for one in changes if one != case.begins], changes]}
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -149,7 +182,10 @@ class Reckoned(Clocked):
          [*((begins, (begins + 27) % 24, False) for begins in range(-26, -1)),
           (-1, 2, True), (0, 2, True), (1, 3, False)]),
         ("over a change within an hour", FORWARD, -1.5, 1.5,
-         [(-1.5, 22, False), (-0.5, 23, False), (0, 0, False), (0.5, 1, False)]))
+         [(-1.5, 22, False), (-0.5, 23, False), (0, 0, False), (0.5, 1, False)]),
+        ("over midnight and the change, as the last hours can be", BACK, -5, 8,
+         [(-5, 22, False), (-4, 23, False), (-3, 0, False), (-2, 1, False), (-1, 2, True),
+          (0, 2, True), *((begins, begins + 2, False) for begins in range(1, 8))]))
 
     # Times that a day has not, and what the clock shows at the moment as which each is read.
     MISSING = (
@@ -168,11 +204,13 @@ class Reckoned(Clocked):
                               for _, case, first, last, _ in cls.STRETCHES]}
 
     def test_the_clock_gives_the_numbers_of_the_made_up_changes(self):
-        """When a day begins and ends, its hours and which of them come twice, the moments of a
-        time that a person types, and the moment at which the offset changes."""
+        """When a day begins and ends, its hours with what stands under a bar for each and which of
+        them come twice, the moments of a time that a person types, and the moment at which the
+        offset changes."""
+        self.assertEqual(len(set(self.seen["labels"])), 24)
         for case, seen in zip(CASES, self.seen["cases"], strict=True):
             with self.subTest(case=case.name):
-                self.assertEqual(seen, reckoned(case))
+                self.assertEqual(seen, self.reckoned(case))
 
     def test_an_hour_that_comes_twice_says_so_also_where_a_stretch_has_only_one_of_the_two(self):
         """One that a stretch has on two days does not come twice. An hour begins with a change of
@@ -180,20 +218,22 @@ class Reckoned(Clocked):
         for one, seen in zip(self.STRETCHES, self.seen["stretches"], strict=True):
             name, case, _, _, hours = one
             with self.subTest(stretch=name):
-                self.assertEqual(seen, [hour(case, case.change + begins * HOUR, number, twice)
-                                        for begins, number, twice in hours])
+                self.assertEqual(seen, [
+                    self.hour(case, case.change + begins * HOUR, number, twice)
+                    for begins, number, twice in hours])
 
     def test_a_clock_that_is_put_back_over_midnight_shows_an_hour_of_each_day_twice(self):
         """The new day has begun by then and does not end again, so it has the last hour of the day
         before once more. Its own last hour comes once."""
         old, new = self.seen["over"]
         midnight = OVER.change - HOUR
-        self.assertEqual(old, [hour(OVER, midnight + (number - 24) * HOUR, number, number == 23)
-                               for number in range(24)])
+        self.assertEqual(old, [
+            self.hour(OVER, midnight + (number - 24) * HOUR, number, number == 23)
+            for number in range(24)])
         self.assertEqual(new, [
-            hour(OVER, midnight, 0, True), hour(OVER, OVER.change, 23, True),
-            hour(OVER, OVER.change + HOUR, 0, True),
-            *(hour(OVER, OVER.change + (number + 1) * HOUR, number, False)
+            self.hour(OVER, midnight, 0, True), self.hour(OVER, OVER.change, 23, True),
+            self.hour(OVER, OVER.change + HOUR, 0, True),
+            *(self.hour(OVER, OVER.change + (number + 1) * HOUR, number, False)
               for number in range(1, 24))])
 
     def test_a_time_that_the_day_has_not_is_read_by_the_offset_before_and_shown_as_another(self):
@@ -213,7 +253,7 @@ class Written(Clocked):
     """What the page reads from the browser and writes with it, where the browser shows the
     made-up clocks."""
 
-    STEPS = """
+    STEPS = MADE_UP + """
     const FORMS = {
       time: { hour: "2-digit", minute: "2-digit", second: "2-digit" },
       minute: { hour: "2-digit", minute: "2-digit" },
@@ -224,33 +264,17 @@ class Written(Clocked):
       alone[name] = new Intl.DateTimeFormat(undefined,
         Object.assign({ timeZone: "UTC" }, FORMS[name])).format;
     });
-    clock.chosen({ slug: "acme", name: "Acme Ltd", zone: "UTC" });
-
-    /* From here on the browser shows of a moment what a clock of UTC shows later by the offset of
-       the case, which is what the clock of the case shows. */
-    let offset = null;
-    function later(moment) {
-      return moment + offset(moment / 1000) * 1000;
-    }
-    const formats = Intl.DateTimeFormat.prototype;
-    const format = Object.getOwnPropertyDescriptor(formats, "format").get;
-    const parts = formats.formatToParts;
-    Object.defineProperty(formats, "format", { get: function () {
-      const whole = format.call(this);
-      return function (moment) { return whole(later(moment)); };
-    } });
-    formats.formatToParts = function (moment) { return parts.call(this, later(moment)); };
-
-    seen.cases = CASES.map(function (one, number) {
-      offset = by(one);
+    clock.chosen({ slug: "acme", name: "Acme Ltd", zone: /*ZONE*/ });
+    seen.cases = CASES.map(function (one) {
+      made = by(one);
       return reckoned(one);
     });
     seen.around = /*AROUND*/.map(function (moments, number) {
-      offset = by(CASES[number]);
+      made = by(CASES[number]);
       return moments.map(function (moment) {
         const found = { offset: clock.offset(moment) };
         Object.keys(FORMS).forEach(function (name) {
-          found[name] = [alone[name](later(moment * 1000)), clock[name](moment)];
+          found[name] = [alone[name]((moment + made(moment)) * 1000), clock[name](moment)];
         });
         return found;
       });
@@ -273,13 +297,14 @@ class Written(Clocked):
 
     @classmethod
     def given(cls):
-        return {"AROUND": [cls.around(case) for case in CASES]}
+        return {"AROUND": [cls.around(case) for case in CASES], "ZONE": NOBODYS_ZONE,
+                "BEHIND": BEHIND}
 
     def test_the_clock_reckons_with_what_the_browser_shows(self):
         """The same numbers follow where no function is given to reckon with."""
         for case, seen in zip(CASES, self.seen["cases"], strict=True):
             with self.subTest(case=case.name):
-                self.assertEqual(seen, reckoned(case))
+                self.assertEqual(seen, self.reckoned(case))
         for case, seen in zip(CASES, self.seen["around"], strict=True):
             with self.subTest(case=case.name):
                 self.assertEqual([one["offset"] for one in seen],

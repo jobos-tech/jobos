@@ -6,7 +6,7 @@
    to a moment can be kept. */
 
 import { SAYS, Trouble, byId, drawn, empty, make, reveal, sentence } from "./common.js";
-import { dayOf, hour, longDay, minute, moved, startOf, time, whose } from "./clock.js";
+import { dayOf, longDay, marks, minute, moved, startOf, time, whose } from "./clock.js";
 
 /* A key that is held down moves the moment many times a second, and each picture is cut
    by a program that the server starts. So the picture is asked for once the moment has
@@ -358,18 +358,29 @@ function draw(stretches) {
     return { client: client, own: own, bar: bar, now: now };
   });
   if (clients.length) {
-    /* The hours as this computer's clock shows them and as its language writes them,
-       like every other time on the page, also on a day of 23 or 25. */
-    const hours = make("ol", "hours");
-    hours.setAttribute("aria-hidden", "true");
-    for (let number = 0; number < Math.round(length / 3600); number += 1) {
-      const item = make("li");
-      item.appendChild(make("span", "",
-        hour(state.start + number * 3600)));
-      hours.appendChild(item);
-    }
-    bars.appendChild(hours);
+    bars.appendChild(ruler());
   }
+}
+
+/* The hours of the day, as the clock shows them. Each begins where it does on the bars, because it
+   takes as much of the row as it is long: an hour that a change of the clock cuts short has a class
+   for that (`q1` to `q3`, the quarters of an hour that it has). The other classes say which hours
+   show their number (`page.css`). Behind the name of one that comes twice stands its offset. */
+function ruler() {
+  const list = make("ol", "hours");
+  list.setAttribute("aria-hidden", "true");
+  marks(state.start, state.end).forEach(function (one, index, all) {
+    const next = all[index + 1];
+    const quarters = Math.round(((next ? next.start : state.end) - one.start) / 900);
+    const number = parseInt(one.name, 10);
+    const item = make("li", quarters < 4 ? "q" + quarters : "");
+    item.classList.toggle("third", number % 3 === 0);
+    item.classList.toggle("sixth", number % 6 === 0);
+    item.classList.toggle("twice", one.name !== String(number));
+    item.appendChild(make("span", "", one.label));
+    list.appendChild(item);
+  });
+  return list;
 }
 
 /* The moment that a click on a bar chooses: the one under the pointer, or, where that

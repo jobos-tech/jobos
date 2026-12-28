@@ -22,12 +22,13 @@ const HOUR = 3600;
    only two by which the clock can show it. */
 const FURTHEST = 15 * HOUR;
 
-/* The forms in which the page writes a time and a day. */
+/* The forms in which the page writes a time and a day. An hour is written from what the clock
+   shows, which is reckoned as if it were UTC. */
 const FORMS = {
   time: { hour: "2-digit", minute: "2-digit", second: "2-digit" },
   minute: { hour: "2-digit", minute: "2-digit" },
   when: { dateStyle: "medium", timeStyle: "short" },
-  hour: { hour: "numeric" },
+  hour: { hour: "numeric", timeZone: "UTC" },
   day: { weekday: "long", year: "numeric", month: "long", day: "numeric" }
 };
 
@@ -194,15 +195,16 @@ export function startOf(day, clock = offset) {
     : changed(shown - clock(shown + FURTHEST), shown - clock(shown - FURTHEST), clock);
 }
 
-/* The hours of a day in the order of time, each as `{ start, name }`. */
+/* The hours of a day in the order of time, each as `{ start, name, label }`. */
 export function hours(day, clock = offset) {
   return marks(startOf(day, clock), startOf(moved(day, 1), clock), clock);
 }
 
 /* The same for any other stretch. An hour begins with the stretch, where the clock shows a full
-   hour, and where the clock is changed, and it ends where the next one begins. Its name is the hour
-   that the clock shows then, `0` to `23`. Where the clock shows that hour before a change and after
-   it, the offset stands behind the name, also when only one of the two lies in the stretch. */
+   hour, and where the clock is changed, and it ends where the next one begins. Its `name` is the
+   hour that the clock shows then, `0` to `23`, and its `label` the same as the reader's language
+   writes it. Where the clock shows that hour before a change and after it, the offset stands behind
+   both, also when only one of the two lies in the stretch. */
 export function marks(first, last, clock = offset) {
   const changes = turns(first - 2 * FURTHEST, last + 2 * FURTHEST, clock);
   const found = [];
@@ -213,8 +215,9 @@ export function marks(first, last, clock = offset) {
     const twice = changes.some(function (change) {
       return full < change + clock(change - 1) && change + clock(change) < full + HOUR;
     });
-    found.push({ start: start,
-      name: new Date(full * 1000).getUTCHours() + (twice ? " " + signed(ahead) : "") });
+    const behind = twice ? " " + signed(ahead) : "";
+    found.push({ start: start, name: new Date(full * 1000).getUTCHours() + behind,
+                 label: hour(start, clock) + behind });
     start = Math.min.apply(null, changes.filter(function (change) {
       return change > start;
     }).concat(full + HOUR - ahead));
@@ -267,9 +270,9 @@ export function when(moment) {
   return told("when", moment);
 }
 
-/* The hour alone, as it stands under a bar. It never has an offset: `marks` tells two apart. */
-export function hour(moment) {
-  return shows.hour.format(moment * 1000);
+/* The hour alone. It never has an offset: `marks` tells two apart. */
+export function hour(moment, clock = offset) {
+  return shows.hour.format(dateAt(moment, clock));
 }
 
 /* A day in words. */

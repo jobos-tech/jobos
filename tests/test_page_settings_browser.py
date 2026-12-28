@@ -5,7 +5,8 @@ name (`NOBODYS_ZONE`), twelve hours behind it. So no time of the job is the same
 day of a moment often is another one. What a time looks like the browser itself says: the steps have
 it write each moment by both zones, in the forms of the page (`WRITES`).
 
-How the clock reckons is held by `tests/test_page_clock_browser.py`, and the page is driven as in
+How the clock reckons is held by `tests/test_page_clock_browser.py`, whose stand-in has the browser
+show a made-up clock for that zone where the hours of a day are looked at. The page is driven as in
 `tests/test_page_views_browser.py`. The steps change settings beside the page with a request of the
 test's own, which writes them as a command does.
 
@@ -14,13 +15,15 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 
 import json
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from jobos.server import app, clock
-from tests.clock_case import NOBODYS_ZONE
+from tests.clock_case import CASES, NOBODYS_ZONE, Hour, signed
 from tests.test_page2_bars import DAY
+from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
-from tests.test_page_clock_browser import BEHIND
+from tests.test_page_clock_browser import BEHIND, MADE_UP
 from tests.test_page_views_browser import SIGNED_OUT, Viewed
 from tests.test_server_tasks import delivery
 
@@ -132,7 +135,8 @@ class Settled(Viewed):
     @classmethod
     def steps(cls):
         steps = cls.BEGIN + cls.STEPS
-        for name, value in {"ZONE": NOBODYS_ZONE, "AT": AT, **cls.given()}.items():
+        for name, value in {"ZONE": NOBODYS_ZONE, "BEHIND": BEHIND, "AT": AT,
+                            **cls.given()}.items():
             steps = steps.replace(f"/*{name}*/", json.dumps(value))
         return steps
 
@@ -205,8 +209,7 @@ class Everywhere(Settled):
 
     @classmethod
     def given(cls):
-        return {"MOMENTS": cls.moments, "BEHIND": BEHIND,
-                "ENDS": [DAY + BEHIND - 1, DAY + BEHIND]}
+        return {"MOMENTS": cls.moments, "ENDS": [DAY + BEHIND - 1, DAY + BEHIND]}
 
     def writes(self, moment, form):
         """The time as the browser writes it by the job's zone, which has to be another one than by
@@ -443,6 +446,172 @@ class Renewed(Settled):
                          ("Times are acme's clock (UTC).", [], []))
         self.assertEqual((day["clock"], day["shown"], day["moment"]),
                          (WITHOUT.format("acme"), False, "No moment is chosen."))
+
+
+def within_an_hour():
+    """The clock that is put forward at 2:00, put forward at 2:45 of the next day instead. That day
+    has three quarters of the hour from 2:00 on, and one quarter of the hour from 3:00 on."""
+    (case,) = (one for one in CASES if one.name == "forward at 2:00")
+    begins, ends = case.begins + 24 * HOUR, case.ends + 24 * HOUR
+    change = case.change + 24 * HOUR + 45 * 60
+    return replace(case, name="forward at 2:45", change=change, day="2026-03-30", begins=begins,
+                   ends=ends, hours=(
+        *(Hour(begins + number * HOUR, number, False) for number in range(3)),
+        Hour(change, 3, False),
+        *(Hour(change + 15 * 60 + number * HOUR, number + 4, False) for number in range(20))))
+
+
+def the_day_before():
+    """The day that ends when the clock is put forward from 23:30 to 0:30: its last hour is half of
+    one."""
+    (case,) = (one for one in CASES if one.name == "forward from 23:30 to 0:30")
+    begins = case.begins - 23 * HOUR - 30 * 60
+    return replace(case, name="the day before", day="2026-05-08", begins=begins, ends=case.begins,
+                   hours=tuple(Hour(begins + number * HOUR, number, False) for number in range(24)))
+
+
+DAYS = (*CASES, within_an_hour(), the_day_before())
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Hours(Settled):
+    """The hours under the bars on the day of each made-up clock and on two more of theirs. On each
+    of these days the computer recorded what is the fifth hour of the day by that clock."""
+
+    SET = {"zone": NOBODYS_ZONE}
+    START = "job=acme&view=timeline&day=2026-03-13"
+    EACH = 3        # which hours of the clock show their number: every third, from 0:00 on
+    LINED = 3       # and which have a line, in the same way
+
+    STEPS = MADE_UP + """
+    /* Where an element lies: its left, its right, its top and its bottom. */
+    function lies(element) {
+      const box = element.getBoundingClientRect();
+      return [box.left, box.right, box.top, box.bottom];
+    }
+    /* Whether nothing lies over an element or shows through it, at every whole pixel of its
+       width. */
+    function above(element) {
+      const box = element.getBoundingClientRect();
+      const middle = (box.top + box.bottom) / 2;
+      for (let place = Math.ceil(box.left); place < Math.floor(box.right); place += 1) {
+        if (document.elementFromPoint(place + 0.5, middle) !== element) {
+          return false;
+        }
+      }
+      return getComputedStyle(element).backgroundColor === getComputedStyle(document.body)
+        .backgroundColor;
+    }
+    await begun();
+    await sleep(300);
+    for (const one of /*DAYS*/) {
+      made = function (moment) {
+        return one.change === null || moment < one.change ? one.before : one.after;
+      };
+      await opened("job=acme&view=timeline&day=" + one.day);
+      document.querySelector("#bars .hours").scrollIntoView({ block: "center" });
+      seen[one.name] = {
+        hours: Array.from(document.querySelectorAll("#bars .hours li")).map(function (hour) {
+          const label = hour.firstChild;
+          const shown = label.getClientRects().length > 0;
+          return { label: label.textContent, at: lies(hour)[0],
+                   line: getComputedStyle(hour).boxShadow !== "none",
+                   shows: shown ? lies(label) : null, above: shown && above(label) };
+        }),
+        row: lies(document.querySelector("#bars .hours")),
+        hidden: document.querySelector("#bars .hours").getAttribute("aria-hidden"),
+        bar: lies(document.querySelector("#bars .bar svg")),
+        fifth: lies(document.querySelector("#bars .stretch"))[0]
+      };
+    }
+    seen.labels = Array.from({ length: 24 }, function (_, number) {
+      return writes(number * 3600, "UTC").hour;
+    });
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        for case in DAYS:
+            day, second = divmod(case.hours[4].start - DAY, 24 * HOUR)
+            first, after = (f"{at // HOUR}:{at // 60 % 60}:{at % 60}"
+                            for at in (second, second + HOUR))
+            cls.recorded("laptop", first, after, day=day)
+
+    @classmethod
+    def given(cls):
+        return {"DAYS": [{name: getattr(case, name) for name in (
+            "name", "day", "before", "change", "after")} for case in DAYS]}
+
+    def test_each_hour_that_the_day_has_stands_there_as_the_readers_language_writes_it(self):
+        """23 on a day on which the clock is put forward and 25 on one on which it is put back.
+        Two hours that the clock shows alike have their offsets behind them."""
+        self.assertEqual({len(case.hours) for case in DAYS}, {23, 24, 25})
+        for case in DAYS:
+            with self.subTest(case=case.name):
+                self.assertEqual([one["label"] for one in self.seen[case.name]["hours"]], [
+                    self.seen["labels"][one.hour] + (
+                        f" {signed(case.offset(one.start))}" if one.twice else "")
+                    for one in case.hours])
+                self.assertEqual(self.seen[case.name]["hidden"], "true",
+                                 "a bar says its moment to a screen reader, and no hours")
+
+    def test_each_hour_begins_there_where_it_begins_on_the_bar(self):
+        """Also after a change within an hour or by half of one, and on a day that begins or ends
+        within an hour."""
+        for case in DAYS:
+            seen = self.seen[case.name]
+            left, right, *_ = seen["bar"]
+            with self.subTest(case=case.name):
+                for one, hour in zip(case.hours, seen["hours"], strict=True):
+                    part = (one.start - case.begins) / (case.ends - case.begins)
+                    self.assertAlmostEqual(hour["at"], left + part * (right - left), delta=1.5)
+                self.assertAlmostEqual(seen["hours"][4]["at"], seen["fifth"], delta=1.5)
+
+    def test_the_hours_that_have_room_show_their_number_and_so_does_one_that_comes_twice(self):
+        """No number lies over another one or is cut, and no line goes through one."""
+        for case in DAYS:
+            hours = self.seen[case.name]["hours"]
+            wanted, lined = ([one.hour % each == 0 or one.twice for one in case.hours]
+                             for each in (self.EACH, self.LINED))
+            with self.subTest(case=case.name):
+                self.assertEqual([hour["shows"] is not None for hour in hours], wanted)
+                self.assertEqual([hour["above"] for hour in hours], wanted)
+                self.assertEqual([hour["line"] for hour in hours], lined)
+                left, right, top, bottom = self.seen[case.name]["row"]
+                shows = [hour["shows"] for hour in hours if hour["shows"]]
+                for number, box in enumerate(shows):
+                    self.assertGreaterEqual(box[0], left)
+                    self.assertLessEqual(box[1], right + 0.5)
+                    self.assertGreaterEqual(box[2], top)
+                    self.assertLessEqual(box[3], bottom)
+                    for other in shows[:number]:
+                        self.assertTrue(other[1] <= box[0] or box[1] <= other[0] or
+                                        other[3] <= box[2] or box[3] <= other[2], (other, box))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class HoursOnANarrowScreen(Hours, Sized):
+    """The same where an hour is narrower, so that every sixth one shows its number."""
+
+    WINDOW = (500, 900)
+    EACH = LINED = 6
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class HoursInAWideWindow(Hours, Sized):
+    """The same where the names of the computers stand beside the bars, so that an hour has no more
+    room than a number takes."""
+
+    WINDOW = (1366, 768)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class HoursInALargeWindow(Hours, Sized):
+    """The same where an hour is wider than a number, so that every hour has its line."""
+
+    WINDOW = (1500, 1500)
+    LINED = 1
 
 
 if __name__ == "__main__":
