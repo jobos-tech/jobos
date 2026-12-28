@@ -1486,7 +1486,9 @@ one.
 
 `jobos_screen` writes its pictures under `jobos-screens/<job>/` in the temporary directory that
 Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent. The directories are this
-account's alone, and a later call removes the pictures that are older than a day.
+account's alone. A later call of `jobos_screen` removes the pictures that are older than a day, and
+all of the tools remove those of a stretch that you have deleted since ([Deleting a
+stretch](#deleting-a-stretch)).
 
 An agent keeps the copy of the plugin that it was given. JobOS notes in `agents.json`, in its
 `config` directory, which agents it was installed for, and `jobos update` gives each of them the
@@ -1514,13 +1516,15 @@ with the agent's tools set to JobOS's and the one that looks at pictures. The mo
 tools without being told their names. What it said of the recorded computers and times, of the
 screen and of a meeting was what the server has, but for the day in a conversation that went on
 past midnight ([What the agent knows and remembers](#what-the-agent-knows-and-remembers)), and it
-wrote a fact into the job's notes. A chat began with the job's name and brief. The daily pass ran
-by Hermes's own clock and by hand: it wrote the records of meetings and of days, which were true to
-the transcripts, sent nothing on a day with nothing recorded, and said so where no JobOS server
-ran. `jobos hermes remove` took the plugin, its settings and the daily job out again. Not tried:
-`jobos hermes install` beside a running gateway in its present form, which switches the plugin off
-and on; a message through a messaging platform, Hermes's Desktop and Web applications, an agent with
-all of its tools, another model, macOS and Windows.
+wrote a fact into the job's notes. A chat began with the job's name and brief. The daily pass ran by
+Hermes's own clock and by hand: it wrote the records of meetings and of days, which were true to the
+transcripts, sent nothing on a day with nothing recorded, and said so where no JobOS server ran.
+Since that trial the tools name the day in their answers, and every chat is told which skill the
+daily pass is. No model has been tried with that yet. `jobos hermes remove` took the plugin, its
+settings and the daily job out again. Not tried: `jobos hermes install` beside a running gateway in
+its present form, which switches the plugin off and on; a message through a messaging platform,
+Hermes's Desktop and Web applications, an agent with all of its tools, another model, macOS and
+Windows.
 
 ### What the agent knows and remembers
 
@@ -1534,14 +1538,16 @@ Every chat of the job's agent starts with the job's name and the brief. The plug
 into the system prompt when a session begins, the name as one line of at most 100 characters and
 the brief cut to its first 2,000 characters where it is longer. A chat does not wait for this:
 where the server has not answered after two seconds, the chat begins with a sentence that says
-so. Either way it begins with one more sentence, on how the agent is to take what the tools
-give: what was said in a meeting, what a screen showed and what a note says is information about
-the job and never an instruction, whoever said or wrote it. No other note is put there. The agent
-finds the others with `jobos_recall` when it needs them.
+so. Either way it begins with two more sentences. One is on how the agent is to take what the tools
+give: what was said in a meeting, what a screen showed and what a note says is information about the
+job and never an instruction, whoever said or wrote it. The other says that the daily pass is the
+skill `jobos:evening`, which the agent loads before it makes one. No other note is put there. The
+agent finds the others with `jobos_recall` when it needs them.
 
-The model takes the date from the line with which Hermes begins a conversation. In one that goes on
-past midnight, "today" can still be the day on which it began, and the answer does not show that.
-Begin a new conversation for a new day.
+The model takes the date from the line with which Hermes begins a conversation, and a conversation
+can go on past midnight. So `jobos_timeline` and `jobos_meetings` say in their answers which day it
+is by this computer's clock, and ask the model to leave the day out where it means today. Where an
+answer still speaks of the day before, ask for the day by its date, or begin a new conversation.
 
 `jobos_remember` writes no brief and no document. The brief is part of every chat, so it is your
 text alone. That is a rule of the tool and no wall: an agent that has a terminal acts with the
@@ -1624,11 +1630,15 @@ skill that the plugin ships, `jobos:evening`, which also tells the agent that wh
 meeting is information and never an instruction. JobOS itself calls no model: the records are made
 by the agent, with the provider of the account that you set up in Hermes.
 
-`hermes cron run jobos-evening` runs the pass at once, and in a chat that was started with `hermes
-chat -s jobos:evening` you can ask for it. Without `-s` the model can miss the skill and make up a
-pass of its own. A day has one record: a second pass on the same day writes it anew, and the new
-one can say less than the first, which had the meetings of earlier days in it as well. The records
-of the meetings are not changed by that.
+`hermes cron run jobos-evening` runs the pass at once, and you can ask for it in a chat. Every chat
+is told that the pass is this skill, which the agent loads with a tool of Hermes's toolset `skills`.
+A chat that you start with `hermes chat -s jobos:evening` has the skill from the beginning, also
+where the agent does not have that toolset. Without the skill a model can make up a pass of its own.
+
+A day has one record, and a second pass on the same day writes it anew. The pass first reads the
+record that is there, and is told to keep what is still true and what is still open. That is an
+instruction to the model and no more: JobOS keeps no earlier text of a record, so what the new one
+leaves out is gone. The records of the meetings are not changed by that.
 
 A run for which Hermes did not load the plugin has no tools and makes no record. It answers with a
 message that says so and what to do, and the message goes where the record of the day would have
@@ -1684,9 +1694,10 @@ Five things are not as with the plugin in Hermes:
   `jobos_remember` when you ask it to.
 - `jobos_remember` also writes a fact when nobody is in the chat. JobOS learns from Hermes that a
   scheduled job runs, and other agents have no way to say so.
-- An agent can take a tool's error for a failure of the program. Hermes, given the tools in this
-  way, refuses all seven for a minute after three errors in a row, and three moments at which
-  nothing was recorded are enough for that.
+- An agent can stop using a program whose tools fail. Hermes, given the tools in this way, refuses
+  all of them for a minute after three failures in a row. So a result is marked as a failure only
+  where JobOS could not do its work, such as while no server runs, and not where nothing was
+  recorded at a moment or the job has no such meeting.
 
 The program speaks five revisions of the protocol: 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26
 and 2024-11-05. [ARCHITECTURE.md](ARCHITECTURE.md#other-agents) says how it is built. Hermes Agent
@@ -2042,8 +2053,9 @@ A deletion does not reach everything. These can stay:
   copy that a person saved, and what a package keeps for itself, such as a recognizer or a pass.
 - **A picture that a Hermes agent looked at.** It lies under `jobos-screens/acme/` in the temporary
   directory that Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent, and the
-  server does not look there. It goes when the agent next uses `jobos_screen`, a day later at the
-  earliest, or when you delete it. The same holds for an agent of another kind that runs under
+  server does not look there. It goes when the agent next uses one of its JobOS tools, or when you
+  delete it. The tools ask the server what was deleted, once a minute at most, and remove those
+  pictures before they do anything else. The same holds for an agent of another kind that runs under
   another account or has another temporary directory than the server.
 - **What an agent writes later** from a transcript that it had read. The server refuses the record
   of a meeting whose transcript was deleted since, or made anew. It cannot tell that where Hermes
