@@ -2145,39 +2145,51 @@ closed it, and then goes on. A pause of your own stays. Recordings that were set
 computer was paired anew go too, and the question names their job.
 
 A deletion is written down before anything is removed, and nothing of its time is sent from then on,
-except from a volume that was away (the next paragraph). If the command is broken off, as by a
-terminal that is closed, the recorder goes on with the deletion after about a minute and ends the
-pause that the command had made. A stretch up to now then ends at the moment at which you asked, and
-recordings that began later stay. A recording that another program has open, such as a player on
-Windows, cannot be deleted at that moment. The command names it, and the recorder deletes it as soon
-as it is free. Where the recorder itself has not closed its file within twenty seconds, recording
-stays paused until it has. The recorder then deletes the file and records again, and the command
-says how to go on at once.
+except in one rare case, which is named below. If the command is broken off, as by a terminal that
+is closed, the recorder goes on with the deletion after about a minute and ends the pause that the
+command had made. A stretch up to now then ends at the moment at which you asked, and recordings
+that began later stay. A recording that another program has open, such as a player on Windows,
+cannot be deleted at that moment. The command names it, and the recorder deletes it as soon as it is
+free. Where the recorder itself has not closed its file within twenty seconds, recording stays
+paused until it has. The recorder then deletes the file and records again, and the command says how
+to go on at once.
 
 Where the directory of the recordings is not there, as on a volume that is not attached, the
-deletion waits until it is, and the command says so. Attach the volume before the recorder starts
-again. A recorder that can make the directory anew takes the new one for its own. From then on a
-deletion counts as done although the recordings are still on the volume, and `jobos client status`
-says nothing of them. Once the volume is back, the recorder delivers them. A server that has deleted
-that time turns them away, and the computer deletes them. A server that has not, such as one that
-leaves every deletion to its owner, takes them. To prevent that, end the recorder with `jobos client
-stop`, attach the volume, give the command for that time again with `--from` and `--to`, and start
-the recorder again.
+deletion waits until it is, and the command says so. The recorder waits as well: it makes no
+directory in the place of the missing one and records nothing, and `jobos client status` says which
+directory it looks for. Once the directory is there, recording goes on by itself, and the recorder
+deletes what the command was given for, a minute after the command at the earliest.
 
-One stop can be missed. If you end the share of the screen at the desktop's own sign, or in the menu
-bar on macOS, in the few seconds before you give the command or while it is at work, the recorder
-can fail to see that it was you, and it records again once the deletion is done. With GNOME that is
-what usually happens when the command follows within a few seconds. So wait until `jobos client
-status` says that recording is paused before you give the command, or pause it with `jobos client
-pause`.
+A directory that is there is taken for the one of the recordings, also an empty one on the mount
+point of a volume that is away, such as one that an earlier JobOS made. The command then finds
+nothing in it and says that nothing of that time was on this computer. What the volume holds of that
+time is deleted all the same once the volume is back, and none of it is sent before. A server that
+has deleted that time turns it away, and the computer deletes it then. While the server has not
+answered, and for the seven days in which `jobos client status` names a refusal, the computer
+deletes it by itself. What comes back after those days is sent, so attach the volume before they are
+over.
+
+Only their time tells such recordings from others. So if the clock of this computer is set back into
+a deleted stretch, what it records while the clock shows a time in that stretch is deleted as well.
+Where the server has refused the deletion, that ends with those seven days. Where it has deleted the
+stretch, it does not end: the server turns such a recording away whenever it is delivered, and the
+computer deletes it then.
+
+If you end the share of the screen at the desktop's own sign shortly before you give the command or
+while it is at work, that stop is kept. The command says that the share has just ended or that
+recording is paused, and it stays paused until `jobos client resume`. On macOS a stop in the menu
+bar can still be missed in those few seconds, and the computer records again once the deletion is
+done. So wait there until `jobos client status` says that recording is paused before you give the
+command, or pause it with `jobos client pause`.
 
 A server that does not answer is asked again by the recorder until it has deleted the stretch, and
 one that could not remove everything at once until nothing is left. `jobos client status` names
 every deletion that waits for the server or is not finished there, and every stretch of which
-something is still on this computer. It also counts the recordings whose time was deleted on the
-server and which this computer could not delete. The computer hears of such a deletion when it
-delivers. So a recording of that time that is still being written stays here until its five minutes
-are over, and the status says nothing of it until then.
+something is still on this computer. With `--json` it tells a program the same, under `deletions`.
+It also counts the recordings whose time was deleted on the server and which this computer could not
+delete. The computer hears of such a deletion when it delivers. So a recording of that time that is
+still being written stays here until its five minutes are over, and the status says nothing of it
+until then.
 
 The deletions that are not finished are listed in `deletions.json` in the `state` directory. While
 that file is damaged, nothing is sent and no deletion goes on, because nobody can tell what must not
@@ -2186,8 +2198,9 @@ be sent. `jobos client status` says so, and how to go on without the file.
 The server takes a computer's word only for what that computer delivered under its present pairing,
 and only for a stretch that begins within the last 24 hours. So a day that is over goes from the
 computer, and on the server it is the owner's to delete. The command says so, and `jobos client
-status` does for seven days. `client_delete_hours` in `server.json` sets another number of hours,
-and `0` leaves every deletion to the owner of the server:
+status` does for seven days, in which the computer sends nothing of that time either.
+`client_delete_hours` in `server.json` sets another number of hours, and `0` leaves every deletion
+to the owner of the server:
 
 ```
 {"client_delete_hours": 0}
@@ -2228,14 +2241,14 @@ A deletion does not reach everything. These can stay:
   Windows, end the server and delete `server.log`, and `server.log.1` where there is one, in the
   `state` directory. On Linux those lines are in the system's journal.
 
-Both commands were tried in their present form on Debian 13 with GNOME 48 on Wayland, beside a
-recorder that recorded the real screen and sound, and with the server on the same computer. A
-computer took back its last six minutes, the recording that was being written included. It did not
-record for eleven seconds, and the desktop did not ask for the screen again. The owner deleted the
-last four minutes, and three minutes inside one recording, which took the whole recording. Where the
-command was killed while recording was paused for it, and where its terminal was closed, the
-recorder finished the deletion in a little over a minute. A deletion that was asked for while the
-server was ended was carried out once it ran again.
+Both commands were tried on Debian 13 with GNOME 48 on Wayland, beside a recorder that recorded the
+real screen and sound, and with the server on the same computer. A computer took back its last six
+minutes, the recording that was being written included. It did not record for eleven seconds, and
+the desktop did not ask for the screen again. The owner deleted the last four minutes, and three
+minutes inside one recording, which took the whole recording. Where the command was killed while
+recording was paused for it, and where its terminal was closed, the recorder finished the deletion
+in a little over a minute. A deletion that was asked for while the server was ended was carried out
+once it ran again.
 
 Other cases were tried there with something in the place of the real thing. With noise for a
 meeting, and programs for the recognizer and the agent, the meeting lost its transcript and its
@@ -2243,7 +2256,16 @@ record, the agent could not write the record again, and another meeting, of whic
 got a new transcript. A longer copy that had been made of a recording, so that the computer
 delivered it a second time, was turned away. A file that was marked so that the system refused to
 delete it stood in for one that another program has open: the command said that something was left,
-and it went once the mark was gone. The volume that was away was a file system in a file.
+and it went once the mark was gone.
+
+The last changes of `jobos client delete` were tried there afterward, with a real recorder and a
+real share of the screen. In nineteen tries the share was ended at the desktop's sign and the
+command given up to five seconds later, and the stop was kept each time. A screen that was locked
+just before a deletion was not taken for a stop. The volume that was away was a file system in a
+file. Deletions were given while it was away, with a recorder that waited for it and with an empty
+directory in its place, and with a server that deletes at a computer's word, one that does not and
+one that was ended. What the volume held of the deleted time was gone within two minutes after the
+command, and none of it was ever at the server.
 
 The words of the screens in a deleted stretch, recordings of an earlier day, a server with several
 computers, a recording that a program on Windows has open, macOS and Windows have not been tried.
