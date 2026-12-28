@@ -398,7 +398,7 @@ class SignIn(Signing):
                 "Name the plan: jobos hermes sign-in chatgpt, claude or grok."))
             self.world.set(settings={"model.provider": "openrouter"})
             self.assertEqual(self.ends("chatgpt"), (
-                "The agent answers with the provider openrouter now. --yes has it answer on your "
+                "The agent is set to the provider openrouter now. --yes has it answer on your "
                 "ChatGPT plan in its place."))
             self.assertEqual(self.changes(), [])
             self.assertFalse([call for call in self.world.calls() if "auth" in call])
@@ -449,6 +449,17 @@ class SignIn(Signing):
         self.assertNotIn("xAI", self.ends("chatgpt"))
         self.world.play(trial={"status": 2, "completed": False, "says": "Error: no answer"})
         self.assertNotIn("xAI", self.ends("grok"))
+
+    def test_an_agent_that_got_no_answer_is_not_said_to_answer(self):
+        """The plan was set before, so the settings name it still. `account` has asked for them and
+        for the sign-in, and says no more than that."""
+        self.world.set(settings={"model.provider": GROK, "model.default": "grok-4.6"},
+                       logins={GROK: [{"who": WHO}]})
+        self.world.play(trial={"status": 2, "completed": False, "says": "Error: HTTP 403"})
+        self.assertIn("the agent got no answer on it: Error: HTTP 403.", self.ends("grok"))
+        said = self.jobos("account")[1]
+        self.assertIn("is set to your Grok plan, with the model grok-4.6, and is signed in", said)
+        self.assertNotIn("answers", said)
 
     def test_a_sign_in_that_is_refused_says_why_and_how_to_start_anew(self):
         self.world.approve("refused")
@@ -1067,7 +1078,7 @@ class SignOut(Case):
         self.assertIn("has no account set now", self.says())
         self.assertEqual(self.world.settings()["model.provider"], "auto")
         self.is_on("openrouter")
-        self.assertIn("answers with the provider openrouter, as before", self.says("claude"))
+        self.assertIn("is set to the provider openrouter, as before", self.says("claude"))
         self.assertEqual(self.world.settings()["model.provider"], "openrouter")
 
     def test_a_directory_of_the_agents_own_is_named_with_claudes_command(self):
@@ -1122,9 +1133,9 @@ class SignOut(Case):
         self.world.set(logins=SIGNED_IN)
         self.is_on("openrouter")
         self.assertEqual(self.says("chatgpt"), (
-            "is signed out of ChatGPT. It answers with the provider openrouter, as before."))
+            "is signed out of ChatGPT. It is set to the provider openrouter, as before."))
         self.assertEqual(self.says("claude"), (
-            "does not use your Claude plan any more. It answers with the provider openrouter, as "
+            "does not use your Claude plan any more. It is set to the provider openrouter, as "
             f"before. {self.KEPT}"))
         self.assertEqual(self.world.settings()["model.provider"], "openrouter")
 
@@ -1133,8 +1144,31 @@ class SignOut(Case):
             with self.subTest(provider=provider):
                 self.is_on(provider)
                 self.assertEqual(self.says(), (
-                    "is on none of the three plans, so there is nothing to sign out of."))
+                    "is set to none of the three plans, so there is nothing to sign out of."))
         self.assertEqual(self.logouts(), [])
+
+    def test_only_an_agent_that_was_signed_in_is_to_be_signed_in_again(self):
+        """Hermes says that it has signed out also where nobody was signed in and it only changed
+        the setting, so it is asked before."""
+        self.works_for("acme", "second")
+        ended = {"who": WHO, "ended": "the sign-in has ended"}
+        for logins, fails in (([], {}), ([ended], {}), ([{"who": "a-key", "kind": "api_key"}], {}),
+                              ([{"who": WHO}], {"auth status": "Error: the store is locked"})):
+            for name in (None, "second"):
+                with self.subTest(logins=logins, fails=fails, name=name):
+                    self.is_on(CHATGPT, name)
+                    self.world.set(name, logins={CHATGPT: logins})
+                    self.world.play(fails=fails)
+                    self.assertEqual(self.says(*(["--profile", name] if name else []), name=name), (
+                        f"is signed out of ChatGPT and has no account set now. {self.BY_USE} To "
+                        f"sign it in: jobos hermes sign-in{' --profile second' if name else ''}"))
+
+    def test_nor_is_one_whose_own_sign_in_had_ended_beside_that_of_the_default_agent(self):
+        self.world.set(logins=SIGNED_IN)
+        self.world.set("second", logins={CHATGPT: [{"who": WHO, "ended": "it has ended"}]})
+        self.is_on(CHATGPT, "second")
+        self.assertTrue(self.says("--profile", "second", name="second").endswith(
+            "jobos hermes sign-out chatgpt\nTo sign it in: jobos hermes sign-in --profile second"))
 
     def test_what_hermes_says_where_it_does_not_sign_out(self):
         self.is_on(CHATGPT)
@@ -1285,7 +1319,7 @@ class InATerminal(Signing):
         self.world.set(settings={"model.provider": "openrouter"})
         started = self.open("sign-in", "chatgpt", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         _, err = started.communicate(timeout=WAIT)
-        self.assertIn("The agent answers with the provider openrouter now. --yes has it", err)
+        self.assertIn("The agent is set to the provider openrouter now. --yes has it", err)
 
     def world_program(self):
         """The number of the program that waited, which the name of its call ends in."""
@@ -1304,7 +1338,7 @@ class InATerminal(Signing):
     def test_another_provider_is_replaced_only_after_a_yes(self):
         self.world.approve()
         self.world.set(settings={"model.provider": "openrouter"})
-        asks = ("The agent answers with the provider openrouter now. Have it answer on your "
+        asks = ("The agent is set to the provider openrouter now. Have it answer on your "
                 "ChatGPT plan from now on?")
         for answer, status, provider in (("\n", 1, "openrouter"), ("2\n", 1, "openrouter"),
                                          ("1\n", 0, CHATGPT)):
@@ -1412,7 +1446,7 @@ class APage(Signing):
         self.assertEqual((stopped.exception.word, stopped.exception.text), (
             "left", "The agent is left as it was."))
         self.assertEqual(self.voice.heard[-1], ("provider", (
-            "The agent answers with the provider openrouter now. Have it answer on your ChatGPT "
+            "The agent is set to the provider openrouter now. Have it answer on your ChatGPT "
             "plan from now on?")))
 
     @mock.patch.object(accounts, "HERMES_SECONDS", 20)

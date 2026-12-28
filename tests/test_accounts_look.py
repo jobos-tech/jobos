@@ -82,7 +82,8 @@ class Account(Case):
         self.world.set(settings={"model.provider": CLAUDE, "model.default": "sonnet"},
                        plugins={CLAUDE: "enabled"})
 
-    ON_CHATGPT = f"answers on your ChatGPT plan, Plus, as {WHO}, with the model gpt-6-sol. "
+    ON_CHATGPT = ("is set to your ChatGPT plan, Plus, with the model gpt-6-sol, and is signed in "
+                  f"as {WHO}. ")
     LIMITS = "Used of the plan's limits: Session 3%, Weekly 12%."
 
     def test_it_says_which_plan_answers_for_whom_and_how_much_is_used(self):
@@ -92,35 +93,36 @@ class Account(Case):
     def test_a_claude_plan_is_said_with_the_name_that_claudes_program_gives(self):
         self.on_claude()
         self.world.play(windows=[["Session", 3.4], ["Weekly", 12.0], ["Opus week", None]])
-        self.assertEqual(self.says(), f"answers on your Claude plan, Max, as {WHO}, with the "
-                                      f"model sonnet. {self.LIMITS}")
+        self.assertEqual(self.says(), "is set to your Claude plan, Max, with the model sonnet, "
+                                      f"and is signed in as {WHO}. {self.LIMITS}")
 
     def test_of_grok_it_says_that_the_plan_cannot_be_asked(self):
         self.world.set(settings={"model.provider": GROK, "model.default": "grok-4.6"},
                        logins={GROK: [{"who": WHO}]})
-        self.assertEqual(self.says(), f"answers on your Grok plan, as {WHO}, with the model "
-                                      "grok-4.6. xAI does not tell Hermes the plan or its limits.")
+        self.assertEqual(self.says(), "is set to your Grok plan, with the model grok-4.6, and is "
+                                      f"signed in as {WHO}. xAI does not tell Hermes the plan or "
+                                      "its limits.")
         self.assertFalse([call for call in self.world.calls() if "usage" in call])
 
     def test_a_name_that_hermes_made_up_is_not_said(self):
         self.on_chatgpt()
         self.world.set(logins={CHATGPT: [{"who": "openai-codex-oauth-1"}]})
-        self.assertEqual(self.says(), "answers on your ChatGPT plan, Plus, with the model "
-                                      f"gpt-6-sol. {self.LIMITS}")
+        self.assertEqual(self.says(), "is set to your ChatGPT plan, Plus, with the model "
+                                      f"gpt-6-sol, and is signed in. {self.LIMITS}")
 
     def test_the_sign_in_that_hermes_uses_is_the_one_that_is_named(self):
         self.on_chatgpt()
         self.world.set(logins={CHATGPT: [{"who": "one@example.com", "used": False},
                                          {"who": "two words", "used": False},
                                          {"who": "three@example.com", "used": True}]})
-        self.assertIn("as three@example.com, ", self.says())
+        self.assertIn("is signed in as three@example.com. ", self.says())
 
     def test_where_the_two_programs_differ_the_name_is_left_out(self):
         """Hermes has the last word, and what Claude's program says is of another sign-in."""
         self.on_claude(loggedIn=False, email="other@example.com")
         self.world.play(says={"auth status": f"{CLAUDE}: signed in (Claude Pro)"})
-        self.assertEqual(self.says(),
-                         f"answers on your Claude plan, Pro, with the model sonnet. {self.LIMITS}")
+        self.assertEqual(self.says(), "is set to your Claude plan, Pro, with the model sonnet, "
+                                      f"and is signed in. {self.LIMITS}")
 
     def test_of_several_claude_accounts_the_one_in_use_is_named(self):
         self.on_claude()
@@ -129,8 +131,8 @@ class Account(Case):
             "  #1  one@example.com  a folder  signed in\n"
             "  #2  two@example.com  a folder  signed in\n"
             "  Requests use 'two@example.com' until it reaches its plan limit.")})
-        self.assertIn("answers on your Claude plan, as two@example.com, with the model",
-                      self.says())
+        self.assertIn("is set to your Claude plan, with the model sonnet, and is signed in as "
+                      "two@example.com. ", self.says())
 
     def test_an_agent_that_is_signed_out_is_told_how_to_be_signed_in(self):
         for provider, name, word, why in (
@@ -153,14 +155,29 @@ class Account(Case):
     def test_account_says_by_use_for_the_provider_anthropic_and_for_a_stored_api_key(self):
         self.world.set(settings={"model.provider": "anthropic", "model.default": "one"})
         self.assertEqual(self.says(), (
-            "answers with Hermes's provider anthropic. That is charged by use, with a Claude plan "
+            "is set to Hermes's provider anthropic. That is charged by use, with a Claude plan "
             "too: the plan pays only on the other road. To take it: jobos hermes sign-in claude"))
         self.on_chatgpt()
         self.world.set(logins={CHATGPT: [{"who": "openai-codex-key-1", "kind": "api_key"},
                                          {"who": WHO, "used": False}]})
         self.assertEqual(self.says(), (
-            "answers with an API key that is stored for ChatGPT. That is charged by use, with a "
-            "ChatGPT plan too. To take the key out: `hermes auth remove openai-codex 1`"))
+            "is set to your ChatGPT plan, but an API key is stored for it. That is charged by "
+            "use, with a ChatGPT plan too. To take the key out: `hermes auth remove openai-codex "
+            "1`"))
+
+    def test_a_key_of_the_makers_of_a_plan_is_said_to_be_charged_by_use(self):
+        """By every name that Hermes takes for its provider."""
+        for name, word, providers in (
+                ("ChatGPT", "chatgpt", ("openai-api", "openai")),
+                ("Grok", "grok", ("xai", "x-ai", "x.ai", "grok")),
+                ("Claude", "claude", ("anthropic", "claude", "claude-code", "claude-oauth"))):
+            for provider in providers:
+                with self.subTest(provider=provider):
+                    self.world.set(settings={"model.provider": provider, "model.default": "one"})
+                    self.assertEqual(self.says(), (
+                        f"is set to Hermes's provider {provider}. That is charged by use, with a "
+                        f"{name} plan too: the plan pays only on the other road. To take it: "
+                        f"jobos hermes sign-in {word}"))
 
     def test_a_claude_program_that_is_charged_by_use_is_said_to_be_so(self):
         for auth, kind in (({"authMethod": "api_key"}, "an API key"),
@@ -180,7 +197,7 @@ class Account(Case):
     def test_any_other_provider_is_named_and_its_price_is_left_open(self):
         self.world.set(settings={"model.provider": "openrouter", "model.default": "one"})
         self.assertEqual(self.says(), (
-            "answers with the provider openrouter, which is none of the three plans that JobOS "
+            "is set to the provider openrouter, which is none of the three plans that JobOS "
             "knows. What it costs is between you and that provider."))
 
     def test_an_agent_without_a_provider_has_no_account_set(self):
@@ -194,8 +211,13 @@ class Account(Case):
     def test_a_missing_model_is_said_because_the_daily_pass_needs_one(self):
         self.world.set(settings={"model.provider": CHATGPT}, logins=SIGNED_IN)
         self.assertEqual(self.says(), (
-            f"answers on your ChatGPT plan, Plus, as {WHO}. No model is set, so the daily pass "
-            f"does not run: `hermes model` chooses one. {self.LIMITS}"))
+            f"is set to your ChatGPT plan, Plus, and is signed in as {WHO}. No model is set, so "
+            f"the daily pass does not run: `hermes model` chooses one. {self.LIMITS}"))
+        self.world.set(settings={"model.provider": GROK}, logins={GROK: [{"who": WHO}]})
+        self.assertEqual(self.says(), (
+            f"is set to your Grok plan and is signed in as {WHO}. xAI does not tell Hermes the "
+            "plan or its limits. No model is set, so the daily pass does not run: `hermes model` "
+            "chooses one."))
 
     def test_credits_and_extra_usage_are_said_in_hermess_own_words(self):
         self.on_chatgpt()
@@ -216,8 +238,9 @@ class Account(Case):
         self.on_chatgpt()
         self.world.play(fails={"usage": "No account usage available: the fetch failed"})
         self.assertEqual(self.says(), (
-            f"answers on your ChatGPT plan, as {WHO}, with the model gpt-6-sol. How much of the "
-            "plan is used could not be asked: No account usage available: the fetch failed."))
+            "is set to your ChatGPT plan, with the model gpt-6-sol, and is signed in as "
+            f"{WHO}. How much of the plan is used could not be asked: No account usage available: "
+            "the fetch failed."))
         self.world.play(fails={}, says={"usage": "no JSON at all"})
         self.assertIn("could not be asked: no JSON at all.", self.says())
 
@@ -261,7 +284,7 @@ class Account(Case):
         self.assertEqual((status, err), (0, ""))
         first, second = out.strip().split("\n\n")
         self.assertTrue(first.startswith(f"The Hermes agent at {self.home}, which works for acme, "
-                                         "answers on your ChatGPT plan"))
+                                         "is set to your ChatGPT plan"))
         self.assertEqual(second, (
             f"The Hermes agent at {self.world.agent('second')}, which works for acme, has no "
             "account set. It answers with whatever Hermes finds, an API key for example, or not "
@@ -274,8 +297,8 @@ class Account(Case):
         self.world.set("second", settings={"model.provider": CHATGPT}, logins=SIGNED_IN)
         status, out, _ = self.jobos("account", "--profile", "second")
         self.assertEqual(status, 0)
-        self.assertTrue(out.startswith(f"The Hermes agent at {self.world.agent('second')} answers "
-                                       "on your ChatGPT plan"), out)
+        self.assertTrue(out.startswith(f"The Hermes agent at {self.world.agent('second')} is set "
+                                       "to your ChatGPT plan"), out)
         self.assertIn("does not run: `hermes -p second model` chooses one.", out)
         status, out, err = self.jobos("account", "--profile", "third")
         self.assertEqual((status, out), (1, ""))
@@ -350,11 +373,11 @@ class Account(Case):
         key = f"plugins.entries.{CLAUDE}.settings.claude_config_dir"
         self.world.claude(own)
         self.world.set(settings={key: str(own)})
-        self.assertIn(f"as {WHO}, ", self.says())
+        self.assertIn(f"as {WHO}. ", self.says())
         # The one that the program has by itself is not named to it: on a Mac it then looks for
         # the sign-in under another name.
         self.world.set(settings={key: "~/.claude"})
-        self.assertIn("as other@example.com, ", self.says())
+        self.assertIn("as other@example.com. ", self.says())
         self.assertNotIn("CLAUDE_CONFIG_DIR", self.world.noted()[-1]["seen"])
 
 
@@ -410,19 +433,19 @@ class Look(Case):
             found = self.look()
         self.assertEqual(found, {
             "profile": None, "name": "the default agent",
-            "says": f"The agent answers on your ChatGPT plan, Plus, as {WHO}, with the model "
-                    "gpt-6-sol.",
+            "says": "The agent is set to your ChatGPT plan, Plus, with the model gpt-6-sol, and "
+                    f"is signed in as {WHO}.",
             "plans": [
                 {"plan": "chatgpt", "name": "ChatGPT", "state": "answers",
-                 "text": f"Signed in as {WHO}, on the plan Plus. The agent answers on it.",
+                 "text": f"Signed in as {WHO}, on the plan Plus. The agent is set to it.",
                  "used": limits, "besides": [], "button": True,
                  "command": "jobos hermes sign-in chatgpt"},
                 {"plan": "claude", "name": "Claude", "state": "signed_in",
-                 "text": f"Signed in as {WHO}, on the plan Max. The agent does not answer on it.",
+                 "text": f"Signed in as {WHO}, on the plan Max. The agent is not set to it.",
                  "used": limits, "besides": [], "button": True,
                  "command": "jobos hermes sign-in claude"},
                 {"plan": "grok", "name": "Grok", "state": "signed_in",
-                 "text": f"Signed in as {WHO}. The agent does not answer on it.",
+                 "text": f"Signed in as {WHO}. The agent is not set to it.",
                  "used": [], "besides": [], "button": False,
                  "command": "jobos hermes sign-in grok"}]})
 
@@ -495,7 +518,7 @@ class Look(Case):
         self.world.set(settings={"model.provider": CHATGPT}, logins=SIGNED_IN)
         self.world.play(fails={"usage": "the fetch failed"})
         self.assertEqual(self.block("chatgpt")["text"], (
-            f"Signed in as {WHO}. The agent answers on it. How much of the plan is used could not "
+            f"Signed in as {WHO}. The agent is set to it. How much of the plan is used could not "
             "be asked: the fetch failed."))
 
     def test_no_more_than_four_programs_run_side_by_side(self):

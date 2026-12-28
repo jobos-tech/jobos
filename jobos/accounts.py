@@ -94,9 +94,12 @@ WITHOUT_PLAN = {"grok": "xAI does not tell Hermes which plan this is."}
 """The plans of which Hermes cannot ask how much is used or what they are, and what is said of
 each."""
 
-BY_USE = {"anthropic": CLAUDE}
-"""Providers of Hermes that take a sign-in to a plan and are charged by use all the same, each
-with the plan that would pay on its own road."""
+BY_USE = {**dict.fromkeys(("openai-api", "openai"), PLANS["chatgpt"]),
+          **dict.fromkeys(("anthropic", "claude", "claude-code", "claude-oauth"), CLAUDE),
+          **dict.fromkeys(("xai", "x-ai", "x.ai", "grok"), PLANS["grok"])}
+"""Hermes's providers for an API key of the makers of a plan, by every name that Hermes takes for
+them, each with the plan that would pay on its own road. They are charged by use. So is
+`anthropic` where it uses the sign-in of Claude's program."""
 
 KINDS = {"api_key": "an API key", "api_key_helper": "a program that hands out API keys",
          "third_party": "another company's cloud"}
@@ -198,10 +201,10 @@ def add_parsers(actions: argparse._SubParsersAction) -> None:
     sign_in.set_defaults(run=_sign_in)
 
     sign_out = actions.add_parser(
-        "sign-out", help="sign a Hermes agent out of the plan it answers on")
+        "sign-out", help="sign a Hermes agent out of the plan it is set to")
     sign_out.add_argument("plan", metavar="PLAN", nargs="?", choices=list(PLANS),
-                          help="chatgpt, claude or grok (default: the one that the agent answers "
-                               "on)")
+                          help="chatgpt, claude or grok (default: the one that the agent is set "
+                               "to)")
     _add_profile(sign_out, "the agent that `hermes` uses when none is named")
     sign_out.set_defaults(run=_sign_out)
 
@@ -631,8 +634,12 @@ def _where(held: _Held) -> str:
 
 
 def _says(who: str, agent: Agent, now: _Now, held: _Held | None) -> tuple[str, str]:
-    """What an agent answers on, as a sentence about `who`, and how that is changed, where there is
-    something to change. The second ends in a command, so nothing can follow it."""
+    """What an agent is set to and whether it is signed in there, as a sentence about `who`, and
+    how that is changed, where there is something to change. The second ends in a command, so
+    nothing can follow it.
+
+    That the agent answers is said by a sign-in alone, which has asked it. A provider that is set
+    can have no key or refuse the plan, and then the agent is silent."""
     plan = _plan_of(now)
     if not now.provider:
         return (f"{who} has no account set. It answers with whatever Hermes finds, an API key for "
@@ -641,17 +648,17 @@ def _says(who: str, agent: Agent, now: _Now, held: _Held | None) -> tuple[str, s
     to_do = ""
     if now.provider in BY_USE:
         right = BY_USE[now.provider]
-        said = (f"{who} answers with Hermes's provider {now.provider}. That is charged by use, "
-                f"with a {right.name} plan too: the plan pays only on the other road.")
+        said = (f"{who} is set to Hermes's provider {now.provider}. That is charged by use, with "
+                f"a {right.name} plan too: the plan pays only on the other road.")
         to_do = f"To take it: {_command(f'sign-in {right.word}', agent.profile)}"
     elif plan is None or held is None:
-        said = (f"{who} answers with the provider {now.provider}, which is none of the three plans "
+        said = (f"{who} is set to the provider {now.provider}, which is none of the three plans "
                 "that JobOS knows. What it costs is between you and that provider.")
     elif held.state == "signed_in":
-        said = (f"{who} answers on your {plan.name} plan{f', {held.plan}' if held.plan else ''}"
-                f"{f', as {held.who}' if held.who else ''}")
-        said += f"{',' if held.plan or held.who else ''} with the model {now.model}." \
-            if now.model else "."
+        said = (f"{who} is set to your {plan.name} plan{f', {held.plan}' if held.plan else ''}"
+                f"{f', with the model {now.model}' if now.model else ''}"
+                f"{',' if held.plan or now.model else ''} and is signed in"
+                f"{f' as {held.who}' if held.who else ''}.")
         if plan.word in WITHOUT_LIMITS:
             said += f" {WITHOUT_LIMITS[plan.word]}"
     elif held.state == "by_use":
@@ -661,8 +668,8 @@ def _says(who: str, agent: Agent, now: _Now, held: _Held | None) -> tuple[str, s
             said = (f"{who} is set to your {plan.name} plan, but Claude's program is signed in "
                     f"with {held.why}. That is charged by use.{_where(held)}")
         else:
-            said = (f"{who} answers with {held.why} that is stored for {plan.name}. That is "
-                    f"charged by use, with a {plan.name} plan too.")
+            said = (f"{who} is set to your {plan.name} plan, but {held.why} is stored for it. "
+                    f"That is charged by use, with a {plan.name} plan too.")
     elif held.state == "not_told":
         said = (f"{who} is set to your {plan.name} plan. Whether it is signed in could not be "
                 f"asked: {held.why}.")
@@ -776,11 +783,11 @@ def has_button(plan: str) -> bool:
 
 
 def look(agent: Agent) -> dict:
-    """What a page shows of an agent: what it answers on, and for each plan whether it is signed in
+    """What a page shows of an agent: what it is set to, and for each plan whether it is signed in
     and how much of it is used. Nothing is changed by it.
 
     Raises `Stopped` where there is no `hermes` and `HermesFailed` where Hermes does not say what
-    the agent answers with."""
+    the agent is set to."""
     command = hermes_command()
     if command is None:
         raise Stopped("no_hermes", NO_HERMES)
@@ -797,11 +804,11 @@ def _block(agent: Agent, plan: Plan, now: _Now, held: _Held) -> dict:
     """What a page shows of one plan."""
     state, command = held.state, _command(f"sign-in {plan.word}", agent.profile)
     if state == "signed_in":
-        answers = now.provider == plan.provider
-        state = "answers" if answers else state
+        is_set = now.provider == plan.provider
+        state = "answers" if is_set else state
         text = (f"Signed in{f' as {held.who}' if held.who else ''}"
-                f"{f', on the plan {held.plan}' if held.plan else ''}. The agent "
-                f"{'answers' if answers else 'does not answer'} on it.{_untold(held)}")
+                f"{f', on the plan {held.plan}' if held.plan else ''}. The agent is "
+                f"{'' if is_set else 'not '}set to it.{_untold(held)}")
     elif state == "signed_out":
         text = "Not signed in."
     elif state == "not_told":
@@ -846,7 +853,7 @@ class _TooLong(Exception):
 
 
 class _SignIn:
-    """One sign-in, from what the agent answers with now to its first answer on the plan.
+    """One sign-in, from what the agent is set to now to its first answer on the plan.
 
     Nothing of the agent's settings is changed before it is known who is signed in. What is
     written then is taken back where the agent gets no answer on the plan."""
@@ -898,7 +905,7 @@ class _SignIn:
             "sign-in.")
         now = _now(self.asked)
         if now.provider not in ("", self.plan.provider) and not self.voice.choose("provider", (
-                f"The agent answers with the provider {now.provider} now. Have it answer on your "
+                f"The agent is set to the provider {now.provider} now. Have it answer on your "
                 f"{name} plan from now on?")):
             raise Stopped("left", LEFT)
         if self.plan is CLAUDE:
@@ -1441,7 +1448,7 @@ def _which(screen: setup.Terminal, profile: str | None) -> str:
 
 
 def sign_out(agent: Agent, plan: str | None) -> str:
-    """Sign an agent out of a plan, or out of the one that it answers on where `plan` is None, and
+    """Sign an agent out of a plan, or out of the one that it is set to where `plan` is None, and
     return the sentences that say what holds now.
 
     Claude's own program stays signed in: Claude Code uses the same sign-in, and so can every
@@ -1454,23 +1461,26 @@ def sign_out(agent: Agent, plan: str | None) -> str:
     left = PLANS[plan] if plan else _plan_of(_now(asked))
     who = f"The Hermes agent at {agent.home}"
     if left is None:
-        return f"{who} is on none of the three plans, so there is nothing to sign out of."
+        return f"{who} is set to none of the three plans, so there is nothing to sign out of."
+    # Asked before it ends: Hermes says that it signed out also where it only changed the setting.
+    signed_in = (left is not CLAUDE
+                 and _holds_or_why(asked, left, limits=False).state == "signed_in")
     # Agents that have no sign-in of their own use the one of the default agent.
     default = _name(agent) == "default"
-    shared = (default and left is not CLAUDE
-              and any(not hermes._same(each.home, agent.home) for each in _known())
-              and _holds_or_why(asked, left, limits=False).state == "signed_in")
+    shared = (default and signed_in
+              and any(not hermes._same(each.home, agent.home) for each in _known()))
     _log_out(asked, left)
     now = _now(asked)
     said = (f"{who} does not use your {left.name} plan any more" if left is CLAUDE
             else f"{who} is signed out of {left.name}")
     again = ""
     if now.provider:
-        said += f". It answers with the provider {now.provider}, as before."
+        said += f". It is set to the provider {now.provider}, as before."
     else:
         said += (" and has no account set now. Where Hermes finds an API key of yours, it answers "
                  "with that, and that is charged by use.")
-        again = f" To sign it in again: {_command('sign-in', agent.profile)}"
+        again = (f" To sign it in{' again' if signed_in else ''}: "
+                 f"{_command('sign-in', agent.profile)}")
     if left is CLAUDE:
         return said + _claude_stays(asked)
     if shared:
