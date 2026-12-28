@@ -116,16 +116,20 @@ def ring_note(dirs: paths.Dirs) -> Path:
     return dirs.state / "recorder-ring.json"
 
 
-def noted_ring(note: Path | str) -> str | None:
-    """The ring that the file `note` names. None where there is no such file, or none that can be
-    read. Whether a recorder runs there, only the lock on that ring tells: a recorder that was
-    killed leaves its note."""
+def noted(note: Path | str) -> dict[str, str]:
+    """What a recorder has written into the file `note`, each by its whole path: `ring`, the
+    directory that it has claimed, and `root`, the one that its settings named at its start. They
+    differ while it waits for that one. The recorder of an earlier JobOS has written no `root`.
+    Empty where there is no such file, or none that can be read.
+
+    Whether a recorder runs in the ring, only the lock there tells: one that was killed leaves its
+    note."""
     try:
         said = files.read_json(note)
     except OSError:
-        return None
-    ring = said.get("ring") if isinstance(said, dict) else None
-    return ring if isinstance(ring, str) else None
+        return {}
+    found = said if isinstance(said, dict) else {}
+    return {word: found[word] for word in ("ring", "root") if isinstance(found.get(word), str)}
 
 
 def is_claimed(ring: Path | str) -> bool:
@@ -148,9 +152,9 @@ def recorder_dir(dirs: paths.Dirs) -> Path:
     the ring, or the default one, in which a recorder waits while the directory that its settings
     name is not there (`supervisor.Ring`). One that waits and has made no note is found there also
     where they name another directory by now."""
-    noted = noted_ring(ring_note(dirs))
-    if noted is not None and is_claimed(noted):
-        return Path(noted)
+    ring = noted(ring_note(dirs)).get("ring")
+    if ring is not None and is_claimed(ring):
+        return Path(ring)
     named, default = ring_dir(dirs), dirs.data / "ring"
     if named == default or not os.path.isdir(named):
         return default
@@ -167,6 +171,20 @@ def earlier_ring(dirs: paths.Dirs) -> Path | None:
         return None
     status = files.read_json(at / "status.json")
     return None if isinstance(status, dict) and status.get("ring_away") else at
+
+
+def recorder_root(dirs: paths.Dirs) -> Path:
+    """The ring for which the recorder that runs was started, also while it waits for that one.
+    Windows knows the recorder by it (`windows.names`).
+
+    Where the recorder has not noted it, this is the directory that it records into, or the ring
+    that the settings name now. For one that waits that is right as long as they are as they were at
+    its start."""
+    found = noted(ring_note(dirs))
+    ring, root = found.get("ring"), found.get("root")
+    if ring is not None and root is not None and is_claimed(ring):
+        return Path(root)
+    return earlier_ring(dirs) or ring_dir(dirs)
 
 
 def ring_unknown(dirs: paths.Dirs) -> str | None:

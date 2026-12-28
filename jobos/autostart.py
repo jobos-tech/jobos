@@ -1050,13 +1050,13 @@ class _RunKey:
                 raise Failed(f"the server did not end within {running.STOP_SECONDS} seconds")
             return
         # A recorder is asked only while one runs for this copy, and through the event of
-        # this copy's ring, so the recorder of another copy is not ended.
+        # its ring, so the recorder of another copy is not ended.
         if not runs("client"):
             return
         from jobos.client import cli, pairing
         from jobos.client.recorder import windows
 
-        ring = pairing.ring_dir(paths.dirs())
+        ring = pairing.recorder_root(paths.dirs())
         deadline = time.monotonic() + cli.STOP_SECONDS
         while windows.request_stop(ring):
             if time.monotonic() >= deadline:

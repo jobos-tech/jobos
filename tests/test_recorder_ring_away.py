@@ -25,7 +25,7 @@ from jobos import autostart, cli, files, logfile, paths, ring, setup, update
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing, uploader
 from jobos.client import run as client_run
-from jobos.client.recorder import AlreadyRunning, helper_environment, macos_build
+from jobos.client.recorder import AlreadyRunning, helper_environment, macos_build, windows
 from jobos.client.recorder import supervisor as S
 from tests import test_recorder_supervisor as shared
 
@@ -358,7 +358,7 @@ class TheNote(OnAVolume):
         self.note = pairing.ring_note(self.dirs)
 
     def noted(self):
-        return pairing.noted_ring(self.note)
+        return pairing.noted(self.note).get("ring")
 
     def corrected(self):
         """Have the settings name another ring, and return it."""
@@ -381,6 +381,27 @@ class TheNote(OnAVolume):
         self.assertEqual(found, [(str(place), place) for place in (self.default, self.named)])
         self.assertFalse(self.note.exists())
 
+    def test_it_holds_the_ring_of_the_settings_by_its_whole_path_as_well(self):
+        """A program that asks later can run in another directory."""
+        made, found = self.recorder(), []
+        made.cfg["root"] = "a ring that is not there"
+        self.passes(made, lambda: found.append(files.read_json(self.note)))
+        self.assertEqual(found, [{"ring": str(self.default),
+                                  "root": os.path.abspath("a ring that is not there")}])
+
+    def test_one_that_a_killed_recorder_has_left_for_the_same_ring_is_written_anew(self):
+        """It lacks the second word, as the note of an earlier JobOS, or has another name of the
+        directory. This recorder holds the lock there itself."""
+        self.named.mkdir()
+        other_name = os.path.join(self.volume, "ring", "..", "ring")
+        for left in ({"ring": str(self.named)}, {"ring": other_name, "root": other_name}):
+            with self.subTest(left):
+                files.write_json(self.note, left)
+                made, found = self.recorder(), []
+                self.passes(made, lambda: found.append(files.read_json(self.note)))
+                made.lock.close()
+                self.assertEqual(found, [{"ring": str(self.named), "root": str(self.named)}])
+
     def test_the_ring_that_it_names_is_asked_first(self):
         self.named.mkdir()
         made = self.recorder()
@@ -402,10 +423,13 @@ class TheNote(OnAVolume):
         self.named.mkdir()
         made = self.recorder()
         for text in ("", "{", '["ring"]', "{}", '{"ring": 5}', '{"ring": null}',
-                     '{"ring": "/a\\u0000b"}', "\udcff"):
-            with self.subTest(text):
+                     '{"ring": "/a\\u0000b"}', "\udcff", '{"root": "/a"}',
+                     '{"ring": 5, "root": "/a"}', '{"ring": "/a\\u0000b", "root": "/a"}'):
+            with self.subTest(text), mock.patch.object(S, "claimed", wraps=S.claimed) as asked:
                 self.note.write_text(text, encoding="utf-8", errors="surrogateescape")
                 self.assertEqual(pairing.recorder_dir(self.dirs), self.named)
+                self.assertEqual(pairing.recorder_root(self.dirs), self.named)
+                self.assertNotIn(mock.call(""), asked.call_args_list, "the current directory")
         self.note.unlink()
         self.note.mkdir()                       # what no program can read or write as a file
         self.assertEqual(pairing.recorder_dir(self.dirs), self.named)
@@ -477,8 +501,6 @@ class TheNote(OnAVolume):
                     "its next start.")
         self.assertNotIn(sentence, "\n".join(before))
         self.assertEqual(after[1:3], [before[1], f"{sentence} `jobos client stop` ends it."])
-        self.assertEqual(describe.by_other_settings(self.named, Path(self.tmp, "other"), "win32"),
-                         sentence, "`stop` does not find it there")
 
     def test_the_status_says_it_of_no_other_recorder(self):
         """One that waits says by itself which ring it waits for. A name that is not a whole path
@@ -577,6 +599,81 @@ class WhoAsksForTheRecorder(OnAVolume):
             with mock.patch.object(autostart._RunKey, "exists", lambda self: True), \
                     mock.patch.object(logfile, "writer", lambda log: 4711):
                 self.assertTrue(entry.active())
+
+
+class ItsNameOnWindows(OnAVolume):
+    """Windows knows a recorder by the ring that its settings named at its start (`windows.names`).
+    `jobos client stop` and the entry that starts it at login end it by that name."""
+
+    def setUp(self):
+        super().setUp()
+        self.settings(root=self.named)
+        self.other = Path(self.tmp, "other")
+        self.other.mkdir()
+
+    def asks(self):
+        """The rings by which the two ask at this moment, each until the recorder has ended."""
+        rings = []
+        for ends in (lambda: cli.main(["client", "stop"]), autostart._RunKey("client").stop):
+            asked = mock.create_autospec(windows.request_stop, side_effect=[True, False, False])
+            with mock.patch.object(windows, "request_stop", asked), \
+                    mock.patch.object(client_cli, "_system", lambda: "win32"), \
+                    mock.patch.object(autostart, "POLL_SECONDS", 0), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                ends()
+            self.assertGreaterEqual(asked.call_count, 2)
+            rings.append({Path(os.path.abspath(*call.args)) for call in asked.call_args_list})
+        self.assertIn(out.getvalue(), ("", "The recorder has ended.\n"))
+        return rings
+
+    def names(self, root, lacks_the_word=False):
+        """Have the settings name `root` by now, and return `asks`. The note can be that of a
+        recorder of an earlier JobOS, which holds the claimed directory alone."""
+        self.settings(**({} if root is None else {"root": root}))
+        if lacks_the_word:
+            note = pairing.ring_note(self.dirs)
+            files.write_json(note, {"ring": pairing.noted(note)["ring"]})
+        return self.asks()
+
+    def test_one_that_records(self):
+        self.named.mkdir()
+        found = []
+        self.passes(self.recorder(), lambda: found.append(self.names(self.named)),
+                    lambda: found.append(self.names(self.other)),
+                    lambda: found.append(self.names(None)),
+                    lambda: found.append(self.names(self.other, lacks_the_word=True)))
+        self.assertEqual(found, [[{self.named}] * 2] * 4)
+
+    def test_one_that_waits_for_its_ring(self):
+        found = []
+        self.passes(self.recorder(), lambda: found.append(self.names(self.named)),
+                    lambda: found.append(self.names(self.other)),
+                    lambda: found.append(self.names(None)))
+        self.assertEqual(found, [[{self.named}] * 2] * 3)
+
+    def test_one_that_waits_and_has_not_noted_for_which(self):
+        """It is found while the settings are as they were at its start."""
+        found = []
+        self.passes(self.recorder(),
+                    lambda: found.append(self.names(self.named, lacks_the_word=True)),
+                    lambda: found.append(self.names(self.other, lacks_the_word=True)))
+        self.assertEqual(found, [[{self.named}] * 2, [{self.other}] * 2])
+
+    def test_one_that_makes_no_note(self):
+        """The recorder of an earlier JobOS, which records into the default ring."""
+        self.settings()
+        cfg, found = S.load_config(self.file), []
+        cfg.pop("note_path")
+        with mock.patch.object(S, "load_config", return_value=cfg):
+            made = self.recorder()
+        self.passes(made, lambda: found.append(self.names(self.other)))
+        self.assertEqual(found, [[{self.default}] * 2])
+
+    def test_none_that_was_killed(self):
+        S.claim(str(self.other)).close()
+        files.write_json(pairing.ring_note(self.dirs),
+                         {"ring": str(self.other), "root": str(self.other)})
+        self.assertEqual(pairing.recorder_root(self.dirs), self.named)
 
 
 @unittest.skipUnless(os.name == "posix", "Windows ends a recorder through a named event")

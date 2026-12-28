@@ -248,13 +248,11 @@ def from_another(status: dict, installed: str | None) -> bool:
     return installed is not None and status.get("jobos") != installed
 
 
-def by_other_settings(at: object, named: object, system: str = sys.platform) -> str:
+def by_other_settings(at: object, named: object) -> str:
     """What is said of a recorder that runs in the ring `at` while the settings name the ring
-    `named`, because they were changed after its start. On Windows `jobos client stop` asks the
-    recorder of the ring that they name now, so it is not said there that it ends this one."""
-    said = (f"It was started before its settings were changed, and its ring is {at}. It takes "
-            f"{named}, which they name now, at its next start.")
-    return said if system == "win32" else f"{said} `jobos client stop` ends it."
+    `named`, because they were changed after its start."""
+    return (f"It was started before its settings were changed, and its ring is {at}. It takes "
+            f"{named}, which they name now, at its next start. `jobos client stop` ends it.")
 
 
 def lines(status: object, now: float, system: str = sys.platform, entry: bool = False,

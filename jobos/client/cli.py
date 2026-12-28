@@ -566,7 +566,7 @@ def _status(args: argparse.Namespace) -> int:
         # One that waits says by itself which ring it waits for.
         at = pairing.recorder_dir(dirs)
         if os.path.realpath(at) != os.path.realpath(named):
-            print(describe.by_other_settings(at, named, _system()))
+            print(describe.by_other_settings(at, named))
     if found["paused"]:
         print(describe.PAUSED_FOR_A_DELETION if deletions.pauses(pairing.whose_pause(dirs))
               else describe.PAUSED)
@@ -775,10 +775,11 @@ def _stop(args: argparse.Namespace) -> int:
     if _system() == "win32":
         # Windows has no signal one program can send another. The recorder waits on a named
         # event instead, which exists for as long as the recorder runs. The name is that of
-        # this ring, so the recorder of another copy of JobOS in the session is not asked.
+        # its ring, so the recorder of another copy of JobOS in the session is not asked. It is
+        # looked up once, because the recorder's note of it is gone before the program ends.
         from jobos.client.recorder import windows
 
-        ring = pairing.ring_dir(dirs)
+        ring = pairing.recorder_root(dirs)
         found = False
         while windows.request_stop(ring):
             found = True

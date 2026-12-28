@@ -1224,25 +1224,31 @@ class Ring:
         log(self.logfh, f"the ring is {'gone' if waits else 'there'}: {self.cfg['root']}")
 
     def note(self) -> None:
-        """Keep the note of the ring that this recorder has claimed. By it the commands find the
-        recorder also once the settings name another ring (`pairing.recorder_dir`).
+        """Keep the note of the ring that this recorder has claimed, and of the one that it was
+        started for (`pairing.noted`). By it the commands find the recorder also once the settings
+        name another ring (`pairing.recorder_dir`, `pairing.recorder_root`).
 
         The note of another recorder that runs is left. That one was started before the settings
         were changed, and nothing else leads to it. This one makes its own once that one has ended,
         and is found by the settings until then. A note that cannot be written is tried again in
         the next pass.
         """
-        path, mine = self.cfg.get("note_path"), os.path.abspath(self.at)
-        noted = pairing.noted_ring(path) if path else mine
-        if noted == mine or noted is not None and pairing.is_claimed(noted):
+        path = self.cfg.get("note_path")
+        if not path:
+            return
+        mine = {"ring": os.path.abspath(self.at), "root": os.path.abspath(self.cfg["root"])}
+        found = pairing.noted(path)
+        ring = found.get("ring")
+        if found == mine or ring is not None and pairing.is_claimed(ring) and (
+                os.path.realpath(ring) != os.path.realpath(self.at)):   # that lock is this one's
             return
         with contextlib.suppress(OSError):
-            files.write_json(path, {"ring": mine})
+            files.write_json(path, mine)
 
     def forget(self) -> None:
         """Remove the note of this recorder, which ends."""
         path = self.cfg.get("note_path")
-        if path and pairing.noted_ring(path) == os.path.abspath(self.at):
+        if path and pairing.noted(path).get("ring") == os.path.abspath(self.at):
             with contextlib.suppress(OSError):
                 files.remove(path)
 
