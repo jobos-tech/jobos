@@ -5,7 +5,7 @@
 
 import { SAYS, byId, copier, empty, joined, line, lines, make, ordered, put, quoted, sentence,
          worded } from "./common.js";
-import { when } from "./clock.js";
+import { when, whose } from "./clock.js";
 
 /* How many events of the job's readers are listed, the newest. */
 const EVENTS = 10;
@@ -62,6 +62,9 @@ let again = null;
 /* Whether nothing was asked for yet since the view came into sight. */
 let fresh = true;
 
+/* Whose clock the times in the view go by. */
+let clock = null;
+
 /* The task that is open, by its number as the address writes it. */
 let opened = null;
 
@@ -98,6 +101,10 @@ export function init(given) {
    its number, however the address writes it: 012 is 12. */
 export function show(words) {
   const task = /^\d{1,15}$/.test(words.task || "") ? String(Number(words.task)) : null;
+  if (clock !== whose()) {
+    clock = whose();
+    emptied();
+  }
   if (fresh || task !== opened) {
     fresh = false;
     sought = task;
@@ -113,18 +120,22 @@ export function leave(over) {
   fresh = true;
   left += 1;
   if (over) {
-    opened = null;
-    sought = null;
-    listed = {};
-    shown = [];
-    whole = null;
-    empty(byId("open"));
-    empty(byId("failing"));
-    empty(byId("events"));
-    byId("reported").hidden = true;
-    byId("awaited").textContent = "";
-    byId("unopened").textContent = "";
+    emptied();
   }
+}
+
+function emptied() {
+  opened = null;
+  sought = null;
+  listed = {};
+  shown = [];
+  whole = null;
+  empty(byId("open"));
+  empty(byId("failing"));
+  empty(byId("events"));
+  byId("reported").hidden = true;
+  byId("awaited").textContent = "";
+  byId("unopened").textContent = "";
 }
 
 /* Asking for them */

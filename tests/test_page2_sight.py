@@ -38,7 +38,7 @@ RECT = """
       return { window: innerWidth, view: [root.clientWidth, root.clientHeight], moved: scrollY,
                play: rect("play"), picture: rect("picture"), player: rect("player"),
                screen: rect("screen"), trouble: rect("trouble"), head: rect("screen-head"),
-               row: rect("views"), title: rect("title"), day: rect("day"),
+               row: rect("views"), title: rect("title"), clock: rect("clock"), day: rect("day"),
                names: all("#bars .computer").map(lies), bars: all("#bars .bar").map(lies),
                hours: all("#bars .hours").map(lies)[0],
                natural: [picture.naturalWidth, picture.naturalHeight] };
@@ -178,6 +178,18 @@ class WithoutMoving:
                 self.assertGreater(step["day"]["bottom"], step["title"]["top"])
                 self.assertLess(max(step["title"]["bottom"], step["day"]["bottom"]),
                                 step["bars"][0]["top"])
+
+    def test_whose_clock_it_is_stands_between_the_title_and_the_day_and_takes_no_height(self):
+        """In a window that is not as wide it stands under the title."""
+        for name in self.NAMES:
+            step = self.step(name)
+            line, title, day = step["clock"], step["title"], step["day"]
+            with self.subTest(step=name):
+                self.assertGreater(line["height"], 0)
+                self.assertLess(title["right"], line["left"])
+                self.assertLess(line["right"], day["left"])
+                self.assertGreaterEqual(line["top"], min(title["top"], day["top"]) - 0.5)
+                self.assertLessEqual(line["bottom"], max(title["bottom"], day["bottom"]) + 0.5)
 
     def test_a_name_is_beside_its_bar_and_the_bars_and_the_hours_are_in_one_line(self):
         for name in self.NAMES:
@@ -454,6 +466,7 @@ class Narrow(Sized):
         step = self.step("alone")
         self.in_sight(step, "head", "picture", "play")
         self.whole(step)
+        self.assertLessEqual(step["title"]["bottom"], step["clock"]["top"])
         self.assertLess(step["picture"]["width"], step["screen"]["width"] - 20,
                         "try a lower window")
         self.assertLessEqual(step["names"][0]["bottom"], step["bars"][0]["top"])

@@ -34,8 +34,8 @@ SIZES = {
     "clock.js": 11_000,
     "common.js": 10_000,
     "index.html": 5_000,
-    "page.css": 16_000,
-    "page.js": 30_000,
+    "page.css": 17_000,
+    "page.js": 32_000,
     "tasks.js": 21_000,
     "timeline.js": 28_000,
 }

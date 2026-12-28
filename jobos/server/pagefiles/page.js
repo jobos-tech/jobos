@@ -18,6 +18,7 @@
    moment and a task each have an address that can be kept. */
 
 import { SAYS, Trouble, byId, empty, joined, make, put, reveal, sentence } from "./common.js";
+import { chosen, whose } from "./clock.js";
 
 /* The views of the page, in the order of the row of links. The section of the view NAME is the
    element `view-NAME`. `words` are the words of the address that belong to the view, and to no
@@ -31,7 +32,11 @@ import { SAYS, Trouble, byId, empty, joined, make, put, reveal, sentence } from 
                  a text for each of its words, or null
    leave(over)   another view is chosen. With `over` the job or the sign-in has ended as well:
                  empty the section and forget everything. A view that was left before is told
-                 this too, because its section still holds what it showed */
+                 this too, because its section still holds what it showed
+
+   Every time in a view is by the clock of the job. When the job gets another one, the view that is
+   shown is left and shown anew, and any other one finds it so when it comes into sight again. So
+   `show` leaves no time standing that was written by another clock. `whose` tells them apart. */
 const VIEWS = [
   { name: "timeline", label: "Timeline", file: "./timeline.js", words: ["day", "client", "at"],
     lasting: ["day"] },
@@ -273,6 +278,7 @@ function signedOut() {
   byId("choose").hidden = true;
   byId("reads").hidden = true;
   row.hidden = true;
+  put(byId("clock"), "");
   put(byId("full"), "");
   say(SAYS.unauthorized);
 }
@@ -327,7 +333,7 @@ async function begin() {
   byId("reads").hidden = signed.changes;
   say("");
   try {
-    await renew();
+    taken(await listed());
   } catch (found) {
     say(sentence(found));
     return;
@@ -352,9 +358,22 @@ function named(slug) {
   })[0];
 }
 
-/* Ask for the jobs, and give the person those to choose from. */
-async function renew() {
-  state.jobs = (await (await ask("jobs")).json()).jobs;
+/* Go by the clock of the job that is shown, and say under the title whose clock that is. */
+function clocked() {
+  chosen(named(state.job));
+  put(byId("clock"), whose());
+}
+
+/* Ask for the jobs. */
+async function listed() {
+  return (await (await ask("jobs")).json()).jobs;
+}
+
+/* These are the jobs from now on, and the person gets them to choose from. Where the one that is
+   shown has another time zone by now, the page goes by it, and the view is left and shown anew. */
+function taken(jobs) {
+  const before = state.job && named(state.job).zone;
+  state.jobs = jobs;
   const select = byId("job");
   empty(select);
   state.jobs.forEach(function (job) {
@@ -367,6 +386,11 @@ async function renew() {
   }
   /* One job needs no list to choose from. */
   select.hidden = byId("job-label").hidden = state.jobs.length < 2;
+  if (state.job && named(state.job).zone !== before) {
+    left(state.view, false);
+    clocked();
+    show(state.job, state.view, state.words);
+  }
 }
 
 /* A view whose file is missing or damaged, or whose functions raise an error, says so in the place
@@ -492,15 +516,21 @@ function given(view) {
       return state.changes;
     },
 
-    /* The job that is shown. */
+    /* The job that is shown. Its `zone` is null where it has none. */
     job: function () {
       const job = named(state.job);
-      return { slug: job.slug, name: job.name, zone: job.zone || null };
+      return { slug: job.slug, name: job.name, zone: job.zone };
     },
 
-    /* Ask for the jobs again. */
+    /* Ask for the jobs again, and go by the time zone that this job has by then. The page takes the
+       answer also where the view was left before it came. A view that was not left goes on behind
+       its `await` once the page has done so, even where it was shown anew for that: `during` hears
+       of the answer before `taken` does. */
     renew: function () {
-      return during(view.stay.signal, renew());
+      const jobs = listed();
+      const heard = during(view.stay.signal, jobs);
+      jobs.then(taken, function () { });
+      return heard.then(function () { });
     },
 
     /* Write this view's words into the address: all of them, because one that is missing, null or
@@ -610,18 +640,21 @@ function ended() {
 /* Show a job in a view. `words` are those of all views. */
 function show(job, view, words) {
   const before = state.view;
-  const other = job !== state.job;
-  if (other) {
+  if (job !== state.job) {
     ended();
+    state.job = job;
+    clocked();
   } else if (view !== before) {
     left(before, false);
   }
-  state.job = job;
   state.view = view;
   state.words = words;
   byId("job").value = job;
   const asked = turn;
-  if (other || view !== before) {
+  const first = !view.stay;
+  /* The view was not in sight, or it was left to be shown anew. */
+  const comes = first || view.stay.signal.aborted;
+  if (comes) {
     views.forEach(function (one) {
       one.section.hidden = one !== view;
       if (one === view) {
@@ -639,8 +672,7 @@ function show(job, view, words) {
   if (before && view !== before) {
     byId("title").focus();
   }
-  const first = !view.stay;
-  if (first || view.stay.signal.aborted) {
+  if (comes) {
     view.stay = new AbortController();
   }
   if (first) {
@@ -652,7 +684,7 @@ function show(job, view, words) {
   });
   called(view, "show", own);
   /* The view may have asked by itself. */
-  if ((other || view !== before) && turn === asked) {
+  if (comes && turn === asked) {
     look();
   }
 }

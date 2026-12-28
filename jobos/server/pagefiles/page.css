@@ -763,7 +763,7 @@ main {
   main > *,
   #view-timeline > * {
     grid-column: 1 / -1;
-    grid-row: 4;
+    grid-row: 5;
     min-width: 0;
   }
 
@@ -785,8 +785,12 @@ main {
     grid-column: 2;
   }
 
-  #said {
+  #clock {
     grid-row: 3;
+  }
+
+  #said {
+    grid-row: 4;
   }
 }
 
@@ -812,6 +816,23 @@ main {
 
   .views a {
     padding-block: 0.25rem;
+  }
+
+  /* Whose clock it is stands between the title and the choice of the day, and takes no height. */
+  main {
+    grid-template-columns: auto minmax(8rem, 1fr) auto;
+  }
+
+  #clock {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 0;
+    padding-bottom: 0.125rem;
+    line-height: 1.2;
+  }
+
+  #view-timeline .days {
+    grid-column: 3;
   }
 
   /* One line, so that the picture below keeps its place under four bars. */

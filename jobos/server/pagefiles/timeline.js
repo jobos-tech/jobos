@@ -6,7 +6,7 @@
    to a moment can be kept. */
 
 import { SAYS, Trouble, byId, drawn, empty, make, reveal, sentence } from "./common.js";
-import { dayOf, hour, longDay, minute, moved, startOf, time } from "./clock.js";
+import { dayOf, hour, longDay, minute, moved, startOf, time, whose } from "./clock.js";
 
 /* A key that is held down moves the moment many times a second, and each picture is cut
    by a program that the server starts. So the picture is asked for once the moment has
@@ -38,7 +38,8 @@ let page = null;
 
 const state = {
   fresh: true,          /* whether nothing was asked for yet since the view came into sight */
-  day: null,            /* the day shown, as YYYY-MM-DD on this computer's calendar */
+  clock: null,          /* whose clock the times in the view go by */
+  day: null,            /* the day shown, as YYYY-MM-DD by that clock */
   start: 0,             /* its first second and the first of the next day, since 1970 */
   end: 0,
   clients: {},          /* the pairings of the job, by identifier */
@@ -136,6 +137,10 @@ async function load(day, client, at) {
   state.start = startOf(day);
   state.end = startOf(moved(day, 1));
   quiet();
+  if (state.clock !== whose()) {
+    state.clock = whose();
+    byId("shown").hidden = true;
+  }
   byId("day").value = day;
   page.title(longDay(day));
   /* In the name of the tab the day is short. */
