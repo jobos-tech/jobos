@@ -6,7 +6,9 @@ The recorder's own passes run here, with its writers and their way to end a prog
 are only pretended, and so is what macOS answers."""
 
 import signal
+import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from jobos import files
@@ -64,7 +66,8 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
         return [one for one in self.programs if one.command[0] != self.cfg["ffmpeg"]]
 
     def passes(self, *happens):
-        """Have the recorder make a pass before each of `happens`, and end after the last."""
+        """Have the recorder make a pass before each of `happens`, and end after the last. The
+        waits are those of its own module alone: `files.patiently` waits as well, on Windows."""
         happens = list(happens)
 
         def sleeps(seconds):
@@ -77,7 +80,7 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
 
         before = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
         try:
-            with mock.patch.object(S.time, "sleep", sleeps), \
+            with mock.patch.object(S, "time", SimpleNamespace(**{**vars(time), "sleep": sleeps})), \
                     mock.patch.object(S.subprocess, "Popen", self.popen):
                 self.assertEqual(self.made.run(), 0)
         finally:

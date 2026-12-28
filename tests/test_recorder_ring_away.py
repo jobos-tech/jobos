@@ -67,7 +67,8 @@ class OnAVolume(shared.Case):
 
     def passes(self, made, *happens):
         """Have the recorder make a pass before each of `happens`, which is called while the
-        recorder waits for the next one. After the last it ends. No program is started."""
+        recorder waits for the next one. After the last it ends. No program is started. The waits
+        are those of its own module alone: `files.patiently` waits as well, on Windows."""
         happens = list(happens)
 
         def waits(seconds):
@@ -90,7 +91,8 @@ class OnAVolume(shared.Case):
         try:
             # The clock stands inside a period of the ring. At the end of one the recorder would
             # begin new files.
-            with mock.patch.object(S.time, "sleep", waits), \
+            with mock.patch.object(S, "time", types.SimpleNamespace(
+                    **{**vars(time), "sleep": waits})), \
                     mock.patch.object(S, "now", lambda: shared.T0 + 10.0), \
                     mock.patch.object(S, "PASS_SECONDS", 0.25), \
                     mock.patch.object(S.Writer, "start", starts), \
@@ -618,6 +620,8 @@ class ItsNameOnWindows(OnAVolume):
             asked = mock.create_autospec(windows.request_stop, side_effect=[True, False, False])
             with mock.patch.object(windows, "request_stop", asked), \
                     mock.patch.object(client_cli, "_system", lambda: "win32"), \
+                    mock.patch.object(client_cli, "time", types.SimpleNamespace(
+                        **{**vars(time), "sleep": lambda _seconds: None})), \
                     mock.patch.object(autostart, "POLL_SECONDS", 0), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 ends()
