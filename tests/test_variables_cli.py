@@ -517,23 +517,25 @@ class Set(CommandCase):
                          "db_host differs from DB_HOST in dev by its capitals alone, and Windows "
                          "takes the two for one")
 
-    def test_a_value_that_a_terminal_may_have_cut_is_refused(self):
-        """Linux hands over 4,095 bytes of a line and drops the rest of it without a word. macOS
-        hands over 1,023 of a line that was full, once a character of it is deleted."""
-        for system, most in (("linux", 4_095), ("darwin", 1_023), ("freebsd14", 4_095)):
-            cut = ("the terminal may not have handed over the whole value, because it takes no "
-                   f"more than {most:,} bytes of a line: put the value into a file and name that "
-                   "with --file")
+    def test_a_value_of_more_than_512_bytes_cannot_be_typed(self):
+        """A terminal hands over 4,095 bytes of a longer line on Linux and 1,023 on macOS, and
+        fewer where something was deleted from it. None of these looks other than a whole value."""
+        words = ("set", "acme", "DB_HOST", "--replace")
+        for system in ("linux", "darwin"):
             with self.subTest(system=system), self.windows(False), mock.patch.object(
                     variables_cli, "sys", mock.Mock(wraps=sys, platform=system)):
-                for value in ("x" * most, "\u4e2d" * (most // 3), "x" * 5_000):
-                    self.assertEqual(self.refused("set", "acme", "DB_HOST", typed="",
-                                                  hidden=value), cut)
-                for value in ("x" * (most - 1), "\u4e2d" * (most // 3 - 1) + "xx"):
-                    self.printed("set", "acme", "DB_HOST", "--replace", typed="", hidden=value)
-                    self.assertEqual(self.held(environment="default")[0], value)
+                for whole in ("x" * 512, "\u4e2d" * 170 + "xx"):
+                    self.printed(*words, typed="", hidden=whole)
+                    self.assertEqual(self.held(environment="default")[0], whole)
+                for value in ("x" * 513, "\u4e2d" * 171, "x" * 1_022, "x" * 1_023, "x" * 4_094,
+                              "x" * 4_095, "x" * 5_000):
+                    self.assertEqual(self.refused(*words, typed="", hidden=value), (
+                        "a value of more than 512 bytes cannot be typed or pasted here, because a "
+                        "terminal can cut a long line without a word: put it into a file and name "
+                        "that with --file"))
+                    self.assertEqual(self.held(environment="default")[0], whole)
         with self.windows(True):
-            self.printed("set", "acme", "DB_HOST", "--replace", typed="", hidden="x" * 12_288)
+            self.printed(*words, typed="", hidden="x" * 12_288)
         self.assertEqual(self.held(environment="default")[0], "x" * 12_288)
         # A line that is cut within a character of several bytes is no text any more, and neither
         # is one that a terminal wrote in another encoding.
@@ -1165,13 +1167,14 @@ class Help(CommandCase):
         self.assertEqual(self.paragraphs()[1:4], [self.WHO, self.AGENT, self.USE])
         self.assertEqual(self.paragraphs("run")[1], self.USE)
 
-    def test_the_help_of_set_says_how_much_of_a_typed_value_a_terminal_hands_over(self):
+    def test_the_help_of_set_says_how_long_a_value_can_be_that_is_typed_and_why(self):
         with mock.patch.dict(os.environ, {"COLUMNS": "80"}):
             self.assertEqual(self.paragraphs("set")[1], (
-                "A terminal hands over no more than 4,095 bytes of a typed value on Linux and "
-                "1,023 on macOS, where it then takes no key, not even Enter, until a character "
-                "is deleted or the question is ended with Ctrl-C: a longer value goes in with "
-                "--file."))
+                "On Linux and macOS a value of up to 512 bytes can be typed or pasted, and a "
+                "longer one goes in with --file. A terminal there hands over only part of a long "
+                "line without a word: 4,095 bytes on Linux and 1,023 on macOS. One of macOS takes "
+                "no key any more, not even Enter, once a line has 1,024 bytes, until a character "
+                "is deleted or the question is ended with Ctrl-C."))
 
     def test_no_line_of_the_help_is_wider_than_a_terminal(self):
         with mock.patch.dict(os.environ, {"COLUMNS": "80"}):
@@ -1471,7 +1474,7 @@ class AtATerminal(CommandCase):
             self.types(termios.tcgetattr(self.terminal)[6][termios.VERASE].decode() + "\n")
         self.until("--file\n")
         self.assertEqual(self.ends(), 1)
-        self.assertIn("jobos: the terminal may not have handed over the whole value",
+        self.assertIn("jobos: a value of more than 512 bytes cannot be typed or pasted here",
                       self.shown.replace("\n", " ").replace("  ", " "))
         self.assertNotIn("xxx", self.shown)
         self.assertIsNone(self.held())

@@ -40,13 +40,11 @@ break behind it."""
 IMPORT_BYTES = 4 * 1024 * 1024
 """How much a file to import may hold."""
 
-LINE_BYTES = 4095
-"""How much of a line a terminal of Linux hands over. It drops what is typed beyond that, without a
-word."""
-
-MAC_LINE_BYTES = 1023
-"""The same for macOS. A longer line takes no key there, Enter neither. Once a character of it is
-deleted, Enter hands over this much."""
+TYPED_BYTES = 512
+"""How many bytes a value may have that is typed or pasted at the question, except on Windows, where
+each key is read by itself. A terminal hands over only part of a long line, without a word: 4,095
+bytes on Linux and 1,023 on macOS, and fewer where something was deleted from a line that was full.
+A part looks like a whole value, so the number is far below both."""
 
 NARROWED = ("Other accounts of this computer could read the directory of the records. It is closed "
             "to them now, because values lie in it.")
@@ -141,10 +139,12 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
 
     setting = env_actions.add_parser(
         "set", help="set a variable, whose value is asked for or read from a file",
-        description=f"A terminal hands over no more than {LINE_BYTES:,} bytes of a typed value on "
-                    f"Linux and {MAC_LINE_BYTES:,} on macOS, where it then takes no key, not even "
-                    "Enter, until a character is deleted or the question is ended with Ctrl-C: a "
-                    "longer value goes in with --file.")
+        description=f"On Linux and macOS a value of up to {TYPED_BYTES} bytes can be typed or "
+                    "pasted, and a longer one goes in with --file. A terminal there hands over "
+                    "only part of a long line without a word: 4,095 bytes on Linux and 1,023 on "
+                    "macOS. One of macOS takes no key any more, not even Enter, once a line has "
+                    "1,024 bytes, until a character is deleted or the question is ended with "
+                    "Ctrl-C.")
     setting.says = ("this takes a job, the name of a variable and the options above, and no value: "
                     "the list of running programs and the history of a shell would keep it. Leave "
                     "the value out to be asked for it, or name a file that holds it with --file")
@@ -513,13 +513,10 @@ def _typed(name: str) -> str:
     except UnicodeDecodeError:
         raise ValueError("what was typed did not arrive as text: put the value into a file and "
                          "name that with --file") from None
-    # A line that was full and from which more was deleted is shorter than this. It cannot be told
-    # from a whole value here.
-    most = MAC_LINE_BYTES if sys.platform == "darwin" else LINE_BYTES
-    if len(value.encode("utf-8", "surrogatepass")) >= most and not files.WINDOWS:
-        raise ValueError("the terminal may not have handed over the whole value, because it takes "
-                         f"no more than {most:,} bytes of a line: put the value into a file and "
-                         "name that with --file")
+    if len(value.encode("utf-8", "surrogatepass")) > TYPED_BYTES and not files.WINDOWS:
+        raise ValueError(f"a value of more than {TYPED_BYTES} bytes cannot be typed or pasted "
+                         "here, because a terminal can cut a long line without a word: put it into "
+                         "a file and name that with --file")
     # Windows hands over a character beyond the first 65,536 in two halves, which are joined here.
     return value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
 
