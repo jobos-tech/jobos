@@ -1582,25 +1582,28 @@ place and is named in the address. A button under it dismisses it, which a secon
 confirm, within three seconds and not within the first half second, so that a double click does not.
 A reader whose last delivery failed is named above the list, and where no reader has delivered for
 the job, the view says so. The view of the settings has a field for each setting of the job, and
-under them the newest 20 lines of the record of changes. The view of the computers says of each one
-whose pairing is in force what it does now, and has the commands that can be typed for it. While the
-server takes no recordings for want of room, a sentence above every view says so.
+under them the newest 20 lines of the record of changes. The view of the variables has a card for
+each environment of the job, with a line for each variable, and under the cards the fields of a new
+one. The view of the computers says of each one whose pairing is in force what it does now, and has
+the commands that can be typed for it. While the server takes no recordings for want of room, a
+sentence above every view says so.
 
-The page is an HTML file, two style sheets and a script in several modules, which are shipped with
-the package and need no build step. It loads nothing else, and what it shows it asks the server for.
-A server reads these files when it starts and answers with them until it ends. An update replaces
-the installed ones under a server that runs, and a newer page expects answers that the older server
-does not give.
+The page is an HTML file, style sheets and a script in several modules, which are shipped with the
+package and need no build step. It loads nothing else, and what it shows it asks the server for. A
+server reads these files when it starts and answers with them until it ends. An update replaces the
+installed ones under a server that runs, and a newer page expects answers that the older server does
+not give.
 
 `page.js` is the entry module: it signs in, asks the server, writes the address and has the player.
-No other file has the key or sends a request. `timeline.js`, `tasks.js`, `settings.js` and
-`computers.js` are the views. Each exports `init`, `show` and `leave`, and gets from `page.js` one
-object with all that it may call. `common.js` has what several files use, and `clock.js` alone reads
-a clock and writes times. A further view is a file with those three functions, an entry in `VIEWS`,
-its addresses in `ADDRESSES`, a line in `page.FILES` and an empty section in `index.html`. Rules of
-style that no other view has go into a style sheet of its name, as `computers.css` is. A view whose
-file is missing says so in its place, and so does one in which a function fails, whether that is one
-of the three or one that it gave to be called later. The other views go on without it.
+No other file has the key or sends a request. `timeline.js`, `tasks.js`, `settings.js`,
+`computers.js` and `variables.js` are the views. Each exports `init`, `show` and `leave`, and gets
+from `page.js` one object with all that it may call. `common.js` has what several files use, and
+`clock.js` alone reads a clock and writes times. A further view is a file with those three
+functions, an entry in `VIEWS`, its addresses in `ADDRESSES`, a line in `page.FILES` and an empty
+section in `index.html`. Rules of style that it alone needs stand in a style sheet of its name, as
+in `computers.css` and `variables.css`, with a line in `page.FILES` and a link in `index.html`. A
+view whose file is missing says so in its place, and so does one in which a function fails, whether
+that is one of the three or one that it gave to be called later. The other views go on without it.
 
 While its tab is in front, the page asks once a minute for the open tasks of the job and for the
 computers, and gives the answer to the view that is shown. That view is given the keys too, but for
@@ -1655,6 +1658,23 @@ setting was changed since, the view takes what is there now but for what was typ
 press sends that with the new revision. The one thing that the view refuses itself is a time zone
 that the browser does not know.
 
+The view of the variables has a value on the page only while the person has asked to see it,
+because the page can stand on a screen that is recorded. The list, which it asks for once a minute
+and after each change, has none. Show asks for one value and opens it under its line, until the
+button is pressed again, the list says another revision of the variable, its fields for a change
+are opened, or the view is left. Copy hands the value from the server's answer to the clipboard and
+puts it into no element, also where the browser refuses. A new value is typed into a field of the
+kind for passwords, which takes one line. No kind of field hides several lines in every browser. So
+the field for these shows them, opens at a press of its own, and has a sentence above it that says
+so, with the command that reads the value from a file. Like the view of the settings this one has
+no bounds of its own. A change and a removal send the revision that the person was shown. Where the
+variable has another one by then, the server refuses, and the view asks for the list again, says
+when the variable was changed, and keeps what was typed. No earlier value is kept anywhere, so the
+view asks before one takes the place of another and before a variable is removed. None of the
+buttons that show, copy or change something takes a press in the half second after another one, so
+the second half of a double click does nothing. When the view is left, all that was shown or typed
+in it is forgotten.
+
 What stands after the `#` of the address names the job, the view and the words of all views, such as
 the day, the moment and the open task. A moment without a day is shown in the last hours where it
 lies in them, and on its own day otherwise. A view writes its own words and leaves the others as
@@ -1687,11 +1707,11 @@ and a ticket that is refused leaves the tab signed out.
 
 A key is good for twelve hours. It opens what stands on one of two lists in `jobos/server/page.py`
 and nothing else: `READS`, what the page may read, with `GET`, and `CHANGES`, what it may ask with
-`POST`. Both lists hold more than the page uses today. The search of the screens, how far these are
-read, and a job's variables are there for views that it does not have yet. The key is kept in the
-tab and not in a cookie, because a cookie belongs to a host and not to a port: every other program
-that serves a page on the same computer would be sent it. The server holds tickets and keys in
-memory alone, as their SHA-256, so none outlives the server's process.
+`POST`. `READS` holds more than the page uses today: the search of the screens and how far these
+are read are there for a view that it does not have yet. The key is kept in the tab and not in a
+cookie, because a cookie belongs to a host and not to a port: every other program that serves a
+page on the same computer would be sent it. The server holds tickets and keys in memory alone, as
+their SHA-256, so none outlives the server's process.
 
 `CHANGES` has five entries: a task is dismissed, a job's settings are set or cleared, a variable of
 a job is set, one is removed, and the value of one is asked for. The last changes nothing. It stands
@@ -2359,7 +2379,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Signing an agent in to a plan | built: `jobos hermes sign-in`, `account` and `sign-out` for ChatGPT, Claude and Grok; tried on Debian 13 with Xfce, with a stock Hermes Agent 1.1.1 and without an account: the address and the code for ChatGPT and for Grok came within seconds, in a terminal and as a program runs the command; a sign-in that was canceled left the settings and the sign-ins of every agent as they were, and one that nobody approved ended after fifteen minutes; without Claude's program the command named the line that installs it; and before the last change to their words, `account` and `sign-out` were tried for agents that were not signed in; everything else is tested with stand-ins for Hermes and for Claude's program; not yet tried: a sign-in that is approved, with the question to the agent and what is written into its settings, Claude's program, the installation of its plugin by the command, a real SSH session, and anything on macOS or Windows |
 | Other agents | `jobos mcp JOB`: the plugin's tools for an agent that speaks the Model Context Protocol over standard input and output, in five of its revisions from 2024-11-05 to 2026-07-28, with the picture of the screen in the answer, and with the job's name, its description, the person's names and the brief at the opening or in `server/discover`; built, and tested on Linux by a program that speaks with it through pipes beside a real server; tried on Debian 13 with Xfce with Hermes Agent 1.1.1 as the agent, which speaks 2026-07-28: its model used the seven tools that there were then through the program, and none has used the two newer ones, `jobos_activity` and `jobos_search`, and the answers did not differ in substance from those by the plugin; that only a failure of JobOS is marked as an error, that the tools go by the clock of the job, and that the opening has the description and the names came after that and have not been tried with an agent; no other agent has used it, an older revision has been spoken by the tests alone, and nothing of it has been tried on macOS or Windows |
 | Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it, opens a task in place and dismisses it; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
-| Changes on the page | built: a list of what the page may change, with the checks of each change; a sign-in that changes nothing, whose page has no control that would; the record of what was changed, with `jobos server changes`; the page dismisses a task and sets a job's settings, and the list has a job's variables besides, for a view that is not built; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands: a task dismissed with the mouse and with the keyboard, its line in the record, settings saved with the mouse and with the keyboard, and in one tab after they were changed in another, and the address of `jobos server page --read-only` opened in the same tab; in Safari on macOS 27.2 the page signed in and dismissed a task when a script pressed the button as it was before a double click stopped confirming, and after the sign-in that only reads the same script sent no request and the task stayed open; not yet clicked by a person in a window, and not yet tried on Windows or through a forwarded port |
+| Changes on the page | built: a list of what the page may change, with the checks of each change; a sign-in that changes nothing, whose page has no control that would; the record of what was changed, with `jobos server changes`; the page dismisses a task, sets a job's settings, and adds, changes and removes its variables; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands: a task dismissed with the mouse and with the keyboard, its line in the record, settings saved with the mouse and with the keyboard, and in one tab after they were changed in another, a variable added, changed and removed with the mouse, and changed in one tab after it was changed in another, and the address of `jobos server page --read-only` opened in the same tab; in Safari on macOS 27.2 the page signed in and dismissed a task when a script pressed the button as it was before a double click stopped confirming, and after the sign-in that only reads the same script sent no request and the task stayed open; not yet clicked by a person in a window, and not yet tried on Windows or through a forwarded port |
 | A job's settings and its clock | built: the time zone, the description and the names of a job are set, shown and cleared by `jobos server job` and in a view of the server's page, and the server answers requests for them and for the job's clock; the page, the commands of a job and the agent's tools go by that clock, and a chat of the agent begins with the description and the names; the commands were tried on Debian 13 beside a real server, with records made for the test, for a zone of the system's database whose clock never changes and for one around the two days of a year on which its clock changes; the page was tried there in Chrome 159 and Firefox ESR 153 without a window; the tools were asked by scripts there, beside a real server and through `jobos mcp`; not yet tried: Hermes or a model with any of that, Safari and Edge, an installation that brings `tzdata`, and anything on Windows or macOS |
-| Environment variables | in part: the server keeps them for each environment of a job, with four requests and the commands of `jobos server env`; tried on Debian 13 by scripts, with a real server and without one, and at a terminal at which a script typed: a value that was typed was not shown, and one of more than 512 bytes was refused, also where the terminal had cut it; a program that `run` started found the values as they were set, ended with a status of its own and by Ctrl-C; and a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; on macOS 27.2 on Apple silicon the tests of the commands pass, in which `run` starts programs and a script types at a terminal; on Windows 11, in a virtual machine, the tests of the commands pass too, and `run` starts programs in them, but the tests at a terminal do not run there; not yet tried: a command that a person types at a terminal window on macOS or at a console on Windows, Ctrl-C in a console on Windows while `run` waits, and an agent that uses them; no view of the page, and no tool of an agent that reads a value |
+| Environment variables | built: the server keeps them for each environment of a job, with four requests, the commands of `jobos server env` and a view of the server's page; tried on Debian 13 by scripts, with a real server and without one, and at a terminal at which a script typed: a value that was typed was not shown, and one of more than 512 bytes was refused, also where the terminal had cut it; a program that `run` started found the values as they were set, ended with a status of its own and by Ctrl-C; and a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; on macOS 27.2 on Apple silicon the tests of the commands pass, in which `run` starts programs and a script types at a terminal; on Windows 11, in a virtual machine, the tests of the commands pass too, and `run` starts programs in them, but the tests at a terminal do not run there; the view was tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, beside a real server and its commands: a value that was typed there was shown, copied and pasted as it was typed, was changed in one tab after another tab had changed it, was removed, and stood in no line of the server's log; not yet tried: a command that a person types at a terminal window on macOS or at a console on Windows, Ctrl-C in a console on Windows while `run` waits, an agent that uses them, the view in a window and in any other browser, and whether a browser offers to keep what is typed into its field for a value; no tool of an agent reads a value |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; not yet tried with an agent on macOS or Windows |

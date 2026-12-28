@@ -581,13 +581,16 @@ jobos server page
 ```
 
 prints an address that opens the server's page in a browser on the same computer, and `jobos
-server page --open` hands it to that computer's browser. The page shows one job in four views, and a
-link under its head leads to each. Timeline shows the last twelve hours or one day: a bar for each
-computer, on which you see what was recorded, where the computer played sound and which meetings
-there were, the screen at any moment, the recording played from there with its sound, and the
-transcript of a meeting beside the player ([Meetings and transcripts](#meetings-and-transcripts)).
-Tasks shows what awaits your answer. Computers says what each computer does now. Settings shows what
-you have set for the job and lets you change it ([What you set for a job](#what-you-set-for-a-job)).
+server page --open` hands it to that computer's browser. The page shows one job in several views,
+and a link under its head leads to each. Timeline shows the last twelve hours or one day: a bar for
+each computer, on which you see what was recorded, where the computer played sound and which
+meetings there were, the screen at any moment, the recording played from there with its sound, and
+the transcript of a meeting beside the player ([Meetings and
+transcripts](#meetings-and-transcripts)). Tasks shows what awaits your answer. Environment
+variables lists the variables of the job, shows a value when you ask for it, and lets you change
+them ([The variables of a job](#the-variables-of-a-job)). Computers says what each computer does
+now. Settings shows what you have set for the job and lets you change it ([What you set for a
+job](#what-you-set-for-a-job)).
 
 The page opens on the last twelve hours, so the call of an evening is still there after midnight.
 The first hour of a day has its date under it. From there the left arrow leads to yesterday and the
@@ -682,9 +685,10 @@ address and leave `--open` out: a browser that is started with an address shows 
 accounts until the page has used it.
 
 Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
-Nothing can be changed with that sign-in. The page says "reads only" beside its name then. In the
-place of the button Dismiss it shows the command that dismisses the task, and Settings shows what is
-set as text.
+With that sign-in nothing can be changed and no value of a variable can be read. The page says
+"reads only" beside its name then. In the place of the button Dismiss it shows the command that
+dismisses the task, Settings shows what is set as text, and Environment variables has the names and
+the descriptions alone.
 
 ```
 jobos server changes acme
@@ -714,14 +718,14 @@ the player. In Chrome on macOS all of this but the meeting was tried. In that Fi
 computer that was paired several times, the keys of a bar, an older link to a moment, and a
 recording that plays on into the next one were tried as well, before the repair that leaves a key
 with Alt, Ctrl or the command key to the browser. What the page has gained since has run without a
-window only, in Chrome and in Firefox on Debian 13 and against recordings and tasks that were made
-for the test: a recording that plays on over a new pairing, the views and their addresses, the clock
-of a job, the view Settings, the button Dismiss, the sign-in that only reads, the last twelve hours,
-the high blocks, the keys `j` and `k`, and the view Computers, beside which a real recorder of a
-test picture was paused, resumed and stopped. In Safari on macOS 27.2 the page signed in, and the
-button as it was before its last change dismissed a task when a script pressed it. Nobody has
-clicked it in a window yet, and none of this was tried on Windows. The page has not been tried
-through a forwarded port.
+window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks and variables that
+were made for the test: a recording that plays on over a new pairing, the views and their
+addresses, the clock of a job, the views Settings and Environment variables, the button Dismiss,
+the sign-in that only reads, the last twelve hours, the high blocks, the keys `j` and `k`, and the
+view Computers, beside which a real recorder of a test picture was paused, resumed and stopped. In
+Safari on macOS 27.2 the page signed in, and the button as it was before its last change dismissed
+a task when a script pressed it. Nobody has clicked it in a window yet, and none of this was tried
+on Windows. The page has not been tried through a forwarded port.
 
 ## Meetings and transcripts
 
@@ -1422,7 +1426,8 @@ chat has begun with the description and the names. None of this has been tried o
 
 The server can also keep the environment variables of a job: the passwords, keys, addresses and
 settings that its programs read. Each belongs to an environment of the job: to Default, or to one
-that you name, such as `dev` or `prod`. The server's page has no view for them yet.
+that you name, such as `dev` or `prod`. You set and read them with commands, or in a view of the
+server's page.
 
 ```
 jobos server env set acme DB_PASSWORD --env dev
@@ -1463,6 +1468,21 @@ Behind `--` stands the program that `run` starts, with everything that it is giv
 environment too, and the job's value wins over one that is there. The exit status is the program's.
 A program that is not found ends the command with 127, and one that does not start with 126.
 
+The view Environment variables of the server's page ([Looking at a day](#looking-at-a-day)) shows
+no value until you ask for one, because the page can stand on a screen that is recorded. It has a
+card for each environment with the names and the descriptions of its variables, the day on which
+each was changed last, and which of them are empty. Copy puts a value on the clipboard without
+showing it. Show opens it under its line, until you press Hide or Change, the variable is changed
+somewhere else, or you leave the view. A browser can refuse to let the page copy, and the line says
+so then.
+
+Below the cards you add a variable, and Change and Remove stand in the line of each. The page asks
+before a value takes the place of another and before a variable is removed. Where a command or
+another tab was faster, nothing is changed: the page shows what is there now, and you decide again.
+The field for a value is one for a password, so the browser hides what you type, and it takes one
+line. The field for several lines shows what you type, and says so before you begin. What you typed
+and did not save is gone when you leave the view.
+
 These can read a value: every program that runs under your account, and so an agent that has a
 terminal or can read files; whoever holds the owner token of this server, which a pass of a package
 that you installed is given; a program that you start with `run`, and what that program starts
@@ -1489,7 +1509,8 @@ Know what protects a value before you put one there
 - **A value that you replace or remove is taken out of the file,** and no earlier one is kept. A
   copy of the file that was made before still has it. While another program reads the records the
   old value can stay beside them, until the next change of a value, the next deletion or the next
-  start of the server. `jobos server env list` says so for as long as that is the case.
+  start of the server. `jobos server env list` says so for as long as that is the case, and so
+  does the view, unless the sign-in only reads.
 - **A backup of `data` holds your passwords and keys.** Keep it where nobody else can read it.
 
 The commands were tried on Debian 13 by scripts, beside a real server and without one, and at a
@@ -1497,6 +1518,11 @@ terminal at which a script typed. On macOS 27.2 their tests pass. On Windows 11,
 machine, they pass too, and `run` starts programs in them; the tests at a terminal do not run there,
 so no value has been typed at a console on Windows, and no `run` has been ended there with Ctrl-C.
 No person has typed one of the commands on macOS or on Windows, and no agent has used them.
+
+The view was tried on Debian 13 in Chrome and in Firefox without a window, beside a real server and
+its commands: a variable was added, shown, copied, changed in one tab after another tab had changed
+it, and removed. Nobody has used it in a window yet. Whether a browser offers to keep what you type
+into the field for a value, as it does with passwords, is not known.
 
 ## More computers
 
@@ -2119,10 +2145,10 @@ gives an agent tell it neither a value nor the name of a variable, and neither d
 begins with. An agent that runs commands under your account can run those of `jobos server env` all
 the same, as you can. What they print goes to its AI provider then: names with `list`, values with
 `get` and `dotenv`, and with `run` whatever the program prints. A browser is given a value only
-with a sign-in that may change something. With one that only reads (`jobos server page
---read-only`) it can get the list of the variables, with their descriptions and without a value.
-The page asks for neither so far. With either sign-in it shows the names of the variables that were
-added, changed or removed, in the list of changes under Settings.
+with a sign-in that may change something, and the page asks for one only when you press Copy or
+Show. With a sign-in that only reads (`jobos server page --read-only`) it gets the list of the
+variables, with their descriptions and without a value. With either sign-in the list of changes
+under Settings has the names of the variables that were added, changed or removed.
 
 Transcripts are made on the server's computer, by the recognizer that is installed there.
 `faster-whisper` works on that computer's processor. The first transcript fetches the model from
