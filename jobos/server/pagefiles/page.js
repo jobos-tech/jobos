@@ -40,11 +40,13 @@ import { chosen, whose } from "./clock.js";
 const VIEWS = [
   { name: "timeline", label: "Timeline", file: "./timeline.js", words: ["day", "client", "at"],
     lasting: ["day"] },
-  { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] }
+  { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
+  { name: "settings", label: "Settings", file: "./settings.js", words: [], lasting: [] }
 ];
 
-/* Every address this script asks the server for. At the first a ticket is exchanged for a key, and
-   at `close` a key that may change something closes a task. A key reads all the others. */
+/* Every address this script asks the server for. At the first a ticket is exchanged for a key. At
+   `close` a key that may change something closes a task, and at `save` it saves settings of a job.
+   A key reads all the others. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -57,7 +59,10 @@ const ADDRESSES = {
   tasks: "/v1/owner/jobs/{job}/tasks",
   task: "/v1/owner/jobs/{job}/tasks/{task}",
   reader: "/v1/owner/jobs/{job}/reader",
-  close: "/v1/owner/jobs/{job}/tasks/{task}/close"
+  close: "/v1/owner/jobs/{job}/tasks/{task}/close",
+  settings: "/v1/owner/jobs/{job}/settings",
+  save: "/v1/owner/jobs/{job}/settings",
+  changes: "/v1/owner/jobs/{job}/changes"
 };
 
 /* The name under which the storage of this tab keeps the key. */
@@ -139,6 +144,7 @@ function noted() {
   views.forEach(function (one) {
     one.link.href = written(state.job, one, state.words);
   });
+  setting.href = viewOf("settings").link.href;
   const text = written(state.job, state.view, state.words);
   if (location.hash === known && known !== text) {
     try {
@@ -358,10 +364,19 @@ function named(slug) {
   })[0];
 }
 
-/* Go by the clock of the job that is shown, and say under the title whose clock that is. */
+/* The link to the settings in the line that says that a job has no time zone (`noted`). */
+const setting = make("a", "", "Set it");
+
+/* Go by the clock of the job that is shown, and say under the title whose clock that is. Where the
+   job has no time zone, and this sign-in may give it one, the line leads to where that is done. */
 function clocked() {
-  chosen(named(state.job));
-  put(byId("clock"), whose());
+  const job = named(state.job);
+  const line = byId("clock");
+  chosen(job);
+  put(line, whose());
+  if (!job.zone && state.changes) {
+    line.append(" ", setting);
+  }
 }
 
 /* Ask for the jobs. */

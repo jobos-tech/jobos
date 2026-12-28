@@ -328,6 +328,7 @@ class Chosen(Clocked):
     """The clock of the job that is chosen, in a browser on another one."""
 
     ZONES = {"behind": NOBODYS_ZONE, "none": None, "unknown": "Nowhere/Town", "utc": "UTC"}
+    NAMES = {"UTC": True, NOBODYS_ZONE: True, NOBODYS_ZONE.lower(): True, "Nowhere/Town": False}
 
     STEPS = """
     const at = /*AT*/;
@@ -377,11 +378,18 @@ class Chosen(Clocked):
       seen.chosen[name] = says(at);
     });
     seen.text = [String(at), at + ".250"].map(says);
+    seen.knows = Object.fromEntries(/*NAMES*/.map(function (name) {
+      return [name, clock.knows(name)];
+    }));
+    clock.chosen({ slug: "globex", name: "globex", zone: zones.behind });
+    seen.browsers = [clock.ownZone(), clock.zones().length > 300];
+    Intl.supportedValuesOf = undefined;
+    seen.none = clock.zones();
     """
 
     @classmethod
     def given(cls):
-        return {"AT": AT, "ZONES": cls.ZONES, "BEHIND": BEHIND}
+        return {"AT": AT, "ZONES": cls.ZONES, "BEHIND": BEHIND, "NAMES": list(cls.NAMES)}
 
     def says(self, name, **wanted):
         seen = self.seen["chosen"][name]
@@ -403,6 +411,11 @@ class Chosen(Clocked):
         for name in ("none", "unknown"):
             with self.subTest(zone=name):
                 self.says(name, **self.seen["own"])
+
+    def test_it_says_which_zones_the_browser_knows_and_which_is_its_own(self):
+        """Whichever job was chosen. An older browser lists no names."""
+        self.assertEqual(self.seen["knows"], self.NAMES)
+        self.assertEqual((self.seen["browsers"], self.seen["none"]), (["UTC", True], []))
 
     def test_it_says_whose_clock_it_is(self):
         self.assertEqual({name: seen["whose"] for name, seen in self.seen["chosen"].items()}, {

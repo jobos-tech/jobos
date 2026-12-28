@@ -31,11 +31,12 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # beyond its line writes the new number there, so that somebody notices when the page grows. No
 # line has room in advance.
 SIZES = {
-    "clock.js": 11_000,
+    "clock.js": 12_000,
     "common.js": 10_000,
     "index.html": 5_000,
     "page.css": 18_000,
     "page.js": 32_000,
+    "settings.js": 12_000,
     "tasks.js": 21_000,
     "timeline.js": 29_000,
 }
@@ -278,13 +279,10 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("session"), "/v1/page/session")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = ("/v1/owner/jobs/acme/search", "/v1/owner/jobs/acme/text",
-                 "/v1/owner/jobs/acme/changes",
-                 "/v1/owner/jobs/acme/settings",
                  "/v1/owner/jobs/acme/variables",
                  )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
-            "/v1/owner/jobs/acme/settings",
             "/v1/owner/jobs/acme/variables",
             "/v1/owner/jobs/acme/variables/remove",
             "/v1/owner/jobs/acme/variables/value",

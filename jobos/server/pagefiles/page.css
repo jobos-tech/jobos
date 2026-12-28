@@ -61,7 +61,9 @@ h2,
 h3,
 p,
 ul,
-ol {
+ol,
+dl,
+dd {
   margin: 0;
 }
 
@@ -73,7 +75,8 @@ ol {
 
 button,
 select,
-input {
+input,
+textarea {
   color: inherit;
   font: inherit;
 }
@@ -163,7 +166,9 @@ input {
 
 .choose select,
 .days input,
-.days button {
+.days button,
+.field input[type="text"],
+.field textarea {
   min-height: 2.75rem;
   padding: 0 0.75rem;
   border: 1px solid var(--line);
@@ -186,7 +191,9 @@ input {
 
 .days button:hover,
 .choose select:hover,
-.days input:hover {
+.days input:hover,
+.field input[type="text"]:hover,
+.field textarea:hover {
   border-color: var(--ink);
 }
 
@@ -255,6 +262,10 @@ h2 {
   color: var(--muted);
   font-size: 0.9375rem;
   text-wrap: pretty;
+}
+
+.hint a {
+  color: inherit;
 }
 
 /* The bars: one row to a computer, and the hours of the day under them. A bar is drawn
@@ -763,6 +774,44 @@ h3 {
 
 .events li {
   padding: 0.125rem 0;
+}
+
+/* A field: its label over it, or beside a box, and under it the sentence that says what it is for.
+   On a page that only reads its value stands there as text. */
+
+.field {
+  max-width: 46rem;
+  margin-top: 1.25rem;
+}
+
+.field:first-child {
+  margin-top: 0;
+}
+
+h2 + * > .field:first-child {
+  margin-top: 0.75rem;
+}
+
+.field label,
+.field dt {
+  font-weight: 600;
+}
+
+.field input[type="text"],
+.field textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding-block: 0.5rem;
+}
+
+.field .quiet {
+  margin-top: 0.5rem;
+}
+
+.field .value {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 main {

@@ -1,11 +1,11 @@
 /* What every file of the page's script uses: functions that make, fill and order elements, that
-   have a button copy a text, and that word what the server refused. They ask the server for
-   nothing and know nothing of a view.
+   have a button copy a text or say what it did, and that word what the server refused. They ask the
+   server for nothing and know nothing of a view.
 
    Whatever came from a recording, a computer, a transcript or a chat is put into the page as
    text, through textContent, and never as markup. */
 
-/* For how many milliseconds a button says that it has copied. */
+/* For how many milliseconds a button says that it did what it is for. */
 const MOMENT = 2000;
 
 /* The sentences of the page. Those that go by a word of the server are what `sentence` says of a
@@ -190,7 +190,27 @@ export function reveal(last) {
   last.scrollIntoView({ block: "nearest" });
 }
 
-/* Copying */
+/* Buttons that say what they did */
+
+/* Gives a function that has a button say for a moment that it `did` what it is for, and with false
+   takes that back at once. `aloud` gets `words` for a screen reader meanwhile (`page.aloud`). */
+export function teller(button, did, words, aloud) {
+  const label = button.textContent;
+  let resting = null;
+  function rest() {
+    clearTimeout(resting);
+    button.textContent = label;
+    aloud("");
+  }
+  return function (done) {
+    rest();
+    if (done) {
+      button.textContent = did;
+      aloud(words);
+      resting = setTimeout(rest, MOMENT);
+    }
+  };
+}
 
 /* Write a text to the clipboard, from which nothing in the page's script reads. */
 function copy(text) {
@@ -210,26 +230,15 @@ function selected(element) {
   selection.addRange(range);
 }
 
-/* Have a button copy the text of `source`. The button says for a moment that it did, and `aloud`
-   gets the same for a screen reader (`page.aloud`). Where the browser does not let the page copy,
-   the page says so in `denied` and selects the text, for the person to copy it. */
+/* Have a button copy the text of `source`, and say so. Where the browser does not let the page
+   copy, the page says that in `denied` and selects the text, for the person to copy it. */
 export function copier(button, source, denied, aloud) {
-  const label = button.textContent;
-  let clicks = 0;
+  const told = teller(button, "Copied", SAYS.copied, aloud);
   button.addEventListener("click", function () {
-    const click = ++clicks;
-    button.textContent = label;
+    told(false);
     denied.textContent = "";
-    aloud("");
     copy(source.textContent).then(function () {
-      button.textContent = "Copied";
-      aloud(SAYS.copied);
-      setTimeout(function () {
-        if (click === clicks) {
-          button.textContent = label;
-          aloud("");
-        }
-      }, MOMENT);
+      told(true);
     }, function () {
       denied.textContent = SAYS.not_copied;
       selected(source);

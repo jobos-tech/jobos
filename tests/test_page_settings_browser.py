@@ -1,4 +1,5 @@
-"""The page goes by the clock of the job that is shown, in a headless Chrome.
+"""The page goes by the clock of the job that is shown, and its view of the job's settings changes
+them, in a headless Chrome.
 
 The browser of these tests is on UTC, and the job's clock is that of the one zone that a test may
 name (`NOBODYS_ZONE`), twelve hours behind it. So no time of the job is the same by both, and the
@@ -8,7 +9,9 @@ it write each moment by both zones, in the forms of the page (`WRITES`).
 How the clock reckons is held by `tests/test_page_clock_browser.py`, whose stand-in has the browser
 show a made-up clock for that zone where the hours of a day are looked at. The page is driven as in
 `tests/test_page_views_browser.py`. The steps change settings beside the page with a request of the
-test's own, which writes them as a command does.
+test's own, which writes them as a command does. The words of the view that the server has too, as
+the sentence under a setting and what a line of the record of changes says, are held against the
+server's.
 
 Where no Chrome is found, or the one found does not start, the tests are skipped.
 """
@@ -18,8 +21,10 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-from jobos.server import app, clock
+from jobos.server import app, changes, changes_cli, clock, tasks_cli
+from jobos.server.job_settings import KINDS
 from tests.clock_case import CASES, NOBODYS_ZONE, Hour, signed
+from tests.test_job_settings import READING, SWITCH
 from tests.test_page2_bars import DAY
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
@@ -32,7 +37,7 @@ AT = DAY + 8 * HOUR + 15 * 60       # 2026-03-14 08:15 UTC, and 20:15 of the day
 UNKNOWN = "Nowhere/Town"            # a zone that the browser does not know
 
 BY_THE_JOB = f"Times are acme's clock ({NOBODYS_ZONE})."
-WITHOUT = "Times are this browser's clock: {} has no time zone yet."
+WITHOUT = "Times are this browser's clock: {} has no time zone yet. Set it"
 NOT_KNOWN = f"Times are this browser's clock, because it does not know the time zone {UNKNOWN}."
 
 WRITES = """
@@ -61,13 +66,23 @@ class Settled(Viewed):
 
     BEGIN = WRITES + """
     const ZONE = /*ZONE*/;
-    /* The requests of the page: the last word of each address, with what it asks for. */
+    /* The requests of the page: the last word of each address, with what it asks for, and the body
+       of each that changes something. */
     const asked = [];
+    const sent = [];
     let hold = null;
-    window.fetch = function (address, more) {
+    /* What a request waits for before its answer is given, by the last word of its address. */
+    let late = {};
+    window.fetch = async function (address, more) {
       const url = new URL(address, location.href);
       asked.push([url.pathname.split("/").pop(), Object.fromEntries(url.searchParams)]);
-      return hold ? new Promise(function () { }) : real.call(window, address, more);
+      if (more && more.method === "POST") {
+        sent.push(JSON.parse(more.body));
+      }
+      const waits = late[url.pathname.split("/").pop()];
+      const answer = hold ? new Promise(function () { }) : real.call(window, address, more);
+      await waits;
+      return answer;
     };
     async function command(settings, job) {
       const answer = await real.call(window, "/v1/owner/command", {
@@ -127,7 +142,7 @@ class Settled(Viewed):
 
     @classmethod
     def sent(cls, name, data):
-        if name in ("timeline.js", "tasks.js"):
+        if name in ("timeline.js", "tasks.js", "settings.js"):
             data += (f"\nwindow.handed = Object.assign(window.handed || {{}}, "
                      f"{{ {name[:-3]}: function () {{ return page; }} }});\n").encode()
         return data
@@ -272,6 +287,11 @@ class Whose(Settled):
       seen[slug] = day();
     }
     seen.writes = [ZONE, "UTC"].map(function (zone) { return writes(/*AT*/, zone).minute; });
+    const link = byId("clock").querySelector("a");
+    seen.inks = [getComputedStyle(link).color, getComputedStyle(byId("clock")).color];
+    await after(function () { link.click(); });
+    seen.led = [byId("title").textContent, document.activeElement.id, words()];
+    await chosen("Timeline");
     window.fetch = async function () {
       return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
     };
@@ -293,6 +313,13 @@ class Whose(Settled):
     def test_a_job_without_a_zone_says_that_the_times_are_the_browsers(self):
         self.assertEqual(self.seen["globex"]["clock"], WITHOUT.format("globex"))
         self.browsers("globex")
+
+    def test_the_line_of_a_job_without_a_zone_leads_to_its_settings(self):
+        """Like the links of the row it keeps the words of the other views, and the keyboard's place
+        goes with it. It has the ink of its line."""
+        self.assertEqual(self.seen["led"], ["globex, Settings", "title", {
+            "job": "globex", "view": "settings", "day": "2026-03-14"}])
+        self.assertEqual(*self.seen["inks"])
 
     def test_a_zone_that_the_browser_does_not_know_leaves_the_page_on_the_browsers_clock(self):
         self.assertEqual(self.seen["beta"]["clock"], NOT_KNOWN)
@@ -612,6 +639,667 @@ class HoursInALargeWindow(Hours, Sized):
 
     WINDOW = (1500, 1500)
     LINED = 1
+
+
+class InSettings(Settled):
+    """A page that shows the view of the settings, and steps that read it, type in it and save."""
+
+    START = "job=acme&view=settings"
+    REACHED = """
+    await begun();
+    await until("the settings", function () {
+      return document.querySelector("#view-settings .field");
+    });
+    await sleep(300);
+    const OWNER = { headers: { Authorization: "Bearer owner-token-for-tests" } };
+    async function owner(path) {
+      return (await real.call(window, "/v1/owner/jobs/" + path, OWNER)).json();
+    }
+    function inner(selector) {
+      return Array.from(byId("view-settings").querySelectorAll(selector));
+    }
+    function texts(elements) {
+      return elements.map(function (one) { return one.textContent; });
+    }
+    function visible(element) {
+      return element.getClientRects().length > 0;
+    }
+    /* The field or the box that has this label. */
+    function field(label) {
+      return byId(inner("label").filter(function (one) {
+        return one.textContent === label;
+      })[0].htmlFor);
+    }
+    function button(text) {
+      return inner("button").filter(function (one) {
+        return visible(one) && one.textContent.indexOf(text) === 0;
+      })[0];
+    }
+    /* What stands in the view. */
+    function settings() {
+      const fields = {};
+      inner("label").forEach(function (label) {
+        const one = byId(label.htmlFor);
+        fields[label.textContent] = one.type === "checkbox" ? one.checked : one.value;
+      });
+      return {
+        clock: byId("clock").textContent, title: byId("title").textContent, fields: fields,
+        heads: texts(inner("h2")), buttons: texts(inner("button").filter(visible)),
+        trouble: texts(inner(".trouble").filter(visible)), changed: texts(inner(".events li")),
+        aloud: byId("copied").textContent, said: byId("said").textContent
+      };
+    }
+    function types(label, text) {
+      const one = field(label);
+      one.value = text;
+      one.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    async function save() {
+      await after(function () { button("Save").click(); });
+      return settings();
+    }
+    """
+
+    @classmethod
+    def steps(cls):
+        whole = cls.STEPS
+        with mock.patch.object(cls, "STEPS", cls.REACHED + whole):
+            return super().steps()
+
+    ZONE, LINE, NAME, OTHERS = ("Time zone", "Description", "Your name",
+                                "Other names that colleagues use")
+
+
+MARKUP = "<b>Stock</b> & <i>more</i>"
+LACKING = "This computer has no database of time zones."
+CHANGED_SINCE = ("The settings were changed since this page read them. Look at them, and press "
+                 "Save again.")
+UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then load this "
+               "page again.")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SettingsShown(InSettings):
+    """The settings of a job that has all of them, one of them with markup in it, and those of a job
+    that has none. The record of the first has a line of each kind, more lines than are shown, and
+    one that a later JobOS wrote. The server lacks a database of time zones."""
+
+    SET = {"zone": NOBODYS_ZONE, "description": MARKUP, "person": "Sam Example",
+           "others": ["Sam", "S. Example"]}
+
+    STEPS = """
+    seen.view = settings();
+    seen.tab = document.title;
+    seen.about = inner("label").map(function (label) {
+      const one = byId(label.htmlFor);
+      return [label.textContent, byId(one.getAttribute("aria-describedby")).textContent,
+              one.tagName, one.rows || null];
+    });
+    seen.listed = [inner("option").map(function (one) { return one.value; }),
+      Intl.supportedValuesOf("timeZone"), field("Time zone").getAttribute("list"),
+      inner("datalist")[0].id];
+    seen.markup = inner("b, i").length;
+    seen.remembered = inner("input, textarea").filter(function (one) {
+      return one.autocomplete !== "off";
+    }).length;
+    seen.lacking = inner(".trouble").filter(visible)[0].closest(".field").contains(
+      field("Time zone"));
+    seen.all = texts(inner("p")).filter(function (text) { return text.indexOf("All of") === 0; });
+    seen.apart = inner(".events bdi").length;
+    seen.record = (await owner("acme/changes?limit=20")).changes.map(function (one) {
+      return Object.assign({ when: writes(one.at, ZONE).when }, one);
+    });
+
+    await job("globex");
+    seen.none = settings();
+    asked.length = 0;
+    button("Use this").click();
+    seen.offered = [settings(), document.activeElement === field("Time zone")];
+    await sleep(500);
+    seen.sent = [sent.slice(), asked.slice(), (await owner("globex/settings")).settings.zone];
+    types("Time zone", "");
+    seen.emptied = settings().buttons;
+    types("Time zone", "Region");
+    seen.typed = settings().buttons;
+
+    /* What the server refuses for another reason says nothing of its database. */
+    await job("acme");
+    types("Description", "Typed here");
+    await command({ person: "Sam Sample" });
+    seen.since = await save();
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.instead(clock.Clock, "lacking", lambda self: LACKING if self.name else None)
+        with cls.store.transaction() as db:
+            for number in range(20):
+                changes.made(db, 1000 + number, "command", "setting_set", "acme", "the name")
+            ways = ("page", "command", "program", "server")
+            for number, what in enumerate((*changes.WHAT, "moved_on")):
+                changes.made(db, 2000 + number, ways[number % 4], what, "acme",
+                             f"a  thing\nof two lines, {number}")
+
+    def test_the_settings_stand_in_fields_with_the_sentence_under_each(self):
+        """In the order of the page, under its title. The sentences are the server's own."""
+        view = self.seen["view"]
+        self.assertEqual((view["title"], self.seen["tab"]),
+                         ("Acme Ltd, Settings", "JobOS: Acme Ltd, Settings"))
+        self.assertEqual(list(view["fields"].items()), [
+            (self.ZONE, NOBODYS_ZONE), (self.LINE, MARKUP), (self.NAME, "Sam Example"),
+            (self.OTHERS, "Sam\nS. Example")])
+        for name, (label, about, *_) in zip(self.SET, self.seen["about"], strict=True):
+            with self.subTest(setting=name):
+                self.assertTrue(about.startswith(KINDS[name].about), about)
+        self.assertEqual([tuple(one[2:]) for one in self.seen["about"]],
+                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)])
+
+    def test_a_value_with_markup_in_it_is_shown_as_text(self):
+        self.assertEqual((self.seen["view"]["fields"][self.LINE], self.seen["markup"]),
+                         (MARKUP, 0))
+
+    def test_the_zone_is_chosen_from_the_names_that_the_browser_lists(self):
+        listed, names, field, of = self.seen["listed"]
+        self.assertGreater(len(names), 300)
+        self.assertEqual((listed, field), (names, of))
+
+    def test_the_sentence_about_a_database_that_is_lacking_stands_under_the_zone(self):
+        self.assertEqual((self.seen["view"]["trouble"], self.seen["lacking"]), ([LACKING], True))
+        self.assertEqual(self.seen["none"]["trouble"], [])
+        self.assertEqual(self.seen["since"]["trouble"], [LACKING, CHANGED_SINCE])
+
+    def test_the_browser_offers_nothing_that_was_typed_for_another_job(self):
+        self.assertEqual(self.seen["remembered"], 0)
+
+    def test_the_newest_lines_of_what_was_changed_stand_under_the_settings(self):
+        """Each says when it was, by which way, and what, as the command that lists all of them
+        does. A name stands in an isolation of its own."""
+        view, record = self.seen["view"], self.seen["record"]
+        self.assertEqual(view["heads"], ["What was changed"], "no switch and so no heading for one")
+        self.assertEqual((len(record), self.seen["apart"]), (20, 20))
+        self.assertEqual(view["changed"], [
+            f"{one['when']}, {one['way']}: {tasks_cli._line(changes_cli._said(one))}"
+            for one in record])
+        self.assertLessEqual({*changes.WHAT, "moved_on"}, {one["what"] for one in record})
+        self.assertEqual(self.seen["all"], ["All of them: jobos server changes acme"])
+        self.assertEqual(self.seen["none"]["changed"], ["Nothing was changed for globex yet."])
+
+    def test_the_button_for_the_browsers_zone_writes_it_and_saves_nothing(self):
+        """It is there where the field is empty, and gives its place to the field."""
+        offer = "Use this browser's zone, UTC"
+        self.assertEqual(self.seen["view"]["buttons"], ["Save"])
+        self.assertEqual(self.seen["none"]["fields"], dict.fromkeys(
+            (self.ZONE, self.LINE, self.NAME, self.OTHERS), ""))
+        self.assertEqual(self.seen["none"]["buttons"], [offer, "Save"])
+        view, place = self.seen["offered"]
+        self.assertEqual((view["fields"][self.ZONE], view["buttons"]), ("UTC", ["Save"]))
+        self.assertTrue(place, "the keyboard's place is in the field")
+        self.assertEqual(self.seen["sent"], [[], [], None])
+        self.assertEqual((self.seen["emptied"], self.seen["typed"]), ([offer, "Save"], ["Save"]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SettingsSaved(InSettings):
+    """A person changes the settings of a job on the page."""
+
+    SET = {"person": "Sam Example", "others": ["Sam"]}
+
+    STEPS = """
+    seen.before = settings();
+    seen.revision = (await owner("acme/settings")).revision;
+    types("Description", "Stock of the shelves");
+    button("Save").click();
+    button("Save").click();
+    await sleep(500);
+    seen.one = settings();
+    seen["one sent"] = sent.splice(0);
+    await sleep(1600);
+    seen.later = settings();
+
+    types("Time zone", " " + ZONE.toLowerCase() + " ");
+    types("Your name", "");
+    types("Other names that colleagues use", "Sam\\n\\n   \\n  S. Example \\n");
+    asked.length = 0;
+    seen.more = await save();
+    seen["more sent"] = sent.splice(0);
+    seen.asked = asked.splice(0);
+    seen.there = await owner("acme/settings");
+    seen.record = (await owner("acme/changes?limit=20")).changes.map(function (one) {
+      const own = writes(one.at, "UTC").when;
+      return Object.assign({ when: writes(one.at, ZONE).when, own: own }, one);
+    });
+    seen.nothing = await save();
+    seen["nothing sent"] = sent.splice(0);
+    seen.kept = (await owner("acme/settings")).revision;
+    await chosen("Timeline");
+    await opened("job=acme&view=timeline&day=2026-03-13");
+    seen.day = day();
+
+    await chosen("Settings");
+    types("Time zone", "");
+    seen.cleared = await save();
+    seen.without = (await owner("acme/settings")).settings.zone;
+    """
+
+    def test_save_sends_only_what_was_changed(self):
+        """With the revision that the page had read, and once for two clicks. A line without a sign
+        is no other name."""
+        (one,), (more,) = self.seen["one sent"], self.seen["more sent"]
+        self.assertEqual(one, {"revision": self.seen["revision"],
+                               "settings": {"description": "Stock of the shelves"}})
+        self.assertEqual(more, {"revision": self.seen["revision"] + 1, "settings": {
+            "zone": f" {NOBODYS_ZONE.lower()} ", "person": "",
+            "others": ["Sam", "  S. Example "]}})
+        self.assertEqual(self.seen["there"]["settings"], {
+            "zone": NOBODYS_ZONE, "description": "Stock of the shelves", "person": "",
+            "others": ["Sam", "S. Example"]})
+
+    def test_the_fields_have_what_the_server_keeps(self):
+        self.assertEqual(self.seen["more"]["fields"], {
+            self.ZONE: NOBODYS_ZONE, self.LINE: "Stock of the shelves", self.NAME: "",
+            self.OTHERS: "Sam\nS. Example"})
+
+    def test_the_button_says_for_two_seconds_that_it_has_saved(self):
+        self.assertEqual([(self.seen[name]["buttons"][-1], self.seen[name]["aloud"])
+                          for name in ("before", "one", "later")],
+                         [("Save", ""), ("Saved", "The settings are saved."), ("Save", "")])
+        self.assertEqual(self.seen["one"]["trouble"], [])
+        self.assertTrue(self.seen["one"]["changed"][0].endswith(", page: set the description"),
+                        "and the change is listed")
+
+    def test_where_nothing_was_changed_save_changes_nothing(self):
+        self.assertEqual(self.seen["nothing sent"],
+                         [{"revision": self.seen["there"]["revision"], "settings": {}}])
+        self.assertEqual((self.seen["kept"], self.seen["nothing"]["buttons"]),
+                         (self.seen["there"]["revision"], ["Saved"]))
+
+    def test_the_page_goes_by_the_new_zone_after_it_was_saved(self):
+        """At once: the line under the title and the lines of what was changed, among which this
+        change stands now, and every other view."""
+        self.assertEqual([self.seen[name]["clock"] for name in ("one", "more", "day")],
+                         [WITHOUT.format("acme"), BY_THE_JOB, BY_THE_JOB])
+        self.assertIn(["jobs", {}], self.seen["asked"])
+        record = self.seen["record"]
+        self.assertNotEqual(record[0]["when"], record[0]["own"])
+        self.assertEqual(self.seen["more"]["changed"], [
+            f"{one['when']}, {one['way']}: {changes_cli._said(one)}" for one in record])
+        self.assertEqual([one["way"] for one in record], ["page"] * 4 + ["command"] * 2)
+        self.assertEqual(self.seen["day"]["stretches"], [[20 * HOUR, HOUR]])
+
+    def test_a_zone_that_is_taken_out_leaves_the_page_on_the_browsers_clock(self):
+        view = self.seen["cleared"]
+        self.assertEqual((view["trouble"], self.seen["without"], view["clock"]),
+                         ([], None, WITHOUT.format("acme")))
+        self.assertEqual(view["buttons"], ["Use this browser's zone, UTC", "Saved"])
+        self.assertTrue(view["changed"][0].endswith(", page: cleared the time zone"))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SettingsRefused(InSettings):
+    """What a person typed is not taken: by the page itself, by the server, or because another tab
+    changed the settings in between."""
+
+    SET = {"description": "Stock", "person": "Sam Example", "others": ["Sam"]}
+    TYPED = {"six": ["Other names that colleagues use", "A\nB\nC\nD\nE\nF"],
+             "twice": ["Other names that colleagues use", "Sam\nSam"],
+             "long": ["Description", "x" * 240]}
+
+    STEPS = """
+    types("Time zone", "Nowhere/Town");
+    types("Your name", "Sam");
+    seen.unknown = await save();
+    seen.alert = texts(inner("[role=alert]"));
+    seen["unknown sent"] = sent.splice(0);
+    types("Time zone", "");
+    types("Your name", "Sam Example");
+    seen.refused = {};
+    for (const [name, [label, text]] of Object.entries(/*TYPED*/)) {
+      const before = field(label).value;
+      types(label, text);
+      seen.refused[name] = await save();
+      types(label, before);
+    }
+    seen["refused sent"] = sent.splice(0);
+    seen.unchanged = await owner("acme/settings");
+
+    /* Another tab signs in with a ticket of its own and saves three settings. Here something else
+       is typed for one of them by then. */
+    async function tab(ticket, settings) {
+      const json = { "Content-Type": "application/json" };
+      function posts(path, headers, body) {
+        return real.call(window, path, { method: "POST", headers: Object.assign({}, json, headers),
+                                         body: JSON.stringify(body) });
+      }
+      const key = (await (await posts("/v1/page/session", {}, { ticket: ticket })).json()).key;
+      const signed = { Authorization: "Bearer " + key };
+      const path = "/v1/owner/jobs/acme/settings";
+      const read = await (await real.call(window, path, { headers: signed })).json();
+      return (await posts(path, signed, { revision: read.revision, settings: settings })).status;
+    }
+    types("Description", "Typed here");
+    seen.tab = await tab(/*TICKET*/,
+      { description: "From the other tab", person: "Sam Sample", zone: "UTC" });
+    seen.since = await save();
+    seen["since sent"] = sent.splice(0);
+    seen.held = await owner("acme/settings");
+    seen.again = await save();
+    seen["again sent"] = sent.splice(0);
+
+    /* No answer comes: to a save, to the question for the jobs after one, and when the view is
+       shown again. */
+    const works = window.fetch;
+    function silent(word) {
+      window.fetch = async function (address, more) {
+        if (address.endsWith(word)) {
+          throw new TypeError("no answer");
+        }
+        return works(address, more);
+      };
+    }
+    types("Description", "Typed once more");
+    silent("/settings");
+    seen.unreachable = await save();
+    silent("/jobs");
+    seen["no jobs"] = await save();
+    silent("");
+    await chosen("Timeline");
+    await chosen("Settings");
+    seen.silent = settings();
+    window.fetch = works;
+    seen.heard = await save();
+    """
+
+    @classmethod
+    def given(cls):
+        return {"TYPED": cls.TYPED, "TICKET": cls.service.page.ticket()}
+
+    def test_a_zone_that_the_browser_does_not_know_is_refused_before_anything_is_sent(self):
+        view = self.seen["unknown"]
+        self.assertEqual(view["trouble"], [
+            "This browser knows no time zone Nowhere/Town. Names look like UTC or Region/City."])
+        self.assertEqual(self.seen["alert"], view["trouble"], "a screen reader reads it at once")
+        self.assertEqual(self.seen["unknown sent"], [])
+        self.assertEqual((view["fields"][self.ZONE], view["fields"][self.NAME], view["buttons"]),
+                         ("Nowhere/Town", "Sam", ["Save"]))
+
+    def test_the_servers_sentence_stands_under_the_button_and_the_fields_keep_what_was_typed(self):
+        """Also of a sixth other name and of one that stands there twice, which are sent as they
+        were typed."""
+        for name, sentence in (
+                ("six", "at most 5 other names are kept"),
+                ("twice", "Sam is among the other names twice"),
+                ("long", "the description has 240 characters, and 200 are the most")):
+            view, (label, text) = self.seen["refused"][name], self.TYPED[name]
+            with self.subTest(typed=name):
+                self.assertEqual(view["trouble"], [f"The server answered: {sentence}."])
+                self.assertEqual((view["fields"][label], view["buttons"][-1]), (text, "Save"))
+        self.assertEqual([one["settings"] for one in self.seen["refused sent"]],
+                         [{"others": list("ABCDEF")}, {"others": ["Sam"] * 2},
+                          {"description": "x" * 240}])
+        self.assertEqual(self.seen["unchanged"]["settings"], {"zone": None, **self.SET})
+
+    def test_a_save_from_an_older_revision_changes_nothing_and_gives_what_is_there(self):
+        """With two tabs. A field in which nothing was typed takes what the other tab saved, and the
+        others keep what was typed. The page goes by the zone that was set there, and lists what
+        was changed."""
+        view = self.seen["since"]
+        self.assertEqual((self.seen["tab"], view["trouble"]), (200, [CHANGED_SINCE]))
+        self.assertEqual(view["fields"], {self.ZONE: "UTC", self.LINE: "Typed here",
+                                          self.NAME: "Sam Sample", self.OTHERS: "Sam"})
+        self.assertEqual(self.seen["held"]["settings"]["description"], "From the other tab")
+        self.assertEqual(view["clock"], "Times are acme's clock (UTC).")
+        self.assertTrue(view["changed"][0].endswith(", page: set your name"), view["changed"])
+
+    def test_the_next_press_saves_what_was_typed_over_what_is_there(self):
+        self.assertEqual(self.seen["since sent"], [
+            {"revision": self.seen["unchanged"]["revision"],
+             "settings": {"description": "Typed here"}}])
+        self.assertEqual(self.seen["again sent"], [
+            {"revision": self.seen["held"]["revision"], "settings": {"description": "Typed here"}}])
+        self.assertEqual((self.seen["again"]["trouble"], self.seen["again"]["buttons"]),
+                         ([], ["Saved"]))
+        self.assertTrue(self.seen["again"]["changed"][0].endswith(", page: set the description"))
+
+    def test_where_no_answer_comes_the_page_says_so_and_the_fields_keep_what_was_typed(self):
+        view = self.seen["unreachable"]
+        self.assertEqual((view["trouble"], view["fields"][self.LINE], view["buttons"]),
+                         ([UNREACHABLE], "Typed once more", ["Save"]))
+        self.assertEqual((self.seen["no jobs"]["trouble"], self.seen["no jobs"]["said"],
+                          self.seen["no jobs"]["buttons"]), ([], UNREACHABLE, ["Saved"]),
+                         "it was saved, and the page does not know the job's zone")
+        self.assertEqual((self.seen["silent"]["said"], self.seen["silent"]["fields"][self.LINE]),
+                         (UNREACHABLE, "Typed once more"))
+        self.assertEqual(self.seen["heard"]["said"], "", "and says no more so once one comes")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SettingsTyped(InSettings):
+    """What was typed and not saved."""
+
+    SET = {"description": "Stock", "person": "Sam Example"}
+
+    STEPS = """
+    /* Nothing was typed, and the settings are changed elsewhere while another view is shown. */
+    await chosen("Timeline");
+    await command({ description: "Shelves" });
+    await chosen("Settings");
+    seen.anew = settings();
+
+    /* Something was. */
+    seen.revision = (await owner("acme/settings")).revision;
+    types("Description", "Typed for acme");
+    await chosen("Timeline");
+    await command({ person: "Sam Sample" });
+    await chosen("Settings");
+    seen.back = settings();
+    seen.saved = await save();
+    seen.sent = sent.splice(0);
+
+    /* An answer that comes once something was typed does not write over it. */
+    await chosen("Timeline");
+    await command({ description: "Late" });
+    await after(function () {
+      links().filter(function (link) { return link.textContent === "Settings"; })[0].click();
+      setTimeout(function () { types("Description", "Typed meanwhile"); }, 0);
+    });
+    seen.meanwhile = settings();
+
+    /* The view is left before the answer to a save has come. */
+    hold = true;
+    button("Save").click();
+    await chosen("Timeline");
+    hold = null;
+    await chosen("Settings");
+    seen.unheard = await save();
+
+    /* An answer that was asked for before a save comes after that one's, while the page still asks
+       for the jobs. */
+    const comes = {};
+    function waits(word) {
+      return new Promise(function (go) { comes[word] = go; });
+    }
+    await chosen("Timeline");
+    late = { settings: waits("settings") };
+    await chosen("Settings");
+    late = { jobs: waits("jobs") };
+    types("Description", "Saved since");
+    await save();
+    comes.settings();
+    await sleep(300);
+    seen.overtaken = settings();
+    late = {};
+    comes.jobs();
+    await sleep(300);
+
+    /* Something else is typed while a save is on its way. */
+    types("Description", "Sent");
+    button("Save").click();
+    types("Your name", "Typed after it");
+    await sleep(500);
+    seen.during = settings();
+    sent.length = 0;
+    await save();
+    seen["during sent"] = sent.splice(0);
+
+    /* The clock is another one when the view is shown again, and no answer comes. */
+    await chosen("Timeline");
+    await command({ zone: ZONE });
+    await handed.timeline().renew();
+    hold = true;
+    await chosen("Settings");
+    seen.unanswered = settings();
+    hold = null;
+
+    types("Description", "Typed for acme alone");
+    await job("globex");
+    seen.other = settings();
+    await job("acme");
+    seen.first = settings();
+
+    types("Description", "Typed before the end");
+    window.fetch = async function () {
+      return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+    };
+    seen.over = await save();
+    seen.empty = byId("view-settings").childNodes.length;
+    """
+
+    def test_the_settings_are_read_anew_when_the_view_is_shown_again(self):
+        self.assertEqual(self.seen["anew"]["fields"][self.LINE], "Shelves")
+
+    def test_what_was_typed_stays_while_another_view_is_shown(self):
+        """With the revision that it began from, so a save says what was changed since."""
+        back = self.seen["back"]["fields"]
+        self.assertEqual((back[self.LINE], back[self.NAME]), ("Typed for acme", "Sam Example"))
+        self.assertEqual(self.seen["sent"], [
+            {"revision": self.seen["revision"], "settings": {"description": "Typed for acme"}}])
+        self.assertEqual(self.seen["saved"]["trouble"], [CHANGED_SINCE])
+        self.assertEqual(self.seen["meanwhile"]["fields"][self.LINE], "Typed meanwhile")
+
+    def test_a_view_that_was_left_before_the_answer_saves_again(self):
+        self.assertEqual((self.seen["unheard"]["buttons"][-1], self.seen["unheard"]["trouble"]),
+                         ("Save", [CHANGED_SINCE]), "it was typed over what a command had set")
+
+    def test_an_answer_that_a_save_has_overtaken_is_dropped(self):
+        self.assertEqual(self.seen["overtaken"]["fields"][self.LINE], "Saved since")
+
+    def test_what_is_typed_while_a_save_is_on_its_way_is_saved_with_the_next_one(self):
+        fields = self.seen["during"]["fields"]
+        self.assertEqual((fields[self.LINE], fields[self.NAME]), ("Sent", "Typed after it"))
+        self.assertEqual([one["settings"] for one in self.seen["during sent"]],
+                         [{"person": "Typed after it"}])
+
+    def test_no_time_by_the_clock_of_before_stands_under_the_new_sentence(self):
+        self.assertEqual((self.seen["unanswered"]["clock"], self.seen["unanswered"]["changed"]),
+                         (BY_THE_JOB, []))
+
+    def test_what_was_typed_for_one_job_is_not_there_for_another(self):
+        """Nor for the first one when it is chosen again."""
+        self.assertEqual(set(self.seen["other"]["fields"].values()), {""})
+        self.assertEqual((self.seen["first"]["fields"][self.LINE], self.seen["first"]["trouble"]),
+                         ("Sent", []))
+
+    def test_nothing_of_it_stays_when_the_sign_in_has_ended(self):
+        self.assertEqual((self.seen["over"]["said"], self.seen["empty"]), (SIGNED_OUT, 0))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SettingsWithASwitch(InSettings):
+    """A server that has a setting which is on or off, one of the test's own."""
+
+    STEPS = """
+    seen.view = settings();
+    seen.box = [field(/*WORDS*/).type, byId(field(/*WORDS*/).getAttribute("aria-describedby"))
+      .textContent];
+    field(/*WORDS*/).click();
+    seen.saved = await save();
+    seen.sent = sent.splice(0);
+    await command({ read_meetings: false });
+    await chosen("Timeline");
+    await chosen("Settings");
+    seen.off = settings();
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        with mock.patch.dict(KINDS, SWITCH):
+            super().setUpClass()
+
+    @classmethod
+    def given(cls):
+        return {"WORDS": READING}
+
+    def test_a_switch_has_a_box_with_its_words_beside_it_and_a_sentence_under_it(self):
+        view = self.seen["view"]
+        self.assertEqual(view["heads"], ["What JobOS does by itself", "What was changed"])
+        self.assertEqual(list(view["fields"].items())[-1], (READING, False))
+        self.assertEqual(self.seen["box"], ["checkbox", SWITCH["read_meetings"].about])
+
+    def test_a_box_that_was_ticked_is_saved_with_the_others(self):
+        self.assertEqual([one["settings"] for one in self.seen["sent"]], [{"read_meetings": True}])
+        self.assertTrue(self.seen["saved"]["fields"][READING])
+        self.assertTrue(self.seen["saved"]["changed"][0].endswith(f", page: set {READING}: on"))
+        self.assertFalse(self.seen["off"]["fields"][READING])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SettingsOfAPageThatOnlyReads(InSettings):
+    """The settings on a page whose sign-in changes nothing, of a job that has some of them and of
+    one that has none."""
+
+    READ_ONLY = True
+    SET = {"zone": NOBODYS_ZONE, "description": MARKUP, "others": ["Sam", "S. Example"],
+           "read_meetings": True}
+
+    STEPS = """
+    function shown() {
+      return { settings: inner("dt").map(function (name) {
+                 return [name.textContent, name.nextSibling.innerText,
+                         name.nextSibling.nextSibling.textContent];
+               }),
+               controls: inner("input, textarea, select, button, a, label").length,
+               markup: inner("b, i").length, heads: texts(inner("h2")),
+               changed: texts(inner(".events li")).length, clock: byId("clock").textContent };
+    }
+    seen.acme = shown();
+    await command({ zone: "UTC", others: [] });
+    await chosen("Timeline");
+    await chosen("Settings");
+    seen.anew = shown();
+    await job("globex");
+    seen.globex = shown();
+    seen.sent = sent;
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        with mock.patch.dict(KINDS, SWITCH):
+            super().setUpClass()
+
+    def test_the_settings_stand_there_as_text_and_there_is_no_control(self):
+        """A setting that the job has not is said to be not set."""
+        for slug, values in (
+                ("acme", [NOBODYS_ZONE, MARKUP, "not set", "Sam\nS. Example", "on"]),
+                ("anew", ["UTC", MARKUP, "not set", "not set", "on"]),
+                ("globex", ["not set"] * 4 + ["off"])):
+            seen = self.seen[slug]
+            names = (self.ZONE, self.LINE, self.NAME, self.OTHERS, READING)
+            with self.subTest(job=slug):
+                self.assertEqual([one[:2] for one in seen["settings"]],
+                                 [list(one) for one in zip(names, values, strict=True)])
+                self.assertEqual([one[2] for one in seen["settings"]],
+                                 [kind.about for kind in KINDS_WITH_A_SWITCH.values()])
+                self.assertEqual((seen["controls"], seen["markup"]), (0, 0))
+                self.assertEqual(seen["heads"], ["What JobOS does by itself", "What was changed"])
+        self.assertEqual((self.seen["acme"]["changed"], self.seen["sent"]), (4, []))
+
+    def test_the_line_under_the_title_does_not_lead_to_where_nothing_can_be_set(self):
+        self.assertEqual(self.seen["globex"]["clock"],
+                         WITHOUT.format("globex").removesuffix(" Set it"))
+
+
+KINDS_WITH_A_SWITCH = {**KINDS, **SWITCH}
 
 
 if __name__ == "__main__":

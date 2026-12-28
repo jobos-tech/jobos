@@ -83,6 +83,27 @@ export function whose() {
     : "Times are this browser's clock, because it does not know the time zone " + whom.zone + ".";
 }
 
+/* Whether the browser knows a time zone of this name. */
+export function knows(zone) {
+  try {
+    formats(zone);
+  } catch (error) {
+    return false;
+  }
+  return true;
+}
+
+/* The names of the time zones that the browser lists, to choose from. It can know others too, and
+   an older one lists none. */
+export function zones() {
+  return Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
+}
+
+/* The name of the zone by which the browser's own clock goes. */
+export function ownZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
 /* Reckoning */
 
 function two(number) {
