@@ -276,7 +276,8 @@ def _set(args: argparse.Namespace) -> int:
     asks = terminal.interactive() and args.file != "-"
     with _records(args.job) as store:
         # Before a value is typed for nothing.
-        wrong = variables.bad_name(args.name) or variables.bad_environment(args.env)
+        wrong = (variables.bad_name(args.name) or variables.bad_environment(args.env)
+                 or variables.bad_description(args.description or ""))
         if wrong:
             raise ValueError(wrong)
         kept = store.variables

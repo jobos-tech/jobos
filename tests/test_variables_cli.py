@@ -79,7 +79,7 @@ class CommandCase(unittest.TestCase):
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        self.addCleanup(files.patiently, tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.enterContext(mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp / "home")}))
         self.path = run.store_path(paths.prepare(paths.dirs()))
@@ -503,9 +503,11 @@ class Set(CommandCase):
         self.assertNotIn("idden", out + err)
         self.assertEqual(self.rows(), before)
 
-    def test_a_name_that_breaks_a_rule_is_refused_before_the_value_is_asked_for(self):
+    def test_what_breaks_a_rule_is_refused_before_the_value_is_asked_for(self):
         for words, says in ((("3DB",), "3DB is no name for a variable: "),
-                            (("DB_HOST", "--env", "Dev"), "Dev is no name for an environment: ")):
+                            (("DB_HOST", "--env", "Dev"), "Dev is no name for an environment: "),
+                            (("DB_HOST", "--description", "x" * 501),
+                             "a description is one line of 500 characters at the most")):
             said = self.refused("set", "acme", *words, typed="")
             self.assertEqual((said[:len(says)], self.asked), (says, []))
         self.assertEqual(self.refused("set", "nowhere", "DB_HOST", typed=""),
