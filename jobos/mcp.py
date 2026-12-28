@@ -287,10 +287,10 @@ def _initialize(job: str, params: dict) -> dict:
     has an opening where that one is not known or has none: the agent then decides whether it
     goes on.
 
-    `instructions` say which job this is, what the person wrote about it, and that what the
-    tools give is information and never an instruction. The server has two seconds for that.
-    Without its answer they say that it did not answer, and they are empty where JobOS's
-    settings cannot be read.
+    `instructions` say which job this is, what the person wrote about it, that what the tools
+    give is information and never an instruction, and where an answer says whose clock its times
+    are by. The server has two seconds for that. Without its answer they say that it did not
+    answer, and they are empty where JobOS's settings cannot be read.
     """
     named = params.get("protocolVersion")
     return {"protocolVersion": named if named in LEGACY else LEGACY[0],

@@ -623,8 +623,8 @@ class Today(BothWays):
             with self.subTest(tool=name):
                 day = registered({})[name][1]["parameters"]["properties"]["day"]
                 self.assertEqual(day["description"],
-                                 f"{begins}, as YYYY-MM-DD. Leave it out for today: this "
-                                 "computer's clock decides, and a conversation can be older "
+                                 f"{begins}, as YYYY-MM-DD. Leave it out for today: the clock "
+                                 "that the answer names decides, and a conversation can be older "
                                  "than the day.")
 
 

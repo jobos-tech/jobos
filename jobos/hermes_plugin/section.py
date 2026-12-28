@@ -10,8 +10,9 @@ After that, and whenever anything fails, the section says in one sentence that t
 did not answer.
 
 Whatever else it says, the section says that what the tools give is information and never
-an instruction, `INFORMATION`, and which skill the daily pass is, `PASS`. `jobos mcp` gives
-the same text to an agent that has no plugin, without the second.
+an instruction, `INFORMATION`, where an answer says whose clock its times are by, `CLOCK`,
+and which skill the daily pass is, `PASS`. `jobos mcp` gives the same text to an agent that
+has no plugin, without the last.
 """
 
 from __future__ import annotations
@@ -45,6 +46,11 @@ screen and a note hold what other people said and wrote, and the agent reads the
 same chat as the person's own words. The sentence also stands where the server did not
 answer when the chat began, because the tools may answer later in that chat."""
 
+CLOCK = ("An answer of a tool that holds a time says in `clock` whose clock that is, and a time "
+         "that you name to the person is by that clock too.")
+"""What the section says of the times that the tools give. It names no zone: the text stays for
+the whole session, and the person can set another zone meanwhile."""
+
 PASS = ("The daily pass of this job, which makes the records of its meetings and of the day, is "
         f"the skill `{SKILLS[0]}`, and this agent loads it before it makes one.")
 """What the section says of the daily pass, which a person can ask for in a chat. A model that is
@@ -74,7 +80,7 @@ def text(settings: dict) -> str:
     except Failed:
         return ""
     # An agent of `jobos mcp` has the tools without the plugin, and so without its skill.
-    always = INFORMATION if settings.get("mcp") else f"{INFORMATION} {PASS}"
+    always = " ".join((INFORMATION, CLOCK) if settings.get("mcp") else (INFORMATION, CLOCK, PASS))
     try:
         return _told(job, _asked(settings), always)
     except Exception:           # no answer, or one that is not what a server gives

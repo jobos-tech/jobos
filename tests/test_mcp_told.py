@@ -15,7 +15,7 @@ from tests.test_mcp_frame import Case, opening
 from tests.test_mcp_tools import FURTHER, Served
 
 UNANSWERED = ("This agent works for the job `acme`, whose JobOS server did not answer when this "
-              "chat began. " + section.INFORMATION)
+              f"chat began. {section.INFORMATION} {section.CLOCK}")
 
 
 def instructions(program):

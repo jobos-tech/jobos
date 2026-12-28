@@ -13,9 +13,9 @@ from datetime import date, timedelta
 from unittest import mock
 
 from jobos import hermes_plugin
-from jobos.hermes_plugin import words
+from jobos.hermes_plugin import schemas, words
 from jobos.server import clock as server_clock
-from jobos.server import text_search
+from jobos.server import digest, text_search
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
 from tests.test_hermes_plugin import EVERY_TOOL, NO_ZONE, OLDER
 from tests.test_hermes_plugin_answers import (CLIENTS, JOB, LAPTOP, MEETING, NO_JOB, NOT_THERE,
@@ -408,6 +408,29 @@ class ByMcp(BothWays):
                 by_the_plugin, by_mcp, marked = self.ask(name, args)
                 self.assertEqual(by_mcp, expected | {"clock": BY_THE_JOBS})
                 self.assertEqual((by_the_plugin, marked), (by_mcp, False))
+
+
+class WhatAModelReads(unittest.TestCase):
+    PHRASE = "by the clock that the answer names"
+    SAID = {"jobos_timeline": ["the tool"], "jobos_meetings": ["the tool"],
+            "jobos_transcript": ["the tool"], "jobos_activity": ["from"],
+            "jobos_search": ["from"], "jobos_screen": ["at"]}
+    """The descriptions of a tool, its own and that of an argument, that speak of a time."""
+
+    def test_every_description_that_speaks_of_a_time_says_by_whose_clock_it_is(self):
+        for schema, _ in hermes_plugin.TOOLS:
+            texts = {"the tool": schema["description"]} | {
+                name: argument["description"]
+                for name, argument in schema["parameters"]["properties"].items()}
+            with self.subTest(tool=schema["name"]):
+                self.assertEqual([name for name, text in texts.items() if self.PHRASE in text],
+                                 self.SAID.get(schema["name"], []))
+                self.assertNotRegex(" ".join(texts.values()), "(?i)local time|computer's clock")
+
+    def test_the_most_that_a_stretch_can_have_is_said_for_one_with_a_change_too(self):
+        self.assertIn("The text is never longer than 12,000 characters, or twice that where the "
+                      "clock was changed in the stretch: ", schemas.ACTIVITY["description"])
+        self.assertEqual(digest.ROOM, 12_000)
 
 
 CHANGED = [case for case in CASES if case.change is not None]
