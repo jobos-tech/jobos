@@ -486,6 +486,24 @@ class ARealOne(OnAVolume):
         self.wait_for(self.wrote, "status")
         self.is_seen_and_ended(program, waits=False)
 
+    def test_one_that_finds_another_in_its_ring_ends_as_at_a_start(self):
+        """Another recorder can be at work in the ring by the time it is back."""
+        self.names()
+        waited = self.runs()
+        self.wait_for(lambda: self.is_in(self.default, waited), "status while it waits")
+        self.detached.mkdir()
+        other = S.claim(str(self.detached))
+        self.addCleanup(other.close)
+        self.detached.rename(self.named)
+        ends = []
+        for program in (waited, self.runs()):
+            _nothing, said = program.communicate(timeout=60)
+            ends.append((program.returncode,
+                         [line for line in said.splitlines() if line.startswith("jobos: ")]))
+        self.assertEqual(ends, [(1, [f"jobos: {AlreadyRunning()}"])] * 2)
+        self.assertNotIn("Traceback",
+                         (self.dirs.state / "recorder.log").read_text(encoding="utf-8"))
+
     def names(self, **more):
         self.file.write_text(json.dumps({
             "root": str(self.named), "capture": "none", "display": ":7", "far_source": "far",

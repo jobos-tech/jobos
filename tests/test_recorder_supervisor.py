@@ -1574,6 +1574,18 @@ class EntryPoint(Case):
         self.assertEqual((code, err.getvalue()), (
             1, "a recorder already runs on this computer. `jobos client stop` ends it.\n"))
 
+    def test_one_that_finds_another_in_its_ring_later_ends_with_the_same_line(self):
+        """While it waited for the volume that the ring is on, another one was quicker."""
+        err, waited = io.StringIO(), mock.Mock()
+        waited.run.side_effect = AlreadyRunning()
+        with mock.patch.object(S, "Ring", return_value=waited), \
+                mock.patch.object(S.programs, "find", lambda name: name), \
+                mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}), \
+                contextlib.redirect_stderr(err):
+            code = S.main([])
+        self.assertEqual((code, err.getvalue()), (
+            1, "a recorder already runs on this computer. `jobos client stop` ends it.\n"))
+
     def test_the_command_line_overrides_the_settings_file(self):
         path = self.settings_file({"segment_seconds": 60, "max_bytes": 5})
         code, started, _out, _err = self.main("--config", path, "--segment-seconds", "120",

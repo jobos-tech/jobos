@@ -1483,11 +1483,11 @@ def main(argv: list[str] | None = None) -> int:
         print(reason, file=sys.stderr)
         return 1
     try:
-        recorder = Ring(cfg)
+        return Ring(cfg).run()
     except (AlreadyRunning, modules.Unusable) as refused:
+        # Another recorder can also be found later, by one that waited for its ring (`Ring.follow`).
         print(refused, file=sys.stderr)
         return 1
-    return recorder.run()
 
 
 if __name__ == "__main__":

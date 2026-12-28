@@ -685,6 +685,10 @@ def _run(args: argparse.Namespace) -> int:
         print("The recorder runs until it is stopped: with `jobos client stop`, or with Ctrl-C "
               "here.\n`jobos client status` says what it is doing.", flush=True)
         code = recorder.run()
+    except AlreadyRunning as refused:
+        # It waited for its ring, and another one is at work in it by now (`Ring.follow`).
+        print(f"jobos: {refused}", file=sys.stderr)
+        return 1
     except Exception as error:
         # A recorder that ended this way may not have closed its files, so what it wrote
         # last is not delivered now. It stays in the ring for the next start.
