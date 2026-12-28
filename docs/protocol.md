@@ -435,8 +435,11 @@ in seconds since 1970.
 
 A file with another letter is taken and kept, and the server does nothing with it. A name of
 another form, or one whose digits are not a date and a time, is refused with `bad_name`. Names
-are a client's own: two clients may deliver files of the same name, and each keeps its own. A
-client that delivers a name a second time, with other bytes, replaces its earlier file.
+are a client's own: two clients may deliver files of the same name, and each keeps its own. A client
+that delivers a name a second time, with other bytes, replaces its earlier file. When a delivery is
+complete, the server drops what has arrived of the client's other deliveries of that name, which are
+those with another digest. A client that goes on with one of them is told `out_of_step` with
+`received` 0 and begins it again.
 
 ### Periods
 
@@ -499,7 +502,9 @@ transcript.
   later try. After `incomplete` it asks. A refusal with status 400 or 413 says that the request
   itself is wrong, and the same request will be refused again.
 - **It deletes its copy only after `complete`**, and only if the file is still the one whose
-  digest it sent. A file that changed in the meantime is delivered again.
+  digest it sent. A file that changed in the meantime is delivered again. A client sends no more of
+  a file once that has changed, because the digest that it announced stands for the bytes from
+  before.
 - **It stops on `revoked` and `left`.** Either says that the pairing has ended, and status
   410 goes with both. The client stops recording and delivering and forgets its token; no
   later request with that token will be taken. To go on, the computer is paired anew with a

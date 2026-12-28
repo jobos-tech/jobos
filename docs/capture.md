@@ -285,9 +285,11 @@ such as a pipe with a name.
 
 ## The gate
 
-`signal` decides in every pass whether recording is allowed, and there is one answer for the
-picture and the sound together. The method of the base class goes through what can stand against
-it and keeps the first that does as `self.gate`:
+`signal` decides in every pass whether recording is allowed, and there is one answer for the picture
+and the sound together. While the directory of the ring is not there, as on a volume that is not
+attached, the recorder waits for it and asks no module, and the word in the status is `ring_away`.
+The method of the base class goes through what can stand against it and keeps the first that does as
+`self.gate`:
 
 1. the computer is not paired with a server;
 2. `login` says that nobody is logged in at the screen;
