@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, ring
-from jobos.hermes_plugin import schemas, tools
+from jobos.hermes_plugin import clock, schemas, tools
 from jobos.server import transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
@@ -87,9 +87,10 @@ class Told(unittest.TestCase):
              "end": 1773485100, "long": False, "transcript": "ready", "reason": None,
              "input": "a" * 64}
     NAMES = {"c_0123456789ab": "laptop"}
+    CLOCK = clock.given("acme", None)
 
     def test_a_record_is_told_where_the_server_says_whether_there_is_one(self):
-        as_it_was = tools._meeting(self.GIVEN, self.NAMES)
+        as_it_was = tools._meeting(self.GIVEN, self.NAMES, self.CLOCK)
         self.assertEqual(sorted(as_it_was),
                          ["computer", "from", "id", "minutes", "to", "transcript"])
         for marks, told in (
@@ -99,11 +100,11 @@ class Told(unittest.TestCase):
                 ({"record": "older", "note": "n_0123456789ab"},
                  {"record": "older", "record_id": "n_0123456789ab"})):
             with self.subTest(marks=marks):
-                self.assertEqual(tools._meeting(self.GIVEN | marks, self.NAMES),
+                self.assertEqual(tools._meeting(self.GIVEN | marks, self.NAMES, self.CLOCK),
                                  as_it_was | told)
         # `note` is the tool's sentence about a long meeting, with a record or without.
         long = tools._meeting(self.GIVEN | {"long": True, "record": "current",
-                                            "note": "n_0123456789ab"}, self.NAMES)
+                                            "note": "n_0123456789ab"}, self.NAMES, self.CLOCK)
         self.assertIn("90 minutes", long["note"])
         self.assertEqual(long.get("record_id"), "n_0123456789ab")
 

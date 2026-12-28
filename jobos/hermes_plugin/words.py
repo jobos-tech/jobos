@@ -7,15 +7,20 @@ asked about: what is recorded, and how far that is read. An agent that is not to
 the words that are missing for words that were never on a screen, so what is missing goes into the
 answer as its `note` (`_note`). Where nothing is read, and the server says why, the reason stands in
 the place of an answer (`_refuse_unread`).
+
+The server writes one text by one distance from UTC. So a stretch in which the clock was put forward
+or back is asked for in parts, and their texts stand under each other.
 """
 
 from __future__ import annotations
 
 import json
-import time
+import math
+from itertools import pairwise
 
 from . import tools
-from .tools import No, Server, answering, server_of
+from .clock import Clock, signed
+from .tools import No, Server, answering, clock_of, server_of
 
 MINUTES = 24 * 60
 """How many minutes up to now `jobos_activity` is asked for at the most."""
@@ -50,25 +55,73 @@ KINDS = {"unread": "The words of these times{of} are not read",
 `{of}` is the place of the computer's name."""
 
 
+LISTS = ("recorded", "deleted", "read", "in_part", "unread", "failed")
+"""The lists of times that the server gives for each computer, each in the order of time."""
+
+
 @answering
 def activity(settings: dict, args: dict) -> dict:
     server = server_of(settings)
-    begins, ends = _up_to_now(args, int(time.time()))
+    clock = clock_of(server)
+    begins, ends = _up_to_now(args, clock)
     known = server.clients(ended=True)
     chosen = tools._client(server, args.get("computer"), known)
-    told = json.loads(server.about_job(
-        "activity", start=_asked(begins), end=_asked(ends), offset=_offset(ends),
+    changes = clock.turns(math.floor(begins), math.ceil(ends))
+    parts = [json.loads(server.about_job(
+        "activity", start=_asked(first), end=_asked(last), offset=clock.offset(first) // 60,
         client=[client["id"] for client in chosen] if chosen else None))
-    _refuse_unread(told["reading"])
-    return {"job": server.job, "from": tools._local(begins), "to": tools._local(ends),
-            "now": tools._local(told["now"]), "text": told["text"],
-            "note": _note(told["reading"], _called(server, known) if _several(known) else {},
-                          ends, told["now"])}
+        for first, last in pairwise([begins, *changes, ends])]
+    text = parts[0]["text"]
+    for change, part in zip(changes, parts[1:]):
+        text += f"\n{_changed(change, clock)}\n{part['text']}"
+    reading, now = _in_one([part["reading"] for part in parts]), parts[-1]["now"]
+    _refuse_unread(reading)
+    return {"job": server.job, "clock": clock.said, "from": tools._local(begins, clock),
+            "to": tools._local(ends, clock), "now": tools._local(now, clock), "text": text,
+            "note": _note(reading, _called(server, known) if _several(known) else {}, ends, now,
+                          clock)}
 
 
-def _up_to_now(args: dict, now: int) -> tuple[float, float]:
-    """The stretch that `jobos_activity` is asked for, which ends at `now` at the latest: the last
+def _changed(change: int, clock: Clock) -> str:
+    """The row between two texts, where the clock was put forward or back. The server writes no
+    offset behind a time, and an hour can stand in both texts."""
+    before, after = (signed(clock.offset(moment)) for moment in (change - 1, change))
+    return (f"(the clock was changed here: the times above have the offset {before}, and those "
+            f"from {tools._local(change, clock)} on have {after})")
+
+
+def _in_one(readings: list[dict]) -> dict:
+    """What the server says of its reading for the parts of a stretch, in their order, as it says
+    it of the whole."""
+    if len(readings) == 1:
+        return readings[0]
+    computers: dict[str, dict] = {}
+    for one in (one for reading in readings for one in reading["computers"]):
+        before = computers.get(one["client"], dict.fromkeys(LISTS, []))
+        held = {name: _joined([*before[name], *one[name]]) for name in LISTS}
+        read = [*held["read"], *held["in_part"]]
+        computers[one["client"]] = {
+            **one, **held, "read_from": min((begins for begins, _ in read), default=None),
+            "read_to": max((ends for _, ends in read), default=None)}
+    return {**readings[-1], "computers": list(computers.values())}
+
+
+def _joined(stretches: list) -> list:
+    """These stretches, which come in the order of time, with those as one that lie no further apart
+    than the server lets two of them lie."""
+    found: list = []
+    for begins, ends in stretches:
+        if found and begins - found[-1][1] <= tools.LATE_SECONDS:
+            found[-1] = [found[-1][0], ends]
+        else:
+            found.append([begins, ends])
+    return found
+
+
+def _up_to_now(args: dict, clock: Clock) -> tuple[float, float]:
+    """The stretch that `jobos_activity` is asked for, which ends now at the latest: the last
     `minutes`, or from `from` to `to`, and the last hour where none of the three is given."""
+    now = int(clock.now)
     between = [name for name in ("from", "to") if args.get(name)]
     if args.get("minutes") not in (None, ""):
         if between:
@@ -81,23 +134,17 @@ def _up_to_now(args: dict, now: int) -> tuple[float, float]:
         return now - 3600, now
     if "from" not in between:
         raise No("`to` goes with `from`, the moment at which the stretch begins.")
-    begins, ends = _stretch(args)
+    begins, ends = _stretch(args, clock)
     ends = now if ends is None else min(ends, now)
     if begins >= now:
         # A model can take another day for today.
-        clock = tools._local(now)
-        raise No(f"`from` is {args['from']!r}, and this computer's clock reads {clock}: give a "
-                 "moment that lies before that.", now=clock)
+        reads = tools._local(now, clock)
+        raise No(f"`from` is {args['from']!r}, and {clock.whose} reads {reads}: give a moment that "
+                 "lies before that.", now=reads, clock=clock.said)
     if ends - begins > LONGEST:
         raise No(f"One answer covers {LONGEST // 3600} hours at the most, and from `from` to `to` "
                  "are more. Ask for a longer time in parts.")
     return begins, ends
-
-
-def _offset(moment: float) -> int:
-    """How far this computer's clock is from UTC at a moment, in whole minutes. The server writes
-    the times of a text by it."""
-    return time.localtime(moment).tm_gmtoff // 60
 
 
 @answering
@@ -106,7 +153,8 @@ def search(settings: dict, args: dict) -> dict:
     words = str(args.get("words") or "").strip()
     if not words:
         raise No("`words` is what to look for: a name, a number or a part of one.")
-    begins, ends = _stretch(args)
+    clock = clock_of(server)
+    begins, ends = _stretch(args, clock)
     known = server.clients(ended=True)
     chosen = tools._client(server, args.get("computer"), known)
     found = json.loads(server.about_job(
@@ -115,20 +163,22 @@ def search(settings: dict, args: dict) -> dict:
         next=str(args["next"]) if args.get("next") else None))
     _refuse_unread(found["reading"])
     called = _called(server, known)
-    return {"job": server.job, "places": [_place(place, called) for place in found["places"]],
+    return {"job": server.job, "clock": clock.said,
+            "places": [_place(place, called, clock) for place in found["places"]],
             "next": found["next"],
-            "note": _note(found["reading"], called if _several(known) else {}, ends, time.time(),
-                          deleted=begins is not None or ends is not None,
+            "note": _note(found["reading"], called if _several(known) else {}, ends, clock.now,
+                          clock, deleted=begins is not None or ends is not None,
                           found=bool(found["places"]))}
 
 
-def _stretch(args: dict) -> tuple[float | None, float | None]:
+def _stretch(args: dict, clock: Clock) -> tuple[float | None, float | None]:
     """The moments in the arguments `from` and `to`, each None where it is left out."""
-    begins, ends = (tools._moment(str(args[name]), name) if args.get(name) else None
+    begins, ends = (tools._moment(str(args[name]), name, clock) if args.get(name) else None
                     for name in ("from", "to"))
     if begins is not None and ends is not None and begins >= ends:
+        # One of them can have an offset of its own, and the other is by the clock.
         raise No(f"`from` is {args['from']!r} and `to` is {args['to']!r}: the first has to be the "
-                 "earlier one.")
+                 "earlier one.", clock=clock.said)
     return begins, ends
 
 
@@ -158,12 +208,12 @@ def _several(known: list[dict]) -> bool:
     return len({client.get("computer", client["id"]) for client in known}) > 1
 
 
-def _place(place: dict, called: dict[str, str]) -> dict:
+def _place(place: dict, called: dict[str, str], clock: Clock) -> dict:
     """A place that a search found, as the agent is told of it. Its `computer` and its `at` lead
     `jobos_screen` to the picture in which the words were read."""
     return {"computer": called.get(place["client"], place["client"]),
-            "from": tools._local(place["from"]), "to": tools._local(place["to"]),
-            "at": tools._exactly(place["moment"]), "title": _cut(place["title"], TEXT),
+            "from": tools._local(place["from"], clock), "to": tools._local(place["to"], clock),
+            "at": tools._exactly(place["moment"], clock), "title": _cut(place["title"], TEXT),
             "lines": [{"text": _cut(line["text"], TEXT), "box": line["box"]}
                       for line in place["lines"]],
             "more_lines": place["more_lines"]}
@@ -184,15 +234,15 @@ def _refuse_unread(reading: dict) -> None:
                  "jobos_timeline and jobos_screen work without the words.")
 
 
-def _note(reading: dict, names: dict[str, str], end: float | None, now: float,
+def _note(reading: dict, names: dict[str, str], end: float | None, now: float, clock: Clock,
           deleted: bool = False, found: bool = True) -> str | None:
     """What an answer cannot know, by the server's `reading` for what was asked about
     (`text_search.reading`): a remark on each line, and None where there is nothing to say.
 
     `names` has what each computer is called, by its identifier, and is empty where the job has one
     computer, which then needs no name. `end` is where what was asked about ends, None where it goes
-    on. With `deleted` the times are told that a person had deleted, and where no place was `found`
-    the note says from when to when the screens are read.
+    on. The times are by `clock`. With `deleted` those are told that a person had deleted, and where
+    no place was `found` the note says from when to when the screens are read.
 
     A note has `NOTE` characters at the most. The remarks are told in their order as far as there is
     room for them, and the last sentence counts the others.
@@ -213,11 +263,11 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float,
                     "what was asked for.")
     for kind, begins in KINDS.items():
         if kind != "deleted" or deleted:
-            said += [f"{begins.format(of=of(one))}: {_times(one[kind])}."
+            said += [f"{begins.format(of=of(one))}: {_times(one[kind], clock)}."
                      for one in computers if one[kind]]
     if not found:
-        said += [f"The screen{of(one)} is read from {tools._local(one['read_from'])} to "
-                 f"{tools._local(one['read_to'])}."
+        said += [f"The screen{of(one)} is read from {tools._local(one['read_from'], clock)} to "
+                 f"{tools._local(one['read_to'], clock)}."
                  for one in computers if one["read_from"] is not None]
     # Where new recordings are not read, a person would wait for these words in vain.
     if ((end is None or now - end < LATELY) and not sentence
@@ -227,12 +277,13 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float,
     return _fitting(said) or None
 
 
-def _times(stretches: list) -> str:
+def _times(stretches: list, clock: Clock) -> str:
     """The longest of these stretches in the order of time, and the number of the others. Of two
     that are as long the earlier one is told."""
     longest = sorted(sorted(stretches, key=lambda one: one[0] - one[1])[:TIMES])
     others = len(stretches) - len(longest)
-    return (", ".join(f"{tools._local(begins)} to {tools._local(ends)}" for begins, ends in longest)
+    return (", ".join(f"{tools._local(begins, clock)} to {tools._local(ends, clock)}"
+                      for begins, ends in longest)
             + (f" and {others} more" if others else ""))
 
 

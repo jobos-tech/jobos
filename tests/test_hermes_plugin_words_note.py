@@ -9,6 +9,7 @@ import unittest
 from jobos.hermes_plugin import tools, words
 from jobos.server import text_search
 from tests.test_hermes_plugin import local
+from tests.test_hermes_plugin_words import OWN
 from tests.text_search_case import T0, Case
 
 HOUR = 3600
@@ -45,7 +46,7 @@ def reading(*computers, sentence=None):
 
 
 def note(value, names=None, end=END, now=NOW, **more):
-    return words._note(value, names or {}, end, now, **more)
+    return words._note(value, names or {}, end, now, OWN, **more)
 
 
 def span(*moments):

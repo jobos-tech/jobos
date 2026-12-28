@@ -11,12 +11,12 @@ from jobos import hermes_plugin
 from jobos.hermes_plugin import schemas, words
 from jobos.server import text_api
 from tests import text_digest_hour
-from tests.test_hermes_plugin import local
+from tests.test_hermes_plugin import NO_ZONE, local
 from tests.test_hermes_plugin_answers import (CLIENTS, JOB, LAPTOP, NO_MOMENT, TOWER, Beside,
                                               BothWays, Row)
 from tests.test_hermes_plugin_evening import SKILL
-from tests.test_hermes_plugin_words import (JUNE, BesideTheServer, Noting, T, clock_at,
-                                            clock_on_utc, needs_a_clock_of_its_own)
+from tests.test_hermes_plugin_words import (JUNE, BesideTheServer, Noting, T, clock_on_utc,
+                                            needs_a_clock_of_its_own)
 from tests.test_hermes_plugin_words_note import HOUR, LAST, OFF, computer, nothing, reading
 from tests.test_hermes_plugin_words_search import NOT_READ
 from tests.test_mcp_tools import registered
@@ -36,14 +36,12 @@ def told(text=TEXT, now=T, computers=(computer(),), sentence=None):
 
 class Told(Noting, Beside):
     """Beside a stand-in for the server that has the computers `laptop` and `tower`, at the moment
-    `T` by the plugin's clock."""
+    `T`."""
 
     def setUp(self):
         super().setUp()
         self.answers |= {CLIENTS: (200, {"clients": [LAPTOP, TOWER]}), ACTIVITY: told()}
-        clock = clock_at(lambda: T + 0.75)
-        clock.start()
-        self.addCleanup(clock.stop)
+        self.now = T + 0.75
 
     def activity(self, **args):
         return self.by_the_plugin("jobos_activity", args)
@@ -107,14 +105,15 @@ class TheQuestion(Told):
                 self.assertEqual([path for path, _ in self.queries].count(CLIENTS), 1)
 
     @needs_a_clock_of_its_own
-    def test_it_says_how_far_the_clock_is_from_utc_where_the_stretch_ends(self):
+    def test_it_says_how_far_the_clock_is_from_utc_in_the_stretch(self):
         """An hour in summer in the zone of `clocks_that_change`, whose clock goes ahead on the last
         Sunday of March at two in the morning."""
         for clock, ends, offset in ((clock_on_utc, T, "0"), (clock_on_utc, JUNE, "0"),
                                     (clocks_that_change, T, "0"), (clocks_that_change, JUNE, "60"),
-                                    (clocks_that_change, 1774749600 - 1, "0"),
-                                    (clocks_that_change, 1774749600, "60")):
-            with self.subTest(clock=clock.__name__, ends=ends), clock(), clock_at(lambda: ends):
+                                    (clocks_that_change, 1774749600, "0"),
+                                    (clocks_that_change, 1774749600 + 36000, "60")):
+            with self.subTest(clock=clock.__name__, ends=ends), clock():
+                self.now = ends
                 del self.queries[:]
                 self.assertEqual(self.activity(minutes=600)["to"], local(ends))
                 self.assertEqual(self.asked("activity"), [{
@@ -125,8 +124,8 @@ class TheAnswer(Told):
     def test_it_has_the_stretch_the_servers_clock_and_the_text(self):
         self.answers[ACTIVITY] = told(now=T + 7)
         self.assertEqual(self.activity(), {
-            "job": "acme", "from": local(T - HOUR), "to": local(T), "now": local(T + 7),
-            "text": TEXT, "note": LAST})
+            "job": "acme", "clock": NO_ZONE, "from": local(T - HOUR), "to": local(T),
+            "now": local(T + 7), "text": TEXT, "note": LAST})
 
     def test_the_longest_text_comes_to_the_character_and_all_else_is_short(self):
         """Twelve thousand characters are the most that the server writes. JSON has six for each
@@ -186,13 +185,14 @@ REFUSED = (
           {"from": BEGUN, "to": ENDED} | {name: "teatime"}) for name in ("from", "to")),
     *(row("`from` is not before `to`",
           f"`from` is {begins!r} and `to` is {ends!r}: the first has to be the earlier one.",
-          {"from": begins, "to": ends})
+          {"from": begins, "to": ends}, more={"clock": NO_ZONE})
       for begins, ends in ((ENDED, BEGUN), (BEGUN, BEGUN), ("2999-03-14T10:00:00", BEGUN))),
     *(row("the stretch is longer than the server takes", LONG, {"from": begins, "to": ends})
       for begins, ends in (("2026-03-12T10:00:00", "2026-03-14T10:00:00"),
                            ("2026-03-13T10:00:00", "2026-03-14T11:00:01"),
                            ("2026-03-13T10:00:00", "2026-03-14T11:00:00.001"))),
-    row("the stretch is longer than the server takes, up to now", LONG, {"from": BEGUN}),
+    row("the stretch is longer than the server takes, up to now", LONG,
+        {"from": "2026-03-13T10:00:00"}),
     row("the job has no computer of that name", "No computer named 'desk' is recorded for acme.",
         {"computer": "desk"}, answers={CLIENTS: (200, {"clients": [LAPTOP, TOWER]})},
         more={"computers": ["laptop", "tower"]}),
@@ -208,6 +208,13 @@ REFUSED = (
 
 
 class InBothWays(Noting, BothWays):
+    """At a moment that is after every time in `REFUSED`, however far this computer's clock is from
+    UTC."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = T + DAY
+
     def test_an_answer_that_says_no_is_no_failure(self):
         for one in REFUSED:
             self.hold(one, failed=False)
@@ -222,19 +229,14 @@ class InBothWays(Noting, BothWays):
 
     def test_a_stretch_that_has_not_begun_is_refused_with_what_the_clock_reads(self):
         """A model can take another day for today."""
+        self.now = T + 0.75
         for begins, ends in ((T, None), (T + 1, None), (T + DAY, T + DAY + HOUR), (T, T + 1)):
             args = {"from": local(begins)} | ({"to": local(ends)} if ends else {})
-            with self.subTest(args=args), clock_at(lambda: T + 0.75):
-                self.assertEqual(self.by_the_plugin("jobos_activity", args), {
-                    "error": f"`from` is {local(begins)!r}, and this computer's clock reads "
-                             f"{local(T)}: give a moment that lies before that.",
-                    "now": local(T)})
-        by_the_plugin, by_mcp, marked = self.ask("jobos_activity",
-                                                 {"from": "2999-03-14T10:00:00"})
-        for answer in (by_the_plugin, by_mcp):
-            self.assertIn(f"this computer's clock reads {answer['now']}: ", answer["error"])
-            self.assertEqual(sorted(answer), ["error", "now"])
-        self.assertIs(marked, False)
+            with self.subTest(args=args):
+                said = {"error": f"`from` is {local(begins)!r}, and this computer's clock reads "
+                                 f"{local(T)}: give a moment that lies before that.",
+                        "now": local(T), "clock": NO_ZONE}
+                self.assertEqual(self.ask("jobos_activity", args), (said, said, False))
 
     def test_a_server_that_does_not_run_is_a_failure(self):
         by_the_plugin, by_mcp, marked = self.ask("jobos_activity", {},
@@ -269,13 +271,13 @@ class TheDailyPass(Told):
                                     (clocks_that_change, "2026-03-29", 23 * HOUR - 1)):
             with self.subTest(clock=clock.__name__, day=day), clock():
                 last = int(datetime.fromisoformat(day + "T23:59:59").timestamp())
-                with clock_at(lambda: last):
-                    del self.queries[:]
-                    answer = self.activity(**{"from": day + begins})
+                self.now = last
+                del self.queries[:]
+                answer = self.activity(**{"from": day + begins})
                 self.assertEqual((answer.get("from"), answer.get("to")),
                                  (day + "T00:00:00", day + "T23:59:59"))
-                [query] = self.asked("activity")
-                self.assertEqual((query["start"], query["end"]),
+                asked = self.asked("activity")      # in two where the clock is changed that day
+                self.assertEqual((asked[0]["start"], asked[-1]["end"]),
                                  ([str(last - seconds)], [str(last)]))
 
 
@@ -288,9 +290,9 @@ class TheRecords(BesideTheServer):
         self.store.revoke(self.studio.id)
         self.invented_hour()
         self.now = T0 + HOUR
-        expected = {"job": "acme", "from": "2026-03-14T14:00:00", "to": "2026-03-14T15:00:00",
-                    "now": "2026-03-14T15:00:00", "text": text_digest_hour.text("whole"),
-                    "note": LAST}
+        expected = {"job": "acme", "clock": NO_ZONE, "from": "2026-03-14T14:00:00",
+                    "to": "2026-03-14T15:00:00", "now": "2026-03-14T15:00:00",
+                    "text": text_digest_hour.text("whole"), "note": LAST}
         with clock_on_utc():
             for args in ({}, {"minutes": 60}, {"computer": "studio"},
                          {"from": "2026-03-14T14:00:00"},

@@ -8,14 +8,14 @@ import json
 import os
 import tempfile
 import time
-import types
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
-from jobos.hermes_plugin import tools, words
+from jobos.hermes_plugin import clock as plugin_clock
+from jobos.hermes_plugin import tools
 from jobos.server import text_engines
 from tests.test_hermes_plugin import Wire, Wired, local
 from tests.test_hermes_plugin_answers import CLIENTS, JOB, LAPTOP, Beside, BothWays
@@ -78,15 +78,13 @@ class Noting:
         return [query for path, query in self.queries if path == f"{JOB}/{what}"]
 
 
-def clock_at(moment):
-    """The plugin's tools for the words at a moment that the function `moment` gives."""
-    return mock.patch.object(words, "time", types.SimpleNamespace(
-        time=moment, localtime=time.localtime))
+OWN = plugin_clock.given("acme", None)
+"""This computer's own clock, by which the tools go where the job has none."""
 
 
 class BesideTheServer(Served):
-    """The plugin's tools beside the real listener, whose records hold what a test chose. Both go
-    by the clock `now`, and words are read there, whatever recognizer this computer has.
+    """The plugin's tools beside the real listener, whose records hold what a test chose. For both
+    it is the moment `now`, and words are read there, whatever recognizer this computer has.
 
     No recording has a file, so a picture is a text here. `frames` has the query of each request
     for one."""
@@ -102,8 +100,7 @@ class BesideTheServer(Served):
         self.frames = []
         self.service.frame = lambda job, query: self.frames.append(query) or b"a picture"
         for patch in (mock.patch.object(tempfile, "tempdir", str(self.root)),
-                      mock.patch.object(text_engines, "choose", return_value=(None, None)),
-                      clock_at(lambda: self.now)):
+                      mock.patch.object(text_engines, "choose", return_value=(None, None))):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -121,7 +118,7 @@ class Moment(unittest.TestCase):
             for text in (f"{local(T)}{fraction}", f" {local(T)}{fraction}\n",
                          f"{utc}{fraction}Z", f"{utc}{fraction}+00:00"):
                 with self.subTest(text=text):
-                    at = tools._moment(text, "at")
+                    at = tools._moment(text, "at", OWN)
                     self.assertIs(type(at), float if read else int)
                     self.assertEqual(f"{at:.3f}" if read else str(at), f"{T}{read}")
 
@@ -131,7 +128,7 @@ class Moment(unittest.TestCase):
                          "2026-03-14T14:58:15.2x", "15.204"):
                 with self.subTest(name=name, text=text), \
                         self.assertRaises(tools.No) as refused:
-                    tools._moment(text, name)
+                    tools._moment(text, name, OWN)
                 self.assertEqual(
                     str(refused.exception),
                     f"`{name}` is {text!r}, which is not a moment like 2026-03-14T10:17:30.")
@@ -140,7 +137,7 @@ class Moment(unittest.TestCase):
         for moment, told in ((f"{T}.204", ".204"), (f"{T}.000", ".000"), (f"{T}.999", ".999"),
                              (f"{T}", "")):
             with self.subTest(moment=moment):
-                self.assertEqual(tools._exactly(moment), local(T) + told)
+                self.assertEqual(tools._exactly(moment, OWN), local(T) + told)
 
 
 class Screen(Noting, Beside):
@@ -199,7 +196,7 @@ class ThereAndBack(Wired):
                 del wire.queries[:]
                 screen = registered(self.settings)["jobos_screen"][2]
                 given = [f"{second + count // 1000}.{count % 1000:03}" for count in range(3000)]
-                told = [tools._exactly(moment) for moment in given]
+                told = [tools._exactly(moment, OWN) for moment in given]
                 answered = [json.loads(screen({"at": at})).get("at") for at in told]
                 asked = [query["at"][0] for path, query in wire.queries if path == frame]
                 # A few of those that differ: a comparison of the two lists would write out all.
@@ -210,7 +207,7 @@ class ThereAndBack(Wired):
     def test_the_two_clocks_differ(self):
         for clock, second, reads in CLOCKS:
             with clock():
-                self.assertEqual(tools._exactly(f"{second}.204"), f"{reads}.204")
+                self.assertEqual(tools._exactly(f"{second}.204", OWN), f"{reads}.204")
 
 
 class ThroughMcp(Noting, BothWays):

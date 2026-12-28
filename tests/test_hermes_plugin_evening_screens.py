@@ -21,7 +21,7 @@ from tests.test_hermes_plugin import EVERY_TOOL, Context
 from tests.test_hermes_plugin_answers import CLIENTS, JOB, LAPTOP, MEETING, Beside
 from tests.test_hermes_plugin_evening import SKILL, Cron, load
 from tests.test_hermes_plugin_evening import Context as WithCron
-from tests.test_hermes_plugin_words import T, clock_at
+from tests.test_hermes_plugin_words import T
 from tests.test_hermes_plugin_words_activity import TEXT, told
 from tests.test_hermes_plugin_words_search import found, place
 
@@ -80,10 +80,10 @@ class InHermes(Beside):
             JOB + "/meetings": (200, {"meetings": [MEETING]}),
             JOB + "/meetings/m": (200, {"meeting": MEETING, "turns": []}),
             JOB + "/notes": (200, {"notes": [], "more": False})}
-        for patch in (mock.patch.object(tempfile, "tempdir", str(self.where)),
-                      clock_at(lambda: T + 0.75)):
-            patch.start()
-            self.addCleanup(patch.stop)
+        self.now = T + 0.75
+        patch = mock.patch.object(tempfile, "tempdir", str(self.where))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def loaded(self, says=None, **settings):
         """The context of a Hermes that has loaded the plugin with these settings. `says` is what
@@ -308,9 +308,9 @@ class Written:
         return ast.unparse(address)
 
 
-NO_SCREEN = {"jobs", "clients", "deletions", "timeline", "meetings", "notes"}
-"""What the server is asked for that gives nothing of a screen: names, times, what was said and what
-was written down."""
+NO_SCREEN = {"jobs", "clients", "clock", "deletions", "timeline", "meetings", "notes"}
+"""What the server is asked for that gives nothing of a screen: names, times, what was said, what
+was written down, and the time that it is by the clock of the job."""
 
 
 class TheList(unittest.TestCase):
@@ -351,7 +351,7 @@ class TheList(unittest.TestCase):
                 "jobos_transcript": {"meetings", "clients"}, "jobos_recall": {"notes"},
                 "jobos_remember": {"meetings", "notes"}}.items():
             with self.subTest(tool=name):
-                self.assertEqual(asks[name], expected)
+                self.assertEqual(asks[name], expected | {"clock"})
 
 
 class TheJob(unittest.TestCase):

@@ -8,14 +8,16 @@ import json
 import os
 import socket
 import tempfile
+import time
+import types
 import unittest
-from datetime import date, datetime
+from datetime import datetime
 from typing import NamedTuple
 from unittest import mock
 
-from jobos.hermes_plugin import tools
+from jobos.hermes_plugin import clock, tools
 from tests.proof_stand_in import STRANGERS, StandIn, holder
-from tests.test_hermes_plugin import EVERY_TOOL
+from tests.test_hermes_plugin import EVERY_TOOL, NO_ZONE, local
 from tests.test_hermes_plugin_evening import load
 from tests.test_hermes_plugin_memory import Telling
 from tests.test_mcp_frame import Case
@@ -28,27 +30,24 @@ CLIENTS = "/v1/owner/clients"
 TODAY = "2026-03-14"
 """The day that it is for both ways, unless a test says another."""
 
+
+def noon(day):
+    """The moment of noon on a day, by this computer's clock."""
+    return datetime.fromisoformat(f"{day}T12:00:00").timestamp()
+
+
 TOLD = '''
 import json, os, sys
-from datetime import date
 from pathlib import Path
 from jobos import cli, hermes
-from jobos.hermes_plugin import tools
 
-def told():
+def told(dirs, job):
     return json.loads((Path(os.environ["JOBOS_HOME"]) / "told.json").read_text(encoding="utf-8"))
 
-class Clock(date):
-    @classmethod
-    def today(cls):
-        return cls.fromisoformat(told()["today"])
-
-tools.date = Clock
-hermes.settings = lambda dirs, job: told()["settings"]
+hermes.settings = told
 sys.exit(cli.main())
 '''
-"""The program, with the settings and the day that a test wrote into a file, in the place of
-JobOS's own and of the clock's."""
+"""The program, with the settings that a test wrote into a file in the place of JobOS's own."""
 
 LAPTOP = {"id": "c_1", "name": "laptop", "job": "acme", "revoked_at": None, "left_at": None}
 TOWER = LAPTOP | {"id": "c_2", "name": "tower"}
@@ -358,13 +357,14 @@ ANSWERS = (
 
 
 class Beside(Case):
-    """The plugin's tools beside a listener that answers as a test tells it to."""
+    """The plugin's tools beside a listener that answers as a test tells it to. By its answers the
+    job has no time zone, and it is the moment `now`."""
 
     def setUp(self):
         super().setUp()
         self.where = self.tmp / "temp"      # the temporary directory of whoever has the tools
         self.where.mkdir()
-        self.answers = {}
+        self.answers, self.now = {}, noon(TODAY)
         self.listener = listener = StandIn(self, holder(TOKEN), other=self.answer)
         stranger = StandIn(self, STRANGERS["a wrong proof"])
         with socket.socket() as probe:
@@ -391,25 +391,21 @@ class Beside(Case):
 
     def answer(self, method, path):
         """What the listener answers: by the method and the path, by the path, or for whatever
-        lies below `meetings` or `notes` by that word. A server without computers otherwise."""
+        lies below `meetings` or `notes` by that word. Otherwise a server without computers, whose
+        jobs have no time zone."""
         below = path.removeprefix(JOB + "/").partition("/")[0]
         for key in ((method, path), path, below):
             if key in self.answers:
                 return self.answers[key]
         if path == CLIENTS:
             return 200, {"clients": []}
+        if path == JOB + "/clock":
+            return 200, {"zone": None, "known": False, "now": self.now, "offsets": []}
         return refusal(404, "not_found", "there is nothing at this address")
 
-    def by_the_plugin(self, name, args, today=TODAY, **change):
-        """What a tool answers with these arguments, on the day `today` and with settings that
-        are changed so."""
-        class Clock(date):
-            @classmethod
-            def today(cls):
-                return cls.fromisoformat(today)
-
-        with (mock.patch.object(tempfile, "tempdir", str(self.where)),
-              mock.patch.object(tools, "date", Clock)):
+    def by_the_plugin(self, name, args, **change):
+        """What a tool answers with these arguments, with settings that are changed so."""
+        with mock.patch.object(tempfile, "tempdir", str(self.where)):
             return json.loads(registered(self.settings | change)[name][2](
                 args, task_id="t1", session_id="s1"))
 
@@ -425,12 +421,11 @@ class BothWays(Beside):
         self.where = self.agent.where
         self.screens = self.where / "jobos-screens"
 
-    def ask(self, name, args, today=TODAY, **change):
+    def ask(self, name, args, **change):
         """What a tool answers by the plugin and by `jobos mcp`, and whether the result of the
         latter is marked as an error."""
-        by_the_plugin = self.by_the_plugin(name, args, today, **change)
-        (self.home / "told.json").write_text(
-            json.dumps({"settings": self.settings | change, "today": today}), encoding="utf-8")
+        by_the_plugin = self.by_the_plugin(name, args, **change)
+        (self.home / "told.json").write_text(json.dumps(self.settings | change), encoding="utf-8")
         result = self.agent.ask("tools/call", {"name": name, "arguments": args})["result"]
         return by_the_plugin, json.loads(result["content"][0]["text"]), result["isError"]
 
@@ -444,7 +439,7 @@ class BothWays(Beside):
                 by_the_plugin, by_mcp, marked = self.ask(name, args, **settings)
                 beside = {"failed": True} if failed else {}
                 if name in ("jobos_timeline", "jobos_meetings") and not failed:
-                    beside = {"today": TODAY}
+                    beside = {"today": TODAY, "clock": NO_ZONE}
                 for answer, said in ((by_the_plugin, row.said), (by_mcp, row.by_mcp or row.said)):
                     self.said(answer.pop("error", None), said)
                     self.assertEqual(answer, beside | row.more)
@@ -460,13 +455,6 @@ class BothWays(Beside):
             self.assertEqual(text, expected)
 
 
-class OnWindows(datetime):
-    """What Python does there with a moment before 1970."""
-
-    def astimezone(self, tz=None):
-        raise OSError(22, "Invalid argument")
-
-
 class WhichOfTheTwo(BothWays):
     def test_where_jobos_could_not_do_its_work_the_answer_says_that_it_failed(self):
         for row in FAILURES:
@@ -476,16 +464,23 @@ class WhichOfTheTwo(BothWays):
         for row in ANSWERS:
             self.hold(row, False)
 
-    def test_a_moment_that_the_system_cannot_reckon_with_is_told_as_one_that_cannot_be_read(self):
-        handlers = registered(self.settings)
-        for name, args, said in (
-                ("jobos_screen", {"at": "1960-01-01T10:00:00"}, NO_MOMENT.format(
-                    "1960-01-01T10:00:00")),
-                ("jobos_timeline", {"day": "1960-01-01"}, NO_DAY.format("1960-01-01")),
-                ("jobos_meetings", {"day": "1960-01-01"}, NO_DAY.format("1960-01-01"))):
-            with self.subTest(tool=name), mock.patch.object(tools, "datetime", OnWindows):
-                answer = json.loads(handlers[name][2](args))
-                self.assertEqual((answer["error"], "failed" in answer), (said, False))
+    def test_a_moment_before_1970_is_asked_for_also_where_the_system_has_no_time_for_it(self):
+        """As on Windows. The server says what it has of that time."""
+        def on_windows(seconds):
+            if seconds < 0:
+                raise OSError(22, "Invalid argument")
+            return time.localtime(seconds)
+
+        self.answers = {JOB + "/frame": NOTHING, JOB + "/timeline": (200, {"stretches": []}),
+                        JOB + "/meetings": (200, {"meetings": []})}
+        for name, args, told in (
+                ("jobos_screen", {"at": "1960-01-01T10:00:00"}, {"recorded": False}),
+                ("jobos_timeline", {"day": "1960-01-01"}, {"to_day": "1960-01-01"}),
+                ("jobos_meetings", {"day": "1960-01-01"}, {"to_day": "1960-01-01"})):
+            with self.subTest(tool=name), mock.patch.object(clock, "time", types.SimpleNamespace(
+                    time=time.time, localtime=on_windows)):
+                answer = self.by_the_plugin(name, args)
+                self.assertEqual(answer | told, answer)
 
     def test_a_transcript_that_was_made_again_while_it_was_read(self):
         turns = [{"start": MEETING["start"], "end": MEETING["end"], "side": "me",
@@ -536,9 +531,12 @@ class WithoutARecording(BothWays):
         of its tools with it."""
         for said in (NOTHING, STOPPED):
             self.answers = {JOB + "/frame": said}
-            for at in ("2026-03-14T10:17:30", "2026-03-14T10:18", " 2026-03-14 10:19:00Z "):
+            for at, read in (("2026-03-14T10:17:30", "2026-03-14T10:17:30"),
+                             ("2026-03-14T10:18", "2026-03-14T10:18:00"),
+                             (" 2026-03-14 10:19:00Z ", local(1773483540))):
                 with self.subTest(at=at):
-                    told = {"recorded": False, "at": at, "note": said[1]["message"]}
+                    told = {"recorded": False, "at": read, "clock": NO_ZONE,
+                            "note": said[1]["message"]}
                     self.assertEqual(self.ask("jobos_screen", {"at": at}), (told, told, False))
 
     def test_nothing_in_the_last_days_where_no_moment_is_given(self):
@@ -557,7 +555,8 @@ class WithoutARecording(BothWays):
         start = MEETING["start"]
         self.answers = {JOB + "/segments": (200, {"segments": [{"client": "c_1", "start": start}]}),
                         JOB + "/frame": STOPPED}
-        told = {"recorded": False, "at": tools._local(start), "note": STOPPED[1]["message"]}
+        told = {"recorded": False, "at": local(start), "clock": NO_ZONE,
+                "note": STOPPED[1]["message"]}
         self.assertEqual(self.ask("jobos_screen", {}), (told, told, False))
 
     def test_the_model_is_told_so_before_it_asks(self):
@@ -588,31 +587,33 @@ class Today(BothWays):
                                        "2026-03-01")):
                 for name, listed in self.LISTS:
                     with self.subTest(today=today, tool=name, args=args):
-                        told = {"today": today, "job": "acme", "from_day": first,
-                                "to_day": last, listed: []}
-                        self.assertEqual(self.ask(name, args, today=today), (told, told, False))
+                        self.now = noon(today)
+                        told = {"today": today, "clock": NO_ZONE, "job": "acme",
+                                "from_day": first, "to_day": last, listed: []}
+                        self.assertEqual(self.ask(name, args), (told, told, False))
 
     def test_it_is_told_to_whoever_gives_a_word_for_a_day(self):
         for today in ("2026-03-14", "2026-03-15"):
             for name, _ in self.LISTS:
                 with self.subTest(today=today, tool=name):
-                    told = {"today": today, "error": NO_DAY.format("yesterday")}
-                    self.assertEqual(self.ask(name, {"day": "yesterday"}, today=today),
-                                     (told, told, False))
+                    self.now = noon(today)
+                    told = {"today": today, "clock": NO_ZONE, "error": NO_DAY.format("yesterday")}
+                    self.assertEqual(self.ask(name, {"day": "yesterday"}), (told, told, False))
 
     def test_the_clock_is_read_once_for_an_answer(self):
         """Midnight can pass while the server is asked, and the day that is left out would then
         be another one than the answer calls today."""
-        days = iter(("2026-03-14", "2026-03-15"))
+        midnight, answer = noon("2026-03-15") - 12 * 3600, self.answer
 
-        class Midnight(date):
-            @classmethod
-            def today(cls):
-                return cls.fromisoformat(next(days))
+        def later(method, path):
+            said = answer(method, path)
+            self.now += 1
+            return said
 
-        with mock.patch.object(tools, "date", Midnight):
-            answer = json.loads(registered(self.settings)["jobos_timeline"][2]({}))
-        self.assertEqual((answer["today"], answer["to_day"]), ("2026-03-14", "2026-03-14"))
+        self.now, self.listener.other = midnight - 1, later
+        told = self.by_the_plugin("jobos_timeline", {})
+        self.assertEqual((told["today"], told["to_day"]), ("2026-03-14", "2026-03-14"))
+        self.assertGreater(self.now, midnight)
 
     def test_the_model_is_told_to_leave_today_out(self):
         """Also of the record of a day: a model that fills today in writes the record of the day on

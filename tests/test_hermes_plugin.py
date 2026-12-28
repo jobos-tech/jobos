@@ -50,6 +50,11 @@ def local(seconds):
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%dT%H:%M:%S")
 
 
+NO_ZONE = "this computer's clock: the job has no time zone"
+OLDER = "this computer's clock: the JobOS server is older than these tools"
+"""What an answer says in `clock` of a job for which nobody set a time zone, and beside a server
+from before a job had a clock."""
+
 EVERY_TOOL = (("jobos_computers", {}), ("jobos_timeline", {}), ("jobos_activity", {}),
               ("jobos_search", {"words": "found"}), ("jobos_screen", {}),
               ("jobos_meetings", {}), ("jobos_transcript", {"meeting": "m"}),
@@ -255,7 +260,7 @@ class Tools(unittest.TestCase):
 
     def test_an_agent_that_was_set_up_earlier_asks_at_the_address_it_was_given(self):
         self.assertEqual(self.call("jobos_computers", settings=self.settings | self.earlier),
-                         {"job": "acme", "computers": [mock.ANY]})
+                         {"job": "acme", "clock": NO_ZONE, "computers": [mock.ANY]})
 
     def index(self, client, track, start, job="acme", size=1_500_000, ended=None):
         name = ring.segment_name(track, start)
@@ -388,7 +393,7 @@ class Tools(unittest.TestCase):
         self.assertNotEqual(Path(newest["path"]).read_bytes(), path.read_bytes())
 
         self.assertEqual(self.call("jobos_screen", at=local(self.t0 + 200)), {
-            "recorded": False, "at": local(self.t0 + 200),
+            "recorded": False, "at": local(self.t0 + 200), "clock": NO_ZONE,
             "note": "the recording had stopped by that moment"})
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")

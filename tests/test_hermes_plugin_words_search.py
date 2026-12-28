@@ -11,10 +11,10 @@ from pathlib import Path
 from jobos import hermes_plugin
 from jobos.hermes_plugin import schemas
 from tests import test_text_joined
-from tests.test_hermes_plugin import MANIFEST, local
+from tests.test_hermes_plugin import MANIFEST, NO_ZONE, local
 from tests.test_hermes_plugin_answers import (CLIENTS, JOB, LAPTOP, NO_MOMENT, TOKEN, TOWER,
                                               Beside, BothWays, Row, refusal)
-from tests.test_hermes_plugin_words import BesideTheServer, Noting, T, clock_at
+from tests.test_hermes_plugin_words import BesideTheServer, Noting, T
 from tests.test_hermes_plugin_words_note import HOUR, LAST, OFF, computer, nothing, reading
 from tests.test_mcp_tools import registered
 from tests.test_text_frame import EARLIER, EVEN, FFMPEG, LATER, P, UNEVEN, Recorded, movie
@@ -41,10 +41,12 @@ def found(*places, older=None, computers=(computer(),), sentence=None):
 
 
 class Searched(Noting, Beside):
-    """Beside a stand-in for the server that has the computers `laptop` and `tower`."""
+    """Beside a stand-in for the server that has the computers `laptop` and `tower`, a day after
+    the moment `T`."""
 
     def setUp(self):
         super().setUp()
+        self.now = T + 24 * HOUR
         self.paired(LAPTOP, TOWER)
         self.answers[SEARCH] = found(place())
 
@@ -88,7 +90,7 @@ class TheAnswer(Searched):
                            more_lines=0, **{"from": T - 100}), older="c_1:7,c_2:9",
             computers=(computer(), computer("c_2")))
         self.assertEqual(self.search(), {
-            "job": "acme",
+            "job": "acme", "clock": NO_ZONE,
             "places": [
                 {"computer": "laptop", "from": local(T - 61), "to": local(T + 4),
                  "at": local(T) + ".204", "title": "ledger.csv - Table",
@@ -174,15 +176,16 @@ class TheNote(Searched):
     def test_it_says_from_when_to_when_the_screens_are_read_where_nothing_is_found(self):
         self.answers[SEARCH] = found(computers=(computer(),))
         self.assertEqual(self.search(to=local(T)), {
-            "job": "acme", "places": [], "next": None,
+            "job": "acme", "clock": NO_ZONE, "places": [], "next": None,
             "note": f"The screen of 'laptop' is read from {local(T0)} to {local(T0 + HOUR)}."})
 
     def test_it_speaks_of_the_last_minutes_by_the_clock(self):
         for ago, said in ((0, LAST), (14, LAST), (16, None)):
-            with self.subTest(ago=ago), clock_at(lambda: T + 60.0 * ago):
+            with self.subTest(ago=ago):
+                self.now = T + 60.0 * ago
                 self.assertEqual(self.note(to=local(T)), said)
-        with clock_at(lambda: T + HOUR):
-            self.assertEqual(self.note(), LAST)
+        self.now = T + HOUR
+        self.assertEqual(self.note(), LAST)
 
     def test_beside_what_is_read_it_says_why_nothing_new_is(self):
         self.answers[SEARCH] = found(place(), sentence=OFF)
@@ -193,7 +196,7 @@ class TheNote(Searched):
         self.answers[SEARCH] = found(computers=(nothing(recorded=[[T, T + 60]],
                                                         unread=[[T, T + 60]]),))
         self.assertEqual(self.search(to=local(T + 60)), {
-            "job": "acme", "places": [], "next": None,
+            "job": "acme", "clock": NO_ZONE, "places": [], "next": None,
             "note": f"The words of these times of 'laptop' are not read: {local(T)} to "
                     f"{local(T + 60)}."})
 
@@ -211,7 +214,7 @@ REFUSED = (
           {"words": "qf", name: "teatime"}) for name in ("from", "to")),
     *(row("`from` is not before `to`",
           f"`from` is {begins!r} and `to` is {ends!r}: the first has to be the earlier one.",
-          {"words": "qf", "from": begins, "to": ends})
+          {"words": "qf", "from": begins, "to": ends}, more={"clock": NO_ZONE})
       for begins, ends in (("2026-03-14T11:00:00", "2026-03-14T10:00:00"),
                            ("2026-03-14T10:00:00", "2026-03-14T10:00:00"),
                            ("2026-03-14T10:00:00.5", "2026-03-14T10:00:00"))),

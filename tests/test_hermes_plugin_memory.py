@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 from jobos import hermes_plugin
 from jobos.hermes_plugin import memory, schemas, section, tools
 from tests.proof_stand_in import shown
-from tests.test_hermes_plugin import Wire
+from tests.test_hermes_plugin import OLDER, Wire
 from tests.test_hermes_plugin_evening import load
 
 KINDS = ("brief", "meeting", "day", "fact", "document")
@@ -40,7 +40,8 @@ class Kept:
 
     It keeps notes and answers at the owner's addresses for them: the list, a write, one
     note, the brief, and the two addresses for meetings, with the marks that say which
-    meeting has a record. Every request is noted in `asked`.
+    meeting has a record. It has none for the clock of a job, as a server from before there
+    was one. Every request is noted in `asked`.
     """
 
     BY_KIND = {"brief": (), "meeting": ("meeting", "input"), "day": ("day",),
@@ -399,11 +400,12 @@ class Memory(unittest.TestCase):
 
     def asked(self):
         """What the job's addresses were asked since this was last looked at: the method,
-        what follows the job's address, and the query or the body that was sent."""
+        what follows the job's address, and the query or the body that was sent. The question
+        for the job's clock, which `tests/test_plugin_clock.py` holds, is left out."""
         found = [(method, path.removeprefix("/v1/owner/jobs/acme/"),
                   json.loads(sent) if sent else query)
                  for method, path, query, sent, _ in self.kept.asked
-                 if path.startswith("/v1/owner/jobs/acme/")]
+                 if path.startswith("/v1/owner/jobs/acme/") and not path.endswith("/clock")]
         del self.kept.asked[:]
         return found
 
@@ -419,8 +421,8 @@ class Recall(Memory):
         day = self.note("day", "Saturday", "Work was recorded in the morning.", day="2026-03-14")
         self.kept.put("globex", "fact", "Theirs", "A fact of another job.")
         answer = self.call("jobos_recall")
-        self.assertEqual(sorted(answer), ["job", "note", "notes"])
-        self.assertEqual(answer["job"], "acme")
+        self.assertEqual(sorted(answer), ["clock", "job", "note", "notes"])
+        self.assertEqual((answer["job"], answer["clock"]), ("acme", OLDER))
         self.assertEqual(answer["notes"], [
             {"id": day["id"], "kind": "day", "title": "Saturday",
              "changed": local(day["changed"]), "characters": len(day["text"]),
@@ -600,7 +602,8 @@ class Recall(Memory):
         answer = self.call("jobos_recall", id=record["id"])
         self.assertEqual(answer, {
             "id": record["id"], "kind": "meeting", "title": "Weekly planning",
-            "changed": local(record["changed"]), "characters": len(record["text"]),
+            "changed": local(record["changed"]), "clock": OLDER,
+            "characters": len(record["text"]),
             "meeting": "20260314T1015-ab12", "part": 1, "parts": 1,
             "text": "We planned the week.\n\nNothing is open.", "note": "Part 1 of 1."})
         # An identifier with spaces around it is the same one, and so is part 1 as text.
@@ -696,6 +699,7 @@ class Remember(Memory):
         answer = self.call("jobos_remember", **self.FACT)
         [note] = self.kept.notes["acme"]
         self.assertEqual(answer, {"id": note["id"], "kind": "fact", "title": "Who signs",
+                                  "changed": local(note["changed"]), "clock": OLDER,
                                   "characters": 37, "replaced": False})
         self.assertRegex(answer["id"], r"^n_[0-9a-f]{12}$")
         self.assertEqual(self.asked(), [("POST", "notes", self.FACT)])
@@ -717,6 +721,7 @@ class Remember(Memory):
         second = self.call("jobos_remember", kind="fact", id=f" {first['id']} ",
                            title="Who signs now", text="The founder signs.")
         self.assertEqual(second, {"id": first["id"], "kind": "fact", "title": "Who signs now",
+                                  "changed": mock.ANY, "clock": OLDER,
                                   "characters": 18, "replaced": True})
         self.assertEqual([note["text"] for note in self.kept.notes["acme"]],
                          ["The founder signs."])
@@ -730,12 +735,24 @@ class Remember(Memory):
                                    "code": "other_kind"})
         self.assertEqual((day["text"], len(self.kept.notes["acme"])), ("A day.", 2))
 
+    def test_an_id_counts_for_a_fact_alone(self):
+        """A model can fill in every argument. A day and a meeting have one record each, and the
+        server finds it by them."""
+        for args in ({"kind": "day", "day": "2026-03-14"},
+                     {"kind": "meeting", "meeting": self.kept.meeting()}):
+            with self.subTest(kind=args["kind"]):
+                written = self.call("jobos_remember", id="n_ffffffffffff", title="A title",
+                                    text="A text.", **args)
+                self.assertNotIn("error", written)
+                self.assertNotIn("id", self.asked()[-1][2])
+
     def test_the_record_of_a_day_is_one_for_the_day_and_of_today_unless_a_day_is_named(self):
         today = {date.today().isoformat()}
         answer = self.call("jobos_remember", kind="day", title="A day",
                            text="Work was recorded.")
         today.add(date.today().isoformat())     # the two differ in a run across midnight
         self.assertEqual(answer, {"id": mock.ANY, "kind": "day", "title": "A day",
+                                  "changed": mock.ANY, "clock": OLDER,
                                   "characters": 18, "replaced": False, "day": mock.ANY})
         self.assertIn(answer["day"], today)
         self.assertEqual(self.asked(), [("POST", "notes", {
@@ -744,6 +761,7 @@ class Remember(Memory):
         again = self.call("jobos_remember", kind="day", day=answer["day"], title="The day",
                           text="More was recorded.")
         self.assertEqual(again, {"id": answer["id"], "kind": "day", "title": "The day",
+                                 "changed": mock.ANY, "clock": OLDER,
                                  "characters": 18, "replaced": True, "day": answer["day"]})
         other = self.call("jobos_remember", kind="day", day=" 2026-03-14 ", title="A day",
                           text="Work was recorded.")
@@ -761,7 +779,8 @@ class Remember(Memory):
         said = {"title": "Weekly planning", "text": "We planned the week."}
         answer = self.call("jobos_remember", kind="meeting", meeting=f" {identifier} ", **said)
         self.assertEqual(answer, {"id": mock.ANY, "kind": "meeting",
-                                  "title": "Weekly planning", "characters": 20,
+                                  "title": "Weekly planning", "changed": mock.ANY,
+                                  "clock": OLDER, "characters": 20,
                                   "replaced": False, "meeting": identifier})
         [note] = self.kept.notes["acme"]
         self.assertEqual(answer["id"], note["id"])
@@ -1551,14 +1570,17 @@ class Token(unittest.TestCase):
         self.assertEqual(answer.get("id"), "n_0123456789ab", answer)
         self.assertEqual(self.wire.asked, [
             ("127.0.0.1", 8899, "/v1/owner/proof", None),
+            ("127.0.0.1", 8899, "/v1/owner/jobs/acme/clock", "Bearer the-owner-token-of-tests"),
             ("127.0.0.1", 8899, "/v1/owner/jobs/acme/notes", "Bearer the-owner-token-of-tests")])
         self.assertEqual([(method, path) for method, path, _ in self.wire.sent],
-                         [("GET", "/v1/owner/proof"), ("POST", "/v1/owner/jobs/acme/notes")])
+                         [("GET", "/v1/owner/proof"), ("GET", "/v1/owner/jobs/acme/clock"),
+                          ("POST", "/v1/owner/jobs/acme/notes")])
         self.assertIsNone(self.wire.sent[0][2], "the question carried a body")
-        self.assertEqual(self.wire.kinds, [None, "application/json"])
-        self.assertEqual(json.loads(self.wire.sent[1][2]),
+        self.assertEqual(self.wire.kinds, [None, None, "application/json"])
+        self.assertEqual(json.loads(self.wire.sent[2][2]),
                          {"kind": "fact", "title": "A fact", "text": "It holds."})
-        self.assertEqual(self.wire.waits, [tools.Server.ANSWER_SECONDS, tools.TIMEOUT])
+        self.assertEqual(self.wire.waits,
+                         [tools.Server.ANSWER_SECONDS, tools.TIMEOUT, tools.TIMEOUT])
         # An agent that was set up before there was a state file writes where `server` says.
         del self.wire.asked[:]
         self.call("jobos_remember", {"state_file": ""}, kind="fact", title="A fact",
@@ -1572,7 +1594,8 @@ class Token(unittest.TestCase):
         self.assertEqual({asked[:2] for asked in self.wire.asked}, {("127.0.0.1", 8899)})
         self.assertEqual([asked[2:] for asked in self.wire.asked if asked[3]], [
             ("/v1/owner/jobs/acme/notes", "Bearer the-owner-token-of-tests"),
-            ("/v1/owner/jobs/acme/notes/n_0123456789ab", "Bearer the-owner-token-of-tests")])
+            ("/v1/owner/jobs/acme/notes/n_0123456789ab", "Bearer the-owner-token-of-tests"),
+            ("/v1/owner/jobs/acme/clock", "Bearer the-owner-token-of-tests")])
 
     def test_nothing_is_sent_to_an_address_that_is_not_loopback(self):
         for address in self.ELSEWHERE:

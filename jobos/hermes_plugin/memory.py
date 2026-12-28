@@ -13,7 +13,8 @@ import time
 from urllib.parse import quote
 
 from . import tools
-from .tools import Failed, No, Server, answering, server_of
+from .clock import Clock
+from .tools import Failed, No, Server, answering, clock_of, server_of
 
 KINDS = ("brief", "meeting", "day", "fact", "document")
 """The kinds of note that the server keeps."""
@@ -42,10 +43,10 @@ LISTED = 20
 """How many notes one answer of `jobos_recall` lists."""
 
 
-def _told(note: dict) -> dict:
+def _told(note: dict, clock: Clock) -> dict:
     """A note as the agent is told of it, without its text."""
     told = {"id": note["id"], "kind": note["kind"], "title": note["title"],
-            "changed": tools._local(note["changed"]), "characters": note["characters"]}
+            "changed": tools._local(note["changed"], clock), "characters": note["characters"]}
     for key in ("meeting", "day"):
         if note.get(key):
             told[key] = note[key]
@@ -86,12 +87,16 @@ def recall(settings: dict, args: dict) -> dict:
     found = json.loads(server.about_job(
         "notes", words=str(args.get("words") or "").strip() or None, kind=kind, since=since,
         limit=LISTED))
+    if not found["notes"]:
+        return {"job": server.job, "notes": [],
+                "note": "This job has no notes that match what was asked."}
+    clock = clock_of(server)
     # Texts are given whole from the top of the list for as long as they fit into one
     # answer together. From the first that does not fit, a note is given by its first
     # lines, also one that would fit: what is whole is then the newest of what matched.
     listed, held, whole = [], 0, True
     for note in found["notes"]:
-        told, text = _told(note), None
+        told, text = _told(note, clock), None
         if whole and held + note["characters"] <= tools.PART_CHARACTERS:
             # The note is asked for by itself, a moment after the list. One that was removed
             # since, or replaced by a text that no longer fits, is listed as one that did
@@ -106,9 +111,6 @@ def recall(settings: dict, args: dict) -> dict:
         else:
             told["excerpt"] = note["excerpt"]
         listed.append(told)
-    if not listed:
-        return {"job": server.job, "notes": [],
-                "note": "This job has no notes that match what was asked."}
     said = f"{len(listed)} note{'' if len(listed) == 1 else 's'}, the newest change first."
     if not whole:
         said += (" Those with `excerpt` are given by their first lines and not whole: ask "
@@ -116,7 +118,7 @@ def recall(settings: dict, args: dict) -> dict:
     if found.get("more"):
         said += (" More notes matched than these: ask with more words, a kind or fewer "
                  "days.")
-    return {"job": server.job, "notes": listed, "note": said}
+    return {"job": server.job, "clock": clock.said, "notes": listed, "note": said}
 
 
 def _whole(settings: dict, identifier: str, args: dict) -> dict:
@@ -124,7 +126,8 @@ def _whole(settings: dict, identifier: str, args: dict) -> dict:
     part = tools._number(args.get("part") or 1)
     if part < 1:
         raise No("`part` is a whole number, 1 or more.")
-    note = _note(server_of(settings), identifier)
+    server = server_of(settings)
+    note = _note(server, identifier)
     if note is None:
         raise _no_note(identifier)
     cut = tools.parts(note["text"].split("\n"), tools.PART_CHARACTERS)
@@ -134,7 +137,8 @@ def _whole(settings: dict, identifier: str, args: dict) -> dict:
     said = f"Part {part} of {len(cut)}."
     if part < len(cut):
         said += f" Ask for part {part + 1} for what follows."
-    return {**_told(note), "part": part, "parts": len(cut),
+    clock = clock_of(server)
+    return {**_told(note, clock), "clock": clock.said, "part": part, "parts": len(cut),
             "text": "\n".join(cut[part - 1]), "note": said}
 
 
@@ -159,9 +163,7 @@ def remember(settings: dict, args: dict) -> dict:
     note = {"kind": kind, "title": title.strip(), "text": text}
     if kind == "meeting":
         identifier = tools.named_meeting(args)
-    elif kind == "day":
-        note["day"] = tools._days({"day": args.get("day")}, tools.date.today())[1].isoformat()
-    elif str(args.get("id") or "").strip():
+    elif kind == "fact" and str(args.get("id") or "").strip():
         note["id"] = str(args["id"]).strip()
     server = server_of(settings)
     if kind == "meeting":
@@ -176,6 +178,10 @@ def remember(settings: dict, args: dict) -> dict:
             meeting = tools.transcribed(server, identifier)["meeting"]
             identifier, sound = meeting["id"], meeting["input"]
         note |= {"meeting": identifier, "input": sound}
+    # Asked for before the note is written: after a failure behind that, a model writes it again.
+    clock = clock_of(server)
+    if kind == "day":
+        note["day"] = tools._days({"day": args.get("day")}, clock)[1].isoformat()
     try:
         answer = json.loads(server.to_job("notes", note))
     except No as no:
@@ -184,6 +190,7 @@ def remember(settings: dict, args: dict) -> dict:
         raise
     written = answer["note"]
     told = {"id": written["id"], "kind": written["kind"], "title": written["title"],
+            "changed": tools._local(written["changed"], clock), "clock": clock.said,
             "characters": written["characters"], "replaced": answer["replaced"]}
     if kind in ("meeting", "day"):
         told[kind] = written[kind]

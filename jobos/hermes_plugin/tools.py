@@ -5,9 +5,11 @@ raises: where it does not give what was asked for, it says why in an `error` the
 on, with what to do about it where that is known. `failed` stands beside the `error` where
 JobOS could not do its work, and not where the answer is no (`Failed` and `No`).
 
-Times in arguments and answers are this computer's local time, written as
-`2026-03-14T10:17:30`. The server and Hermes run on the same computer, so that is one clock. The
-exact moment of a picture has its thousandths behind the second, `2026-03-14T10:17:30.204`.
+Times in arguments and answers are written as `2026-03-14T10:17:30`, by the clock that each answer
+with a time names in `clock`: that of the job, where a person has set its time zone, and this
+computer's own otherwise (`clock_of`). A time that comes twice, because the clock was put back, has
+its offset from UTC behind it. The exact moment of a picture has its thousandths behind the second,
+`2026-03-14T10:17:30.204`.
 """
 
 from __future__ import annotations
@@ -23,9 +25,11 @@ import stat
 import tempfile
 import threading
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit
+
+from .clock import Clock, Twice, given
 
 TIMEOUT = 45
 """Seconds to wait for the server. Cutting a picture out of a recording can take half a
@@ -86,18 +90,19 @@ def answering(handler):
 
 
 def dated(handler):
-    """A handler whose every answer says which day it is, in `today`. The clock is read once, and
-    `handler` is given the day for a `day` that is left out.
+    """A handler whose every answer says which day it is, in `today`, and by whose clock. `handler`
+    is given the server and that clock, by which a `day` that is left out is the same day.
 
     A model knows the date on which its conversation began, and a conversation can be older than
     the day.
     """
 
     def handle(settings: dict, args: dict) -> dict:
-        today = date.today()
-        said = {"today": today.isoformat()}
+        server = server_of(settings)
+        clock = clock_of(server)
+        said = {"today": clock.today().isoformat(), "clock": clock.said}
         try:
-            return said | handler(settings, args, today)
+            return said | handler(server, clock, args)
         except No as no:
             no.more |= said
             raise
@@ -468,33 +473,48 @@ def server_of(settings: dict) -> Server:
     return server
 
 
+def clock_of(server: Server) -> Clock:
+    """The clock of the agent's job, by which a tool reads and writes every time of one call. Each
+    call asks for it anew: a person can change the job's time zone while a chat goes on. Its `now`
+    is the server's, and so is the day that a tool calls today."""
+    try:
+        answer = json.loads(server.about_job("clock"))
+    except No as no:
+        if no.more.get("code") != "not_found":
+            raise
+        answer = None       # a server from before a job had a clock
+    return given(server.job, answer)
+
+
 def _ended(client: dict) -> bool:
     """Whether the pairing of this client has ended."""
     return bool(client.get("revoked_at") or client.get("left_at"))
 
 
-def _local(seconds: float) -> str:
-    return datetime.fromtimestamp(seconds).strftime("%Y-%m-%dT%H:%M:%S")
+def _local(seconds: float, clock: Clock, fraction: str = "") -> str:
+    """A moment by the clock, in the form in which the tools take one: with `fraction` behind its
+    second, and with its offset behind that where the time comes twice."""
+    return clock.written(seconds, f"%Y-%m-%dT%H:%M:%S{fraction}").replace(" ", "")
 
 
-def _exactly(moment: str) -> str:
-    """The local time of a moment that is written as the server writes one, in seconds since 1970.
+def _exactly(moment: str, clock: Clock) -> str:
+    """The time by the clock of a moment that is written as the server writes one, in seconds since
+    1970.
 
     The thousandths of a picture's moment, as in `1773500295.204`, stand behind the second as they
     are. `jobos_screen` takes such a text as `at`, and `_moment` and `_in_seconds` make the
     server's own text of it again, so it leads to that very picture."""
     seconds, point, thousandths = moment.partition(".")
-    return _local(int(seconds)) + point + thousandths
+    return _local(int(seconds), clock, point + thousandths)
 
 
 HALVES = "surrogatepass"
 """How an argument is written into an address, whatever it holds. JSON can spell half of a
 surrogate pair, which is no character, and the server finds nothing that has one."""
 
-UNREADABLE = (TypeError, ValueError, OverflowError, OSError)
+UNREADABLE = (TypeError, ValueError, OverflowError)
 """What Python raises for an argument with which nothing can be reckoned: one that is no number
-or no date, an infinite number, a day at either end of the calendar, and on Windows, as an
-`OSError`, a moment before 1970."""
+or no date, an infinite number, and a day at either end of the calendar."""
 
 
 def _number(value: object) -> int:
@@ -505,21 +525,18 @@ def _number(value: object) -> int:
         return 0
 
 
-def _moment(text: str, name: str) -> float:
-    """Seconds since 1970 for the local date and time in the argument `name`. A time with an offset
-    keeps it.
+def _moment(text: str, name: str, clock: Clock) -> float:
+    """Seconds since 1970 for the date and time in the argument `name`, by the clock or with an
+    offset of its own. One that comes twice is refused without its offset.
 
-    A time that is written without a fraction names a second, and is an `int`. One with a fraction,
-    also with `.000`, names an exact moment, and is a `float`: to the thousandth, without what is
-    written after that. `_in_seconds` tells the server which of the two is meant."""
+    An `int` is a second and a `float` an exact moment (`Clock.moment`), and `_in_seconds` tells the
+    server which of the two is meant."""
     try:
-        read = datetime.fromisoformat(text.strip())
-        second = int(read.astimezone().timestamp())
+        return clock.moment(text.strip())
+    except Twice as twice:
+        raise No(f"`{name}` is {text!r}, and {twice}.", clock=clock.said) from None
     except UNREADABLE:
         raise No(f"`{name}` is {text!r}, which is not a moment like 2026-03-14T10:17:30.") from None
-    if "." in text or "," in text:
-        return second + read.microsecond // 1000 / 1000
-    return second
 
 
 def _in_seconds(at: float) -> str:
@@ -560,36 +577,38 @@ def state(status: object, age: float | None) -> str | None:
 def computers(settings: dict, args: dict) -> dict:
     server = server_of(settings)
     server.check_job()
-    now = time.time()
+    clients = sorted(server.clients(), key=lambda found: str(found.get("name")))
+    if not clients:
+        return {"job": server.job, "computers": []}
+    clock = clock_of(server)        # after the reports, none of which is of a time to come then
     listed = []
-    for client in sorted(server.clients(), key=lambda found: str(found.get("name"))):
+    for client in clients:
         seen = client.get("seen_at")
         listed.append({
             "name": client.get("name"),
             "id": client.get("id"),
             "system": client.get("system"),
-            "last_report": _local(seen) if seen else None,
-            "seconds_since_report": int(now - seen) if seen else None,
-            "state": state(client.get("status"), now - seen if seen else None),
+            "last_report": _local(seen, clock) if seen else None,
+            "seconds_since_report": int(clock.now - seen) if seen else None,
+            "state": state(client.get("status"), clock.now - seen if seen else None),
             "waiting_to_be_sent": _dict(client.get("status")).get("waiting"),
         })
-    return {"job": server.job, "computers": listed}
+    return {"job": server.job, "clock": clock.said, "computers": listed}
 
 
 @answering
 @dated
-def timeline(settings: dict, args: dict, today: date) -> dict:
-    server = server_of(settings)
-    first, last, start, end = _days(args, today)
+def timeline(server: Server, clock: Clock, args: dict) -> dict:
+    first, last, start, end = _days(args, clock)
     # A stretch is named after its computer, also when the pairing it was recorded under
     # has ended since.
     names = {client.get("id"): client.get("name") for client in server.clients(ended=True)}
     found = json.loads(server.about_job("timeline", start=start, end=end))["stretches"]
     stretches = [{
         "computer": names.get(stretch["client"], stretch["client"]),
-        "from": _local(stretch["start"]),
-        "to": _local(min(stretch["end"], time.time())),
-        "minutes": round((min(stretch["end"], time.time()) - stretch["start"]) / 60),
+        "from": _local(stretch["start"], clock),
+        "to": _local(min(stretch["end"], clock.now), clock),
+        "minutes": round((min(stretch["end"], clock.now) - stretch["start"]) / 60),
     } for stretch in found]
     return {"job": server.job, "from_day": first.isoformat(), "to_day": last.isoformat(),
             "stretches": stretches}
@@ -598,6 +617,7 @@ def timeline(settings: dict, args: dict, today: date) -> dict:
 @answering
 def screen(settings: dict, args: dict) -> dict:
     server = server_of(settings)
+    clock = clock_of(server)
     pairings = _client(server, args.get("computer"))
     chosen = [found["id"] for found in pairings] if pairings else None
     width = args.get("width")
@@ -606,11 +626,10 @@ def screen(settings: dict, args: dict) -> dict:
             width = int(width)
         except UNREADABLE:
             raise No("`width` is a whole number of pixels.") from None
-    asked = str(args["at"]) if args.get("at") else None
-    if asked is not None:
-        at = _moment(asked, "at")
+    if args.get("at"):
+        at = _moment(str(args["at"]), "at", clock)
     else:
-        since = int(time.time()) - NEWEST_DAYS * 24 * 3600
+        since = int(clock.now) - NEWEST_DAYS * 24 * 3600
         pictures = json.loads(server.about_job("segments", track="v", start=since))["segments"]
         if chosen is not None:
             pictures = [segment for segment in pictures if segment["client"] in chosen]
@@ -624,6 +643,8 @@ def screen(settings: dict, args: dict) -> dict:
             # Of a computer's pairings, the one with the newest recording is meant, whatever
             # another of them recorded around the same time.
             chosen = [newest["client"]]
+    # By the clock that the answer names, whatever offset the argument was written with.
+    told = {"at": _exactly(_in_seconds(at), clock), "clock": clock.said}
     try:
         picture = server.about_job("frame", at=_in_seconds(at), width=width, client=chosen)
     except No as no:
@@ -631,13 +652,13 @@ def screen(settings: dict, args: dict) -> dict:
             raise _several(server, no.more.get("clients", [])) from None
         if no.more.get("code") == "no_picture":
             # Without an `error`: an agent that looks for a moment asks for several.
-            return {"recorded": False, "at": asked or _local(at), "note": str(no)}
+            return {"recorded": False, **told, "note": str(no)}
         raise
     name = pairings[0]["name"] if pairings else None
     # The file is named after the pairing that was asked for. Where a name stands for
     # several pairings and the server took the one that recorded, it is the newest of them.
     path = _keep(picture, server.job, at, chosen[-1] if chosen else None, server.mcp)
-    answer = {"path": str(path), "at": _exactly(_in_seconds(at)),
+    answer = {"path": str(path), **told,
               "note": "A JPEG file. Look at it with your image tool."}
     if name is not None:
         answer["computer"] = name
@@ -865,27 +886,28 @@ does not have to carry a digest from the one tool to the other. One entry stays 
 meeting that was read, for as long as the process lives."""
 
 
-def _days(args: dict, today: date) -> tuple[date, date, int, int]:
+def _days(args: dict, clock: Clock) -> tuple[date, date, int, int]:
     """The days the arguments `day` and `days` ask for: the first and the last, and the
-    moments at which the first begins and the last ends. A `day` that is left out is `today`."""
+    moments at which the first begins and the last ends. A `day` that is left out is today."""
     count = _number(args.get("days") or 1)
     if not 1 <= count <= 31:
         raise No("`days` is a whole number from 1 to 31.")
     try:
-        last = date.fromisoformat(str(args["day"]).strip()) if args.get("day") else today
-        first, midnight = last - timedelta(days=count - 1), datetime.min.time()
-        start = int(datetime.combine(first, midnight).astimezone().timestamp())
-        end = int(datetime.combine(last + timedelta(days=1), midnight).astimezone().timestamp())
+        last = date.fromisoformat(str(args["day"]).strip()) if args.get("day") else clock.today()
+        first = last - timedelta(days=count - 1)
+        if first == date.min or last == date.max:
+            # By a clock away from UTC a part of it can lie outside of every calendar.
+            raise ValueError
     except UNREADABLE:
         raise No(f"`day` is {args.get('day')!r}, which is not a day like 2026-03-14.") from None
-    return first, last, start, end
+    return first, last, clock.day(first)[0], clock.day(last)[1]
 
 
-def _meeting(meeting: dict, names: dict) -> dict:
+def _meeting(meeting: dict, names: dict, clock: Clock) -> dict:
     """A meeting as the agent is told of it."""
     told = {"id": meeting["id"],
             "computer": names.get(meeting["client"], meeting["client"]),
-            "from": _local(meeting["start"]), "to": _local(meeting["end"]),
+            "from": _local(meeting["start"], clock), "to": _local(meeting["end"], clock),
             "minutes": round((meeting["end"] - meeting["start"]) / 60),
             "transcript": meeting["transcript"]}
     if meeting.get("reason"):
@@ -903,13 +925,12 @@ def _meeting(meeting: dict, names: dict) -> dict:
 
 @answering
 @dated
-def meetings(settings: dict, args: dict, today: date) -> dict:
-    server = server_of(settings)
-    first, last, start, end = _days(args, today)
+def meetings(server: Server, clock: Clock, args: dict) -> dict:
+    first, last, start, end = _days(args, clock)
     names = {client.get("id"): client.get("name") for client in server.clients()}
     found = json.loads(server.about_job("meetings", start=start, end=end))["meetings"]
     return {"job": server.job, "from_day": first.isoformat(), "to_day": last.isoformat(),
-            "meetings": [_meeting(meeting, names) for meeting in found]}
+            "meetings": [_meeting(meeting, names, clock) for meeting in found]}
 
 
 def parts(lines: list[str], limit: int) -> list[list[str]]:
@@ -980,7 +1001,8 @@ def transcript(settings: dict, args: dict) -> dict:
         raise No("The transcript of this meeting was made again while it was read, because "
                  "more of the meeting's sound arrived. Read it again from part 1.")
     names = {client.get("id"): client.get("name") for client in server.clients()}
-    lines = [f"{datetime.fromtimestamp(turn['start']):%H:%M:%S} {turn['side']}: {turn['text']}"
+    clock = clock_of(server)
+    lines = [f"{clock.written(turn['start'], '%H:%M:%S')} {turn['side']}: {turn['text']}"
              for turn in found["turns"]]
     cut = parts(lines, PART_CHARACTERS)
     if part > len(cut):
@@ -994,6 +1016,6 @@ def transcript(settings: dict, args: dict) -> dict:
     if not lines:
         note = "Nothing was said in this meeting that the recognizer made out."
     return {"meeting": meeting["id"],
-            "computer": names.get(meeting["client"], meeting["client"]),
-            "from": _local(meeting["start"]), "to": _local(meeting["end"]),
+            "computer": names.get(meeting["client"], meeting["client"]), "clock": clock.said,
+            "from": _local(meeting["start"], clock), "to": _local(meeting["end"], clock),
             "part": part, "parts": len(cut), "text": "\n".join(cut[part - 1]), "note": note}

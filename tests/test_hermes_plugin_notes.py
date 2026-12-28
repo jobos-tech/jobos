@@ -13,9 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import date
 from pathlib import Path
-from unittest import mock
 
 from jobos import files, ring
 from jobos.hermes_plugin import memory, section, tools
@@ -23,6 +21,7 @@ from jobos.server import notes, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests.test_hermes_plugin import NO_ZONE
 from tests.test_hermes_plugin_evening import load
 from tests.test_hermes_plugin_memory import Context
 
@@ -112,6 +111,7 @@ class Facts(Memory):
         text = "The build runs every night.\nIts report is in the morning's mail."
         written = self.call("jobos_remember", kind="fact", title=" The build ", text=text)
         self.assertEqual(written, {"id": written["id"], "kind": "fact", "title": "The build",
+                                   "changed": local(self.now), "clock": NO_ZONE,
                                    "characters": len(text), "replaced": False})
         kept = self.kept(written["id"])
         self.assertEqual((kept["kind"], kept["title"], kept["text"]), ("fact", "The build", text))
@@ -334,18 +334,13 @@ class Records(Memory):
     def test_the_record_of_today_is_found_as_the_daily_pass_looks_for_it(self):
         """Of the records of days that were changed in the last day, the one whose `day` is what
         `jobos_meetings` gave as `today`."""
-        class Clock(date):
-            @classmethod
-            def today(cls):
-                return cls(2026, 3, 14)
-
-        with mock.patch.object(tools, "date", Clock):
-            earlier = self.call("jobos_remember", kind="day", day="2026-03-13", title="13 March",
-                                text="Corrected today.")
-            written = self.call("jobos_remember", kind="day", title="14 March",
-                                text="Two meetings. The release is open.")
-            today = self.call("jobos_meetings", days=14)["today"]
-            listed = self.call("jobos_recall", kind="day", days=1)["notes"]
+        self.service.clock = lambda: self.now       # no midnight passes between two calls
+        earlier = self.call("jobos_remember", kind="day", day="2026-03-13", title="13 March",
+                            text="Corrected today.")
+        written = self.call("jobos_remember", kind="day", title="Today",
+                            text="Two meetings. The release is open.")
+        today = self.call("jobos_meetings", days=14)["today"]
+        listed = self.call("jobos_recall", kind="day", days=1)["notes"]
         self.assertEqual({note["id"] for note in listed}, {earlier["id"], written["id"]})
         [record] = [note for note in listed if note["day"] == today]
         self.assertEqual((record["id"], record["text"]),

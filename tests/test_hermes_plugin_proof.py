@@ -436,7 +436,8 @@ class Job(Case):
                             ('off"', "off%22"), ("'off'", "%27off%27"), ('o"f"f', "o%22f%22f")):
             with self.subTest(stored=stored):
                 _, jobs, _ = self.asked(stored)
-                self.assertEqual(jobs, [f"/v1/owner/jobs/{job}/timeline"])
+                self.assertEqual(jobs, [f"/v1/owner/jobs/{job}/{what}"
+                                        for what in ("clock", "timeline")])
 
     def test_the_job_of_an_answer_is_the_name_without_its_quotes(self):
         answer, _, _ = self.asked('"acme"', "jobos_computers")
