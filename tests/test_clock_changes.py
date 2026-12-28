@@ -8,8 +8,8 @@ rightly."""
 import json
 import re
 import unittest
-from collections import Counter
 from datetime import datetime, timedelta, timezone
+from itertools import pairwise
 
 from tests import clock_case
 
@@ -17,7 +17,7 @@ MINUTE, HOUR = 60, 3600
 
 KINDS = {
     # the day of the case, the time that the clock would have shown at the change, the time that it
-    # shows there instead, and how many hours the day has
+    # shows there instead, and how many hours of the clock the day has, whole or in part
     "none": ("2026-03-14", None, None, 24),
     "forward at 2:00": ("2026-03-29", "2026-03-29T02:00", "2026-03-29T03:00", 23),
     "back at 3:00": ("2026-10-25", "2026-10-25T03:00", "2026-10-25T02:00", 25),
@@ -27,6 +27,9 @@ KINDS = {
     "back at midnight": ("2026-10-29", "2026-10-30T00:00", "2026-10-29T23:00", 25),
     "back by half an hour at 2:00": ("2026-04-05", "2026-04-05T02:00", "2026-04-05T01:30", 25),
     "forward by half an hour at 2:00": ("2026-10-04", "2026-10-04T02:00", "2026-10-04T02:30", 24),
+    "back from 0:01 to 23:01": ("2026-11-08", "2026-11-08T00:01", "2026-11-07T23:01", 26),
+    "forward by a day at midnight": ("2026-07-10", "2026-07-10T00:00", "2026-07-11T00:00", 0),
+    "forward at 2:45": ("2026-06-07", "2026-06-07T02:45", "2026-06-07T03:45", 24),
 }
 
 TYPED = {
@@ -36,6 +39,14 @@ TYPED = {
     "back at 3:00": {"2026-10-25T02:30": 2, "2026-10-25T03:00": 1},
     "back at midnight": {"2026-10-29T23:30": 2},
     "back by half an hour at 2:00": {"2026-04-05T01:15": 1, "2026-04-05T01:45": 2},
+    "back from 0:01 to 23:01": {"2026-11-07T23:30": 2, "2026-11-08T00:00": 2,
+                                "2026-11-08T00:01": 1},
+    "forward by a day at midnight": {"2026-07-10T10:15": 0},
+}
+
+AGAIN = {
+    # for how many minutes the clock shows the day before once more, after the day has begun
+    "back from 0:01 to 23:01": 59,
 }
 
 
@@ -91,30 +102,34 @@ class TheCount(unittest.TestCase):
                 self.assertEqual(shown[case.change], after)
 
     def test_the_day_begins_and_ends_where_the_file_says(self):
+        """A day begins with the first minute that shows its date, or a later one where no minute
+        shows it, and it ends where the next one begins."""
         for case, minutes in self.cases():
-            of_the_day = [moment for moment, shown in minutes if shown.startswith(case.day)]
-            self.assertEqual((of_the_day[0], of_the_day[-1] + MINUTE), (case.begins, case.ends))
-            # No minute between the two has another date, and the walk began before the day did
-            # and went on after it.
-            self.assertEqual(len(of_the_day) * MINUTE, case.ends - case.begins)
+            dates = [(moment, shown[:len(case.day)]) for moment, shown in minutes]
+            self.assertEqual(next(moment for moment, day in dates if day >= case.day), case.begins)
+            self.assertEqual(next(moment for moment, day in dates if day > case.day), case.ends)
+            of_the_day = [moment for moment, day in dates if day == case.day]
+            self.assertEqual(len(of_the_day) + AGAIN.get(case.name, 0),
+                             (case.ends - case.begins) // MINUTE)
+            # The walk began before the day did and went on after it, and no minute out there has
+            # its date.
             self.assertLess(minutes[0][0], case.begins)
             self.assertGreater(minutes[-1][0], case.ends)
+            self.assertTrue(all(case.begins <= moment < case.ends for moment in of_the_day))
 
     def test_each_hour_of_the_day_begins_where_the_file_says(self):
-        """An hour begins with the day, where the clock shows another hour than in the minute
-        before, and where the clock is changed."""
+        """An hour begins where the clock shows another hour than in the minute before, that of
+        another day too, and where the clock is changed. It comes twice where the clock shows it
+        before the change and after it."""
         for case, minutes in self.cases():
-            found, last = [], None
-            for moment, shown in minutes:
-                if not shown.startswith(case.day):
-                    continue
-                hour = int(shown[len("2026-03-14T"):len("2026-03-14T00")])
-                if hour != last or moment == case.change:
-                    found.append((moment, hour))
-                last = hour
-            times = Counter(hour for _, hour in found)
-            self.assertEqual([(hour.start, hour.hour, hour.twice) for hour in case.hours],
-                             [(moment, hour, times[hour] == 2) for moment, hour in found])
+            hours = [(moment, shown[:len("2026-03-14T00")]) for moment, shown in minutes]
+            change = case.change or 0
+            twice = ({hour for moment, hour in hours if moment < change} &
+                     {hour for moment, hour in hours if moment >= change})
+            self.assertEqual([(one.start, one.hour, one.twice) for one in case.hours], [
+                (moment, int(hour[len("2026-03-14T"):]), hour in twice)
+                for (_, before), (moment, hour) in pairwise(hours)
+                if case.begins <= moment < case.ends and (hour != before or moment == change)])
 
     def test_a_time_that_is_typed_means_the_moments_at_which_the_clock_shows_it(self):
         for case, minutes in self.cases():

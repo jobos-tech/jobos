@@ -22,14 +22,14 @@ const HOUR = 3600;
    only two by which the clock can show it. */
 const FURTHEST = 15 * HOUR;
 
-/* The forms in which the page writes a time and a day. An hour is written from what the clock
-   shows, which is reckoned as if it were UTC. */
+/* The forms in which the page writes a time and a day. An hour and a day alone are written from
+   what the clock shows, which is reckoned as if it were UTC. */
 const FORMS = {
   time: { hour: "2-digit", minute: "2-digit", second: "2-digit" },
   minute: { hour: "2-digit", minute: "2-digit" },
   when: { dateStyle: "medium", timeStyle: "short" },
   hour: { hour: "numeric", timeZone: "UTC" },
-  day: { weekday: "long", year: "numeric", month: "long", day: "numeric" }
+  day: { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }
 };
 
 /* The form that the offset is read from. Nobody sees it, and it is the same in every language. */
@@ -296,7 +296,8 @@ export function hour(moment, clock = offset) {
   return shows.hour.format(dateAt(moment, clock));
 }
 
-/* A day in words. */
+/* A day in words. It is written from its date and not from a moment of it, because a day that the
+   clock passes over has none. */
 export function longDay(day) {
-  return shows.day.format(startOf(day) * 1000);
+  return shows.day.format(dateOf(day));
 }

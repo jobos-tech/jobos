@@ -364,7 +364,7 @@ function draw(stretches) {
 
 /* The hours of the day, as the clock shows them. Each begins where it does on the bars, because it
    takes as much of the row as it is long: an hour that a change of the clock cuts short has a class
-   for that (`q1` to `q3`, the quarters of an hour that it has). The other classes say which hours
+   for that (`q0` to `q3`, the quarters of an hour that it has). The other classes say which hours
    show their number (`page.css`). Behind the name of one that comes twice stands its offset. */
 function ruler() {
   const list = make("ol", "hours");

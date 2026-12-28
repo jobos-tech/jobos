@@ -88,8 +88,9 @@ class TheMadeUpChanges(unittest.TestCase):
             by, day = clock(case.offset), date.fromisoformat(case.day)
             with self.subTest(case=case.name):
                 self.assertEqual(by.date(case.begins - 1), day - timedelta(days=1))
-                self.assertEqual((by.date(case.begins), by.date(case.ends - 1)), (day, day))
                 self.assertEqual(by.date(case.ends), day + timedelta(days=1))
+                if case.hours:      # a day that the clock passes over has no moment
+                    self.assertEqual((by.date(case.begins), by.date(case.ends - 1)), (day, day))
                 for moment in (case.begins, case.ends - 0.25, case.change or case.begins):
                     at = by.at(moment)
                     self.assertEqual(at.timestamp(), moment)
@@ -188,10 +189,9 @@ class WhereTheClockIsPutBack(unittest.TestCase):
             *(Hour(change + hour * HOUR, str(hour)) for hour in range(1, 24))])
         self.assertEqual(by.day(date(2026, 10, 29)), (first - DAY, first))
 
-    def test_a_clock_that_is_put_back_over_midnight_shows_the_hour_before_in_the_new_day(self):
-        """The new day has begun by then, and does not end again. It has two evenings then, that of
-        the day before and its own. The day before keeps its 24 hours, and has none of the times
-        that are shown a second time."""
+    def test_a_clock_that_is_put_back_over_midnight_shows_an_hour_of_each_day_twice(self):
+        """The new day has begun by then, and does not end again. So it has an hour of the day
+        before once more, and that day has it with the other offset. Its own evening comes once."""
         before = BACK.before
         for at, back, evening in (("2026-10-30T00:30", HOUR, {23: 1800}),
                                   ("2026-10-30T01:00", 2 * HOUR, {23: HOUR}),
@@ -207,11 +207,12 @@ class WhereTheClockIsPutBack(unittest.TestCase):
                     Hour(first, f"0 {signed(before)}"),
                     *(Hour(first + start, f"{hour} {signed(after)}")
                       for hour, start in evening.items()),
-                    *(Hour(midnight + hour * HOUR, f"{hour} {signed(after)}"
-                           if hour in {0, *evening} else str(hour)) for hour in range(24))])
+                    Hour(midnight, f"0 {signed(after)}"),
+                    *(Hour(midnight + hour * HOUR, str(hour)) for hour in range(1, 24))])
                 self.assertEqual(by.date(change), date(2026, 10, 29))
                 self.assertEqual(by.hours(date(2026, 10, 29)), [
-                    Hour(first - DAY + hour * HOUR, str(hour)) for hour in range(24)])
+                    Hour(first - DAY + hour * HOUR, f"{hour} {signed(before)}"
+                         if hour in evening else str(hour)) for hour in range(24)])
 
 
 class WhatAPersonTypes(unittest.TestCase):

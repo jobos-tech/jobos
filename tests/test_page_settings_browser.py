@@ -475,19 +475,6 @@ class Renewed(Settled):
                          (WITHOUT.format("acme"), False, "No moment is chosen."))
 
 
-def within_an_hour():
-    """The clock that is put forward at 2:00, put forward at 2:45 of the next day instead. That day
-    has three quarters of the hour from 2:00 on, and one quarter of the hour from 3:00 on."""
-    (case,) = (one for one in CASES if one.name == "forward at 2:00")
-    begins, ends = case.begins + 24 * HOUR, case.ends + 24 * HOUR
-    change = case.change + 24 * HOUR + 45 * 60
-    return replace(case, name="forward at 2:45", change=change, day="2026-03-30", begins=begins,
-                   ends=ends, hours=(
-        *(Hour(begins + number * HOUR, number, False) for number in range(3)),
-        Hour(change, 3, False),
-        *(Hour(change + 15 * 60 + number * HOUR, number + 4, False) for number in range(20))))
-
-
 def the_day_before():
     """The day that ends when the clock is put forward from 23:30 to 0:30: its last hour is half of
     one."""
@@ -497,12 +484,12 @@ def the_day_before():
                    hours=tuple(Hour(begins + number * HOUR, number, False) for number in range(24)))
 
 
-DAYS = (*CASES, within_an_hour(), the_day_before())
+DAYS = (*(case for case in CASES if case.hours), the_day_before())
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Hours(Settled):
-    """The hours under the bars on the day of each made-up clock and on two more of theirs. On each
+    """The hours under the bars on the day of each made-up clock and on one more of theirs. On each
     of these days the computer recorded what is the fifth hour of the day by that clock."""
 
     SET = {"zone": NOBODYS_ZONE}
@@ -572,8 +559,10 @@ class Hours(Settled):
 
     def test_each_hour_that_the_day_has_stands_there_as_the_readers_language_writes_it(self):
         """23 on a day on which the clock is put forward and 25 on one on which it is put back.
-        Two hours that the clock shows alike have their offsets behind them."""
-        self.assertEqual({len(case.hours) for case in DAYS}, {23, 24, 25})
+        Two hours that the clock shows alike have their offsets behind them. A clock that is put
+        back over midnight shows an hour of the day before as well, which makes three such hours in
+        a row."""
+        self.assertEqual({len(case.hours) for case in DAYS}, {23, 24, 25, 26})
         for case in DAYS:
             with self.subTest(case=case.name):
                 self.assertEqual([one["label"] for one in self.seen[case.name]["hours"]], [
@@ -585,13 +574,15 @@ class Hours(Settled):
 
     def test_each_hour_begins_there_where_it_begins_on_the_bar(self):
         """Also after a change within an hour or by half of one, and on a day that begins or ends
-        within an hour."""
+        within an hour. The row has it to the nearest quarter of an hour: one of a minute, before a
+        clock is put back at 0:01, takes no room."""
         for case in DAYS:
             seen = self.seen[case.name]
             left, right, *_ = seen["bar"]
             with self.subTest(case=case.name):
                 for one, hour in zip(case.hours, seen["hours"], strict=True):
-                    part = (one.start - case.begins) / (case.ends - case.begins)
+                    after = round((one.start - case.begins) / 900) * 900
+                    part = after / (case.ends - case.begins)
                     self.assertAlmostEqual(hour["at"], left + part * (right - left), delta=1.5)
                 self.assertAlmostEqual(seen["hours"][4]["at"], seen["fifth"], delta=1.5)
 

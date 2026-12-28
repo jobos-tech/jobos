@@ -17,8 +17,6 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 
 import json
 import unittest
-from dataclasses import replace
-from datetime import date, timedelta
 
 from tests.clock_case import CASES, FILE, NOBODYS_ZONE, signed
 from tests.test_page2_bars import DAY
@@ -35,8 +33,7 @@ CASE = {case.name: case for case in CASES}
 BACK = CASE["back at 3:00"]
 FORWARD = CASE["forward from 23:30 to 0:30"]
 
-# The same clock, but put back over midnight: at 1:00 of 2026-10-30 it shows 23:00 once more.
-OVER = replace(BACK, change=BACK.change + (5 * 24 - 2) * HOUR, after=BACK.before - 2 * HOUR)
+OVER = CASE["back from 0:01 to 23:01"]
 
 
 MADE_UP = """
@@ -66,9 +63,9 @@ MADE_UP = """
 which `/*ZONE*/` stands in them, as `/*BEHIND*/` does for `BEHIND`."""
 
 
-def shown(case, moment):
-    """The time that the clock of a case shows at a moment, HH:MM:SS."""
-    return case.written(moment, "%H:%M:%S ").split()[0]
+def shown(case, moment, form="%H:%M:%S"):
+    """What the clock of a case shows at a moment, without its offset."""
+    return case.written(moment, f"{form} ").split()[0]
 
 
 class Clocked(Viewed):
@@ -130,11 +127,11 @@ class Clocked(Viewed):
 
     def reckoned(self, case):
         """What the function of that name in the steps has to find for a case."""
-        day = date.fromisoformat(case.day)
         changes = [case.change] if case.change is not None else []
         return {
             "day": [case.begins, case.ends],
-            "dates": [f"{day + timedelta(days=by)}" for by in (-1, 0, 0, 1)],
+            "dates": [shown(case, moment, "%Y-%m-%d") for moment in (
+                case.begins - 1, case.begins, case.ends - 0.25, case.ends)],
             "hours": [self.hour(case, one.start, one.hour, one.twice) for one in case.hours],
             "shown": [shown(case, one.start) for one in case.hours],
             # Of a time that comes twice the page gives both moments, and whoever typed it chooses.
@@ -153,7 +150,7 @@ class Reckoned(Clocked):
     seen.stretches = /*STRETCHES*/.map(function (one) {
       return clock.marks(one.first, one.last, by(one));
     });
-    seen.over = ["2026-10-29", "2026-10-30"].map(function (day) {
+    seen.over = ["2026-11-07", "2026-11-08"].map(function (day) {
       return clock.hours(day, by(/*OVER*/));
     });
     seen.missing = /*MISSING*/.map(function (typed) {
@@ -226,15 +223,11 @@ class Reckoned(Clocked):
         """The new day has begun by then and does not end again, so it has the last hour of the day
         before once more. Its own last hour comes once."""
         old, new = self.seen["over"]
-        midnight = OVER.change - HOUR
         self.assertEqual(old, [
-            self.hour(OVER, midnight + (number - 24) * HOUR, number, number == 23)
+            self.hour(OVER, OVER.begins + (number - 24) * HOUR, number, number == 23)
             for number in range(24)])
-        self.assertEqual(new, [
-            self.hour(OVER, midnight, 0, True), self.hour(OVER, OVER.change, 23, True),
-            self.hour(OVER, OVER.change + HOUR, 0, True),
-            *(self.hour(OVER, OVER.change + (number + 1) * HOUR, number, False)
-              for number in range(1, 24))])
+        self.assertEqual(new, [self.hour(OVER, one.start, one.hour, one.twice)
+                               for one in OVER.hours])
 
     def test_a_time_that_the_day_has_not_is_read_by_the_offset_before_and_shown_as_another(self):
         for (name, day, text, became), seen in zip(self.MISSING, self.seen["missing"], strict=True):
@@ -268,6 +261,13 @@ class Written(Clocked):
     seen.cases = CASES.map(function (one) {
       made = by(one);
       return reckoned(one);
+    });
+    const words = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
+    seen.days = CASES.map(function (one) {
+      made = by(one);
+      return [clock.longDay(one.day),
+              new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: "UTC" }, words))
+                .format(Date.parse(one.day))];
     });
     seen.around = /*AROUND*/.map(function (moments, number) {
       made = by(CASES[number]);
@@ -309,6 +309,12 @@ class Written(Clocked):
             with self.subTest(case=case.name):
                 self.assertEqual([one["offset"] for one in seen],
                                  [case.offset(moment) for moment in self.around(case)])
+
+    def test_a_day_in_words_is_that_of_its_date(self):
+        """Also where the clock passes over the day, so that it has no moment."""
+        for name, (written, alone) in zip(CASE, self.seen["days"], strict=True):
+            with self.subTest(case=name):
+                self.assertEqual(written, alone)
 
     def test_a_time_that_comes_twice_is_written_with_its_offset_and_no_other_one_is(self):
         """A time, one without seconds, and one with its day, each in the reader's language."""

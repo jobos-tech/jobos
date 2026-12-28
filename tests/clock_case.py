@@ -10,9 +10,11 @@ has these:
 - `name`;
 - `before`, `change`, `after`: the offset up to the moment `change`, and the one from it on. A clock
   that never changes has null for the last two;
-- `day`, `begins`, `ends`: a date, its first second, and the first second of the next one;
+- `day`, `begins`, `ends`: a date, its first second, and the first second of the next one. Where the
+  clock passes over the date both are the moment of the change, and it has no hours;
 - `hours`: for each hour of that day its first second, the hour that the clock shows then, and
-  whether that hour comes twice on the day;
+  whether that hour comes twice: the clock shows it before the change and after it. Where the clock
+  is put back over midnight one of the two can lie in the day before;
 - `typed`: times as a person types them, each with the moments at which the clock shows it and the
   one as which it is read. A time that comes twice is not read, and has null there.
 

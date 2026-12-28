@@ -346,6 +346,10 @@ h2 {
   white-space: nowrap;
 }
 
+.hours .q0 {
+  flex-grow: 0;
+}
+
 .hours .q1 {
   flex-grow: 0.25;
 }
@@ -379,7 +383,8 @@ h2 {
 
 /* An hour that comes twice shows its number each time, with the offset that tells the two apart.
    There is no room for that between the others. So each has a row of its own under them, the
-   first the lower one, and its line leads down to it. At the end of the day, where they would be
+   first the lower one, and its line leads down to it. A third one in a row, on a day on which the
+   clock is put back over midnight, stands under both. At the end of the day, where they would be
    cut, the two stand to the left of their lines. */
 .hours .twice {
   height: 3.25rem;
@@ -389,6 +394,11 @@ h2 {
 .hours .twice + .twice {
   height: 2.25rem;
   padding-top: 1.3125rem;
+}
+
+.hours .twice + .twice + .twice {
+  height: 4.25rem;
+  padding-top: 3.3125rem;
 }
 
 .hours .twice:nth-last-child(-n + 2) {

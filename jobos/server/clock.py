@@ -276,17 +276,20 @@ class Clock:
     def hours(self, day: date) -> list[Hour]:
         """The hours of a day in the order of time: 24, one less where one is left out and one more
         where one comes twice. An hour begins with the day, where the clock shows a full hour, and
-        where it is put forward or back, and is called by what the clock shows then."""
+        where it is put forward or back, and is called by what the clock shows then. It comes twice
+        where the clock shows it before such a change and after it, also where one of the two lies
+        beyond a midnight. A day that the clock passes over has no hour."""
         first, last = self.day(day)
+        begins, ends = first - 2 * FURTHEST, last + 2 * FURTHEST
         found = []
-        for begin, end in pairwise([first, *self.turns(first, last), last]):
+        for begin, end in pairwise([begins, *self.turns(begins, ends), ends]):
             offset = self.offset(begin)
             full = begin + -(begin + offset) % 3600     # the first full hour that is shown then
-            found += [((start + offset) // 3600 % 24, start, offset)
+            found += [((start + offset) // 3600, start, offset)
                       for start in sorted({begin, *range(full, end, 3600)})]
-        times = Counter(hour for hour, _, _ in found)
-        return [Hour(start, f"{hour} {_signed(offset)}" if times[hour] > 1 else str(hour))
-                for hour, start, offset in found]
+        times = Counter(hour for hour, _, _ in found)   # the same hour of two days is not one
+        return [Hour(start, f"{hour % 24} {_signed(offset)}" if times[hour] > 1 else str(hour % 24))
+                for hour, start, offset in found if first <= start < last]
 
     def turns(self, first: int, last: int) -> list[int]:
         """The moments between two others at which the offset becomes another, in the order of
