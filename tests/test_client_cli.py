@@ -709,11 +709,12 @@ class TwoComputers(unittest.TestCase):
             [paired] = store.clients()
             self.wait_for(lambda: store.client(paired.id).status)
 
-            with self.assertLogs("jobos.client", level="WARNING") as logged:
+            with self.assertLogs("jobos.client", level="INFO") as logged:
                 store.leave(paired.id)
                 # The line comes after the pairing is gone, so it is waited for as well.
                 self.wait_for(lambda: pairing.load(self.client_dirs) is None and logged.output)
-            self.assertIn("recording stops", logged.output[0])
+            self.assertEqual(logged.output, ["INFO:jobos.client:this computer's pairing has ended "
+                                             "on the server; recording stops"])
             self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
 
     def refused_for_a_pairing_that_was_replaced(self, word):

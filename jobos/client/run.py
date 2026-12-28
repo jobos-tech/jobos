@@ -441,7 +441,8 @@ def _since(dirs: paths.Dirs, api: Api) -> int:
     """From which second on the recordings are those of the pairing that `api` sends for
     (`pairing.recorded_since`). Between the moment at which its caller read the pairing and this
     one the person can have left the job and paired the computer for another. What is recorded since
-    then is not for the server behind `api`, so an `Undated` ends the pass."""
+    then is not for the server behind `api`, so an `Undated` ends the pass. The loop does not take
+    that for a failed one (`_Loop.step`)."""
     current = pairing.load(dirs)
     if current is None or current.token != api.token:
         raise pairing.Undated(errno.EINVAL, "the pairing has ended or is another one since this "
@@ -591,7 +592,12 @@ class _Loop:
         self.unmoved: str | None = None     # why the last pass could not set something aside
 
     def step(self) -> float:
-        """One pass. Returns the seconds to wait before the next."""
+        """One pass. Returns the seconds to wait before the next.
+
+        A pass that ends in an error has not failed where its pairing has ended by then, or is
+        another one: the person has left the job while it was under way. The next step goes by the
+        pairing that is in force, and comes at once.
+        """
         dirs = self.dirs
         current = pairing.load(dirs)
         if current != self.known:
@@ -634,7 +640,16 @@ class _Loop:
             if refused.error not in ENDED:
                 raise
             if how:
-                log.warning("%s; recording stops", how)
+                # `left` is this computer's own doing: by a leave that is under way, or by one that
+                # was cut off before it forgot the pairing.
+                log.log(logging.INFO if refused.error == "left" else logging.WARNING,
+                        "%s; recording stops", how)
+            return 0.0
+        except OSError:
+            # An error of `forget_ended` does not come here. That one ends the pairing itself, and
+            # the log has to say what it could not do.
+            if pairing.load(dirs) == current:
+                raise
             return 0.0
         return 0.0 if self.last.waiting else self.interval
 

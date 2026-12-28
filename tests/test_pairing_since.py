@@ -17,7 +17,7 @@ from jobos import files, ring
 from jobos.client import cli as client_cli
 from jobos.client import leaving, pairing
 from jobos.client import run as client_run
-from jobos.client.api import Api
+from jobos.client.api import Api, Refused
 from jobos.server import run as server_run
 from jobos.server.store import Store
 from tests import care_client_support as support
@@ -338,6 +338,154 @@ class WhereNobodyCanTell(TheMoment):
             with self.assertRaisesRegex(OSError, "the pairing has ended or is another one"):
                 sends.run_once()
         self.assertEqual(self.server.kept, {})
+
+
+class UnderAPass(AnotherJob):
+    """The pairing ends, or becomes another one, once a step of the recorder's loop has read it. The
+    pass has not failed then. The next step goes by what is in force, and comes at once."""
+
+    def passes(self, count, question, happens):
+        """Have the loop make so many passes. As the first one comes to `question`, a function that
+        is named with its module, `happens` comes before it. Returns for each pass the job of its
+        pairing, how many passes in a row have failed by its end, and the seconds until the next."""
+        (module, name), waiting, done = question, [happens], []
+        asks = getattr(module, name)
+
+        def asks_late(*arguments):
+            if waiting:
+                waiting.pop()()
+            return asks(*arguments)
+
+        def waits(loop, _stop, seconds):
+            job = None if loop.known is None else loop.known.job["slug"]
+            done.append((job, loop.failures, seconds))
+
+        with mock.patch.object(module, name, asks_late), \
+                mock.patch.object(client_run._Loop, "wait", waits):
+            client_run.upload_until(SimpleNamespace(is_set=lambda: len(done) >= count),
+                                    self.client_dirs)
+        return done
+
+    def the_server_was_away(self):
+        """Have it noted that the server has not answered a pass before."""
+        client_run.answered(self.client_dirs)
+        client_run.unanswered(self.client_dirs, self.known)
+
+    def next_try(self):
+        """When the recorder makes its next pass, as far as it is noted of the pairing for acme."""
+        return client_run.standstill(self.client_dirs, self.known).again
+
+    def leaves(self, *words):
+        self.assertEqual(self.client("leave", *words)[::2], (0, ""))
+
+    def ends(self, question, happens):
+        """That a pass under which the pairing ends has not failed and says nothing."""
+        self.record("v", T0)
+        self.the_server_was_away()
+        with self.assertNoLogs("jobos.client"):
+            done = self.passes(2, question, happens)
+        self.assertEqual(done, [("acme", 0, 0.0), (None, 0, client_run.INTERVAL)])
+        self.assertIsNone(self.next_try())
+        self.assertEqual(self.arrived("acme"), [])
+
+    def test_the_pairing_ends(self):
+        self.ends((client_run, "_since"), self.leaves)
+
+    def test_it_ends_and_the_pass_meets_what_the_leave_does_to_the_files(self):
+        """Windows does not open a file for a moment while another program deletes it."""
+        def happens():
+            self.leaves("--delete-recordings")
+            raise PermissionError(13, "Permission denied", "the recording")
+
+        self.ends((ring, "list_segments"), happens)
+
+    def becomes_another(self, question):
+        """That the step after it is the first pass of the new pairing, which sends nothing that was
+        recorded before that one was made."""
+        made = []
+
+        def happens():
+            made.extend([self.the_volume_is_away(), self.record("v", GLOBEX + 200)])
+
+        with self.assertLogs("jobos.client", "INFO") as logged:
+            done = self.passes(2, question, happens)
+        self.assertEqual(done, [("acme", 0, 0.0), ("globex", 0, client_run.INTERVAL)])
+        self.assertEqual([line.getMessage().split(" segment")[0] for line in logged.records],
+                         ["sent 1", "moved 1"], "which the new pairing's pass says")
+        self.assertEqual((self.arrived("acme"), self.arrived("globex")), ([], [made[1]]))
+        self.assertEqual(list(self.set_aside()), [made[0]])
+
+    def test_it_becomes_another_one(self):
+        self.becomes_another((client_run, "_since"))
+
+    def test_it_becomes_another_one_as_the_pass_comes_to_the_note(self):
+        """The note is about the new pairing by then, and the pass is one of the pairing before."""
+        self.becomes_another((pairing, "recorded_since"))
+
+    def test_only_an_end_that_is_not_the_computers_own_doing_is_a_warning(self):
+        """The server says `left` where this computer has told it so: by a leave that is under way,
+        or by one that was cut off before it forgot the pairing."""
+        for word, level, how in (
+                ("revoked", "WARNING", "the server ended this computer's pairing"),
+                ("left", "INFO", "this computer's pairing has ended on the server")):
+            def refuses(word=word):
+                raise Refused(410, {"error": word, "message": "this pairing has ended"})
+
+            with self.subTest(word):
+                pairing.save(self.client_dirs, self.known)
+                with self.assertLogs("jobos.client", "INFO") as logged:
+                    done = self.passes(1, (client_run, "_since"), refuses)
+                self.assertEqual(logged.output, [f"{level}:jobos.client:{how}; recording stops"])
+                self.assertEqual(done, [("acme", 0, 0.0)])
+                self.assertIsNone(pairing.load(self.client_dirs))
+
+    def test_a_pass_whose_pairing_stays_has_failed(self):
+        note = pairing.recorded_for_file(self.client_dirs)
+        noted = files.read_json(note)
+
+        def refused():
+            raise PermissionError(13, "Permission denied", "the recording")
+
+        for why, happens in (
+                ("it is not there", note.unlink),
+                ("it is about another job", lambda: files.write_json(note, {**noted,
+                                                                            "job": "globex"})),
+                ("Permission denied", refused)):
+            with self.subTest(why):
+                files.write_json(note, noted)
+                self.the_server_was_away()
+                with self.assertLogs("jobos.client", "WARNING") as logged:
+                    done = self.passes(1, (client_run, "_since"), happens)
+                self.assertEqual(done, [("acme", 1, 15.0)])
+                [line] = logged.output
+                self.assertIn("a pass over the ring failed: ", line)
+                self.assertIn(why, line)
+                self.assertTrue(line.endswith("; trying again in 15 s"), line)
+                self.assertIsNotNone(self.next_try())
+
+    def test_so_has_one_whose_pairing_cannot_be_read_again(self):
+        """Nobody can tell then whether it is still in force. The loop goes on."""
+        def happens():
+            self.enterContext(mock.patch.object(
+                pairing, "load", side_effect=PermissionError(13, "Permission denied")))
+
+        with self.assertLogs("jobos.client", "WARNING") as logged:
+            done = self.passes(2, (client_run, "_since"), happens)
+        self.assertEqual(done, [("acme", 1, 15.0), ("acme", 2, 30.0)])
+        self.assertEqual(len(logged.output), 2)
+
+    def test_and_so_has_one_that_cannot_forget_a_pairing_that_the_server_has_ended(self):
+        """The loop has forgotten it but for one file, and says so. No other line would say that
+        recording has stopped."""
+        self.record("v", T0)
+        self.assertEqual(self.server("revoke", self.known.client)[0], 0)
+        with mock.patch("jobos.client.reader.run.forget",
+                        side_effect=PermissionError(13, "Permission denied", "the switch")), \
+                self.assertLogs("jobos.client", "WARNING") as logged:
+            done = self.passes(1, (client_run, "_since"), lambda: None)
+        self.assertIsNone(pairing.load(self.client_dirs))
+        self.assertEqual(done, [("acme", 1, 15.0)])
+        self.assertIn("a pass over the ring failed: ", logged.output[0])
 
 
 if __name__ == "__main__":

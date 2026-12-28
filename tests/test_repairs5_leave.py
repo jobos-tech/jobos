@@ -15,7 +15,7 @@ from jobos import autostart, files, ring
 from jobos.client import cli as client_cli
 from jobos.client import pairing
 from jobos.client import run as client_run
-from jobos.client.api import Refused
+from jobos.client.api import Api, Refused
 from jobos.client.recorder import supervisor
 from jobos.server import run as server_run
 from jobos.server.store import Store
@@ -196,6 +196,48 @@ class BesideARecorder(Leaving):
         self.assertEqual(self.arrived(), names)
         self.assertIsNone(pairing.load(self.client_dirs))
         self.assertFalse(self.flag.exists(), "the recorder is left paused")
+
+    def leaves_under_a_pass(self, question, moment):
+        """Leave while a pass of the recorder's loop is under way, and hold that nothing is in the
+        standard error of the leave. The pass stands at `question` until the leave has done what
+        `moment` does. The leave stands still there until the pass is over. Each is a function,
+        named with what it belongs to. Returns the seconds until the loop's next pass."""
+        asked, done, over, waits = threading.Event(), threading.Event(), threading.Event(), []
+        asks, does, wait = getattr(*question), getattr(*moment), client_run._Loop.wait
+
+        def asks_late(*arguments):
+            asked.set()
+            done.wait(30)
+            return asks(*arguments)
+
+        def does_and_stands(*arguments):
+            answer = does(*arguments)
+            done.set()
+            self.assertTrue(over.wait(30), "the pass does not end")
+            return answer
+
+        def then_waits(loop, stop, seconds):
+            waits.append(seconds)
+            over.set()
+            wait(loop, stop, seconds)
+
+        with mock.patch.object(*question, asks_late), \
+                mock.patch.object(*moment, does_and_stands), \
+                mock.patch.object(client_run._Loop, "wait", then_waits):
+            self.a_recorder_runs()
+            self.addCleanup(done.set)
+            self.assertTrue(asked.wait(30), "the loop makes no pass")
+            self.assertEqual(self.leave(), [LEFT])
+        return waits[0]
+
+    def test_a_pass_under_which_the_pairing_ends_says_nothing(self):
+        """The loop has read the pairing, and asks for it again once the leave has ended it."""
+        self.assertEqual(self.leaves_under_a_pass((client_run, "_since"), (pairing, "clear")), 0.0)
+
+    def test_nor_does_one_that_the_server_refuses_as_soon_as_it_is_told(self):
+        """The leave tells the server before it ends the pairing here. The report of the loop comes
+        in between, and the loop ends the pairing itself."""
+        self.assertEqual(self.leaves_under_a_pass((client_run, "report"), (Api, "leave")), 0.0)
 
     def test_it_waits_thirty_seconds_at_most_and_says_what_was_not_sent(self):
         name = self.being_recorded("v", T0)
