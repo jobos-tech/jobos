@@ -15,11 +15,12 @@ server finds in the recorded sound and writes transcripts of, the words that sto
 screens, which the server reads where a recognizer for them is installed and finds again ([The
 words on the screens](#the-words-on-the-screens)), notes that the server keeps about each job, a
 plugin through which a Hermes agent asks for all of this and writes the records of meetings and
-days, and a program that gives the same tools to an agent of another kind. Of a list of tasks the
-server's side, its place on the server's page and the reader of your chats that delivers to it are
-built, and nothing drafts a reply yet. Not everything that is built has been tried on a real
-computer: the table under [Status](ARCHITECTURE.md#status) keeps the list and says of each part
-what was tried.
+days, a program that gives the same tools to an agent of another kind, and a command that signs a
+Hermes agent in to the ChatGPT, Claude or Grok plan that you pay for ([Signing the agent in to your
+plan](#signing-the-agent-in-to-your-plan)). Of a list of tasks the server's side, its place on the
+server's page and the reader of your chats that delivers to it are built, and nothing drafts a reply
+yet. Not everything that is built has been tried on a real computer: the table under
+[Status](ARCHITECTURE.md#status) keeps the list and says of each part what was tried.
 
 ## How it is built
 
@@ -1602,12 +1603,14 @@ one on this computer, and nobody has tried that. The Codex CLI and VS Code are n
 Hermes says while it signs in. Whether xAI ends an older sign-in is not known.
 
 For each agent that JobOS was installed for, `jobos hermes account` says what it is set to, whether
-it is signed in there, and how much of the plan is used, which xAI does not tell Hermes. `jobos
-hermes sign-out` signs an agent out of the plan that it is set to. With the name of a plan behind
-it, the command also ends a sign-in that the agent's settings do not name, such as one that got no
-answer. Where the default agent is signed out, the agents that used its sign-in are signed out with
-it. Claude's own program stays signed in, because Claude Code uses the same sign-in. JobOS starts
-the programs of Hermes and of Claude for all of this, and keeps no password, no code and no sign-in.
+it is signed in there, and how much of the plan is used, which xAI does not tell Hermes. How an
+agent's requests count toward a ChatGPT or a Grok plan, the documentation of Hermes leaves open, and
+its advice is to look at the provider's own page for your account. `jobos hermes sign-out` signs an
+agent out of the plan that it is set to. With the name of a plan behind it, the command also ends a
+sign-in that the agent's settings do not name, such as one that got no answer. Where the default
+agent is signed out, the agents that used its sign-in are signed out with it. Claude's own program
+stays signed in, because Claude Code uses the same sign-in. JobOS starts the programs of Hermes and
+of Claude for all of this, and keeps no password, no code and no sign-in.
 
 An agent that you make with `hermes profile create` begins with the provider, the model and the keys
 of the agent that `hermes` uses then, as a rule the default one. `jobos hermes sign-in --profile
