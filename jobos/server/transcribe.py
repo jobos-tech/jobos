@@ -14,7 +14,8 @@ For one meeting:
 
 The result is kept under the job in the server's data directory, as
 `jobs/<job>/meetings/<meeting>.json` (the meeting, the engine, model and language used, the
-`input` it was made from, and the turns) and `<meeting>.txt`, the same for a person to read.
+`input` it was made from, and the turns) and `<meeting>.txt`, the same for a person to read,
+with the times on the clock that the job had when the transcript was made.
 
 A transcript belongs to the sound it was made from. `input` is the hash of the meeting's
 segments as the records had them when the transcript was begun (`meetings.found`). What a
@@ -43,12 +44,11 @@ import time
 import traceback
 import wave
 from array import array
-from datetime import datetime
 from pathlib import Path
 
 import jobos
 from jobos import files, programs
-from jobos.server import engines, meetings
+from jobos.server import clock, engines, meetings
 from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store, StoreError
 
@@ -133,26 +133,21 @@ def read(root: Path | str, job: str, identifier: str) -> dict | None:
     return files.read_json(kept(root, job, identifier)[0])
 
 
-def _local(seconds: float) -> datetime:
-    return datetime.fromtimestamp(seconds)
-
-
-def lines(document: dict) -> list[str]:
-    """A transcript's turns, one line each: the time on this computer's clock, who spoke,
-    and the words."""
-    return [f"{_local(turn['start']):%H:%M:%S}  {turn['side']:4}  {turn['text']}"
+def lines(document: dict, by: clock.Clock) -> list[str]:
+    """A transcript's turns, one line each: the time on the clock `by`, who spoke, and the
+    words."""
+    return [f"{by.written(turn['start'], '%H:%M:%S')}  {turn['side']:4}  {turn['text']}"
             for turn in document["turns"]]
 
 
-def text(document: dict) -> str:
-    """A transcript as a text for a person to read."""
+def text(document: dict, by: clock.Clock) -> str:
+    """A transcript as a text for a person to read, with its times on the clock `by`. The text is
+    kept, and the time zone of the job can be changed later, so its head says whose clock it is."""
     meeting = document["meeting"]
-    start, end = _local(meeting["start"]), _local(meeting["end"])
-    until = "%H:%M" if start.date() == end.date() else "%Y-%m-%d %H:%M"
     head = (f"Meeting {meeting['id']} of {meeting['job']}, "
-            f"{start:%Y-%m-%d %H:%M} to {end.strftime(until)}")
-    body = lines(document) or ["Nothing was said that the recognizer made out."]
-    return "\n".join([head, "", *body]) + "\n"
+            f"{by.span(meeting['start'], meeting['end'], '%H:%M')}")
+    body = lines(document, by) or ["Nothing was said that the recognizer made out."]
+    return "\n".join([head, *filter(None, [by.said()]), "", *body]) + "\n"
 
 
 def published(root: Path | str, meeting: dict) -> dict | None:
@@ -388,7 +383,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         document = make(task)
         files.write_json(work / "transcript.json", document)
-        files.write_atomic(work / "transcript.txt", text(document))
+        # A server that was started from an older JobOS names no time zone in its task.
+        by = clock.by_zone(document["meeting"]["job"], task.get("zone"))
+        files.write_atomic(work / "transcript.txt", text(document, by))
         outcome = {"ok": True}
     except (Failure, engines.EngineError) as error:
         outcome = {"error": str(error)}
@@ -601,8 +598,11 @@ class Maker:
                                                    row["name"])), "start": row["start"]}
                     for row in self.store.sound(meeting["client"], meeting["start"])
                     if row["start"] < meeting["end"]]
+        # The child has no records, and writes the times of its text by the clock of the job.
+        zone = self.store.job_settings.all(meeting["job"])["zone"]
         files.write_json(work / "task.json", {"meeting": meeting, "segments": segments,
-                                              "settings": self.settings, "work": str(work)})
+                                              "settings": self.settings, "work": str(work),
+                                              "zone": zone})
         command = [sys.executable, *(["-B"] if sys.dont_write_bytecode else []),
                    "-m", "jobos.server.transcribe", str(work / "task.json")]
         # The child finds this JobOS also where it was not installed but is run from a

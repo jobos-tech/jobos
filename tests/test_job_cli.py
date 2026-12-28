@@ -203,9 +203,11 @@ class Set(CommandCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(["server", "changes", "acme"]), 0)
-        self.assertEqual([line.split("  ", 1)[1] for line in out.getvalue().splitlines()],
+        *lines, said = out.getvalue().splitlines()
+        self.assertEqual([line.split("  ", 1)[1] for line in lines],
                          ["command  cleared your name", "command  set your name",
                           "command  set the time zone"])
+        self.assertEqual(said, "Times are acme's clock, UTC.")
 
 
 class WhereTheZoneIsNotKnown(CommandCase):

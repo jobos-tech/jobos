@@ -10,10 +10,9 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime
 
 from jobos import paths
-from jobos.server import run, tasks_cli
+from jobos.server import clock, run, tasks_cli
 from jobos.server.changes import GIVEN, MOST, WHAT
 from jobos.server.store import Store
 
@@ -40,8 +39,11 @@ def _changes(args: argparse.Namespace) -> int:
         raise ValueError(f"--limit is a whole number from 1 to {MOST}")
     store = Store(run.store_path(paths.prepare(paths.dirs())))
     try:
+        # Changes of several jobs have no one job's clock, and are listed by this computer's.
+        by = clock.by_zone("", None)
         if args.job is not None:
             store.job(args.job)     # refuses a job that is not there
+            by = clock.of(store, args.job)
         lines = store.changes.listed(args.job, args.limit)
     finally:
         store.close()
@@ -55,8 +57,9 @@ def _changes(args: argparse.Namespace) -> int:
     wide = max(len(line["job"]) for line in lines)
     for line in lines:
         whose = f"{line['job']:{wide}}  " if args.job is None else ""
-        tasks_cli._say(f"{datetime.fromtimestamp(line['at']):%Y-%m-%d %H:%M:%S}  {whose}"
+        tasks_cli._say(f"{by.written(line['at'])}  {whose}"
                        f"{line['way']:7}  {tasks_cli._line(_said(line))}")
+    tasks_cli._say_whose(by)
     return 0
 
 

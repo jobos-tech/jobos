@@ -21,10 +21,9 @@ import contextlib
 import json
 import sys
 import unicodedata
-from datetime import datetime
 
 from jobos import paths
-from jobos.server import run, tasks
+from jobos.server import clock, run, tasks
 from jobos.server.store import Store
 
 QUOTED = " " * 8
@@ -129,6 +128,7 @@ def _tasks(args: argparse.Namespace) -> int:
 
 def _task(args: argparse.Namespace) -> int:
     with _records(args.job) as store:
+        by = clock.of(store, args.job)
         task = store.tasks.task(args.job, args.task)
     if args.json:
         print(json.dumps(task, indent=2))
@@ -139,19 +139,21 @@ def _task(args: argparse.Namespace) -> int:
     if task["asked"] is None:
         _say("  It is no longer in the records.")
     else:
-        _message(task["asked"])
+        _message(task["asked"], by)
     for said, heading, none in (
             (task["earlier"], "Before it:", "Nothing is stored of what was said before it."),
             (task["later"], "After it:", "Nothing was said after it.")):
         _say()
         _say(heading if said else none)
         for message in said:
-            _message(message)
+            _message(message, by)
     _say()
     _say("Drafts:" if task["drafts"] else "It has no draft yet.")
     for draft in task["drafts"]:
-        _say(f"  {_when(draft['created'])}  {_became(draft, draft is task['drafts'][-1])}")
+        _say(f"  {_when(draft['created'], by)}  "
+             f"{_became(draft, draft is task['drafts'][-1], by)}")
         _quote(draft["text"])
+    _say_whose(by)
     return 0
 
 
@@ -172,6 +174,7 @@ def _dismiss(args: argparse.Namespace) -> int:
 
 def _reader(args: argparse.Namespace) -> int:
     with _records(args.job) as store:
+        by = clock.of(store, args.job)
         readers = store.tasks.reader(args.job)
         events = store.tasks.events(args.job, EVENTS)
         names = {client.id: client.name for client in store.clients()}
@@ -187,21 +190,23 @@ def _reader(args: argparse.Namespace) -> int:
         return _line(names.get(row["client"], row["client"]))
 
     for reader in sorted(readers, key=lambda reader: (name(reader), reader["source"])):
-        _say(f"{name(reader):24} {reader['source']:8} {_health(reader)}")
+        _say(f"{name(reader):24} {reader['source']:8} {_health(reader, by)}")
     if events:
         _say()
     for event in events:
         title = _line(event["title"])
-        _say(f"{_when(event['at'])}  {name(event):24} "
+        _say(f"{_when(event['at'], by)}  {name(event):24} "
              f"{_EVENTS.get(event['kind'], event['kind'])}{'  ' + title if title else ''}")
+    _say_whose(by)
     return 0
 
 
-def _health(reader: dict) -> str:
+def _health(reader: dict, by: clock.Clock) -> str:
     """What the line of a reader says after its computer and its application: when its last
     delivery came, when its last good one, and what the last one said where it was none."""
-    good = "no good one yet" if reader["good"] is None else f"last good one {_when(reader['good'])}"
-    said = f"last delivery {_when(reader['last'])}, {good}"
+    good = ("no good one yet" if reader["good"] is None else
+            f"last good one {_when(reader['good'], by)}")
+    said = f"last delivery {_when(reader['last'], by)}, {good}"
     if not reader["error"]:
         return said
     why = ": ".join(filter(None, (_line(reader["error"]), _line(reader["detail"]))))
@@ -221,13 +226,13 @@ def _summary(task: dict) -> str:
     return f"{task['id']:>4}  {task['state']:7}  " + "  ".join(filter(None, said))
 
 
-def _message(message: dict) -> None:
+def _message(message: dict, by: clock.Clock) -> None:
     """Print one message of a conversation: when it was sent, by whom, and under that its
     words, what it quotes, the names of its files and how many pictures it has."""
     author = _line(message["author"])
     # Each of the two begins with words of its own, so that no name passes for the other.
-    by = f"your own, as {author}" if message["own"] else f"from {author}"
-    _say(f"  {_when(message['sent'] / 1000)}  {by}")
+    whose = f"your own, as {author}" if message["own"] else f"from {author}"
+    _say(f"  {_when(message['sent'] / 1000, by)}  {whose}")
     _quote(message["text"])
     if message["quote"]:
         _say("    it quotes:")
@@ -240,7 +245,7 @@ def _message(message: dict) -> None:
         _say(f"    pictures: {message['images']}")
 
 
-def _became(draft: dict, newest: bool) -> str:
+def _became(draft: dict, newest: bool, by: clock.Clock) -> str:
     """What became of a draft, in words. `newest` says whether it is the task's last."""
     if draft["state"] == "ready":
         return "waits for you to send it"
@@ -252,7 +257,7 @@ def _became(draft: dict, newest: bool) -> str:
         return _SENT.get(how, f"sent ({how})")
     # A draft stops waiting when a newer one takes its place or when its task is closed.
     how = "set aside when the task was closed" if newest else "replaced by a newer draft"
-    return f"{how}, {_when(draft['replaced'])}"
+    return f"{how}, {_when(draft['replaced'], by)}"
 
 
 def _quote(text: str) -> None:
@@ -282,5 +287,12 @@ def _say(line: str = "") -> None:
     print(line.encode(encoding, "backslashreplace").decode(encoding))
 
 
-def _when(seconds: float) -> str:
-    return f"{datetime.fromtimestamp(seconds).astimezone():%Y-%m-%d %H:%M}"
+def _when(seconds: float, by: clock.Clock) -> str:
+    return by.written(seconds, "%Y-%m-%d %H:%M")
+
+
+def _say_whose(by: clock.Clock) -> None:
+    """Print whose clock the times are by, where the job has a time zone. It is the last line of
+    what a command prints of times."""
+    if said := by.said():
+        _say(said)

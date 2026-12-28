@@ -15,10 +15,9 @@ import argparse
 import json
 import sys
 import time
-from datetime import datetime
 
 from jobos import paths
-from jobos.server import engines, meetings, passes, run, transcribe
+from jobos.server import clock, engines, meetings, passes, run, transcribe
 from jobos.server.store import Store
 
 
@@ -63,6 +62,7 @@ def _meetings(args: argparse.Namespace) -> int:
     try:
         found = meetings.listed(store, args.job, since,
                                 settings=run.command_settings(dirs))
+        by = clock.of(store, args.job)
         # Each with what the job's notes hold of it, as the owner's address gives it.
         found = store.notes.marked(args.job, found)
         names = {client.id: client.name for client in store.clients()}
@@ -81,12 +81,12 @@ def _meetings(args: argparse.Namespace) -> int:
                   "about once a minute: jobos server run")
         return 0
     for meeting in found:
-        start, end = _local(meeting["start"]), _local(meeting["end"])
-        until = "%H:%M" if start.date() == end.date() else "%Y-%m-%d %H:%M"
         minutes = (meeting["end"] - meeting["start"]) // 60
-        print(f"{meeting['id']}  {start:%Y-%m-%d %H:%M} to {end.strftime(until)}"
+        print(f"{meeting['id']}  {by.span(meeting['start'], meeting['end'], '%H:%M')}"
               f"  {minutes:4} min  {names.get(meeting['client'], meeting['client']):20}"
               f"  {_standing(args.job, meeting)}{_record(meeting)}")
+    if said := by.said():
+        print(said)
     return 0
 
 
@@ -124,6 +124,7 @@ def _transcript(args: argparse.Namespace) -> int:
     store = Store(run.store_path(dirs))
     try:
         store.job(args.job)
+        by = clock.of(store, args.job)
         recorded = store.meeting(args.job, args.meeting)
     finally:
         store.close()
@@ -141,9 +142,10 @@ def _transcript(args: argparse.Namespace) -> int:
         raise ValueError(f"the meeting {meeting['id']} {lacks}")
     if args.json:
         print(json.dumps(document, indent=2))
+    elif turns := transcribe.lines(document, by):
+        print("\n".join([*turns, *filter(None, [by.said()])]))
     else:
-        print("\n".join(transcribe.lines(document)
-                        or ["Nothing was said that the recognizer made out."]))
+        print("Nothing was said that the recognizer made out.")
     return 0
 
 
@@ -220,7 +222,3 @@ def _names(found: list[dict]) -> None:
     for line in found:
         print(f"{line['name']:{wide['name']}}   {line['source']:{wide['source']}}   "
               f"{'chosen' if line['chosen'] else '':6}   {line['says'] or ''}".rstrip())
-
-
-def _local(seconds: float) -> datetime:
-    return datetime.fromtimestamp(seconds).astimezone()

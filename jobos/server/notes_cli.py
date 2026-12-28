@@ -19,11 +19,10 @@ import contextlib
 import json
 import sys
 import time
-from datetime import datetime
 from pathlib import Path
 
 from jobos import paths
-from jobos.server import notes, run
+from jobos.server import clock, notes, run
 from jobos.server.store import Store
 
 ADDED = ("fact", "document")
@@ -120,11 +119,12 @@ def _refused(function):
 
 @contextlib.contextmanager
 def _notes(job: str):
-    """The notes in the server's records, for one command about a job that exists."""
+    """The notes in the server's records, for one command about a job that exists, and the clock
+    of the job."""
     store = Store(run.store_path(paths.prepare(paths.dirs())))
     try:
         store.job(job)
-        yield store.notes
+        yield store.notes, clock.of(store, job)
     finally:
         store.close()
 
@@ -153,7 +153,7 @@ def _text(file: str | None) -> str:
 
 
 def _brief(args: argparse.Namespace) -> int:
-    with _notes(args.job) as kept:
+    with _notes(args.job) as (kept, _):
         if args.file is None:
             brief = kept.brief(args.job)
         else:
@@ -176,7 +176,7 @@ def _add(args: argparse.Namespace) -> int:
     piped = args.file in (None, "-")
     if args.kind == "document" and args.title is None and piped:
         raise ValueError("a document from the standard input needs a title: --title TITLE")
-    with _notes(args.job) as kept:
+    with _notes(args.job) as (kept, _):
         text = _text(args.file)
         title = args.title
         if title is None and args.kind == "document":
@@ -193,7 +193,7 @@ def _list(args: argparse.Namespace) -> int:
     if args.days is not None and args.days < 1:
         raise ValueError("--days is a whole number of days, 1 or more")
     since = None if args.days is None else time.time() - args.days * 24 * 3600
-    with _notes(args.job) as kept:
+    with _notes(args.job) as (kept, by):
         found, _ = kept.listed(args.job, kind=args.kind, since=since)
     of_kind = f" of the kind {args.kind}" if args.kind else ""
     if args.days is not None:
@@ -203,36 +203,39 @@ def _list(args: argparse.Namespace) -> int:
         none = f"No note of {args.job} is{of_kind}."
     else:
         none = f"No notes are kept for {args.job} yet."
-    return _lines(found, args.json, none)
+    return _lines(found, args.json, by, none)
 
 
 def _search(args: argparse.Namespace) -> int:
     words = " ".join(args.words).split()
-    with _notes(args.job) as kept:
+    with _notes(args.job) as (kept, by):
         found, _ = kept.listed(args.job, words=words, kind=args.kind)
-    return _lines(found, args.json, f"No note of {args.job} holds every one of the words: "
-                                    f"{' '.join(words)}")
+    return _lines(found, args.json, by, f"No note of {args.job} holds every one of the words: "
+                                        f"{' '.join(words)}")
 
 
-def _lines(found: list[dict], as_json: bool, none: str) -> int:
+def _lines(found: list[dict], as_json: bool, by: clock.Clock, none: str) -> int:
     """Print notes as a list gives them, one line each: identifier, kind, when it was
-    changed, its length and its title, and for the note of a meeting or of a day which
-    one. `none` is what to say where there are none."""
+    changed on the clock `by`, its length and its title, and for the note of a meeting or of
+    a day which one. `none` is what to say where there are none."""
     if as_json:
         print(json.dumps(found, indent=2))
         return 0
     if not found:
         print(none)
+        return 0
     for note in found:
         count, _, unit = _length(note["characters"]).partition(" ")
         of = "".join(f"  ({key} {note[key]})" for key in ("meeting", "day") if note[key])
-        print(f"{note['id']}  {note['kind']:8}  {_local(note['changed']):%Y-%m-%d %H:%M}  "
+        print(f"{note['id']}  {note['kind']:8}  {by.written(note['changed'], '%Y-%m-%d %H:%M')}  "
               f"{count:>6} {unit:10}  {note['title']}{of}")
+    if said := by.said():
+        print(said)
     return 0
 
 
 def _show(args: argparse.Namespace) -> int:
-    with _notes(args.job) as kept:
+    with _notes(args.job) as (kept, by):
         note = kept.note(args.job, args.note)
     if args.json:
         print(json.dumps(note, indent=2))
@@ -240,15 +243,17 @@ def _show(args: argparse.Namespace) -> int:
     what = _what(note)
     print(note["title"])
     print(f"{what[0].upper()}{what[1:]} of {args.job}, changed "
-          f"{_local(note['changed']):%Y-%m-%d %H:%M}, {_length(note['characters'])}, "
+          f"{by.written(note['changed'], '%Y-%m-%d %H:%M')}, {_length(note['characters'])}, "
           f"{note['id']}")
+    if said := by.said():
+        print(said)         # and not below the text, which it would seem to belong to
     print()
     print(note["text"])
     return 0
 
 
 def _remove(args: argparse.Namespace) -> int:
-    with _notes(args.job) as kept:
+    with _notes(args.job) as (kept, _):
         note = kept.remove(args.job, args.note)
     print(f"Removed {_what(note)} of {args.job}: {note['title']} ({note['id']})")
     return 0
@@ -263,7 +268,3 @@ def _what(note: dict) -> str:
 
 def _length(characters: int) -> str:
     return f"{characters} character{'' if characters == 1 else 's'}"
-
-
-def _local(seconds: float) -> datetime:
-    return datetime.fromtimestamp(seconds).astimezone()

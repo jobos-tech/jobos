@@ -23,7 +23,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, paths, ring
-from jobos.server import engines, meetings, run, transcribe
+from jobos.server import clock, engines, meetings, run, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -31,6 +31,9 @@ from jobos.server.store import Store
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
 P = ring.PERIOD
 RATE = transcribe.RATE
+OWN = clock.by_zone("acme", None)
+"""The clock of a job without a time zone: this computer's own."""
+
 TOOLS = shutil.which("ffmpeg") and shutil.which("ffprobe")
 needs_tools = unittest.skipUnless(TOOLS, "needs ffmpeg and ffprobe")
 
@@ -317,12 +320,12 @@ class Hearing(unittest.TestCase):
                                "text": "Good morning."},
                               {"start": T0 + 64, "end": T0 + 65, "side": "me", "text": "Hi."}]}
         lines = [f"{local(T0 + 61)}  them  Good morning.", f"{local(T0 + 64)}  me    Hi."]
-        self.assertEqual(transcribe.lines(document), lines)
+        self.assertEqual(transcribe.lines(document, OWN), lines)
         head = (f"Meeting 20260314T1015-abcd of acme, {local(T0, '%Y-%m-%d %H:%M')} to "
                 f"{local(T0 + 3 * P, '%H:%M')}")
-        self.assertEqual(transcribe.text(document), "\n".join([head, "", *lines]) + "\n")
+        self.assertEqual(transcribe.text(document, OWN), "\n".join([head, "", *lines]) + "\n")
         document["turns"] = []
-        self.assertEqual(transcribe.text(document).splitlines()[2],
+        self.assertEqual(transcribe.text(document, OWN).splitlines()[2],
                          "Nothing was said that the recognizer made out.")
 
     def test_how_long_a_transcript_may_take_grows_with_the_meeting(self):
@@ -437,7 +440,7 @@ class Making(unittest.TestCase):
         document = json.loads((work / "transcript.json").read_text())
         self.assertEqual((document["turns"], document["engine"], document["model"]),
                          (TURNS, "command", None))
-        self.assertEqual((work / "transcript.txt").read_text(), transcribe.text(document))
+        self.assertEqual((work / "transcript.txt").read_text(), transcribe.text(document, OWN))
 
     def test_the_program_says_in_one_sentence_why_there_is_no_transcript(self):
         self.assertEqual(transcribe.main([self.recognizer("fails")]), 1)
@@ -630,7 +633,7 @@ class Makes(MakerCase):
         self.assertEqual(document["meeting"]["id"], identifier)
         kept = transcribe.kept(self.archive.root, "acme", identifier)
         self.assertEqual(kept[0].parent, self.archive.root / "jobs" / "acme" / "meetings")
-        self.assertEqual(kept[1].read_text(), transcribe.text(document))
+        self.assertEqual(kept[1].read_text(), transcribe.text(document, OWN))
         called = self.called()
         self.assertEqual(called["language"], "en")
         if called["nice"] is not None:
