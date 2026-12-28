@@ -28,6 +28,11 @@ from pathlib import Path
 CHATGPT, GROK = "openai-codex", "xai-oauth"
 CLAUDE = "claude-subscription-directsdk-experimental"
 CATALOG = "claude-subscription-directsdk"
+OTHER_NAMES = {"chatgpt": CHATGPT, "chatgpt-codex": CHATGPT, "codex": CHATGPT,
+               "openai_codex": CHATGPT, "grok-oauth": GROK, "x-ai-oauth": GROK,
+               "xai-grok-oauth": GROK}
+"""The other names that Hermes 1.1.1 takes for the providers of the plans. It has none for
+Claude's."""
 
 PLAY = {
     "who": "you@example.com",   # the account that a sign-in is made with
@@ -263,12 +268,14 @@ class Player:
         print(f'Added {provider} OAuth credential #1: "{self.play["who"]}"')
 
     def auth_logout(self, provider):
+        """The setting goes back where it has this very name, in whatever letters, and stays where
+        it has another name of the provider."""
         agent = self.agent()
         if provider == CLAUDE and CLAUDE not in agent["plugins"]:
             print(f"Unknown provider: {provider}")
             sys.exit(1)
         known = agent["logins"].pop(provider, None)
-        if agent["settings"].get("model.provider") == provider:
+        if agent["settings"].get("model.provider", "").strip().lower() == provider:
             agent["settings"]["model.provider"] = "auto"
         elif not known:
             print(f"No auth state found for {provider}.")
@@ -311,6 +318,7 @@ class Player:
 
         settings = self.agent()["settings"]
         provider = option("--provider") or settings.get("model.provider")
+        provider = OTHER_NAMES.get(str(provider).strip().lower(), provider)
         if provider in (None, "auto"):
             fail("Error: Hermes is not connected to any AI provider yet. Run `hermes model` to "
                  "pick one.")

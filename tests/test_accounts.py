@@ -31,6 +31,9 @@ OPENS = {
 SHOW = ("Show the person the next lines at once, and leave this command running. It ends by "
         "itself, after twenty minutes at the latest.")
 QUESTION = "The agent is asked one short question now, which uses a little of the plan."
+NO_PLAN = ("is set to none of the three plans. A sign-in to one of them can be there all the same. "
+           "To end it, name the plan: chatgpt, claude or grok. For ChatGPT:\n"
+           "jobos hermes sign-out chatgpt")
 
 
 class Signing(Case):
@@ -286,6 +289,15 @@ class SignIn(Signing):
         self.assertIn("with the model gpt-chosen.", self.signs_in("chatgpt")[-1])
         self.assertEqual((self.changes(), self.trials()), ([], [self.ASKED]))
 
+    def test_a_plan_that_was_set_under_another_name_brings_no_question(self):
+        """It stays as it was typed. For another plan it is asked about, by its own name."""
+        self.world.set(settings={"model.provider": "codex", "model.default": "gpt-chosen"})
+        self.assertIn("with the model gpt-chosen.", self.signs_in("chatgpt")[-1])
+        self.assertEqual((self.changes(), self.trials()), ([], [self.ASKED]))
+        self.assertEqual(self.ends("grok"), (
+            "The agent is set to the provider openai-codex now. --yes has it answer on your Grok "
+            "plan in its place."))
+
     def test_a_missing_model_is_all_that_is_written_where_the_plan_was_set(self):
         self.world.set(settings={"model.provider": GROK})
         self.signs_in("grok")
@@ -424,6 +436,19 @@ class SignIn(Signing):
         for trial in ({"status": 0, "completed": False}, {"status": 1, "completed": True}):
             self.world.play(trial={"says": "Error: no answer", **trial})
             self.assertIn("got no answer on it: Error: no answer.", self.ends("chatgpt"))
+
+    def test_a_sign_in_that_got_no_answer_can_be_ended(self):
+        """The settings went back, so they name no plan, and the account is signed in all the
+        same."""
+        self.world.play(trial={"status": 2, "completed": False, "says": "Error: HTTP 403"})
+        self.assertIn("You are signed in to Grok, but the agent got no answer", self.ends("grok"))
+        status, out, err = self.jobos("sign-out")
+        self.assertEqual((status, err), (0, ""))
+        self.assertTrue(out.endswith(f"{NO_PLAN}\n"), out)
+        self.assertIn("is signed out of Grok and has no account set now.",
+                      out := self.jobos("sign-out", "grok")[1])
+        self.assertIn("To sign it in again: ", out)
+        self.assertIn("To sign it in: ", self.jobos("sign-out", "grok")[1])
 
     def test_an_answer_of_which_hermes_does_not_say_who_gave_it_is_no_success(self):
         for trial in ({"model": None}, {"provider": None}, {"completed": None}):
@@ -1139,13 +1164,28 @@ class SignOut(Case):
             f"before. {self.KEPT}"))
         self.assertEqual(self.world.settings()["model.provider"], "openrouter")
 
-    def test_an_agent_on_none_of_the_three_plans_has_nothing_to_sign_out_of(self):
-        for provider in ("anthropic", "auto"):
+    def test_an_agent_on_none_of_the_three_plans_is_told_how_a_plan_is_named(self):
+        """Hermes is asked for the agent and its settings alone."""
+        for provider, name in (("anthropic", None), ("auto", None), ("openrouter", "second")):
             with self.subTest(provider=provider):
-                self.is_on(provider)
-                self.assertEqual(self.says(), (
-                    "is set to none of the three plans, so there is nothing to sign out of."))
-        self.assertEqual(self.logouts(), [])
+                self.is_on(provider, name)
+                profile = ["--profile", name] if name else []
+                self.assertEqual(self.says(*profile, name=name), " ".join([NO_PLAN, *profile]))
+        self.assertEqual([call for call in self.world.calls() if "config" not in call.split()], [])
+
+    def test_a_plan_that_is_set_under_another_name_is_signed_out_of(self):
+        """Hermes takes the setting back only where it has the provider's own name. Where the agent
+        is signed out of another plan, the setting stays as it was typed."""
+        self.world.set(logins=SIGNED_IN)
+        self.is_on("Codex")
+        self.assertEqual(self.says("grok"), (
+            "is signed out of Grok. It is set to the provider openai-codex, as before."))
+        self.assertEqual(self.world.settings()["model.provider"], "Codex")
+        self.assertEqual(self.says(), (
+            f"is signed out of ChatGPT and has no account set now. {self.BY_USE} To sign it in "
+            "again: jobos hermes sign-in"))
+        self.assertEqual(self.logouts()[-1], f"-p default auth logout {CHATGPT}")
+        self.assertEqual(self.world.settings()["model.provider"], "auto")
 
     def test_only_an_agent_that_was_signed_in_is_to_be_signed_in_again(self):
         """Hermes says that it has signed out also where nobody was signed in and it only changed

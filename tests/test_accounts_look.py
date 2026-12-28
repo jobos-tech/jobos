@@ -13,7 +13,7 @@ from unittest import mock
 
 from jobos import accounts, cli, files, hermes, paths
 from tests import fake_accounts
-from tests.fake_accounts import CHATGPT, CLAUDE, GROK, World
+from tests.fake_accounts import CATALOG, CHATGPT, CLAUDE, GROK, OTHER_NAMES, World
 
 WHO = "you@example.com"
 SIGNED_IN = {CHATGPT: [{"who": WHO}]}
@@ -193,6 +193,33 @@ class Account(Case):
                     f"is set to your Claude plan, but Claude's program is signed in with {kind}. "
                     f"That is charged by use.{where} To sign it in with your plan in its place: "
                     "`claude auth login --claudeai`"))
+
+    def test_a_plan_that_is_set_under_another_name_is_that_plan(self):
+        """A person can have typed any name that Hermes takes, and it stays as it was typed."""
+        self.on_chatgpt(**{"model.provider": "ChatGPT"})
+        self.assertEqual(self.says(), f"{self.ON_CHATGPT}{self.LIMITS}")
+        self.assertEqual(self.world.settings()["model.provider"], "ChatGPT")
+
+    def reads(self, provider, **others):
+        """What is read in these settings, without a program."""
+        asked = mock.Mock()
+        asked.setting.side_effect = {"model.provider": provider, **others}.get
+        return accounts._now(asked)
+
+    def test_every_name_that_hermes_takes_for_a_plan_is_known_and_no_other(self):
+        self.assertEqual(accounts.OTHER_NAMES, OTHER_NAMES)
+        for name, provider in OTHER_NAMES.items():
+            for typed in (name, name.upper(), f" {name} "):
+                with self.subTest(typed=typed):
+                    self.assertEqual(self.reads(typed).provider, provider)
+        for typed in ("codex-cli", "chat-gpt", "supergrok", "claude-max", CATALOG):
+            with self.subTest(typed=typed):
+                self.assertEqual(self.reads(typed).provider, typed)
+                self.assertIsNone(accounts._plan_of(self.reads(typed)))
+
+    def test_a_plan_under_another_name_does_not_step_in_for_itself(self):
+        entries = [{"provider": name} for name in (CHATGPT, "ChatGPT", "openrouter")]
+        self.assertEqual(self.reads("codex", fallback_providers=entries).steps_in, ("openrouter",))
 
     def test_any_other_provider_is_named_and_its_price_is_left_open(self):
         self.world.set(settings={"model.provider": "openrouter", "model.default": "one"})

@@ -101,6 +101,13 @@ BY_USE = {**dict.fromkeys(("openai-api", "openai"), PLANS["chatgpt"]),
 them, each with the plan that would pay on its own road. They are charged by use. So is
 `anthropic` where it uses the sign-in of Claude's program."""
 
+OTHER_NAMES = {**dict.fromkeys(("chatgpt", "chatgpt-codex", "codex", "openai_codex"),
+                               PLANS["chatgpt"].provider),
+               **dict.fromkeys(("grok-oauth", "x-ai-oauth", "xai-grok-oauth"),
+                               PLANS["grok"].provider)}
+"""The other names that Hermes takes for the provider of a plan, each with its own one. A person can
+have typed one into the settings. For the provider of a Claude plan Hermes has none."""
+
 KINDS = {"api_key": "an API key", "api_key_helper": "a program that hands out API keys",
          "third_party": "another company's cloud"}
 """How Claude's program can be signed in so that it is charged by use, by its own words."""
@@ -381,7 +388,7 @@ def _side_by_side(asked: _Hermes, questions: list[Callable[[], Any]]) -> list[An
 
 class _Now(NamedTuple):
     """What an agent's settings say of who answers. Of a setting that is not there, nothing."""
-    provider: str
+    provider: str               # that of a plan by its own name, whatever was typed
     model: str
     steps_in: tuple[str, ...]   # the providers that Hermes goes on with where this one fails
 
@@ -392,13 +399,20 @@ def _now(asked: _Hermes) -> _Now:
     keys = ("model.provider", "model.default", "fallback_providers", "fallback_model")
     provider, model, *others = _side_by_side(
         asked, [partial(asked.setting, key) for key in keys])
-    provider = str(provider or "")
+    provider = _taken_for(provider)
     entries = [entry for found in others
                for entry in (found if isinstance(found, list) else [found])]
-    names = [str(entry["provider"]) for entry in entries
+    names = [_taken_for(entry["provider"]) for entry in entries
              if isinstance(entry, dict) and entry.get("provider")]
     return _Now("" if provider == "auto" else provider, str(model or ""),
                 tuple(dict.fromkeys(name for name in names if name != provider)))
+
+
+def _taken_for(typed: object) -> str:
+    """The provider that Hermes takes a name in its settings for. It heeds no capital letters and
+    no blanks around the name."""
+    name = str(typed or "").strip().lower()
+    return OTHER_NAMES.get(name, name)
 
 
 class _Held(NamedTuple):
@@ -1464,7 +1478,10 @@ def sign_out(agent: Agent, plan: str | None) -> str:
     left = PLANS[plan] if plan else _plan_of(_now(asked))
     who = f"The Hermes agent at {agent.home}"
     if left is None:
-        return f"{who} is set to none of the three plans, so there is nothing to sign out of."
+        # A sign-in that got no answer takes the settings back and leaves the account signed in.
+        return (f"{who} is set to none of the three plans. A sign-in to one of them can be there "
+                "all the same. To end it, name the plan: chatgpt, claude or grok. For ChatGPT:\n"
+                f"{_command('sign-out chatgpt', agent.profile)}")
     # Asked before it ends: Hermes says that it signed out also where it only changed the setting.
     signed_in = (left is not CLAUDE
                  and _holds_or_why(asked, left, limits=False).state == "signed_in")
@@ -1474,6 +1491,11 @@ def sign_out(agent: Agent, plan: str | None) -> str:
               and any(not hermes._same(each.home, agent.home) for each in _known()))
     _log_out(asked, left)
     now = _now(asked)
+    if now.provider == left.provider:
+        # Hermes leaves the setting where it has another name of the provider, and where it does
+        # not know the provider, because its plugin was taken out.
+        asked.ask("config", "set", "model.provider", "auto")
+        now = now._replace(provider="")
     said = (f"{who} does not use your {left.name} plan any more" if left is CLAUDE
             else f"{who} is signed out of {left.name}")
     again = ""
@@ -1497,15 +1519,13 @@ def sign_out(agent: Agent, plan: str | None) -> str:
 
 
 def _log_out(asked: _Hermes, plan: Plan) -> None:
-    """Have Hermes forget the sign-in of the agent and no longer answer on it. Hermes does not
-    know the provider of a plugin that was taken out, and the settings can still name it."""
+    """Have Hermes forget the sign-in of the agent. It has none for a provider that it does not
+    know, because its plugin was taken out."""
     try:
         asked.ask("auth", "logout", plan.provider)
     except HermesFailed as error:
         if "Unknown provider" not in error.output:
             raise
-        if _now(asked).provider == plan.provider:
-            asked.ask("config", "set", "model.provider", "auto")
 
 
 def _claude_stays(asked: _Hermes) -> str:
