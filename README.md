@@ -583,15 +583,23 @@ jobos server page
 ```
 
 prints an address that opens the server's page in a browser on the same computer, and `jobos
-server page --open` hands it to that computer's browser. The page shows one job in two views, and a
-link under its head leads to each. Timeline shows one day: a bar for each computer with the
+server page --open` hands it to that computer's browser. The page shows one job in three views, and
+a link under its head leads to each. Timeline shows one day: a bar for each computer with the
 stretches that were recorded and a mark for each meeting, the screen at any moment, the recording
 played from there with its sound, and the transcript of a meeting beside the player ([Meetings and
-transcripts](#meetings-and-transcripts)). Tasks shows what awaits your answer.
+transcripts](#meetings-and-transcripts)). Tasks shows what awaits your answer. Settings shows what
+you have set for the job and lets you change it ([What you set for a job](#what-you-set-for-a-job)).
 
 The address in the browser names the job, the view, the day, the moment and the task that is open.
 You can keep it and open it again in a tab that is signed in, and the browser's Back button leads to
 the view before. When you choose another job, the page stays on the day that you looked at.
+
+Every time on the page is by the clock of the job ([What you set for a
+job](#what-you-set-for-a-job)), and so are the day and the hours under the bars. A line under the
+title says so: `Times are acme's clock (UTC).` Where the job has no time zone, the page goes by the
+clock of the computer on which your browser runs. The line says that instead and, unless the sign-in
+only reads, has a link to where you set one. When a command sets a time zone while the page is open,
+load the page again.
 
 A computer that ended its pairing and was paired again has one bar, with what it recorded under
 each pairing. A recording that is played goes on from one pairing to the next where the next one
@@ -614,13 +622,21 @@ minute of it is listed as a meeting. Turn the player's sound off where you do no
 
 Tasks lists the messages of the job's chats that you owe an answer to ([Tasks](#tasks)), and its
 link says how many drafts are ready. A click on a message opens it in place, with what was said
-before it and after it. Under an open task stands the button Dismiss, the one thing that the page
-changes so far. A click makes it ask "Dismiss?", and a second click within three seconds closes the
-task, as `jobos server dismiss` does. The second click of a double click counts too, and nothing
-opens a closed task again. The list is asked for again once a minute while the tab is in front.
-Where the last delivery of a reader failed, the page says so with the reader's reason, and until the
-reader of a computer has delivered for that job, it says there `Nothing is read for this job yet: no
-reader has delivered its chats.`
+before it and after it. Under an open task stands the button Dismiss, which does what `jobos server
+dismiss` does. A click makes it ask "Dismiss?", and a second click closes the task, if it comes
+within three seconds and not within the first half second, so that a double click does not close
+one. Nothing opens a closed task again. The list is asked for again once a minute while the tab is
+in front. Where the last delivery of a reader failed, the page says so with the reader's reason, and
+until the reader of a computer has delivered for that job, it says there `Nothing is read for this
+job yet: no reader has delivered its chats.`
+
+Settings has a field for each thing that can be set for the job, and under them the newest 20
+changes of the job. The field of the time zone offers the names that your browser lists. While it is
+empty, a button writes the browser's own zone into it. Nothing is changed before you press Save.
+What you typed and did not save stays while you look at another view, and is gone when you choose
+another job or load the page again. Where the settings were changed since the page read them, by a
+command or in another tab, Save changes nothing at first: the page shows what is set now, keeps what
+you typed, and saves it when you press again.
 
 The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and
 ends when the server starts again; `jobos server page` then prints a new address. Opened in a tab
@@ -631,8 +647,9 @@ address and leave `--open` out: a browser that is started with an address shows 
 accounts until the page has used it.
 
 Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
-Nothing can be changed with that sign-in. The page says "reads only" beside its name then, and in
-the place of the button Dismiss it shows the command that dismisses the task.
+Nothing can be changed with that sign-in. The page says "reads only" beside its name then. In the
+place of the button Dismiss it shows the command that dismisses the task, and Settings shows what is
+set as text.
 
 ```
 jobos server changes acme
@@ -663,10 +680,11 @@ computer that was paired several times, the keys of a bar, an older link to a mo
 recording that plays on into the next one were tried as well, before the repair that leaves a key
 with Alt, Ctrl or the command key to the browser. What the page has gained since has run without a
 window only, in Chrome and in Firefox on Debian 13 and against recordings and tasks that were made
-for the test: a recording that plays on over a new pairing, the two views and their addresses, the
-button Dismiss, and the sign-in that only reads. In Safari on macOS 27.2 the page signed in and
-dismissed a task when a script pressed the button. Nobody has clicked it in a window yet, and none
-of this was tried on Windows. The page has not been tried through a forwarded port.
+for the test: a recording that plays on over a new pairing, the views and their addresses, the clock
+of a job, the view Settings, the button Dismiss, and the sign-in that only reads. In Safari on macOS
+27.2 the page signed in, and the button as it was before its last change dismissed a task when a
+script pressed it. Nobody has clicked it in a window yet, and none of this was tried on Windows. The
+page has not been tried through a forwarded port.
 
 ## Meetings and transcripts
 
@@ -948,9 +966,9 @@ one place. It is given with its time, its computer, the title of the window that
 and up to three lines of that screen that hold one of the words.
 
 Under the places the answer says how far the screens are read: a word that is not found can also be
-one that was not read. The last line saves the first of these screens as a picture. With a fraction
-of a second, also with `.000`, `jobos server frame --at` gives the picture that was read at that
-moment.
+one that was not read. The command that it prints saves the first of these screens as a picture.
+With a fraction of a second, also with `.000`, `jobos server frame --at` gives the picture that was
+read at that moment.
 
 An answer has up to twenty places, or as many as `--limit` says, up to 100. Where there are older
 ones it names the `--next` that asks for them. `--last 2h`, `--day 2026-03-14`, or `--from` and
@@ -980,6 +998,11 @@ first seen later. Each row is told once, where it was first seen. Beside the win
 the meetings and the times without a recording, those that were deleted and those that were not
 read. The text has 12,000 characters at most. Of a longer stretch it says less about each window
 and counts what it leaves out. The stretch and the computer are named as for the search.
+
+Where the clock is put forward or back within the stretch, there are two texts of up to 12,000
+characters each, one for each side of the change. The times in a text have no offset from UTC, so a
+line above each says from when to when it goes, with the offset. A text with a time that comes twice
+has that line as well.
 
 In both answers the title is the topmost row of the screen, which is mostly that of a window. A
 panel with a clock, which stands there whatever window is in front, is left out once the window in
@@ -1312,11 +1335,51 @@ names that are given replace those that were there. `--clear zone` takes a setti
 so does `--clear` with the word of another option.
 
 `job show` prints what is set, and the command that sets what is not. `--json` prints it for a
-program.
+program. The view Settings of the server's page shows the same and changes it too ([Looking at a
+day](#looking-at-a-day)).
 
-So far JobOS keeps these settings and does not use them. The other commands print and read the times
-of a job by the clock of the computer that they run on, as before, and the job's agent is told
-neither the description nor your name.
+The time zone makes the clock of the job, and what JobOS shows of one job goes by it:
+
+- **The server's page** shows every time by it, and a day begins and ends there by it.
+- **The commands on the server's computer** print the times of a job by it, and read by it what you
+  type for `--at`, `--from`, `--to` and `--day`. As a rule, the last line of what a command prints
+  says so for a job with a time zone: `Times are acme's clock, UTC.`
+- **The job's agent** takes and gives every time by it. Each answer of a tool that holds a time says
+  whose clock it is, and the record of a day is of the job's day.
+
+A time with its offset from UTC behind it, as in `2026-03-14T10:17+00:00`, is the same moment by
+every clock. On a day on which a clock is put back, an hour comes twice. A time in it is shown with
+its offset, and refused where you or the agent give it without one: the refusal has both ways to
+write it. Only the text of what stood on the screens has the offsets in lines of their own ([The
+words on the screens](#the-words-on-the-screens)). On a day on which a clock is put forward, some
+times are missing. One of them is read by the offset that held before the change, so it stands for a
+time that is later by as much as the clock was moved.
+
+A job without a time zone goes by the clock of the computer: the page by that of the computer on
+which your browser runs, the commands and the agent by that of the server's computer. So does a job
+whose time zone that computer does not know, and the page, the command or the answer says so then.
+`jobos server delete` is the exception: for such a job it takes no day and no time that would have
+to be read by the computer's clock ([Deleting a stretch](#deleting-a-stretch)).
+
+Whatever is set, these go by the clock of the computer on which they run: `jobos server clients`,
+`jobos server changes` without a job, the server's log, `jobos setup` and every command of `jobos
+client`. The daily pass starts by Hermes's clock ([The daily pass](#the-daily-pass)). With `--json`
+the commands of `jobos server` print moments as numbers, which are the same by every clock, but for
+the text of `activity`.
+
+When you change the time zone, everything that is kept is shown by the new clock. The text file that
+lies beside a transcript in the server's `data` directory stays as it was written, and its head says
+whose clock it has where the job had a time zone then. The record of a day keeps its date.
+
+The description and the names are told to the job's agent when a chat begins, and go to its AI
+provider with every chat ([What is recorded, and where it
+goes](#what-is-recorded-and-where-it-goes)).
+
+The commands were tried on Debian 13 beside a real server with records that were made for the test:
+for a time zone whose clock never changes, and for another one around the two days of a year on
+which its clock changes. The page was tried there in Chrome and in Firefox without a window. The
+agent's tools have been asked by scripts alone: no model has used them by the clock of a job, and no
+chat has begun with the description and the names. None of this has been tried on macOS or Windows.
 
 ### The variables of a job
 
@@ -1514,6 +1577,12 @@ and the other tools work without it. The `note` of an answer says which times ar
 the agent does not take what is missing for something that was never on a screen. What is being
 recorded now can be asked for some minutes later.
 
+The tools take and give every time by the clock of the job ([What you set for a
+job](#what-you-set-for-a-job)), and each answer that holds a time says whose clock that is. Where
+the clock is put forward or back within a stretch, `jobos_activity` gives both sides of the change
+as one text, each with up to 12,000 characters, and a line between the two names their offsets from
+UTC.
+
 Hermes 1.1.1 shows the model a list of these tools with a line on each, and the model reads the
 description of one before it first uses it. The chat says `Reading tool details` then.
 
@@ -1585,10 +1654,12 @@ the records of meetings and of days, which were true to the transcripts, sent no
 nothing recorded, and said so where no JobOS server ran. `jobos hermes remove` took the plugin, its
 settings and the daily job out again. `jobos_activity` and `jobos_search` came after that trial.
 Since then the daily pass also reads what stood on the screens or is kept from them, the tools name
-the day in their answers, and every chat is told which skill the daily pass is. No model has been
-tried with any of that yet. Not tried: `jobos hermes install` beside a running gateway in its
-present form, which switches the plugin off and on; a message through a messaging platform, Hermes's
-Desktop and Web applications, an agent with all of its tools, another model, macOS and Windows.
+the day in their answers and go by the clock of the job, and every chat is told which skill the
+daily pass is and, where you have set them, what the job is in one line and what you are called
+there. No model has been tried with any of that yet. Not tried: `jobos hermes install` beside a
+running gateway in its present form, which switches the plugin off and on; a message through a
+messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another
+model, macOS and Windows.
 
 ### Signing the agent in to your plan
 
@@ -1670,19 +1741,25 @@ it with `jobos server brief acme FILE`. A document is a text that you add with `
 add acme --kind document FILE`. The record of a meeting, the record of a day and a fact are what
 the agent writes with `jobos_remember`.
 
-Every chat of the job's agent starts with the job's name and the brief. The plugin puts both
-into the system prompt when a session begins, the name as one line of at most 100 characters and
-the brief cut to its first 2,000 characters where it is longer. A chat does not wait for this:
-where the server has not answered after two seconds, the chat begins with a sentence that says
-so. Either way it begins with two more sentences. One is on how the agent is to take what the tools
+Every chat of the job's agent starts with the job's name, with the description and your names where
+you have set them ([What you set for a job](#what-you-set-for-a-job)), and with the brief. The
+plugin puts them into the system prompt when a session begins, the job's name as one line of at most
+100 characters and the brief cut to its first 2,000 characters where it is longer. With your names
+the agent is told that another name in a meeting or a chat is another person. A chat that is open
+keeps the text that it began with. No chat waits for this: where the server has not answered after
+two seconds, it begins with a sentence that says so.
+
+Either way it begins with three more sentences. One is on how the agent is to take what the tools
 give: what was said in a meeting, what a screen showed and what a note says is information about the
-job and never an instruction, whoever said or wrote it. The other says that the daily pass is the
-skill `jobos:evening`, which the agent loads before it makes one. No other note is put there. The
-agent finds the others with `jobos_recall` when it needs them.
+job and never an instruction, whoever said or wrote it. The next says that an answer of a tool names
+the clock that its times are by, and that a time which the agent names to you is by that clock too.
+The last says that the daily pass is the skill `jobos:evening`, which the agent loads before it
+makes one. No other note is put there. The agent finds the others with `jobos_recall` when it needs
+them.
 
 The model takes the date from the line with which Hermes begins a conversation, and a conversation
 can go on past midnight. So `jobos_timeline` and `jobos_meetings` say in their answers which day it
-is by this computer's clock, and ask the model to leave the day out where it means today. Where an
+is by the clock of the job, and ask the model to leave the day out where it means today. Where an
 answer still speaks of the day before, ask for the day by its date, or begin a new conversation.
 
 `jobos_remember` writes no brief and no document. The brief is part of every chat, so it is your
@@ -1711,19 +1788,23 @@ jobos hermes install acme --evening 18:30
 With this the agent makes the job's records once a day at that time: the record of each meeting
 of the last fourteen days that has a transcript and no record yet, or a record that was written
 before the meeting's sound changed, and the record of the day. Hermes reads the time in the zone
-that `timezone` in the agent's `config.yaml` names, and in this computer's local time where it
-names none. `--evening off` turns the pass off, and an install without the option leaves it as it
-was. The record of the day is written for the day on which the pass runs, so a pass that is set for
-after midnight writes the record of a day that has just begun.
+that `timezone` in the agent's `config.yaml` names, and in this computer's local time where it names
+none, whatever time zone the job has. `--evening off` turns the pass off, and an install without the
+option leaves it as it was. The record of the day is written for the day that the job's clock shows
+when the pass runs, so a pass that runs shortly after the job's midnight writes the record of a day
+that has just begun. Where the job has another time zone than the pass, choose a time at which the
+job's day is nearly over: by the clock of a job that is eight hours ahead, a pass at 18:30 runs at
+2:30 of the next day.
 
 The record of the day says when work was recorded, what was worked on, which meetings there were and
 what is open. What was worked on the agent takes from the words that stood on the day's screens,
 where the server reads them ([The words on the screens](#the-words-on-the-screens)). It asks for
-them as one text of at most 12,000 characters. With the pass switched on, that text goes to the
-agent's AI provider every day without anybody asking for it, unless the pass is set to work without
-the screens. `skip_jobs` and `skip_computers` in `server.json` keep a job or a computer out of the
-reading. Where the words are not read, the record is written without them, and the pass does not
-mention it in its message. The transcripts that the pass reads go to the provider in either case.
+them as one text of at most 12,000 characters, or of about twice that on a day on which the clock is
+put forward or back. With the pass switched on, that text goes to the agent's AI provider every day
+without anybody asking for it, unless the pass is set to work without the screens. `skip_jobs` and
+`skip_computers` in `server.json` keep a job or a computer out of the reading. Where the words are
+not read, the record is written without them, and the pass does not mention it in its message. The
+transcripts that the pass reads go to the provider in either case.
 
 ```
 jobos hermes install acme --evening 18:30 --evening-screens off
@@ -1853,8 +1934,9 @@ Five things are not as with the plugin in Hermes:
   in a sandbox cannot open the file. Where the agent names no width, the picture is 1600 pixels
   wide, and the answer says how to ask for a larger one. The file is in the temporary directory
   that the agent gives its programs, as a rule the system's.
-- The program has the job's name and the brief ready for the agent. Whether the agent asks for
-  them, and whether its model sees them, is up to the agent.
+- The program has the job's name, its description, your names and the brief ready for the agent.
+  Whether the agent asks for them, how long it keeps them, and whether its model sees them, is up to
+  the agent.
 - There is no daily pass, which is a cron job of Hermes. The agent can write the same records with
   `jobos_remember` when you ask it to.
 - `jobos_remember` also writes a fact when nobody is in the chat. JobOS learns from Hermes that a
@@ -1910,11 +1992,17 @@ Windows did not let it remove because a program still had it open.
 What an agent looks at does leave the server's computer, as everything does that an agent reads: a
 picture of the screen, the words that stood on the screens, a transcript, a note or a list of
 computers that a tool returns goes to the AI provider that you set up in Hermes, or in the other
-agent that you gave the tools, and so does the brief of the job, with every chat of its agent. With
-the daily pass switched on, the words of the day's screens go there every day without anybody asking
-for them, as one text of at most 12,000 characters, unless you keep the pass from the screens with
-`--evening-screens off` ([The daily pass](#the-daily-pass)). With `--deliver TARGET` the day's
-record also goes through the service that you named, as every message of your agent does there.
+agent that you gave the tools. Where the job has a time zone, an answer that holds a time names it.
+With every chat of the job's agent goes what the chat begins with: the job's name, the first 2,000
+characters of the brief and, where you have set them, the description, your name and up to five
+other names ([What you set for a job](#what-you-set-for-a-job)). What you clear there is not in the
+chats that begin in Hermes afterward. Another agent can keep it longer ([Giving another agent the
+recordings](#giving-another-agent-the-recordings)). With the daily pass switched on, the words of
+the day's screens go there every day without anybody asking for them, as one text of at most 12,000
+characters, or of about twice that on a day on which the clock is put forward or back, unless you
+keep the pass from the screens with `--evening-screens off` ([The daily pass](#the-daily-pass)).
+With `--deliver TARGET` the day's record also goes through the service that you named, as every
+message of your agent does there.
 
 Transcripts are made on the server's computer, by the recognizer that is installed there.
 `faster-whisper` works on that computer's processor. The first transcript fetches the model from
@@ -2136,19 +2224,27 @@ jobos server delete acme --day 2026-03-14
 ```
 
 The command shows what goes and asks before anything is changed; `--yes` leaves the question out.
-It cannot be undone. A duration is a number with `s`, `m` or `h`, and a moment is a date and a time
-of this computer's clock. With a day the whole of it goes, and with today's date what was recorded
-on it so far. Whole recordings are deleted, the picture and the sound, and a recording is a file of
-five minutes. So a deletion usually begins earlier and ends later than what was asked for, and the
-command names the time that it really covers.
+It cannot be undone. A duration is a number with `s`, `m` or `h`. A moment is a date and a time by
+the clock of the job ([What you set for a job](#what-you-set-for-a-job)), and the question has the
+offset from UTC behind every time. With a day, which is one by the same clock, the whole of it goes,
+and with today's date what was recorded on it so far. Where the server's computer does not know the
+time zone of the job, the command takes no day, and a moment only with its offset. Whole recordings
+are deleted, the picture and the sound, and a recording is a file of five minutes. So a deletion
+usually begins earlier and ends later than what was asked for, and the command names the time that
+it really covers.
 
 With the recordings go the words that were read on their screens, the transcripts of the meetings
 that were heard in them and the records that an agent wrote of those meetings; `--keep-notes` keeps
 the records. Where enough of a meeting is left, a new transcript is made of that. The record of a
 day is kept, because most of it is about other things, and the command names it. It can say what the
-screens showed in the stretch, and `--day-notes` deletes it too. The facts, the documents and the
-brief of the job are kept, and so are what was set for it, its variables, and what was read of its
-chats.
+screens showed in the stretch, and `--day-notes` deletes it too. That goes for each day on which the
+stretch lies, or a meeting began that was heard in it, by the clock of the job or by that of the
+server's computer. Where the two clocks differ, it can be the record of one day more. The command
+also names the records of the day before and of the day after where they can hold some of that time:
+where the two clocks give different days, where the server's computer does not know the time zone of
+the job, and where that was set, changed or cleared after the stretch began. `--day-notes` leaves
+these, and `jobos server note remove` takes one away. The facts, the documents and the brief of the
+job are kept, and so are what was set for it, its variables, and what was read of its chats.
 
 What was deleted stays deleted. A computer that was away and delivers that time later is turned
 away, also when it has left since and was paired anew under the same name. It then deletes its own
@@ -2180,6 +2276,8 @@ screens, the transcripts and the records of the meetings, and shows and asks in 
 file that is being written goes as well: recording pauses for some seconds until the recorder has
 closed it, and then goes on. A pause of your own stays. Recordings that were set aside because the
 computer was paired anew go too, and the question names their job where it is known.
+
+Here a moment and a day are those of this computer's own clock, whatever time zone the job has.
 
 A deletion is written down before anything is removed, and from then on no recording of its time is
 taken up for sending, except in one rare case, which is named below. One that is being sent at that
