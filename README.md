@@ -309,6 +309,14 @@ Each step of the setup is a command of its own. With the server and the recorder
    Where the recorder was started from another JobOS than the installed one, as after an upgrade,
    one more line says so and names the two commands that start it again.
 
+   Where the recorder's settings name another directory for the recordings now than at its start,
+   one more line says that it goes on in the earlier one: `It was started before its settings were
+   changed, and its ring is /home/you/.local/share/jobos/ring. It takes /mnt/jobos/ring, which they
+   name now, at its next start.` The line then names `jobos client stop`. End the recorder with it
+   before you start it again, because a second one would record beside the first. On Windows the
+   line leaves the command out, because it does not find the recorder there: put the earlier setting
+   back before you run it, or press Ctrl-C in the recorder's terminal.
+
    The line about the ring says how many recordings are in it and how many of them the server has
    not confirmed yet, which includes those that are being recorded at the moment. The newest
    recording of the picture and of the sound stays in the ring also when the server has it. The
@@ -1861,7 +1869,7 @@ the arrangement of the screens changed, as when a monitor is plugged in, the rec
 change for the reason and opens the share once more; end it again, or run `jobos client pause`.
 Where another desktop ends a share and does not say why, the recorder takes it for your stop, and
 `jobos client status` says that recording is paused. A stop a few seconds before `jobos client
-delete`, or while it is at work, can be missed ([Deleting a stretch](#deleting-a-stretch)).
+delete`, or while it is at work, is kept as well ([Deleting a stretch](#deleting-a-stretch)).
 
 The server's page is served to a browser on the server's own computer and loads nothing from
 anywhere else. To play a recording, the server makes a file of it in the directory `play` under
@@ -2145,15 +2153,18 @@ closed it, and then goes on. A pause of your own stays. Recordings that were set
 computer was paired anew go too, and the question names their job.
 
 A deletion is written down before anything is removed, and from then on no recording of its time is
-taken up for sending, except in one rare case, which is named below. One that is on its way at that
-moment still arrives, and a server that deletes the time deletes it with the rest. If the command is
-broken off, as by a terminal that is closed, the recorder goes on with the deletion after about a
-minute and ends the pause that the command had made. A stretch up to now then ends at the moment at
-which you asked, and recordings that began later stay. A recording that another program has open,
-such as a player on Windows, cannot be deleted at that moment. The command names it, and the
-recorder deletes it as soon as it is free. Where the recorder itself has not closed its file within
-twenty seconds, recording stays paused until it has. The recorder then deletes the file and records
-again, and the command says how to go on at once.
+taken up for sending, except in one rare case, which is named below. One that is being sent at that
+moment is not sent to its end. The piece of it that has left still arrives, which is 4 MiB at most
+and can be the whole of a small recording. A server that deletes the time keeps nothing of it. If
+the command is broken off, as by a terminal that is closed, the recorder goes on with the deletion
+after about a minute and ends the pause that the command had made. A stretch up to now then ends at
+the moment at which you asked, and recordings that began later stay. A recording that another
+program has open, such as a player on Windows, cannot be deleted at that moment. The command names
+it, and the recorder deletes it as soon as it is free. Where the recorder itself has not closed its
+file within twenty seconds, recording stays paused until it has. The recorder then deletes the file
+and records again, and the command says how to go on at once. Where the system does not end the
+program that writes the file, recording goes on after about a minute all the same, and the recorder
+deletes the file after that.
 
 Where the directory of the recordings is not there, as on a volume that is not attached, the
 deletion waits until it is, and the command says so. The recorder waits as well: it makes no
@@ -2176,12 +2187,21 @@ Where the server has refused the deletion, that ends with those seven days. Wher
 stretch, it does not end: the server turns such a recording away whenever it is delivered, and the
 computer deletes it then.
 
-If you end the share of the screen at the desktop's own sign shortly before you give the command or
-while it is at work, that stop is kept. The command says that the share has just ended or that
-recording is paused, and it stays paused until `jobos client resume`. On macOS a stop in the menu
-bar can still be missed in those few seconds, and the computer records again once the deletion is
-done. So wait there until `jobos client status` says that recording is paused before you give the
-command, or pause it with `jobos client pause`.
+The command looks for the recordings in the directory that the recorder's settings name now. If you
+have changed that directory, what the earlier one holds of that time stays there, and the command
+does not say so. That is so as well while the recorder still runs by the earlier settings and writes
+into that one. So end the recorder and start it again before you give the command, and delete by
+hand what the earlier directory still holds.
+
+If you end the share of the screen at the desktop's own sign, or in the menu bar on macOS, shortly
+before you give the command or while it is at work, that stop is kept. The command says that the
+share has just ended or that recording is paused, and it stays paused until `jobos client resume`.
+For macOS this was built from the log of one trial, and it has not been tried on a Mac since.
+
+After a stop in the menu bar both recordings, that of the screen and that of the sound, go on for
+some seconds, until the recorder has looked again. A stop in the two seconds before a change of
+files, which comes every five minutes, can be lost, and recording goes on then. `jobos client
+status` says whether it is paused.
 
 A server that does not answer is asked again by the recorder until it has deleted the stretch, and
 one that could not remove everything at once until nothing is left. `jobos client status` names
@@ -2259,14 +2279,20 @@ delivered it a second time, was turned away. A file that was marked so that the 
 delete it stood in for one that another program has open: the command said that something was left,
 and it went once the mark was gone.
 
-The last changes of `jobos client delete` were tried there afterward, with a real recorder and a
-real share of the screen. In nineteen tries the share was ended at the desktop's sign and the
-command given up to five seconds later, and the stop was kept each time. A screen that was locked
-just before a deletion was not taken for a stop. The volume that was away was a file system in a
-file. Deletions were given while it was away, with a recorder that waited for it and with an empty
+Later changes of `jobos client delete` were tried there afterward, with a real recorder and a real
+share of the screen. In nineteen tries the share was ended at the desktop's sign and the command
+given up to five seconds later, and the stop was kept each time. A screen that was locked just
+before a deletion was not taken for a stop. The volume that was away was a file system in a file.
+Deletions were given while it was away, with a recorder that waited for it and with an empty
 directory in its place, and with a server that deletes at a computer's word, one that does not and
 one that was ended. What the volume held of the deleted time was gone within two minutes after the
 command, and none of it was ever at the server.
+
+The changes since then have not been tried on a desktop. On Debian 13 a made-up recording was sent
+to a real server in five small pieces, and the command was given after the second. Where the server
+refused the deletion, or had not carried it out yet, no further piece was sent. Where it had deleted
+the time by then, it turned the third away, and nothing of the recording was left there. For a
+program that the system does not end, only a stand-in was tried.
 
 The words of the screens in a deleted stretch, recordings of an earlier day, a server with several
 computers, a recording that a program on Windows has open, macOS and Windows have not been tried.
