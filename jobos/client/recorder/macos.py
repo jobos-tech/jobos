@@ -261,7 +261,15 @@ class Capture(shared.Capture):
         # Asked whatever the gate turns out to be: also before this computer is paired, the
         # status file says whether macOS allows the screen.
         self.ask()
-        return super().signal(desktop_signal)
+        feeders = [writer.feeder for writer in (self.video, self.audio) if writer.feeder]
+        screen = super().signal(desktop_signal)
+        # Where recording is paused, the gate has ended both writers, and `Writer.tick` finds no
+        # feeder any more whose end tells that the person has stopped the recording. It would go
+        # on once the pause of a deletion has ended. A feeder that the recorder has ended tells it
+        # only where the person was first (`main`).
+        if self.gate == "paused" and any(feeder.poll() == STOPPED for feeder in feeders):
+            self.feeder_exit(STOPPED)
+        return screen
 
     def ready(self):
         screen, wide, high, scale = main_screen()
@@ -366,6 +374,11 @@ class Sound:
                                         stdout=subprocess.PIPE)
         threading.Thread(target=self.sort, args=(self.process.stdout,), daemon=True).start()
 
+    def stopped(self) -> bool:
+        """Whether the person has ended the program's stream, as it is at this moment. `keep` looks
+        every two seconds."""
+        return self.process is not None and self.process.poll() == STOPPED
+
     def sort(self, pipe):
         """Read packets until the program ends: a byte for the side, the number of samples as
         32 bits, then the samples."""
@@ -399,12 +412,14 @@ def end(code):
 def main(argv):
     # Asked to stop, end at once. The application's process watches this one and ends with it.
     # An interrupt from the terminal reaches this process together with the recorder that
-    # started it, which is stopping it in that same moment.
+    # started it, which is stopping it in that same moment. Where the person had stopped the sound
+    # by then, this process is the only one that knows it, and tells the recorder by its end.
+    sound = Sound(argv[1]) if argv[0] == "sound" else None
     for asked in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(asked, lambda *_: end(0))
+        signal.signal(asked, lambda *_: end(STOPPED if sound and sound.stopped() else 0))
     out = sys.stdout.buffer
-    if argv[0] == "sound":
-        shared.interleave(Sound(argv[1]).sides, out, clock)
+    if sound:
+        shared.interleave(sound.sides, out, clock)
         return 0
     app, (width, height, fps) = argv[1], map(int, argv[2:5])
 

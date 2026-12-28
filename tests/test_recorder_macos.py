@@ -18,13 +18,14 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from jobos.client import recorder
-from jobos.client.recorder import macos, shared
+from jobos.client.recorder import macos, shared, supervisor
 
 HELPER = Path(__file__).resolve().parents[1] / "jobos" / "client" / "recorder" / "macos_app"
 
@@ -364,6 +365,38 @@ class Feeders(unittest.TestCase):
         # Silence around them, on the clock: what the application sent is all there is to hear.
         self.assertEqual(([s for s in stereo[0::2] if s], [s for s in stereo[1::2] if s]),
                          ([7, 7, 7, 8], [9, 9]))
+
+    def test_a_sound_feeder_that_is_told_to_stop_tells_that_the_person_had_stopped_it(self):
+        """It looks at the application every two seconds, and the stream can have ended since."""
+        self.assertFalse(macos.Sound("one that it has not started yet").stopped())
+        for ends, code in (("exit 5", macos.STOPPED), ("exit 1", 0), ("exec sleep 30", 0)):
+            program = self.program(f'#!/bin/sh\necho $$ > "$0.pid"\n{ends}\n', b"")
+            with self.subTest(ends), tempfile.TemporaryDirectory() as elsewhere:
+                feeder = subprocess.Popen(recorder.helper("macos", "sound", program), cwd=elsewhere,
+                                          env=recorder.helper_environment(dict(os.environ)),
+                                          stdout=subprocess.DEVNULL, start_new_session=True)
+                try:
+                    self.wait_for(lambda: self.number(program).endswith("\n"))
+                    if ends.startswith("exit"):
+                        pid = int(self.number(program))
+                        self.wait_for(lambda: supervisor.process_start(pid) is None)
+                    feeder.send_signal(signal.SIGTERM)
+                    self.assertEqual(feeder.wait(timeout=20), code)
+                finally:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(feeder.pid, signal.SIGKILL)
+                    feeder.wait()
+
+    def number(self, program):
+        """What the script has written of its process so far."""
+        path = Path(f"{program}.pid")
+        return path.read_text() if path.exists() else ""
+
+    def wait_for(self, holds):
+        until = time.monotonic() + 60
+        while not holds():
+            self.assertLess(time.monotonic(), until, "waited for a minute")
+            time.sleep(0.01)
 
     def test_an_interrupt_from_the_terminal_ends_the_feeder_without_a_traceback(self):
         """Ctrl-C in the terminal that started the recorder reaches every process of it at

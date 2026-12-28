@@ -87,7 +87,10 @@ class OnAVolume(shared.Case):
 
         before = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
         try:
+            # The clock stands inside a period of the ring. At the end of one the recorder would
+            # begin new files.
             with mock.patch.object(S.time, "sleep", waits), \
+                    mock.patch.object(S, "now", lambda: shared.T0 + 10.0), \
                     mock.patch.object(S, "PASS_SECONDS", 0.25), \
                     mock.patch.object(S.Writer, "start", starts), \
                     mock.patch.object(S.Writer, "stop", stops):

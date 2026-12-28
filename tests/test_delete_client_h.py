@@ -6,16 +6,20 @@ tests. Nothing here looks at this computer's screen or starts a recorder."""
 
 import os
 import signal
+import subprocess
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from jobos import files, paths
 from jobos.client import pairing
+from jobos.client import run as client_run
 from jobos.client.recorder import linux, macos, supervisor
 from tests import care_client_support as support
 from tests import test_recorder_macos as on_macos
+from tests import test_recorder_ring_away as recorders
 from tests import test_recorder_wayland as on_wayland
 
 T0, NOW = support.T0, support.NOW
@@ -291,6 +295,119 @@ class OnMacOS(TheStop, unittest.TestCase):
         """The screen was locked, and macOS ends the stream then."""
         self.ends_the_share(lambda: pairing.pause_for(self.dirs, DELETION), session=(True, True))
         self.assertEqual(pairing.whose_pause(self.dirs), DELETION)
+
+    # A deletion that pauses before the pass begins. The pass that finds recording paused ends both
+    # writers, and no later one can learn how a feeder had ended before that.
+
+    def pauses(self, code=None, writer="video", session=(True, False)):
+        """The first pass in the pause of a deletion, after the feeder of `writer` has ended by
+        itself with `code`, if one is given."""
+        self.recorder.session = (True, False)
+        self.assertEqual(self.recorder.tick()["gate"], "recording")
+        getattr(self.recorder, writer).feeder.code = code
+        self.assertTrue(pairing.pause_for(self.dirs, DELETION))
+        self.recorder.session = session
+        self.assertEqual(self.recorder.tick()["gate"], "paused")
+        self.assertEqual([one.feeder for one in self.recorder.writers], [None, None])
+        self.recorder.started.clear()
+
+    def test_the_stop_outlasts_a_deletion_that_pauses_before_the_recorder_looks(self):
+        for writer in ("video", "audio"):
+            with self.subTest(writer):
+                self.pauses(macos.STOPPED, writer)
+                self.assertEqual(pairing.whose_pause(self.dirs), "")
+                pairing.end_pause_of(self.dirs, DELETION)
+                self.assertEqual(self.recorder.tick()["gate"], "paused")
+                self.assertEqual(self.recorder.started, [])
+                files.remove(pairing.paused_flag(self.dirs))
+
+    def test_what_a_feeder_tells_once_the_recorder_ends_it_is_heard(self):
+        """That of the sound looks at its application every two seconds. Told to stop, it tells
+        whether the person had stopped the recording since."""
+        for code, whose in ((macos.STOPPED, ""), (0, DELETION)):
+            with self.subTest(code):
+                self.recorder.tick()
+                writer = self.recorder.audio
+                feeder, stop = writer.feeder, writer.stop
+
+                def stops():
+                    feeder.code = code
+                    stop()
+
+                self.assertTrue(pairing.pause_for(self.dirs, DELETION))
+                with mock.patch.object(writer, "stop", stops):
+                    self.assertEqual(self.recorder.tick()["gate"], "paused")
+                self.assertEqual(pairing.whose_pause(self.dirs), whose)
+                files.remove(pairing.paused_flag(self.dirs))
+
+    def test_every_other_end_before_the_pause_is_no_stop(self):
+        """That of the recorder itself, one while the screen is locked, and those of a feeder that
+        ended for another reason."""
+        for code, session in ((None, (True, False)), (macos.STOPPED, (True, True)),
+                              (macos.REFUSED, (True, False)), (macos.NO_PICTURE, (True, False)),
+                              (0, (True, False))):
+            with self.subTest(code=code, session=session):
+                self.pauses(code, session=session)
+                self.assertEqual(pairing.whose_pause(self.dirs), DELETION)
+                pairing.end_pause_of(self.dirs, DELETION)
+                self.recorder.session = (True, False)
+                self.assertEqual(self.recorder.tick()["gate"], "recording")
+                self.assertEqual(len(self.recorder.started), 4)
+
+    def test_a_computer_that_is_no_longer_paired_is_not_paused_for_the_next_pairing(self):
+        self.recorder.tick()
+        self.recorder.video.feeder.code = macos.STOPPED
+        self.recorder.paired.unlink()
+        self.assertEqual(self.recorder.tick()["gate"], "unbound")
+        self.assertIsNone(pairing.whose_pause(self.dirs))
+
+
+class OnMacOSInTheRecordersLoop(recorders.OnAVolume):
+    """The same in the recorder's own passes, with its own writers. The programs that these start
+    and what macOS answers are the stand-ins."""
+
+    def setUp(self):
+        super().setUp()
+        self.named.mkdir()
+        for name, answer in (("session_state", (True, False)),
+                             ("main_screen", (1, 1920, 1080, 1.0))):
+            self.enterContext(mock.patch.object(macos, name, return_value=answer))
+        answer = types.SimpleNamespace(stdout=b'{"screen": true, "microphone": "granted"}')
+        self.enterContext(mock.patch.object(macos, "subprocess", mock.Mock(
+            run=mock.Mock(return_value=answer), SubprocessError=subprocess.SubprocessError)))
+        self.enterContext(mock.patch.object(macos, "clock", lambda: 1000.0))
+        self.cfg = supervisor.load_config(self.file)
+        with mock.patch.object(supervisor, "capture_module", return_value=macos):
+            self.made = self.new_ring(capture="auto")
+
+    def deletes(self, code):
+        """A deletion that pauses once the picture's feeder has ended with `code`, or while it runs,
+        and that ends its pause as soon as the recorder has closed its files. Returns what the
+        status says after that, and how many writers were started since."""
+        def pauses():
+            self.assertEqual(len(self.started), 2)
+            if code is not None:
+                self.made.writers[0].feeder.poll.return_value = code
+            self.assertTrue(pairing.pause_for(self.dirs, DELETION))
+            # The status of the next pass has to be newer, and that pass takes a millisecond.
+            earlier = time.time() - 60
+            os.utime(pairing.paused_flag(self.dirs), (earlier, earlier))
+
+        def ends():
+            self.assertTrue(client_run.closed_for_a_pause(self.dirs))
+            pairing.end_pause_of(self.dirs, DELETION)
+
+        found = []
+        self.passes(self.made, pauses, ends, lambda: found.append(self.says(self.named)))
+        return found[0]["capture"]["gate"], len(self.started) - 2
+
+    def test_the_stop_outlasts_the_deletion(self):
+        self.assertEqual(self.deletes(macos.STOPPED), ("paused", 0))
+        self.assertEqual(pairing.whose_pause(self.dirs), "")
+
+    def test_without_a_stop_it_records_again(self):
+        self.assertEqual(self.deletes(None), ("recording", 2))
+        self.assertIsNone(pairing.whose_pause(self.dirs))
 
 
 class TheCommand(support.Computer):
