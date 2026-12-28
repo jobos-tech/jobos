@@ -1195,6 +1195,11 @@ class BrokenLater(Playing):
     });
     if (!unloaded()) {
       byId("play").click();
+      await until("the player", function () { return unloaded() || !video.hidden; });
+      /* No browser plays the recording, and each says so in its own time, which the page's
+         clock does not wait for. So the steps say it here, as they say below how far the
+         recording is and that it has ended. */
+      video.dispatchEvent(new Event("error"));
       await until("a recording that the browser cannot play", function () {
         return unloaded() || byId("trouble").textContent;
       });
