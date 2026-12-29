@@ -30,6 +30,7 @@ from jobos.server import records
 from jobos.server import reads
 from jobos.server import forgetting
 from jobos.server import looks
+from jobos.server import front
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -357,6 +358,9 @@ _STEPS = {
     # The looks of an agent, whose table is new. A JobOS that does not know them would take back no
     # look that is over, and its tasks would stay with an agent for good.
     15: [],
+    # The log of the windows, whose table is new. A JobOS that does not know it would leave the
+    # titles in it of a stretch that it deletes.
+    16: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -522,6 +526,7 @@ class Store:
         self.work = _work().Work(self)
         self.reads = reads.Reads(self)
         self.looks = looks.Looks(self)
+        self.front = front.Front(self)
 
     def _person(self, job: str) -> list[str]:
         """The names by which the settings of a job know the person."""
@@ -577,6 +582,7 @@ class Store:
             reads.install(db)
             forgetting.install(db)
             looks.install(db)
+            front.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))

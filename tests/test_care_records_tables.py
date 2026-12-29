@@ -6,6 +6,7 @@ import unittest
 from datetime import datetime
 
 from jobos.server import clock, deletion, transcribe
+from jobos.server.front import Stretch
 from tests.care_records_case import P, T0, Case
 
 OF_A_DELETION = {"deletions", "deletion_work", "deleted"}
@@ -95,6 +96,7 @@ class Tables(Case):
             db.execute("INSERT INTO draft_sources (task, round, number, job, kind, client, at, "
                        "until, quote) VALUES (1, 1, 1, 'acme', 'meeting', ?, ?, ?, 'on Monday')",
                        (self.client.id, first + 5, first + 9))
+        self.store.front.take(self.client.id, [Stretch(T0, T0 + P, [(T0, "app", "App", "Title")])])
         for table in deletion.KEPT:
             if table not in OF_A_DELETION and not self.rows(table):
                 self.filled(table)

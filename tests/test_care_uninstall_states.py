@@ -1688,7 +1688,8 @@ class Promises(Computer):
             if passed and (os.path.basename(path) in state.offered
                            or os.path.realpath(os.path.dirname(path)) == ringed
                            or any(Path(path).is_relative_to(one) for one in of_a_pass)
-                           or what in (NOTE, LIST) or os.path.basename(path) in LEAVING):
+                           or what in (NOTE, LIST) or os.path.basename(path) in LEAVING
+                           or path.endswith(front_log.SUFFIX)):
                 continue
             now = "gone" if path not in after else "changed" if path in before else "new"
             yield (f"2: {path}, a {what or before.get(path, after.get(path))[0]}, is {now}, and "

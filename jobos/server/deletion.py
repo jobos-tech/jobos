@@ -136,6 +136,7 @@ REMOVED = {
     "drafts": "the words go of those that rest on what is removed; that there was one stays",
     "tasks": "what was said of a task goes with the words of its reply; the task stays, with the "
              "message of the colleague",
+    "front": "which windows were in front in the time of the removed recordings goes with them",
 }
 """The tables of the records that lose what they hold of a deleted stretch, each with what goes."""
 
@@ -353,9 +354,18 @@ class _Plan:
         may hold; None where none goes."""
         if not self.rows:
             return None
-        return (min(row["start"] for row in self.rows),
-                max(ring.period_end(row["start"]) + ring.LATE_SECONDS if row["ended"] is None
-                    else row["ended"] for row in self.rows))
+        return min(row["start"] for row in self.rows), max(map(_reaches, self.rows))
+
+    def times(self, clients: list[str], first: int, last: int) -> dict[str, tuple[int, int]]:
+        """For each of these pairings the time of which nothing stays in its log of the windows: the
+        stretch from `first` up to `last`, and that of its recordings that go, up to the end of the
+        last second that one of them may hold. A title of that second can have stood on a removed
+        picture, and `removed` does not say whether the end that it has was reported."""
+        found = dict.fromkeys(clients, (first, last))
+        for row in self.rows:
+            begins, ends = found.get(row["client"], (first, last))
+            found[row["client"]] = min(begins, row["start"]), max(ends, _reaches(row) + 1)
+        return found
 
     @property
     def told(self) -> list[dict]:
@@ -402,6 +412,12 @@ class _Plan:
                 "replies": {key: self.replied[key]
                             for key in ("of", "tasks", "unnamed", "unnamed_tasks")},
                 "copies": self.copies}
+
+
+def _reaches(row: dict) -> int:
+    """The last second of which a recording may hold a moment (`ring.may_hold`)."""
+    return (ring.period_end(row["start"]) + ring.LATE_SECONDS if row["ended"] is None
+            else row["ended"])
 
 
 def _bytes(rows: list[dict]) -> int:
@@ -728,6 +744,8 @@ class Deletions:
                        [(one["number"],) for one in plan.downloads])
         work.take_out(db, job, plan.worked)
         forgetting.take_out(self.store, db, plan.replied, now)
+        for client, (begins, ends) in plan.times(covered, first, last).items():
+            self.store.front.take_out(db, client, begins, ends)
         # From here on no transcript of these meetings is given to anybody, until each was looked
         # for again in the sound that is left (`_meetings`). Its row names the sound that was
         # there until then, and a record that was written from the removed words names that too.
