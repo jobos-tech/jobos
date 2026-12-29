@@ -88,7 +88,7 @@ For the owner, with the owner token and from this computer only:
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
-    GET  /                         the page, and under /page/ its style sheet and its script
+    GET  /                         the page, and under /page/ its style sheets and its scripts
     POST /v1/page/session          exchange a ticket for a page key; `changes` says whether
                                    that key may change something
 

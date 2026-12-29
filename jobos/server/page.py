@@ -1,11 +1,11 @@
 """The page: what the server shows of a job to a browser on this computer, and how that
 browser signs in.
 
-The page is three files in `pagefiles`, written by hand and shipped with the package: one
-HTML file at `/`, and its style sheet and its script under `/page/`. They hold nothing
-of anybody's recordings and are served without a key. What the page shows it asks the
+The page is the files of `FILES` in `pagefiles`, written by hand and shipped with the package:
+one HTML file at `/`, and its style sheets and the modules of its script under `/page/`. They hold
+nothing of anybody's recordings and are served without a key. What the page shows it asks the
 server for, as the script of a signed-in browser. The page and the server that answers it
-belong together, so a server reads the three files when it starts and shows that page until
+belong together, so a server reads these files when it starts and shows that page until
 it ends (`load`).
 
 The owner token is for programs of the owner's account and never reaches a browser. A
