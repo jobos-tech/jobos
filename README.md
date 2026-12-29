@@ -1801,10 +1801,13 @@ for ChatGPT, Claude or Grok, this command signs the agent in to that plan. It as
 three it is and shows an address, and for ChatGPT and Grok a code. You approve the sign-in on the
 provider's own page, on this computer or on another device. For Grok, Hermes also opens the address
 in your browser where the computer has a screen. Then the agent is asked one short question, which
-uses a little of the plan, and the command says which model answered and, where it is known, whose
-account that is. An agent that gets no answer on the plan has the settings again that it had, and a
-sign-in that nobody approves ends after fifteen minutes. `--profile NAME` chooses another agent than
-the default one.
+uses a little of the plan, and the command says which model answered. An agent that gets no answer
+on the plan has the settings again that it had, and a sign-in that nobody approves ends after
+fifteen minutes. `--profile NAME` chooses another agent than the default one.
+
+Where your plan is known, the command names it as its maker does. A plan that JobOS has no name for
+stands there in quotes, by the provider's own word. xAI does not tell Hermes which plan it is. For
+Claude the command also says whose account it is, which Hermes does not say for ChatGPT and Grok.
 
 For a Claude plan, do not take the entry Anthropic in `hermes model`. It offers a sign-in with the
 plan as well, but by the documentation of Hermes that one is charged as extra usage, and nothing is
@@ -1836,31 +1839,52 @@ JobOS has Hermes keep a sign-in to ChatGPT or Grok with the default agent, and e
 that has none of its own uses it. So one sign-in serves them all, and none is made where Hermes is
 signed in already. The makers of Hermes write that OpenAI ends the older of two sign-ins with the
 same account. A sign-in with your account in the Hermes of a second computer may therefore end the
-one on this computer, and nobody has tried that. The Codex CLI and VS Code are not affected, as
-Hermes says while it signs in. Whether xAI ends an older sign-in is not known.
+one on this computer. When this was tried, with one ChatGPT and one Grok account, the older sign-in
+went on answering in the Hermes of the other computer, and still did seven hours later. Whether it
+can renew itself for good is not known. The Codex CLI and VS Code are not affected, as Hermes says
+while it signs in.
 
 For each agent that JobOS was installed for, `jobos hermes account` says what it is set to, whether
-it is signed in there, and how much of the plan is used, which xAI does not tell Hermes. How an
-agent's requests count toward a ChatGPT or a Grok plan, the documentation of Hermes leaves open, and
-its advice is to look at the provider's own page for your account. `jobos hermes sign-out` signs an
-agent out of the plan that it is set to. With the name of a plan behind it, the command also ends a
-sign-in that the agent's settings do not name, such as one that got no answer. Where the default
-agent is signed out, the agents that used its sign-in are signed out with it. Claude's own program
-stays signed in, because Claude Code uses the same sign-in. JobOS starts the programs of Hermes and
-of Claude for all of this, and keeps no password, no code and no sign-in.
+it is signed in there, and how much is used of each limit that the provider tells Hermes. The one of
+the session can be missing, and xAI tells none. Where the limits could not be asked, the command
+says why. How an agent's requests count toward a ChatGPT or a Grok plan, the documentation of Hermes
+leaves open, and its advice is to look at the provider's own page for your account. `jobos hermes
+sign-out` signs an agent out of the plan that it is set to. With the name of a plan behind it, the
+command also ends a sign-in that the agent's settings do not name, such as one that got no answer.
+Where the default agent is signed out, the agents that used its sign-in are signed out with it.
+Claude's own program stays signed in, because Claude Code uses the same sign-in. JobOS starts the
+programs of Hermes and of Claude for all of this, and keeps no password, no code and no sign-in.
 
 An agent that you make with `hermes profile create` begins with the provider, the model and the keys
 of the agent that `hermes` uses then, as a rule the default one. `jobos hermes sign-in --profile
 NAME` asks before it replaces that provider.
 
-Tried on Debian 13 with Xfce, with Hermes Agent 1.1.1 and without an account, in a terminal and as a
-program runs the command. The address and the code for ChatGPT and for Grok came within seconds. A
-sign-in that was canceled left the settings and the sign-ins of every agent as they were, and one
-that nobody approved ended after its fifteen minutes. Without Claude's program the command named the
-line that installs it. `jobos hermes account` and `jobos hermes sign-out` were tried for agents that
-were not signed in, before the last change to their words. Not tried: a sign-in that is approved,
-and so the question to the agent and all that follows it; Claude's program, and the installation of
-its plugin by this command; a real SSH session; macOS and Windows.
+Tried on Debian 13 with Xfce, with a stock Hermes Agent 1.1.2 and one account of each plan. Each
+sign-in was approved in a browser on another computer. For ChatGPT and Grok the command ran without
+a terminal, as an agent runs it, for an agent with a name of its own. The agent answered on the plan
+23 seconds after the approval for ChatGPT, with `gpt-6-sol`, and 6 seconds after it for Grok, with
+`grok-4.6`. A question in a new chat was then answered by the plan's own provider. For Claude, its
+program was installed by the line that the command names, and the plugin by the command. The code
+that Claude's page showed was typed into the running command, and the agent answered with the model
+sonnet. Three more questions, one of them with a tool, were answered on the plan, and no usage
+credits were spent. A second sign-in to Claude, while its program was signed in, needed no page.
+
+For ChatGPT and Claude, `jobos hermes account` then named the plan, the model and what was used of
+the limit of the week, for Claude with the number that the account's own page had. The limit of the
+session was missing for both. For Grok it named the model and said that xAI tells neither the plan
+nor its limits. `jobos hermes sign-out` left the agent without an account. For ChatGPT and Grok no
+sign-in was left in Hermes after the second command that it names, and Claude's own program stayed
+signed in until `claude auth logout`.
+
+Changed since then: the names of the plans, what is said of whose account it is, and that the
+command says why the limits could not be asked. Until then the command named a plan by the word that
+the sign-in keeps, which is not always the name that its maker gives it: `team`, for example, is
+ChatGPT's Business. What it says now has been tested with stand-ins, and not with a real sign-in.
+
+In an earlier trial, with Hermes Agent 1.1.1 and without an account, a sign-in that was canceled
+left the settings and the sign-ins of every agent as they were, and one that nobody approved ended
+after its fifteen minutes. Not tried: an approved sign-in in a person's own terminal, an approval on
+a phone, a gateway that runs while its agent is signed in, a sign-in over SSH, macOS and Windows.
 
 ### What the agent knows and remembers
 
