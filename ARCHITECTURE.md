@@ -2399,10 +2399,11 @@ its way. With the question the page makes the identifier of the request. An answ
 the server has the request already. The question therefore stays, a second press sends the same
 identifier, and the server builds one file.
 
-The list is asked for every two seconds while a download waits or is being built, and every fifteen
-otherwise, but only while the timeline is shown and its tab is in front. A download keeps its line
-in the list, and only what has changed is written into it. So what is open in a line and the
-keyboard's place stay.
+The list is asked for every two seconds while a download waits or is being built, and otherwise
+with the question of every minute, but only while the timeline is shown and its tab is in front.
+Where a question got no answer, the next one is that of the minute. A download keeps its line in the
+list, and only what has changed is written into it. So what is open in a line and the keyboard's
+place stay.
 
 A browser sends no key with a link, and a script that got a file itself would hold all of it in
 memory. So the page asks for a pass, which is good once, for one file and for a minute. It puts the

@@ -406,8 +406,8 @@ class Files(unittest.TestCase):
                 self.assertNotIn(other, self.script)
 
     def test_the_question_of_the_minute_is_asked_only_while_the_page_is_in_front(self):
-        """`page.js` asks it, whatever is shown, and no view asks another one by the minute. The
-        list of the downloads is asked for by itself while it can be seen (`downloads.js`)."""
+        """`page.js` asks it, whatever is shown, and no view has a clock of its own, but for the
+        list of the downloads while one of them waits or is built (`downloads.js`)."""
         self.assertIn("const AGAIN = 60000;", self.script)
         self.assertEqual(self.script.count("setInterval("), 1)
         (by_itself,) = re.findall(r"setInterval\(function \(\) \{(.*?)\}, AGAIN\);",

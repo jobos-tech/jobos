@@ -1102,8 +1102,8 @@ class Built(Downloading):
         self.assertEqual(self.seen["saved"], 1)
 
     def test_the_list_is_asked_for_every_two_seconds_while_something_is_built(self):
-        """And every fifteen otherwise."""
-        self.assertEqual((self.seen["rests"], self.seen["done"]), (4, 4))
+        """And with the question of the minute otherwise."""
+        self.assertEqual((self.seen["rests"], self.seen["done"]), (1, 1))
         self.assertAlmostEqual(self.seen["waits"], 10, delta=1)
 
     def test_the_list_is_asked_for_while_it_can_be_seen(self):
@@ -1125,7 +1125,7 @@ class Joined(Downloading):
     says.click();
     says.focus();
     await builds({ first: at("8:20") });
-    await sleep(15500);
+    await sleep(60000);
     seen.list = list();
     seen.stays = [byId("downloads").lastChild === line, document.activeElement === says];
     byId("last").focus();
@@ -1162,14 +1162,20 @@ class Restarted(Downloading):
     }
     seen.before = [list(), under()];
     const answering = window.fetch;
-    window.fetch = function () { return Promise.reject(new TypeError("no answer")); };
+    let tries = 0;
+    window.fetch = function (address) {
+      tries += String(address).endsWith("/downloads");
+      return Promise.reject(new TypeError("no answer"));
+    };
     await sleep(2100);
     seen.gone = [list(), under()];
+    await sleep(50000);
+    seen.tries = tries;
     window.fetch = answering;
     const answer = await real.call(window, "/v1/owner/restarted", {
       method: "POST", headers: { Authorization: "Bearer owner-token-for-tests" }, body: "{}" });
     const found = await answer.json();
-    await sleep(2100);
+    await sleep(60000);
     seen.out = [byId("said").textContent, list(), under()];
     await ticket("ticket=" + found.ticket + "&job=acme&view=timeline");
     """
@@ -1191,7 +1197,9 @@ class Restarted(Downloading):
         return super().commanded(handler, method, path, query)
 
     def test_the_list_survives_a_restart_of_the_server(self):
-        """While no server answers it stays as it was, and says why nothing new comes."""
+        """While no server answers it stays as it was, and says why nothing new comes. It is not
+        asked for every two seconds then, although something was being built."""
+        self.assertEqual(self.seen["tries"], 1)
         before, under = self.seen["before"]
         self.assertEqual(([one["stands"] for one in before], under[1]),
                          (["is being built, 3 of 5", "48.1 MB"], ""))

@@ -342,6 +342,9 @@ function runs() {
 async function again(found) {
   const first = !state.answered;
   state.answered = true;
+  if (!first) {
+    downloads.again();
+  }
   if (first || !runs()) {
     return;
   }

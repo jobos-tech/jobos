@@ -10,10 +10,9 @@ import {
 } from "./common.js";
 import { dayOf, nearDay, time, timed, whose } from "./clock.js";
 
-/* The list is asked for again after so many milliseconds: while a download waits or is built, and
-   while none does. */
+/* The list is asked for again after so many milliseconds while a download waits or is built. While
+   none does, it is asked for with the question of the minute (`again`). */
 const SOON = 2000;
-const LATER = 15000;
 
 /* For how many milliseconds the button that deletes asks whether it is meant. */
 const ASKS = 3000;
@@ -49,11 +48,10 @@ let question = null;
    the elements that change. */
 let rows = [];
 
-/* What asks for the list again, null while the view is not shown, and whether a download waited or
-   was built when the last answer came. A question that is answered after a later one was asked is
-   dropped. */
+/* Whether the view is in sight, and what asks for the list again while a download waits or is
+   built. A question that is answered after a later one was asked is dropped. */
+let sight = false;
 let next = null;
-let busy = false;
 let turn = 0;
 
 export function init(given) {
@@ -243,7 +241,14 @@ export function chosen(stretch) {
 
 /* The view is in sight, and the list is asked for from now on. */
 export function show() {
-  return next === null ? listed() : null;
+  const first = !sight;
+  sight = true;
+  return first ? listed() : null;
+}
+
+/* The question of the minute was answered, and the list is asked for with it. */
+export function again() {
+  return sight ? listed() : null;
 }
 
 /* The view is left. The list goes, because it is asked for anew when the view comes into sight
@@ -252,17 +257,19 @@ export function left() {
   turn += 1;
   clearTimeout(next);
   next = null;
-  busy = false;
+  sight = false;
   rows = [];
   empty(byId("downloads"));
   put(byId("takes"), "");
   put(byId("unlisted"), "");
 }
 
-/* Ask for the list, and again after a while. */
+/* Ask for the list, and soon again where something in it changes. One that got no answer waits for
+   the question of the minute, so a server that fails is not asked every two seconds. */
 async function listed() {
   const mine = ++turn;
   clearTimeout(next);
+  next = null;
   let trouble = "";
   try {
     const answer = await view.page.ask("downloads", { job: view.page.job().slug });
@@ -271,6 +278,11 @@ async function listed() {
       return;
     }
     shown(found);
+    if (found.downloads.some(function (one) {
+      return one.state === "waiting" || one.state === "running";
+    })) {
+      soon();
+    }
   } catch (found) {
     if (mine !== turn) {
       return;
@@ -278,27 +290,23 @@ async function listed() {
     trouble = sentence(found);
   }
   put(byId("unlisted"), trouble);
-  waits();
 }
 
 /* By itself the page asks while somebody can see it, as for the tasks. A view that has failed is
    not told that it is left, and there is no list any more. */
-function waits() {
+function soon() {
   next = setTimeout(function () {
     if (!byId("downloads")) {
       return null;
     }
-    return document.visibilityState === "visible" ? listed() : waits();
-  }, busy ? SOON : LATER);
+    return document.visibilityState === "visible" ? listed() : soon();
+  }, SOON);
 }
 
 /* Show the downloads, the newest first. A line that is there already stays with what is open in it
    and with the keyboard's place. Where that was on a line which goes, it is the heading. */
 function shown({ downloads, taken, most }) {
   const before = rows;
-  busy = downloads.some(function (one) {
-    return one.state === "waiting" || one.state === "running";
-  });
   rows = downloads.map(function (one) {
     const row = before.filter(function (other) {
       return other.number === one.number;

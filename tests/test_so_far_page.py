@@ -314,8 +314,9 @@ class Grows(Call):
 
     def test_the_minute_asks_for_the_words_too_and_leaves_alone_what_is_the_same(self):
         self.assertEqual(self.seen["same"], self.seen["first"])
-        self.assertEqual(sorted(self.seen["asked at the same"]),
-                         sorted(["tasks", "clients", "timeline", "meetings", self.meeting]))
+        self.assertEqual(
+            sorted(self.seen["asked at the same"]),
+            sorted(["tasks", "clients", "timeline", "meetings", "downloads", self.meeting]))
 
     def test_new_turns_come_behind_the_old_ones(self):
         """And the words with which a turn goes on in the next recording behind those it had."""
