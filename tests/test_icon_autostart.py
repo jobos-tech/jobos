@@ -201,6 +201,17 @@ class OnAMac(Account):
             "The icon starts when you log in: the launchd agent tech.jobos.icon is installed.\n"
             "The icon does not run now.\n")))
 
+    def test_status_says_that_macos_does_not_show_its_notifications(self):
+        """Of one that runs. One that was killed leaves what it has told."""
+        self.icon("on")
+        for notifications, said in (("refused", SHOWS_NONE), ("asked", ASKS), (None, "")):
+            with self.subTest(notifications):
+                self.notes = [{"notifications": notifications}]
+                self.assertEqual(self.icon("status"), self.tells(0, STANDS + said))
+        self.notes = [{"notifications": "refused"}]
+        self.tool("launchctl", "bootout", f"gui/4242/{self.LABEL}")
+        self.assertTrue(self.icon("status")[1].endswith("The icon does not run now.\n"))
+
     def test_where_the_person_has_switched_it_off_in_the_system_settings(self):
         os.environ["FAKE_HELPER"] = "off"
         off = ("JobOS is switched off in System Settings, under General, Login Items. Switch it "

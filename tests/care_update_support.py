@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import about, autostart, cli, files, hermes, paths, update
-from jobos.client import pairing
+from jobos.client import icon, pairing
 from jobos.client.recorder import macos, macos_build, windows
 from jobos.server import run, running, store
 from tests.test_autostart import RUN, Registry
@@ -43,7 +43,8 @@ class Computer(unittest.TestCase):
     the service manager refuses, a verb of its tool or a verb with a role, with the words that it
     has for it. A role in `deaf` does not end when it is told to, one in `falls` ends right after
     its start, and one in `slow` is started and does not say yet that it runs. `now` is the clock:
-    a role takes two seconds to end and three to start.
+    a role takes two seconds to end and three to start. JobOS has no icon on this computer, also
+    where it is a Mac: `tests.test_icon_update` gives it one.
     """
 
     def setUp(self):
@@ -93,7 +94,8 @@ class Computer(unittest.TestCase):
                       mock.patch.object(update, "_now", lambda: self.now),
                       mock.patch.object(update, "program", self.program),
                       mock.patch.object(update, "_environment", lambda: self.tool),
-                      mock.patch.object(update, "_programs", self.programs)):
+                      mock.patch.object(update, "_programs", self.programs),
+                      mock.patch.dict(icon._FACES, clear=True)):
             patch.start()
             self.addCleanup(patch.stop)
         for name in ("JOBOS_HOME", "XDG_BIN_HOME"):

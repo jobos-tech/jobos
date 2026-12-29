@@ -88,6 +88,9 @@ IS_FOR = ("JobOS's icon is in the menu bar now. It says whether JobOS records, a
 """The same for somebody who has just set JobOS up and does not know of it."""
 GONE = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
         "recording stops. `jobos client icon on` brings it back.")
+NOT_THERE = ("does not run, so nobody tells you when the recording stops. `jobos client icon on` "
+             "starts it.")
+"""What is said of an icon that is missed, behind its name."""
 
 log = logging.getLogger("jobos.icon")
 
@@ -431,6 +434,14 @@ def notifications(seconds: float = 0) -> str:
     return NOTIFICATIONS.get(state, "")
 
 
+def amiss() -> str:
+    """What `jobos client status` says of the icon: that none runs, or that macOS does not show its
+    notifications. Empty where the person misses nothing, and on a system that has no icon."""
+    if not has_face():
+        return ""
+    return notifications() if runs(paths.dirs()) else f"The icon {NOT_THERE}"
+
+
 def off() -> str:
     """End the icon that the entry has started and remove the entry. Returns the sentences to print.
     Raises as `on` does."""
@@ -440,9 +451,11 @@ def off() -> str:
 
 
 def status() -> str:
-    """Whether the icon runs and whether it starts at login, in sentences."""
-    return ("The icon runs, and starts at login." if _stands()
-            else autostart.status("icon")["detail"])
+    """Whether the icon runs and whether it starts at login, and of one that runs what the person
+    has to know of its notifications, in sentences."""
+    now = "The icon runs, and starts at login." if _stands() else autostart.status("icon")["detail"]
+    known = notifications() if runs(paths.dirs()) else ""
+    return f"{now}\n{known}" if known else now
 
 
 def _stands() -> bool:

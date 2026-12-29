@@ -703,6 +703,9 @@ def _status(args: argparse.Namespace) -> int:
             pairing.recorded_since(dirs, known)
     except OSError as error:
         print(f"Nothing is sent: {paths.refused(error)}.")
+    # A computer that is not paired is not meant to record, so nobody misses the icon there.
+    if known is not None and (amiss := icon.amiss()):
+        print(amiss)
     print("The reader of your chats is on; `jobos client reader status` says how it goes."
           if reader_run.switch(dirs).on else "The reader of your chats is off.")
     if outdated := newer.line(dirs):

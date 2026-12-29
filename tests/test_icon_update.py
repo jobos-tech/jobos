@@ -25,6 +25,10 @@ LEFT_ALONE = ("The icon was left alone and goes on with the JobOS from before th
               "update --finish` starts the icon again from the installed JobOS.\n")
 
 
+THERE_IS_ONE = ("JobOS has an icon now. It does not run, so nobody tells you when the recording "
+                "stops. `jobos client icon on` starts it.\n")
+
+
 class WithAnIcon(Finishing):
     """An account that has the icon too, whose notifications macOS allows."""
 
@@ -47,6 +51,14 @@ class WithAnIcon(Finishing):
         super().starts(role, by, jobos)
         if role == "icon":
             self.notes()
+
+    def forget_icon(self):
+        """Neither its entry nor its process is there any more."""
+        self.ends("icon")
+        if self.system == "win32":
+            del self.registry.keys[autostart.RUN_KEY][autostart._way("icon").name]
+        else:
+            files.remove(autostart._way("icon").path)
 
     def notes(self):
         """The icon says how macOS stands on its notifications."""
@@ -153,16 +165,6 @@ class EndsAndStarts(WithAnIcon):
                       "`jobos client icon run`.\n", self.finish())
         self.assertEqual(self.events, [])
 
-    def test_where_there_is_no_entry_none_is_made(self):
-        """A person who has JobOS from before there was an icon, or has switched it off."""
-        for system in SYSTEMS:
-            with self.on(system):
-                Finishing.set_up(self)
-                self.first_half()
-                self.assertNotIn("icon", self.finish())
-                self.assertEqual((self.events, self.written("icon")), (BOTH, None))
-                self.forget()
-
     def test_one_that_does_not_run_is_not_started(self):
         self.entry("icon")
         self.assertIn("The icon does not run, and the update does not start it.",
@@ -177,6 +179,59 @@ class EndsAndStarts(WithAnIcon):
         self.assertIn("The systemd user unit jobos-icon.service was not as this JobOS writes it, "
                       "and was written anew.\n", self.finish())
         self.assertEqual(self.written("icon"), autostart._way("icon").text().encode())
+
+
+class WithoutOne(WithAnIcon):
+    """A person who has JobOS from before there was an icon, or has switched it off. An update
+    installs no entry, which would have macOS ask in the middle of it."""
+
+    def test_the_last_line_says_that_there_is_one_and_nothing_starts_it(self):
+        for system in SYSTEMS:
+            with self.on(system):
+                Finishing.set_up(self)
+                self.first_half()
+                out = self.finish()
+                self.assertTrue(out.endswith(f".\n{THERE_IS_ONE}"), out)
+                self.assertNotIn("icon", out.removesuffix(THERE_IS_ONE))
+                self.assertEqual((self.events, self.written("icon")), (BOTH, None))
+                self.events.clear()
+                self.assertTrue(self.finish().endswith(f".\n{THERE_IS_ONE}"), "nothing is newer")
+                self.assertEqual(self.events, [])
+                self.forget()
+
+    def test_nothing_is_said_where_the_recorder_does_not_start_at_login(self):
+        """On a computer that is a server and nothing else, and beside a recorder that a person
+        starts when they want one."""
+        self.entry("server")
+        self.starts("server")
+        self.first_half()
+        self.assertNotIn("icon", self.finish())
+        self.starts("client", by="hand")
+        self.assertNotIn("icon", self.finish())
+
+    def test_nothing_is_said_where_there_is_one_already(self):
+        """Its entry is there and it does not run, or it runs and a person has started it."""
+        Finishing.set_up(self)
+        self.entry("icon")
+        self.first_half()
+        self.assertNotIn(THERE_IS_ONE, self.finish())
+        self.forget_icon()
+        self.starts("icon", by="hand")
+        self.assertNotIn(THERE_IS_ONE, self.finish())
+
+    def test_an_update_that_is_not_finished_does_not_end_with_it(self):
+        """What has failed is to be read last."""
+        Finishing.set_up(self)
+        self.first_half()
+        self.falls.add("server")
+        out, err = self.fails()
+        self.assertNotIn("icon", out + err)
+
+    def test_a_system_without_a_face_has_no_word_of_it(self):
+        Finishing.set_up(self)
+        self.first_half()
+        with mock.patch.dict(icon._FACES, clear=True):
+            self.assertNotIn("icon", self.finish())
 
 
 class Fails(WithAnIcon):
@@ -216,10 +271,11 @@ class Fails(WithAnIcon):
         journal = self.journal()
         files.write_json(update.journal_file(self.dirs),
                          {**journal, "ends": {**journal["ends"], "icon": self.now}})
-        self.ends("icon")
-        files.remove(autostart._way("icon").path)
+        self.forget_icon()
+        out = self.finish()
         self.assertIn("The icon was ended by the update, and nothing starts it at login any more. "
-                      "So it was not started: `jobos client icon on` starts it.\n", self.finish())
+                      "So it was not started: `jobos client icon on` starts it.\n", out)
+        self.assertNotIn(THERE_IS_ONE, out)
         self.assertNotIn("start icon", self.events)
 
     def test_one_that_does_not_end_is_a_failure_as_of_any_role(self):

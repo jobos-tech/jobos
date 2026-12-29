@@ -28,7 +28,7 @@ from unittest import mock
 import jobos
 from jobos import about, cli, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import describe, pairing, uploader
+from jobos.client import describe, icon, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -220,6 +220,8 @@ class Computer(unittest.TestCase):
                                   lambda flow: OTHER(flow) if self.served else ""),
                 mock.patch.object(hermes, "program", lambda: None),
                 mock.patch.object(needs, "check", self.check),
+                # What the setup says of an icon is in `tests/test_icon_setup.py`.
+                mock.patch.dict(icon._FACES, clear=True),
                 mock.patch.object(client_cli, "_allow", self.allow)):
             patch.start()
             self.addCleanup(patch.stop)

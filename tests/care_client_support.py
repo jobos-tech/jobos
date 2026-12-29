@@ -21,7 +21,7 @@ from unittest import mock
 
 from jobos import autostart, cli, files, paths, ring
 from jobos.client import cli as client_cli
-from jobos.client import deletions, pairing
+from jobos.client import deletions, icon, pairing
 from jobos.client import run as client_run
 from jobos.client.api import Api
 from jobos.setup import Terminal
@@ -151,7 +151,8 @@ class Server:
 
 
 class Computer(unittest.TestCase):
-    """A computer with a home of its own, paired with the stand-in."""
+    """A computer with a home of its own, paired with the stand-in. JobOS has no icon on it, also
+    where it is a Mac: `tests.test_icon_status` gives it one."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -174,6 +175,7 @@ class Computer(unittest.TestCase):
         self.server = Server(self.clock)
         self.enterContext(mock.patch.object(
             Api, "_send", lambda api, *request: self.server.send(api, *request)))
+        self.enterContext(mock.patch.dict(icon._FACES, clear=True))
 
     # The ring
 

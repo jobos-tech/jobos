@@ -58,6 +58,7 @@ from typing import Collection, Iterator, NamedTuple
 from jobos import about, autostart, files, hermes, newer, paths
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing
+from jobos.client.icon import NOT_THERE
 from jobos.server import cli as server_cli
 from jobos.server import deletion, run, store
 
@@ -797,6 +798,8 @@ class _Finish:
         fixed = None if self.newer else _fixed_commit()
         if fixed:
             print(_stays_at(fixed))
+        if self.whole:
+            self.tell_of_the_icon()
         # Of a role that was ended and has not come up, `start` has said what is to be done.
         spoken = [role for role in ended if gaps[role] is None] + ["server"] * bool(self.newer)
         for line in _idle(self.dirs, spoken):
@@ -1052,6 +1055,16 @@ class _Finish:
         gap = self.start("icon", None)
         self.whole = whole
         return gap
+
+    def tell_of_the_icon(self) -> None:
+        """An older JobOS had no icon, and an update installs no entry. So whoever has their
+        recorder started at login is told that there is one: they would miss its notifications. It
+        is said again at each update, also to a person who has switched the icon off."""
+        icon = self.found.roles.get("icon")
+        if icon is None or icon.entry or icon.runs or icon.ended is not None:
+            return
+        if self.found.roles["client"].entry:
+            print(f"JobOS has an icon now. It {NOT_THERE}")
 
     def say_roles(self, gaps: dict[str, float | None], kept: bool) -> None:
         """Say which roles were started again, and of each that a person started and that is not
