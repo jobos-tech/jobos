@@ -1190,6 +1190,8 @@ class CaptureSeam(Case):
             return child
 
         self.enterContext(mock.patch.object(S.subprocess, "Popen", side_effect=launch))
+        # They begin no file, so nothing is to be waited for (`Writer.await_file`).
+        self.enterContext(mock.patch.object(S, "BEGINS_SECONDS", 0))
         self.enterContext(mock.patch.object(S, "display_size", side_effect=AssertionError))
         # A recorder asks when its own process started, on macOS through `ps`, which is a
         # child that this stand-in cannot be.
@@ -1358,11 +1360,33 @@ class CaptureSeam(Case):
         audio.tick(True)
         self.assertEqual(done, ["start", "end"], "it was asked for once")
 
+    def test_the_old_programs_go_on_until_the_next_file_is_there(self):
+        """For three seconds at the most, and no longer than the next encoder runs."""
+        for there_after, ended_after, waits in ((3, None, 3), (None, None, 60), (None, 5, 5)):
+            with self.subTest(there_after=there_after, ended_after=ended_after):
+                audio, clock, done = self.writing_sound(100, lasting=())
+                clock[0], waited = T0 + 302.0, []
+
+                def sleep(seconds):
+                    waited.append(seconds)
+                    self.assertEqual(done, ["start"])
+                    if len(waited) == there_after:
+                        put(self.root, "a", T0 + 302, 100)
+                    if len(waited) == ended_after:
+                        audio.proc.poll.return_value = 1
+
+                with mock.patch.object(S, "BEGINS_SECONDS", 3), mock.patch.object(
+                        S, "time", types.SimpleNamespace(**{**vars(time), "sleep": sleep})):
+                    audio.tick(True)
+                self.assertEqual((waited, done[:2]), ([0.05] * waits, ["start", "end"]))
+                self.doCleanups()
+                self.setUp()
+
     def test_two_encoders_that_name_their_files_never_begin_one_in_the_same_second(self):
         """So the old one ends first where it can make its cut meanwhile, and where it has just
         begun a file. `begun` is when it began the newest of its files."""
         audio, clock, done = self.writing_sound(100)
-        for second, begun, first in ((289.9, 100, "start"), (290.0, 100, "end"),
+        for second, begun, first in ((287.9, 100, "start"), (288.0, 100, "end"),
                                      (299.9, 100, "end"), (300.1, 100, "end"),
                                      (300.9, 300, "end"), (301.0, 300, "start")):
             with self.subTest(second=second, begun=begun):
@@ -1426,9 +1450,9 @@ class CaptureSeam(Case):
         where the computer slept from one period into a later part of another, it sees no
         boundary."""
         audio, clock, done = self.writing_sound(100)
-        clock[0] = T0 + 310.0
+        clock[0] = T0 + 312.0
         self.assertEqual((audio.tick(True)["state"], done), ("running", []))
-        clock[0] = T0 + 310.1
+        clock[0] = T0 + 312.1
         self.assertEqual(audio.tick(True)["state"], "running")
         self.assertEqual(done, ["end", "start"])
         self.assertIn("because ffmpeg has not begun one for this period", self.log_text())

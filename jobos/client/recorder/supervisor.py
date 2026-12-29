@@ -116,15 +116,19 @@ file of the sound that is begun within this time after a boundary is ended at on
 file has its name and replaces it: what it held of the sound, less than a tenth of a second, is in
 no file."""
 
-NEAR_A_CUT_SECONDS = 10
+BEGINS_SECONDS = 3
+"""How long the old programs of a writer go on at a change of files while the next ones have not
+begun their file. As a rule these need less than a second."""
+
+NEAR_A_CUT_SECONDS = 12
 """How close to a boundary the recorder leaves a writer whose files ffmpeg cuts to that cut.
 
 Before the boundary such a writer is not replaced by starting the next one first
 (`Writer.may_overlap`). Both name their files by the second in which they begin them, so the new one
 could begin its first file in the second in which the old one makes its cut, and the two would write
-one file. An encoder that is told to end has ended eight seconds later at the latest
-(`Writer._stop_pair`). After the boundary the cut of the sound has this long to be made
-(`Writer.cut_missed`)."""
+one file. The old one is told to end `BEGINS_SECONDS` later at the latest, and has ended eight
+seconds after that (`Writer._stop_pair`). After the boundary the cut of the sound has this long to
+be made (`Writer.cut_missed`)."""
 
 VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
                  "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
@@ -1150,6 +1154,14 @@ class Writer:
         except OSError:
             return False
 
+    def await_file(self) -> None:
+        """Wait until the encoder that was started last has begun its file, for `BEGINS_SECONDS`
+        at the most. One that has ended begins none."""
+        for _ in range(20 * BEGINS_SECONDS):
+            if self.begun() or not self.alive():
+                return
+            time.sleep(0.05)
+
     # -- supervision -----------------------------------------------------------------------
 
     def _state(self, state: str, alive: bool | None = None) -> dict:
@@ -1161,11 +1173,11 @@ class Writer:
     def _next_file(self, listing: Listing | None) -> None:
         """Begin a new file, and end what writes the present one.
 
-        The next file is opened before this one is closed: closing first would lose all of the time
-        that a new writer takes to start. Where that takes longer than the end of the old one, the
-        rest of it is lost all the same, and a module whose source is like that names its writers in
-        `lasting`, as macOS's does for the picture, and Linux's for the sound. Where it does not,
-        the two files overlap by less than a second, and a reader joins them there anyway.
+        The new programs begin their file before the old ones are ended (`await_file`): closing
+        first would lose all of the time that new programs take to start. So the two files overlap,
+        by less than a second as a rule, and a reader joins them there. Some of the source is in
+        neither file where the new programs take longer than that wait, and where only one program
+        at a time can read it. A module whose source is like that names its writers in `lasting`.
         """
         proc, feeder = self.proc, self.feeder
         self._account_segment(proc)
@@ -1189,6 +1201,7 @@ class Writer:
         self.start()
         self.restarts -= 1
         if overlap:
+            self.await_file()
             self._stop_pair(proc, feeder)
         # The old feeder can tell only now that the person has stopped the recording, where the
         # module names codes for that (`stop_codes`). No module is told of any other end here. A

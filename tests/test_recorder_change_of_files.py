@@ -62,8 +62,9 @@ class InTheLoop(at_the_sign.MacOSInTheRecordersLoop):
         super().setUp()
         self.programs, self.waits, self.now = [], 0, BEFORE
         self.starts = lambda: None          # what happens as a program is started
+        # The programs begin no file, so nothing is to be waited for (`Writer.await_file`).
         for name, value in (("now", lambda: self.now), ("PASS_SECONDS", 0.25),
-                            ("process_cpu_seconds", lambda _pid: None)):
+                            ("BEGINS_SECONDS", 0), ("process_cpu_seconds", lambda _pid: None)):
             self.enterContext(mock.patch.object(S, name, value))
 
     def popen(self, command, **options):

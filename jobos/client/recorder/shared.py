@@ -150,11 +150,12 @@ class Capture:
     `jobos.client.describe` has a sentence for keep that one. Read from the class as well."""
 
     lasting = ()
-    """The names of the writers whose feeder goes on from one segment to the next. None here:
-    every segment gets feeders of its own, and the supervisor starts the writer of the next
-    segment before it ends the one before. A writer that is named, `video` or `audio`, is
-    started once, and ffmpeg cuts its files itself: those of the picture each at the first key
-    frame after the boundary, those of the sound right after the boundary.
+    """The names of the writers whose programs go on from one segment to the next. None here:
+    every segment gets programs of its own, and the supervisor ends those of the segment before
+    once the new ones have begun their file. A writer that is named, `video` or `audio`, is
+    started once, with its feeder if it has one, and ffmpeg cuts its files itself: those of the
+    picture each at the first key frame after the boundary, those of the sound right after the
+    boundary.
 
     ffmpeg names a file by the second in which it opens it, and it opens the first file of a
     writer once it has studied the input. So a raw input of a writer that lasts has `UNSTUDIED`
