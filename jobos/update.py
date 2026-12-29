@@ -1195,8 +1195,8 @@ class _Finish:
         """Say of each role that is another JobOS's that it was left, and how this one gets it."""
         for role, state in self.found.roles.items():
             if state.other:
-                print(f"{_left(role, state.other)} `{autostart._switch(role)} on` has this JobOS "
-                      "take it over.")
+                print(f"{_left(role, state.other)} `{autostart._switch(role)} on` of this JobOS "
+                      "takes it over.")
         if self.found.roles["server"].other and self.journal["copy_records"]:
             print("No copy of the server's records was made, because the update does not open "
                   "them.")

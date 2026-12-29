@@ -83,7 +83,7 @@ class Another(Finishing):
                 f"{self.python_of_the_entry()}, so the update leaves {what}.")
 
     def left_at_the_end(self, role):
-        return (f"{self.left(role)} `jobos {role} autostart on` has this JobOS take it over.\n")
+        return (f"{self.left(role)} `jobos {role} autostart on` of this JobOS takes it over.\n")
 
     def fill(self):
         """Everything that an update brings in line: records of an older form, an agent with an

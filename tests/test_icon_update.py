@@ -460,7 +460,7 @@ class OfAnotherJobOS(WithAnIcon, Another):
                 self.assertIn(
                     "The entry for the icon starts another JobOS, that of "
                     f"{self.python_of_the_entry()}, so the update leaves the icon as it is. `jobos "
-                    "client icon on` has this JobOS take it over.\n", self.finish())
+                    "client icon on` of this JobOS takes it over.\n", self.finish())
                 self.assertEqual(self.events, BOTH)
                 self.assertEqual(files.read_json(self.told_by("icon"))["jobos"], OTHERS)
                 self.forget()

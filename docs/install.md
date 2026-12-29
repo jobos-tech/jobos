@@ -229,6 +229,11 @@ can meet:
   directory. Where the system does not tell that, as Windows of a copy that was started with
   `JOBOS_HOME` alone, it gives the number of the process that runs. Where the `hermes` command is
   missing too, the plugin stays in the agents, because nothing then tells whose it is.
+- **Another JobOS with the same home,** as one that uv keeps in a second place, goes on with all
+  that the two share. Where an entry for the start at login starts that one, the command removes its
+  own tool, and of the server, the recorder and the icon those that its own entries start. The plan
+  names the rest as what stays, with the path of the other JobOS, and `--delete-data` deletes none
+  of it.
 - **Installed again,** JobOS finds what you have kept: the records, the jobs, the archive and the
   settings. What the recorder still had on this computer is moved aside when the computer is paired,
   for whichever job, and is not sent. `jobos client join` says where it is, and how much of it a

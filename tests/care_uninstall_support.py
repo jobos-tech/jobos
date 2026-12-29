@@ -177,6 +177,7 @@ class Computer(Fixture):
         self.hermes = [PYTHON, str(self.tmp / "hermes.py")]
         self.listed = []        # what `_processes` tells
         self.became = []        # what this command has gone on as
+        self.gone = []          # what is said once that has ended well
         self.here = self.tmp    # the directory in which the command is started
         self.prefix = self.tmp / "tools" / "jobos"
         self.package = self.prefix / "lib" / "jobos"
@@ -214,9 +215,10 @@ class Computer(Fixture):
             return self.hermes
         return [PYTHON, str(self.script), name] if name in self.programs else None
 
-    def becomes(self, command):
+    def becomes(self, command, gone=uninstall.GONE):
         """In the place of `uninstall._become`, which this process would not come back from."""
         self.became.append(command[-3:])
+        self.gone.append(gone)
 
     def calls(self, *names, app=False):
         """The calls of these programs so far, without those that ask uv where something is. With

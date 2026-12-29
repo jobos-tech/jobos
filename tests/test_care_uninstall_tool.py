@@ -77,15 +77,15 @@ class Last(Ends):
         self.here = self.dirs.state         # which goes, and uv runs in none that is gone
         seen = []
 
-        def becomes(command):
-            seen.append((command, os.path.samefile(os.getcwd(), self.home),
+        def becomes(command, gone):
+            seen.append((command, gone, os.path.samefile(os.getcwd(), self.home),
                          self.dirs.state.exists(), self.entry_is_there(),
                          hermes.known_agents(self.dirs), sys.stdout.getvalue().splitlines()[-2:]))
 
         with mock.patch.object(uninstall, "_become", becomes):
             lines = self.ends("--delete-data")
         self.assertEqual(seen, [([*self.a_program("uv"), "tool", "uninstall", "jobos"],
-                                 True, False, False, [],
+                                 uninstall.GONE, True, False, False, [],
                                  [MCP, "The last step is uv's, which removes the tool now. If it "
                                        "breaks off, the `jobos` command may no longer start. "
                                        f"`{self.uvs_line}` then removes what is left of the tool."
@@ -360,7 +360,8 @@ class Last(Ends):
         with mock.patch.object(uninstall, "look", looks), \
                 mock.patch.object(uninstall, "_become") as becomes:
             lines = self.ends()
-        becomes.assert_called_once_with([*found("uv"), "tool", "uninstall", "jobos"])
+        becomes.assert_called_once_with([*found("uv"), "tool", "uninstall", "jobos"],
+                                        uninstall.GONE)
         self.assertNotIn("another", str(lines))
         self.assertIn(f"  uv keeps its tools in {self.tmp / 'tools'}, ", "\n".join(lines))
 

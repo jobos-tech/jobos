@@ -1408,7 +1408,7 @@ class Promises(Computer):
         """The uv of a state that has one. It removes the tool with all that is in it."""
         uv = str(state.at / "uv")
 
-        def removes(command):
+        def removes(command, _):
             self.became.append(command)
             shutil.rmtree(state.tool)
 

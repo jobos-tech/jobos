@@ -12,6 +12,12 @@ tool, on a Mac the helper application, the temporary directory and the reader's 
 browser. What is shared stays as long as another home has an entry or a role that runs
 (`_sharing`).
 
+Two JobOS, each with a Python of its own, can also have one home. The role whose entry starts the
+other one is that one's (`update._other`), and the home is in use by it: with such a role the plan
+names what this JobOS alone has, which are the roles of its own and the tool, and all the rest
+stays, whatever the person says (`_plan_beside`). That removal has its own few steps
+(`_remove_beside`), so none that ends a pairing or removes a file can come into it.
+
 What goes from the three directories is what JobOS itself writes there, by the names and forms of
 names in the table of `jobos.own_files`. One list of what is there (`own_files.walk`) is what the
 plan, the second question, the removal, the summary and the lines for the hand are made from. A
@@ -157,6 +163,9 @@ class Role:
     """What starts it at login, by its name in the system's own tools. Empty where nothing does."""
     stays: tuple[str, ...] = ()
     """What else can start it at login and is left as it is, in sentences (`_at_login`)."""
+    other: str = ""
+    """The Python of another JobOS, where the entry starts that one (`_another`). The role is that
+    one's then, and `entry` is empty."""
 
     @property
     def noun(self) -> str:
@@ -249,7 +258,8 @@ class Plan:
     """For whom what all homes share stays (`_sharing`)."""
     tool: Tool
     shared: tuple[Thing, ...]
-    """What another home uses as well. Without another home it is in `removed`."""
+    """What another home uses as well. Without another home it is in `removed`. Where this home is
+    another JobOS's too (`other`), it is all that stays for that one."""
     removed: tuple[Thing, ...]
     kept: tuple[Thing, ...]
     data: tuple[str, ...]
@@ -285,10 +295,18 @@ class Plan:
     The note that says so can go in this run before the rest is counted (`_keep_the_ring`)."""
 
     @property
+    def other(self) -> str:
+        """For whom this home stays with all that is in it, as the end of a sentence: the JobOS
+        that the entry of a role starts (`Role.other`). Empty where there is none."""
+        whose = dict.fromkeys(role.other for role in self.roles if role.other)
+        return f"the other JobOS, {_and(f'that of {python}' for python in whose)}" if whose else ""
+
+    @property
     def waits(self) -> bool:
         """Whether something of JobOS that is here cannot go before something is put right. The
         notes say what."""
-        return bool(self.roles or self.stuck or self.in_agents)
+        return bool([role for role in self.roles if not role.other or role.stays]
+                    or self.stuck or self.in_agents)
 
     @property
     def held(self) -> bool:
@@ -300,7 +318,7 @@ class Plan:
     def set_up(self) -> bool:
         """Whether there is anything of this home on the computer beside the tool, or may be: at
         the end of a link in the place of one of its directories, or in one that cannot be read."""
-        return bool(self.removed or self.kept or self.stuck or self.held or any(
+        return bool(self.removed or self.kept or self.stuck or self.held or self.other or any(
             one.error or one.kind is Kind.LINK and one.path == one.top for one in self.found))
 
 
@@ -318,7 +336,9 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     listed = _processes()
     pids = _own_pids(dirs, ring_, listed)
     roles = tuple(role for role in (_role(name, dirs, ring_, pids, listed) for name in _roles())
-                  if role.runs is not False or role.entry or role.stays)
+                  if role.runs is not False or role.entry or role.stays or role.other)
+    if any(role.other for role in roles):
+        return _plan_beside(dirs, settings, found, ring_, roles, pids, listed, typed)
     known, (noted, unused) = pairing.load(dirs), _deletions(dirs)
     waiting = tuple(one for one in noted if one.request == deletions.WAITING)
     recorder = next((role for role in roles if role.name == "client" and role.runs is not False),
@@ -408,6 +428,44 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
                  else [])),
         stuck=stuck, blocked=blocked, unused=unused, unheld=unheld, untold=untold,
         in_agents=in_agents, typed=typed, built=_application() is not None, since=since)
+
+
+def _plan_beside(dirs: paths.Dirs, settings: dict | None, found: tuple[Entry, ...], ring_: Ring,
+                 roles: tuple[Role, ...], pids: frozenset[int], listed: list[Process] | None,
+                 typed: tuple[str, ...]) -> Plan:
+    """The plan for a home that is another JobOS's as well: the entry of one of its `roles` starts
+    that one (`Role.other`). The roles that are this one's go, with what starts them, and so does
+    the tool. All that the two share is named as what stays: the role of the other one, the home
+    with the pairing and the data, the plugin in the Hermes agents, and what every home shares."""
+    known, on, agents = pairing.load(dirs), reader_run.switch(dirs).on, hermes.known_agents(dirs)
+    tool, own = _tool(dirs, settings), [role for role in roles if not role.other]
+    data, there = _data(found, ring_, None), [str(one) for one in dict.fromkeys(_three(dirs))
+                                              if one.exists()]
+    held = [*data, *(["the pairing"] if known else [])]
+    home = f"{_and(held)}, with everything else" if held else "everything"
+    shared = (*_about_roles(replace(role, entry=role.other) for role in roles if role.other),
+              *([Thing(f"{home} in {_and(there)}")] if there else []),
+              *(Thing(f"the plugin in the Hermes agent at {one['home']}") for one in agents),
+              *_about_reader(dirs, on, _sessions(dirs, known if on else None)),
+              *_about_name(), *_about_application(settings), *_about_temporary(agents))
+    notes = [f"The {role.noun} ends with this JobOS. `{_jobos(*_switch(role.name), 'on')}` of the "
+             "other one starts it again." for role in own if role.entry or role.runs is not False]
+    if data and "--delete-data" in typed:
+        notes.append(f"{_capital(_and(data))} are not deleted, although `--delete-data` was typed, "
+                     f"because the other JobOS uses them. Its own `{_jobos('uninstall')}` asks "
+                     "about them.")
+    return Plan(
+        dirs=dirs, found=found, settings=settings, ring=ring_, roles=roles, known=known,
+        own_server=False, waiting=(), agents=(), pids=pids, sessions=(), reads=False,
+        sharing=_sharing(dirs, pids, listed), tool=tool, shared=shared,
+        removed=(*_about_roles(own), *_about_stale_links(_roles())), kept=(), data=(),
+        foreign=_foreign(settings, own, agents, tool), others=(), system=(),
+        notes=(*notes, *_about_entries(dirs, roles, False, _go_on(typed))), typed=typed)
+
+
+def _switch(role: str) -> list[str]:
+    """The words after `jobos` that have `on` and `off` for the entry of a role."""
+    return autostart._switch(role).split()[1:]
 
 
 def _roles() -> tuple[str, ...]:
@@ -995,7 +1053,9 @@ def _is_one_home(one: paths.Dirs, other: paths.Dirs) -> bool:
 
 def _role(name: str, dirs: paths.Dirs, ring_: Ring, pids: frozenset[int],
           listed: list[Process] | None) -> Role:
-    return Role(name, _runs(name, dirs, ring_, pids, listed), *_at_login(name, dirs))
+    entry, stays = _at_login(name, dirs)
+    other = _another(name) if entry else ""
+    return Role(name, _runs(name, dirs, ring_, pids, listed), "" if other else entry, stays, other)
 
 
 def _runs(role: str, dirs: paths.Dirs, ring_: Ring, pids: frozenset[int],
@@ -1055,6 +1115,18 @@ def _at_login(role: str, dirs: paths.Dirs) -> tuple[str, tuple[str, ...]]:
             stays.append(f"{_capital(own)} does not run the {noun} as JobOS has it run, so it can "
                          "be yours and is left as it is. Remove it, or give it a name of its own.")
     return entry, tuple(stays)
+
+
+def _another(role: str) -> str:
+    """The Python of another JobOS that the entry for a role of this home starts, by the rule of
+    `jobos update`. Empty where the entry starts this one or nobody's. Where that cannot be told,
+    the entry is taken for this one's, as `_at_login` has it."""
+    from jobos import update        # which uses this module itself
+
+    try:
+        return update._other(autostart._way(role)) or ""
+    except (autostart.Unsupported, OSError):
+        return ""
 
 
 def _stale_link(role: str) -> Path | None:
@@ -2611,7 +2683,8 @@ def _first_question(plan: Plan, delete: bool, keep_tool: bool) -> str:
     names = [*(thing.name or thing.what for thing in plan.removed),
              *(["the tool"] if _tool_goes(plan, keep_tool) else []),
              *(plan.data if delete else ())]
-    return f"Remove JobOS: {_and(dict.fromkeys(names))}?" if names else "Remove JobOS?"
+    what = "this JobOS" if plan.other else "JobOS"
+    return f"Remove {what}: {_and(dict.fromkeys(names))}?" if names else f"Remove {what}?"
 
 
 def _agrees(terminal: Terminal, question: str) -> bool:
@@ -2650,10 +2723,13 @@ def _told(plan: Plan, delete: bool, keep_tool: bool) -> list[str]:
         if goes:
             said += ["The installed tool can be removed:", *map(_item, goes)]
     else:
-        said = ["JobOS will be removed from this computer:", *map(_item, goes)]
+        what = "this JobOS" if plan.other else "JobOS"
+        said = [f"{_capital(what)} will be removed from this computer:", *map(_item, goes)]
         if not goes:
-            said = ["Nothing of JobOS can be removed from this computer now." if plan.waits else
-                    "Nothing of JobOS runs on this computer or starts at login."]
+            said = [f"Nothing of {what} can be removed from this computer now." if plan.waits else
+                    f"Nothing of {what} runs on this computer or starts at login."]
+        if plan.other:
+            said += [f"This stays for {plan.other}:", *(_item(str(one)) for one in plan.shared)]
         always = [thing for thing in plan.kept if thing.path == _passes(plan.dirs)
                   or thing.what.startswith(LIST) and LIST not in plan.data]
         data = [thing for thing in plan.kept if thing not in always]
@@ -2672,8 +2748,8 @@ def _told(plan: Plan, delete: bool, keep_tool: bool) -> list[str]:
     if plan.tool.stays:
         said.append(_tool_stays(plan.tool))
     elif plan.sharing:
-        said += [f"This stays for {plan.sharing}:",
-                 *(_item(str(one)) for one in (*plan.shared, _about_tool(plan.tool, False)))]
+        said += [f"This stays for {plan.sharing}:", *(_item(str(one)) for one in (
+            *(() if plan.other else plan.shared), _about_tool(plan.tool, False)))]
     elif plan.untold and not keep_tool:
         said.append(_for_untold_agents(plan.tool, _go_on(plan.typed)))
     return said
@@ -2740,6 +2816,8 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         # The directory in which the command was started can be one of those that go. Windows does
         # not remove one in which a program is, and uv does not run in one that is gone.
         os.chdir(Path.home())
+    if plan.other:
+        return _remove_beside(plan, report, keep_tool, terminal)
     # Whatever was answered, the recordings stay where the plan says that the pairing does, and
     # where their place is not known. None is delivered where nobody can tell which may not be.
     keeps = not delete or bool(plan.stuck or plan.unused) or plan.ring.place is None
@@ -2801,13 +2879,37 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         report.kept.append("A later pairing for the same job on the same server sends what is in "
                            f"{plan.ring.place or 'the directory of the recordings'}. That it is "
                            f"kept could not be noted: {report.unkept}.")
+    return _close(plan, report, tool_goes, terminal)
+
+
+def _remove_beside(plan: Plan, report: Report, keep_tool: bool, terminal: Terminal) -> int:
+    """`_remove` for a home that is another JobOS's as well (`Plan.other`): the roles that are this
+    one's end, their entries go, and the tool does. Nothing else is touched, whatever was answered:
+    the other one goes on with the same files, and with the same pairing."""
+    tool_goes = False
+    try:
+        _end_roles(plan, report, terminal)
+        report.kept.append(f"This stays for {plan.other}: {'; '.join(map(str, plan.shared))}.")
+        tool_goes = _may_remove_the_tool(plan, keep_tool, report)
+    except KeyboardInterrupt as pressed:
+        print()         # below the sign that the terminal wrote for the Ctrl-C
+        _let_go(pressed)
+        report.left.append(f"The command was ended before it was done. {_again(plan)}")
+    except OSError as error:
+        report.left.append(f"The command could not go on: {_why(error)}. {_again(plan)}")
+    return _close(plan, report, tool_goes, terminal)
+
+
+def _close(plan: Plan, report: Report, tool_goes: bool, terminal: Terminal) -> int:
+    """Say what became of the removal, and have uv remove the tool where that goes. Returns the
+    status of the command, unless this process goes on as uv."""
     by_hand = tool_goes and autostart._system() == "win32"
     for line in _summary(plan, report, tool_goes, by_hand):
         terminal.say(line)
     if tool_goes and not by_hand:
         command = [*plan.tool.uv, "tool", "uninstall", TOOL]
         try:
-            _become(command)
+            _become(command, f"This {GONE}" if plan.other else GONE)
         except OSError as error:
             print(f"jobos: {command[0]} could not be started: {_why(error)}. "
                   f"`{_uninstall(plan.tool)}` removes the tool.", file=sys.stderr)
@@ -2894,17 +2996,17 @@ def _uninstall(tool: Tool) -> str:
     return "; ".join(_uninstall_lines(tool))
 
 
-def _become(command: list[str]) -> None:
+def _become(command: list[str], gone: str = GONE) -> None:
     """Have this process go on as uv. A program that runs from the tool's environment cannot remove
     it, and once this one is another it runs from there no longer.
 
     uv tells of the tool alone, and in a window of ordinary height the summary is out of sight by
     then. So this process goes on as a shell, which starts uv and, where that has ended well, says
-    that JobOS is removed. The status is that of uv. Raises `OSError` where uv cannot be started."""
+    that JobOS is `gone`. The status is that of uv. Raises `OSError` where uv cannot be started."""
     sys.stdout.flush()
     sys.stderr.flush()
     if os.access(SHELL, os.X_OK) and os.access(command[0], os.X_OK):
-        command = [SHELL, "-c", f'"$@" && echo "{GONE}"', TOOL, *command]
+        command = [SHELL, "-c", f'"$@" && echo "{gone}"', TOOL, *command]
     os.execve(command[0], command, _for_uv())
 
 
@@ -2916,9 +3018,11 @@ def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list
     elif report.others:
         said = ["This JobOS is removed from this computer. What it shares with another one stays."]
     else:
-        said = ["JobOS is removed from this computer, but for its tool, which "
+        what, stays = (("This JobOS", " What it shares with another one stays.") if plan.other
+                       else ("JobOS", ""))
+        said = [f"{what} is removed from this computer, but for its tool, which "
                 + ("stays." if not tool_goes else "the last line removes." if by_hand
-                   else "uv removes now.")]
+                   else "uv removes now.") + stays]
     foreign = [f"{', '.join(plan.foreign)}."] if plan.foreign else []
     # Once the tool is gone nobody types a command of JobOS here.
     own_server = ["The server could not be told. Its records stay on this computer and still list "
@@ -3266,8 +3370,17 @@ def _end(role: str, plan: Plan, report: Report, terminal: Terminal) -> bool:
     leaves (`_at_login`) can start the role again, so then something of it is left too.
 
     The command does this a second time before the files go. What was said of the role the first
-    time is not said once more, also where somebody had started it again."""
+    time is not said once more, also where somebody had started it again.
+
+    A role whose entry starts another JobOS is that one's and goes on. Where the plan did not know
+    it yet, somebody has had the other one take the role over since, which is said."""
     noun, (entry, stays), why = _NOUN[role], _at_login(role, plan.dirs), []
+    if other := _another(role) if entry else "":
+        if not plan.other:
+            report.left.append(f"The entry for the {noun} starts another JobOS now, that of "
+                               f"{other}. So the {noun} is left as it is, and all that it uses "
+                               "stays.")
+        return False
     if link := _stale_link(role):
         _remove_stale_link(link, noun, report)
     ran, _ = _running(role, plan)

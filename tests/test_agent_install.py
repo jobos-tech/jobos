@@ -168,14 +168,15 @@ class InTheGuide(unittest.TestCase):
     def test_whoever_removes_jobos_is_told_where_the_data_lies_and_given_nothing_that_deletes_it(
             self):
         """Whether the recordings go is the person's to decide, also where an agent removes the
-        program for them. The guide has the option that deletes them, and the agent's file does
-        not name it."""
+        program for them. The guide names the option that deletes them, and has no line with it.
+        The agent's file does not name it."""
         for name, text, deletes in (
                 ("install.md", section(INSTALL, "## Removing JobOS"), ["--delete-data"]),
                 ("agent-install.md", FILE.read_text(encoding="utf-8"), [])):
             with self.subTest(name):
                 self.assertIn("jobos paths", codes(text))
-                self.assertEqual([code for code in codes(text) if DELETING.search(code)], deletes)
+                self.assertEqual(sorted({code for code in codes(text) if DELETING.search(code)}),
+                                 deletes)
 
 
 if __name__ == "__main__":
