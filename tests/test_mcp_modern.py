@@ -59,7 +59,8 @@ class Examples(Case):
         self.assertEqual(self.answer(request("discover-1", "server/discover")), {
             "jsonrpc": "2.0", "id": "discover-1", "result": {
                 "resultType": "complete", "supportedVersions": KNOWN,
-                "capabilities": {"tools": {}}, "_meta": ITSELF, "instructions": UNANSWERED,
+                "capabilities": {"tools": {}, "prompts": {}}, "_meta": ITSELF,
+                "instructions": UNANSWERED,
                 "ttlMs": 300000, "cacheScope": "private"}})
 
     def test_the_list_of_tools(self):
@@ -228,7 +229,7 @@ class Refusals(Case):
         """`ping` and the opening were taken out. The rest is offered by no capability."""
         program = self.program()
         for method in ("ping", "initialize", "logging/setLevel", "subscriptions/listen",
-                       "resources/list", "prompts/list", "tools", ""):
+                       "resources/list", "completion/complete", "tools", ""):
             with self.subTest(method=method):
                 error = self.refused(ask(program, method), -32601)
                 self.assertIn(f"{method!r} in the revision 2026-07-28.", error["message"])
@@ -272,15 +273,15 @@ class AsBefore(Case):
                     if schema["name"] == "jobos_recall"]
         failed = json.dumps(recall(hermes.settings(
             paths.prepare(paths.dirs({"JOBOS_HOME": str(self.home)})), "acme"), {}))
-        nothing = "This program offers tools and nothing else, and has no method"
+        nothing = "This program offers tools, prompts and nothing else, and has no method"
         program = self.program()
         for said, heard in (
             ('{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": '
              '"2025-11-25", "capabilities": {"roots": {"listChanged": true}, "sampling": {}}, '
              '"clientInfo": {"name": "ExampleClient", "version": "1.0.0"}}}',
              '{"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-11-25", '
-             '"capabilities": {"tools": {}}, "serverInfo": {"name": "jobos", "version": '
-             f'{version}}}, "instructions": {told}}}}}'),
+             '"capabilities": {"tools": {}, "prompts": {}}, "serverInfo": {"name": "jobos", '
+             f'"version": {version}}}, "instructions": {told}}}}}'),
             ('{"jsonrpc": "2.0", "method": "notifications/initialized"}', None),
             ('{"jsonrpc": "2.0", "id": 2, "method": "ping"}',
              '{"jsonrpc": "2.0", "id": 2, "result": {}}'),

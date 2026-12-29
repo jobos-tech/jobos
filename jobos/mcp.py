@@ -4,9 +4,10 @@ takes tools from it.
 Hermes Agent has a plugin (`jobos/hermes_plugin`). Many other agents start a program and speak
 with it over its standard input and output, by the Model Context Protocol, and this is that
 program. It runs on the computer that runs the JobOS server, as the account that owns it, and
-serves the one job that its argument names. It offers tools and nothing else, and they are the
-plugin's own (`hermes_plugin.TOOLS`): their names, what a model reads of them, their arguments
-and the code that answers. A tool that the plugin gets is offered here as well.
+serves the one job that its argument names. The tools that it offers are the plugin's own
+(`hermes_plugin.TOOLS`): their names, what a model reads of them, their arguments and the code that
+answers. A tool that the plugin gets is offered here as well. Beside them it offers some requests
+that a person can choose in the agent (`jobos.prepared`), and nothing else.
 
 The program starts whether or not the JobOS server runs. The tools ask the server at each call,
 and say in the plugin's words what keeps them from an answer. The opening answer tells the agent
@@ -27,7 +28,8 @@ The text is that of modelcontextprotocol.io, fetched on 26 December 2026. The pr
 against these pages of it: of 2026-07-28 those on messages, versions, discovery, the transport over
 standard streams, tools, caching and pagination, and the schema; of 2025-11-25 those on messages,
 the lifecycle, transports and tools, and the schema; of 2025-03-26 the one on messages; and the
-list of changes of every revision but the oldest.
+list of changes of every revision but the oldest. The page on prompts was read in each of the five
+on 29 December 2026.
 
 At a terminal a person has started it, who has nothing to say to it. They are told what it is,
 with the entry for the settings of an agent (`stanza`), where the server's records have the job. A
@@ -45,7 +47,7 @@ import sys
 from pathlib import Path
 from typing import BinaryIO
 
-from jobos import about, autostart, hermes, hermes_plugin, paths
+from jobos import about, autostart, hermes, hermes_plugin, paths, prepared
 from jobos.hermes_plugin import schemas, section
 from jobos.server import run
 from jobos.server.store import Store, StoreError
@@ -251,8 +253,8 @@ def _answer(job: str, said: object) -> dict | None:
         if modern:
             _check(meta)
         if said["method"] not in methods:
-            raise Refused(NO_METHOD, f"This program offers tools and nothing else, and has no "
-                                     f"method {said['method']!r}{where}.")
+            raise Refused(NO_METHOD, f"This program offers tools, prompts and nothing else, and "
+                                     f"has no method {said['method']!r}{where}.")
         if params is None:
             params = {}
         if not isinstance(params, dict):
@@ -318,7 +320,7 @@ def _initialize(job: str, params: dict) -> dict:
         _OPENED.update(params["clientInfo"])
     named = params.get("protocolVersion")
     return {"protocolVersion": named if named in LEGACY else LEGACY[0],
-            "capabilities": {"tools": {}},
+            "capabilities": {"tools": {}, "prompts": {}},
             "serverInfo": _itself(),
             "instructions": section.content(lambda: _settings(job))()}
 
@@ -351,14 +353,17 @@ def _list_to_keep(job: str, params: dict) -> dict:
     keep it. That is an hour, because the list cannot change while the program runs, and
     whatever stands between the two may keep it for others too, because it is the same for
     everybody.
-
-    The list is given whole. A `cursor` asks for what comes after a part of one, so no agent has
-    it from here, and it is refused as the text asks for a cursor that is not valid.
     """
-    if params.get("cursor") is not None:
-        raise Refused(WRONG_PARAMS, "`cursor` is not from this program, which gives the list of "
-                                    "tools whole.")
+    _whole(params)
     return _list(job, params) | {"ttlMs": 3_600_000, "cacheScope": "public"}
+
+
+def _whole(params: dict) -> None:
+    """Each list is given whole. A `cursor` asks for what comes after a part of one, so no agent has
+    it from here, and it is refused as the text asks for a cursor that is not valid."""
+    if params.get("cursor") is not None:
+        raise Refused(WRONG_PARAMS, "`cursor` is not from this program, which gives its lists "
+                                    "whole.")
 
 
 def _call(job: str, params: dict) -> dict:
@@ -393,6 +398,34 @@ def _call(job: str, params: dict) -> dict:
     return {"content": [{"type": "text", "text": text}, *pictures], "isError": "failed" in said}
 
 
+def _prompts(job: str, params: dict) -> dict:
+    return {"prompts": prepared.listed(job)}
+
+
+def _prompts_to_keep(job: str, params: dict) -> dict:
+    """The same in the revision 2026-07-28, for the agent alone, because it names the job."""
+    _whole(params)
+    return _prompts(job, params) | {"ttlMs": 3_600_000, "cacheScope": "private"}
+
+
+def _prompt(job: str, params: dict) -> dict:
+    """The request that a person has chosen, as their own words."""
+    name, args = params.get("name"), params.get("arguments")
+    one = next((one for one in prepared.REQUESTS if one.name == name), None)
+    if one is None:
+        raise Refused(WRONG_PARAMS, f"This program has no request {name!r}.")
+    if args is None:
+        args = {}
+    if not isinstance(args, dict):
+        raise Refused(WRONG_PARAMS, "`arguments` is not an object.")
+    try:
+        text = prepared.text(one, job, args.get("day"))
+    except prepared.Refused as refused:
+        raise Refused(WRONG_PARAMS, str(refused)) from None
+    return {"description": one.description.format(job=job),
+            "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
+
+
 def _picture(path: str) -> dict:
     """The JPEG file at `path`, as a result holds a picture."""
     return {"type": "image", "mimeType": "image/jpeg",
@@ -425,11 +458,13 @@ def _settings(job: str, agent: str = "") -> dict:
             | {"scheduled": False, "writer": "mcp", "mcp": True, "agent": agent})
 
 
-METHODS = {"initialize": _initialize, "ping": _ping, "tools/list": _list, "tools/call": _call}
+METHODS = {"initialize": _initialize, "ping": _ping, "tools/list": _list, "tools/call": _call,
+           "prompts/list": _prompts, "prompts/get": _prompt}
 """What an agent of an older revision can ask, each with the function that gives the `result`
 for the job and the request's parameters or raises `Refused`."""
 
-MODERN_METHODS = {"server/discover": _discover, "tools/list": _list_to_keep, "tools/call": _call}
+MODERN_METHODS = {"server/discover": _discover, "tools/list": _list_to_keep, "tools/call": _call,
+                  "prompts/list": _prompts_to_keep, "prompts/get": _prompt}
 """The same for a request of the revision 2026-07-28, which took `initialize` and `ping` out. Its
 `subscriptions/listen` is not here, because this program declares no change that it would tell an
 agent of."""

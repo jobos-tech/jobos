@@ -168,7 +168,7 @@ class Opening(Case):
         program = self.program()
         opened = program.ask("initialize", opening("2025-06-18"))["result"]
         self.assertEqual(opened["protocolVersion"], "2025-06-18")
-        self.assertEqual(opened["capabilities"], {"tools": {}}, "tools, and nothing else")
+        self.assertEqual(opened["capabilities"], {"tools": {}, "prompts": {}}, "and nothing else")
         self.assertEqual(opened["serverInfo"], {"name": "jobos", "version": about.version()})
         program.say({"jsonrpc": "2.0", "method": "notifications/initialized"})
         self.assertIsInstance(program.ask("tools/list")["result"]["tools"], list)
@@ -227,7 +227,7 @@ class Messages(Case):
 
     def test_a_method_that_it_does_not_have(self):
         program = self.program()
-        for method in ("resources/list", "prompts/list", "server/discover", "tools", ""):
+        for method in ("resources/list", "completion/complete", "server/discover", "tools", ""):
             with self.subTest(method=method):
                 program.say({"jsonrpc": "2.0", "id": method, "method": method})
                 answer = program.answer()
