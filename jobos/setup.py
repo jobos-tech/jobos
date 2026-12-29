@@ -456,7 +456,11 @@ class Setup:
     def paired(self, known: pairing.Pairing) -> int:
         """Step 2, on a computer that is paired already. The pairing stays as it is. Where the
         recorder does not run, the steps that start one in a first run are taken, and no other.
-        Returns the command's status, which is 1 where the recorder does not run after them.
+        Where it runs and its entry is switched off in the system's settings, the person is
+        asked about the start at login, because nothing else shows it before the day on which
+        nothing is recorded. An entry that is not there is one that they have not wanted, and
+        nobody is asked about it. Returns the command's status, which is 1 where the recorder
+        does not run after that.
 
         Whoever named a server with --join wants this computer paired with it. They are told
         how to end this pairing first, and no recorder is started for a pairing that they want
@@ -470,11 +474,26 @@ class Setup:
             self.record()
             self.recording()
             return 0 if self.recorder_runs() else 1
+        more = ""
+        if self.join is None and self.autostart and self.starter.installed("client") \
+                and not self.starter.starts_at_login("client"):
+            more = " else"
+            off = ("The recorder runs, but the next login does not start it: its entry is "
+                   "switched off in the system's settings.")
+            if self.asks:
+                self.terminal.say(off)
+                self.record()
+                if not self.recorder_runs():
+                    return 1
+            else:
+                # The person has switched it off, and a setup that asks nobody leaves it so.
+                self.terminal.say(f"{off} `jobos client autostart on` switches it on, or says "
+                                  "where you do that.")
         other = ("" if self.join is None else
                  ", and `jobos client leave` ends this pairing first where this computer is "
                  "to record for another server")
-        self.terminal.say("There is nothing to set up. `jobos client status` says what the "
-                          f"recorder is doing{other}.")
+        self.terminal.say(f"There is nothing{more} to set up. `jobos client status` says what "
+                          f"the recorder is doing{other}.")
         return 0
 
     def where(self) -> tuple[str, str] | None:

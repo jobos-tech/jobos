@@ -136,7 +136,9 @@ class WhoseRecorderRuns(Paired):
         for options in ({}, {"yes": True}, {"terminal": False}, {"job": "Globex", "yes": True}):
             with self.subTest(options):
                 self.assertEqual(self.again(**options), (0, [PAIRED, NOTHING], ""))
-        self.assertEqual((self.starts.roles, self.starts.asked, self.checked), ([], [], []))
+        # The system is asked for an entry that the person has switched off. None is there.
+        self.assertEqual((self.starts.roles, self.starts.asked, self.checked),
+                         ([], ["client"] * 4, []))
 
 
 class ThatIsToRecordForAnotherServer(Paired):

@@ -590,11 +590,15 @@ def _status(args: argparse.Namespace) -> int:
     installed = about.version() if runs else None
     # How the recorder is started is said of one that does not run and of one that was
     # started from another JobOS. Only then is the system asked whether an entry starts it.
-    entry = ((not runs or describe.from_another(found["recorder"], installed))
-             and _starts_at_login())
+    to_start = not runs or describe.from_another(found["recorder"], installed)
+    entry = to_start and _starts_at_login()
     for line in describe.lines(found["recorder"], now, entry=entry, held=held,
                                installed=installed, paused=whose is not None):
         print(line)
+    # Of one that goes on as it is it is said where the next login does not start it.
+    off = "" if to_start else _switched_off()
+    if off:
+        print(off)
     named = pairing.ring_dir(dirs)
     if runs and not found["recorder"].get("ring_away") and named.is_absolute():
         # One that waits says by itself which ring it waits for.
@@ -642,6 +646,18 @@ def _starts_at_login() -> bool:
         return bool(autostart.status("client")["installed"])
     except (autostart.Unsupported, autostart.Failed):
         return False
+
+
+def _switched_off() -> str:
+    """That the next login does not start the recorder, because the person has switched its entry
+    off in the system's settings, with what switches it on, as `jobos client autostart status`
+    says it. Empty where there is no entry and where it starts the recorder. macOS and Windows
+    have such settings. No other system is asked, where that would start a program for nothing."""
+    if _system() not in ("darwin", "win32"):
+        return ""
+    found = autostart.status("client")
+    return (found["detail"].partition("\n")[0]
+            if found["installed"] and not found["starts"] else "")
 
 
 def _pause(args: argparse.Namespace) -> int:

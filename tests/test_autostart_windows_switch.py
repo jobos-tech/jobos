@@ -8,10 +8,12 @@ The account, the registry and the start of a role are the stand-ins of `tests/te
 """
 
 import os
+import subprocess
 import unittest
 from unittest import mock
 
 from jobos import autostart, files, paths, setup
+from jobos.client import cli as client_cli
 from jobos.client.recorder import windows
 from tests import care_update_support
 from tests import test_autostart as stand_ins
@@ -84,6 +86,16 @@ class Status(OnWindows):
                 0, f"{switched_off(role)}\nThe {NOUN[role]} does not run now.\n", ""))
             self.assertIs(autostart.status(role)["installed"], True, "the entry is there")
         self.assertEqual(self.registry.changes, [], "a question changed something")
+
+    def test_the_status_of_the_recorder_says_it_and_no_program_is_started_for_that(self):
+        """Windows takes long to start one, and `jobos client status` is asked often."""
+        with mock.patch.object(client_cli, "_system", lambda: "win32"), \
+                mock.patch.object(subprocess, "Popen", side_effect=AssertionError("started")):
+            self.assertEqual(client_cli._switched_off(), "")
+            self.switch("client", OFF)
+            self.assertEqual(client_cli._switched_off(), self.entry("client"))
+        self.assertIn("switched off in Windows' settings", self.entry("client"))
+        self.assertIn("`jobos client autostart on` switches it on again.", self.entry("client"))
 
     def test_the_first_byte_tells(self):
         for first in range(16):

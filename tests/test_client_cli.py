@@ -60,7 +60,7 @@ class TwoComputers(unittest.TestCase):
         # `jobos client status` asks whether an entry starts the recorder at login, which
         # is a question to the system that runs the tests. A stand-in answers it: no entry,
         # unless a test says otherwise.
-        self.entry, self.asked = False, []
+        self.entry, self.off, self.asked = False, False, []
         asks = mock.patch.object(autostart, "status", self.autostart_status)
         asks.start()
         self.addCleanup(asks.stop)
@@ -87,12 +87,13 @@ class TwoComputers(unittest.TestCase):
 
     def autostart_status(self, role):
         """The stand-in for `autostart.status`: whether `self.entry` says that the entry is
-        installed, or what it says the asking fails with."""
+        installed, or what it says the asking fails with, and whether `self.off` says that it is
+        switched off in the system's settings."""
         self.asked.append(role)
         if isinstance(self.entry, Exception):
             raise self.entry
-        return {"installed": self.entry, "running": None, "how": "the stand-in's entry",
-                "detail": "The stand-in says nothing."}
+        return {"installed": self.entry, "starts": self.entry and not self.off, "running": None,
+                "how": "the stand-in's entry", "detail": "The entry says this.\nAnd this."}
 
     def assertNoComplaint(self, err):
         """The log goes to the terminal with the errors; no line there is one."""
@@ -1229,11 +1230,33 @@ class TwoComputers(unittest.TestCase):
         the status for a program says no sentence at all."""
         self.entry = True
         self.recorder_status()
-        self.assertEqual(self.recorder_line(),
-                         "The recorder is recording the screen and the sound.")
+        with mock.patch.object(client_cli, "_system", lambda: "linux"):
+            self.assertEqual(self.recorder_line(),
+                             "The recorder is recording the screen and the sound.")
         self.recorder_status(video={"state": "stopped"}, audio={"state": "stopped"})
         self.assertEqual(self.client("status", "--json")[0], 0)
         self.assertEqual(self.asked, [])
+
+    def test_status_says_of_a_recorder_that_runs_where_the_next_login_does_not_start_it(self):
+        """A person can switch its entry off in the settings of macOS and of Windows, and alone
+        there is the system asked: once, also where the recorder was started from another JobOS
+        and the command that starts it is named."""
+        says = "The recorder is recording the screen and the sound.\nThe entry says this.\n"
+        for system in ("darwin", "win32", "linux"):
+            for entry, off, more in ((True, True, {}), (True, False, {}), (False, False, {}),
+                                     (True, True, {"jobos": "0.0.1 (0000000)"})):
+                with self.subTest(system=system, entry=entry, off=off, more=more), \
+                        mock.patch.object(client_cli, "_system", lambda: system):
+                    self.entry, self.off, self.asked = entry, off, []
+                    self.recorder_status(**more)
+                    code, out, err = self.client("status")
+                    self.assertEqual((code, err), (0, ""))
+                    told = system != "linux" and entry and off and not more
+                    self.assertEqual(says in out, told)
+                    self.assertEqual("The entry says" in out, told)
+                    self.assertNotIn("And this.", out)
+                    self.assertEqual(self.asked,
+                                     ["client"] if more or system != "linux" else [])
 
     def answering(self, **answer):
         """A stand-in for the recorder's side of `allow`: it answers the request it finds. It

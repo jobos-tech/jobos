@@ -230,6 +230,65 @@ class AComputerThatIsPairedAlready(stand_ins.Computer):
                 self.assertEqual((code, err), (0, ""))
                 self.assertEqual(out.splitlines()[-1], self.AS_BEFORE)
 
+    # The person switches the recorder's entry off in the settings of Windows or of macOS while
+    # the recorder runs. Nothing shows that before the day on which nothing is recorded.
+
+    OFF = ("The recorder runs, but the next login does not start it: its entry is switched off in "
+           "the system's settings.")
+    BY_COMMAND = " `jobos client autostart on` switches it on, or says where you do that."
+    NOTHING_ELSE = AS_BEFORE.replace("nothing", "nothing else")
+
+    def switch_off(self):
+        self.starts.switched_off.add("client")
+        self.starts.roles.clear()
+        self.starts.asked.clear()
+
+    def test_the_person_is_asked_about_an_entry_that_is_switched_off(self):
+        self.switch_off()
+        for answer, started in (("Yes", ["client"]), ("No", [])):
+            with self.subTest(answer):
+                self.starts.roles.clear()
+                code, out, err = self.first_run([answer])
+                self.assertEqual((code, err, self.starts.roles), (0, "", started))
+                self.assertInOrder(out, [f"{self.OFF}\n", "Start the recorder now and at every "
+                                         "login?", self.NOTHING_ELSE])
+                self.assertEqual("The recorder runs already." in out, answer == "No")
+                self.assertEqual(out.splitlines()[-1], self.NOTHING_ELSE)
+
+    def test_where_nobody_is_asked_it_stays_off_and_the_command_is_named(self):
+        self.switch_off()
+        for options in ({"yes": True}, {"terminal": False}):
+            with self.subTest(options):
+                code, out, err = self.first_run(**options)
+                self.assertEqual((code, err, self.starts.roles), (0, "", []))
+                self.assertEqual(out.splitlines()[-2:],
+                                 [self.OFF + self.BY_COMMAND, self.NOTHING_ELSE])
+
+    def test_a_recorder_that_the_question_has_ended_is_no_success(self):
+        """An entry that an older JobOS wrote is written anew, which starts the recorder again."""
+        self.switch_off()
+        self.starts.refuses["client"] = setup.NotRunning("The entry is installed.", "It ended.",
+                                                         True)
+        with mock.patch.object(setup.Setup, "recorder_runs", side_effect=[True, True, False]):
+            code, out, err = self.first_run(["Yes"])
+        self.assertEqual((code, err), (1, "jobos: It ended.\n"))
+        self.assertNotIn("to set up", out)
+
+    def test_nobody_is_asked_who_has_no_entry_or_wants_none_or_wants_to_leave(self):
+        self.switch_off()
+        join = "http://192.0.2.10:8760 AAAA-AAAA-AAAA"
+        for entries, options, last, asked in (
+                ({"server"}, {}, self.AS_BEFORE, ["client"]),
+                ({"server", "client"}, {"autostart": False}, self.AS_BEFORE, []),
+                ({"server", "client"}, {"join": join}, self.LEAVE, [])):
+            with self.subTest(entries=entries, options=options):
+                self.starts.entries = set(entries)
+                self.starts.asked.clear()
+                code, out, err = self.first_run(**options)
+                self.assertEqual((code, err, self.person.questions), (0, "", []))
+                self.assertEqual((out.splitlines()[-1], self.starts.asked), (last, asked))
+                self.assertNotIn(self.OFF, out)
+
 
 class TheQuestionForAJobsName(stand_ins.Computer):
     def test_a_job_is_a_customer_and_a_client_is_a_computer(self):
