@@ -37,8 +37,8 @@ FIREFOX = "org.mozilla.firefox"
 
 class Computer(unittest.TestCase):
     """A computer that records for the job `acme` of the server that runs on it. `means` is how it
-    leaves an application out, `says` what a person is told of that, and `asked` how often the
-    first was asked."""
+    leaves an application out, `says` what a person is told of that, and `asked` how often both
+    were asked for."""
 
     system = "darwin"
 
@@ -53,9 +53,8 @@ class Computer(unittest.TestCase):
         self.flag, self.now = pairing.paused_flag(self.dirs), NOW
         self.enterContext(mock.patch.object(pairing, "time", Clock(time=lambda: self.now)))
         self.means, self.says, self.asked = "plain", [PICTURE, SOUND, WINDOW], 0
-        for name, answer in (("SYSTEM", "mac"), ("how", self.how),
-                             ("sentences", lambda dirs: list(self.says))):
-            self.enterContext(mock.patch.object(leave_out, name, answer))
+        self.enterContext(mock.patch.object(leave_out, "SYSTEM", "mac"))
+        self.enterContext(mock.patch.object(leave_out, "asked", self.can_leave_out))
         self.held = True
         self.enterContext(mock.patch("jobos.client.cli._held", lambda dirs: self.held))
         self.pairs_with(HERE)
@@ -65,9 +64,9 @@ class Computer(unittest.TestCase):
 
     # What is left out
 
-    def how(self, dirs):
+    def can_leave_out(self, dirs):
         self.asked += 1
-        return self.means
+        return self.means, list(self.says)
 
     def added(self):
         """What the person has on the list: what the system calls each application, and its name."""

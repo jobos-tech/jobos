@@ -253,7 +253,7 @@ class Menu:
 
         recorder = status.get("pid"), status.get("started")
         if self._can is None or self._can[0] != recorder:
-            found = _asked(lambda: (leave_out.how(self.dirs), leave_out.sentences(self.dirs)))
+            found = _asked(leave_out.asked, self.dirs)      # on a Mac a program is started for it
             if found is None:
                 return "", []
             self._can = recorder, *found

@@ -408,7 +408,7 @@ class Refused(Case):
         for error in (ValueError("recorder.json does not hold a JSON object"),
                       PermissionError(13, "Permission denied", "recorder.json")):
             with self.subTest(error=error), \
-                    mock.patch.object(leave_out, "how", side_effect=error):
+                    mock.patch.object(leave_out, "asked", side_effect=error):
                 self.assertMenu("recording", whole(RECORDS, PAUSE, DELETE))
         self.assertIn("What is left out", self.texts())
 
