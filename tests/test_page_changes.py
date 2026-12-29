@@ -549,7 +549,7 @@ class EveryAddress(PageCase):
         "timeline", "frame", "play", "meetings", "meetings/1", "tasks", "tasks/1", "reader",
         "search", "text", "changes", "settings",
         "variables", "usage",
-        "pieces",
+        "pieces", "said",
     ))}
     CHANGES = {
         f"{TASKS}/1/close", "/v1/owner/jobs/acme/settings",

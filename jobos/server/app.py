@@ -62,6 +62,8 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/search?words=...
                                               when words stood on the recorded screens, the newest
                                               place first
+    GET  /v1/owner/jobs/<job>/said?words=...  when words were said in the job's meetings, the
+                                              newest place first
     GET  /v1/owner/jobs/<job>/activity?start=...&end=...
                                               what stood on the screens in a stretch of time, in
                                               one text
@@ -105,12 +107,12 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
                                    that key may change something
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's pieces,
-timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search, how far
-its screens are read, what was changed of it, its settings, what the models of its agent took and
-the list of its variables, which has no value. One that may change something closes a task as well,
-with `{"why": "dismissed"}` as the whole body, saves settings of a job, and changes and removes a
-variable and is given its value. All of these are taken from the server's own page alone, which
-`Origin` has to name. A page key opens nothing else.
+timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the two searches, how
+far its screens are read, what was changed of it, its settings, what the models of its agent took
+and the list of its variables, which has no value. One that may change something closes a task as
+well, with `{"why": "dismissed"}` as the whole body, saves settings of a job, and changes and
+removes a variable and is given its value. All of these are taken from the server's own page alone,
+which `Origin` has to name. A page key opens nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
@@ -160,6 +162,7 @@ from jobos.server import job_settings
 from jobos.server import variables
 from jobos.server import usage
 from jobos.server import pieces
+from jobos.server import said_search
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -183,7 +186,7 @@ LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
-_SEARCH = re.compile(r"(/(?:search|notes)\?).*")
+_SEARCH = re.compile(r"(/(?:search|notes|said)\?).*")
 
 # How refusals of the records and of the archive are answered.
 _STATUS = {
@@ -197,14 +200,14 @@ _STATUS = {
 
 
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
-          usage.owner, pieces.owner)
+          usage.owner, pieces.owner, said_search.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
-took, and for what a stretch of it has to play. Each takes the handler, the method, the path and
-the query of a request that was let through. It gives the status and the body of the answer, or
-None for a request that is not its own, and the first answer holds. A refusal is raised, as
-`Refused` where the module has no error of its own."""
+took, for what a stretch of it has to play, and for what was said in its meetings. Each takes the
+handler, the method, the path and the query of a request that was let through. It gives the status
+and the body of the answer, or None for a request that is not its own, and the first answer holds. A
+refusal is raised, as `Refused` where the module has no error of its own."""
 
 
 class Refusal(Exception):
@@ -557,9 +560,9 @@ def _number(query: dict[str, list[str]], key: str) -> int | None:
 
 def _logged(text: str) -> str:
     """An address, or a line that has one, as the log gets it. What follows the `?` of an address
-    that ends in `/search` or in `/notes` is left out: these are words that somebody looks for on
-    recorded screens or in the notes of a job. It is left out up to the end, because an address
-    that was not written right can hold blanks."""
+    that ends in `/search`, in `/said` or in `/notes` is left out: these are words that somebody
+    looks for on recorded screens, in what was said or in the notes of a job. It is left out up to
+    the end, because an address that was not written right can hold blanks."""
     return _SEARCH.sub(r"\1", text)
 
 

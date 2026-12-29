@@ -1,14 +1,18 @@
-"""`jobos server search`, `activity` and `text`: when words stood on the recorded screens of a job,
-what stood on them in a stretch of time, and how far they are read.
+"""`jobos server search`, `activity` and `text`: when words stood on the recorded screens of a job
+or were said in its meetings, what stood on the screens in a stretch of time, and how far they are
+read.
 
 Like the other managing commands they work on the server's records directly. They need no server
 that runs, and one that does goes on taking recordings meanwhile. `jobos.server.text_search` finds
 the answers, and with `--json` a command prints what the owner's request of the same name answers
-(`jobos.server.text_api`).
+(`jobos.server.text_api`). What was said is found by `jobos.server.said_search`. `search` prints it
+under what stood on the screens, or alone with `--said`, and then `--json` gives the answer of the
+request `said`.
 
-What stood on a screen can be anything, and a computer gives itself its name. Both are printed the
-way `tasks_cli` prints the words of a chat: control characters are written out, so that nothing in
-them drives the terminal, and a line of a screen stands deeper than the lines of the command's own.
+What stood on a screen can be anything, as can what somebody said, and a computer gives itself its
+name. All of it is printed the way `tasks_cli` prints the words of a chat: control characters are
+written out, so that nothing in them drives the terminal, and a line of a screen or of a transcript
+stands deeper than the lines of the command's own.
 
 The times are those of the job's clock (`jobos.server.clock`). `search` and `activity` say whose
 clock that is also where they print no time, because the stretch that was asked for is read by it.
@@ -23,13 +27,18 @@ import time
 from itertools import pairwise
 
 from jobos import paths
-from jobos.server import (clock, engines, run, tasks_cli, text_api, text_engines, text_search,
-                          timeline)
+from jobos.server import (clock, engines, run, said_search, tasks_cli, text_api, text_engines,
+                          text_search, timeline, transcribe)
 from jobos.server.store import Client, Store
 from jobos.server.text_search import GIVEN, MOST
 
 QUOTED = " " * 4
-"""What stands before a line of a screen."""
+"""What stands before a line of a screen or of a transcript."""
+
+SCREENS = ("stood on the screen", "screen", "showed")
+MEETINGS = ("came up in meetings", "transcript", "has")
+"""What the first line of an answer to a search says of the words: that they were found, or that no
+such thing has them."""
 
 _PLAIN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 """A name that every shell takes as it is, and that no command takes for an option."""
@@ -39,18 +48,27 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     """Add the commands to `jobos server`. `guarded` turns what the records refuse into one line on
     the terminal, as it does for the other commands."""
     search = actions.add_parser(
-        "search", help="find when words stood on the recorded screens",
-        description="Find when words stood on the screens of a job's recorded computers, the "
-                    "newest first. All of the words have to have stood on one screen at the same "
-                    "time. A word is also found inside of a longer one, whatever its case.")
+        "search", help="find when words stood on the recorded screens or were said in meetings",
+        description="Find when words stood on the screens of a job's recorded computers and, under "
+                    "that, when they were said in its meetings, the newest first. All of the words "
+                    "have to have stood on one screen at the same time, or to have been said in "
+                    f"one meeting with {said_search.TOGETHER} seconds at most from one to the "
+                    "next. A word is also found inside of a longer one, whatever its case.")
     search.add_argument("job")
     search.add_argument("words", nargs="+", metavar="WORD")
+    kind = search.add_mutually_exclusive_group()
+    kind.add_argument("--screens", action="store_true", help="only what stood on the screens")
+    kind.add_argument("--said", action="store_true", help="only what was said in the meetings")
     _name_a_stretch(search, "everything that was recorded")
     search.add_argument("--limit", type=int, default=GIVEN, metavar="N",
-                        help=f"how many places to show, from 1 to {MOST} (default: {GIVEN})")
+                        help=f"how many places of each kind to show, from 1 to {MOST} (default: "
+                             f"{GIVEN})")
     search.add_argument("--next", metavar="X",
-                        help="show the older places, after an answer that named this word")
-    search.add_argument("--json", action="store_true")
+                        help="show the older places, after an answer that named this word; with "
+                             "--said those of the meetings, and else those of the screens")
+    search.add_argument("--json", action="store_true",
+                        help="print the answer for a program: with --said the one for the "
+                             "meetings, and else the one for the screens")
     search.set_defaults(run=guarded(_refused(_search)), refuse=search.error)
 
     activity = actions.add_parser(
@@ -87,7 +105,7 @@ def _name_a_stretch(parser: argparse.ArgumentParser, otherwise: str) -> None:
                         help="with --from: where the stretch ends, in the job's time, or with an "
                              "offset as in 2026-03-14T10:17+00:00 (default: now)")
     parser.add_argument("--client", metavar="COMPUTER",
-                        help="only the screens of this computer, by its name or its identifier")
+                        help="only this computer, by its name or its identifier")
 
 
 def _refused(function):
@@ -104,23 +122,45 @@ def _refused(function):
 def _search(args: argparse.Namespace) -> int:
     if not 1 <= args.limit <= MOST:
         raise ValueError(f"--limit is a whole number from 1 to {MOST}")
-    now = int(time.time())
-    question = " ".join(args.words)
+    # What a program is given is the answer of one request, and a word that goes on is of one
+    # search. Each is of the one for the screens where `--said` does not name the other.
+    screens = not args.said
+    meetings = args.said or not (args.screens or args.json or args.next is not None)
+    now, dirs = int(time.time()), paths.dirs()
     with tasks_cli._records(args.job) as store:
         by = clock.of(store, args.job)
         first, last = _stretch(args, now, by) or (None, None)
-        settings, clients = run.command_settings(paths.dirs()), _asked_for(store, args)
+        settings, clients = run.command_settings(dirs), _asked_for(store, args)
+        asked = (" ".join(args.words), first, last, clients, args.limit, args.next)
+        if args.json and screens:
+            return _print(text_api.found(store, args.job, settings, *asked))
+        if meetings:
+            said = said_search.search(store, dirs.data, args.job, settings, *asked)
         if args.json:
-            return _print(text_api.found(store, args.job, settings, question, first, last, clients,
-                                         args.limit, args.next))
-        found = text_search.search(store, args.job, question, first, last, clients, args.limit,
-                                   args.next)
-        # Without a stretch the search is about everything, and the numbers are asked for from 1970
-        # on, because without one they are about the last days.
-        read = text_search.progress(store, args.job, settings, now, first or 0, last, clients)
+            return _print(said)
+        if screens:
+            found = text_search.search(store, args.job, *asked)
+            # Without a stretch the search is about everything, and the numbers are asked for from
+            # 1970 on, because without one they are about the last days.
+            read = text_search.progress(store, args.job, settings, now, first or 0, last, clients)
         names, stands = _names(store, args.job), store.screen_text.state()
+    if screens:
+        _say_screens(args, found, read, names, stands, settings, by, first, last)
+    if screens and meetings:
+        tasks_cli._say()
+    if meetings:
+        _say_meetings(args, said, names, by, first, last)
+    tasks_cli._say_whose(by)
+    return 0
+
+
+def _say_screens(args: argparse.Namespace, found: dict, read: dict, names: dict[str, str],
+                 stands: dict | None, settings: dict, by: clock.Clock, first: int | None,
+                 last: int | None) -> None:
+    """Print when the words stood on the screens, how far these are read, and how to see the first
+    of the places."""
     places = found["places"]
-    tasks_cli._say(_heading(args, question.split(), found, by, first, last))
+    tasks_cli._say(_heading(args, found, by, first, last, *SCREENS))
     if places:
         tasks_cli._say()
     for place in places:
@@ -133,7 +173,7 @@ def _search(args: argparse.Namespace) -> int:
     if places:
         tasks_cli._say()
     if found["next"]:
-        tasks_cli._say(f"There are older ones: ask again with --next {found['next']}")
+        tasks_cli._say(f"There are older ones: ask again with --screens --next {found['next']}")
     if read["reading"]["sentence"]:
         tasks_cli._say(text_engines.standing(settings, stands, by))
     for name, numbers, its in _by_name(read, names):
@@ -145,8 +185,39 @@ def _search(args: argparse.Namespace) -> int:
         tasks_cli._say("See the first of these screens with:")
         tasks_cli._say(f"jobos server frame {args.job} --client {named} --at "
                        f"{_moment(places[0]['at'], by)}")
-    tasks_cli._say_whose(by)
-    return 0
+
+
+def _say_meetings(args: argparse.Namespace, said: dict, names: dict[str, str], by: clock.Clock,
+                  first: int | None, last: int | None) -> None:
+    """Print when the words were said, how many meetings have no transcript, and how to read the
+    first of the meetings that were found."""
+    places = said["places"]
+    tasks_cli._say(_heading(args, said, by, first, last, *MEETINGS))
+    if places:
+        tasks_cli._say()
+    for place in places:
+        tasks_cli._say(f"{by.span(place['from'], place['to'])}  {names[place['client']]}  "
+                       f"{place['meeting']}")
+        turns = [{**turn, "text": " ".join(turn["text"].split())} for turn in place["turns"]]
+        for line in transcribe.lines({"turns": turns}, by):
+            tasks_cli._say(QUOTED + tasks_cli._escaped(line))
+        if place["more_turns"]:
+            tasks_cli._say(f"{QUOTED}({_cli()._counted(place['more_turns'], 'more turn')})")
+    if places:
+        tasks_cli._say()
+    if said["next"]:
+        tasks_cli._say(f"There are older ones: ask again with --said --next {said['next']}")
+    meetings, without = said["missing"]["meetings"], said["missing"]["without"]
+    within = " in that time" if first is not None else ""
+    if not meetings:
+        tasks_cli._say(f"No meetings are found for {_whose(args)}{within or ' yet'}.")
+    elif without:
+        tasks_cli._say(f"{without} of {_cli()._counted(meetings, 'meeting')}{within} "
+                       f"{'has' if without == 1 else 'have'} no transcript. "
+                       f"Why: jobos server meetings {args.job}")
+    if places:
+        tasks_cli._say("Read the first of these meetings with:")
+        tasks_cli._say(f"jobos server transcript {args.job} {places[0]['meeting']}")
 
 
 def _activity(args: argparse.Namespace) -> int:
@@ -284,18 +355,24 @@ def _by_name(read: dict, names: dict[str, str]) -> list[tuple[str, dict, dict]]:
                    zip(read["computers"], read["reading"]["computers"])), key=lambda one: one[0])
 
 
-def _heading(args: argparse.Namespace, words: list[str], found: dict, by: clock.Clock,
-             first: int | None, last: int | None) -> str:
-    """The first line of an answer to a search: how often the words stood on a screen."""
+def _whose(args: argparse.Namespace) -> str:
+    """Whose screens or meetings a search is about: those of a computer or of the job."""
+    return tasks_cli._line(args.client) if args.client else args.job
+
+
+def _heading(args: argparse.Namespace, found: dict, by: clock.Clock, first: int | None,
+             last: int | None, came: str, thing: str, had: str) -> str:
+    """The first line of an answer to a search: how often the words were found. `came`, `thing` and
+    `had` are the words for the kind of the search, `SCREENS` or `MEETINGS`."""
+    words = " ".join(args.words).split()
     said = engines._and([f'"{tasks_cli._line(word)}"' for word in words])
     together = " together" if len(words) > 1 else ""
     within = f" from {by.span(first, last)}" if first is not None else ""
     count = len(found["places"])
     if not count:
-        whose = tasks_cli._line(args.client) if args.client else args.job
-        return (f"No {'older ' if args.next else ''}screen of {whose} showed {said}{together}"
-                f"{within}.")
-    stood = f"{said} stood on the screen{together}"
+        return (f"No {'older ' if args.next else ''}{thing} of {_whose(args)} {had} {said}"
+                f"{together}{within}.")
+    stood = f"{said} {came}{together}"
     if args.next:
         return f"Older times at which {stood}{within}, the newest first:"
     if found["next"]:

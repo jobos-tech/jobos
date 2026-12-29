@@ -106,6 +106,12 @@ class CommandCase(Served):
 
 
 class Search(CommandCase):
+    """What stood on the screens, which `--screens` prints alone. `tests/test_said_cli.py` has what
+    was said, and the two together."""
+
+    def command(self, *words) -> tuple[int, str, str]:
+        return super().command(*words, *(["--screens"] if words[0] == "search" else []))
+
     def setUp(self):
         super().setUp()
         self.shown(T0, (0, [line("north.md - Notes", 10, 700), "Booked as found stock on Friday."]),
@@ -166,7 +172,7 @@ class Search(CommandCase):
         self.assertEqual(out[0], "\"found\" stood on the screen more than once. The newest:")
         after = f"{self.studio.id}:{T0 + 300}000"
         self.assertEqual(out[out.index("", 2) + 1],
-                         f"There are older ones: ask again with --next {after}")
+                         f"There are older ones: ask again with --screens --next {after}")
         older = self.printed("search", "acme", "found", "--next", after)
         self.assertEqual(older[0], "Older times at which \"found\" stood on the screen, the newest "
                                    "first:")

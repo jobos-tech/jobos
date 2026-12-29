@@ -65,16 +65,10 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     service = handler.service
     store, settings, now = service.store, service.settings, int(service.clock())
     job, kind = store.job(match.group(1))["slug"], match.group(2)
-    # An empty value is one that a key does not take, and not the same as a key that is left out.
-    asked = parse_qs(query, keep_blank_values=True)
-    start, end, clients = _moment(asked, "start"), _moment(asked, "end"), asked.get("client")
-    if start is not None and end is not None and end <= start:
-        raise TextError("bad_query", "end is a moment after start")
-    if clients is not None and "" in clients:
-        raise TextError("bad_query", "client is the identifier of a pairing")
     if kind == "search":
-        return 200, found(store, job, settings, asked.get("words", [""])[0], start, end, clients,
-                          _number(asked, "limit", 1, MOST, GIVEN), asked.get("next", [None])[0])
+        return 200, found(store, job, settings, *searched(query))
+    asked = _read(query)
+    start, end, clients = _narrowed(asked)
     if kind == "text":
         return 200, text_search.progress(store, job, settings, now, start, end, clients)
     if start is None or end is None:
@@ -112,6 +106,31 @@ def told(store: Store, job: str, settings: dict, start: float, end: float, now: 
 
 
 # How a query is read
+
+def searched(query: str) -> tuple:
+    """What a query asks a search for, in the order in which `found` takes it: the words, the start,
+    the end, the pairings, the limit and the word that goes on. The search in what was said takes
+    the same keys with the same rules (`said_search.owner`)."""
+    asked = _read(query)
+    return (asked.get("words", [""])[0], *_narrowed(asked),
+            _number(asked, "limit", 1, MOST, GIVEN), asked.get("next", [None])[0])
+
+
+def _read(query: str) -> dict[str, list[str]]:
+    # An empty value is one that a key does not take, and not the same as a key that is left out.
+    return parse_qs(query, keep_blank_values=True)
+
+
+def _narrowed(asked: dict[str, list[str]]) -> tuple:
+    """The start, the end and the pairings to which a query narrows an answer, None for each that it
+    does not have."""
+    start, end, clients = _moment(asked, "start"), _moment(asked, "end"), asked.get("client")
+    if start is not None and end is not None and end <= start:
+        raise TextError("bad_query", "end is a moment after start")
+    if clients is not None and "" in clients:
+        raise TextError("bad_query", "client is the identifier of a pairing")
+    return start, end, clients
+
 
 def _moment(asked: dict[str, list[str]], key: str) -> float | None:
     """The moment that a key has, and None where the query does not have the key."""

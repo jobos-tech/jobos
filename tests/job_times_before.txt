@@ -127,7 +127,7 @@ The record of the meeting 20260714T1030-ab12 of acme, changed 2026-07-14 12:01, 
 What was said.
 $ jobos server changes acme
 2026-07-14 11:58:20  command  set your name
-$ jobos server search acme found
+$ jobos server search acme found --screens
 "found" stood on the screen 2 times, the newest first:
 
 2026-07-14 11:20:00 to 11:25:00  laptop  A guide - Browser
@@ -139,7 +139,7 @@ The words on the screen are not read since 2026-07-14 11:36: It could not read a
 The screen of laptop is read from 2026-07-14 11:15:00 to 11:25:00, but for 2 recordings that wait.
 See the first of these screens with:
 jobos server frame acme --client laptop --at 2026-07-14T11:20:00.204
-$ jobos server search acme found --last 13h
+$ jobos server search acme found --last 13h --screens
 "found" stood on the screen 2 times from 2026-07-14 11:15:00 to 2026-07-15 00:15:00, the newest first:
 
 2026-07-14 11:20:00 to 11:25:00  laptop  A guide - Browser
@@ -151,7 +151,7 @@ The words on the screen are not read since 2026-07-14 11:36: It could not read a
 The screen of laptop is read from 2026-07-14 11:15:00 to 11:25:00, but for 2 recordings that wait.
 See the first of these screens with:
 jobos server frame acme --client laptop --at 2026-07-14T11:20:00.204
-$ jobos server search acme found --from 2026-07-14T11:15:30 --to 2026-07-14T11:21:00
+$ jobos server search acme found --from 2026-07-14T11:15:30 --to 2026-07-14T11:21:00 --screens
 "found" stood on the screen 2 times from 2026-07-14 11:15:30 to 11:21:00, the newest first:
 
 2026-07-14 11:20:00 to 11:21:00  laptop  A guide - Browser
@@ -163,7 +163,7 @@ The words on the screen are not read since 2026-07-14 11:36: It could not read a
 The screen of laptop is read from 2026-07-14 11:15:30 to 11:21:00.
 See the first of these screens with:
 jobos server frame acme --client laptop --at 2026-07-14T11:20:00.204
-$ jobos server search acme found --day 2026-07-14
+$ jobos server search acme found --day 2026-07-14 --screens
 "found" stood on the screen 2 times from 2026-07-14 00:00:00 to 2026-07-15 00:00:00, the newest first:
 
 2026-07-14 11:20:00 to 11:25:00  laptop  A guide - Browser

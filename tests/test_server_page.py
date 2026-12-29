@@ -126,7 +126,7 @@ class Tickets(unittest.TestCase):
                    "/v1/owner/jobs/acme/text", "/v1/owner/jobs/acme/changes",
                    "/v1/owner/jobs/acme/settings",
                    "/v1/owner/jobs/acme/variables", "/v1/owner/jobs/acme/usage",
-                   "/v1/owner/jobs/acme/pieces",
+                   "/v1/owner/jobs/acme/pieces", "/v1/owner/jobs/acme/said",
                    ]
         self.assertEqual(len(page.READS), len(allowed))
         for path in allowed:

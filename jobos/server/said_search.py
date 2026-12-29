@@ -1,4 +1,9 @@
-"""Finding what was said in the meetings of a job.
+"""Finding what was said in the meetings of a job, for the commands and for the owner's request
+
+    GET  /v1/owner/jobs/<job>/said      when words were said in the job's meetings, the newest place
+                                        first. The query has `words` and can have `start`, `end`,
+                                        `client`, `limit` and `next`, as that of `search` has them
+                                        (`jobos.server.text_api`)
 
 The transcripts are files of the archive, one for each meeting (`jobos.server.transcribe`), and
 nothing of an answer is stored. What the search rests on:
@@ -28,7 +33,7 @@ from pathlib import Path
 from typing import Collection, Iterable, Iterator
 
 from jobos import files
-from jobos.server import engines, notes, text_search, transcribe
+from jobos.server import engines, notes, text_api, text_search, transcribe
 from jobos.server.store import Store
 from jobos.server.text_search import GIVEN, TextError
 
@@ -39,6 +44,7 @@ place with them."""
 TURNS = 3
 """How many turns are given of a place."""
 
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/said")
 _NEXT = re.compile(r"([0-9]{1,15}):(c_[0-9a-f]+):([0-9]{8}T[0-9]{4}-[0-9a-f]+)")
 
 _PLAIN = re.compile(r"[!#-~]+")
@@ -52,6 +58,19 @@ _ODD = re.compile(rb"\\(?:\\|u(?:0(?:1(?:30|49|7f)|37e)|1(?:e9[ae]|fef)|212a|fb0
 """What keeps the raw text of a transcript from showing that it lacks a word: a backslash in what
 was said, and each character of which `notes.compared` makes one of ASCII or several, such as the
 ligature of f and i. The sharp s, which becomes a double s, is common and is replaced instead."""
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer the request, and None for any other one. The listener has let it through its gate for
+    the owner's addresses before, and a page key through to what `jobos.server.page` lets it
+    read."""
+    match = _ADDRESS.fullmatch(path)
+    if method != "GET" or not match:
+        return None
+    service = handler.service
+    job = service.store.job(match.group(1))["slug"]
+    return 200, search(service.store, service.archive.root, job, service.settings,
+                       *text_api.searched(query))
 
 
 def search(store: Store, root: Path | str, job: str, settings: dict, question: str,

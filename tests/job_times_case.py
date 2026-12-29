@@ -5,7 +5,8 @@ tests that ask by whose clock they print and read it (`jobos.server.clock`).
 zone, as a session in a terminal: a line `$ jobos server ...` for each command, and what it printed
 under it. A job without a zone goes by the clock of the computer still, so it has to print the same
 today. The texts are those of a computer in the invented zone of `test_text_cli`, whose clock is an
-hour ahead of UTC on that day.
+hour ahead of UTC on that day. `search` found what stood on the screens alone then, so its lines
+have `--screens`.
 
 Of a job with a zone the session says what has to be printed as well: every time in it stands for a
 moment, and `told` writes that moment as another clock shows it. So one session holds each command

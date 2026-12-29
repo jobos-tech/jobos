@@ -63,7 +63,7 @@ class WhenWordsStoodThere(TimesCase):
             self.at(start + HOUR)
             self.words(start, [(0.204, GUIDE)])
             with self.subTest(at=at - BACK.change), self.zone(BACK), this_computer():
-                *_, command, said = self.run_line("search acme found").splitlines()
+                *_, command, said = self.run_line("search acme found --screens").splitlines()
                 self.assertEqual(f"{said}\n", SAID)
                 self.run_line(command.removeprefix("jobos server "))
                 self.assertEqual(self.asked, [start + 0.204])
