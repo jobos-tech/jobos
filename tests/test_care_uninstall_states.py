@@ -115,8 +115,8 @@ FOUND = (
     310, 331, 350, 354, 362, 371, 384, 392, 397, 399, 405, 419, 427, 429, 430, 433, 449, 450,
     455, 456, 459, 464, 467, 468, 471, 473, 475, 478, 480, 501, 503, 527, 552, 588, 590, 606,
     610, 613, 615, 616, 629, 639, 646, 650, 661, 664, 670, 676, 680, 689, 690, 695, 699, 701,
-    713, 724, 743, 754, 762, 765, 771, 778, 820, 986, 1080, 1095, 1111, 1141, 1144, 1180,
-    1262, 1271, 1273, 1274, 1276, 1279, 1280, 1282, 1286, 1288, 1293, 1298)
+    713, 724, 732, 743, 754, 762, 765, 771, 778, 820, 914, 986, 1080, 1095, 1111, 1141, 1144,
+    1180, 1262, 1271, 1273, 1274, 1276, 1279, 1280, 1282, 1286, 1288, 1293, 1298)
 """The numbers of the other states that once showed a fault, by which each run takes them. The next
 one is added here."""
 
@@ -1258,7 +1258,7 @@ class State:
         missing = [path for path in self.what if not os.path.lexists(path)]
         assert not missing, missing
         self.is_behind = self.list_of_entries.is_symlink() or dirs.state.is_symlink()
-        self.knows = self.list_of_entries.is_file() and not self.is_away(self.list_of_entries)
+        self.knows = self.list_of_entries.is_file() and not self.is_away(dirs.state)
         self.above = {str(above) for path in self.what for above in Path(path).parents}
         return self
 
