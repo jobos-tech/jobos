@@ -3,7 +3,7 @@ windows that were in front of it, and what the records keep of them."""
 
 from jobos.server.front import Stretch
 from tests import care_records_case
-from tests.care_records_case import T0
+from tests.care_records_case import P, T0
 
 SHEET = ("calc", "LibreOffice Calc", "north-shelves-count.ods")
 MAIL = ("mail", "Mail", "Inbox - user@example.com")
@@ -13,21 +13,37 @@ OUT = (None, None, None)
 
 
 class Log:
-    """What a case with the computer `client` does with its log."""
+    """What a case with the computer `client` does with its log. Every moment is given in seconds
+    after `began`, the beginning of a period."""
+
+    began = T0
 
     def log(self, *rows, start: float = 0, end: float = 300) -> Stretch:
-        """A stretch of a log from `start` to `end`, with a window from each moment on. Every moment
-        is given in seconds after `T0`, and stands before its window."""
-        return Stretch(T0 + start, T0 + end, [(T0 + at, *window) for at, window in rows])
+        """A stretch of a log from `start` to `end`, with a window from each moment on. The moment
+        stands before its window."""
+        return Stretch(self.began + start, self.began + end,
+                       [(self.began + at, *window) for at, window in rows])
 
     def take(self, *stretches: Stretch, client=None) -> None:
         self.store.front.take((client or self.client).id, stretches)
 
+    def noted(self, *windows, end: int, client=None) -> None:
+        """Have the log of a computer with these windows, each given with the moment at which it
+        came, up to `end`. It comes in files of a period, as a recorder writes it."""
+        first = windows[0][0]
+        for start in range(int(first // P * P), end, P):
+            begins, ends = max(first, start), min(end, start + P)
+            rows = [(at, window) for at, window in windows if at < ends]
+            there = max(at for at, _ in rows if at <= begins)
+            self.take(self.log(*((max(at, begins), window) for at, window in rows if at >= there),
+                               start=begins, end=ends), client=client)
+
     def kept(self, client=None) -> list[tuple]:
-        """The windows that the records keep of a computer, as `(start, end, title)` in seconds
-        after `T0`, in the order of time. The title of one that was left out is None."""
-        return [(row["start"] - T0, row["until"] - T0, row["title"]) for row in self.store._all(
-            "SELECT * FROM front WHERE client = ? ORDER BY start", ((client or self.client).id,))]
+        """The windows that the records keep of a computer, as `(start, end, title)` in the order
+        of time. The title of one that was left out is None."""
+        return [(row["start"] - self.began, row["until"] - self.began, row["title"])
+                for row in self.store._all("SELECT * FROM front WHERE client = ? ORDER BY start",
+                                           ((client or self.client).id,))]
 
 
 class Case(Log, care_records_case.Case):

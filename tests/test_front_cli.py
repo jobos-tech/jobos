@@ -26,17 +26,6 @@ class Command(Log, TimesCase):
         self.at(T0 + DAY)
         self.enterContext(self.zone(CASE["none"]))
 
-    def noted(self, *windows, end: int, client=None) -> None:
-        """Have the log of a computer with these windows, each given with the second after `T0` at
-        which it came, up to `end`. It comes in files of a period, as a recorder writes it."""
-        first = windows[0][0]
-        for start in range(first // P * P, end, P):
-            begins, ends = max(first, start), min(end, start + P)
-            rows = [(at, window) for at, window in windows if at < ends]
-            there = max(at for at, _ in rows if at <= begins)
-            self.take(self.log(*((max(at, begins), window) for at, window in rows if at >= there),
-                               start=begins, end=ends), client=client)
-
     def printed(self, *words) -> list[str]:
         """The lines that the command prints, which has to succeed."""
         status, out, err = self.command("front", "acme", *words)

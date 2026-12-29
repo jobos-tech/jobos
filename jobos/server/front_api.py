@@ -22,8 +22,8 @@ from __future__ import annotations
 import re
 from typing import Any, Collection
 
-from jobos.server import notes, text_api, text_engines
-from jobos.server.front import DAY, Stretch
+from jobos.server import text_api, text_engines
+from jobos.server.front import DAY, Stretch, named
 from jobos.server.refused import Refused
 from jobos.server.store import Client, Store
 from jobos.server.text_search import LATEST
@@ -96,15 +96,6 @@ def found(store: Store, job: str, start: float, end: float,
     windows = store.front.between([client.id for client in store.clients() if client.job == job
                                    and (clients is None or client.id in clients)], start, end)
     return {"windows": windows if app is None else named(windows, app), "application": app}
-
-
-def named(windows: list[dict], app: str) -> list[dict]:
-    """Those of the windows whose application has `app` in its name. One that was left out has no
-    name, so it is none of them."""
-    part = notes.compared(app.strip())
-    if not part:
-        raise Refused(400, "bad_query", "an application is asked for by a part of its name")
-    return [window for window in windows if part in notes.compared(window["name"] or "")]
 
 
 def _stretch(sent: Any) -> Stretch | None:

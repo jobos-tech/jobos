@@ -55,7 +55,7 @@ def _front(args: argparse.Namespace) -> int:
     if not computers:
         tasks_cli._say(text_cli._nobody(args.job))
         return 0
-    wanted = windows if args.app is None else front_api.named(windows, args.app)
+    wanted = windows if args.app is None else front.named(windows, args.app)
     whole = (first, last) == by.day(by.date(first))
     when = str(by.date(first)) if whole else by.span(first, last)
     days = by.date(first) != by.date(last - 1)

@@ -59,6 +59,9 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     kind = search.add_mutually_exclusive_group()
     kind.add_argument("--screens", action="store_true", help="only what stood on the screens")
     kind.add_argument("--said", action="store_true", help="only what was said in the meetings")
+    search.add_argument("--app", metavar="NAME",
+                        help="only what stood on the screens while an application with NAME in its "
+                             "name was in front, whatever its case")
     _name_a_stretch(search, "everything that was recorded")
     search.add_argument("--limit", type=int, default=GIVEN, metavar="N",
                         help=f"how many places of each kind to show, from 1 to {MOST} (default: "
@@ -122,10 +125,13 @@ def _refused(function):
 def _search(args: argparse.Namespace) -> int:
     if not 1 <= args.limit <= MOST:
         raise ValueError(f"--limit is a whole number from 1 to {MOST}")
+    if args.said and args.app is not None:
+        args.refuse("--app is about the screens, and does not go with --said")
     # What a program is given is the answer of one request, and a word that goes on is of one
     # search. Each is of the one for the screens where `--said` does not name the other.
     screens = not args.said
-    meetings = args.said or not (args.screens or args.json or args.next is not None)
+    meetings = args.said or not (args.screens or args.json or args.next is not None
+                                 or args.app is not None)
     now, dirs = int(time.time()), paths.dirs()
     with tasks_cli._records(args.job) as store:
         by = clock.of(store, args.job)
@@ -133,16 +139,17 @@ def _search(args: argparse.Namespace) -> int:
         settings, clients = run.command_settings(dirs), _asked_for(store, args)
         asked = (" ".join(args.words), first, last, clients, args.limit, args.next)
         if args.json and screens:
-            return _print(text_api.found(store, args.job, settings, *asked))
+            return _print(text_api.found(store, args.job, settings, *asked, args.app))
         if meetings:
             said = said_search.search(store, dirs.data, args.job, settings, *asked)
         if args.json:
             return _print(said)
         if screens:
-            found = text_search.search(store, args.job, *asked)
+            found = text_search.search(store, args.job, *asked, args.app)
             # Without a stretch the search is about everything, and the numbers are asked for from
             # 1970 on, because without one they are about the last days.
-            read = text_search.progress(store, args.job, settings, now, first or 0, last, clients)
+            read = text_search.progress(store, args.job, settings, now, first or 0, last, clients,
+                                        windows=args.app is not None)
         names, stands = _names(store, args.job), store.screen_text.state()
     if screens:
         _say_screens(args, found, read, names, stands, settings, by, first, last)
@@ -178,6 +185,8 @@ def _say_screens(args: argparse.Namespace, found: dict, read: dict, names: dict[
         tasks_cli._say(text_engines.standing(settings, stands, by))
     for name, numbers, its in _by_name(read, names):
         tasks_cli._say(_how_far(name, numbers, its, args.job, settings, by, first is not None))
+        if its.get("unnoted"):
+            tasks_cli._say(_without_a_log(name, its["unnoted"], by))
     if places:
         # A name can be one that a shell would take apart, and one that two computers share.
         client = places[0]["client"]
@@ -367,7 +376,8 @@ def _heading(args: argparse.Namespace, found: dict, by: clock.Clock, first: int 
     words = " ".join(args.words).split()
     said = engines._and([f'"{tasks_cli._line(word)}"' for word in words])
     together = " together" if len(words) > 1 else ""
-    within = f" from {by.span(first, last)}" if first is not None else ""
+    within = f' with "{tasks_cli._line(args.app)}" in front' if args.app is not None else ""
+    within += f" from {by.span(first, last)}" if first is not None else ""
     count = len(found["places"])
     if not count:
         return (f"No {'older ' if args.next else ''}{thing} of {_whose(args)} {had} {said}"
@@ -406,6 +416,16 @@ def _how_far(name: str, numbers: dict, its: dict, job: str, settings: dict, by: 
                 f"{engines._and(said)}.")
     return (f"The screen of {name} is read from {by.span(its['read_from'], its['read_to'])}"
             f"{', but for ' + engines._and(said) if said else ''}.")
+
+
+def _without_a_log(name: str, unnoted: list[list[float]], by: clock.Clock) -> str:
+    """The sentence after a search in an application that says where the log of a computer does not
+    reach over what was recorded: the longest such time, and how many others there are."""
+    begins, ends = max(unnoted, key=lambda one: one[1] - one[0])
+    others = len(unnoted) - 1
+    return (f"Nothing is noted of the windows of {name} from {by.span(begins, ends)}"
+            f"{' and for ' + _cli()._counted(others, 'other time') if others else ''}, so `--app` "
+            "finds nothing there.")
 
 
 def _counts(numbers: dict, its: dict, since: str, job: str, settings: dict) -> str:

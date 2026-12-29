@@ -1,0 +1,246 @@
+"""The search for words on the screens in one application: `app` of `text_search.search` and of the
+request, `--app` of `jobos server search`, and what each says of a time without a log of the
+windows."""
+
+import unittest
+
+from jobos.server.refused import Refused
+from tests import test_text_api, test_text_cli, text_search_case
+from tests.front_case import MAIL, NOTES, OUT, SHEET, Log
+from tests.test_text_cli import span
+from tests.text_search_case import P, T0, WAITS
+
+
+class Case(Log, text_search_case.Case):
+    began = T0
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.studio
+
+
+class InAnApplication(Case):
+    def test_a_search_in_an_application_finds_no_word_from_another(self):
+        self.shown(T0, *((at, "The north shelves") for at in range(0, 300, 60)), ended=T0 + 300)
+        self.noted((0, SHEET), (50, MAIL), (170, SHEET), (290, NOTES), end=300)
+        self.assertEqual(self.found("shelves"), [(0, 300)])
+        self.assertEqual(self.found("shelves", app="calc"), [(180, 300), (0, 60)],
+                         "a place ends where the application was left")
+        self.assertEqual(self.found("shelves", app="mail"), [(60, 180)])
+        self.assertEqual(self.found("south", app="calc"), [])
+        self.assertEqual(self.found("shelves", app="text editor"), [],
+                         "no picture was taken while it was in front")
+
+    def test_an_application_is_named_by_a_part_of_its_name_whatever_its_case(self):
+        self.shown(T0, (0, "one"), (60, "one"), ended=T0 + 120)
+        self.noted((0, ("org.example.a", "Caf\u00e9 Notes", "Mail")), (60, SHEET), end=120)
+        for app in ("caf\u00e9", "CAFE\u0301", " Notes ", "\u00e9 n"):
+            self.assertEqual(self.found("one", app=app), [(0, 60)], ascii(app))
+        for app in ("cafe", "example", "mail", "north-shelves"):
+            self.assertEqual(self.found("one", app=app), [], app)
+        self.assertEqual(self.found("one", app="o"), [(0, 120)], "both have it in their names")
+
+    def test_an_application_has_to_be_named(self):
+        for app in ("", " ", "\t\u00a0"):
+            with self.subTest(app=ascii(app)), self.assertRaises(Refused) as refused:
+                self.search("one", app=app)
+            self.assertEqual((refused.exception.status, refused.exception.code),
+                             (400, "bad_query"))
+
+    def test_the_moment_at_which_a_picture_was_taken_decides(self):
+        self.shown(T0, (0, "one", 9.204), (60, "one", 70), (120, "one", 125), ended=T0 + 180)
+        self.noted((0, MAIL), (9.204, SHEET), (70, NOTES), (124.9, SHEET), (125, MAIL), end=180)
+        self.assertEqual(self.found("one", app="calc"), [(0, 60)])
+        self.assertEqual(self.found("one", app="editor"), [(60, 120)])
+        self.assertEqual(self.found("one", app="mail"), [(120, 180)])
+
+    def test_a_time_without_a_log_has_no_application(self):
+        self.shown(T0, (0, "one"), (60, "one"), (120, "one"), ended=T0 + 180)
+        self.assertEqual(self.found("one", app="calc"), [])
+        self.take(self.log((0, SHEET), end=50), self.log((61, SHEET), start=61, end=180))
+        self.assertEqual(self.found("one", app="calc"), [(120, 180), (0, 60)])
+
+    def test_the_moments_between_two_files_of_the_log_are_no_such_time(self):
+        """A recording and the log go into a new file at the same time, and the first picture of a
+        file is always read."""
+        self.shown(T0, (0, "one"), ended=T0 + 300)
+        self.shown(T0 + 300, (0, "one", 0.1), (60, "one"), ended=T0 + 600)
+        self.take(self.log((0, SHEET), end=299.4), self.log((300.7, SHEET), start=300.7, end=600))
+        self.assertEqual(self.found("one", app="calc"), [(0, 600)])
+        self.take(self.log((300.7, MAIL), start=300.7, end=600))
+        self.assertEqual(self.found("one", app="calc"), [(0, 300)])
+        self.assertEqual(self.found("one", app="mail"), [(360, 600)],
+                         "nothing says which of the two was in front between the files")
+
+    def test_what_was_left_out_is_no_application(self):
+        self.shown(T0, (0, "one"), (60, "one"), ended=T0 + 120)
+        self.noted((0, OUT), (60, SHEET), end=120)
+        self.assertEqual(self.found("one", app="e"), [(60, 120)])
+
+    def test_a_picture_that_waits_ends_nothing(self):
+        self.shown(T0, (0, "one"), (60, WAITS), (120, "one"), ended=T0 + 180)
+        self.noted((0, SHEET), (50, MAIL), (70, SHEET), end=180)
+        self.assertEqual(self.found("one", app="calc"), [(0, 180)])
+
+    def test_a_place_shows_its_last_picture_with_the_application(self):
+        self.shown(T0, (0, "one a"), (60, "one b", 61.5), (120, "one c"), ended=T0 + 180)
+        self.noted((0, SHEET), (100, MAIL), end=180)
+        [place] = self.places("one", app="calc")
+        self.assertEqual((place["at"], place["title"]), (T0 + 61.5, "one b"))
+
+    def test_each_computer_has_a_log_of_its_own(self):
+        laptop = self.paired("laptop")
+        for client in (self.studio, laptop):
+            self.shown(T0, (0, "one"), ended=T0 + 60, client=client)
+        self.noted((0, MAIL), end=60)
+        self.noted((0, SHEET), end=60, client=laptop)
+        for app, client in (("calc", laptop), ("mail", self.studio)):
+            self.assertEqual([place["client"] for place in self.places("one", app=app)],
+                             [client.id])
+
+    def test_the_older_places_come_with_the_same_application(self):
+        self.shown(T0, *((20 * number, "one") for number in range(12)), ended=T0 + 240)
+        self.noted(*((20 * number, MAIL if number % 2 else SHEET) for number in range(12)), end=240)
+        found, after = [], {}
+        while after is not None:
+            answer = self.search("one", app="calc", limit=2, **after)
+            found += [place["from"] - T0 for place in answer["places"]]
+            after = answer["next"] and {"after": answer["next"]}
+        self.assertEqual(found, [200, 160, 120, 80, 40, 0])
+
+
+class Requests(Log, test_text_api.Asked):
+    began = T0
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.studio
+
+    def unnoted(self, **query) -> list[list]:
+        """What the answer says for each computer of its times without a log, in seconds after
+        14:00."""
+        return [[[round(begins - T0, 3), round(ends - T0, 3)] for begins, ends in one["unnoted"]]
+                for one in self.get("search", words="one", **query)["reading"]["computers"]]
+
+    def test_the_answer_says_which_application_it_is_about(self):
+        self.shown(T0, (0, "one"), (60, "one"), ended=T0 + 120)
+        self.noted((0, SHEET), (60, MAIL), end=120)
+        answer = self.get("search", words="one", app="Calc")
+        self.assertEqual([[place["from"], place["to"]] for place in answer["places"]],
+                         [[T0, T0 + 60]])
+        self.assertEqual(sorted(answer), ["application", "next", "places", "reading"])
+        self.assertEqual(answer["application"], "Calc")
+
+    def test_without_an_application_the_answer_is_the_one_from_before(self):
+        """Also in what it says of the reading, and whether there is a log or not."""
+        self.shown(T0, (0, "one"), ended=T0 + 300)
+        before = self.get("search", words="one")
+        self.assertEqual(sorted(before), ["next", "places", "reading"])
+        self.assertNotIn("unnoted", before["reading"]["computers"][0])
+        self.noted((0, SHEET), end=300)
+        self.assertEqual(self.get("search", words="one"), before)
+
+    def test_it_says_of_which_recordings_no_window_is_noted(self):
+        for start in (0, 300, 600, 1500):
+            self.shown(T0 + start, (0, "one"), ended=T0 + start + 300)
+        self.assertEqual(self.unnoted(app="calc"), [[[0, 900], [1500, 1800]]])
+        self.take(self.log((0.4, SHEET), start=0.4, end=299.1), self.log((301, OUT), start=301,
+                                                                         end=500))
+        self.assertEqual(self.unnoted(app="calc"), [[[500, 900], [1500, 1800]]],
+                         "what was left out is noted, and ten seconds are no time without a log")
+        self.assertEqual(self.unnoted(app="calc", start=T0 + 400, end=T0 + 700), [[[500, 700]]])
+        self.assertEqual(self.unnoted(app="calc", start=T0 + 1000, end=T0 + 1400), [[]],
+                         "nothing was recorded, so nothing lacks a log")
+        self.take(self.log((500, MAIL), start=500, end=590), self.log((600, MAIL), start=600,
+                                                                      end=889))
+        self.assertEqual(self.unnoted(app="calc"), [[[889, 900], [1500, 1800]]])
+
+    def test_it_says_so_of_each_computer_and_not_of_a_time_without_a_recording(self):
+        self.shown(T0, (0, "one"), ended=T0 + 300)
+        laptop = self.paired("laptop")
+        self.shown(T0, (0, "one"), ended=T0 + 300, client=laptop)
+        self.take(self.log((0, SHEET)), self.log((600, SHEET), start=600, end=900), client=laptop)
+        unnoted = dict(zip((one["client"] for one in self.get("search", words="one", app="a")
+                            ["reading"]["computers"]), self.unnoted(app="a")))
+        self.assertEqual(unnoted, {self.studio.id: [[0, 300]], laptop.id: []})
+
+    def test_an_application_without_a_name_is_refused(self):
+        for app in ("", "%20"):
+            status, answer, _ = self.ask(f"{test_text_api.JOB}/search?words=one&app={app}")
+            self.assertEqual((status, answer["error"]), (400, "bad_query"))
+
+
+class Command(Log, test_text_cli.CommandCase):
+    began = T0
+
+    def setUp(self):
+        super().setUp()
+        self.client = self.studio
+        self.shown(T0, (0, "north shelves"), (60, "north shelves"), (120, "north shelves"),
+                   ended=T0 + P)
+
+    def test_it_says_in_which_application_it_looked_and_prints_nothing_that_was_said(self):
+        self.noted((0, SHEET), (60, MAIL), (120, SHEET), end=P)
+        self.assertEqual(self.printed("search", "acme", "shelves", "--app", "calc"), [
+            '"shelves" stood on the screen 2 times with "calc" in front, the newest first:',
+            "",
+            f"{span(T0 + 120, T0 + P)}  studio  north shelves",
+            f"{span(T0, T0 + 60)}  studio  north shelves",
+            "",
+            *self.printed("search", "acme", "shelves", "--screens")[4:]])
+        self.assertEqual(self.printed("search", "acme", "shelves", "--app", "writer")[0],
+                         'No screen of acme showed "shelves" with "writer" in front.')
+        self.assertEqual(self.printed("search", "acme", "shelves", "--app", "calc", "--limit", "1")
+                         [0], '"shelves" stood on the screen more than once with "calc" in front. '
+                              "The newest:")
+        begins = test_text_cli.at(T0 + 30)
+        self.assertEqual(self.printed("search", "acme", "shelves", "--app", "calc", "--from",
+                                      begins, "--to", test_text_cli.at(T0 + 90))[0],
+                         '"shelves" stood on the screen once with "calc" in front from '
+                         f"{span(T0 + 30, T0 + 90)}:")
+
+    def test_a_name_that_drives_a_terminal_is_written_out(self):
+        self.assertEqual(self.printed("search", "acme", "shelves", "--app", "a\x1b[2J")[0],
+                         'No screen of acme showed "shelves" with "a\\x1b[2J" in front.')
+
+    def test_one_line_says_where_the_log_does_not_reach(self):
+        lines = self.printed("search", "acme", "shelves", "--app", "calc")
+        without = "Nothing is noted of the windows of studio from "
+        self.assertEqual([line for line in lines if "noted" in line], [
+            f"{without}{span(T0, T0 + P)}, so `--app` finds nothing there."])
+        self.shown(T0 + 3 * P, (0, "north"), ended=T0 + 4 * P)
+        self.noted((0, SHEET), end=100)
+        self.assertEqual([line for line in self.printed("search", "acme", "north", "--app", "calc")
+                          if "noted" in line], [
+            f"{without}{span(T0 + 3 * P, T0 + 4 * P)} and for 1 other time, so `--app` finds "
+            "nothing there."])
+        self.noted((0, SHEET), end=P)
+        self.noted((3 * P, SHEET), end=4 * P)
+        self.assertNotIn("noted", "\n".join(self.printed("search", "acme", "north", "--app", "a")))
+
+    def test_without_an_application_nothing_is_said_of_the_log(self):
+        for words in ((), ("--screens",)):
+            before = self.printed("search", "acme", "shelves", *words)
+            self.assertNotIn("noted", "\n".join(before))
+            self.noted((0, SHEET), (60, MAIL), end=P)
+            self.assertEqual(self.printed("search", "acme", "shelves", *words), before)
+
+    def test_with_json_it_prints_the_answer_of_the_request(self):
+        self.noted((0, SHEET), (60, MAIL), end=200)
+        status, out, _ = self.command("search", "acme", "shelves", "--app", "calc", "--json")
+        self.assertEqual((status, test_text_cli.json.loads(out)),
+                         (0, self.answered("search", words="shelves", app="calc")))
+
+    def test_what_was_said_has_no_application(self):
+        status, out, err = self.command("search", "acme", "shelves", "--said", "--app", "calc")
+        self.assertEqual((status, out), (2, ""))
+        self.assertIn("--app is about the screens, and does not go with --said", err)
+
+    def test_an_application_has_to_be_named(self):
+        for words in ((), ("--json",)):
+            self.assertEqual(self.refused("search", "acme", "shelves", "--app", " ", *words),
+                             "an application is asked for by a part of its name")
+
+
+if __name__ == "__main__":
+    unittest.main()

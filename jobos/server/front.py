@@ -27,6 +27,8 @@ import sqlite3
 from typing import Collection, Iterable, NamedTuple
 
 from jobos import ring
+from jobos.server import notes
+from jobos.server.refused import Refused
 
 REACH = ring.PERIOD + ring.LATE_SECONDS
 """No row is longer than this many seconds, because no stretch counts for more (`Front.take`): it is
@@ -98,6 +100,15 @@ def joined(windows: Iterable[dict], *keys: str) -> list[dict]:
             last[window["client"]] = one = dict(window)
             found.append(one)
     return found
+
+
+def named(windows: Iterable[dict], app: str) -> list[dict]:
+    """Those of the windows whose application has `app` in its name, whatever the case. One that was
+    left out has no name, so it is none of them. An `app` without a letter is refused."""
+    part = notes.compared(app.strip())
+    if not part:
+        raise Refused(400, "bad_query", "an application is asked for by a part of its name")
+    return [window for window in windows if part in notes.compared(window["name"] or "")]
 
 
 class Front:
@@ -175,10 +186,20 @@ class Front:
         with `client`, `start`, `until`, `app`, `name`, `title` and `left_out`. One that stayed in
         front over the end of a file of the log is one window (`joined`). Whether a pairing exists,
         and of which job it is, is for the caller to know."""
-        rows = self._store._all(
-            f"SELECT * FROM front WHERE client IN ({', '.join('?' * len(clients))}) "
-            "AND start > ? AND start < ? AND until > ? ORDER BY start, client",
-            (*clients, start - REACH, end, start))
         return joined(({**dict(row), "start": max(row["start"], start),
                         "until": min(row["until"], end), "left_out": row["app"] is None}
-                       for row in rows), "app", "name", "title")
+                       for row in self._rows("*", clients, start, end)), "app", "name", "title")
+
+    def noted(self, clients: Collection[str], start: float,
+              end: float) -> list[tuple[float, float]]:
+        """The times of which the log of these pairings says something, be it that something was
+        left out: one for each window that was in front between `start` and `end`, not cut at the
+        two, in the order in which they begin."""
+        return [tuple(row) for row in self._rows("start, until", clients, start, end)]
+
+    def _rows(self, what: str, clients: Collection[str], start: float,
+              end: float) -> list[sqlite3.Row]:
+        return self._store._all(
+            f"SELECT {what} FROM front WHERE client IN ({', '.join('?' * len(clients))}) "
+            "AND start > ? AND start < ? AND until > ? ORDER BY start, client",
+            (*clients, start - REACH, end, start))

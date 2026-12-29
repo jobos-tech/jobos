@@ -6,7 +6,7 @@ a query is read and what an answer is made of:
 
     GET  /v1/owner/jobs/<job>/search     when words stood on the screens, the newest place first.
                                          The query has `words` and can have `start`, `end`,
-                                         `client`, `limit` and `next` (`found`)
+                                         `client`, `limit`, `next` and `app` (`found`)
     GET  /v1/owner/jobs/<job>/activity   what stood on the screens between `start` and `end`, in
                                          one text. The query has these two and can have `offset`
                                          and `client` (`told`)
@@ -28,6 +28,11 @@ takes a moment without a fraction for a whole second, which can be another pictu
 have had several, and without it every computer of the job is meant. A pairing that the job does not
 have is no error: the answer has nothing of it. Of any other key the first value counts, and a key
 that is not named here is passed over, as elsewhere in the listener.
+
+`app` is a part of the name of an application, in which the case does not count. The answer to a
+query that has it repeats it as `application`, and `reading` then says of which times no window is
+noted. A server from before there was a log of the windows passes the key over and answers for all
+applications, which is told by the `application` that its answer lacks.
 
 What a key does not take is refused with `bad_query`, and a job that the server does not have with
 `no_job`. No answer holds a picture.
@@ -65,9 +70,9 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     service = handler.service
     store, settings, now = service.store, service.settings, int(service.clock())
     job, kind = store.job(match.group(1))["slug"], match.group(2)
-    if kind == "search":
-        return 200, found(store, job, settings, *searched(query))
     asked = _read(query)
+    if kind == "search":
+        return 200, found(store, job, settings, *searched(query), asked.get("app", [None])[0])
     start, end, clients = _narrowed(asked)
     if kind == "text":
         return 200, text_search.progress(store, job, settings, now, start, end, clients)
@@ -80,11 +85,13 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
 
 def found(store: Store, job: str, settings: dict, question: str, start: float | None = None,
           end: float | None = None, clients: Collection[str] | None = None, limit: int = GIVEN,
-          after: str | None = None) -> dict:
-    """The answer of `search`: `places` and `next` (`text_search.search`), and `reading` for the
-    stretch or, without one, for all that was ever recorded."""
-    return {**text_search.search(store, job, question, start, end, clients, limit, after),
-            "reading": text_search.reading(store, job, settings, start, end, clients)}
+          after: str | None = None, app: str | None = None) -> dict:
+    """The answer of `search`: `places` and `next` (`text_search.search`), `reading` for the stretch
+    or, without one, for all that was ever recorded, and `application` where there is an `app`."""
+    return {**text_search.search(store, job, question, start, end, clients, limit, after, app),
+            "reading": text_search.reading(store, job, settings, start, end, clients,
+                                           windows=app is not None),
+            **({} if app is None else {"application": app})}
 
 
 def told(store: Store, job: str, settings: dict, start: float, end: float, now: float,

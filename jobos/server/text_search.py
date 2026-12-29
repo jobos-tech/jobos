@@ -20,6 +20,9 @@ What they rest on:
   recording that has one of the words nowhere, that is not read or was given up, at a time that was
   deleted, and where no recording begins within `ring.LATE_SECONDS` after one that ended. A picture
   that still waits for its reading ends nothing (`_places`).
+- Asked for an *application*, the search takes a picture that was taken while another one was in
+  front for one that lacks the words. That is told by the log of the windows (`front`), so of a time
+  without a log nothing is found (`_while`).
 - A *computer* is all its pairings, under the one that stands for it (`timeline.computers`).
 
 Each pairing is gone through from its newest recording back, and no farther than the answer needs.
@@ -33,14 +36,15 @@ first moment up to its last, which is not part of it. No function here reads a c
 
 from __future__ import annotations
 
+import functools
 import heapq
 import itertools
 import math
 import re
-from typing import Collection, Iterable, Iterator
+from typing import Callable, Collection, Iterable, Iterator
 
 from jobos import ring
-from jobos.server import (digest, engines, meetings, notes, screen_text, text_engines,
+from jobos.server import (digest, engines, front, meetings, notes, screen_text, text_engines,
                           timeline, transcribe)
 from jobos.server.screen_text import DAY, REACH, Texts
 from jobos.server.store import Client, Store
@@ -82,7 +86,7 @@ class TextError(Exception):
 
 def search(store: Store, job: str, question: str, start: float | None = None,
            end: float | None = None, clients: Collection[str] | None = None, limit: int = GIVEN,
-           after: str | None = None) -> dict:
+           after: str | None = None, app: str | None = None) -> dict:
     """The places at which every word of `question` stood on a screen of the job, the newest first
     and `limit` of them at the most.
 
@@ -90,7 +94,8 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     the search of the notes compares them (`notes.compared`), and a word is found inside of a longer
     one. The mark that stands in the place of something secret has none (`screen_text.searched`).
     `start` and `end` narrow the search to the pictures whose stretches hold a moment between the
-    two, and `clients` to these pairings.
+    two, `clients` to these pairings, and `app` to the pictures that were taken while an
+    application with that in its name was in front.
 
     `places` has for each place
 
@@ -115,12 +120,15 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     """
     words = looked_for(question)
     begun = _begun(after)
+    if app is not None:
+        front.named((), app)        # refuses one without a letter, also where nothing is searched
     first, last = (-math.inf if start is None else start), (math.inf if end is None else end)
     paired = [client for client in store.clients() if client.job == job]
     stands, gone = timeline.computers(paired), deleted(store, job)
     found = heapq.merge(
         *(_places(store.screen_text, client.id, words, first,
-                  min(last, begun.get(client.id, math.inf)), gone.get(client.id, []))
+                  min(last, begun.get(client.id, math.inf)), gone.get(client.id, []),
+                  None if app is None else _while(store.front, client.id, app))
           for client in paired if clients is None or client.id in clients),
         key=lambda place: (-place["to"], place["client"]))
     # Whether there is an older one is told by the one after the last that is given.
@@ -136,7 +144,8 @@ def search(store: Store, job: str, question: str, start: float | None = None,
 
 
 def reading(store: Store, job: str, settings: dict, start: float | None = None,
-            end: float | None = None, clients: Collection[str] | None = None) -> dict:
+            end: float | None = None, clients: Collection[str] | None = None,
+            windows: bool = False) -> dict:
     """What the stretch from `start` to `end` holds of the screens of a job, or all that was ever
     recorded where neither is given. `clients` narrows it to these pairings.
 
@@ -150,12 +159,17 @@ def reading(store: Store, job: str, settings: dict, start: float | None = None,
     in the order of time and cut to what was asked (`_held`). `read_from` and `read_to` are the
     first and the last moment that was read whole or in part, None where nothing was. What is
     missing between the two, the lists say.
+
+    With `windows` each computer has one more such list, `unnoted`: what was recorded and has no log
+    of the windows (`_unnoted`).
     """
     state = store.screen_text.state()
     skipped = text_engines.skipped(settings, store.clients())
     computers = []
     for computer, pairings in _computers(store, job, clients):
         held = _held(store, job, pairings, start, end)
+        if windows:
+            held["unnoted"] = _unnoted(store.front, pairings, held["recorded"])
         read = [*held["read"], *held["in_part"]]
         computers.append({"client": computer.id, "skipped": computer.id in skipped, **held,
                           "read_from": min((begins for begins, _ in read), default=None),
@@ -166,10 +180,12 @@ def reading(store: Store, job: str, settings: dict, start: float | None = None,
 
 
 def progress(store: Store, job: str, settings: dict, now: float, start: float | None = None,
-             end: float | None = None, clients: Collection[str] | None = None) -> dict:
+             end: float | None = None, clients: Collection[str] | None = None,
+             windows: bool = False) -> dict:
     """How far the reading of a stretch is, in numbers: `reading` for the stretch, and `computers`,
     each with `client` and how many of its picture recordings there are. Where neither `start` nor
-    `end` is given, it is about the days that are read by themselves, up to `now`.
+    `end` is given, it is about the days that are read by themselves, up to `now`. `windows` is for
+    `reading`.
 
     `recordings` is all of them, and each is one of `read`, `in_part`, `waiting`, `passed_over` and
     `failed`. One is passed over that is not read and will not be: it began longer ago than
@@ -194,7 +210,8 @@ def progress(store: Store, job: str, settings: dict, now: float, start: float | 
             numbers[state] += 1
             numbers["wordless"] += one["wordless"]
         computers.append({"client": computer.id, **numbers})
-    return {"reading": reading(store, job, settings, start, end, clients), "computers": computers}
+    return {"reading": reading(store, job, settings, start, end, clients, windows),
+            "computers": computers}
 
 
 def asked(store: Store, job: str, settings: dict, start: float, end: float, now: float,
@@ -348,6 +365,18 @@ def _held(store: Store, job: str, pairings: list[str], start: float | None,
             for name, stretches in held.items()}
 
 
+def _unnoted(log: front.Front, pairings: list[str],
+             recorded: list[list[float]]) -> list[list[float]]:
+    """What of these stretches of one computer has no log of its windows. A file of the log ends
+    with its last write and the next one begins a moment later, and neither does so with its
+    recording: no more than `ring.LATE_SECONDS` without a log are none."""
+    if not recorded:
+        return []
+    noted = _joined(log.noted(pairings, recorded[0][0], recorded[-1][1]))
+    return [[begins, ends] for begins, ends in _without(recorded, noted)
+            if ends - begins > ring.LATE_SECONDS]
+
+
 def _joined(stretches: Iterable[tuple[int, int]]) -> list[list[int]]:
     """These stretches, which come by where they begin, with those as one that overlap or lie no
     more than `ring.LATE_SECONDS` apart."""
@@ -405,10 +434,28 @@ def _shown(texts: Texts, job: str, place: dict, words: list[str], pairings: list
 
 # The places of one pairing
 
+def _while(log: front.Front, client: str, app: str) -> Callable[[dict, dict], bool]:
+    """A function that says of a recording of a pairing and one of its pictures whether an
+    application with `app` in its name was in front when the picture was taken."""
+
+    @functools.lru_cache(maxsize=2)     # Where two recordings overlap, their pictures take turns.
+    def windows(start: float, end: float) -> list[dict]:
+        # The log goes into a new file when the recording does. What lies between two files is told
+        # by the windows on both sides (`front.joined`), so both are asked for.
+        return front.named(log.between([client], start - ring.LATE_SECONDS,
+                                       end + ring.LATE_SECONDS), app)
+
+    return lambda recording, picture: any(
+        window["start"] <= picture["at"] < window["until"]
+        for window in windows(recording["start"], recording["end"]))
+
+
 def _places(texts: Texts, client: str, words: list[str], first: float, until: float,
-            gone: list[tuple[int, int]]) -> Iterator[dict]:
+            gone: list[tuple[int, int]],
+            counts: Callable[[dict, dict], bool] | None = None) -> Iterator[dict]:
     """The places of a pairing between `first` and `until`, the newest first. Each has `picture`,
-    its last one, and the `size` of that, beside `client`, `from` and `to`."""
+    its last one, and the `size` of that, beside `client`, `from` and `to`. A picture of which
+    `counts` says no is one that lacks the words."""
     place = None
     rows = _rows(texts, client, words, first, until)
     for recording, picture in _backward(_opened(texts, client, rows, gone), until):
@@ -418,7 +465,8 @@ def _places(texts: Texts, client: str, words: list[str], first: float, until: fl
             continue
         # One whose reading failed has no line, and so it lacks every word.
         shown = screen_text.searched("\n".join(line["text"] for line in picture["lines"]))
-        there = all(word in shown for word in words)
+        there = all(word in shown for word in words) and (
+            counts is None or counts(recording, picture))
         if place is not None and not (there and recording["run"] == place["run"]):
             yield place
             place = None
