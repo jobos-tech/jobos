@@ -243,7 +243,7 @@ def _replies(given: dict) -> list[tuple[str, str]]:
 
 
 def _whom(given: Any, what: str) -> str:
-    """The name of somebody for whom the person waits."""
+    """The name of somebody for whom the person waits, or the refusal of what is none."""
     name = given.strip() if isinstance(given, str) else ""
     if not 1 <= len(name) <= NAME or any(       # half of a pair of signs is `Cs`
             unicodedata.category(sign) in ("Cc", "Cs", "Zl", "Zp") for sign in name):
@@ -273,20 +273,25 @@ def _as_they_are(db, task, newest: str) -> str:
     return hashlib.sha256(json.dumps([tuple(row) for row in rows]).encode()).hexdigest()[:12]
 
 
+def _found(store, job: str, number: int | str):
+    """The task of that number, as `Tasks` reads it, or the refusal of a number that is none. An
+    address can have anything in the place of its number, so the sentence does not repeat that."""
+    try:
+        return store.tasks._found(job, number)
+    except tasks.TasksError:
+        which = f"task {number}" if isinstance(number, int) else "task of that number"
+        raise Refused(404, "no_task", f"This job has no {which}.") from None
+
+
 def _hold(store, db, job: str, asked: dict) -> list:
     """The tasks of a request as they stand now, the one whose message is the oldest first, and
     behind them the one that is the same thing: the first two checks."""
-    def one(number: int):
-        try:
-            return store.tasks._found(job, number)
-        except tasks.TasksError:
-            raise Refused(404, "no_task", f"This job has no task {number}.") from None
-
-    found = sorted(map(one, asked["tasks"]), key=lambda task: (task["message"], task["id"]))
+    found = sorted((_found(store, job, number) for number in asked["tasks"]),
+                   key=lambda task: (task["message"], task["id"]))
     if asked["outcome"] in _JOINED and len({_place(task) for task in found}) > 1:
         raise _bad("One result is for tasks of one chat, and these are of several")
     if asked["same_as"] is not None:
-        found.append(one(asked["same_as"]))
+        found.append(_found(store, job, asked["same_as"]))
     by_pass = asked["writer"] == "pass"
     for task in found:
         if task["state"] == "closed" and (by_pass or asked["outcome"] != "open"):
@@ -520,7 +525,7 @@ def _end(kept, db, task, asked: dict, rows: list[dict], now: float) -> None:
     elif outcome == "waiting":
         kept.wait(db, task, asked["whom"], now, program)
     elif outcome == "taken":
-        kept.put(db, task["id"], "working", now)
+        kept.put(db, task["id"], "working", now, **tasks.brought_back(task))
     else:
         if asked["say"]:
             db.execute("UPDATE tasks SET note = ? WHERE id = ?", (asked["say"], task["id"]))
@@ -530,6 +535,45 @@ def _end(kept, db, task, asked: dict, rows: list[dict], now: float) -> None:
         kept.put(db, task["id"], "closed", now, **({} if asked["writer"] == "pass" else
                                                    {"why": why}))
         changes.made(db, now, program, "task_closed", task["job"], str(task["id"]))
+
+
+# What the person says of a task themselves.
+
+def wait(store, job: str, task: int | str, whom: str, now: float, way: str) -> dict:
+    """Have the person wait for the answer of `whom` in a task, from whatever state. -> the task, as
+    the list gives it.
+
+    `way` is the way by which the request came, as the record of changes names it. Refused are 400
+    `bad_request`, where `whom` is no line of 1 to `NAME` characters, and 404 `no_task`.
+    """
+    name = _whom(whom, "`whom`")
+    with store.transaction() as db:
+        store.tasks.wait(db, _found(store, job, task), name, now, way)
+        return tasks._task(_found(store, job, task))
+
+
+def wrong(store, job: str, task: int | str, now: float, way: str) -> dict:
+    """Keep that the person called the reply to a task wrong. -> the task, as the list gives it.
+
+    That is the reply that was written last: of several to choose from the one that they sent, and
+    all of them where they sent none. A task that is part of another one has the reply of that one.
+    Nothing else changes with it, and a second time changes nothing. Refused are 404 `no_task`, and
+    409 `not_allowed` where the task never had a reply.
+    """
+    with store.transaction() as db:
+        row = _found(store, job, task)
+        leads = row["part_of"] or row["id"]
+        last = db.execute("SELECT id, state, wrong_at FROM drafts WHERE task = ?1 AND round = "
+                          "(SELECT MAX(round) FROM drafts WHERE task = ?1)", (leads,)).fetchall()
+        if not last:
+            raise Refused(409, "not_allowed",
+                          f"Task {row['id']} never had a reply that could be wrong.")
+        meant = [draft for draft in last if draft["state"] == "sent"] or last
+        if any(draft["wrong_at"] is None for draft in meant):
+            db.executemany("UPDATE drafts SET wrong_at = ? WHERE id = ?",
+                           [(now, draft["id"]) for draft in meant])
+            changes.made(db, now, way, "draft_wrong", job, str(leads))
+        return tasks._task(row)
 
 
 # Asking.

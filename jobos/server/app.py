@@ -68,6 +68,12 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/tasks/<id>/mine
                                               make a task the person's own, also one that was
                                               set aside or closed
+    POST /v1/owner/jobs/<job>/tasks/<id>/wait
+                                              have the person wait for somebody's answer
+    POST /v1/owner/jobs/<job>/tasks/<id>/wrong
+                                              say that the reply to it was wrong
+    POST /v1/owner/jobs/<job>/drafts/forget   take out the words of the replies to one task, or of
+                                              every reply
     POST /v1/owner/jobs/<job>/tasks/<id>/chat
                                               say which messages of its conversation are meant
                                               for the person

@@ -1,5 +1,5 @@
-"""Stand-ins for the functions of `jobos.server.rests` that `jobos.server.drafts` asks, where the
-module does not have them. What they answer is made of the records of the test."""
+"""Stand-ins for the functions of `jobos.server.rests` and of `jobos.server.forgetting` that a reply
+needs, where the modules do not have them. What they answer is made of the records of the test."""
 
 from jobos.server import scrub
 
@@ -14,6 +14,14 @@ def loose(text, texts):
 
 def holds_a_secret(text):
     return scrub.cleaned([text]) != [text]
+
+
+def forget(store, job, task, now, way):
+    """Take out the words of the replies to one task, or of every one. -> of how many."""
+    with store.transaction() as db:
+        return db.execute("UPDATE drafts SET text = '', gone_at = ?1 WHERE job = ?2 AND "
+                          "gone_at IS NULL AND (?3 IS NULL OR task = ?3)",
+                          (now, job, task)).rowcount
 
 
 def given(store, root, job, tasks, by):

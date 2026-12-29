@@ -5,11 +5,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.server import clock, drafts, rests
+from jobos.server import clock, drafts, forgetting, rests
 from jobos.server.refused import Refused
 from jobos.server.store import Store
 from tests import replies_stand_in
-from tests.test_server_tasks import CHAT, SINCE, Clock, delivery, read, said
+from tests.test_server_tasks import CHAT, SINCE, Clock, delivery, own, read, said
 
 ASKED = "Did the count of the north shelves include the returns?"
 REPLY = "No, the returns are counted apart from Monday on."
@@ -18,10 +18,11 @@ TABLES = ("tasks", "drafts", "draft_sources", "changes")
 
 
 def with_the_others(case):
-    """Put stand-ins into the place of what `drafts` asks and this JobOS does not have."""
-    for name in ("loose", "holds_a_secret", "given"):
-        if not hasattr(rests, name):
-            patch = mock.patch.object(rests, name, getattr(replies_stand_in, name), create=True)
+    """Put stand-ins into the place of what the replies need and this JobOS does not have."""
+    for module, name in ((rests, "loose"), (rests, "holds_a_secret"), (rests, "given"),
+                         (forgetting, "forget")):
+        if not hasattr(module, name):
+            patch = mock.patch.object(module, name, getattr(replies_stand_in, name), create=True)
             patch.start()
             case.addCleanup(patch.stop)
 
@@ -45,6 +46,11 @@ class RepliesCase(unittest.TestCase):
     def deliver(self, *messages, job="acme", **more):
         """What a pass read of one chat."""
         return self.tasks.file(job, "c_1", delivery(read(*messages, **more)))
+
+    def sends(self, text, chat=CHAT, **more):
+        """The person writes a message in a chat a minute later, and the reader reads it."""
+        self.clock.now += 60
+        return self.deliver(own(int(self.clock.now * 1000) - SINCE, text, **more), chat=chat)
 
     def filed(self, number=5, text=ASKED, job="acme", chat=CHAT, **more):
         """The number of the task of a message that somebody else sent."""

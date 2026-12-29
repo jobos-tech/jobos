@@ -140,7 +140,10 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/close"), ("why",),
            ({"why": "dismissed"}, {"why": "done"})),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/mine"), (), ({},)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/wait"), ("whom",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/wrong"), (), ({},)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/chat"), ("follow",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/drafts/forget"), ("task", "all")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/settings"), ("revision", "settings")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/variables"),
            ("environment", "name", "value", "description", "revision"), most=96 * 1024),
@@ -164,8 +167,9 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/reads/clear"), (), ({},)),
 )
 """What a page key that may change something can ask, each with `POST`: a task is dismissed, is
-done or is made the person's own, the person says which messages of its chat are meant for them,
-settings of a job are set or cleared, a variable of a job is set or removed, statements of its
+done, is made the person's own or waits for somebody, its reply is called wrong, the words of
+replies are forgotten, the person says which messages of its chat are meant for them, settings of
+a job are set or cleared, a variable of a job is set or removed, statements of its
 memory are accepted, corrected, withdrawn and brought back, a download is asked for, canceled or
 deleted, and the list of what agents have read is cleared. No statement is added there and none
 removed. The pieces of work of a job are changed, joined and taken apart, and time is put into them

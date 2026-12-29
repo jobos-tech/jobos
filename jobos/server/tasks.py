@@ -1070,16 +1070,16 @@ class Tasks:
         """`mine` within the transaction of the caller. Without `keep` it is not the person who
         brings a task back, and what they write in its chat can take it off the list again."""
         if task["state"] != "yours":
-            back = {"kept": 1} if keep and task["state"] in ("aside", "closed") else {}
-            self.put(db, task["id"], "yours", at, **back)
+            self.put(db, task["id"], "yours", at, **(brought_back(task) if keep else {}))
             changes.made(db, at, way, "task_taken", task["job"], str(task["id"]))
 
     def wait(self, db, task: sqlite3.Row, whom: str, at: float, way: str) -> None:
         """Have the person wait for the answer of `whom` in a task, from whatever state, within the
-        transaction of the caller. It leaves a line in the record of what was changed, as in
-        `close`. A task that waits for the same one already stays as it is and leaves none."""
+        transaction of the caller. One that was off the list is `kept`, and it leaves a line in the
+        record of what was changed, both as in `mine`. A task that waits for the same one already
+        stays as it is and leaves none."""
         if (task["state"], task["whom"]) != ("waiting", whom):
-            self.put(db, task["id"], "waiting", at, whom=whom)
+            self.put(db, task["id"], "waiting", at, whom=whom, **brought_back(task))
             changes.made(db, at, way, "task_waiting", task["job"], str(task["id"]))
 
     def join(self, db, first: int, others: list[int], at: float) -> None:
@@ -1371,6 +1371,12 @@ class Tasks:
         if not rows:
             raise TasksError("not_found", "this job has no task of that number")
         return rows[0]
+
+
+def brought_back(task: sqlite3.Row) -> dict:
+    """What `Tasks.put` writes of a task beside its state where the person puts it on the list
+    again: `kept`, if it was off it."""
+    return {"kept": 1} if task["state"] in ("aside", "closed") else {}
 
 
 def _task(row: sqlite3.Row) -> dict:

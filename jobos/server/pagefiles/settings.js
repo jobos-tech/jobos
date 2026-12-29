@@ -33,6 +33,8 @@ const CHANGED = {
   task_taken: "took the task {}",
   task_waiting: "put the task {} to wait for somebody",
   task_chat: "set what counts in the chat of the task {}",
+  draft_wrong: "called the reply to the task {} wrong",
+  drafts_forgotten: "forgot the words of {} replies",
   setting_set: "set {}",
   setting_cleared: "cleared {}",
   variable_added: "added the variable {}",

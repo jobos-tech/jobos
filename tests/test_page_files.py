@@ -302,6 +302,8 @@ class Files(unittest.TestCase):
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
+            "/v1/owner/jobs/acme/tasks/12/wait", "/v1/owner/jobs/acme/tasks/12/wrong",
+            "/v1/owner/jobs/acme/drafts/forget",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}

@@ -36,6 +36,12 @@ through its tools. It asks at the owner's addresses, behind the listener's gate 
                                                  done, `{"why", "note"}` (`Tasks.close`)
     POST /v1/owner/jobs/<job>/tasks/<id>/mine    make a task the person's own, also one that
                                                  was set aside or closed, `{}` (`Tasks.mine`)
+    POST /v1/owner/jobs/<job>/tasks/<id>/wait    have the person wait for somebody's answer,
+                                                 `{"whom"}` (`drafts.wait`)
+    POST /v1/owner/jobs/<job>/tasks/<id>/wrong   say that its reply was wrong, `{}` (`drafts.wrong`)
+    POST /v1/owner/jobs/<job>/drafts/forget      take out the words of the replies to one task,
+                                                 `{"task"}`, or of every one, `{"all": true}`. The
+                                                 answer says how many (`forgetting.forget`)
     POST /v1/owner/jobs/<job>/tasks/<id>/chat    say which messages of its conversation are
                                                  meant for the person, `{"follow"}`
                                                  (`Tasks.follow`)
@@ -62,7 +68,8 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs
 
-from jobos.server import clock, drafts, tasks
+from jobos.server import clock, drafts, forgetting, tasks
+from jobos.server.refused import Refused
 
 PASS_BYTES = 4 * 1024 ** 2
 """The most bytes a delivery holds. A longer one is refused before any of it is read. A
@@ -76,12 +83,14 @@ another number."""
 _TASKS = re.compile(r"/v1/owner/jobs/([^/]+)/tasks")
 _TASK = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)")
 _SETTLE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/settle")
-_CHANGE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)/(draft|close|mine|chat|card)")
+_FORGET = re.compile(r"/v1/owner/jobs/([^/]+)/drafts/forget")
+_CHANGE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)/"
+                     r"(draft|close|mine|wait|wrong|chat|card)")
 _READER = re.compile(r"/v1/owner/jobs/([^/]+)/reader")
 
 # The keys that the body of each request that changes a task may hold.
-_KEYS = {"draft": ("text",), "close": ("why", "note"), "mine": (), "chat": ("follow",),
-         "card": ("card", "state", "note")}
+_KEYS = {"draft": ("text",), "close": ("why", "note"), "mine": (), "wait": ("whom",),
+         "wrong": (), "chat": ("follow",), "card": ("card", "state", "note")}
 
 
 def plan(handler, client, query: str) -> tuple[int, dict]:
@@ -135,6 +144,11 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         job = store.job(match.group(1))["slug"]
         return 200, drafts.settle(store, handler.service.archive.root, job, handler._json(),
                                   clock.of(store, job), store.clock())
+    match = _FORGET.fullmatch(path)
+    if method == "POST" and match:
+        job = store.job(match.group(1))["slug"]
+        return 200, {"forgotten": forgetting.forget(store, job, _forgets(handler._json()),
+                                                    store.clock(), handler.way)}
     match = _CHANGE.fullmatch(path)
     if method == "POST" and match:
         change = match.group(3)
@@ -147,6 +161,12 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
                                             body.get("note", ""), handler.way)}
         if change == "mine":
             return 200, {"task": kept.mine(job, identifier, handler.way)}
+        if change == "wait":
+            return 200, {"task": drafts.wait(store, job, identifier, body.get("whom"),
+                                             store.clock(), handler.way)}
+        if change == "wrong":
+            return 200, {"task": drafts.wrong(store, job, identifier, store.clock(),
+                                              handler.way)}
         if change == "chat":
             # Without the key it is not the same as with null, which takes the word back.
             return 200, {"task": kept.follow(job, identifier, body.get("follow", ""),
@@ -166,6 +186,17 @@ def _body(handler, named: tuple) -> dict:
                                               f"{', '.join(named) or 'no key'} "
                                               f"and not: {', '.join(others)}")
     return body
+
+
+def _forgets(body: dict) -> int | None:
+    """Of which task the words of the replies are to be taken out, and None for every one."""
+    [(what, which)] = body.items() if len(body) == 1 else [("", None)]
+    if what == "task" and type(which) is int:
+        return which
+    if what == "all" and which is True:
+        return None
+    raise Refused(400, "bad_request", 'The words are forgotten of one task, `{"task": 12}`, or of '
+                                      'every one, `{"all": true}`.')
 
 
 def _events(query: str) -> int:
