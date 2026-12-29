@@ -287,8 +287,8 @@ def _connection() -> http.client.HTTPSConnection:
 
 def _newest() -> tuple[str, float] | None:
     """Ask GitHub for the newest commit of the main branch and return it with the moment at which it
-    was made. None where no answer comes that has both, each in the form in which GitHub writes it:
-    both are shown to a person, so nothing else of an answer goes any further.
+    was made. None where no answer comes that has both, each in the form in which GitHub writes it.
+    So no text of somebody else's server goes any further.
 
     The request has a line that names what is asked for, the name of the host, `HEADERS`, and one
     that says that the answer is to come as it is, which Python adds to every request."""

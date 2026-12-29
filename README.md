@@ -58,6 +58,8 @@ This says what will be recorded and how to stop it. Then it asks:
   with the others.
 - **Should JobOS start now, and at every login?** It asks this twice: for the program that keeps
   the recordings, and for the one that records.
+- **May JobOS ask GitHub daily for a newer one?** This comes at the very end, and the request says
+  nothing about you ([What JobOS asks GitHub](docs/privacy.md#what-jobos-asks-github)).
 
 On macOS, and on a Linux desktop with Wayland, the system asks you as well, and nothing is recorded
 before you allow it there.

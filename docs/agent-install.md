@@ -3,8 +3,7 @@
 The makers of JobOS wrote this file for a coding agent that was asked to install JobOS. If you are
 that agent, follow the steps in their order. Whoever asked you is called the person here. JobOS
 records the screen and the sound of their computer, so some of the steps are theirs and not yours.
-If you are the person, this is what your agent reads. The [guide](README.md) is for you, and it
-has every command that stands here.
+If you are the person, the [guide](README.md) is for you, and it has every command of this file.
 
 Run the commands on the computer that is to be recorded, under the account of the person at its
 screen. Where one fails, show the person its whole answer. Do not work around it with a command, a
@@ -37,8 +36,7 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
    hours of a Linux desktop can come to three gigabytes of video, and JobOS takes no recording that
    would leave less than 5 gigabytes free.
 4. Find out whether there is a `jobos` command already. If `jobos --version` answers, stop and ask
-   the person what they want: the guide says how to
-   [bring JobOS up to date](update.md#bringing-jobos-up-to-date).
+   the person what they want: the guide says how to [bring JobOS up to date](update.md).
 
 ## 2. Say what is recorded, and ask
 
@@ -50,10 +48,10 @@ Tell the person this, in their own language:
 > JobOS has no service of its own, and nothing in it sends data to anyone but that server. The
 > connection is not encrypted yet: the server speaks plain HTTP.
 
-The guide says more under [What is recorded, and where it
-goes](privacy.md#what-is-recorded-and-where-it-goes). Add that the setup below makes this computer
-its own server, so the recordings stay on it until the person deletes them, and that JobOS starts at
-every login. The missing encryption matters where the server is another computer.
+The guide says more under [What is recorded, and where it goes](privacy.md). Add that the setup
+below makes this computer its own server, so the recordings stay on it until the person deletes
+them, and that JobOS starts at every login. The missing encryption matters where the server is
+another computer.
 
 Then ask, and wait for the answers:
 
@@ -144,6 +142,8 @@ Tell the person this, and you are done:
 - `jobos uninstall` removes JobOS again ([Removing JobOS](install.md#removing-jobos)). They run it,
   because it asks about their recordings. If you run it for them one day, `jobos uninstall --yes`
   keeps their data: tell them where that lies, which `jobos paths` names, and delete none of it.
+- `jobos update` brings JobOS up to date. JobOS can ask GitHub once a day whether there is a newer
+  one. The setup has left that off: run `jobos update --look on` if the person agrees to it.
 - No agent uses the recordings yet. What such an agent reads goes to the provider of its model. If
   the person asks for one, the guide says how for
   [Hermes](agents.md#giving-a-hermes-agent-the-recordings) and for

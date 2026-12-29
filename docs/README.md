@@ -5,7 +5,8 @@ first hour is like. The guide has everything else, a page for each topic:
 
 - [Installing JobOS](install.md): what a computer needs, the install lines, and removing it
 - [Setting a computer up](setup.md): the first run, starting at login, and more computers
-- [Bringing JobOS up to date](update.md): `jobos update`, and the way back to the older JobOS
+- [Bringing JobOS up to date](update.md): `jobos update`, being told of a newer JobOS, and the way
+  back to the older one
 - [Looking at a day](page.md): the page on which you see a day, play it and save a part of it
 - [Meetings and transcripts](meetings.md): how a meeting is found, and what was said in it
 - [The words on the screens](screen-words.md): finding again when something stood on a screen

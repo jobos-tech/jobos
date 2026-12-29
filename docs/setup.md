@@ -58,9 +58,14 @@ about your terminal instead.
 Then the setup says what the recorder is doing, as `jobos client status` does. Where the recorder
 starts at login, [JobOS's icon](icon.md) comes next. The setup says where the icon is, or what a
 Linux desktop lacks for it, and on a Mac where macOS asks whether JobOS may give notifications
-([macOS asks first](icon.md#macos-asks-first)). It ends with whether this computer records now, and
-why where it does not, with what starts at login, and with the commands you may need afterward,
-among them `jobos server timeline` and `jobos server page` for the server's computer.
+([macOS asks first](icon.md#macos-asks-first)). Then it sums up whether this computer records now,
+and why where it does not, what starts at login, and the commands you may need afterward, among
+them `jobos server timeline` and `jobos server page` for the server's computer.
+
+One question comes last: whether JobOS may ask GitHub once a day for a newer one ([Being told of a
+newer JobOS](update.md#being-told-of-a-newer-jobos)). Enter is a yes. The computer is set up by
+then, also where you leave the question with Ctrl-C. With `--yes`, or where nobody can answer,
+JobOS does not ask GitHub, and the setup names the command that has it do so.
 
 A computer that is paired already stays paired as it is. Where its recorder does not run, the setup
 says so and takes the steps that start one: what the recorder needs, the question whether to start

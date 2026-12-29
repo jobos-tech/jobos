@@ -14,7 +14,8 @@ tried. On macOS a display that sleeps counts as a locked screen. A recorder whos
 capture module of a package records what that module was made for, and the module decides whether
 somebody has to be logged in for it. The recordings go to the server the computer is paired with and
 to nowhere else: JobOS has no service of its own, and nothing in it sends data to anyone but that
-server.
+server. If you have agreed to it, JobOS also asks GitHub once a day whether there is a newer one,
+and that request holds nothing about you ([What JobOS asks GitHub](#what-jobos-asks-github)).
 
 On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
 the start, and so is every application that you name. [What is left out of the
@@ -590,3 +591,29 @@ The words of the screens in a deleted stretch, recordings of an earlier day and 
 several computers have not been tried, and neither has the command on Windows, where another
 program can have a recording open. With Xfce, on Debian 13, both commands were tried before their
 last changes and not since.
+
+## What JobOS asks GitHub
+
+JobOS does not look for a newer version of itself until you have agreed to it. `jobos setup` asks
+you at its end, and `jobos update` does if you have not answered yet. After a yes, the server or
+the recorder of the computer asks GitHub, where JobOS is published, for the newest commit of
+JobOS. It does that once a day at most, over an encrypted connection, and this is the whole
+request:
+
+```
+GET /repos/jobos-tech/jobos/commits?sha=main&per_page=1 HTTP/1.1
+Host: api.github.com
+Accept-Encoding: identity
+User-Agent: jobos
+Accept: application/vnd.github+json
+```
+
+Every JobOS sends the same five lines. They name neither you nor the computer, its system, the
+installed version or a job. GitHub learns what every site learns that is asked for something, which
+is the network address that the request comes from and the time, and that a program named `jobos`
+asks. Your computer compares the answer with the JobOS that is installed there, and tells nobody
+what came of it.
+
+`jobos update --look off` ends this, and `jobos update --look` says whether JobOS looks and when it
+last did ([Being told of a newer JobOS](update.md#being-told-of-a-newer-jobos)). The install line
+and `jobos update` fetch JobOS from GitHub as well, each time that you run one of them.

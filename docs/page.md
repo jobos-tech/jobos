@@ -226,7 +226,9 @@ last twelve hours are shown, a few words stand behind the name of a computer on 
 does not record, such as `studio · paused now`. They are about now and do not say why an earlier
 stretch was not recorded. Nothing can be changed in this view. It has commands to copy instead: one
 that pauses the recording or lets it go on, to be typed on that computer, one that ends its pairing,
-and one that pairs another computer.
+and one that pairs another computer. The last line of the view says when there is a newer JobOS
+than the one on the server's computer, and has the command that brings it ([Being told of a newer
+JobOS](update.md#being-told-of-a-newer-jobos)).
 
 The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and
 ends when the server starts again; `jobos server page` then prints a new address. Opened in a tab

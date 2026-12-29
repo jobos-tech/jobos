@@ -2,8 +2,9 @@
 
 [All pages of the guide](README.md)
 
-This page is for whoever has JobOS already. After it you can bring it up to date, see which version
-is installed and which one runs, and go back to the older JobOS with a copy of its records.
+This page is for whoever has JobOS already. After it you can bring it up to date, have it tell you
+[when there is a newer one](#being-told-of-a-newer-jobos), see which version is installed and which
+one runs, and go back to the older JobOS with a copy of its records.
 
 ```
 jobos update
@@ -211,3 +212,42 @@ another Python than JobOS runs on. uv then removes the installation in part and 
 command is left, and a recorder that still runs records nothing. The way out is to end both, as the
 `pythonw.exe` tasks in Task Manager where the `jobos` command no longer answers, and to run the
 install line again, which then installs JobOS anew.
+
+## Being told of a newer JobOS
+
+JobOS can look once a day whether there is a newer one. It asks you before it does: `jobos setup`
+at its end, and `jobos update` at its end if you have not answered yet. Enter is a yes. Neither
+asks without a terminal, as where an agent runs it, and JobOS does not look then. After a yes, the
+server or the recorder asks GitHub for the newest commit while it runs ([What JobOS asks
+GitHub](privacy.md#what-jobos-asks-github)). If that is another one than you have, `jobos client
+status` ends with
+
+```
+There is a newer JobOS, from 30 December. `jobos update` brings it.
+```
+
+and the view Computers of [the server's page](page.md) says the same of the JobOS on the server's
+computer. The line is gone after the update. No notification comes, and JobOS never brings itself
+up to date.
+
+`jobos update --look` says whether JobOS looks, when it last did and what came of it, and updates
+nothing. `jobos update --look on` and `jobos update --look off` switch it. If you want to stay with
+the JobOS that you have, `off` ends the line as well.
+
+Only a JobOS from the archive of the main branch looks, which is what the install line brings. To
+one from a clone, from another address or from the archive of one commit `jobos update` brings what
+that place has, which need not be the newest commit. Such a one does not look, and `jobos update
+--look` says why. So you are told of no newer JobOS after you have gone back to an older one as
+above.
+
+A look that gets no answer holds nothing up, and the next one comes a day later. After a week
+without an answer the status ends with
+
+```
+JobOS has not been able to find out since 30 December whether there is a newer one: `jobos update` tries it in another way.
+```
+
+The other way is uv, which goes through a proxy where one is set. The look does not, so it gets no
+answer in a network that has no other way out. On Windows there can be a second reason: Windows
+fetches the root certificate that it takes for GitHub's when one of its own programs first needs
+it, as `winget` does when it installs ffmpeg. Until then the look gets no answer.
