@@ -17,7 +17,9 @@ each computer, on which you see what was recorded, where the computer played sou
 meetings there were, the screen at any moment, the recording played from there with its sound, and
 the transcript of a meeting beside the player ([Meetings and
 transcripts](meetings.md#meetings-and-transcripts)). Search finds when words stood on a screen or
-were said in a meeting. Tasks shows what awaits your answer. Environment
+were said in a meeting. Tasks shows what awaits your answer. Memory lists what was decided, promised
+and left open in the job ([What was decided and
+promised](memory.md#what-was-decided-and-promised)). Environment
 variables lists the variables of the job, shows a value when you ask for it, and lets you change
 them ([The variables of a job](job.md#the-variables-of-a-job)). AI usage shows what the models of the
 job's agent took, for each day or hour ([What the agent's models
@@ -150,6 +152,30 @@ in front. Where the last delivery of a reader failed, the page says so with the 
 until the reader of a computer has delivered for that job, it says there `Nothing is read for this
 job yet: no reader has delivered its chats.`
 
+Memory lists the statements of the job, the newest first, under the days and the meetings or
+documents that they are from. Each says in one sentence what was decided or promised, or what is
+left open. "The quote" under it opens the words that it rests on: for a meeting with the side on
+which they were heard, and for a document with the text around them. A statement that was written
+down for a day has no quote. The time beside a statement from a meeting leads to that moment on the
+timeline, with the screen and the transcript. JobOS has checked that the words stand in the source,
+and nothing else. Whether the sentence follows from them, only a person can say. So one that an
+agent wrote has the word Unread before it until you press Accept. Where several are unread, the
+button beside a day, a meeting or a document accepts all of those below it.
+
+Correct changes the text of a statement and whose it is, and accepts it with that. What it said
+before stays under "The earlier wordings". Withdraw does not ask, because nothing is lost by it: the
+statement stands there with the button Bring back until the list is loaded again, and the box "Also
+withdrawn ones" lists it after that. While you type into the field Find words, the list goes by what
+stands there, and at once after Enter. The words are looked for in the statements, in their quotes
+and in the names of whose they are, and in the facts among the job's notes
+([Notes](notes.md#notes-what-is-known-about-a-job)). What you type there is not in the address
+either, and the server writes it into no log.
+
+To take some of the statements into a chat, tick "For the chat" beside each of them, forty at the
+most, and press Prepare for chat. The page shows the text that `jobos server statement chat` prints,
+and a button that copies it. An unread statement is marked in it. Nothing is sent: you paste the
+text where you want it.
+
 Settings has a field for each thing that can be set for the job, and under them the newest 20
 changes of the job. The field of the time zone offers the names that your browser lists. While it is
 empty, a button writes the browser's own zone into it. Nothing is changed before you press Save.
@@ -180,8 +206,8 @@ accounts until the page has used it.
 Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
 With that sign-in nothing can be changed and no value of a variable can be read. The page says
 "reads only" beside its name then. In the place of the button Dismiss it shows the command that
-dismisses the task, Settings shows what is set as text, and Environment variables has the names and
-the descriptions alone.
+dismisses the task, no statement in Memory has a button that changes it, Settings shows what is set
+as text, and Environment variables has the names and the descriptions alone.
 
 ```
 jobos server changes acme
@@ -190,9 +216,11 @@ jobos server changes acme
 lists what was changed of the job, the newest first, with the time and the way: `page` for the page,
 `command` for a command in a terminal, and `program` for a program that holds the owner token. There
 is a line for each task that was dismissed or that a program closed because it needs no reply, for
-each setting of the job that was set or cleared, and for each of its variables that was added,
-changed or removed. It names a task by its number and the others by their names, and holds no word
-of a task and no value. Without a job the command lists the changes of every job. It gives the
+each setting of the job that was set or cleared, for each of its variables that was added, changed
+or removed, and for each statement that was accepted, corrected, withdrawn or brought back.
+Statements that were accepted together have one line with their number. A line names a task by its
+number, a statement by its identifier and the others by their names, and holds no word of a task or
+of a statement and no value. Without a job the command lists the changes of every job. It gives the
 newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its own
 ([Deleting a stretch](privacy.md#deleting-a-stretch)).
 
@@ -211,9 +239,10 @@ the player. In Chrome on macOS all of this but the meeting was tried. In that Fi
 computer that was paired several times, the keys of a bar, an older link to a moment, and a
 recording that plays on into the next one were tried as well, before the repair that leaves a key
 with Alt, Ctrl or the command key to the browser. What the page has gained since has run without a
-window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks, variables and
-requests that were made for the test: a recording that plays on over a new pairing, the views and
-their addresses, the clock of a job, the views Settings, Environment variables and AI usage, the
+window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks, variables,
+requests and statements that were made for the test: a recording that plays on over a new pairing,
+the views and their addresses, the clock of a job, the views Settings, Environment variables, AI
+usage and Memory, the
 button Dismiss, the sign-in that only reads, the last twelve hours and the picture with which they
 open, the high blocks, the keys `j` and `k`, a chosen stretch, which was dragged, typed, trimmed and
 watched to its end over a break, and the view Computers, beside which a real recorder of a test

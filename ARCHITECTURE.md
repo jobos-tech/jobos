@@ -746,7 +746,7 @@ The server listens on `127.0.0.1:8760` unless told otherwise. Three kinds of cal
 |---|---|---|
 | A client | its own token, issued when it is paired | report its status, upload segments, ask what the server already holds of its own uploads, have what it delivered of a stretch deleted, end its own pairing, ask for the plan of a reader of the person's chats and deliver what one read |
 | The owner | the owner token, a file in the server's configuration directory that only the owner's account can read | everything; accepted only on the server's own computer |
-| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks, the state of its readers, when words stood on its screens, how far these are read, when words were said in its meetings, what stood on its screens in a stretch of time, what was changed, its settings, what the models of its agent took, and its variables without their values; and from the server's own page, unless the browser was signed in to look only, dismiss a task, set the job's settings, set and remove a variable and be given its value; nothing else |
+| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks, the state of its readers, when words stood on its screens, how far these are read, when words were said in its meetings, what stood on its screens in a stretch of time, what was changed, its settings, what the models of its agent took, its statements with the passages that they quote and the facts among its notes, and its variables without their values; and from the server's own page, unless the browser was signed in to look only, dismiss a task, set the job's settings, set and remove a variable and be given its value, and accept, correct, withdraw and bring back a statement; nothing else |
 
 ```
 GET  /v1/health                           whether a JobOS server answers here (no token)
@@ -1747,8 +1747,11 @@ GET  /v1/owner/jobs/<job>/brief              the job, its brief or none, and the
 ```
 
 These are the owner's, and a page key reads none of them. What a page key reads of the notes is
-in the list of meetings alone: whether a meeting has a record, and the identifier of that note,
-without its title and its text. A list gives each note with the first
+in three other answers. The list of meetings says whether a meeting has a record, with the
+identifier of that note and without its title and its text. The list of the statements has up to
+twenty facts that match, each with its title and the beginning of its text, where words are looked
+for or facts are asked for. The passage that a statement quotes is a part of a document's text. A
+list gives each note with the first
 300 characters of its text in place of the text, twenty notes unless `limit` asks for another
 number up to a hundred, and says in `more` whether more matched. A request that writes a note may
 hold 384 KiB, where every other request in JSON holds 64 KiB: that is what the longest note takes
@@ -1863,8 +1866,8 @@ records also note which meetings were read whole for statements, and with which 
 An older JobOS refuses records that have these tables, although it could leave them alone. Its
 deletion would take a recording and leave the words that were heard in it.
 
-A person reaches the statements with `jobos server statement`, and a program through the owner's
-addresses:
+A person reaches the statements with `jobos server statement` and in a view of the server's page
+([The page](#the-page)), and a program through the owner's addresses:
 
 ```
 GET  /v1/owner/jobs/<job>/statements                the statements, the newest first
@@ -1880,6 +1883,8 @@ POST /v1/owner/jobs/<job>/statements/<id>/withdraw  take one out of the lists, a
 POST /v1/owner/jobs/<job>/statements/<id>/restore   bring back one that was withdrawn
 POST /v1/owner/jobs/<job>/statements/<id>/remove    remove one for good
 ```
+
+A page key opens these too, but for writing statements and for removing one for good.
 
 `jobos/server/statements_api.py` answers them and names every key that a question can have. The list
 is narrowed by `words`, `kind`, `whose`, `standing`, `meeting`, `document` and `since`, and has what
@@ -2138,7 +2143,10 @@ A reader whose last delivery failed is named above the list, and where no reader
 the job, the view says so. The view of the settings has a field for each setting of the job, and
 under them the newest 20 lines of the record of changes. The view of the variables has a card for
 each environment of the job, with a line for each variable, and under the cards the fields of a new
-one. The view of the computers says of each one whose pairing is in force what it does now, and has
+one. The view of the memory lists the job's statements under their days and their sources, each
+with the words that it rests on, has the buttons by which the person accepts, corrects and withdraws
+them, and makes one text for a chat of those that the person chooses.
+The view of the computers says of each one whose pairing is in force what it does now, and has
 the commands that can be typed for it. The view of the usage has a bar for each day or each hour of
 what the models of the job's agent took, and under the bars what the requests were for, which
 models they went to, and why one got no answer. While the server takes no recordings for want of
@@ -2151,9 +2159,9 @@ installed ones under a server that runs, and a newer page expects answers that t
 not give.
 
 `page.js` is the entry module: it signs in, asks the server, writes the address and has the player.
-No other file has the key or sends a request. `timeline.js`, `search.js`, `tasks.js`, `settings.js`,
-`computers.js`, `variables.js` and `usage.js` are the views. Each exports `init`, `show` and
-`leave`, and gets
+No other file has the key or sends a request. `timeline.js`, `search.js`, `tasks.js`, `memory.js`,
+`settings.js`, `computers.js`, `variables.js` and `usage.js` are the views. Each exports `init`,
+`show` and `leave`, and gets
 from `page.js` one object with all that it may call. `common.js` has what several files use, and
 `clock.js` alone reads a clock and writes times. A further view is a file with those three
 functions, an entry in `VIEWS`, its addresses in `ADDRESSES`, a line in `page.FILES` and an empty
@@ -2351,6 +2359,29 @@ it. Such an answer is written into the elements that are there, so it takes the 
 from nobody. The next question ends the one before, and an answer that comes all the same is
 dropped.
 
+The view of the memory asks for twenty statements when it is opened, when another button is
+pressed, at Enter in the field for words and once nobody has typed there for three tenths of a
+second, and for thirty more at each press of More below the list. A word that an input method is
+still composing is not asked for. The view does not go by the question of the minute either, because
+a list that changed by itself would move under the hand of the person who reads it. Every answer has
+the number of each kind, whichever is chosen, so each button says how many statements it shows. What
+is typed into the field for words does not stand in the address of the page, as in the view of the
+search. It stays in the memory of the tab until another job is chosen, and so does what was typed
+for a correction and not saved.
+
+A statement stays the same element for as long as it is listed. After a change the view asks for the
+numbers alone and leaves the list as it is, also where a statement does not match the button that is
+chosen any more, so nothing goes from under the hand. Of the statements that were sent to be
+accepted, those that the server names in its answer are shown as accepted. Where it names fewer, and
+where a change is refused or gets no answer, the view asks for the list again. A list that was asked
+for before a change and comes after it is asked for again as well.
+
+The quote of a document opens within its passage and is marked there. Where the server gives no
+passage, because the document has another text by now or is gone, the view shows the quote as it was
+kept. For a chat the view names the statements in the order in which they were chosen, forty at the
+most, and says that unread ones may be among them only where the person ticked the box of one. The
+text goes from the page when the choice changes or one of its statements does.
+
 What stands after the `#` of the address names the job, the view and the words of all views, such as
 the day, the moment and the open task. A moment without a day is shown in the last hours where it
 lies in them, and on its own day otherwise. A view writes its own words and leaves the others as
@@ -2388,12 +2419,14 @@ cookie, because a cookie belongs to a host and not to a port: every other progra
 page on the same computer would be sent it. The server holds tickets and keys in memory alone, as
 their SHA-256, so none outlives the server's process.
 
-`CHANGES` has five entries: a task is dismissed, a job's settings are set or cleared, a variable of
-a job is set, one is removed, and the value of one is asked for. The last changes nothing. It stands
+`CHANGES` has eight entries: a task is dismissed, a job's settings are set or cleared, a variable of
+a job is set, one is removed, the value of one is asked for, statements are accepted, one is
+corrected, and one is withdrawn or brought back. The question for a value changes nothing. It stands
 there because a key that only looks is for a screen that others see. An entry names the words that
 the body may have, and for the dismissal the one body that is taken, because the address alone would
 grant more than the page offers: the request that closes a task also takes a note and another reason
-from a program with the owner token. A change from the page has to come from this computer, to an
+from a program with the owner token. A statement is withdrawn and brought back with an empty body.
+A change from the page has to come from this computer, to an
 address of that list, with a key that may change something, and from the server's own page, which
 the browser names in `Origin`. Its body is held against the list last. `jobos server page
 --read-only` gives a key that opens nothing of this list. The page then says beside its name that it
@@ -2402,8 +2435,9 @@ reads only, and makes no control that would change something.
 Each change that the page can make leaves a line in the records, whichever way it was made
 (`jobos/server/changes.py`): the moment, the way, the job, a word for what was changed and the name
 of the thing. The line is written in the transaction that makes the change. A task is named by its
-number, and a setting or a variable by its name; no text, no value and no description stands in a
-line. A program that closes a task because it needs no reply leaves a line too. A task that is
+number, a setting or a variable by its name, and a statement by its identifier; no text, no value
+and no description stands in a line. Statements that are accepted together leave one line with their
+number. A program that closes a task because it needs no reply leaves a line too. A task that is
 closed because its draft was read in the chat, or because an agent's card for it has ended, leaves
 none, and a deletion has a list of its own ([Deleting a stretch](#deleting-a-stretch)). `jobos
 server changes` prints the lines. An older JobOS leaves the table alone, and what is changed with
@@ -3229,4 +3263,5 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | A job's settings and its clock | built: the time zone, the description and the names of a job are set, shown and cleared by `jobos server job` and in a view of the server's page, and the server answers requests for them and for the job's clock; the page, the commands of a job and the agent's tools go by that clock, and a chat of the agent begins with the description and the names; the commands were tried on Debian 13 beside a real server, with records made for the test, for a zone of the system's database whose clock never changes and for one around the two days of a year on which its clock changes; the page was tried there in Chrome 159 and Firefox ESR 153 without a window; the tools were asked by scripts there, beside a real server and through `jobos mcp`; not yet tried: Hermes or a model with any of that, Safari and Edge, an installation that brings `tzdata`, and anything on Windows or macOS |
 | Environment variables | built: the server keeps them for each environment of a job, with four requests, the commands of `jobos server env` and a view of the server's page; tried on Debian 13 by scripts, with a real server and without one, and at a terminal at which a script typed: a value that was typed was not shown, and one of more than 512 bytes was refused, also where the terminal had cut it; a program that `run` started found the values as they were set, ended with a status of its own and by Ctrl-C; and a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; on macOS 27.2 on Apple silicon the tests of the commands pass, in which `run` starts programs and a script types at a terminal; on Windows 11, in a virtual machine, the tests of the commands pass too, and `run` starts programs in them, but the tests at a terminal do not run there; the view was tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, beside a real server and its commands: a value that was typed there was shown, copied and pasted as it was typed, was changed in one tab after another tab had changed it, was removed, and stood in no line of the server's log; a copy of the view with the same field for a value was used by a script in windows on macOS 27.2, in Safari 27.2, Chrome 159 and Firefox 162: what was typed or pasted was hidden from the first character on, none of them offered to keep it, nothing of it came back when the browser was started again, and runs of two to six blanks arrived as they were typed, in Safari not always when no time lay between the keys; with a field for passwords each of the three offered to keep the value; not yet tried: a command that a person types at a terminal window on macOS or at a console on Windows, Ctrl-C in a console on Windows while `run` waits, an agent that uses them, and the view in the hands of a person, on Windows and in a browser that does not know the style; no tool of an agent reads a value |
 | AI usage on the page | built: a view of the server's page with a bar for each day or each hour, what each part of the agent took, the models that its requests went to, and why one got no answer; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands and with 27,000 requests over 90 days that were made for the test: the sums of a week were those that `jobos server usage` printed, a day was opened by its hours with the keyboard, and one of 25 hours with the mouse, one part was left alone, and requests that the server had not taken in yet were said to wait and joined the sums as it took them in; it was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job of which nothing was counted; not yet tried: requests that a running agent left, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
+| Memory on the page | built: a view of the server's page that lists a job's statements with the words that each rests on, finds words in them and in the facts among the notes, has the buttons by which the person accepts, corrects, withdraws and brings back a statement, and makes one text for a chat of up to forty of them; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server, with three meetings and a document that were made for the test, and with 97 statements, 45 of which `jobos server statement add` wrote and 52 a script over HTTP as an agent would: words were looked for and the quotes of a document and of a meeting opened with the keyboard, one statement and those of a meeting were accepted, one was withdrawn with a double click, brought back and corrected, and each of these had its line in `jobos server changes`; one that a command wrote meanwhile stood in the list at the next press of a button; two were put into a text for a chat, which was the one that `jobos server statement chat` printed, and what was pasted after Copy was that text; the time of a statement led to its moment on the timeline, and the way back to the statement; in Chrome a word that was composed as an input method does it was asked for once it was whole; the view was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job without a memory; not yet tried: statements that an agent wrote in a real job, the view in the hands of a person, a real input method, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; not yet tried with an agent on macOS or Windows |
