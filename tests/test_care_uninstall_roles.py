@@ -28,6 +28,7 @@ from jobos.client.recorder import supervisor
 from jobos.server import running
 from jobos.server import run as server_run
 from jobos.server.store import Store
+from jobos.setup import Terminal
 from tests.care_uninstall_support import (
     POWERSHELLS, T0, TOKEN, Computer, in_powershell, listing, words_in_windows_powershell)
 
@@ -769,7 +770,9 @@ class Unheld(Steps):
         self.assertEqual([line.partition(uninstall._jobos())[2].strip() for line in lines],
                          list(expected))
         for line in lines:
-            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.chdir(self.here):
+            # Nobody is there to answer what `--yes` does not, also where the tests have a window.
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.chdir(self.here), \
+                    mock.patch.object(Terminal, "interactive", return_value=False):
                 words = shlex.split(line)[1:]
                 status = cli.main([*words, *["--yes"] * ("uninstall" in words)])
             self.assertEqual(status, 0, f"{line}\n{out.getvalue()}")
@@ -2181,7 +2184,8 @@ class Command(Steps):
     def test_a_long_line_is_broken_between_words_and_what_is_copied_is_not(self):
         text = ("Something is still there. " * 3
                 + "`rm -r '/a b/c d/e f/g h/i j/k l/m n'` removes it.")
-        self.assertEqual(uninstall._item(text), f"  {text}")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(uninstall._item(text), f"  {text}")
         with mock.patch.object(uninstall.sys, "stdout") as out, mock.patch.object(
                 uninstall.shutil, "get_terminal_size", return_value=os.terminal_size((60, 20))):
             out.isatty.return_value = True
