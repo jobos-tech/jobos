@@ -193,7 +193,7 @@ class Entering(Account):
         self.has("cursor")
         self.connected("cursor")
         args = self.servers("cursor")["jobos-acme"]["args"]
-        self.assertEqual(args[3:5], ["--home", str(self.tmp / "jobos")])
+        self.assertEqual(args[args.index("jobos") + 1:][:2], ["--home", str(self.tmp / "jobos")])
 
     def test_a_second_time_nothing_changes_and_nobody_is_asked(self):
         self.has(*FILES)

@@ -169,9 +169,11 @@ def command(job: str) -> list[str]:
     The `-P` in it matters here too. An agent can start the program in the directory that the
     person works in, and Python looks there first for the module that it is told to run and for
     each one that this imports. With `-P` it does not, so a `json.py` in a project neither stands
-    in the way of the program nor is run by it.
+    in the way of the program nor is run by it. `-E` says the same of `PYTHONPATH`, which a
+    terminal can have for the project and an agent hands on to what it starts.
     """
-    return [*autostart.command("server")[:-2], "mcp", job]      # without the role and its `run`
+    python, *words = autostart.command("server")[:-2]       # without the role and its `run`
+    return [python, "-E", *words, "mcp", job]
 
 
 def stanza(job: str) -> str:

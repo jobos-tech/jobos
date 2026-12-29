@@ -4111,9 +4111,11 @@ says how each stands.
 
 At a terminal the command prints the entry for an agent's settings. It looks the job up in the
 server's records first, which needs no running server and makes no records where there are none, and
-refuses a name that they do not have. The entry names this installation's Python with its option
-`-P`. An agent can start the program in the directory of a project, and without the option Python
-looks there first for every module, so that a `json.py` of the project's own would be run.
+refuses a name that they do not have. The entry names this installation's Python with its options
+`-P` and `-E`. An agent can start the program in the directory of a project, and without the first
+Python looks there before anywhere else for every module, so that a `json.py` of the project's own
+would be run. Without the second it looks in the directories of `PYTHONPATH`, which a terminal can
+have for a project and an agent hands on to what it starts.
 
 ## Extension points
 

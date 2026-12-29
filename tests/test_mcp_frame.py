@@ -11,14 +11,16 @@ import queue
 import sqlite3
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import threading
 import unittest
+import venv
 from pathlib import Path
 from unittest import mock
 
 import jobos
-from jobos import about, cli, mcp, paths
+from jobos import about, autostart, cli, mcp, paths
 from jobos.server import run
 from jobos.server.store import Store, StoreError
 
@@ -429,29 +431,45 @@ class AtATerminal(Case):
             "this computer, add this to its settings. An agent whose settings have another form "
             "takes the same command and arguments."))
         self.assertEqual(json.loads(stanza), {"mcpServers": {"jobos-acme": {
-            "command": sys.executable, "args": ["-P", "-m", "jobos", "mcp", "acme"]}}})
+            "command": sys.executable, "args": ["-E", "-P", "-m", "jobos", "mcp", "acme"]}}})
 
     def test_the_entry_carries_the_home_of_a_second_copy(self):
         self.records("globex", self.home)
         [entry] = self.stanza("--home", str(self.home), "mcp", "globex")["mcpServers"].items()
         self.assertEqual(entry, ("jobos-globex", {"command": sys.executable, "args": [
-            "-P", "-m", "jobos", "--home", str(self.home), "mcp", "globex"]}))
+            "-E", "-P", "-m", "jobos", "--home", str(self.home), "mcp", "globex"]}))
+
+    def installed(self):
+        """A Python of its own that has this JobOS, as uv makes one for a tool."""
+        where = self.tmp / "tool"
+        venv.create(where, symlinks=os.name == "posix")
+        base = {"base": str(where), "platbase": str(where)}
+        modules = Path(sysconfig.get_path("purelib", "venv", base))
+        (modules / "jobos.pth").write_text(PACKAGE + "\n", encoding="utf-8")
+        name = "python.exe" if os.name == "nt" else "python"
+        return str(Path(sysconfig.get_path("scripts", "venv", base)) / name)
 
     def test_what_the_entry_names_runs_in_the_directory_of_any_project(self):
         """An agent can start the program where the person works. Python looks for modules in
-        that directory first when it is told to run one, and a project can have a file of
-        any name."""
+        that directory first when it is told to run one, and before its own in those of
+        `PYTHONPATH`, which many a terminal has for a project. A project can have a file of any
+        name."""
         project = self.tmp / "project"
         project.mkdir()
         for name in ("jobos.py", "json.py", "argparse.py"):
             (project / name).write_text("raise SystemExit('a file of the project was run')\n")
         self.records("acme", self.home)
-        [entry] = self.stanza("--home", str(self.home), "mcp", "acme")["mcpServers"].values()
-        done = subprocess.run(
-            [entry["command"], *entry["args"]], cwd=project, env=environment("", self.tmp),
-            input=json.dumps(Messages.PING).encode() + b"\n", capture_output=True, timeout=120)
-        self.assertEqual((done.returncode, done.stderr), (0, b""))
-        self.assertEqual(json.loads(done.stdout), Messages.PONG)
+        with mock.patch.object(autostart, "_python", return_value=self.installed()):
+            [entry] = self.stanza("--home", str(self.home), "mcp", "acme")["mcpServers"].values()
+        for path in ("", ".", str(project)):
+            with self.subTest(PYTHONPATH=path):
+                done = subprocess.run(
+                    [entry["command"], *entry["args"]], cwd=project,
+                    env=environment("", self.tmp) | {"PYTHONPATH": path},
+                    input=json.dumps(Messages.PING).encode() + b"\n", capture_output=True,
+                    timeout=120)
+                self.assertEqual((done.returncode, done.stderr), (0, b""))
+                self.assertEqual(json.loads(done.stdout), Messages.PONG)
 
     def test_the_job_is_named_by_the_short_name_that_the_records_have(self):
         """That is the name by which the tools ask for the job. The records take no other form

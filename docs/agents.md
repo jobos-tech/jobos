@@ -721,6 +721,7 @@ prints one, and writes it nowhere:
     "jobos-acme": {
       "command": "/home/you/.local/share/uv/tools/jobos/bin/python",
       "args": [
+        "-E",
         "-P",
         "-m",
         "jobos",
