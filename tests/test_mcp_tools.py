@@ -137,8 +137,11 @@ class Calls(Served):
         for name, (args, found) in asked.items():
             with self.subTest(tool=name):
                 text, failed = self.call(program, name, args)
-                # Between the two calls the clock goes on, which `jobos_activity` tells.
-                self.assertEqual(*(re.sub(r'"now": "[^"]+"', "", one) for one in (
+                # Between the two calls the clock goes on, which `jobos_activity` tells with `now`.
+                # Each call of `jobos_remember` writes the note anew and tells the second of that
+                # write with `changed`.
+                moves = "now|changed" if name == "jobos_remember" else "now"
+                self.assertEqual(*(re.sub(rf'"({moves})": "[^"]+"', "", one) for one in (
                     text, self.by_the_plugin(program, name, args))))
                 self.assertTrue(json.loads(text).get(found), text)
                 self.assertIs(failed, False)
