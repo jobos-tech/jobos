@@ -2009,8 +2009,8 @@ Everything goes by whole minutes, so that lengths add up.
   letters at the same place is the same line, because a recognizer reads a line that stands still in
   two ways now and then. Where the words are not all read, nobody can say whether something
   happened, and the minutes count.
-- A gap of fifteen minutes that do not count ends a stretch. A shorter one lies inside of it, is no
-  part of its length and is given with its reason.
+- A gap of fifteen minutes that do not count ends a stretch, and so does time that has a name. A
+  shorter gap lies inside of it, is no part of its length and is given with its reason.
 - A meeting is a stretch of its own, from the minute of its first word to that of its last. The
   records list it with one recording more on both sides ([Meetings and
   transcripts](#meetings-and-transcripts)). Where its sound was not made into words, it goes by the
@@ -2018,9 +2018,11 @@ Everything goes by whole minutes, so that lengths add up.
 - What is left is cut where the words on the screen become others. The ten counted minutes before a
   place are held to the ten after it. A border is where the two have less than a third of their
   words in common, by the side that has fewer, and where that share is the smallest within five
-  minutes. The desktop's own lines are left out, by the rule of [the text of a
-  stretch](#the-text-of-a-stretch). A minute has the words of the one picture that stood there for
-  the longest time: the last seconds of the window before would stand on both sides of every place.
+  minutes. Where the ten minutes on one side have no words at all, it is where the words end or
+  begin, so time that is not read yet stands by itself. The desktop's own lines are left out, by the
+  rule of [the text of a stretch](#the-text-of-a-stretch). A minute has the words of the one picture
+  that stood there for the longest time: the last seconds of the window before would stand on both
+  sides of every place.
 - A stretch of more than an hour is cut once more where its two sides are least alike. A day has
   forty stretches at the most, and of more the two neighbors that are most alike become one. What is
   shorter than five minutes and stands alone counts and is given as a sum.
