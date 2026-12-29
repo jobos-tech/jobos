@@ -50,11 +50,10 @@ Tell the person this, in their own language:
 > JobOS has no service of its own, and nothing in it sends data to anyone but that server. The
 > connection is not encrypted yet: the server speaks plain HTTP.
 
-The guide says more under
-[What is recorded, and where it goes](privacy.md#what-is-recorded-and-where-it-goes). Add that
-the setup below makes this computer its own server, so the recordings stay on it until the person
-deletes them, and that JobOS starts at every login. The missing encryption matters where the server
-is another computer.
+The guide says more under [What is recorded, and where it
+goes](privacy.md#what-is-recorded-and-where-it-goes). Add that the setup below makes this computer
+its own server, so the recordings stay on it until the person deletes them, and that JobOS starts at
+every login. The missing encryption matters where the server is another computer.
 
 Then ask, and wait for the answers:
 
@@ -111,7 +110,8 @@ without naming JobOS. If the computer has one screen, it is chosen already, and 
 takes. macOS asks [for the microphone and for the screen](../helpers/macos/README.md#permissions).
 The command waits some minutes for the answer, so let it run for ten. After a no, or no answer,
 `jobos client allow` has the system ask again. Run it once the person wants that. On macOS it does
-not wait for the answers when it has no terminal, and says what the person has to answer.
+not wait for the answers when it has no terminal, and says what the person has to answer. Once JobOS
+records, macOS also asks at the top right of the screen whether it may give notifications.
 
 For a server on another computer the person runs `jobos setup` in a terminal of their own instead.
 It asks for a line with a code that is not for you to read

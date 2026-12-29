@@ -55,7 +55,7 @@ It is made anew whenever you open it, so it is right at that moment.
   `jobos client leave-out remove 1Password`, and says what that means and how to undo it.
 - **What is left out** has an item for each application that you have added, which takes it off the
   list. Below it stand those that JobOS brings, and what leaving out an application promises and
-  what it does not.
+  what it does not ([What is left out of the recording](leave-out.md)).
 - **Delete the last minutes** deletes the last 5 or 15 minutes or the last hour, on this computer
   and on the server, as `jobos client delete --last 15m` does. No question comes after the click.
   The first line of that menu says what goes: a recording holds five minutes and goes as a whole, so
@@ -144,9 +144,9 @@ switch on Allow notifications. `jobos client status` says when macOS does not sh
 
 ## Starting at login
 
-`jobos setup` puts the icon there once the recorder runs. `jobos client autostart on` does so too,
-and `jobos client autostart off` takes it away together with the recorder. For the icon alone there
-is
+`jobos setup` puts the icon there once the recorder runs, where you have that start at login.
+`jobos client autostart on` does so too, and `jobos client autostart off` takes it away together
+with the recorder. For the icon alone there is
 
 ```
 jobos client icon on
@@ -162,7 +162,7 @@ Do not switch the icon off in System Settings. Login Items has two rows there th
 JobOS, one for the icon and one for the recorder, and does not say which is which.
 
 `jobos update` starts the icon again together with the recorder. Where there is none, as after a
-JobOS from before the icon, it installs none, and its last line gives you the command that does.
+JobOS from before the icon, it installs none, and tells you at its end which command does.
 
 The icon is shown by the helper application through which JobOS records. If yours was built by an
 older JobOS, `jobos client icon on` says so and names the command that builds it anew. What goes

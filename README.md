@@ -92,6 +92,8 @@ now shows within about ten minutes.
 - [Set what holds for a job](docs/job.md): its time zone, your names there, and the passwords and
   keys that its programs read.
 - [Record several computers](docs/setup.md#more-computers), and keep the recordings on one.
+- [See in the menu bar of a Mac whether it records](docs/icon.md), pause it there, and be told when
+  nothing is recorded.
 
 For the words of a meeting and for those on the screens you install a recognizer each: JobOS prints
 the line that does it. The chats have not been read with a real account yet.

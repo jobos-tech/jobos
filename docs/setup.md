@@ -55,10 +55,12 @@ allow` has brought the dialog up again. macOS is asked about the helper applicat
 JobOS. Where you start the recorder yourself there, the setup names the line that has macOS ask
 about your terminal instead.
 
-Then the setup says what the recorder is doing, as `jobos client status` does. It ends with whether
-this computer records now, and why where it does not, with what starts at login, and with the
-commands you may need afterward, among them `jobos server timeline` and `jobos server page` for the
-server's computer.
+Then the setup says what the recorder is doing, as `jobos client status` does. On a Mac whose
+recorder starts at login, JobOS's icon comes into the menu bar next, and the setup says where macOS
+asks whether JobOS may give notifications ([JobOS's icon](icon.md#macos-asks-first)). It ends with
+whether this computer records now, and why where it does not, with what starts at login, and with
+the commands you may need afterward, among them `jobos server timeline` and `jobos server page` for
+the server's computer.
 
 A computer that is paired already stays paired as it is. Where its recorder does not run, the setup
 says so and takes the steps that start one: what the recorder needs, the question whether to start
@@ -152,6 +154,9 @@ Each step of the setup is a command of its own. With the server and the recorder
 
    Where the recorder was started from another JobOS than the installed one, as after an upgrade,
    one more line says so and names the two commands that start it again.
+
+   On a Mac one more line says when no icon runs, or when macOS does not show JobOS's notifications
+   ([JobOS's icon](icon.md)).
 
    Where the recorder's settings name another directory for the recordings now than at its start,
    one more line says that it goes on in the earlier one: `It was started before its settings were
