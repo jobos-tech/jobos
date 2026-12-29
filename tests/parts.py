@@ -77,6 +77,7 @@ SECONDS = {
     "test_hermes_plugin_answers": 16,
     "test_variables_api": 16,
     "test_care_agents_list": 15,
+    "test_front_feeder": 15,
     "test_icon_uninstall": 15,
     "test_page_hours_browser": 15,
     "test_reader_teams_page": 15,

@@ -1,0 +1,514 @@
+"""The judge of the pictures by itself: its rule, its looks, its list and what it says.
+
+Its two threads run in the tests of their own at the end. In the others nothing happens but what
+the test does, on a clock that the test moves.
+"""
+
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos.client.recorder import front, shared
+
+SCREEN = 640, 480
+
+
+def window(app, *, name=None, title="", box=(100, 100, 200, 200), solid=True, ahead=False):
+    return front.Window(app, app.title() if name is None else name, title, box, solid, ahead)
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name) / "state" / "front"
+        self.directory.mkdir(parents=True)
+        self.now, self.windows, self.looks = 1000.0, [], 0
+        self.list("vault.exe")
+
+    def list(self, *apps, titles=()):
+        (self.directory / "list.json").write_text(json.dumps(
+            {"apps": apps, "titles": titles, "keep_titles": True}), encoding="utf-8")
+
+    def look(self):
+        self.looks += 1
+        if isinstance(self.windows, Exception):
+            raise self.windows
+        return self.windows
+
+    def judge(self, screen=SCREEN, gone_seconds=0.5):
+        """A judge whose threads do nothing."""
+        with mock.patch.object(front.threading, "Thread"):
+            return front.Judge(self.look, screen, self.directory, lambda: self.now,
+                               gone_seconds=gone_seconds)
+
+    def said(self):
+        return json.loads((self.directory / "now.json").read_text(encoding="utf-8"))
+
+
+class Rule(Case):
+    def test_a_picture_is_written_while_nothing_of_the_list_can_be_seen(self):
+        self.windows = [window("editor.exe"), window("browser.exe", ahead=True)]
+        judge = self.judge()
+        self.assertTrue(judge.allows(self.now))
+        self.assertTrue(judge.allows(self.now - 3600))      # one that is written again
+
+    def test_a_window_of_the_list_holds_back_every_picture_that_was_taken_until_then(self):
+        judge = self.judge()
+        self.assertTrue(judge.allows(self.now))
+        self.windows = [window("Vault.exe")]
+        self.assertFalse(judge.allows(self.now))
+        self.assertFalse(judge.allows(self.now - 10))
+
+    def test_after_the_window_a_picture_has_to_be_taken_half_a_second_later(self):
+        """However long ago the window has gone when the picture arrives."""
+        judge = self.judge()
+        self.windows = [window("vault.exe")]
+        judge.allows(self.now)
+        gone_at, self.windows = self.now, []
+        self.now += 7
+        for later, allowed in ((-1, False), (0, False), (0.49, False), (0.5, True), (3, True)):
+            self.assertIs(judge.allows(gone_at + later), allowed, later)
+
+    def test_each_system_says_for_how_long_its_pictures_can_show_a_window_that_has_gone(self):
+        for seconds in (0.2, 0.5, 1.25):
+            judge = self.judge(gone_seconds=seconds)
+            self.windows = [window("vault.exe")]
+            judge.allows(self.now)
+            gone_at, self.windows = self.now, []
+            for later, over in ((seconds - 0.01, False), (seconds, True)):
+                self.now = gone_at + later
+                self.assertEqual((judge.allows(self.now), judge.gone(), judge.wait()),
+                                 (over, over, shared.REPEAT_SECONDS if over else 0.1),
+                                 (seconds, later))
+
+    def test_no_system_can_forget_to_say_it(self):
+        with self.assertRaisesRegex(TypeError, "gone_seconds"):
+            front.Judge(self.look, SCREEN, self.directory)
+
+    def test_it_has_gone_half_a_second_after_the_last_look_that_saw_it(self):
+        judge = self.judge()
+        self.assertTrue(judge.gone())
+        self.windows = [window("vault.exe")]
+        judge.allows(self.now)
+        self.now += 0.4
+        judge.allows(self.now)
+        self.windows = []
+        self.now += 0.25        # more than half a second after the first look, not after the last
+        judge.allows(self.now)
+        self.assertFalse(judge.gone())
+        self.now += 0.25
+        self.assertTrue(judge.gone())
+
+    def test_the_feeder_waits_as_ever_and_a_tenth_of_a_second_while_something_is_left_out(self):
+        judge = self.judge()
+        self.assertEqual(judge.wait(), shared.REPEAT_SECONDS)
+        self.windows = [window("vault.exe")]
+        judge.allows(self.now)
+        self.windows = []
+        for passed, waits in ((0, 0.1), (0.25, 0.1), (0.25, shared.REPEAT_SECONDS)):
+            self.now += passed
+            self.assertEqual(judge.wait(), waits)
+
+    def test_every_case_of_the_table_has_its_answer(self):
+        """The table that the helper application of a Mac is held against as well."""
+        table = json.loads(Path(__file__).with_name("front_cases.json").read_text("utf-8"))
+        self.assertGreater(len(table), 10)
+        for case in table:
+            with self.subTest(case["case"]):
+                self.windows = [front.Window(**{**one, "box": tuple(one["box"])})
+                                for one in case["windows"]]
+                self.list(*case["list"]["apps"], titles=case["list"]["titles"])
+                judge = self.judge(tuple(case["screen"]))
+                judge.see()
+                names = [self.windows[place].name for place in case["left_out"]]
+                self.assertEqual(judge.told()["left_out"], list(dict.fromkeys(names)))
+                self.assertIs(judge.allows(self.now), not names)
+
+    def test_a_window_that_cannot_be_seen_is_none(self):
+        whole = window("browser.exe", box=(0, 0, *SCREEN))
+        judge = self.judge()
+        for windows, allowed in (
+                ([whole, window("vault.exe")], True),                           # wholly covered
+                ([window("browser.exe", box=(0, 0, 639, 480)),
+                  window("vault.exe", box=(0, 0, *SCREEN))], False),            # but for a column
+                ([window("glass.exe", box=(0, 0, *SCREEN), solid=False),
+                  window("vault.exe")], False),                                 # it shows through
+                ([window("vault.exe", box=(640, 0, 300, 300))], True)):         # beside the screen
+            self.now += 60
+            self.windows = windows
+            self.assertIs(judge.allows(self.now), allowed, windows)
+
+    def test_an_application_is_compared_without_regard_to_case_and_whole(self):
+        for listed in ("vault.exe", "Vault.Exe"):
+            self.list(listed)
+            judge = self.judge()
+            for app, allowed in (("VAULT.EXE", False), ("vault.exe", False),
+                                 ("vault.exe.exe", True), ("my vault.exe", True)):
+                self.now += 60
+                self.windows = [window(app)]
+                self.assertIs(judge.allows(self.now), allowed, (listed, app))
+
+    def test_a_word_of_a_title_leaves_out_a_window_of_any_application(self):
+        self.list("vault.exe", titles=["Example bank", ""])
+        judge = self.judge()
+        for title, allowed in (("Accounts - EXAMPLE Bank - Browser", False), ("Bank", True),
+                               ("", True)):
+            self.now += 60
+            self.windows = [window("browser.exe", title=title)]
+            self.assertIs(judge.allows(self.now), allowed, title)
+
+
+class CannotTell(Case):
+    def test_a_look_that_fails_counts_as_one_that_saw_something(self):
+        judge = self.judge()
+        self.assertTrue(judge.allows(self.now))
+        for error in (OSError(5, "Access is denied"), ValueError("odd"), TypeError()):
+            self.now += 60
+            self.windows = error
+            self.assertFalse(judge.allows(self.now), error)
+            self.windows = []
+            self.now += 1
+            self.assertFalse(judge.allows(self.now - 0.6))
+            self.assertTrue(judge.allows(self.now))
+
+    def test_so_does_one_that_gives_something_else(self):
+        judge = self.judge()
+        self.windows = [("vault.exe", "a title")]
+        self.assertFalse(judge.allows(self.now))
+
+    def test_the_words_of_the_failure_are_said_after_ten_seconds(self):
+        judge = self.judge()
+        for error, words in ((OSError(5, "Access is denied"), "Access is denied"),
+                             (ValueError("odd"), "odd"), (TypeError(), "TypeError")):
+            self.windows, began = error, self.now
+            judge.see()
+            self.now += 9.9
+            judge.see()
+            self.assertEqual((judge.told()["error"], judge.told()["since"]), ("", None))
+            self.now += 0.1
+            with mock.patch.object(front.time, "time", return_value=5000.0):
+                told = judge.told()
+            self.assertEqual((told["error"], told["left_out"], told["how"]), (words, [], "plain"))
+            self.assertAlmostEqual(told["since"], 5000 - (self.now - began), places=3)
+            self.windows = []
+            judge.see()                         # one that does not fail begins it anew
+            self.assertEqual((judge.told()["error"], judge.told()["since"]), ("", None))
+
+    def test_without_a_list_no_picture_is_written_and_it_is_said(self):
+        for content in (None, "{not json", "[]", '{"apps": 3, "titles": []}', '{"apps": []}'):
+            self.now += 60
+            path = self.directory / "list.json"
+            path.unlink(missing_ok=True)
+            if content:
+                path.write_text(content, encoding="utf-8")
+            self.windows = [window("editor.exe")]
+            judge = self.judge()
+            self.assertFalse(judge.allows(self.now), content)
+            self.now += 10
+            judge.see()
+            self.assertEqual(judge.told()["error"], f"the list {path} cannot be read")
+
+    def test_a_list_that_is_damaged_later_leaves_the_last_one_in_force(self):
+        judge = self.judge()
+        for content in ("", "{not json"):
+            (self.directory / "list.json").write_text(content, encoding="utf-8")
+            judge.read_list()
+            self.now += 60
+            self.windows = []
+            self.assertTrue(judge.allows(self.now))
+            self.windows = [window("vault.exe")]
+            self.assertFalse(judge.allows(self.now))
+        (self.directory / "list.json").unlink()
+        judge.read_list()
+        self.assertFalse(judge.allows(self.now))
+
+    def test_a_list_that_the_system_does_not_let_be_read_is_no_empty_one(self):
+        with mock.patch.object(front.files, "read_json", side_effect=PermissionError(13, "no")):
+            judge = self.judge()
+        self.assertFalse(judge.allows(self.now))
+
+
+class EmptyList(Case):
+    def setUp(self):
+        super().setUp()
+        self.list()
+
+    def test_nobody_pays_for_a_look_with_a_picture(self):
+        judge = self.judge()
+        self.assertTrue(judge.allows(self.now))
+        self.assertEqual(self.looks, 0)
+
+    def test_a_look_that_fails_leaves_nothing_out(self):
+        judge = self.judge()
+        self.windows = OSError(5, "Access is denied")
+        for _ in range(3):
+            judge.see()
+            self.assertTrue(judge.allows(self.now))
+            self.now += 10
+        self.assertEqual((judge.told()["error"], judge.wait()), ("", shared.REPEAT_SECONDS))
+
+    def test_a_list_that_loses_its_last_entry_holds_back_what_was_taken_before(self):
+        self.list("vault.exe")
+        self.windows = [window("vault.exe")]
+        judge = self.judge()
+        self.assertFalse(judge.allows(self.now))
+        self.list()
+        judge.read_list()
+        self.assertFalse(judge.allows(self.now))
+        self.assertTrue(judge.allows(self.now + 0.5))
+
+
+class Said(Case):
+    def test_what_is_so_now_with_the_times_of_the_wall_clock(self):
+        judge = self.judge()
+        self.windows = [window("vault.exe", name="Vault"), window("browser.exe", ahead=True),
+                        window("vault.exe", name="Vault", box=(0, 0, 9, 9))]
+        judge.see()
+        self.now += 4
+        judge.see()
+        self.now += 0.25
+        with mock.patch.object(front.time, "time", return_value=5000.0):
+            told = judge.told()
+        self.assertEqual(told, {
+            "at": 5000.0, "front": {"app": "browser.exe", "name": "Browser.Exe"},
+            "left_out": ["Vault"], "since": 4995.75, "seen": 4999.75, "how": "plain", "error": ""})
+
+    def test_nothing_is_left_out(self):
+        judge = self.judge()
+        self.windows = [window("browser.exe")]
+        judge.see()
+        told = judge.told()
+        self.assertEqual({key: told[key] for key in told if key != "at"}, {
+            "front": None, "left_out": [], "since": None, "seen": None, "how": "plain",
+            "error": ""})
+
+    def test_an_application_without_a_name_is_named_by_what_the_system_calls_it(self):
+        judge = self.judge()
+        self.windows = [window("vault.exe", name="")]
+        judge.see()
+        self.assertEqual(judge.told()["left_out"], ["vault.exe"])
+
+    def test_since_is_when_the_present_stretch_began(self):
+        judge = self.judge()
+        for windows, since in (([window("vault.exe")], 0), ([window("vault.exe")], 1), ([], None),
+                               ([window("vault.exe")], 0)):
+            self.windows = windows
+            judge.see()
+            with mock.patch.object(front.time, "time", return_value=5000.0):
+                self.assertEqual(judge.told()["since"], since if since is None else 5000 - since)
+            self.now += 1
+
+    def test_the_last_window_stays_the_one_in_front_for_a_minute(self):
+        judge = self.judge()
+        self.windows = [window("browser.exe", ahead=True)]
+        judge.see()
+        self.windows = [window("browser.exe")]      # the task bar takes what is typed
+        for passed, there in ((60, True), (0.1, False)):
+            self.now += passed
+            judge.see()
+            self.assertIs(judge.told()["front"] is not None, there)
+
+    def test_no_title_is_said(self):
+        self.list("vault.exe", titles=["bank"])
+        judge = self.judge()
+        self.windows = [window("vault.exe", title="Bank of Examples", ahead=True)]
+        judge.see()
+        self.assertNotIn("examples", json.dumps(judge.told()).lower())
+
+
+class TakenOver(Case):
+    """A new feeder begins every few minutes on Windows and on X11, each with its own judge."""
+
+    def left(self, **values):
+        said = {"at": time.time(), "front": None, "left_out": [], "since": None, "seen": None,
+                "how": "plain", "error": "", **values}
+        (self.directory / "now.json").write_text(json.dumps(said), encoding="utf-8")
+
+    def allowed(self, taken):
+        return self.judge().allows(taken)
+
+    def test_the_first_picture_beside_no_window_of_the_list_is_written(self):
+        self.assertTrue(self.allowed(self.now))
+        self.left()
+        self.assertTrue(self.allowed(self.now))
+        self.left(seen=time.time() - 60)
+        self.assertTrue(self.allowed(self.now))
+
+    def test_a_window_that_has_just_gone_counts_on_in_the_next_feeder(self):
+        self.left(seen=time.time())
+        judge = self.judge()
+        self.assertFalse(judge.allows(self.now))
+        self.assertFalse(judge.gone())
+        self.assertTrue(judge.allows(self.now + 0.5))
+
+    def test_one_that_was_there_when_the_feeder_was_ended_counts_as_seen(self):
+        """Nobody has seen it go, and the whole file can be ten seconds old then."""
+        for said in ({"left_out": ["Vault"]}, {"error": "Access is denied"}):
+            self.left(at=time.time() - 9, seen=time.time() - 9, **said)
+            self.assertFalse(self.allowed(self.now), said)
+            self.left(at=time.time() - 3600, seen=time.time() - 3601, **said)
+            self.assertTrue(self.allowed(self.now), said)
+
+    def test_a_clock_that_was_set_back_holds_the_film_for_half_a_second_and_no_longer(self):
+        self.left(seen=time.time() + 3600)
+        judge = self.judge()
+        self.assertFalse(judge.allows(self.now))
+        self.assertTrue(judge.allows(self.now + 0.5))
+
+    def test_a_damaged_file_says_nothing(self):
+        for content in ("", "[]", '{"seen": "yesterday", "left_out": [], "error": ""}',
+                        '{"at": null, "left_out": ["Vault"], "seen": 3}'):
+            (self.directory / "now.json").write_text(content, encoding="utf-8")
+            self.assertTrue(self.allowed(self.now), content)
+
+
+def until(true, seconds=30):
+    """Wait for `true()`, for as long as a slow computer may take."""
+    for _ in range(int(seconds / 0.02)):
+        if true():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class Threads(Case):
+    """The judge as a feeder has it, with its threads and the real clock."""
+
+    def judge(self):
+        judge = front.Judge(self.look, SCREEN, self.directory, gone_seconds=0.5)
+        self.addCleanup(judge.close)
+        return judge
+
+    def test_a_window_that_came_and_went_between_two_questions_is_known(self):
+        judge = self.judge()
+        self.assertTrue(judge.allows(time.monotonic()))
+        before = time.monotonic()
+        self.windows = [window("vault.exe")]
+        self.assertTrue(until(lambda: judge.seen_at > before))
+        self.windows = []
+        self.assertFalse(judge.allows(before))
+
+    def test_the_windows_are_looked_at_ten_times_a_second(self):
+        waits = []
+        judge = self.judge()
+        real = judge.ended.wait
+        with mock.patch.object(judge.ended, "wait",
+                               side_effect=lambda seconds: waits.append(seconds) or real(seconds)):
+            self.assertTrue(until(lambda: len(waits) > 3))
+        self.assertEqual(set(waits), {0.1})
+
+    def test_the_looks_go_on_while_a_file_cannot_be_written(self):
+        """A disk that is slow, or a program that has the file open for a while on Windows."""
+        held = threading.Event()
+        self.addCleanup(held.set)
+        with mock.patch.object(front.shared, "save", side_effect=lambda *_: held.wait(60)) as save:
+            judge = self.judge()
+            self.assertTrue(until(lambda: save.called))
+            looks = self.looks
+            self.assertTrue(until(lambda: self.looks > looks + 3))
+            before = time.monotonic()
+            self.windows = [window("vault.exe")]
+            self.assertTrue(until(lambda: judge.seen_at > before))
+            held.set()
+
+    def test_no_two_threads_are_in_a_look_at_once(self):
+        inside, most, guard = [0], [0], threading.Lock()
+
+        def look():
+            with guard:
+                inside[0] += 1
+                most[0] = max(most[0], inside[0])
+            time.sleep(0.002)
+            with guard:
+                inside[0] -= 1
+            return []
+        self.look = look
+        judge = self.judge()
+        with mock.patch.object(front, "LOOK_SECONDS", 0):
+            for _ in range(200):
+                judge.allows(0.0)
+        self.assertEqual(most, [1])
+
+    def test_a_change_is_written_at_once_and_nothing_else_for_ten_seconds(self):
+        written = []
+        real = shared.save
+
+        def save(path, value):
+            written.append(value)
+            real(path, value)
+        with mock.patch.object(front.shared, "save", side_effect=save), \
+                mock.patch.object(front, "LIST_SECONDS", 3600):     # nothing else wakes the writer
+            judge = self.judge()
+            self.assertTrue(until(lambda: written))
+            self.windows = [window("vault.exe", name="Vault")]
+            self.assertTrue(until(lambda: written[-1]["left_out"] == ["Vault"]))
+            self.windows = [window("editor.exe", ahead=True)]
+            self.assertTrue(until(lambda: written[-1]["left_out"] == []))
+            self.assertTrue(until(lambda: written[-1]["front"]))
+            count, looks = len(written), self.looks
+            self.windows = [window("editor.exe", ahead=True), window("browser.exe")]
+            self.assertTrue(until(lambda: self.looks > looks + 5))
+            judge.changed.set()             # as each second, when it looks at the list
+            self.assertTrue(until(lambda: not judge.changed.is_set()))
+            self.assertTrue(until(lambda: self.looks > looks + 10))
+            self.assertEqual(len(written), count)
+            judge.close()
+        self.assertEqual(self.said(), written[-1])
+        # When the window was seen last is in the file for the next feeder.
+        self.assertLessEqual(written[-1]["seen"], written[-1]["at"])
+        self.assertGreater(written[-1]["seen"], written[-1]["at"] - 5)
+
+    def test_it_is_written_every_ten_seconds_although_nothing_changes(self):
+        with mock.patch.object(front, "SAY_SECONDS", 0.05), \
+                mock.patch.object(front, "LIST_SECONDS", 0.02):
+            self.judge()
+            self.assertTrue(until((self.directory / "now.json").exists))
+            first = self.said()["at"]
+            self.assertTrue(until(lambda: front.files.patiently(self.said)["at"] > first))
+        self.assertEqual((front.SAY_SECONDS, front.LIST_SECONDS), (10.0, 1.0))
+
+    def test_a_write_that_fails_is_made_again(self):
+        real, refused = shared.save, []
+
+        def save(path, value):
+            if len(refused) < 2:
+                refused.append(value)
+                raise PermissionError(13, "in use")
+            real(path, value)
+        with mock.patch.object(front, "LIST_SECONDS", 0.02), \
+                mock.patch.object(front.shared, "save", side_effect=save):
+            self.judge()
+            self.assertTrue(until((self.directory / "now.json").exists))
+        self.assertEqual(len(refused), 2)
+
+    def test_a_change_of_the_list_counts_without_a_new_judge(self):
+        self.windows = [window("chat.exe")]
+        judge = self.judge()
+        self.assertTrue(judge.allows(time.monotonic()))
+        with mock.patch.object(front, "LIST_SECONDS", 0.02):
+            (self.directory / "new.json").write_text(json.dumps(
+                {"apps": ["vault.exe", "chat.exe"], "titles": []}), encoding="utf-8")
+            os.replace(self.directory / "new.json", self.directory / "list.json")
+            self.assertTrue(until(lambda: not judge.allows(time.monotonic())))
+
+    def test_nothing_of_it_runs_once_it_is_closed(self):
+        judge = self.judge()
+        judge.close()
+        self.assertEqual([thread.is_alive() for thread in judge.threads], [False, False])
+        looks = self.looks
+        time.sleep(0.25)
+        self.assertEqual(self.looks, looks)
+
+    def test_its_threads_end_with_the_program(self):
+        judge = self.judge()
+        self.assertEqual([thread.daemon for thread in judge.threads], [True, True])
+
+
+if __name__ == "__main__":
+    unittest.main()

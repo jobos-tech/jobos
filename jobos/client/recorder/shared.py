@@ -525,7 +525,7 @@ class Grabber:
 
 
 def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=(),
-                clock=time.monotonic, sleep=time.sleep, strict=False):
+                clock=time.monotonic, sleep=time.sleep, strict=False, judge=None, plain=None):
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the
     last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
 
@@ -544,13 +544,26 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     itself within `UNABLE_SECONDS` of the feeder's start, before a picture has come from it,
     is then not started again: the loop ends at once with `CANNOT_GRAB`. A picture that
     `still` supplied meanwhile changes nothing in that.
+
+    `judge` is a `front.Judge`, which says of each picture whether it may be written, and `plain`
+    the picture of `size` bytes that is written in the place of one that may not: at once, and
+    again after `REPEAT_SECONDS`. The judge is asked after a picture has arrived, and again before
+    that picture is written again. It has to know when the picture was taken, and a raw picture does
+    not say so. What is certain is that it was not taken before its program was started. So once
+    what was left out has gone, the grabbing program is ended and started anew, as at the feeder's
+    own start, and the first picture of the new one is the next that is written. Without a judge
+    every picture is written, and so it is with one that finds nothing to leave out.
     """
-    grabber, seen, picture = Grabber(command, size), 0, None
+    def begin():
+        # In this order: no picture of the program was taken before that moment.
+        return clock() if judge else None, Grabber(command, size)
+    (started, grabber), seen, picture, taken = begin(), 0, None, None
     began = good = last = checked = clock()
     ask_at, given, restarts, grabbed = good + FIRST_SECONDS, False, 0, False
+    plain_at = None     # when the next plain picture is due, None while the film is not plain
     try:
         while True:
-            found, count = grabber.newest(seen, REPEAT_SECONDS)
+            found, count = grabber.newest(seen, judge.wait() if judge else REPEAT_SECONDS)
             now = clock()
             if now - last > SLEPT_SECONDS:
                 return 0
@@ -558,7 +571,7 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
             if count != seen:
                 # The grabber delivers, so `still` has nothing left to do.
                 picture, seen, good, ask_at, restarts = found, count, now, None, 0
-                grabbed = True
+                taken, grabbed = started, True
             elif grabber.ended:
                 if final and grabber.process.wait() in final:
                     print(grabber.why(), file=sys.stderr, flush=True)
@@ -569,20 +582,20 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                     return CANNOT_GRAB
                 # Another desktop is in front for a while, or the graphics driver restarted.
                 if now - good > LOST_SECONDS:
-                    return 0 if picture else NO_PICTURE
+                    return 0 if picture or grabbed else NO_PICTURE
                 if not restarts:
                     print("the screen is out of reach:", grabber.why(), file=sys.stderr,
                           flush=True)
                 grabber.close()
                 sleep(REPEAT_SECONDS * min(2.0, 2.0 ** (restarts - 1)))
                 restarts += 1
-                grabber, seen = Grabber(command, size), 0
+                (started, grabber), seen = begin(), 0
             elif still and ask_at is not None and now >= ask_at:
                 shown = one_picture(still, size)
                 if given and shown and differs(picture, shown):
                     return NO_PICTURE
                 if shown:
-                    picture, given, good = shown, True, now
+                    picture, taken, given, good = shown, started, True, now
                 # Taking that picture took time, which must not pass for sleep.
                 last = clock()
                 ask_at = last + AGAIN_SECONDS
@@ -592,9 +605,29 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                 checked = now
                 if not same_screen():
                     return 0
-            if picture is not None:
+            due = picture
+            if judge:
+                # Also without a picture: the program can be too old before it has handed one over.
+                allowed = judge.allows(started if picture is None else taken)
+                if picture is not None:
+                    plain_at = None if allowed else now if plain_at is None else plain_at
+                if plain_at is not None:
+                    due = None
+                    if now >= plain_at:
+                        due, plain_at = plain, now + REPEAT_SECONDS
+                if not allowed and judge.gone():
+                    # What is in hand is never written any more. Where the program was started
+                    # before the end of what was left out, neither is anything that it hands over.
+                    if not judge.allows(started):
+                        grabber.close()
+                        (started, grabber), seen = begin(), 0
+                    picture, given = None, False
+                    # Starting the program took time, which must not pass for sleep.
+                    good = last = clock()
+                    ask_at = good + FIRST_SECONDS
+            if due is not None:
                 try:
-                    out.write(picture)
+                    out.write(due)
                     out.flush()
                 except OSError:
                     return 0

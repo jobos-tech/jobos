@@ -5,11 +5,30 @@ Whoever has the pictures in hand asks the system for the windows of the moment, 
 and judges each picture by it: the feeder of the screen on Windows and on X11, and the helper
 application on a Mac. The rules are here, and `tests/front_cases.json` holds their answers for the
 helper, which is not written in Python. Each system's own module has the look.
+
+The feeder has every picture before it is encoded (`shared.feed_screen`), and a `Judge` says of each
+whether it may be written. In the place of one that may not, the feeder writes a plain gray picture,
+so the file goes on and says that something is missing.
+
+Two files lie in the directory `front` of the state directory:
+
+    list.json   what is left out, for this system alone and in small letters: {"apps": [names of
+                applications], "titles": [words of titles], ...}. The recorder and the command that
+                changes the list write it, and every judge reads it.
+    now.json    what a judge knows at this moment. `jobos client status` reads it, and so does the
+                judge of the next feeder. It names applications that are left out, so it stays on
+                this computer.
 """
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass
+from pathlib import Path
+
+from jobos import files
+from jobos.client.recorder import shared
 
 
 @dataclass(frozen=True)
@@ -87,6 +106,199 @@ def plain(width: int, height: int) -> bytes:
     words of the screen are read from the pictures, and every search for a word on this one would
     find it."""
     return b"\x30" * (width * height) + b"\x80" * (width * height // 2)
+
+
+LOOK_SECONDS = 0.1
+"""How often the windows are looked at, whatever the feeder waits for meanwhile."""
+
+LIST_SECONDS = 1.0
+"""How often `list.json` is read, and so the longest time until a change of the list counts."""
+
+SAY_SECONDS = 10.0
+"""How often `now.json` is written although nothing in it has changed, and how long the windows
+cannot be told before it says so."""
+
+OLD_SECONDS = 30.0
+"""The age from which on `now.json` says nothing about the present."""
+
+FRONT_SECONDS = 60.0
+"""How long the last window in front counts as that while no window is, as when the task bar or the
+desktop takes what is typed."""
+
+
+NOTHING = {"apps": frozenset(), "titles": ()}
+"""What a judge has of an empty `list.json`."""
+
+
+class Judge:
+    """Whether a picture of the screen may be written.
+
+    One rule decides it: a picture is written if the look that was made after it had arrived sees
+    no window of the list, and if it was taken at least `gone_seconds` after the last look that did.
+    The first half is for a window that comes. The second is for one that goes: on a busy computer a
+    picture arrives more than a second after it was taken, so when it arrives says nothing about
+    what it shows.
+
+    A look is made with each picture and, by a thread of the judge, ten times a second besides. The
+    feeder can be waiting for a program or for the encoder while a window comes and goes, and that
+    window is in the picture that arrives next. A second thread has the two files, so that no look
+    waits for the disk.
+
+    **What cannot be told counts as something to leave out.** That is a look that fails, and a list
+    that could not be read since this judge began. A person who has put a password manager on the
+    list must not find it in the film because something else went wrong. With an empty list nothing
+    is left out, whatever fails.
+    """
+
+    def __init__(self, look, screen: tuple[int, int], directory: Path, clock=time.monotonic, *,
+                 gone_seconds: float):
+        """`look()` gives the windows that are on the screen, from front to back, as a list of
+        `Window`. No two threads are in it at once. `screen` is the width and the height of what is
+        recorded, and `directory` the one that is called `front`. `clock` is the one by which
+        `allows` is told when a picture was taken.
+
+        `gone_seconds` is how long a picture can still show a window after the last look that had
+        it. A system draws a window for a while after it has taken it off its list, as while it
+        fades out. How long differs from system to system, and the film stays plain for that time,
+        so the module that has the look says it."""
+        self.look, self.screen, self.directory = look, screen, Path(directory)
+        self.clock, self.gone_seconds = clock, gone_seconds
+        self.lock = threading.Lock()        # around a look and what it leaves in this object
+        self.listed: dict | None = None     # None until a list could be read
+        self.seen_at = float("-inf")        # when a look saw a window of the list last
+        self.names: list[str] = []          # the applications that the last look saw
+        self.since: float | None = None     # when that began, None while nothing is left out
+        self.failing: float | None = None   # since when the windows cannot be told
+        self.error = ""                     # and why
+        self.front: dict | None = None      # the application in front, and when it was last
+        self.front_at = float("-inf")
+        self.changed, self.ended = threading.Event(), threading.Event()
+        self.read_list()
+        self.take_over()
+        self.threads = [threading.Thread(target=one, daemon=True)
+                        for one in (self.watch, self.keep)]
+        for thread in self.threads:
+            thread.start()
+
+    # What the feeder asks.
+
+    def allows(self, taken: float) -> bool:
+        """Whether a picture may be written that was not taken before the moment `taken`. Asked
+        after the picture has arrived, also for one that is written again."""
+        if self.listed != NOTHING:      # nobody pays for a look where nothing can be left out
+            self.see()
+        return taken >= self.seen_at + self.gone_seconds
+
+    def gone(self) -> bool:
+        """Whether no window of the list has been seen for `gone_seconds`. If a picture is still
+        not allowed then, it is time to start the program that grabs the screen anew."""
+        return self.clock() >= self.seen_at + self.gone_seconds
+
+    def wait(self) -> float:
+        """How long the feeder may wait for a new picture: as long as ever, or a tenth of a second
+        while something is left out, so that the film comes back in time."""
+        return shared.REPEAT_SECONDS if self.gone() else LOOK_SECONDS
+
+    def close(self) -> None:
+        """End the threads of this judge."""
+        self.ended.set()
+        self.changed.set()
+        for thread in self.threads:
+            thread.join(5)
+
+    # The looks.
+
+    def watch(self) -> None:
+        """The thread that looks ten times a second."""
+        while True:
+            self.see()
+            if self.ended.wait(LOOK_SECONDS):
+                return
+
+    def see(self) -> None:
+        """Look at the windows once."""
+        with self.lock:
+            names, front, error = [], None, ""
+            try:
+                windows = self.look()
+                names = list(dict.fromkeys(one.name or one.app for one in left_out(
+                    windows, self.screen, self.listed or NOTHING)))
+                front = next(({"app": one.app, "name": one.name} for one in windows if one.front),
+                             None)
+            except Exception as failed:         # whatever it is, the windows cannot be told
+                error = getattr(failed, "strerror", None) or str(failed) or type(failed).__name__
+            if self.listed is None:
+                error = f"the list {self.directory / 'list.json'} cannot be read"
+            elif self.listed == NOTHING:
+                error = ""
+            now, before = self.clock(), (self.names, self.front, self.error)
+            if names or error:
+                self.seen_at = now
+            self.since = None if not names else now if self.since is None else self.since
+            self.failing = None if not error else now if self.failing is None else self.failing
+            self.names, self.error = names, error
+            if front:
+                self.front, self.front_at = front, now
+            elif now - self.front_at > FRONT_SECONDS:
+                self.front = None
+            if (self.names, self.front, self.error) != before:
+                self.changed.set()
+
+    # The files.
+
+    def keep(self) -> None:
+        """The thread that takes up a change of the list, and writes `now.json` whenever something
+        in it has changed and otherwise every `SAY_SECONDS`."""
+        written, last = None, float("-inf")
+        while not self.ended.is_set():
+            self.changed.clear()
+            self.read_list()
+            told = self.told()
+            lasting = {key: told[key] for key in ("front", "left_out", "error")}
+            if lasting != written or self.clock() - last >= SAY_SECONDS:
+                try:
+                    shared.save(self.directory / "now.json", told)
+                    written, last = lasting, self.clock()
+                except OSError:
+                    pass        # tried again in a second, with what is so by then
+            self.changed.wait(LIST_SECONDS)
+
+    def read_list(self) -> None:
+        """Take the list as `list.json` has it now. While that cannot be read, the last one that
+        could counts on: a damaged list is not an empty one."""
+        try:
+            said = files.read_json(self.directory / "list.json")
+            apps, titles = ([words.lower() for words in said[key]] for key in ("apps", "titles"))
+        except (OSError, LookupError, TypeError, AttributeError):
+            return
+        self.listed = {"apps": frozenset(apps), "titles": tuple(filter(None, titles))}
+
+    def told(self) -> dict:
+        """What `now.json` says at this moment. Its times are those of the wall clock."""
+        with self.lock:
+            now, wall = self.clock(), time.time()
+
+            def at(moment):
+                return None if moment is None or moment == float("-inf") else wall - (now - moment)
+            lasts = self.failing is not None and now - self.failing >= SAY_SECONDS
+            return {"at": wall, "front": self.front, "left_out": self.names,
+                    "since": at(self.failing if lasts else self.since), "seen": at(self.seen_at),
+                    "how": "plain", "error": self.error if lasts else ""}
+
+    def take_over(self) -> None:
+        """Take up when a window of the list was last seen from the feeder before this one.
+
+        That feeder may have ended while one was there. Then nobody has seen it go, and it counts as
+        seen for as long as the file counts."""
+        left = shared.read(self.directory / "now.json")
+        try:
+            last = left["seen"]
+            if left["left_out"] or left["error"]:
+                last = left["at"] + OLD_SECONDS
+            # A clock that was set back since makes it a moment that is still to come.
+            self.seen_at = self.clock() - max(0.0, time.time() - last)
+        except (LookupError, TypeError):
+            pass        # no feeder has written the file, or none has seen such a window
 
 
 PROMISE = {
