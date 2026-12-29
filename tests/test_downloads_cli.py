@@ -133,6 +133,22 @@ class Adding(Case):
         self.refuses("the job acme has no meeting 20260314T1015-ab12",
                      "add", "acme", "--meeting", "20260314T1015-ab12", "--yes")
 
+    def test_a_meeting_that_may_still_be_going_on_is_taken_as_far_as_it_goes(self):
+        """The records end it later than its last recording. What lies between is being recorded,
+        and a file that said there was no recording would say something wrong."""
+        self.day(self.laptop, T0 + 3 * P, "qqqqLLLL")
+        for number in range(3, 11):
+            self.deliver(self.laptop, T0 + number * P, T0 + (number + 1) * P - 1)
+        self.now = T0 + 11 * P + 30
+        self.watch.once()
+        [meeting] = self.store.meetings("acme", open=True)
+        self.assertEqual((meeting["open"], meeting["end"]), (1, T0 + 12 * P))
+        status, said, _ = self.add("--meeting", meeting["id"], "--yes")
+        self.assertEqual(status, 0)
+        self.assertNotIn("Not in it", said)
+        [made] = self.downloads.listed("acme")
+        self.assertEqual((made["first"], made["last"]), (meeting["start"], T0 + 11 * P))
+
     def test_of_several_computers_one_has_to_be_named(self):
         tower = self.recorded("tower", 0, P)
         named = " and ".join(client.name for client in self.store.clients()

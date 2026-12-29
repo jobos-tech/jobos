@@ -24,7 +24,7 @@ from typing import BinaryIO
 
 from jobos import files, paths
 from jobos.client import describe
-from jobos.server import clock, run, running, tasks_cli
+from jobos.server import clock, meetings, run, running, tasks_cli
 from jobos.server.archive import GIGABYTE, MIN_FREE_GB, Archive
 from jobos.server.downloads import LIMIT_GB, Downloads
 from jobos.server.refused import Refused
@@ -148,7 +148,8 @@ def _add(args: argparse.Namespace) -> int:
         if args.meeting is None:
             first, last = cli._asked_stretch(args, int(time.time()), by, sure=True)
         else:
-            meeting = kept.store.meeting(args.job, args.meeting)
+            # The records can end one that still goes on at a time that is not over yet.
+            meeting = meetings.so_far(kept.store, kept.store.meeting(args.job, args.meeting))
             first, last = meeting["start"], meeting["end"]
             clients = clients or [meeting["client"]]
         if not args.yes and not terminal.interactive():
