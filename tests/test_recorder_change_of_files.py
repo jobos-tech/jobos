@@ -2,8 +2,9 @@
 
 Where a module's writers do not last, the recorder starts the writers of the next files and then
 ends the old ones, and a feeder can tell of the stop only as it is ended there
-(`AtAChangeOfFiles`). The writers of macOS's module last: no program is started or ended at a
-change of files, and what ends a stream on a Mac is held in `WhereBothStreamsLast`.
+(`AtAChangeOfFiles`). Where both last, no program is started or ended at a change of files
+(`WhereBothStreamsLast`). Of macOS's module the writer of the picture lasts and that of the sound
+does not (`OnMacOS`).
 
 The recorder's writers and their way to end a program are the real ones here. The programs are
 only pretended, and so is what macOS answers."""
@@ -311,11 +312,22 @@ class AtAChangeOfFiles(InTheLoop):
 
 
 class WhereBothStreamsLast(InTheLoop):
-    """macOS's module as it is: one pair of programs for the picture and one for the sound, from the
-    first file to the last. What ends one of them, and what the recorder does then."""
+    """A module that names both its writers in `lasting`: one pair of programs for the picture and
+    one for the sound, from the first file to the last. What ends one of them, and what the recorder
+    does then. macOS's module stands for it, because it tells how each stream has ended."""
 
+    LASTING = ("video", "audio")
     PICTURE, SOUND = [0, 1], [2, 3]
     """The numbers of the programs that the first pass starts: a feeder and its ffmpeg."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(macos.Capture, "lasting", self.LASTING))
+
+    def but_for_the_file(self, command):
+        """The command without the file that it writes. A writer that does not last names it by the
+        second in which it begins."""
+        return [word for word in command if not word.startswith(str(self.named))]
 
     def after(self, happens, moment=BEFORE + 5):
         """Let `happens` come about between two passes and return what stands after the second
@@ -388,8 +400,9 @@ class WhereBothStreamsLast(InTheLoop):
                 stands, started = self.after(self.ends(writer, macos.REFUSED))
                 self.assertEqual(stands,
                                  ("recording", ["running"] * 2, None, sorted(goes_on + [4, 5])))
-                self.assertEqual(started, [self.programs[2 * writer].command,
-                                           self.programs[2 * writer + 1].command])
+                self.assertEqual([self.but_for_the_file(one) for one in started],
+                                 [self.but_for_the_file(one.command)
+                                  for one in self.programs[2 * writer:2 * writer + 2]])
             self.afresh()
 
         def taken_back():
@@ -422,7 +435,8 @@ class WhereBothStreamsLast(InTheLoop):
 
         stands, started = self.after(slept, AFTER + 3600)
         self.assertEqual(stands, ("recording", ["running"] * 2, None, [4, 5, 6, 7]))
-        self.assertEqual(started, [one.command for one in self.programs[:4]])
+        self.assertEqual([self.but_for_the_file(one) for one in started],
+                         [self.but_for_the_file(one.command) for one in self.programs[:4]])
 
     def test_a_screen_that_is_locked_ends_both_and_new_files_begin_once_it_is_not(self):
         """A writer that has begun again after that is `idle` until its file grows."""
@@ -432,6 +446,42 @@ class WhereBothStreamsLast(InTheLoop):
                     lambda: found.append(self.stands()))
         self.assertEqual(found, [("locked", ["no_signal"] * 2, None, []),
                                  ("recording", ["idle"] * 2, None, [4, 5, 6, 7])])
+
+
+class OnMacOS(WhereBothStreamsLast):
+    """macOS's module as it is: the picture goes on over a change of files, and the sound has a pair
+    of programs for each file. Whatever else ends a stream ends it as where both last."""
+
+    LASTING = macos.Capture.lasting
+
+    test_a_change_of_files_ends_and_starts_nothing = None
+
+    def test_a_change_of_files_leaves_the_picture_and_begins_the_sound_anew(self):
+        """The new pair before the old one ends, and the file is named by the second in which it
+        began."""
+        happened = []
+
+        def starts():
+            number = len(self.programs) - 1
+            happened.append(("starts", number))
+            self.programs[number].told = lambda: happened.append(("ends", number))
+
+        self.starts = starts
+        self.assertEqual(self.changes(0),
+                         ("recording", ["running"] * 2, None, self.PICTURE + [4, 5]))
+        self.assertEqual(happened[4:8],
+                         [("starts", 4), ("starts", 5), ("ends", 3), ("ends", 2)])
+        self.assertIn("-segment_atclocktime", self.programs[1].command)
+        for number in (3, 5):
+            self.assertNotIn("-segment_atclocktime", self.programs[number].command)
+        self.assertEqual(self.programs[5].command[-1],
+                         str(self.named / time.strftime("a-%Y%m%dT%H%M%S.mkv", time.gmtime(AFTER))))
+
+    def test_a_stop_that_the_old_stream_of_the_sound_tells_of_only_as_it_ends(self):
+        """The next file of the sound has begun by then. It ends in the same pass, and so does the
+        picture."""
+        self.assertEqual(self.changes(macos.STOPPED), PAUSED)
+        self.assertEqual(len(self.programs), 6)
 
 
 if __name__ == "__main__":

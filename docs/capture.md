@@ -246,14 +246,19 @@ feeder writes. That picture has to be a key frame, and what passes before it com
 file: a feeder that needs a second for it costs that second at every change of files.
 
 A source that only one program can read, or that takes longer to open than can be missed, names
-its writer in `lasting`: `("video",)`, `("audio",)` or both. JobOS's module for macOS names both,
-because macOS takes longer to begin a stream than to end the one before it. Such a writer is
-started once, with its feeder if it has one, and ffmpeg cuts the files itself. It can cut the
-picture only at a key frame: a file begins with the first one after the full five minutes. So a
-key frame comes every `gop_seconds` here too, whoever encodes. Two of them are at least one second
-apart, because two files that begin in one second would have one name. The sound is cut right
-after the full five minutes, between two packets: each packet is in one of the two files, and none
-is missing.
+its writer in `lasting`: `("video",)`, `("audio",)` or both. JobOS's module for macOS names that
+of the picture, because macOS takes longer to begin a stream than to end the one before it. Such a
+writer is started once, with its feeder if it has one, and ffmpeg cuts the files itself. It can
+cut the picture only at a key frame: a file begins with the first one after the full five minutes.
+So a key frame comes every `gop_seconds` here too, whoever encodes. Two of them are at least one
+second apart, because two files that begin in one second would have one name. The sound is cut
+right after the full five minutes, between two packets: each packet is in one of the two files,
+and none is missing.
+
+A writer of the sound that lasts has a price on the server. Its encoder has heard speech after the
+first call, and spends about fourteen times as many bytes on silence from then on. The server
+finds meetings by the bytes of the sound in a file, and finds none on such a day. So name
+`"audio"` only where the source has to stay open.
 
 ffmpeg names a file by the second in which it opens it, and it opens the first file of a writer
 only when it has studied the input. ffmpeg 7.1 reads four seconds of raw samples for that, and the

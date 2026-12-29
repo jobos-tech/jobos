@@ -145,13 +145,18 @@ class Supervised(unittest.TestCase):
             ("recording", "macos", "granted", "screencapturekit"))
         self.assertEqual(self.video.encoder, "h264_videotoolbox")
 
-    def test_both_streams_last_and_ffmpeg_studies_neither_before_it_names_their_files(self):
+    def test_the_picture_lasts_and_ffmpeg_does_not_study_it_before_it_names_a_file(self):
         self.tick()
-        self.assertEqual(self.capture.lasting, ("video", "audio"))
+        self.assertIn("video", self.capture.lasting)
         self.assertEqual(self.capture.video_arguments()[1][:6],
                          ["-analyzeduration", "0", "-probesize", "32", "-f", "rawvideo"])
-        self.assertEqual(self.capture.audio_inputs()[:6],
-                         ["-analyzeduration", "0", "-probesize", "32", "-f", "s16le"])
+
+    def test_each_file_of_the_sound_has_an_encoder_of_its_own(self):
+        """One that had speech before spends fourteen times as many bytes on silence, and the server
+        tells a meeting from silence by these bytes."""
+        self.tick()
+        self.assertNotIn("audio", self.capture.lasting)
+        self.assertEqual(self.capture.audio_inputs()[:2], ["-f", "s16le"])
 
     def test_a_recording_has_a_pixel_per_point_and_fits_the_encoder(self):
         for screen, size in (((1920, 1080, 1.0), (1920, 1080)), ((2560, 1440, 2.0), (2560, 1440)),

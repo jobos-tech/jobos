@@ -1100,8 +1100,9 @@ class Writer:
             # The next file is opened before this one is closed: closing first would lose all of
             # the time that a new writer takes to start. Where that takes longer than the end of
             # the old one, the rest of it is lost all the same, and a module whose source is like
-            # that names its writers in `lasting`, as macOS's does. Where it does not, the two
-            # files overlap by less than a second, and a reader joins them there anyway.
+            # that names its writers in `lasting`, as macOS's does for the picture. Where it does
+            # not, the two files overlap by less than a second, and a reader joins them there
+            # anyway.
             old_proc, old_feeder = self.proc, self.feeder
             self._account_segment(old_proc)
             self.encoder_failures = 0       # this one ran a whole period
