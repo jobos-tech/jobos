@@ -725,6 +725,17 @@ def track_sizes(root: str, budget_seconds: float = TRACKS_BUDGET_SECONDS,
 
 # -- one writer ----------------------------------------------------------------------------
 
+def person_paused(cfg: dict) -> bool:
+    """Whether the person's own pause is in force, by the flag that the settings `cfg` name. The
+    pause of a deletion is not theirs. A flag that cannot be read at this moment counts as none:
+    the next pass looks again."""
+    pause = cfg.get("pause_path")
+    try:
+        return bool(pause) and pairing.whose(Path(pause)) == ""
+    except OSError:
+        return False
+
+
 class Writer:
     """One track's writer: an ffmpeg process, and its feeder where it has one.
 
@@ -1007,6 +1018,11 @@ class Writer:
             return False
         return True
 
+    def stopped(self) -> bool:
+        """Whether the person has paused recording by now. Without a capture module a pause ends no
+        writer (`Ring.run`), so it keeps none from starting either."""
+        return bool(self.capture) and person_paused(self.cfg)
+
     def output_bytes(self, listing: Listing | None = None) -> int:
         """The size of this track's two newest segments together, or -1 when it has none.
 
@@ -1051,7 +1067,11 @@ class Writer:
     def tick(self, have_signal: bool, listing: Listing | None = None) -> dict:
         """One pass over this writer; returns its part of the status file.
 
-        Without a signal the writer is stopped if it runs, and not started.
+        Without a signal the writer is stopped if it runs, and not started. Nor is anything started
+        once the person has paused recording, also where that was after the recorder had looked at
+        the pause in this pass. A capture module makes that pause where a feeder tells of the
+        person's stop, and one can tell of it in either writer's turn. What still runs then is ended
+        by the recorder, which looks once more after the turns (`Ring.run`).
         """
         cfg = self.cfg
         t = now()
@@ -1063,6 +1083,8 @@ class Writer:
             if self.idle_since is None:
                 self.idle_since = t
             return self._state("no_signal", alive=False)
+        if self.stopped():
+            return self._state("waiting")
         if self.roll_due():
             # The next file is opened before this one is closed. The two overlap by less than
             # a second, at the boundary, where a reader joins the files anyway; closing first
@@ -1084,6 +1106,8 @@ class Writer:
                 # It ended by itself, or one half of a pair did.
                 self._note_exit()
                 self.stop()
+                if self.stopped():      # that end was the person's word
+                    return self._state("waiting")
             if t >= self.next_start_at:
                 was_idle = self.idle_since
                 self.start()
@@ -1408,11 +1432,7 @@ class Ring:
 
         The pause of a deletion is left to the next pass. The module ends the writers then and hears
         how their feeders end, and a stop that followed that pause is not lost."""
-        pause = self.cfg.get("pause_path")
-        try:
-            return bool(pause) and pairing.whose(Path(pause)) == ""
-        except OSError:
-            return False            # the next pass looks again
+        return person_paused(self.cfg)
 
     def turns(self, sig: str, listing: Listing) -> list[dict]:
         """Let each writer have its turn (`Writer.tick`) with `sig`, the signal of this pass.

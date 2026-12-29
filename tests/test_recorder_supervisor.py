@@ -440,6 +440,12 @@ class WriterPasses(Case):
         self.assertIn("video: no signal; stopping the writer", text)
         self.assertIn("after 3600 s without a signal or output", text)
 
+    def test_without_a_capture_module_a_pause_keeps_the_writer_from_nothing(self):
+        """Such a recorder ends no writer for a pause (`Ring.run`), so none may be missing either."""
+        Path(self.cfg["pause_path"]).touch()
+        self.assertEqual(self.writer.tick(True)["state"], "running")
+        self.assertEqual(len(self.processes), 1)
+
     def test_a_process_that_ended_is_replaced_on_the_next_pass(self):
         self.writer.tick(True)
         self.processes[0].code = 1

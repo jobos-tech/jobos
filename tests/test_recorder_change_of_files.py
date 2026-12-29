@@ -116,13 +116,14 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
         self.setUp()
 
     def test_the_pass_that_changes_the_files_takes_up_the_stop(self):
-        """The writers of the next files run by then. They are ended as well, and the pass after it
-        starts none."""
-        for writer, name in enumerate(("video", "audio")):
+        """The writer whose old feeder tells of it has begun its next file by then, and that of the
+        picture, which has the first turn, in either case. Both are ended as well, and the pass
+        after it starts none."""
+        for writer, (name, started) in enumerate((("video", 6), ("audio", 8))):
             with self.subTest(name):
                 self.assertEqual(self.changes(macos.STOPPED, writer),
                                  ("paused", ["no_signal", "no_signal"], "", []))
-                self.assertEqual(len(self.programs), 8)
+                self.assertEqual(len(self.programs), started)
                 self.assertEqual(self.log_text().count("signal: none"), 1)
             self.afresh()
 
@@ -147,8 +148,9 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
         self.assertEqual((self.feeders()[1].code, self.waits), (-9, 50))
 
     def test_a_stop_after_the_modules_look_is_taken_up_in_the_same_pass(self):
-        """The writer finds the end of its feeder itself (`Writer.tick`) and starts both programs
-        anew. They are ended again before the pass is over."""
+        """The writer of the picture finds the end of its feeder itself (`Writer.tick`). It starts
+        nothing, that of the sound begins no new file, and what runs ends before the pass is over.
+        """
         looks, found = self.made.capture.signal, []
 
         def signal_(desktop_signal):
@@ -157,11 +159,60 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
                 self.feeders()[0].code = macos.STOPPED
             return screen
 
-        with mock.patch.object(self.made.capture, "signal", signal_):
-            self.passes(lambda: None, lambda: found.append((
-                self.says(self.named)["capture"]["gate"], pairing.whose_pause(self.dirs),
-                [one for one in self.programs if one.code is None])))
-        self.assertEqual(found, [("paused", "", [])])
+        for name, moment in (("within a file", BEFORE + 5), ("at a change of files", AFTER)):
+            with self.subTest(name), mock.patch.object(self.made.capture, "signal", signal_):
+                self.passes(lambda: setattr(self, "now", moment), lambda: found.append((
+                    self.says(self.named)["capture"]["gate"], pairing.whose_pause(self.dirs),
+                    [one for one in self.programs if one.code is None], len(self.programs))))
+                self.assertEqual(found, [("paused", "", [], 4)])
+            self.afresh()
+            looks = self.made.capture.signal
+            found.clear()
+
+    def between_the_turns(self, happens):
+        """`happens` while the writer of the picture has its turn at a change of files: the two
+        programs for its next file have been started. Returns what stands after that pass
+        (`changes`) and how many programs were started in all."""
+        self.starts = lambda: len(self.programs) == 6 and happens()
+        return self.changes(0), len(self.programs)
+
+    def test_a_writer_that_hears_of_a_stop_starts_nothing_for_it(self):
+        """The feeder of the sound has ended by itself, and its writer tells the module."""
+        def stops():
+            self.feeders()[1].code = macos.STOPPED
+
+        self.assertEqual(self.between_the_turns(stops),
+                         (("paused", ["no_signal", "no_signal"], "", []), 6))
+
+    def test_a_pause_of_the_persons_keeps_the_next_writer_from_new_files(self):
+        """`jobos client pause`, for one. No feeder tells of that."""
+        self.assertEqual(
+            self.between_the_turns(lambda: pairing.pause(pairing.paused_flag(self.dirs))),
+            (("paused", ["no_signal", "no_signal"], "", []), 6))
+
+    def test_the_pause_of_a_deletion_keeps_no_writer_from_new_files(self):
+        gate, states, _whose, run = GOES_ON
+        self.assertEqual(self.between_the_turns(lambda: pairing.pause_for(self.dirs, DELETION)),
+                         ((gate, states, DELETION, run), 8))
+
+    def test_both_writers_start_again_once_nothing_is_in_the_way(self):
+        flag = pairing.paused_flag(self.dirs)
+        locked = mock.patch.object(macos, "session_state", return_value=(True, True))
+        for name, comes, goes in (
+                ("the person resumes", lambda: pairing.pause(flag), flag.unlink),
+                ("the screen is unlocked", locked.start, locked.stop),
+                ("a deletion is done", lambda: pairing.pause_for(self.dirs, DELETION),
+                 lambda: pairing.end_pause_of(self.dirs, DELETION))):
+            with self.subTest(name):
+                run = []
+
+                def count():
+                    run.append(sum(one.code is None for one in self.programs))
+
+                self.passes(comes, lambda: (count(), goes()), count)
+                self.assertEqual((run, len(self.programs)), ([0, 4], 8))
+            self.afresh()
+            flag = pairing.paused_flag(self.dirs)
 
     def test_the_pause_of_a_deletion_is_left_to_the_next_pass(self):
         """That one hears how the feeders end, and so does not lose a stop that follows the pause.
