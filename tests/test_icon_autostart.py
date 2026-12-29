@@ -366,7 +366,7 @@ class OnLinux(Account):
 Description=JobOS icon
 
 [Service]
-ExecStart=/opt/py/bin/python3 -P -m jobos client icon run
+ExecStart=/usr/bin/env /opt/py/bin/python3 -P -m jobos client icon run
 Restart=on-failure
 RestartSec=10
 # The stop signal goes to the main process alone, which ends the program that shows the icon.

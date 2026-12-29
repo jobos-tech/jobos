@@ -334,7 +334,7 @@ class Systemd(Fixture):
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
             noun="recorder", more=NOT_AGAIN,
-            command="/opt/py/bin/python3 -P -m jobos client run"))
+            command="/usr/bin/env /opt/py/bin/python3 -P -m jobos client run"))
         self.assertEqual(self.changes(), [RELOAD, systemctl("enable", CLIENT),
                                           systemctl("restart", CLIENT)])
         found = self.manager()
@@ -349,7 +349,8 @@ class Systemd(Fixture):
     def test_the_servers_unit_runs_the_server(self):
         autostart.on("server")
         self.assertEqual(self.unit(SERVER).read_text(encoding="utf-8"), UNIT.format(
-            noun="server", more=LONGER, command="/opt/py/bin/python3 -P -m jobos server run"))
+            noun="server", more=LONGER,
+            command="/usr/bin/env /opt/py/bin/python3 -P -m jobos server run"))
         self.assertFalse(self.unit(CLIENT).exists())
 
     def test_only_the_server_is_started_again_more_seldom_after_each_failed_start(self):
@@ -452,8 +453,8 @@ class Systemd(Fixture):
             self.assertEqual(autostart.status("server")["how"], f"the systemd user unit {named}")
         self.assertIn(named, said)
         quoted = '"' + str(first).replace("\\", "\\\\") + '"'
-        self.assertIn(f"ExecStart=/opt/py/bin/python3 -P -m jobos --home {quoted} server run\n",
-                      self.unit(named).read_text(encoding="utf-8"))
+        self.assertIn(f"ExecStart=/usr/bin/env /opt/py/bin/python3 -P -m jobos --home {quoted} "
+                      "server run\n", self.unit(named).read_text(encoding="utf-8"))
         self.assertFalse(self.unit(SERVER).exists(), "the copy without a home of its own")
         self.assertEqual(self.changes()[-2:], [systemctl("enable", named),
                                                systemctl("restart", named)])
@@ -509,9 +510,31 @@ class Systemd(Fixture):
         self.python = '/opt/my tools/100%/the "new" one/python'
         autostart.on("client")
         lines = self.unit(CLIENT).read_text(encoding="utf-8").splitlines()
-        self.assertIn(r'ExecStart="/opt/my tools/100%%/the \"new\" one/python" -P -m jobos '
-                      'client run',
+        self.assertIn(r'ExecStart=/usr/bin/env "/opt/my tools/100%%/the \"new\" one/python" -P '
+                      '-m jobos client run',
                       lines)
+
+    @unittest.skipUnless(os.path.exists("/usr/bin/env"), "starts a program through `env`")
+    def test_the_units_command_starts_the_python_whatever_signs_its_path_holds(self):
+        """systemd takes a program by its path only without the first three signs, and `env` takes
+        a word with an equals sign for a variable. So the one stands before the Python in every
+        unit but in that of a path with the other's sign."""
+        for sign in ("'", '"', "\\", " ", "%", "$", ";", "é", "="):
+            with self.subTest(sign):
+                program = self.tmp / f"a{sign}b" / "python"
+                program.parent.mkdir()
+                program.write_text('#!/bin/sh\nprintf "%s\\n" "$0" "$@"\n', encoding="utf-8")
+                program.chmod(0o755)
+                self.python = str(program)
+                words = autostart._Systemd("client").words()
+                self.assertEqual(words[0], self.python if sign == "=" else "/usr/bin/env")
+                said = subprocess.run(words, capture_output=True, encoding="utf-8")
+                self.assertEqual(said.stdout.splitlines(),
+                                 [self.python, "-P", "-m", "jobos", "client", "run"])
+        self.python = "/it's/python"
+        with self.copy("/a=b"):
+            self.assertEqual(autostart._Systemd("client").words()[0], "/usr/bin/env",
+                             "the sign counts in the first word alone")
 
     def test_each_word_is_written_so_that_systemd_reads_it_back_unchanged(self):
         for word, written in (
@@ -638,7 +661,7 @@ class Systemd(Fixture):
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
             noun="recorder", more=NOT_AGAIN,
-            command="/opt/py/bin/python3 -P -m jobos client run"))
+            command="/usr/bin/env /opt/py/bin/python3 -P -m jobos client run"))
         self.assertEqual(self.changes()[3:], [RELOAD, systemctl("enable", CLIENT),
                                               systemctl("restart", CLIENT)])
         self.assertIn("was started now", said)

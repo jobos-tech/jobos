@@ -207,7 +207,8 @@ class WithSystemd(Account):
                         self.set(role, ffmpeg=str(self.program_in(self.tmp / "elsewhere")))
                     self.assertIn(f"The {NOUN[role]} was started now.", autostart.on(role))
                     text = unit.read_text(encoding="utf-8")
-                    self.assertIn(f"ExecStart=/opt/py/bin/python3 -P -m jobos {role} run\n", text)
+                    self.assertIn("ExecStart=/usr/bin/env /opt/py/bin/python3 -P -m jobos "
+                                  f"{role} run\n", text)
                     self.assertNotIn("PATH", text)
 
 

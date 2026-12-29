@@ -125,7 +125,8 @@ class TheUnits(accounts.Account):
         before = "".join(line for line in now.splitlines(keepends=True)
                          if self.LINE not in line and "refuses its settings" not in line)
         self.assertEqual(before, stand_ins.UNIT.format(
-            noun="recorder", more="", command="/opt/py/bin/python3 -P -m jobos client run"))
+            noun="recorder", more="",
+            command="/usr/bin/env /opt/py/bin/python3 -P -m jobos client run"))
         self.unit("client").write_text(before, encoding="utf-8")
         self.recorder_runs()
         calls = len(self.changes())

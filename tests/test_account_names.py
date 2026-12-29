@@ -156,7 +156,7 @@ class TheEntryForTheLogin(unittest.TestCase):
                     mock.patch.object(Path, "home", lambda: self.tmp / name):
                 unit = autostart._Systemd("server").text().encode("utf-8").decode("utf-8")
                 line, = re.findall(r"^ExecStart=(.*)$", unit, re.MULTILINE)
-                self.assertEqual(self.taken_apart(line), words)
+                self.assertEqual(self.taken_apart(line), ["/usr/bin/env", *words])
 
                 agent = plistlib.loads(autostart._Launchd("server").definition())
                 self.assertEqual(agent["ProgramArguments"], words)

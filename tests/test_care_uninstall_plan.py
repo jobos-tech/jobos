@@ -1328,6 +1328,21 @@ class Others(Plan):
         for name in ("config", "data", "state"):
             self.assertFalse(uninstall._is_one_home(dirs, replace(dirs, **{name: self.tmp})), name)
 
+    def test_a_unit_is_read_in_the_form_of_today_and_in_that_of_an_older_jobos(self):
+        """The older one names the Python as the program itself."""
+        self.python = "/it's 100% \"my\" $HOME\\x/python"
+        with self.copy(self.other):
+            way = self.entry("server")
+            today = way.path.read_text(encoding="utf-8")
+            older = today.replace("ExecStart=/usr/bin/env ", "ExecStart=")
+            self.assertNotEqual(older, today)
+            for text in (today, older):
+                way.path.write_text(text, encoding="utf-8")
+                with self.subTest(text):
+                    [found] = uninstall._starts()
+                    self.assertEqual((found.role, found.own, found.home),
+                                     ("server", True, str(self.other)))
+
     @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
     def test_a_directory_of_entries_that_cannot_be_read_is_no_empty_one(self):
         for system, below in (("linux", Path(".config") / "systemd" / "user"),
@@ -1616,6 +1631,9 @@ class Processes(Plan):
                 (["pypy3", "-m", "jobos", "client", "run"], ("client", "")),
                 (["/A/JobOS.app/Contents/MacOS/JobOS", "run", "/x/python", "-m", "jobos", "client",
                   "run"], ("client", "")),
+                (["/usr/bin/env", "/x/python", "-P", "-m", "jobos", "--home", "/a b", "client",
+                  "run"], ("client", "/a b")),
+                (["/usr/bin/env"], None), (["env", "vi", "jobos", "client", "run"], None),
                 ([], None), ([""], None), (["jobos"], None), (["jobos", "server"], None),
                 (["jobos", "run"], None), (["jobos", "run", "python"], None),
                 (["jobos", "--home"], None), (["jobos", "--home", "/a"], None),

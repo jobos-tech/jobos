@@ -774,11 +774,13 @@ def _role_of(words: list[str]) -> tuple[str, str] | None:
     names nothing. None where it runs none.
 
     The line begins with JobOS's command, or with a Python that runs it as the module or by its
-    path. On a Mac the helper application stands before that Python, starts it and ends with it. A
-    program that was handed such a line, as `ssh` or `tmux` can be, runs no role here, and a person
-    who is told to end the role must not be given its number."""
+    path. On a Mac the helper application stands before that Python, starts it and ends with it, and
+    in a unit of systemd `env` does, which becomes that Python. Another program that was handed such
+    a line, as `ssh` or `tmux` can be, runs no role here, and a person who is told to end the role
+    must not be given its number."""
     names = [re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe") for word in words]
-    at = 2 if names[:2] in (["jobos", "run"], ["jobos", "face"]) else 0
+    at = (2 if names[:2] in (["jobos", "run"], ["jobos", "face"]) else
+          1 if names[:1] == ["env"] else 0)
     if re.fullmatch(r"(?:python|pypy)[0-9.]*[a-z]*", "".join(names[at:at + 1])):
         at += 1
         while words[at:at + 1] and words[at].startswith("-") and words[at] != "-m":

@@ -14,8 +14,9 @@ commands `jobos client icon on|off|status`, and its entry comes and goes with th
 
 The entry runs a role as `PYTHON -P -m jobos ROLE run`, with the Python that runs this
 installation, so that nothing depends on a `jobos` command being found by the session that
-starts the entry. Everything is the account's own: nothing here asks for elevated rights or
-writes outside the account's directories.
+starts the entry. In a systemd unit `env` stands before the Python (`_Systemd.words`).
+Everything is the account's own: nothing here asks for elevated rights or writes outside the
+account's directories.
 
 The three ways differ in what they do about a role that has ended. systemd and launchd start it
 again after a failure, and not after it ended well, so the commands that stop a role still end
@@ -793,6 +794,16 @@ class _Systemd:
         self.path = _config_home() / "systemd" / "user" / self.unit
         self.how = f"the systemd user unit {self.unit}"
 
+    def words(self) -> list[str]:
+        """The command that systemd runs. systemd refuses a program whose path holds an
+        apostrophe, a double quote or a backslash, and does not find one with a dollar sign. In a
+        word behind the program it takes them all. So the program is `env`, which becomes the
+        Python that it is given. `env` takes a word with an equals sign for a variable, and
+        systemd does not mind that sign, so a Python with one in its path is the program
+        itself."""
+        words = command(self.role)
+        return words if "=" in words[0] else ["/usr/bin/env", *words]
+
     def text(self) -> str:
         if self.role == "server":
             more = _WAITS_LONGER + _ENDS
@@ -804,7 +815,7 @@ class _Systemd:
             more = _NOT_AGAIN.format(status=supervisor.SETTINGS_REFUSED) + _ENDS
         return _UNIT.format(
             noun=_NOUN[self.role], stop=STOP_SECONDS, more=more,
-            command=" ".join(_systemd_word(word) for word in command(self.role)))
+            command=" ".join(_systemd_word(word) for word in self.words()))
 
     def ready(self) -> None:
         if not _yes("systemctl", "--user", "show-environment"):
