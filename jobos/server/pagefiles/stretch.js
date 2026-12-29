@@ -16,6 +16,7 @@ import {
 } from "./common.js";
 import * as clock from "./clock.js";
 import * as downloads from "./downloads.js";
+import * as front from "./front.js";
 
 const MINUTE = 60;
 
@@ -791,6 +792,7 @@ export function refresh() {
   } else {
     state.search.removeAttribute("href");
   }
+  front.chosen(stretch);
   band();
   /* The panel stands above the picture. */
   view.page.player.fit();

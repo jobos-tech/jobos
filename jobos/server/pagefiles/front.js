@@ -1,8 +1,9 @@
 /* Which application was in front, on the timeline: a row under the bar of each computer that has a
-   log of its windows in the range that is shown. The timeline says here what it shows (`shown`).
-   This file asks the server for the windows, draws the rows, says in the line under the bars what a
-   row has at a place, and beside the picture which window the chosen moment had. Where the server
-   has no log the page is as it is without this file.
+   log of its windows in the range that is shown, and the applications of a chosen stretch in its
+   panel. The timeline says here what it shows (`shown`), and the panel which stretch it is of
+   (`chosen`). This file asks the server for the windows, draws the rows and the list, says in the
+   line under the bars what a row has at a place, and beside the picture which window the chosen
+   moment had. Where the server has no log the page is as it is without this file.
 
    A window is what the server gives: from when to when it was in front, the name of its application
    and its title. For a time that was left out all of these but the times are null. A time of which
@@ -13,7 +14,9 @@
    application that was in front for most of it, and has the windows for the pointer and the
    keyboard. */
 
-import { SAYS, byId, drawn, empty, line, lines, make, put, worded } from "./common.js";
+import {
+  SAYS, byId, drawn, empty, joined, line, lines, make, ordered, put, quoted, worded
+} from "./common.js";
 import { minute, time } from "./clock.js";
 
 /* How many pixels a block has at the least, and a mark in it. What is narrower goes with what is
@@ -54,10 +57,12 @@ const state = {
   bars: null,           /* the bars that the rows were made for */
   rows: [],             /* the rows: the bar that each is under, the windows of its computer, its
                            label, its element, its drawing and the line of the chosen moment */
-  known: null,          /* what the server answered: the windows of a range, and its first moment */
+  known: null,          /* what the server answered: the windows, and between which two moments */
   turn: 0,              /* a request that is answered after a later one was made is dropped */
   pointed: null,        /* what is under the pointer: the row, the moment, and the window or null */
   place: null,          /* the pairing whose row has the keyboard's place */
+  stretch: null,        /* the chosen stretch, as `{ clients, from, to }`, or null */
+  items: new Map(),     /* what the list of its applications has, by their names (`itemOf`) */
   said: ""              /* what the timeline wrote last into the line under the bars */
 };
 
@@ -70,6 +75,7 @@ const state = {
    bar(client)         the one of them that a pairing goes by, or nothing
    name(client)        what its computer is called
    range()             the first moment that is shown and the first one behind it
+   dated(at, text)     a time in words, with its date where it lies behind the range
    client, at          the pairing and the moment that are chosen, or null
    over                whether the pointer is on a bar
    look(client, at, held)   choose a moment of a bar, `held` with a key */
@@ -85,11 +91,19 @@ export function shown(view) {
   told();
 }
 
+/* Another stretch is chosen, or none (null), or the bars are drawn anew. */
+export function chosen(stretch) {
+  state.stretch = stretch;
+  listed();
+}
+
 /* The windows */
 
-/* Ask for the windows of the range. A server that has none is asked once for a range that is
-   opened, although the bars of the last hours are drawn anew whenever a recording comes in. As long
-   as a range is being opened no moment of it is chosen. */
+/* Ask for the windows of the range and of a chosen stretch, which can go on behind it. The timeline
+   chooses the stretch of an address right after it has drawn the bars, so this looks at both when
+   it is through with that. A server that has no windows is asked once for a range that is opened,
+   although the bars of the last hours are drawn anew whenever a recording comes in. As long as a
+   range is being opened no moment of it is chosen. */
 async function ask() {
   const { page, range, at, bars } = state.view;
   const turn = ++state.turn;
@@ -99,8 +113,12 @@ async function ask() {
     put(byId("unread"), "");
     return;
   }
-  const { first, last } = range();
-  if (at !== null && before && !before.windows.length && before.first === first) {
+  await null;
+  const { from, to } = state.stretch || { from: Infinity, to: 0 };
+  const first = Math.min(range().first, from);
+  const last = Math.max(range().last, to);
+  if (turn !== state.turn ||
+      at !== null && before && !before.windows.length && covers(before, first, last)) {
     return;
   }
   let answer = null;
@@ -111,20 +129,24 @@ async function ask() {
     /* The timeline is whole without the rows, and one sentence says that they are missing. */
   }
   if (turn === state.turn) {
-    state.known = answer && { first: first, windows: answer.windows };
+    state.known = answer && { first: first, last: last, windows: answer.windows };
     put(byId("unread"), answer ? "" : "Which applications were in front could not be read. " +
       "Load the page again to try it once more.");
+    listed();
     laid();
     marked();
     told();
   }
 }
 
-/* The windows of a bar in the order of time, cut at the ends of the range: until its own windows
-   are here, those of the range before are shown as far as they lie in it. Those of two pairings of
-   a computer can overlap by some seconds, in which the later one counts. */
-function windowsOf(bar) {
-  const { first, last } = state.view.range();
+/* Whether an answer has all the windows between two moments. */
+function covers(known, first, last) {
+  return known.first <= first && last <= known.last;
+}
+
+/* The windows of a bar between two moments, in the order of time and cut at the two. Those of two
+   pairings of a computer can overlap by some seconds, in which the later one counts. */
+function windowsOf(bar, first, last) {
   const found = [];
   (state.known ? state.known.windows : []).forEach(function (one) {
     if (one.until > first && one.start < last && state.view.bar(one.client) === bar) {
@@ -279,12 +301,15 @@ function called(name) {
 
 /* The rows */
 
-/* Make the rows for the bars of the computers that have a log, and draw them. A row whose bar is
-   still there stays, and where the bars were drawn anew the new one gets the keyboard's place. */
+/* Make the rows for the bars of the computers that have a log, and draw them. Until the windows
+   of a range are here, its rows have those of the range before that lie in it. A row whose bar
+   is still there stays, and where the bars were drawn anew the new one gets the keyboard's
+   place. */
 function laid() {
+  const { first, last } = state.view.range();
   const before = state.rows;
   state.rows = state.view.bars.flatMap(function (bar) {
-    const windows = windowsOf(bar);
+    const windows = windowsOf(bar, first, last);
     if (!windows.length) {
       return [];
     }
@@ -307,7 +332,7 @@ function laid() {
   ["front-keys", "in-front"].forEach(function (name) {
     byId(name).hidden = !state.rows.length;
   });
-  /* The rows stand above the picture. */
+  /* The rows and the list stand above the picture. */
   state.view.page.player.fit();
 }
 
@@ -552,4 +577,104 @@ function stepped(event, row) {
   if (moment !== null) {
     look(row.bar.client, moment, true);
   }
+}
+
+/* The applications of a stretch */
+
+/* The applications of these windows, the one that was in front for longest first, and what was left
+   out at the end: for how many seconds each was in front, how often it came there, and its windows.
+   It came once for as long as its windows follow each other. */
+function applications(windows) {
+  const found = new Map();
+  runs(windows).forEach(function (run) {
+    const one = found.get(run.name) || { name: run.name, seconds: 0, times: 0, windows: [] };
+    one.seconds += run.until - run.start;
+    one.times += 1;
+    found.set(run.name, one);
+  });
+  windows.forEach(function (one) {
+    found.get(one.name).windows.push(one);
+  });
+  return Array.from(found.values()).sort(function (one, other) {
+    return (one.name === null) - (other.name === null) || other.seconds - one.seconds;
+  });
+}
+
+/* List the applications of the chosen stretch in its panel, where a log says something of it. An
+   application that stays in the list keeps its line, so what is open stays open while the stretch
+   is trimmed, and the keyboard's place stays where it is. */
+function listed() {
+  const { stretch, known, view } = state;
+  let all = [];
+  if (stretch && known && !covers(known, stretch.from, stretch.to)) {
+    ask();
+  } else if (stretch && known) {
+    all = applications(windowsOf(view.bar(stretch.clients[0]), stretch.from, stretch.to));
+  }
+  const before = state.items;
+  state.items = new Map(all.map(function (one) {
+    const item = before.get(one.name) || itemOf(one.name);
+    item.windows = one.windows;
+    put(item.lasts, lasting(one.seconds) + ", " +
+      (one.times === 1 ? "once" : one.times + " times"));
+    opened(item);
+    return [one.name, item];
+  }));
+  ordered(byId("applications"), Array.from(state.items.values()).map(function (item) {
+    return item.element;
+  }));
+  byId("listed").hidden = !all.length;
+}
+
+/* The line of an application, which opens to its windows. */
+function itemOf(name) {
+  const item = { element: make("li"), block: make("details"), lasts: make("span", "more"),
+                 list: make("ul"), windows: [], entries: new Map() };
+  item.block.appendChild(joined(make("summary"),
+    [name === null ? make("span", "", OUT) : quoted("", called(name)), item.lasts]));
+  item.block.appendChild(item.list);
+  item.block.addEventListener("toggle", function () {
+    opened(item);
+    state.view.page.player.fit();
+  });
+  item.element.appendChild(item.block);
+  return item;
+}
+
+/* Write the windows of an application whose line is open: from when to when each was in front,
+   which leads to its first moment, and its title. There can be hundreds, so one that is closed
+   has none. */
+function opened(item) {
+  if (!item.block.open) {
+    return;
+  }
+  const { dated, range } = state.view;
+  const before = item.entries;
+  item.entries = new Map(item.windows.map(function (one) {
+    let entry = before.get(one.start);
+    if (!entry) {
+      entry = { element: make("li"), button: make("button", "when"), title: quoted("", "") };
+      entry.button.type = "button";
+      entry.button.addEventListener("click", function () {
+        state.view.look(one.client, begins(one));
+      });
+      joined(entry.element, [entry.button, entry.title]);
+    }
+    put(entry.button, dated(one.start, time(one.start)) + " to " +
+      (one.start < range().last ? dated(one.until, time(one.until)) : time(one.until)));
+    put(entry.title, line(one.title || ""));
+    return [one.start, entry];
+  }));
+  ordered(item.list, Array.from(item.entries.values()).map(function (entry) {
+    return entry.element;
+  }));
+}
+
+/* How long something was in front: to the minute, and below one to the second. */
+function lasting(seconds) {
+  const whole = Math.max(1, Math.round(seconds));
+  const minutes = Math.round(whole / 60);
+  return whole < 60 ? whole + " s" : [[Math.floor(minutes / 60), " h"], [minutes % 60, " min"]]
+    .filter(function (one) { return one[0]; })
+    .map(function (one) { return one[0] + one[1]; }).join(" ");
 }

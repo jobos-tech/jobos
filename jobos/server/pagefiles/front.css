@@ -126,6 +126,54 @@
   }
 }
 
+/* The applications of a chosen stretch, in as many columns as there is room for. One that is open
+   has its windows under it, and those of a long day move in their own frame, so that the picture is
+   still near. */
+.applications {
+  flex: 0 0 100%;
+}
+
+.applications > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  column-gap: 1.5rem;
+}
+
+.applications summary {
+  padding: 0.25rem 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.applications .more {
+  margin-left: 0.375rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.applications details ul {
+  max-height: 14rem;
+  padding: 0 0 0.5rem 1.125rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 0.9375rem;
+}
+
+.applications .when {
+  padding: 0.25rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.applications .when:hover {
+  color: var(--ink);
+}
+
 @media (min-width: 62rem) and (max-height: 79.99rem) {
   /* It takes the rest of the line that the heading and the moment stand in. */
   .viewer .moment:has(+ .window:not([hidden])) {
@@ -139,5 +187,24 @@
   .front-label {
     display: block;
     margin-top: -0.1875rem;
+  }
+
+  /* The list stands beside its heading, and its lines are as low as their words: what it takes in
+     height the picture under it has not. */
+  .applications {
+    display: flex;
+    column-gap: 1.5rem;
+  }
+
+  .applications h3 {
+    line-height: 1.6;
+  }
+
+  .applications > ul {
+    flex: 1 1 0;
+  }
+
+  .applications summary {
+    padding: 0;
   }
 }

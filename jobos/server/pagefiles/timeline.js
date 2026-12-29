@@ -792,7 +792,7 @@ function under() {
     : row ? dated(place.at, minute(place.at)) + ", " + holds(row, place.at)
     : state.rows.length ? SAYS.how : "";
   line.title = line.textContent;
-  front.shown({ page: page, bars: state.rows, bar: rowOf, name: nameOf, range: range,
+  front.shown({ page: page, bars: state.rows, bar: rowOf, name: nameOf, range: range, dated: dated,
                 client: state.client, at: state.at, over: state.pointer !== null, look: choose });
 }
 

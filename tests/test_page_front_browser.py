@@ -13,9 +13,11 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 import math
 import re
 import unittest
+from collections import Counter
 
+from jobos.server import front_cli
 from tests import front_day
-from tests.front_day import BROWSER, CALL, CODE, FILES, HOUR, MAIL, OUT, SHEET
+from tests.front_day import BROWSER, CALL, CODE, EDITOR, FILES, HOUR, MAIL, OUT, SHEET
 from tests.test_page2_bars import DAY, Driven
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
@@ -89,6 +91,28 @@ FRONTS = """
                  "aria-valuetext"].map(function (name) { return one.getAttribute(name); })
         };
       });
+    }
+    /* The applications of the chosen stretch, each as what its line says, whether it is open, and
+       what is in it. Null where the panel has none. */
+    function listing() {
+      return !shows(byId("applications")) ? null
+        : Array.from(byId("applications").children).map(function (item) {
+          return [item.querySelector("summary").textContent,
+                  item.querySelector("details").open,
+                  Array.from(item.querySelectorAll("li")).map(function (one) {
+                    return one.textContent.trim();
+                  })];
+        });
+    }
+    /* Open or close the application at a place in the list. */
+    async function turned(number) {
+      byId("applications").children[number].querySelector("summary").click();
+      await sleep(100);
+    }
+    /* Have a stretch of a computer chosen as an address names it. */
+    function named(first, last, client, more = "") {
+      return opened("job=acme&view=timeline&from=" + at(first) + "&to=" + at(last) + "&clients=" +
+        client + more);
     }
     function front(number) {
       return document.querySelectorAll("#bars .row")[number].querySelector(".front");
@@ -483,6 +507,24 @@ class ADayAtWork(Noted, Sized):
       key("ArrowLeft");
     }
     seen.steps.push(Number(words().at));
+    await opened("job=acme&view=timeline&day=2026-03-14&from=" + /*DAY*/ + "&to=" +
+      (/*DAY*/ + 24 * 3600) + "&clients=" + WHO.laptop);
+    /* The picture of the last key is here by then. */
+    await sleep(1000);
+    seen.closed = byId("picture").getAttribute("width");
+    for (const one of byId("applications").children) {
+      one.querySelector("summary").click();
+    }
+    await sleep(300);
+    seen.list = listing().map(function (one) { return [one[0], one[2].length]; });
+    seen.fits = [byId("picture").getAttribute("width")];
+    window.dispatchEvent(new Event("resize"));
+    seen.fits.push(byId("picture").getAttribute("width"));
+    byId("applications").querySelectorAll("button")[2].click();
+    seen.led = Number(words().at);
+    seen.frames = Array.from(byId("applications").querySelectorAll("details ul")).map(
+      function (one) { return one.getBoundingClientRect().height; });
+    seen.wide.push(document.documentElement.scrollWidth);
     """
 
     @classmethod
@@ -490,6 +532,7 @@ class ADayAtWork(Noted, Sized):
         super().records()
         cls.windows = front_day.windows(DAY, cls.COUNT)
         cls.noted("laptop", cls.windows)
+        cls.answered = cls.store.front.between([cls.who["laptop"]], DAY, DAY + 24 * HOUR)
 
     def shares(self, block):
         """How much of the time of a block each application had, the most first."""
@@ -559,8 +602,24 @@ class ADayAtWork(Noted, Sized):
         self.assertEqual(self.seen["steps"][:len(wanted)], wanted)
         self.assertEqual(self.seen["steps"][-1], wanted[0])
 
+    def test_the_applications_of_the_whole_day_are_those_that_the_command_names(self):
+        """Each with all of its windows, which move in a frame of their own where they are many."""
+        named = [re.split(r"  +", line.strip()) for line in front_cli._applications(self.answered)]
+        self.assertEqual([says for says, *_ in self.seen["list"]],
+                         [f"{name} {lasting.replace(' h 0 min', ' h')}, "
+                          f"{often.removeprefix('in front ')}" for name, lasting, often in named])
+        titles = Counter(one["name"] or "left out" for one in self.answered)
+        self.assertEqual([many for _, many in self.seen["list"]],
+                         [titles[name] for name, *_ in named])
+        self.assertLessEqual(max(self.seen["frames"]), 14 * 16 + 1)
+        first = [one for one in self.answered if (one["name"] or "left out") == named[0][0]]
+        self.assertEqual(self.seen["led"], math.ceil(first[2]["start"]))
+        self.assertEqual(*self.seen["fits"], "the picture is as large as what is above leaves it")
+        if self.WINDOW[0] > 992:
+            self.assertNotEqual(self.seen["closed"], self.seen["fits"][0], "it was another one")
+
     def test_the_page_is_no_wider_than_its_window(self):
-        self.assertEqual(*self.seen["wide"])
+        self.assertEqual(len(set(self.seen["wide"])), 1)
         self.assertEqual(self.seen["said"], "")
 
 
@@ -623,6 +682,13 @@ class Asks(Noted):
        known of them. The moment that was chosen in the hour before is on it no more. */
     await opened("job=acme&view=timeline&client=" + WHO.laptop + "&at=" + at("0:20"));
     seen.early = fronts()[LAPTOP].now;
+    /* A stretch in the first of these hours, five minutes shorter than it was chosen. */
+    await named("0:20", "0:40", WHO.laptop, "&client=" + WHO.laptop + "&at=" + at("0:20"));
+    for (let number = 0; number < 5; number += 1) {
+      key("]");
+    }
+    questioned();
+    seen.grown = [listing()];
     now(at("13:05"));
     let answer = waits();
     await sleep(60000);
@@ -630,6 +696,13 @@ class Asks(Noted):
     late = {};
     await answer();
     seen.moved.push(fronts()[LAPTOP].blocks.length);
+    seen.grown.push(listing(), questioned().length);
+    for (let number = 0; number < 5; number += 1) {
+      key("[");
+    }
+    await sleep(500);
+    seen.grown.push(listing(), questioned());
+    byId("close").click();
     /* A day without a log, one with a log, the first again, and one without a recording. */
     seen.days = [];
     for (const day of ["2026-03-14", "2026-03-13", "2026-03-14", "2026-03-12"]) {
@@ -665,6 +738,9 @@ class Asks(Noted):
     seen.refused.rows = fronts().map(Boolean);
     seen.refused.stretches = day().stretches.length;
     seen.refused.moment = byId("moment").textContent;
+    questioned();
+    await named("8:00", "9:00", WHO.laptop, "&day=2026-03-13");
+    seen.refused.list = [listing(), shows(byId("stretch")), questioned().length];
     refuse = false;
     await on("2026-03-12");
     await on("2026-03-13");
@@ -694,11 +770,19 @@ class Asks(Noted):
     def test_the_last_hours_go_on_with_what_is_known_of_them_until_the_answer_comes(self):
         row, asked, then = self.seen["moved"]
         self.assertAlmostEqual(self.seen["early"], at("0:20"), delta=1)
-        self.assertEqual(asked, [self.range(DAY + HOUR, DAY + 14 * HOUR)])
+        self.assertEqual(asked, [self.range(at("0:25"), DAY + 14 * HOUR)])
         self.near(row, row["blocks"], (at("1:00"), at("1:20")), (at("8:00"), at("8:30")),
                   (at("8:30"), at("9:00")))
         self.assertIsNone(row["now"], "the chosen moment lies before the first one")
         self.assertEqual(then, 3)
+
+    def test_a_stretch_that_grows_past_what_is_known_is_asked_about(self):
+        """One that lies before the last hours by now has its windows with theirs."""
+        before, then, more, grown, asked = self.seen["grown"]
+        short, long = ([[f"LibreOffice Calc {many} min, once", False, []]] for many in (15, 20))
+        self.assertEqual((before, then, more), (short, short, 0))
+        self.assertEqual(grown, long)
+        self.assertEqual(asked[-1], self.range(at("0:20"), DAY + 14 * HOUR))
 
     def test_each_day_that_is_opened_asks_once_also_where_it_has_no_log(self):
         """A day without a bar has no place for a row, and is not asked about."""
@@ -717,6 +801,7 @@ class Asks(Noted):
         seen = self.seen["refused"]
         self.assertEqual(seen["unread"], [UNREAD, True])
         self.assertEqual((seen["said"], set(seen["rows"])), ("", {False}))
+        self.assertEqual(seen["list"], [None, True, 0], "a stretch does not ask once more")
         self.assertGreater(seen["stretches"], 0)
         self.assertTrue(seen["moment"].startswith("laptop, ") or
                         seen["moment"].startswith("studio, "), seen["moment"])
@@ -752,6 +837,12 @@ class WithoutALog(Stretched):
     now(at("13:05"));
     await sleep(60000);
     seen.later = questioned().length;
+    /* A stretch of the range, and one that an address names and that goes on over midnight. */
+    await named("8:10", "8:40", WHO.laptop);
+    seen.stretch = [questioned().length, listing(), shows(byId("stretch"))];
+    await named("11:50", "12:10", WHO.before + "," + WHO.studio, "&day=2026-03-13");
+    seen.midnight = [questioned().length, listing(), shows(byId("stretch"))];
+    await opened("job=acme&view=timeline");
     seen.page = [document.querySelectorAll(".front, .front-label").length,
                  byId("front-keys").hidden, shows(byId("unread")), shows(byId("in-front"))];
     pointer(bar(LAPTOP), "pointermove", place(bar(LAPTOP), at("8:15")), { buttons: 0 });
@@ -765,6 +856,11 @@ class WithoutALog(Stretched):
         self.assertEqual([self.seen[name] for name in ("before", "last", "back", "later")], [1] * 4,
                          "another day, the last hours again, the view again, and an hour later")
         self.assertEqual(self.seen["page"], [0, True, False, False])
+
+    def test_a_chosen_stretch_has_no_list_and_is_not_asked_about_on_its_own(self):
+        """One that goes on behind its day is asked about together with that day."""
+        self.assertEqual(self.seen["stretch"], [0, None, True])
+        self.assertEqual(self.seen["midnight"], [1, None, True])
         self.assertIn("meeting", self.seen["under"])
 
 
@@ -784,6 +880,11 @@ class ADayThatTheClockCuts(Noted):
     seen.row = fronts()[0];
     seen.asked = questioned().slice(-1);
     seen.under = rests(0, /*CHANGE*/);
+    await opened("job=acme&view=timeline&day=" + /*ON*/ + "&from=" + (/*CHANGE*/ - 1800) + "&to=" +
+      (/*CHANGE*/ + 5400) + "&clients=" + WHO.night);
+    await turned(0);
+    await turned(1);
+    seen.list = listing();
     """
 
     @classmethod
@@ -812,6 +913,170 @@ class ADayThatTheClockCuts(Noted):
     def test_a_time_that_comes_twice_has_its_offset_behind_it(self):
         moment = r"\S+( [AP]M)? \+\d\d:\d\d"
         self.assertRegex(self.seen["under"], f"^{moment} to {moment}, LibreOffice Calc")
+        self.assertRegex(self.seen["list"][0][2][0], f"^{moment} to {moment} {SHEET[2][0]}$")
+
+    def test_how_long_something_was_in_front_goes_by_the_seconds_that_passed(self):
+        self.assertEqual([says for says, *_ in self.seen["list"]],
+                         ["LibreOffice Calc 1 h, once", "Mail 1 h, once"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Applications(Noted):
+    """The applications of a chosen stretch, in its panel."""
+
+    LOGS = {
+        "laptop": [
+            # From the day before.
+            (at("0:00") - 900, at("0:20"), *EDITOR[:2], EDITOR[2][0]),
+            window("1:00", "3:30", CODE), window("3:30", "4:30", BROWSER),
+            (at("4:30"), at("4:30") + 0.3, *FILES[:2], FILES[2][0]),
+            window("8:00", "8:20", SHEET), window("8:20", "8:21", MAIL),
+            window("8:21", "8:30", SHEET, 1), window("8:30", "8:31", OUT),
+            window("8:31", "8:35", MAIL, None),
+            # Nothing is noted until 8:40.
+            window("8:40", "8:40:20", BROWSER), window("8:40:20", "8:45", MAIL),
+            # As between two files of the log.
+            window("8:45:05", "8:50", MAIL, 1), window("8:50", "9:10", SHEET),
+        ],
+        "before": [window("11:00", "11:58", BROWSER)],
+        "studio": [window("12:00", "12:30", MAIL)],
+    }
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    seen.none = listing();
+    questioned();
+    await named("8:10", "9:00", WHO.laptop);
+    seen.list = listing();
+    await turned(1);
+    seen.open = listing();
+    seen.times = times("8:20", "8:21", "8:31", "8:35", "8:40:20", "8:45", "8:45:05", "8:50", "8:52",
+                       "9:00", "11:50", "11:58", "12:00", "12:10");
+    /* A time in it. */
+    const time = byId("applications").children[1].querySelectorAll("button")[2];
+    await after(function () { time.click(); });
+    seen.led = Object.assign(stretch(), { window: byId("in-front").textContent });
+
+    /* The stretch is trimmed meanwhile, with the keyboard's place on a time and on a line. */
+    const mail = byId("applications").children[1];
+    mail.querySelector("ul").scrollTop = 1;
+    time.focus();
+    for (let number = 0; number < 8; number += 1) {
+      key("{");
+    }
+    seen.trimmed = [listing(), document.activeElement === time, mail.isConnected];
+    byId("applications").children[0].querySelector("summary").focus();
+    key("{");
+    seen.trimmed.push(listing().map(function (one) { return one.slice(0, 2); }),
+                      document.activeElement.textContent);
+    await turned(1);
+    seen.closed = listing()[1].slice(0, 2);
+
+    seen.hours = (await named("0:30", "5:00", WHO.laptop), listing());
+    /* A stretch that begins before the range, whose windows are half known when it is chosen. */
+    let answer = null;
+    late.front = new Promise(function (resolve) { answer = resolve; });
+    questioned();
+    await opened("job=acme&view=timeline&from=" + (at("0:00") - 600) + "&to=" + at("0:10") +
+      "&clients=" + WHO.laptop);
+    seen.half = [listing(), shows(byId("stretch"))];
+    late = {};
+    answer();
+    await sleep(300);
+    seen.whole = [listing(), questioned()];
+    await opened("job=acme&view=timeline");
+    questioned();
+    seen.gap = (await named("8:35", "8:40", WHO.laptop), listing());
+    seen.unknown = (await named("6:10", "6:20", WHO.twin), listing());
+    byId("close").click();
+    seen.taken = [listing(), shows(byId("stretch"))];
+    seen.asked = questioned().length;
+
+    /* The day by the clock of the job ends at noon, and the stretch behind it. */
+    await named("11:50", "12:10", WHO.before + "," + WHO.studio, "&day=2026-03-13");
+    await turned(0);
+    await turned(1);
+    seen.midnight = [listing(), questioned(), byId("stretched").textContent];
+    seen.behind = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short",
+      day: "numeric", timeZone: ZONE }).format(at("12:00") * 1000);
+    await after(function () {
+      byId("applications").children[0].querySelector("button").click();
+    });
+    seen["led behind"] = stretch().words;
+    """
+
+    LIST = [["LibreOffice Calc 29 min, 3 times", False, []], ["Mail 15 min, 3 times", False, []],
+            ["Firefox 20 s, once", False, []], ["left out 1 min, once", False, []]]
+
+    def span(self, first, after):
+        return " to ".join(self.seen["times"][text]["time"] for text in (first, after))
+
+    def test_the_panel_lists_the_applications_with_how_long_and_how_often_the_longest_first(self):
+        """And what was left out at the end. One came to the front once for as long as its windows
+        follow each other, whichever of them it was. Only what lies in the stretch counts."""
+        self.assertIsNone(self.seen["none"], "without a stretch there is no list")
+        self.assertEqual(self.seen["list"], self.LIST)
+        self.assertEqual([says for says, *_ in self.seen["hours"]],
+                         ["Visual Studio Code 2 h 30 min, once", "Firefox 1 h, once",
+                          "Files 1 s, once"])
+
+    def test_each_opens_to_its_windows_with_their_times_and_titles(self):
+        mail = ["Mail 15 min, 3 times", True, [
+            f"{self.span('8:20', '8:21')} {INBOX}", self.span("8:31", "8:35"),
+            f"{self.span('8:40:20', '8:45')} {INBOX}",
+            f"{self.span('8:45:05', '8:50')} {MAIL[2][1]}"]]
+        self.assertEqual(self.seen["open"], [self.LIST[0], mail, *self.LIST[2:]])
+
+    def test_a_time_leads_to_its_moment_and_the_stretch_stays(self):
+        seen = self.seen["led"]
+        self.assertEqual((seen["words"]["at"], seen["words"]["client"]),
+                         (str(at("8:40:20")), self.who["laptop"]))
+        self.assertEqual((seen["words"]["from"], seen["words"]["to"]),
+                         (str(at("8:10")), str(at("9:00"))))
+        self.assertEqual(seen["window"], f"Mail: {INBOX}")
+
+    def test_what_is_open_and_the_keyboards_place_stay_while_the_stretch_is_trimmed(self):
+        """Eight minutes shorter it has no more of the last window than two minutes."""
+        found, place, same, then, line = self.seen["trimmed"]
+        self.assertEqual([one[:2] for one in found],
+                         [["LibreOffice Calc 21 min, 3 times", False],
+                          ["Mail 15 min, 3 times", True], *(one[:2] for one in self.LIST[2:])])
+        self.assertEqual((place, same), (True, True))
+        self.assertEqual(then[0], ["LibreOffice Calc 20 min, 3 times", False])
+        self.assertEqual(line, "LibreOffice Calc 20 min, 3 times")
+        self.assertEqual(self.seen["closed"], ["Mail 15 min, 3 times", False])
+
+    def test_a_stretch_of_which_nothing_is_noted_has_no_list(self):
+        self.assertEqual([self.seen[name] for name in ("gap", "unknown")], [None, None])
+        self.assertEqual(self.seen["taken"], [None, False])
+
+    def test_until_all_the_windows_of_a_stretch_are_here_it_has_no_list(self):
+        """A part of them would make a list that is wrong. They are asked for with the day in which
+        the stretch begins, and once."""
+        self.assertEqual(self.seen["half"], [None, True])
+        found, asked = self.seen["whole"]
+        self.assertEqual(found, [["Text Editor 20 min, once", False, []]])
+        self.assertEqual(asked, [["front", {"start": str(at("12:00") - 24 * HOUR),
+                                            "end": str(at("12:00"))}]])
+
+    def test_the_windows_of_a_stretch_in_the_range_are_known_and_not_asked_for(self):
+        self.assertEqual(self.seen["asked"], 0)
+
+    def test_a_stretch_over_midnight_has_its_windows_of_both_days(self):
+        """They are asked for with those of the day that is shown, in one request. A time behind
+        that day has its date."""
+        found, asked, line = self.seen["midnight"]
+        times, day = self.seen["times"], self.seen["behind"]
+        self.assertTrue(line.startswith("studio, "), line)
+        self.assertEqual(asked, [["front", {"start": str(at("12:00") - 24 * HOUR),
+                                            "end": str(at("12:10"))}]])
+        self.assertEqual(found, [
+            ["Mail 10 min, once", True, [f"{day}, {self.span('12:00', '12:10')} {INBOX}"]],
+            ["Firefox 8 min, once", True, [f"{self.span('11:50', '11:58')} {BROWSER[2][0]}"]]])
+        self.assertEqual((self.seen["led behind"]["at"], self.seen["led behind"]["client"]),
+                         (str(at("12:00")), self.who["studio"]))
+        self.assertEqual(times["12:00"]["time"] in found[0][2][0], True)
 
 
 LONG = ("<b>\"bold\"</b> & 'quoted' <img src=x onerror=\"document.title=1\"> "
@@ -944,7 +1209,16 @@ class LongTitles(Noted, Sized):
     seen.wide.push(wide());
     seen.names = fronts()[LAPTOP].blocks.map(function (one) { return one.name || null; });
     seen.others = [rests(LAPTOP, at("12:05")), rests(LAPTOP, at("12:15"))];
-    seen.tags = Array.from(byId("shown").querySelectorAll("b, i, img:not(#picture)")).length;
+    await named("8:30", "12:30", WHO.laptop);
+    for (const number of [0, 1, 2, 3]) {
+      await turned(number);
+    }
+    seen.list = listing();
+    seen.wide.push(wide());
+    seen.inside = Array.from(byId("applications").querySelectorAll("ul")).map(function (one) {
+      return one.scrollWidth - one.clientWidth;
+    });
+    seen.tags = byId("shown").querySelectorAll("b, i, img:not(#picture, #pictures img)").length;
     seen.title = document.title;
     """
 
@@ -953,13 +1227,19 @@ class LongTitles(Noted, Sized):
         self.assertEqual((self.seen["tags"], self.seen["title"]),
                          (0, "JobOS: Acme Ltd, Last 12 hours"))
         self.assertEqual(self.seen["names"][:2], [None, "<i>Mail</i>"])
-        self.assertEqual(self.seen["wide"], [0, 0])
+        self.assertEqual(self.seen["wide"], [0, 0, 0])
         self.assertLessEqual(self.seen["high"], self.seen["before"] + 0.5)
         self.assertEqual(self.seen["cut"] > 0, self.CUT, "a wide window has it in one line")
 
     def test_an_application_without_a_name_and_a_title_that_says_nothing_more_than_the_name(self):
         self.assertEqual([says.partition(", ")[2] for says in self.seen["others"]],
                          ["not named", "Zoom"])
+        self.assertEqual([says for says, *_ in self.seen["list"]],
+                         ["<i>Mail</i> 3 h, once", f"{LONG} 30 min, once",
+                          "not named 10 min, once", "Zoom 10 min, once"])
+        for _, _, (one,) in self.seen["list"][:2]:
+            self.assertTrue(one.endswith(LONG), one)
+        self.assertEqual(set(self.seen["inside"]), {0}, "a line ends where it has to")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
