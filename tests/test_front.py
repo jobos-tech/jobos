@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 from jobos import cli
-from jobos.client.recorder import front, linux, shared
+from jobos.client.recorder import front, shared
 from jobos.client.recorder.front import Window
 
 TABLE = json.loads(Path(__file__).with_name("front_cases.json").read_text("utf-8"))
@@ -146,9 +146,8 @@ class Sentences(unittest.TestCase):
 
 
 class WhatAModuleLeavesOut(unittest.TestCase):
-    def test_none_leaves_anything_out_before_its_own_part_is_in(self):
-        for capture in (shared.Capture, linux.Capture):
-            self.assertEqual(capture.leaves_out({}), "", capture)
+    def test_a_module_that_does_not_speak_of_it_leaves_nothing_out(self):
+        self.assertEqual(shared.Capture.leaves_out({}), "")
 
 
 if __name__ == "__main__":

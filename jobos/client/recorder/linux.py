@@ -402,8 +402,10 @@ class Capture:
 
     @classmethod
     def leaves_out(cls, cfg: dict) -> str:
-        """As `shared.Capture` has it: nothing is left out on Linux so far."""
-        return ""
+        """As `shared.Capture` has it. On X11 every picture passes the judge of the feeder
+        (`screen`), and in the place of those that it holds back stands a plain one. A desktop on
+        Wayland tells no program which windows are open."""
+        return "plain" if local_session()[1] == "x11" else ""
 
     def __init__(self, cfg, writers, die_with_parent):
         self.cfg = cfg

@@ -223,6 +223,13 @@ class OnEverySystem(unittest.TestCase):
         self.assertEqual(self.capture.front, Path(self.writers[0].cfg["state_dir"], "front"))
         self.assertIsNone(self.capture.feeder_command("audio"))
 
+    def test_what_is_on_the_list_is_left_out_on_x11_alone(self):
+        """A desktop on Wayland does not tell which windows are open, and where nobody is logged in
+        at the screen, nobody knows what the next desktop will be."""
+        for kind, how in (("x11", "plain"), ("wayland", ""), ("none", "")):
+            with mock.patch.object(linux, "local_session", return_value=("5", kind, False)):
+                self.assertEqual(linux.Capture.leaves_out(self.writers[0].cfg), how)
+
     def test_on_wayland_one_feeder_hands_ffmpeg_the_picture_already_encoded(self):
         self.capture.session = ("5", "wayland")
         self.capture.socket = Path("holder.sock")

@@ -542,6 +542,15 @@ class Asked(Case):
                     self.assertEqual(leave_out.sentences(self.dirs), said)
                 self.assertLessEqual(asked.call_count, system == "linux" and not how)
 
+    def test_on_linux_the_real_module_promises_it_on_x11_alone(self):
+        self.on("linux")
+        self.settings()
+        for kind, how, said in (("x11", "plain", front.sentences("plain", True)),
+                                ("wayland", "", [front.NO_WINDOWS]), ("none", "", [front.NOT_YET])):
+            with self.subTest(kind), mock.patch.object(S, "capture_module", return_value=linux), \
+                    mock.patch.object(linux, "local_session", return_value=("2", kind, False)):
+                self.assertEqual(leave_out.asked(self.dirs), (how, said))
+
     def test_the_windows_of_a_mac_come_from_the_helper_application(self):
         one = {"app": SIGNAL, "name": "Signal", "title": "", "box": [1, 2, 3, 4], "solid": False,
                "front": True}
