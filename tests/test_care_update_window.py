@@ -16,6 +16,8 @@ from tests.care_update_support import NEW, OLD, Computer
 
 INSTALL_LINE = "irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex"
 
+ARCHIVE = "https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz"
+
 GOES_ON = ("The update goes on in the window that has opened, and ends there. If that window is "
            "closed before it asks for Enter, `jobos update --finish` goes on from there.\n")
 
@@ -100,6 +102,83 @@ class Update(Computer):
         self.assertEqual(lines, update._window_lines(
             self.uv, self.python, self.tool, [os.getpid(), 61, 60],
             self.dirs.state / "update.window", copy=False))
+
+    def receipt(self, *entries):
+        """uv's receipt of the tool, with these requirements."""
+        (self.tool / "uv-receipt.toml").write_text(
+            f"[tool]\nrequirements = [{', '.join(entries)}]\n", encoding="utf-8")
+
+    def fetching(self, status=0):
+        """uv, asked before a window opens. `fetched` is what it was asked then, and what of the
+        roles was ended by that time."""
+        self.fetched = []
+
+        def asks(words):
+            aside = words[words.index("--target") + 1]
+            self.fetched.append(([word if word != aside else "ASIDE" for word in words],
+                                 list(self.events), Path(aside).is_dir()))
+            self.aside = Path(aside)
+            if isinstance(status, OSError):
+                raise status
+            return status
+
+        return mock.patch.object(update, "_ask_uv", asks)
+
+    def test_the_newest_is_fetched_before_anything_is_ended(self):
+        fetch = [*self.uv, "pip", "install", "--target", "ASIDE", "--refresh-package", "jobos",
+                 "--python", self.python]
+        for more, named in (("", f"jobos @ {ARCHIVE}"),
+                            (", extras = ['transcribe']", f"jobos[transcribe] @ {ARCHIVE}")):
+            with self.subTest(named), self.fetching():
+                self.set_up()
+                self.events.clear()
+                self.receipt("{ name = 'faster-whisper' }",
+                             f"{{ name = 'jobos', url = '{ARCHIVE}'{more} }}")
+                window = Window(self)
+                code, out, err = self.run_with(window)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.fetched, [([*fetch, named], [], True)])
+                self.assertFalse(self.aside.exists(), "what uv has installed there is thrown away")
+                self.assertTrue(out.endswith(f"Asking uv for the newest ...\n{GOES_ON}"), out)
+                self.assertEqual(self.events, ["end server", "end client"])
+                self.assertEqual(window.words[-1], update._window_lines(
+                    self.uv, self.python, self.tool, [os.getpid(), 61, 60],
+                    self.dirs.state / "update.window", copy=False, fetched=True))
+                files.remove(update.journal_file(self.dirs))
+
+    def test_without_a_network_nothing_is_ended_and_no_window_opens(self):
+        self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
+        with self.fetching(status=2):
+            code, _, err = self.run_with(AssertionError("a window was opened"))
+        self.assertEqual((code, err), (1, (
+            "jobos: uv did not fetch the newest JobOS. What it said stands above. Nothing was "
+            "changed, and what runs goes on. If this computer has no network now, run `jobos "
+            "update` again once it has one.\n")))
+        self.assertEqual((self.events, self.journal()), ([], None))
+
+    def test_a_uv_that_does_not_start_is_named_with_the_install_line(self):
+        self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
+        with self.fetching(status=OSError(1260, "This program is blocked by group policy")):
+            code, _, err = self.run_with(AssertionError("a window was opened"))
+        self.assertEqual((code, self.events), (1, []))
+        self.assertTrue(err.startswith("jobos: uv did not fetch the newest JobOS: This program is "
+                                       "blocked by group policy. The update has ended nothing. "),
+                        err)
+        self.assertIn(f"\n    {INSTALL_LINE}\n", err)
+
+    def test_from_another_source_uv_is_asked_in_the_window_as_before(self):
+        for entry in ("{ name = 'jobos', directory = 'C:/clone' }",
+                      "{ name = 'jobos', git = 'https://example.org/jobos?rev=main' }",
+                      f"{{ name = 'jobos', url = '{ARCHIVE}', subdirectory = 'part' }}",
+                      "{ name = 'jobos' }", "{ name = 'another' }", "7"):
+            with self.subTest(entry), self.fetching():
+                self.receipt(entry)
+                self.assertIsNone(update._archive())
+        window = Window(self)
+        with self.fetching():
+            self.run_with(window)
+        self.assertEqual(self.fetched, [])
+        self.assertNotIn("--offline", window.words[-1])
 
     def test_a_copy_that_was_asked_for_is_the_windows_to_make(self):
         window = Window(self)
@@ -229,7 +308,8 @@ name, *words = sys.argv[1:]
 with open(os.environ["NOTES"], "a", encoding="utf-8") as notes:
     notes.write(" ".join([name, *words]) + "\\n")
 print(f"the words of {name}", flush=True)
-sys.exit(3 if name in os.environ.get("FAILS", "").split() else 0)
+fails = os.environ.get("FAILS", "").split()
+sys.exit(3 if name in fails or words[-1] in fails else 0)
 '''
 
 ASKED = "uv tool upgrade jobos --reinstall-package jobos"
@@ -274,12 +354,14 @@ class Lines(unittest.TestCase):
             path.chmod(0o755)
         return path
 
-    def run_lines(self, waits_for=(), seconds=30, meanwhile=lambda: None, **changes):
+    def run_lines(self, waits_for=(), seconds=30, meanwhile=lambda: None, fetched=False,
+                  **changes):
         """Run the lines, with Enter pressed from the start. Returns their output and what the
         stand-ins noted."""
         with mock.patch.object(autostart, "_system", lambda: "win32"):
             lines = update._window_lines([str(self.uv)], str(self.python), self.tool,
-                                         [*waits_for] or [99999999], self.mark, False, seconds)
+                                         [*waits_for] or [99999999], self.mark, False, seconds,
+                                         fetched)
         env = {**os.environ, "NOTES": str(self.notes), "HOME": str(self.tmp),
                "PYTHONIOENCODING": "utf-8", **changes}
         timer = threading.Timer(1, meanwhile)
@@ -334,6 +416,16 @@ class Lines(unittest.TestCase):
         self.program_of_the_tool()
         _, noted = self.run_lines(seconds=1)
         self.assertEqual(noted, [ASKED, FINISHED])
+
+    def test_what_uv_has_fetched_it_installs_without_a_network(self):
+        out, noted = self.run_lines(fetched=True)
+        self.assertEqual((noted, self.err), ([f"{ASKED} --offline", FINISHED], ""))
+        self.assertIn("\nuv installs what it has fetched ...\nthe words of uv\n", out)
+
+    def test_where_that_fails_uv_is_asked_once_more_with_the_network(self):
+        out, noted = self.run_lines(fetched=True, FAILS="--offline")
+        self.assertEqual(noted, [f"{ASKED} --offline", ASKED, FINISHED])
+        self.assertNotIn("uv did not bring JobOS up to date", out)
 
     def test_where_uv_fails_the_same_command_is_named_and_the_roles_are_started(self):
         out, noted = self.run_lines(FAILS="uv")

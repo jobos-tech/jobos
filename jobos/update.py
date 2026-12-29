@@ -46,6 +46,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Collection, Iterator, NamedTuple
@@ -1108,13 +1109,41 @@ def _quoted(text: object) -> str:
     return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(text)) + "'"
 
 
+def _archive() -> str | None:
+    """JobOS alone, with its extras, and the packed archive that uv's receipt says it was installed
+    from, in the words in which uv is told to install that. None for every other source."""
+    import tomllib      # which nothing else here needs
+
+    try:
+        with open(_environment() / "uv-receipt.toml", "rb") as file:
+            [entry] = [each for each in tomllib.load(file)["tool"]["requirements"]
+                       if each["name"] == "jobos"]
+        if not entry.keys() <= {"name", "extras", "url"}:
+            return None
+        extras = f"[{','.join(entry['extras'])}]" if entry.get("extras") else ""
+        return f"jobos{extras} @ {entry['url']}"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _fetches(uv: list[str], archive: str) -> bool:
+    """Have uv fetch and build the newest JobOS while everything goes on running, so that a network
+    that is away or slow costs no recording. uv keeps what it has built, and upgrades from that
+    without a network once nothing runs any more. What it installs here is thrown away."""
+    with tempfile.TemporaryDirectory(prefix="jobos-", ignore_cleanup_errors=True) as aside:
+        return _ask_uv([*uv, "pip", "install", "--target", aside, "--refresh-package", "jobos",
+                        "--python", autostart._python(), archive]) == 0
+
+
 def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], mark: Path,
-                  copy: bool, seconds: int = LEFT_SECONDS) -> str:
+                  copy: bool, seconds: int = LEFT_SECONDS, fetched: bool = False) -> str:
     """What PowerShell does in the window. The first line writes `mark`. Then it waits for the
     processes `waits_for` to end, and for `seconds` at most until nothing runs from the directory
     `tool`. uv is asked only then: it would remove a part of an installation that runs, and leave
     no `jobos` command. The installed JobOS finishes the update in every case, because the roles
-    have to run again. `copy` is whether the person has asked for a copy of the records.
+    have to run again. `copy` is whether the person has asked for a copy of the records, and
+    `fetched` whether uv has the newest JobOS already. It then goes without the network, and asks
+    there only where that fails.
 
     Every word that is no plain one stands in single quotation marks, and nothing here needs a
     double one, which a command line would carry in another form. The request for Enter is a
@@ -1123,6 +1152,12 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
     test there would not see what the window asks."""
     install = _quoted(f"    {_install_line()}")
     under = _quoted(os.path.join(tool, ""))
+    upgrade = f"& {' '.join(map(_quoted, uv))} {' '.join(UPGRADE)}"
+    asks = (f"""{upgrade} --offline
+    if ($LASTEXITCODE -ne 0) {{
+        {upgrade}
+    }}""" if fetched else upgrade)
+    begins = "uv installs what it has fetched ..." if fetched else "Asking uv for the newest ..."
     return f"""Set-Content -LiteralPath {_quoted(mark)} -Value $PID
 Write-Host 'JobOS is brought up to date in this window. Leave it open until it asks for Enter.'
 Wait-Process -Id {','.join(map(str, waits_for))} -ErrorAction SilentlyContinue
@@ -1139,8 +1174,8 @@ if ($left) {{
     }}
     Write-Host 'So uv was not asked. Run {_again_with(copy)} again once that has ended.'
 }} else {{
-    Write-Host 'Asking uv for the newest ...'
-    & {' '.join(map(_quoted, uv))} {' '.join(UPGRADE)}
+    Write-Host '{begins}'
+    {asks}
     if ($LASTEXITCODE -ne 0) {{
         Write-Host 'uv did not bring JobOS up to date. What it said stands above.'
         & {_quoted(python)} {' '.join(VERSION)} | Out-Null
@@ -1179,16 +1214,26 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
     """Have a window ask uv and finish the update, and end what the journal names and this command,
     since uv can replace neither while it runs.
 
-    The window comes first. One that does not begin is closed, and every role runs on. After that
-    its lines decide: they go on whether the roles were ended or not, and ask uv only where nothing
-    is left that runs."""
+    What uv has to fetch it fetches first, where JobOS was installed from an archive. Then comes the
+    window. One that does not begin is closed, and every role runs on. After that its lines decide:
+    they go on whether the roles were ended or not, and ask uv only where nothing is left that
+    runs."""
+    archive = _archive()
+    if archive:
+        print("Asking uv for the newest ...", flush=True)
+        why = "uv did not fetch the newest JobOS"
+        try:
+            if not _fetches(found.uv, archive):
+                return _not_done(dirs, journal, f"{why}. What it said stands above.", whole=True)
+        except OSError as error:
+            return _not_done(dirs, journal, f"{why}: {_refused(error)}.")
     why, shell = "the window in which the update goes on did not start", program("powershell")
     mark = dirs.state / "update.window"
     files.remove(mark)
     if shell is None:
         return _not_done(dirs, journal, f"{why}: the program `powershell` was not found.")
     lines = _window_lines(found.uv, autostart._python(), _environment(), _own_line(), mark,
-                          journal["copy_records"])
+                          journal["copy_records"], fetched=archive is not None)
     try:
         # As a command and not as a script file, which a policy of the computer can forbid. The
         # profile of the person is such a file too.
