@@ -1661,10 +1661,10 @@ answer, and for each bar by what a request was for. New input is what the provid
 from its cache, the counts `new` and `written` together. A count that a request came back without
 is null in its row and never 0: a sum holds what was given, and beside it stands how many answered
 requests lack that count. The answer also names the last request of the period that got no answer,
-with how it ended, and says when the job's first request was, how many lines still wait, and the
-two numbers of the plugin's files, which are of all jobs together. A word for what a request was
-for that this JobOS does not know is kept and shown as it is. A question makes one look before it
-is answered. The address is one of the owner's.
+with how it ended, and says when the oldest request was that the records have of the job, how many
+lines still wait, and the two numbers of the plugin's files, which are of all jobs together. A word
+for what a request was for that this JobOS does not know is kept and shown as it is. A question
+makes one look before it is answered. The address is one of the owner's.
 
 `jobos server usage` asks the same function (`jobos/server/usage_cli.py`). It looks until no line
 waits, and takes the edges from the job's clock ([A job's settings and its

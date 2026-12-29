@@ -2112,9 +2112,8 @@ The sentences under the sums are there only where there is something to say:
   all jobs of this computer together and from the day on which it began to count, so they are the
   same whatever job and whatever days you ask for.
 
-`Counted since` names the day of the first request that was counted for the job. A job for which
-none was counted gets one sentence in place of all this, which says so and names `jobos hermes
-install`.
+`Counted since` names the day of the oldest request that the server has of the job. A job of which
+it has none gets one sentence in place of all this, which says so and names `jobos hermes install`.
 
 `--days N` shows 1 to 366 days up to today. `--day 2026-03-12` shows one day by its hours in place
 of the days. `--json` prints the numbers for a program, with every moment in seconds since 1970.
