@@ -32,10 +32,11 @@ class Gateway(their.Install):
         self.named = self.root / "profiles" / "acme-agent"
 
     def install(self, *words):
-        """An install that goes through. Returns what it printed."""
+        """An install that goes through. Returns what it printed, but for the records of
+        meetings."""
         code, out, err = self.run_command("hermes", "install", "acme", *words)
         self.assertEqual((code, err), (0, ""))
-        return out
+        return their.without_meetings(out)
 
     def asked(self):
         """The calls of `hermes` since this was last asked, each by its first three words,
@@ -103,9 +104,11 @@ class Reaches(Gateway):
         self.assertEqual(self.gateway(self.named), [[("30 18 * * *", "scheduled", "inbox")]])
         self.assertEqual(self.gateway(), [], "another agent was switched on")
 
-    WRITTEN = ["config path"] + [f"config set {key}" for key in (
-        "job", "server", "token_file", "state_file", "evening", "deliver")]
-    """What Hermes is asked first, whether the agent has the plugin or not."""
+    WRITTEN = ["config path", f"config get {SETTINGS.removesuffix('.')}", "send --list --json"] + [
+        f"config set {key}" for key in (
+            "job", "server", "token_file", "state_file", "evening", "deliver", "records")]
+    """What Hermes is asked first, whether the agent has the plugin or not: what was set before and
+    which chats it knows, and then the settings."""
 
     ON, OFF = "plugins enable jobos", "plugins disable jobos"
     ENABLED, DISABLED = "config get plugins.enabled", "config get plugins.disabled"
@@ -131,6 +134,7 @@ class Reaches(Gateway):
             for profile, home in (((), self.root), (("--profile", "acme-agent"), self.named)):
                 with self.subTest(had=had, profile=profile):
                     self.plugins(home, enabled=enabled, disabled=disabled)
+                    (home / "set.json").unlink(missing_ok=True)
                     self.install("--evening", "18:30", "--deliver", "inbox", *profile)
                     calls = self.calls()
                     self.assertEqual(self.asked(), self.WRITTEN + asked)
@@ -148,7 +152,7 @@ class Reaches(Gateway):
         would leave the gateway without the settings, and nobody would be told."""
         self.install()
         self.asked()
-        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "config get plugins"}):
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "config get plugins.enabled"}):
             code, out, err = self.run_command("hermes", "install", "acme", "--evening", "18:30")
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err, "jobos: `hermes config get plugins.enabled --json` failed: hermes: "

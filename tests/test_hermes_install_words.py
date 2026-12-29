@@ -36,7 +36,7 @@ class Words(their.Install):
                     self.install("--evening", "18:30", "--deliver", "telegram")
                     code, out, err = self.install(option, word)
                     self.assertEqual((code, err, self.set_to()[key]), (0, "", written))
-                    [said] = out.splitlines()[2:]
+                    [said] = their.without_meetings(out).splitlines()[2:]
                     self.assertTrue(said.startswith(line), said)
 
     def test_another_word_for_none_is_refused_for_a_delivery_and_off_is_named(self):

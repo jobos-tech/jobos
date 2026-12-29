@@ -30,10 +30,11 @@ class Option(their.Install):
     KEY = "plugins.entries.jobos.settings.deliver"
 
     def said(self, *words):
-        """What an install with these options prints after its two lines about the tools."""
+        """What an install with these options prints after its two lines about the tools, but for
+        the records of meetings."""
         code, out, err = self.run_command("hermes", "install", "acme", *words)
         self.assertEqual((code, err), (0, ""))
-        return out.splitlines()[2:]
+        return their.without_meetings(out).splitlines()[2:]
 
 
 for _name in dir(their.Install):
@@ -57,15 +58,16 @@ class Command(Option):
     OFF = f"No message is sent when a daily pass is done, {SINCE}. " + KEPT
 
     def test_a_target_is_set_as_it_is_written_and_named(self):
-        for target in FORMS:
+        """But for `origin`, which names no place for the record of a meeting."""
+        for target in sorted(set(FORMS) - {"origin"}):
             with self.subTest(target=target):
                 said = self.said("--evening", "18:30", "--deliver", target)
                 self.assertEqual(said, [self.DAILY, self.SENT.format(target=target)])
                 self.assertEqual((self.set_to()["evening"], self.set_to()["deliver"]),
                                  ("18:30", target))
-                self.assertEqual(self.sets()[-1], (self.KEY, target))
+                self.assertEqual(dict(self.sets())[self.KEY], target)
         self.assertEqual(sorted(self.set_to()),
-                         sorted(set(hermes_plugin.SETTINGS) - {"evening_screens", "records"}))
+                         sorted(set(hermes_plugin.SETTINGS) - {"evening_screens"}))
 
     def test_a_target_without_a_time_says_what_a_message_needs(self):
         self.assertEqual(self.said("--deliver", "telegram"),

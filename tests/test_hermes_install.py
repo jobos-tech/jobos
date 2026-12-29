@@ -34,6 +34,10 @@ settings that it found at each load.
 `platform_toolsets.json` has the toolsets of each platform for which a person chose them. A
 plugin that is switched on is put into every such list, whatever the person chose, and one that
 is switched off is taken out of them.
+
+What was set is read back from `set.json`, in which `on`, `off` and their like have become the two
+values of a switch, as Hermes makes them. `chats.json` has what the agent lists as the places that
+it can send to. Without that file this is a Hermes that cannot list them.
 """
 import json
 import os
@@ -95,6 +99,17 @@ elif words[:2] in (["plugins", "enable"], ["plugins", "disable"]):
     if words[1] == "enable":
         loads = read("loads.json", []) + [read("set.json", {})]
         (home / "loads.json").write_text(json.dumps(loads))
+elif words == ["config", "get", "plugins.entries.jobos.settings", "--json"]:
+    kept = {key.rsplit(".", 1)[1]: value for key, value in read("set.json", {}).items()
+            if key.startswith(words[2] + ".")}
+    if not kept:
+        print(f"Config key not set: {words[2]}", file=sys.stderr)
+        sys.exit(1)
+    print("a notice that Hermes prints first")
+    print(json.dumps(kept))
+elif words == ["send", "--list", "--json"] and (home / "chats.json").exists():
+    print("a notice that Hermes prints first")
+    print(json.dumps(json.loads((home / "chats.json").read_text()), indent=2))
 elif words[:2] == ["config", "get"] and words[3:] == ["--json"]:
     name = words[2].removeprefix("plugins.") + ".json"
     if not (home / name).exists():
@@ -103,11 +118,28 @@ elif words[:2] == ["config", "get"] and words[3:] == ["--json"]:
     print("a notice that Hermes prints first")
     print((home / name).read_text())
 elif words[:2] == ["config", "set"]:
-    (home / "set.json").write_text(json.dumps(read("set.json", {}) | {words[2]: words[3]}))
+    value = {"on": True, "yes": True, "true": True, "off": False, "no": False,
+             "false": False}.get(words[3].lower(), words[3])
+    (home / "set.json").write_text(json.dumps(read("set.json", {}) | {words[2]: value}))
 else:
     print(f"hermes: unknown command {words}", file=sys.stderr)
     sys.exit(2)
 '''
+
+MEETINGS = ("The record of each meeting ", "No record of a meeting ", "Meetings are not told: ",
+            "Records are written only while ", "Hermes did not say which chats ",
+            "Hermes lists no chat ")
+"""How the lines begin that an install prints about the records of meetings. They have tests of
+their own in `tests/test_hermes_install_records.py`."""
+
+
+def about_meetings(lines):
+    return [line for line in lines if line.startswith(MEETINGS)]
+
+
+def without_meetings(out):
+    """What an install prints of everything else."""
+    return "".join(line for line in out.splitlines(True) if not line.startswith(MEETINGS))
 
 
 class Install(unittest.TestCase):
@@ -188,9 +220,9 @@ class Install(unittest.TestCase):
         self.assertIn("Acme Ltd", out)
         self.assertIn(str(target), out)
         # The plugin is in place and has its settings before Hermes is asked to enable it. The
-        # last question is for the agent's provider.
+        # first question is for what was set before, and the last one for the agent's provider.
         self.assertEqual([call[:2] for call in self.calls()],
-                         [["config", "path"]] + [["config", "set"]] * 4
+                         [["config", "path"], ["config", "get"]] + [["config", "set"]] * 4
                          + [["config", "get"], ["plugins", "enable"], ["config", "get"]])
         self.assertEqual(self.calls()[-1], ["config", "get", "model.provider", "--json"])
 
@@ -218,8 +250,9 @@ class Install(unittest.TestCase):
             "day. Hermes has the cron job `jobos-evening` for that from now on where a gateway "
             "runs, and otherwise from the gateway's next start on. Scheduled jobs run only while "
             "Hermes's gateway runs: `hermes cron status` says whether it does.\n", out)
-        self.assertEqual(len(out.splitlines()), 4, "the two lines about the tools, this one, "
-                                                   "and the one about the answer of a run")
+        self.assertEqual(len(without_meetings(out).splitlines()), 4,
+                         "the two lines about the tools, this one, and the one about the answer "
+                         "of a run")
 
     def test_the_way_to_see_the_gateway_is_named_for_the_agent_that_was_named(self):
         code, out, _ = self.run_command("hermes", "install", "acme", "--evening", "07:05",
@@ -235,7 +268,7 @@ class Install(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.set_to()["evening"], "")
         self.assertEqual(self.sets()[-1], ("plugins.entries.jobos.settings.evening", ""))
-        self.assertEqual(out.splitlines()[2:],
+        self.assertEqual(without_meetings(out).splitlines()[2:],
                          ["The daily pass is off from now on where a gateway runs, and otherwise "
                           "from the gateway's next start on."])
         self.assertNotIn("Every day", out)
@@ -244,7 +277,7 @@ class Install(unittest.TestCase):
         code, out, _ = self.run_command("hermes", "install", "acme")
         self.assertEqual(code, 0)
         self.assertNotIn("evening", self.set_to(), "a first install turned a pass on or off")
-        self.assertEqual(len(out.splitlines()), 2)
+        self.assertEqual(len(without_meetings(out).splitlines()), 2)
         self.assertEqual(self.run_command("hermes", "install", "acme", "--evening", "18:30")[0], 0)
         asked = len(self.calls())
         code, out, _ = self.run_command("hermes", "install", "acme")
@@ -252,7 +285,7 @@ class Install(unittest.TestCase):
         self.assertEqual(self.set_to()["evening"], "18:30", "a second install changed the pass")
         self.assertNotIn("plugins.entries.jobos.settings.evening",
                          [call[2] for call in self.calls()[asked:] if call[1:2] == ["set"]])
-        self.assertEqual(len(out.splitlines()), 2)
+        self.assertEqual(len(without_meetings(out).splitlines()), 2)
         self.assertNotIn("daily pass", out)
 
     def test_an_agent_without_an_account_is_told_how_to_be_signed_in(self):

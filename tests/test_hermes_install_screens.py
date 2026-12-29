@@ -38,10 +38,11 @@ class Screens(their.Install):
         return self.run_command("hermes", "install", "acme", *words)
 
     def said(self, *words):
-        """What an install with these options prints after its two lines about the tools."""
+        """What an install with these options prints after its two lines about the tools, but for
+        the records of meetings."""
         code, out, err = self.install(*words)
         self.assertEqual((code, err), (0, ""))
-        return out.splitlines()[2:]
+        return their.without_meetings(out).splitlines()[2:]
 
     def test_off_is_kept_as_a_word_and_on_as_the_empty_text_in_any_case_of_the_letters(self):
         for word in (*cases("off"), "oFf"):
@@ -108,7 +109,7 @@ class Screens(their.Install):
         def setup():
             with contextlib.redirect_stdout(io.StringIO()) as printed:
                 hermes._install(argparse.Namespace(job="acme", profile=None))
-            return printed.getvalue().splitlines()[2:]
+            return their.without_meetings(printed.getvalue()).splitlines()[2:]
 
         others = ((lambda: self.said(), []), (setup, []),
                   (lambda: self.said("--evening", "18:30"), [self.say.DAILY, self.say.NONE]),
