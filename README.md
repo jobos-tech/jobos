@@ -646,9 +646,34 @@ bar begins and ends. Page Up and Page Down scroll the page. A key that is presse
 the command key is the browser's, as Alt with an arrow key, which leads back and forward in most
 browsers.
 
-Two keys need no bar with the focus: `j` chooses the next meeting and `k` the one before, and both
-choose the last one where none is chosen. In a field they are letters. The line Keys under the bars
-opens a table of the keys.
+Drag over a bar to choose a stretch of it, or click a meeting, which chooses the stretch from its
+beginning to its end. You can also type the two ends into the fields above the bars, by the clock of
+the job. A time that comes twice, on a day on which that clock is put back, stands beside the field
+in both of its forms, and you choose one. A stretch is one minute long at the least and 25 hours at
+the most. A click on the bar still chooses a moment, and the stretch stays. Close takes it back, and
+so do another day and another job. The address in the browser names the stretch too.
+
+The panel This stretch under the bars says which computer it is of, from when to when it goes and
+how long it is. Its buttons move the beginning and the end by a minute. It lists the meetings that
+lie in the stretch or reach into it, and a click on one shows its transcript. Six pictures show the
+stretch, one from the middle of each sixth of it, and a click on one shows that moment large. Where
+there is no picture its place says why, such as `no recording` or `no longer kept`. For the last ten
+minutes it says `not here yet`, because what was recorded then can still be on its way to the
+server.
+
+Watch plays the recordings of the stretch one after the other, from its first moment to its last,
+and the mark on the bar goes with them. A recording is five minutes long at the most, and at the end
+of each the page waits until the server has made the next one ready. What was not recorded, what has
+sound and no picture, and what was deleted is passed over, and a line under the player says from
+when to when that was and why. To move within the stretch, click its bar or one of the six pictures.
+A click beside the stretch ends the watching, and so does the button, which says Stop meanwhile. The
+speed that you set in the browser's player stays for the recordings that follow.
+
+Some keys need no bar with the focus. `j` chooses the next meeting and `k` the one before, and both
+choose the last one where none is chosen. For a chosen stretch, `w` watches it or stops, `[` and `]`
+move its beginning by a minute, back and forth, `{` and `}` do the same with its end, and Esc stops
+the watching or else takes the stretch back. While you type in a field, none of them does this. The
+line Keys under the bars opens a table of the keys.
 
 On a recorded computer the sound that the page plays is recorded like any other sound, so about a
 minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
@@ -728,11 +753,11 @@ window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks
 requests that were made for the test: a recording that plays on over a new pairing, the views and
 their addresses, the clock of a job, the views Settings, Environment variables and AI usage, the
 button Dismiss, the sign-in that only reads, the last twelve hours, the high blocks, the keys `j`
-and `k`, and the
-view Computers, beside which a real recorder of a test picture was paused, resumed and stopped. In
-Safari on macOS 27.2 the page signed in, and the button as it was before its last change dismissed
-a task when a script pressed it. Nobody has clicked it in a window yet, and none of this was tried
-on Windows. The page has not been tried through a forwarded port.
+and `k`, a chosen stretch, which was dragged, typed, trimmed and watched to its end over a break,
+and the view Computers, beside which a real recorder of a test picture was paused, resumed and
+stopped. In Safari on macOS 27.2 the page signed in, and the button as it was before its last change
+dismissed a task when a script pressed it. Nobody has clicked it in a window yet, and none of this
+was tried on Windows. The page has not been tried through a forwarded port.
 
 ## Meetings and transcripts
 
