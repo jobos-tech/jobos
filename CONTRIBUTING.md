@@ -36,6 +36,14 @@ A weakness, through which somebody could see what is not theirs, is reported in 
 
    They record neither your screen nor your sound, and need no network. Those that need `ffmpeg` or
    a part of a system that your computer lacks are skipped.
+
+   They are to pass whatever the time zone of the computer. A test that holds a date or a time of
+   day beside a moment reckons the one from the other, by the clock that JobOS goes by at that
+   place ([What you set for a job](README.md#what-you-set-for-a-job)), and does not write down
+   what UTC has for it. On Linux and macOS, `TZ` in front of the command runs one module by
+   another clock: `TZ=XXX-13 python3 -B -m unittest tests.test_care_records_commands` runs it
+   thirteen hours ahead of UTC, and `XXX+11` is eleven hours behind, the sign being the other way
+   round.
 6. Write the commit message in plain sentences that say what changes for a person who uses JobOS,
    and why.
 7. Open a pull request, and say in it how you would like to be credited.
