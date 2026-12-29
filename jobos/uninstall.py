@@ -769,6 +769,12 @@ class Process:
     """The home that it runs for. None where the system does not tell."""
 
 
+def _is_python(word: str) -> bool:
+    """Whether a word of a command line names a Python."""
+    name = re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe")
+    return re.fullmatch(r"(?:python|pypy)[0-9.]*[a-z]*", name) is not None
+
+
 def _role_of(words: list[str]) -> tuple[str, str] | None:
     """The role that a command line runs, and what it names with `--home`, which is empty where it
     names nothing. None where it runs none.
@@ -781,7 +787,7 @@ def _role_of(words: list[str]) -> tuple[str, str] | None:
     names = [re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe") for word in words]
     at = (2 if names[:2] in (["jobos", "run"], ["jobos", "face"]) else
           1 if names[:1] == ["env"] else 0)
-    if re.fullmatch(r"(?:python|pypy)[0-9.]*[a-z]*", "".join(names[at:at + 1])):
+    if _is_python("".join(words[at:at + 1])):
         at += 1
         while words[at:at + 1] and words[at].startswith("-") and words[at] != "-m":
             at += 2 if words[at] in ("-W", "-X") else 1

@@ -167,6 +167,15 @@ print("uv has installed the newer one", flush=True)
 '''
 
 COMMAND = "import sys\nfrom jobos.cli import main\nsys.exit(main())\n"
+
+WRITES = """from jobos import autostart, files
+for role in autostart.ROLES:
+    way = autostart._way(role)
+    linux = isinstance(way, autostart._Systemd)
+    files.write_atomic(way.path, way.text() if linux else way.definition())
+    print(way.path)
+"""
+"""What a JobOS writes for the start at login, without the system's tools, which a test has not."""
 """What an installer writes as the command of the package."""
 
 
@@ -232,6 +241,31 @@ class TakingOver(unittest.TestCase):
             "starts neither.\nAsking uv for the newest ...\nuv has installed the newer one\n"
             f"Installed: JobOS {NEW}, in the place of {OLD}.\n"))
         self.assertEqual(self.journals(), [])
+
+    def test_what_another_jobos_has_at_the_login_stays_as_that_one_has_written_it(self):
+        """The Pythons of the two are links to one file, as uv makes them."""
+        theirs = self.tmp / "it's here" / "jobos"
+        venv.EnvBuilder(symlinks=True).create(theirs)
+        [library] = (theirs / "lib").glob("python3.*")
+        self.put(library / "site-packages" / "jobos", "cc1f5a3")
+        python = theirs / "bin" / "python"
+        self.assertTrue(os.path.samefile(python, self.python))
+        written = subprocess.run(
+            [str(python), "-P", "-c", WRITES], check=True, capture_output=True, text=True,
+            env={"HOME": str(self.tmp / "account"), "JOBOS_HOME": str(self.copy),
+                 "PATH": str(self.tmp / "bin"), "PYTHONDONTWRITEBYTECODE": "1"}).stdout
+        entries = {Path(path): Path(path).read_bytes() for path in written.splitlines()}
+        self.assertEqual(len(entries), 2)
+        done = self.update(NEWER=str(self.tmp / "newer" / "jobos"))
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual({path: path.read_bytes() for path in entries}, entries)
+        first, _, second = done.stdout.partition("Asking uv for the newest ...\n")
+        for said in (first, second):
+            for noun in ("server", "recorder"):
+                self.assertIn(f"The entry for the {noun} starts another JobOS, that of {python}, "
+                              "so the update leaves ", said)
+        self.assertNotIn("does not run", second)
+        self.assertIn(f"Installed: JobOS {NEW}, in the place of {OLD}.\n", second)
 
     def test_the_older_jobos_reads_nothing_of_its_package_once_uv_has_begun(self):
         """Here nothing is left to be read, and the command says to its end what has happened."""

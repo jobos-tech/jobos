@@ -12,6 +12,7 @@ from jobos import autostart, files, update
 from jobos.client import icon
 from jobos.client.recorder import macos, macos_build
 from tests.care_update_support import NEW, OLD, PIDS, SYSTEMS
+from tests.test_care_update_another import OTHERS, Another
 from tests.test_care_update_finish import BOTH, NEXT_LOGIN, Finishing
 from tests.test_care_update_last_words import RECORDER_AT_LOGIN
 
@@ -437,6 +438,31 @@ class NoIconHere(WithAnIcon):
             self.installed = NEW
             self.assertNotIn("icon", self.finish())
         self.assertEqual(self.events, BOTH)
+
+
+class OfAnotherJobOS(WithAnIcon, Another):
+    """The account has another JobOS, which has the entry for the icon or for the recorder."""
+
+    def test_its_icon_is_left_and_the_line_that_takes_it_over_is_named(self):
+        for system in SYSTEMS:
+            with self.on(system):
+                for role in autostart.ROLES:
+                    self.entry(role)
+                    self.starts(role, jobos=OLD)
+                self.has("icon")
+                self.first_half()
+                self.assertIn(
+                    "The entry for the icon starts another JobOS, that of "
+                    f"{self.python_of_the_entry()}, so the update leaves the icon as it is. `jobos "
+                    "client icon on` has this JobOS take it over.\n", self.finish())
+                self.assertEqual(self.events, BOTH)
+                self.assertEqual(files.read_json(self.told_by("icon"))["jobos"], OTHERS)
+                self.forget()
+
+    def test_nobody_is_told_of_the_icon_where_the_recorder_is_the_other_ones(self):
+        """This JobOS's icon would show a recorder that is not its own."""
+        self.has("client")
+        self.assertNotIn(THERE_IS_ONE, self.finish())
 
 
 if __name__ == "__main__":
