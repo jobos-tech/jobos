@@ -28,6 +28,7 @@ import contextlib
 import contextvars
 import json
 import logging
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -124,6 +125,17 @@ def has_scheduler(home: Path) -> bool:
     return abs(time.time() - beat) <= FRESH_SECONDS
 
 
+def _made(home: Path) -> list[dict]:
+    """The jobs that this plugin made for the record of a meeting, as Hermes keeps them in its file
+    for the agent with this home, also those that are over. None where that file does not say."""
+    try:
+        jobs = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8-sig"))["jobs"]
+        return [job for job in jobs
+                if job.get("owner_plugin") == "jobos" and job.get("skills") == list(SKILLS)]
+    except (OSError, LookupError, TypeError, ValueError, AttributeError):
+        return []
+
+
 def waiting(home: Path) -> list[str]:
     """The identifiers of the jobs that this plugin made for the record of a meeting and that have
     not begun, in the agent with this home.
@@ -133,13 +145,22 @@ def waiting(home: Path) -> list[str]:
     begins claims its job there and is counted. A job of which that file does not say all of this is
     not named, and stays."""
     try:
-        jobs = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8-sig"))["jobs"]
-        return [job["id"] for job in jobs
-                if job.get("owner_plugin") == "jobos" and job.get("skills") == list(SKILLS)
-                and job.get("state") == "scheduled" and job["repeat"]["completed"] == 0
+        return [job["id"] for job in _made(home)
+                if job.get("state") == "scheduled" and job["repeat"]["completed"] == 0
                 and not job.get("run_claim") and not job.get("fire_claim")]
-    except (OSError, LookupError, TypeError, ValueError, AttributeError):
+    except (LookupError, TypeError):
         return []
+
+
+def meeting_of(run: object, home: Path) -> str:
+    """The meeting whose record a run of a cron job is to write, where this plugin made the job for
+    that, and the empty text for every other run. `run` is what Hermes tells of the run in which it
+    calls a tool. The job is found by its identifier, since a person can give another one its name,
+    and the meeting is the one that the prompt names."""
+    job = next((job for job in _made(home) if job.get("id") == getattr(run, "job_id", "")), {})
+    asked = re.match(re.escape(ASKED).replace(r"\{id\}", r"(\S+)").partition(r"\{first\}")[0],
+                     str(job.get("prompt")))
+    return asked[1] if asked else ""
 
 
 def words_for(answer: dict, clock) -> tuple[str, str]:

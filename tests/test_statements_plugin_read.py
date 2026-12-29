@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from jobos import hermes_plugin
-from jobos.hermes_plugin import schemas, tools
+from jobos.hermes_plugin import memory, schemas, tools
 from jobos.server import statements as kept
 from tests.statements_case import P
 from tests.statements_plugin_case import UTC, Case
@@ -150,8 +150,11 @@ class Words(Memory):
     def test_a_record_names_the_sound_that_its_own_chat_was_given(self):
         self.part(1)
         self.meeting |= {"input": "6" * 64, "wording": "b" * 64}
-        # The other chat has read nothing, so the meeting is asked for as it is now.
+        self.part(1, "s2")
         self.assertEqual((self.record("s2"), self.record("s1")), ("6", "5"))
+        # A chat that has read nothing writes none.
+        self.assertEqual(self.inside("s3", "jobos_remember", kind="meeting", **Read.SAID),
+                         {"error": memory.UNREAD})
 
 
 if __name__ == "__main__":

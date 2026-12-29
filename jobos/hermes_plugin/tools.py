@@ -929,7 +929,7 @@ class Reading(NamedTuple):
     first: float = 0                # and between which moments its lines begin
     last: float = 0
     clock: Clock | None = None      # by which their times were written
-    so_far: bool = False            # more words of it were to come: none to write a record from
+    so_far: bool = False            # more words of it were to come
 
 
 READ: dict[tuple[str, str, str, str], Reading] = {}
@@ -1061,22 +1061,30 @@ def named_meeting(args: dict) -> str:
     return identifier
 
 
+MADE_AGAIN = ("The transcript of this meeting was made again while it was read, because more of "
+              "the meeting's sound arrived. Read it again from part 1.")
+"""What is said to one who asks for a later part of words that are others by now."""
+
+
 def transcribed(server: Server, identifier: str, so_far: bool = False,
-                handed_on: bool = True) -> dict:
+                wording: str | None = None, handed_on: bool = True) -> dict:
     """What the server has of a meeting whose transcript is ready: the meeting and the
     turns of its transcript. A meeting the job does not have and one whose transcript is
     not ready are told in a `No`, the second with where its transcript stands. So is one that may
     still be going on, whose transcript the server says to be waiting. With `so_far` the asker knows
-    that more words can come, and is given those that are there. A tool that gives the agent nothing
-    of it says that it is not `handed_on`."""
+    that more words can come, and is given those that are there, or with a `wording` those that it
+    stands for, whatever was said since. A tool that gives the agent nothing of it says that it is
+    not `handed_on`."""
     try:
         found = json.loads(server.about_job(
             "meetings/" + quote(identifier, safe="", errors=HALVES), handed_on=handed_on,
-            open=1 if so_far else None))
+            open=1 if so_far else None, wording=wording))
     except No as no:
         if no.more.get("code") == "no_meeting":
             raise No(f"This job has no meeting {identifier!r}. jobos_meetings lists the "
                      "meetings and their identifiers.") from None
+        if no.more.get("code") == "other_words":
+            raise No(MADE_AGAIN) from None
         raise
     meeting = found["meeting"]
     stands, reason = meeting["transcript"], meeting.get("reason")
@@ -1155,9 +1163,12 @@ def transcript(settings: dict, args: dict) -> dict:
     part = _number(args.get("part") or 1)
     if part < 1:
         raise No("`part` is a whole number, 1 or more.")
-    found = transcribed(server, identifier, so_far=True)
+    read = was_read(settings, server.job, "meeting", identifier)
+    # A run that writes the record of this meeting reads the words of its first part to their end,
+    # and no others: the record is one of these words.
+    same = read.wording if part > 1 and read and settings.get("follows") == identifier else None
+    found = transcribed(server, identifier, so_far=True, wording=same)
     meeting = found["meeting"]
-    read = was_read(settings, server.job, "meeting", meeting["id"])
     # Words that come while a meeting goes on stand behind those that were read, or in a stretch
     # that was given as one without words. A reading of what there was so far goes on with them.
     if part > 1 and read is not None and not read.so_far and not _same_words(read, meeting):
@@ -1166,8 +1177,7 @@ def transcript(settings: dict, args: dict) -> dict:
         # sound that was given out: nothing of the new transcript has been, so a later part
         # is refused again, and a record that is written before the reading begins anew
         # names the sound that was read.
-        raise No("The transcript of this meeting was made again while it was read, because "
-                 "more of the meeting's sound arrived. Read it again from part 1.")
+        raise No(MADE_AGAIN)
     names = {client.get("id"): client.get("name") for client in server.clients()}
     clock = clock_of(server)
     missing = found.get("missing") or []        # which an older server does not tell

@@ -33,9 +33,9 @@ TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline
          (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember),
          (schemas.ADD_STATEMENTS, statements.add))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
-given the settings, with `scheduled`, `writer`, `chat` and `agent` beside them, and the arguments,
-and returns JSON text. `register` gives them to Hermes, and in JobOS `jobos mcp` offers the same
-ones to any agent, with `mcp` beside the settings."""
+given the settings, with `scheduled`, `writer`, `follows`, `chat` and `agent` beside them, and the
+arguments, and returns JSON text. `register` gives them to Hermes, and in JobOS `jobos mcp` offers
+the same ones to any agent, with `mcp` beside the settings."""
 
 AGENT = "Hermes"
 """The name of the agent that the server tells the person of where a tool gave it something."""
@@ -71,6 +71,13 @@ def register(ctx) -> None:
         except Exception:
             return "unattended"
 
+    def follows() -> str:
+        # The meeting for whose record the run was started in which a tool is called, if it was.
+        try:
+            return following.meeting_of(ctx.current_cron_execution(), following.HOME)
+        except Exception:
+            return ""
+
     def tool(schema: dict, handler) -> None:
         def handle(args: dict, **kwargs) -> str:
             try:
@@ -86,8 +93,11 @@ def register(ctx) -> None:
                     return json.dumps({"error": refused})
             # A handler is given `scheduled` beside the settings: nobody watches a run of a
             # cron job, and a tool can refuse there what it does in a chat. `chat` is the session
-            # that Hermes names, so that the chats of one gateway are told apart.
+            # that Hermes names, so that the chats of one gateway are told apart. `follows` is the
+            # meeting of a run that writes the record of one, which it does also of the words so
+            # far.
             return handler(read | {"scheduled": scheduled(), "writer": writer(), "agent": AGENT,
+                                   "follows": follows(),
                                    "chat": str(kwargs.get("session_id") or "")}, args or {})
 
         ctx.register_tool(name=schema["name"], toolset="jobos", schema=schema, handler=handle)

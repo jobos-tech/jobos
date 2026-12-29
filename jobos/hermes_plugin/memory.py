@@ -180,6 +180,15 @@ def _whole(settings: dict, identifier: str, args: dict) -> dict:
             "text": "\n".join(cut[part - 1]), "note": said}
 
 
+UNREAD = ("The transcript of this meeting was not read in this chat, so no record of it was "
+          "written. jobos_transcript gives it.")
+SO_FAR = ("You have read this meeting while more of its words were to come. Read its transcript "
+          "again from part 1, and write the record from that.")
+CHANGED = "The words of this meeting have changed since they were read. Nothing was written."
+"""Why a meeting gets no record. The skill of a run that writes the record of one meeting names the
+last of the three, so its words stay."""
+
+
 @answering
 def remember(settings: dict, args: dict) -> dict:
     kind = str(args.get("kind") or "").strip()
@@ -205,21 +214,18 @@ def remember(settings: dict, args: dict) -> dict:
         note["id"] = str(args["id"]).strip()
     server = server_of(settings)
     if kind == "meeting":
-        # The record names the sound that its transcript was made from: the server can then
-        # tell a record of the meeting as it is now from one that was written before its
-        # sound changed. Where this chat was given the transcript, that is the sound of
-        # what was read, and the meeting is not asked for again: it can be made of other
-        # sound by now. Where the transcript was read elsewhere or not at all, the meeting
-        # is asked for, and the sound is the one that it has now.
+        # The record names the words that this chat was given, and the sound that they were made
+        # from. So the server refuses one of words that are others by now, and can tell a record of
+        # the meeting as it is from one that was written before more was said. A record of the
+        # words so far is written by the run alone that was started for it.
         read = tools.was_read(settings, server.job, "meeting", identifier)
-        sound = read.input if read and not read.so_far else None
-        if sound is None:
-            meeting = tools.transcribed(server, identifier, handed_on=False)["meeting"]
-            identifier, sound = meeting["id"], meeting["input"]
-            if read:
-                raise No("You have read this meeting while more of its words were to come. Read "
-                         "its transcript again from part 1, and write the record from that.")
-        note |= {"meeting": identifier, "input": sound}
+        if read is None or read.so_far and settings.get("follows") != identifier:
+            # Says why, where it can have none now.
+            tools.transcribed(server, identifier, handed_on=False)
+            raise No(UNREAD if read is None else SO_FAR)
+        note |= {"meeting": identifier, "input": read.input}
+        if read.wording:        # which a server that knows no such key does not say
+            note["wording"] = read.wording
     # Asked for before the note is written: after a failure behind that, a model writes it again.
     clock = clock_of(server)
     if kind == "day":
@@ -229,6 +235,8 @@ def remember(settings: dict, args: dict) -> dict:
     except No as no:
         if no.more.get("code") == "no_note":
             raise _no_note(note.get("id", "")) from None
+        if no.more.get("code") == "other_words":
+            raise No(CHANGED) from None
         raise
     written = answer["note"]
     told = {"id": written["id"], "kind": written["kind"], "title": written["title"],

@@ -46,7 +46,7 @@ class Kept:
     was one. Every request is noted in `asked`.
     """
 
-    BY_KIND = {"brief": (), "meeting": ("meeting", "input"), "day": ("day",),
+    BY_KIND = {"brief": (), "meeting": ("meeting", "input", "wording"), "day": ("day",),
                "fact": ("id",), "document": ("id",)}
 
     def __init__(self, token="the-owner-token-of-tests"):
@@ -755,6 +755,8 @@ class Remember(Memory):
         for args in ({"kind": "day", "day": "2026-03-14"},
                      {"kind": "meeting", "meeting": self.kept.meeting()}):
             with self.subTest(kind=args["kind"]):
+                if args["kind"] == "meeting":
+                    self.call("jobos_transcript", meeting=args["meeting"])
                 written = self.call("jobos_remember", id="n_ffffffffffff", title="A title",
                                     text="A text.", **args)
                 self.assertNotIn("error", written)
@@ -791,6 +793,8 @@ class Remember(Memory):
     def test_the_record_of_a_meeting_carries_the_input_its_transcript_was_made_from(self):
         identifier = self.kept.meeting(input="5" * 64)
         said = {"title": "Weekly planning", "text": "We planned the week."}
+        self.call("jobos_transcript", meeting=identifier)
+        del self.kept.asked[:]
         answer = self.call("jobos_remember", kind="meeting", meeting=f" {identifier} ", **said)
         self.assertEqual(answer, {"id": mock.ANY, "kind": "meeting",
                                   "title": "Weekly planning", "changed": mock.ANY,
@@ -799,13 +803,13 @@ class Remember(Memory):
         [note] = self.kept.notes["acme"]
         self.assertEqual(answer["id"], note["id"])
         self.assertEqual((note["meeting"], note["input"]), (identifier, "5" * 64))
-        # The meeting is read first, and what its transcript was made from goes with the note.
+        # What the transcript that was read was made from goes with the note.
         self.assertEqual(self.asked(), [
-            ("GET", f"meetings/{identifier}", {}),
             ("POST", "notes", {"kind": "meeting", "meeting": identifier, "input": "5" * 64}
              | said)])
         # A later record of the meeting replaces this one, with the input the meeting has then.
         self.kept.meetings["acme"][identifier]["input"] = "6" * 64
+        self.call("jobos_transcript", meeting=identifier)
         again = self.call("jobos_remember", kind="meeting", meeting=identifier,
                           title="Weekly planning", text="We planned two weeks.")
         self.assertEqual((again["id"], again["replaced"], again["meeting"]),
@@ -972,26 +976,33 @@ class Read(Memory):
         [listed] = self.call("jobos_meetings", days=2)["meetings"]
         self.assertEqual((listed["record"], len(self.kept.notes["acme"])), ("current", 1))
 
-    def test_a_meeting_that_was_not_read_here_is_asked_for_when_its_record_is_written(self):
+    def test_a_meeting_that_was_not_read_here_gets_no_record(self):
         identifier = self.meeting()
         other = self.meeting("20260314T1100-cd34", sound="7")
         self.meeting(identifier, job="globex", sound="8")
-        asked = [("GET", f"meetings/{identifier}", {}), self.record(identifier, "5")]
+
+        def refused(identifier):
+            del self.kept.asked[:]
+            answer = self.call("jobos_remember", kind="meeting", meeting=identifier, **self.SAID)
+            self.assertEqual(answer, {"error": memory.UNREAD})
+            # The meeting is asked for, because that can say more: that there is none, or where its
+            # transcript stands.
+            self.assertEqual(self.asked(), [("GET", f"meetings/{identifier}", {})])
+
         # Nothing was read in this process: in another, or not at all.
-        self.assertEqual(self.sent(identifier), asked)
+        refused(identifier)
         # Another meeting of the job was read.
         self.assertNotIn("error", self.read(other))
-        self.assertEqual(self.sent(identifier), asked)
+        refused(identifier)
         # A meeting of another job was read, which has the same identifier there.
         theirs = self.read(identifier, self.settings | {"job": "globex"})
         self.assertEqual((theirs.get("error"), theirs.get("meeting")), (None, identifier))
-        self.assertEqual(self.sent(identifier), asked)
-        self.assertEqual([note["input"] for note in self.kept.notes["acme"]], ["5" * 64])
+        refused(identifier)
         # A transcript of which a part was asked for that it does not have was not read.
         short = self.meeting("20260314T1200-ef56", sound="9")
         self.assertIn("has 1 part;", self.read(short, part=7)["error"])
-        self.assertEqual(self.sent(short),
-                         [("GET", f"meetings/{short}", {}), self.record(short, "9")])
+        refused(short)
+        self.assertEqual(self.kept.notes["acme"], [])
 
     def test_a_later_part_of_a_transcript_that_was_made_again_is_refused(self):
         identifier = self.meeting(turns=600)
@@ -1095,6 +1106,7 @@ class Scheduled(Memory):
 
     def test_the_records_of_a_meeting_and_of_a_day_are_written_in_a_run(self):
         identifier = self.kept.meeting(input="5" * 64)
+        self.context.tools["jobos_transcript"][2]({"meeting": identifier}, session_id="s1")
         written = self.remember(self.RUN, kind="meeting", meeting=identifier,
                                 title="Weekly planning", text="We planned the week.")
         self.assertEqual((written.get("error"), written.get("kind"), written.get("meeting")),
@@ -1578,6 +1590,7 @@ class Marks(Memory):
         identifier = self.kept.meeting(input="5" * 64)
         [listed] = self.call("jobos_meetings", days=2)["meetings"]
         self.assertEqual((listed.get("record"), listed.get("record_id")), ("none", None))
+        self.call("jobos_transcript", meeting=identifier)
         written = self.call("jobos_remember", kind="meeting", meeting=identifier,
                             title="Weekly planning", text="We planned the week.")
         [listed] = self.call("jobos_meetings", days=2)["meetings"]

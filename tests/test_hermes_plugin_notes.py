@@ -256,6 +256,7 @@ class Records(Memory):
                          ("ready", "none"))
         self.assertNotIn("record_id", self.listed())
 
+        self.call("jobos_transcript", meeting=meeting)
         written = self.call("jobos_remember", kind="meeting", meeting=meeting,
                             title="The weekly review", text="The sensors come on the fourth.")
         self.assertEqual((written.get("error"), written["kind"], written["meeting"],
@@ -275,11 +276,12 @@ class Records(Memory):
                          ("waiting", "older", written["id"]))
         refused = self.call("jobos_remember", kind="meeting", meeting=meeting,
                             title="The weekly review", text="Written too early.")
-        self.assertIn("not made yet", refused["error"])
+        self.assertEqual(refused, {"error": memory.CHANGED})
         self.assertEqual(self.kept(written["id"]), kept)
 
         # With the new transcript the record is written again, in place of the older one.
         self.meeting(LATER_SOUND)
+        self.call("jobos_transcript", meeting=meeting)
         self.now += 60
         again = self.call("jobos_remember", kind="meeting", meeting=meeting,
                           title="The weekly review", text="The sensors come on the fifth.")
@@ -300,8 +302,7 @@ class Records(Memory):
 
         refused = self.call("jobos_remember", kind="meeting", meeting=meeting,
                             title="The weekly review", text="The sensors come on the fourth.")
-        self.assertEqual(refused.get("code"), "stale")
-        self.assertIn("read the transcript again", refused["error"])
+        self.assertEqual(refused, {"error": memory.CHANGED})
         self.assertEqual(self.listed()["record"], "none")
 
         # The transcript is read again, and the record that is written then is current.

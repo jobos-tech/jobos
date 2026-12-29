@@ -223,6 +223,7 @@ class Answers(tools_of_mcp.Served):
         [note] = asked("jobos_recall", kind="day")["notes"]
         self.assertEqual((note["day"], note["text"]), (found["today"], "It rained."))
 
+        asked("jobos_transcript", meeting=meeting)
         written = asked("jobos_remember", kind="meeting", meeting=meeting, title="The plan",
                         text="It goes out on Monday.")
         [listed] = asked("jobos_meetings", day=found["today"], days=2)["meetings"]
@@ -230,7 +231,6 @@ class Answers(tools_of_mcp.Served):
         self.assertEqual(asked("jobos_recall", id=listed["record_id"])["text"],
                          "It goes out on Monday.", written)
 
-        asked("jobos_transcript", meeting=meeting)
         asked("jobos_add_statements", meeting=meeting, statements=[{
             "kind": "action", "text": "The plan is sent on Monday.", "whose": "me",
             "quote": "I send the plan on Monday"}])

@@ -86,6 +86,8 @@ class ByHermes(Case):
 
     def test_what_a_tool_looks_up_for_itself_is_no_reading(self):
         meeting = self.meeting(self.t0, MONDAY, lasts=600)
+        self.by_hermes("jobos_transcript", meeting=meeting)
+        self.assertEqual(self.lines(), [("Hermes", "said")])
         self.assertIn("changed", self.by_hermes("jobos_remember", kind="meeting", meeting=meeting,
                                                 title="The start", text="It is on Monday."))
         self.assertEqual(self.lines(), [])
@@ -214,8 +216,11 @@ class Requests(Wired):
             ("POST", "/v1/owner/jobs/acme/notes"): (201, {"replaced": False, "note": {
                 "id": "n", "kind": "meeting", "title": "t", "changed": 5.0, "characters": 1,
                 "meeting": "m"}})}
-        answer = self.call("jobos_remember", {}, kind="meeting", meeting="m", title="t", text="x")
-        self.assertNotIn("error", answer)
+        args = {"kind": "meeting", "meeting": "m", "title": "t", "text": "x"}
+        self.assertIn("was not read in this chat", self.call("jobos_remember", {}, **args)["error"])
+        self.enterContext(mock.patch.dict(tools.READ))
+        tools.now_read({}, "acme", "meeting", "m", tools.Reading(None, "a" * 64))
+        self.assertNotIn("error", self.call("jobos_remember", {}, **args))
         self.assertEqual([said for said in self.wire.named if said[1].endswith(("/m", "/notes"))],
                          [("GET", "/v1/owner/jobs/acme/meetings/m", "Hermes", "no"),
                           ("POST", "/v1/owner/jobs/acme/notes", "Hermes", None)])
