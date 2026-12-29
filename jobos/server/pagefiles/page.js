@@ -371,12 +371,13 @@ const setting = make("a", "", "Set it");
 
 /* Go by the clock of the job that is shown, and say under the title whose clock that is. Where the
    job has no time zone, and this sign-in may give it one, the line leads to where that is done.
-   The line has the sentence as its title too, because a window can show less than all of it. */
+   The sentence is an element of its own, so that a window which shows less than all of it cuts
+   nothing of the link. For such a window the line has the sentence as its title too. */
 function clocked() {
   const job = named(state.job);
   const line = byId("clock");
   chosen(job);
-  put(line, whose());
+  line.replaceChildren(make("span", "", whose()));
   line.title = whose();
   if (!job.zone && state.changes) {
     line.append(" ", setting);

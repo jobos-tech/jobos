@@ -34,7 +34,7 @@ SIZES = {
     "clock.js": 13_000,
     "common.js": 11_000,
     "index.html": 7_000,
-    "page.css": 21_000,
+    "page.css": 22_000,
     "page.js": 34_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
@@ -481,6 +481,24 @@ class Files(unittest.TestCase):
                 for ground in ("paper", "surface"):
                     with self.subTest(text=scheme[text], ground=scheme[ground]):
                         self.assertGreaterEqual(contrast(scheme[text], scheme[ground]), 4.5)
+
+    def test_the_sentence_on_the_clock_and_its_link_are_laid_out_by_the_style_sheet_alone(self):
+        """Where the sentence is cut, the link behind it is in sight, which
+        `tests/test_page2_sight.py` holds in a browser. The rules for that name the line, the
+        sentence and the link by what they are. None is reached through a class, which the script
+        would have to set: it writes the line in one function, and that one sets no class and
+        measures nothing."""
+        sheet = re.sub(r"/\*.*?\*/", "", self.css, flags=re.DOTALL)
+        rules = {selector.strip() for selectors in re.findall(r"([^{}]+)\{", sheet)
+                 for selector in selectors.split(",") if "#clock" in selector}
+        self.assertEqual(rules, {"#clock", "#clock span", "#clock a"})
+        (writes,) = re.findall(r"function clocked\(\) \{(.*?)\n\}", read("page.js"), re.DOTALL)
+        self.assertIn('make("span", "", whose())', writes)
+        self.assertIn('const setting = make("a", "", "Set it");', read("page.js"))
+        self.assertNotRegex(writes, "class|Height|Width|Rect|Observer")
+        # Everywhere else the script looks the line up to empty it, and for nothing more.
+        self.assertEqual(re.findall(r'byId\("clock"\)(.*)', self.script.replace(writes, "")),
+                         [', "");', '.removeAttribute("title");'])
 
     def test_nothing_moves(self):
         for moving in ("transition", "animation", "scroll-behavior", "smooth"):

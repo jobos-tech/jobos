@@ -50,6 +50,37 @@ RECT = """
     }
 """
 
+HEAD = RECT + """
+    const line = one("#clock");
+    /* How the head of the page shows whose clock it is: the line, the sentence in it and the link
+       that can follow the sentence, and where the bars begin under the head. Whether something of
+       the sentence is under its second line is asked at the place of a third one. */
+    function head() {
+      const root = document.documentElement;
+      const sentence = one("#clock span");
+      const style = getComputedStyle(sentence);
+      const high = parseFloat(style.lineHeight);
+      const box = lies(sentence);
+      const words = document.createRange();
+      words.selectNodeContents(sentence);
+      const step = { said: line.textContent, title: line.getAttribute("title"), box: box,
+                     line: high, words: sentence.scrollHeight, room: sentence.clientHeight,
+                     clamp: style.webkitLineClamp, cuts: style.overflowY,
+                     under: sentence.contains(document.elementFromPoint(box.left + 4,
+                                                                        box.top + 2 * high + 1)),
+                     end: Array.from(words.getClientRects()).pop(),
+                     view: [root.clientWidth, root.clientHeight],
+                     name: rect("title"), day: rect("day"), bars: rect("bars").top };
+      const link = one("#clock a");
+      if (link) {
+        step.link = lies(link);
+        step.found = document.elementFromPoint((step.link.left + step.link.right) / 2,
+                                               (step.link.top + step.link.bottom) / 2) === link;
+      }
+      return step;
+    }
+"""
+
 
 class Sized(Driven):
     """A job with one computer and one with the `COMPUTERS`, in a window of the size `WINDOW`."""
@@ -493,24 +524,10 @@ class LongNames(Sized):
     SAID = f"Times are {JOB}'s clock (UTC)."
     UNSET = "Times are this browser's clock: globex has no time zone yet."
 
-    STEPS = RECT + """
-    const line = one("#clock");
-    /* How the sentence stands in the head, and where the bars begin under the head. Whether
-       something of it is under its second line is asked at the place of a third one. */
-    function head() {
-      const box = lies(line);
-      const high = parseFloat(getComputedStyle(line).lineHeight);
-      return { said: line.textContent, title: line.getAttribute("title"), box: box, line: high,
-               words: line.scrollHeight, room: line.clientHeight,
-               clamp: getComputedStyle(line).webkitLineClamp,
-               cuts: getComputedStyle(line).overflowY,
-               under: line.contains(document.elementFromPoint(box.left + 4,
-                                                              box.top + 2 * high + 1)),
-               name: rect("title"), day: rect("day"), bars: rect("bars").top };
-    }
+    STEPS = HEAD + """
     seen.long = head();
     /* The same head with a sentence of one line. */
-    line.textContent = "Times.";
+    one("#clock span").textContent = "Times.";
     seen.short = head();
     /* A job without a time zone, whose sentence is followed by a link. Then the server takes
        the sign-in for ended, and the page has no sentence. */
@@ -561,6 +578,151 @@ class LongNames(Sized):
 
     def test_a_page_without_the_sentence_has_no_title_for_it(self):
         self.assertEqual(self.seen["out"], ["", False])
+
+
+class Linked(Sized):
+    """A job without a time zone. A link follows its sentence and leads to where one is set."""
+
+    SAID = "Times are this browser's clock: acme has no time zone yet."
+
+    def behind(self, step):
+        """Whether the link stands right behind the block of the sentence, level with its last
+        line, and is in sight there: what lies at its middle is the link itself."""
+        box, link = step["box"], step["link"]
+        self.assertGreater(link["left"], box["right"])
+        self.assertLess(link["left"] - box["right"], step["line"] / 2)
+        self.assertAlmostEqual(link["bottom"], box["bottom"], delta=0.5)
+        self.assertLess(link["height"], 1.5 * step["line"])
+        self.in_sight(step, "link")
+        self.assertTrue(step["found"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LinkOfACutSentence(Linked):
+    """The job has the long names of `LongNames` and its window, so its sentence is longer than the
+    two lines that it gets, whatever the type is. The sentence gives way, and the link does not."""
+
+    WINDOW = LongNames.WINDOW
+    JOB = LongNames.JOB
+    START = LongNames.START
+    SAID = f"Times are this browser's clock: {JOB} has no time zone yet."
+
+    STEPS = HEAD + """
+    seen.cut = head();
+    /* What the keyboard reaches before the link and after it, and what its place there changes. */
+    const link = one("#clock a");
+    const reached = all("a, button, input, select, summary").filter(function (element) {
+      return element.tabIndex === 0 && element.getClientRects().length;
+    });
+    const place = reached.indexOf(link);
+    link.focus();
+    seen.reached = [reached[place - 1].parentNode.id, document.activeElement === link,
+                    reached[place + 1].id];
+    seen.focused = Object.assign(head(), { ring: getComputedStyle(line).overflowY });
+    /* The same head with a sentence of one line. */
+    one("#clock span").textContent = "Times.";
+    seen.short = head();
+    """
+
+    @classmethod
+    def records(cls):
+        cls.store.add_job(cls.JOB, LongNames.NAME)
+        cls.paired("far", "far", "00e000", cls.JOB)
+        cls.recorded("far", "08:00", "12:00", cls.JOB)
+
+    def test_the_sentence_alone_is_cut_and_the_link_is_in_sight_behind_it(self):
+        cut = self.seen["cut"]
+        self.assertGreater(cut["words"], cut["room"] + cut["line"])
+        self.assertAlmostEqual(cut["box"]["height"], 2 * cut["line"], delta=0.5)
+        self.assertEqual((cut["clamp"], cut["cuts"], cut["under"]), ("2", "hidden", False))
+        self.behind(cut)
+        self.assertLess(cut["link"]["right"], cut["day"]["left"])
+
+    def test_the_keyboard_reaches_the_link_between_the_views_and_the_choice_of_the_day(self):
+        """The link stays where it is then, and nothing cuts the ring around it."""
+        self.assertEqual(self.seen["reached"], ["views", True, "last"])
+        self.assertEqual(self.seen["focused"]["link"], self.seen["cut"]["link"])
+        self.assertEqual(self.seen["focused"]["ring"], "visible")
+
+    def test_the_head_is_no_higher_than_with_a_sentence_of_one_line(self):
+        cut, short = self.seen["cut"], self.seen["short"]
+        self.assertLess(short["box"]["height"], 1.5 * short["line"])
+        self.assertEqual(cut["bars"], short["bars"])
+
+    def test_the_title_is_the_sentence_whole_without_the_words_of_the_link(self):
+        cut = self.seen["cut"]
+        self.assertEqual((cut["said"], cut["title"]), (self.SAID + " Set it", self.SAID))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LinkBehindTheLastWord(Linked):
+    """A job with a short name, in a window in which the title of a day leaves its sentence fewer
+    lines than it needs with the type of many a computer."""
+
+    WINDOW = (1215, 768)
+
+    STEPS = HEAD + """
+    seen.day = head();
+    /* A title that leaves the sentence more room than it needs. */
+    one("#title").textContent = "Acme";
+    seen.one = head();
+    /* The sentence in two lines, which the room holds as well. */
+    const words = one("#clock span").firstChild;
+    words.splitText(words.data.indexOf("yet")).before(document.createElement("br"));
+    seen.two = head();
+    """
+
+    def test_the_link_is_in_sight_beside_the_title_of_a_day(self):
+        day = self.seen["day"]
+        self.assertEqual(day["said"], self.SAID + " Set it")
+        self.assertLess(day["box"]["height"], 2.5 * day["line"])
+        self.behind(day)
+
+    def test_a_sentence_of_one_line_has_the_link_behind_its_last_word(self):
+        one = self.seen["one"]
+        self.assertLess(one["box"]["height"], 1.5 * one["line"])
+        self.assertAlmostEqual(one["box"]["right"], one["end"]["right"], delta=0.5)
+        self.behind(one)
+
+    def test_a_sentence_of_two_lines_that_is_not_cut_has_the_link_behind_its_block(self):
+        """Its second line is one short word, so the block ends far behind the last word."""
+        two = self.seen["two"]
+        self.assertAlmostEqual(two["box"]["height"], 2 * two["line"], delta=0.5)
+        self.assertLess(two["words"], two["room"] + two["line"])
+        self.assertLess(two["end"]["right"], two["box"]["right"] - two["line"])
+        self.behind(two)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LinkInTheText(Linked):
+    """The same job in a window that is less wide. The sentence has a row of its own there and all
+    its lines, and the link follows its last word as a word of the text would."""
+
+    WINDOW = (1024, 600)
+
+    STEPS = HEAD + """
+    seen.one = head();
+    const sentence = one("#clock span");
+    sentence.textContent = Array(6).fill(sentence.textContent).join(" ");
+    seen.long = head();
+    """
+
+    def test_the_link_follows_the_last_word_of_a_sentence_that_is_not_cut(self):
+        one, long = self.seen["one"], self.seen["long"]
+        self.assertEqual(one["said"], self.SAID + " Set it")
+        self.assertGreater(one["link"]["bottom"], one["name"]["bottom"] + one["line"] / 2)
+        self.behind(one)
+        self.assertGreater(long["box"]["height"], 2.5 * long["line"])
+        self.assertEqual((long["clamp"], long["cuts"]), ("none", "visible"))
+        self.in_sight(long, "link")
+        self.assertTrue(long["found"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LinkInTheTextOfAHighWindow(LinkInTheText):
+    """The same in a window that is wide and high."""
+
+    WINDOW = (1500, 1500)
 
 
 if __name__ == "__main__":

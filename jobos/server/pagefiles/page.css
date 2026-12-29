@@ -1098,23 +1098,31 @@ main {
 
 /* From here on whose clock it is stands between the title and the choice of the day, and takes no
    height, also where the sentence needs two lines. Of a longer one two lines show, with an ellipsis
-   for the rest, and the element's title has it whole. The space under it is a margin here, because
-   a line that is cut would show in a padding. A window that is less wide has no room for the
-   sentence there. */
+   for the rest, and the line's title has it whole. The sentence alone gives way: the link that can
+   follow it stands behind it, level with its last line, and is always whole. A window that is less
+   wide has no room for them there. */
 @media (min-width: 75rem) and (max-height: 79.99rem) {
   main {
     grid-template-columns: auto minmax(8rem, 1fr) max-content;
   }
 
   #clock {
-    display: -webkit-box;
+    display: flex;
     grid-column: 2;
     grid-row: 2;
-    margin-bottom: 0.125rem;
-    padding-bottom: 0;
+    align-items: flex-end;
+    column-gap: 0.25em;
+  }
+
+  #clock span {
+    display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+  }
+
+  #clock a {
+    flex: none;
   }
 
   #view-timeline .days {
