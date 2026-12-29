@@ -234,6 +234,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
         let view = hook.contentView!
         bubble.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
         (self.bubble, self.hook) = (bubble, hook)
+        follow(hook)
         // VoiceOver reads a notification out by itself, and a bubble only when it is asked to. It
         // hears a program that is not in front only once it has noticed the program's bubble.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -245,6 +246,17 @@ final class StatusItem: NSObject, NSMenuDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + StatusItem.bubbleSeconds) { [self] in
             if self.bubble === bubble { closeBubble() }
+        }
+    }
+
+    /// Keep the window of the bubble under the icon for as long as it stands. macOS puts a sign of its
+    /// own beside the icon when a recording begins, and the icon moves by the width of that. The
+    /// bubble goes with its window.
+    private func follow(_ hook: NSWindow) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in
+            guard hook.isVisible, let place = item.button?.window?.frame else { return }
+            hook.setFrameOrigin(NSPoint(x: place.minX, y: place.minY - 1))
+            follow(hook)
         }
     }
 

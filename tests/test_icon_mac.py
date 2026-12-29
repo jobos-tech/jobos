@@ -257,9 +257,22 @@ let again: [String: Any] = ["bar": bar(), "more": more]
 let beforeItsState = tried(ofTheWatch, before: stopped, after: recording, isRefused: true)
 let shownByMacOS = tried(ofTheWatch, before: stopped, after: stopped)
 let ofADeletion = tried(ofAClick, before: paused, after: recording)
+/// Where the icon begins on the screen, and the window under it, and the bubble.
+func places() -> [CGFloat] {
+    [status.item.button!.window!, status.hook!, status.bubble!.contentViewController!.view.window!]
+        .map { $0.frame.minX }
+}
+
 say(ofTheWatch)
+wait(1.5)
+let before = places()
+// The icon takes more room to its left, as it does beside a sign of macOS that comes.
+status.item.button!.title = "a text of some length"
+wait(1)
+let moved = [before, places()]
+status.item.button!.title = ""
 // The time of the bubbles before this one ends meanwhile, and leaves it standing.
-wait(StatusItem.bubbleSeconds - 1)
+wait(StatusItem.bubbleSeconds - 3.5)
 let last = stands()
 wait(4)
 
@@ -267,7 +280,7 @@ let found: [String: Any] = [
     "shown": shown, "unanswered": ["count": known, "waited": waited],
     "recording": whileRecording, "stopped": whileStopped, "again": again,
     "beforeItsState": beforeItsState, "shownByMacOS": shownByMacOS, "ofADeletion": ofADeletion,
-    "besideAWord": besideAWord, "byItself": [last, isGone()]]
+    "besideAWord": besideAWord, "moved": moved, "byItself": [last, isGone()]]
 print(String(data: try! JSONSerialization.data(withJSONObject: found), encoding: .utf8)!)
 """
 """The program of the tests on a Mac. It takes the path of the file with the lines and prints what
@@ -346,6 +359,14 @@ class OnAMac(unittest.TestCase):
         word = lines("say")[1]
         self.is_said(word, "ofADeletion", bar="", first=3, second=0)
         self.is_said(word, "besideAWord", bar="not recording", first=6, second=3)
+
+    def test_the_bubble_goes_with_the_icon(self):
+        """When a deletion has ended, macOS puts its sign for a recording beside the icon, which
+        moves. The bubble would then point at that sign."""
+        (icon, hook, bubble), (icon_then, hook_then, bubble_then) = self.found["moved"]
+        self.assertLess(icon_then, icon)
+        self.assertEqual((hook, hook_then), (icon, icon_then))
+        self.assertLess(bubble_then, bubble)
 
     def test_a_word_that_macos_shows_is_not_said_by_the_icon(self):
         found = self.found["shownByMacOS"]
