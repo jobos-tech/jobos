@@ -53,7 +53,8 @@ const NOT_COPIED = "This browser did not let the page copy it. Show it to copy i
 /* What stands at the fields for a value. */
 const STAYS = "The value stays unless you write another one.";
 const EXACTLY = "Kept exactly as written, quotes and spaces included.";
-const ANY_LINES = "One line or several, such as a key. Enter begins a new line.";
+const WITHOUT = "The value is kept without the line break at its end.";
+const ANY_LINES = "One line or several, such as a key. Enter begins a new line. " + WITHOUT;
 const ONE_LINE = "One line. For a value of several lines, such as a key, open the other field: " +
   "this one takes the line breaks out.";
 const SEEN = "What you type or paste here can be seen, and is in the recording if this computer " +
@@ -581,7 +582,7 @@ function valueField(command, emptying) {
     }
     block = field("Value", input, several ? [seen] : [],
       (emptying ? [make("p", "hint", STAYS)] : []).concat(exactly,
-        several ? [] : make("p", "hint", hides ? ANY_LINES : ONE_LINE)));
+        make("p", "hint", hides ? ANY_LINES : several ? WITHOUT : ONE_LINE)));
     joined(block, (hides ? [] : [pressed(several ? "One line" : "Several lines", function () {
       opened(!several);
       page.focus(input);
@@ -599,8 +600,11 @@ function valueField(command, emptying) {
     named: function () {
       put(instead, command());
     },
+    /* As `jobos server env set --file` takes it from a file. Whoever presses Enter after a
+       password would not see in a hidden field that a line break is part of it. The browser makes
+       this one sign of every kind of line break. */
     read: function () {
-      return input.value;
+      return input.value.replace(/\n$/, "");
     },
     forget: function () {
       opened(false);

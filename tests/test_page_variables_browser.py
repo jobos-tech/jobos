@@ -40,7 +40,8 @@ BY_ACCIDENT = ("Shown by accident? Change the value where it is used. jobos serv
                "it only from the recording of this job and of the time that you name.")
 NOT_COPIED = "This browser did not let the page copy it. Show it to copy it yourself."
 EXACTLY = "Kept exactly as written, quotes and spaces included."
-ANY_LINES = "One line or several, such as a key. Enter begins a new line."
+WITHOUT = "The value is kept without the line break at its end."
+ANY_LINES = "One line or several, such as a key. Enter begins a new line. " + WITHOUT
 ONE_LINE = ("One line. For a value of several lines, such as a key, open the other field: this one "
             "takes the line breaks out.")
 SEEN = ("What you type or paste here can be seen, and is in the recording if this computer is "
@@ -1312,7 +1313,7 @@ class WithoutTheStyle(InVariables):
     seen.sent = sent.slice();
 
     await press(adding, "Several lines");
-    type(adding, "Value", /*LINES*/);
+    type(adding, "Value", /*LINES*/ + "\\n");
     await press(adding, "Add");
     seen.added = [sent.splice(0)[0].value, fieldOf(adding, "Value").type, anywhere(/*LINES*/)];
 
@@ -1343,7 +1344,7 @@ class WithoutTheStyle(InVariables):
         command = "jobos server env set acme NAME --env prod --file FILE"
         self.assertEqual(self.seen["several"], {
             "kind": "textarea", "holds": "", "place": True, "above": True, "seen": True,
-            "described": [SEEN + command, EXACTLY], "spelled": False, "complete": "off",
+            "described": [SEEN + command, EXACTLY, WITHOUT], "spelled": False, "complete": "off",
             "rows": 6, "buttons": ["One line", "Add"]})
 
     def test_the_command_that_shows_nothing_is_for_what_the_other_fields_say(self):
@@ -1410,8 +1411,9 @@ class Added(InVariables):
     await sleep(2000);
     seen.rests = [adds.textContent, byId("copied").textContent];
 
+    /* With one more line break, because the one at the end of what is typed is not kept. */
     type(adding, "Name", "OTHER_KEY");
-    type(adding, "Value", /*LINES*/);
+    type(adding, "Value", /*LINES*/ + "\\n");
     await add();
     seen.several = { sent: sent.splice(0), form: form(adding), rows: fieldOf(adding, "Value").rows,
                      there: [/*ONE*/, /*LINES*/].filter(anywhere) };
@@ -1506,6 +1508,94 @@ class Added(InVariables):
         """In the words of the command. The server says it once, so it stays there."""
         self.assertEqual(self.seen["narrowed"], [[HINT], [HINT], [HINT, variables_cli.NARROWED]])
         self.assertEqual(self.seen["role"], variables_cli.NARROWED)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LineBreakAtTheEnd(InVariables):
+    """A value is kept without the line break at its end, as `jobos server env set --file` keeps
+    that of a file. Enter after a password is no part of it, and neither is what an editor puts
+    behind the last line of a key. In a field that hides the value nobody would see it."""
+
+    HAS = SOME
+    BUDGET = 400_000
+    KEPT = (("made up\n", "made up"), ("made up\n\n", "made up\n"), ("made up", "made up"),
+            ("one\ntwo\n", "one\ntwo"), ("one\n\ntwo\n", "one\n\ntwo"), ("\nmade up", "\nmade up"),
+            (" made up \n", " made up "), ("\n", ""))
+
+    STEPS = """
+    const adding = part("Add a variable");
+    const adds = button(adding, "Add");
+    let count = 0;
+    /* Add a variable whose value `puts` brings into the field, and give what stood there, what was
+       sent and what the server has. */
+    async function added(puts) {
+      const field = fieldOf(adding, "Value");
+      count += 1;
+      type(adding, "Environment", "dev");
+      type(adding, "Name", "N" + count);
+      field.focus();
+      puts(field);
+      const stood = field.value;
+      await press(adding, adds);
+      const asks = { environment: "dev", name: "N" + count };
+      return [stood, sent.splice(0)[0].value, (await beside("value", asks)).value];
+    }
+    seen.kept = [];
+    for (const text of /*TYPED*/) {
+      seen.kept.push(await added(function () { type(adding, "Value", text); }));
+    }
+
+    /* What a browser makes of Enter, of a paste, and of each kind of line break. */
+    function inserts(command, text) {
+      document.execCommand(command, false, text);
+    }
+    seen.browser = [];
+    for (const puts of [
+      function () { inserts("insertText", "made up"); inserts("insertLineBreak"); },
+      function () { inserts("insertText", "made up\\r\\n"); },
+      function (field) { field.value = "made up\\r\\n"; },
+      function (field) { field.value = "made up\\r"; }
+    ]) {
+      seen.browser.push(await added(puts));
+    }
+
+    /* A change, and a line break alone in it. */
+    const host = item("dev", "DB_HOST");
+    const changes = button(host, "Change");
+    async function now() {
+      return (await beside("value", { environment: "dev", name: "DB_HOST" })).value;
+    }
+    await press(host, changes);
+    type(host, "Value", "a newer host\\n");
+    await press(host, "Save");
+    await answer(host, "Replace");
+    seen.changed = [sent.splice(0)[0].value, await now()];
+    await press(host, changes);
+    type(host, "Value", "\\n");
+    await press(host, "Save");
+    seen.alone = [question(host), "value" in sent.splice(0)[0], await now()];
+    await press(host, "Show");
+    seen.shown = under(host).value;
+    """
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "TYPED": [typed for typed, _ in cls.KEPT]}
+
+    def test_a_value_is_kept_without_the_line_break_at_its_end_and_with_every_other(self):
+        self.assertEqual(self.seen["kept"], [[typed, kept, kept] for typed, kept in self.KEPT])
+
+    def test_each_kind_of_line_break_is_the_same_sign_when_the_page_gets_it(self):
+        """Enter, a paste from a file of Windows, and what a script may put there."""
+        self.assertEqual(self.seen["browser"], [["made up\n", "made up", "made up"]] * 4)
+
+    def test_a_change_is_kept_without_it_as_well(self):
+        self.assertEqual(self.seen["changed"], ["a newer host", "a newer host"])
+        self.assertEqual(self.seen["shown"], "a newer host")
+
+    def test_a_line_break_alone_is_no_other_value(self):
+        """The value stays, as it does where nothing is typed. A button of its own empties it."""
+        self.assertEqual(self.seen["alone"], [None, False, "a newer host"])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -1725,7 +1815,7 @@ class Changes(Held):
     type(host, "Description", "another one");
     seen.gone.push(question(host));
     await press(host, "Save");
-    type(host, "Value", /*LINES*/);
+    type(host, "Value", /*LINES*/ + "\\n");
     seen.gone.push(question(host));
     await press(host, "Save");
     await answer(host, "Replace");
