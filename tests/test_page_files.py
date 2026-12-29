@@ -22,7 +22,7 @@ import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
 
-from jobos.server import page, tasks
+from jobos.server import page, tasks, tasks_cli
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ROOT / "jobos" / "server" / "pagefiles"
@@ -431,6 +431,19 @@ class Files(unittest.TestCase):
         for says, _ in headings:
             with self.subTest(heading=says):
                 self.assertNotIn(says, tasks.STATES)
+
+    def test_the_page_and_the_command_say_the_same_of_whose_a_task_is(self):
+        """`jobos server tasks` has the headings of the page and gives the same reasons."""
+        script = read("tasks.js")
+        headings = {says: tuple(re.findall(r'"(\w+)"', states)) for says, states in re.findall(
+            r'\{ says: "([^"]+)", by: "state", of: \[([^]]+)\]', script)}
+        self.assertEqual(headings, {**dict(tasks_cli.HEADINGS), "Set aside": ("aside",)})
+        reasons = re.findall(r'\{ says: "([^"]+)", by: "why", of: \["(\w+)"\],\s+one: "([^"]+)", '
+                             r'more: "([^"]+)" \}', script)
+        self.assertEqual([(why, (says, one, more)) for says, why, one, more in reasons],
+                         list(tasks_cli.REASONS.items()), "in the same order too")
+        (why,) = re.findall(r"const WHY = \{(.*?)\};", script, re.DOTALL)
+        self.assertEqual(dict(re.findall(r'(\w+): "([^"]+)"', why)), tasks_cli.WHY)
 
     def test_a_day_is_found_by_its_date_and_never_by_adding_24_hours(self):
         self.assertIn("date.getUTCDate() + by", read("clock.js"))

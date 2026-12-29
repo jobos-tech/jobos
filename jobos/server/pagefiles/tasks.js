@@ -326,13 +326,14 @@ function headings() {
   }) ? HEADINGS : [NEW].concat(HEADINGS.filter(function (heading) { return heading !== NEW; }));
 }
 
-/* Which of two tasks of the person comes first: the one that is due sooner, before any that has no
-   day, and else the one that has waited longer. */
+/* Which of two tasks of the person comes first: the one that is due on the earlier day, and of one
+   day the one that has waited longer. Somebody waits for the answer to a task that has no day, so
+   it counts as due today: what is overdue stands before it, and what has time after it. */
 function sooner(one, other) {
-  if (one.by !== other.by) {
-    return !other.by || one.by && one.by < other.by ? -1 : 1;
-  }
-  return one.filed - other.filed || one.id - other.id;
+  const today = dayOf();
+  const day = one.by || today;
+  const its = other.by || today;
+  return day === its ? one.filed - other.filed || one.id - other.id : day < its ? -1 : 1;
 }
 
 /* The tasks that stand under a heading, in their order: the server gives the newest first. */
@@ -758,7 +759,7 @@ function told(row, task) {
   empty(view.said);
   [["Something is missing: ", task.missing], ["To do" + due(task) + ": ", task.to_do]].forEach(
     function (part) {
-      if (part[1]) {
+      if (part[1] && !gone) {
         view.said.appendChild(worded("p", "needs", [part[0], { quoted: line(part[1]) }]));
       }
     });

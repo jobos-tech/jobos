@@ -74,22 +74,30 @@ class Headed(Shown):
     on which none does."""
 
     STEPS = """
+    /* The page's clock: a minute after the last of the messages came, or some days later. */
+    const real = Date.now;
+    async function after(days) {
+      Date.now = function () { return (<last> + 60 + days * 86400) * 1000; };
+      one("#again").click();
+      await sleep(300);
+    }
+    await after(0);
     seen.heads = heads("#open");
     seen.tags = all("#open > :not(.task) > *").map(function (part) { return part.tagName; });
-    ["who", "where", "words", "stands", "came"].forEach(function (name) {
+    ["who", "where", "words", "stands"].forEach(function (name) {
       seen[name] = told(name);
     });
+    seen.today = told("came");
     seen.isolated = all("#open .line .who, #open .line .where, #open .line .words").every(
       function (part) { return part.tagName === "BDI"; });
     seen.buttons = all("#open .line").every(function (part) { return part.tagName === "BUTTON"; });
 
-    /* A clock on which the last of the messages came a minute ago. */
-    const now = Date.now;
-    Date.now = function () { return <last> * 1000 + 60000; };
-    one("#again").click();
-    await sleep(300);
-    Date.now = now;
-    seen.today = told("came");
+    await after(7);
+    seen["when it is due"] = heads("#open")[0].slice(1);
+    seen.came = told("came");
+    await after(9);
+    seen["when it is late"] = heads("#open")[0].slice(1);
+    Date.now = real;
 
     item(<late>).querySelector(".line").click();
     await sleep(300);
@@ -140,15 +148,21 @@ class Headed(Shown):
         put(cls.tasks, cls.back, "yours")
 
     def test_each_heading_has_its_tasks_in_their_order(self):
-        """What is the person's stands first: what is due soonest before all, and then who has
-        waited longest. Under the others the newest message stands first. A heading says how many
+        """What is the person's stands first, and there who has waited longest, before what is due
+        on a later day. Under the others the newest message stands first. A heading says how many
         tasks it has, and nothing stands there of what is set aside or closed."""
         self.assertEqual(self.seen["heads"], [
-            ["Yours · 6", *self.named("invoice", "report", "late", "build", "minutes", "taken")],
+            ["Yours · 6", *self.named("late", "build", "minutes", "taken", "invoice", "report")],
             ["With your agent · 1", *self.named("shelves")],
             ["You wait for · 1", *self.named("access")],
             ["New · 2", *self.named("second", "first")]])
         self.assertEqual(set(self.seen["tags"]), {"H3"}, "a heading to a screen reader too")
+
+    def test_what_is_due_today_waits_with_the_others_and_what_is_overdue_stands_first(self):
+        self.assertEqual(self.seen["when it is due"], self.named(
+            "late", "invoice", "build", "minutes", "taken", "report"))
+        self.assertEqual(self.seen["when it is late"], self.named(
+            "invoice", "late", "build", "minutes", "taken", "report"))
 
     def test_without_an_agent_the_new_ones_stand_first(self):
         """No task of the list is with an agent and none has a reply, so the new ones are the
@@ -327,7 +341,7 @@ class Aside(Shown):
             read(cls.own, chat=ADA, title="Ada Example")))
         for task, why, more in (
                 (cls.group, "not_named", {}), (cls.thanks, "short", {}),
-                (cls.settled, "no_reply", {}), (cls.plan, "own_words", {}),
+                (cls.settled, "no_reply", {}), (cls.plan, "own_words", {"own_message": None}),
                 (cls.moves, "own_words", {"own_message": cls.own["id"]}),
                 (cls.shelf, "not_named", {})):
             put(cls.tasks, task, "aside", why=why, **more)
@@ -536,7 +550,7 @@ class Settled(Shown):
     location.hash = "#job=acme&view=tasks&task=<done>";
     await sleep(600);
     seen.closed = [heads("#open").slice(-1)[0], item(<done>).querySelector(".stands").textContent,
-                   buttons(<done>)];
+                   buttons(<done>), all("#open .whole .needs").length];
     await press(button(<done>, "Open again"));
     seen.reopened = { sent: sent.splice(0), heads: heads("#open"), buttons: buttons(<done>) };
     """
@@ -547,6 +561,7 @@ class Settled(Shown):
         cls.needless = cls.ask(6, "I have found it.")
         cls.done = cls.ask(7, "Can you count shelf 9?")
         cls.tasks.draft("acme", cls.ready, "It is attached.")
+        put(cls.tasks, cls.done, "new", to_do="Count shelf 9.")
 
     def test_a_task_that_is_not_the_persons_has_three_buttons(self):
         for state in ("ready", "new"):
@@ -575,7 +590,7 @@ class Settled(Shown):
     def test_a_task_that_was_closed_comes_back_as_well(self):
         """The address of the page still leads to it."""
         self.assertEqual(self.seen["closed"], [["Closed", str(self.done)], "closed: it is done",
-                                               ["Open again"]])
+                                               ["Open again"], 0], "nothing is to do any more")
         self.assertEqual(self.seen["reopened"], {
             "sent": [[f"{self.done}/mine", {}]], "buttons": ["No reply needed", "Done"],
             "heads": [["Yours · 2", *self.named("ready", "done")]]})

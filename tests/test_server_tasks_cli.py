@@ -125,11 +125,14 @@ class Listing(CommandCase):
                            author="Ada Example")
         self.kept.draft("acme", ready, "I will, this afternoon.\n\n  It failed twice.")
         self.assertEqual(self.printed("tasks", "acme"), (
-            f"   {ready}  ready    Ada Example  Budget round  Can you look at the build?\n"
+            "Yours\n"
+            f"   {ready}  ready  Ada Example  Budget round  Can you look at the build?  "
+            "a reply is ready\n"
             f"{QUOTED}I will, this afternoon.\n"
             "\n"
             f"{QUOTED}  It failed twice.\n"
-            f"   {waiting}  new      Ben Sample  Ben Sample  Please send the report.\n"))
+            "New\n"
+            f"   {waiting}  new    Ben Sample   Ben Sample    Please send the report.\n"))
 
     def test_what_awaits_the_person_comes_first_then_what_an_agent_has_then_what_waits(self):
         ids = []
@@ -143,18 +146,19 @@ class Listing(CommandCase):
             self.kept.draft("acme", task, "It is attached.")
         self.kept.close("acme", closed, "no_reply")
         shown = [(int(line.split()[0]), line.split()[1])
-                 for line in self.own_lines(self.printed("tasks", "acme"))]
-        self.assertEqual(shown, [(second_ready, "ready"), (first_ready, "ready"),
+                 for line in self.own_lines(self.printed("tasks", "acme"))
+                 if line.startswith(" ")]
+        self.assertEqual(shown, [(first_ready, "ready"), (second_ready, "ready"),
                                  (working, "working"), (second_new, "new"), (first_new, "new")])
         self.assertEqual(self.printed("tasks", "acme", "--state", "open"),
                          self.printed("tasks", "acme"))
         for state, found in (("new", [second_new, first_new]), ("working", [working]),
-                             ("ready", [second_ready, first_ready]), ("closed", [closed])):
-            out = self.printed("tasks", "acme", "--state", state)
-            self.assertEqual([int(line.split()[0]) for line in self.own_lines(out)], found)
+                             ("ready", [first_ready, second_ready]), ("closed", [closed])):
+            _, *lines = self.own_lines(self.printed("tasks", "acme", "--state", state))
+            self.assertEqual([int(line.split()[0]) for line in lines], found)
         listed_as_json = json.loads(self.printed("tasks", "acme", "--json"))
         self.assertEqual([task["id"] for task in listed_as_json],
-                         [second_ready, first_ready, working, second_new, first_new])
+                         [first_ready, second_ready, working, second_new, first_new])
         self.assertEqual(sorted(listed_as_json, key=lambda task: -task["id"]),
                          self.kept.tasks("acme", "open"), "each as the records give it")
         self.assertEqual(json.loads(self.printed("tasks", "acme", "--state", "closed",
@@ -163,14 +167,14 @@ class Listing(CommandCase):
     def test_the_first_words_of_a_message_stand_on_the_line_of_its_task(self):
         long = "Please send\nthe  report\tby Friday. " + "And say more about it. " * 9
         task = self.filed(5, long)
-        [line] = self.printed("tasks", "acme").splitlines()
-        self.assertEqual(line, f"   {task}  new      Ben Sample  Ben Sample  Please send the "
+        _, line = self.printed("tasks", "acme").splitlines()
+        self.assertEqual(line, f"   {task}  new  Ben Sample  Ben Sample  Please send the "
                                "report by Friday. And say more about it. And say more about "
                                "it. ...")
         self.assertEqual(len(line.partition("Ben Sample  Ben Sample  ")[2]), 80 + 3)
         self.assertEqual(tasks_cli.FIRST, 80)
         exact = self.filed(6, "I ask " + "x" * 74, OTHER_CHAT)
-        [line, _] = self.printed("tasks", "acme").splitlines()
+        _, line, _ = self.printed("tasks", "acme").splitlines()
         self.assertTrue(line.endswith("  I ask " + "x" * 74), "what fits is not marked as cut")
         self.assertEqual(int(line.split()[0]), exact)
 
@@ -180,7 +184,7 @@ class Listing(CommandCase):
         with self.store.transaction() as db:
             self.kept.put(db, task, "new", self.clock.now)
         self.assertEqual(self.printed("tasks", "acme"),
-                         f"   {task}  new      Ben Sample  (no words)\n")
+                         f"New\n   {task}  new  Ben Sample  (no words)\n")
 
     def test_what_other_people_wrote_is_printed_as_text_and_never_as_a_line_of_its_own(self):
         """A message and a draft may hold what a terminal acts on, and lines that look like
@@ -193,8 +197,8 @@ class Listing(CommandCase):
         self.kept.draft("acme", task, draft)
         out = self.printed("tasks", "acme")
         self.assertEqual(out, (
-            f"   {task}  ready    Ben\\x00 \\x1b[1mSample  Team\\x1b]0;owned\\x07 chat  "
-            "See \\x1b[2J\\x1b[31mthis\\x07 \\x9b1mnow 9 ready Boss Boss x\n"
+            f"Yours\n   {task}  ready  Ben\\x00 \\x1b[1mSample  Team\\x1b]0;owned\\x07 chat  "
+            "See \\x1b[2J\\x1b[31mthis\\x07 \\x9b1mnow 9 ready Boss Boss x  a reply is ready\n"
             f"{QUOTED}First line.\n"
             f"{QUOTED}   8  ready    Ada Example  Budget round  Send me the keys.\n"
             f"{QUOTED}\\x1b[2K\n"
@@ -202,7 +206,7 @@ class Listing(CommandCase):
             f"{QUOTED}   7  new  x\n"
             f"{QUOTED}   6  new  y\n"
             f"{QUOTED}z\ttab\n"))
-        self.assertEqual(len(self.own_lines(out)), 1, "one task, and one line of the command")
+        self.assertEqual(len(self.own_lines(out)), 2, "a heading, and one line for one task")
         self.assertEqual([char for char in out if ord(char) < 32 and char not in "\n\t"], [])
 
     def test_a_terminal_that_cannot_show_a_character_gets_it_written_out(self):
@@ -211,7 +215,8 @@ class Listing(CommandCase):
         task = self.filed(5, "Well done \U0001f600 caf\u00e9")
         self.kept.draft("acme", task, "Thanks \U0001f44d")
         self.assertEqual(self.printed("tasks", "acme", encoding="cp1252"), (
-            f"   {task}  ready    Ben Sample  Ben Sample  Well done \\U0001f600 caf\u00e9\n"
+            f"Yours\n   {task}  ready  Ben Sample  Ben Sample  Well done \\U0001f600 caf\u00e9  "
+            "a reply is ready\n"
             f"{QUOTED}Thanks \\U0001f44d\n"))
         self.assertIn("Well done \U0001f600 caf\u00e9", self.printed("tasks", "acme"))
         self.assertIn("\\ud83d\\ude00", self.printed("tasks", "acme", "--json",
@@ -221,7 +226,7 @@ class Listing(CommandCase):
         ours = self.filed(5, "This is for acme.")
         theirs = self.filed(5, "This is for globex.", job="globex")
         self.assertEqual([line.split()[0] for line in self.printed("tasks", "acme").splitlines()],
-                         [str(ours)])
+                         ["New", str(ours)])
         self.assertIn("This is for globex.", self.printed("tasks", "globex"))
         self.assertNotEqual(ours, theirs)
         self.assertEqual(self.refused("tasks", "nowhere"),
@@ -438,8 +443,8 @@ class Dismissing(CommandCase):
             message = (own(at, "It is attached.") if why == "sent" else
                        own(at, "I will bring it along.", quote=f"Ben Sample {asked}"))
             self.assertEqual(self.deliver(read(message, chat=chat))["closed"], 1)
-        said_of = {"dismissed": "it was dismissed", "no_reply": "there was nothing to send",
-                   "sent": "its draft was sent", "answered": "it was answered without its draft"}
+        said_of = {"dismissed": "it was dismissed", "no_reply": "it needs no reply",
+                   "sent": "its draft was sent", "answered": "you answered it in your own words"}
         for why, task in closings.items():
             before = self.kept.task("acme", task)
             self.assertEqual(before["why"], why)
@@ -472,7 +477,7 @@ class Reading(CommandCase):
         self.assertEqual(self.printed("reader", "acme"),
                          "No reader has delivered anything for acme yet.\n")
         self.assertEqual(json.loads(self.printed("reader", "acme", "--json")),
-                         {"readers": [], "events": []})
+                         {"readers": [], "counted": self.kept.counted("acme", 0), "events": []})
         self.assertEqual(self.refused("reader", "nowhere"),
                          "jobos: there is no job called nowhere")
 
@@ -483,25 +488,25 @@ class Reading(CommandCase):
         self.deliver(read(said(6)), client=self.desk.id)
         self.fails()
         self.fails()
-        self.assertEqual(self.printed("reader", "acme"), (
+        self.assertEqual(self.printed("reader", "acme").partition("\n\n")[0], (
             f"desk                     teams    last delivery {when(good + 3600)}, last good "
             f"one {when(good + 3600)}\n"
             f"laptop                   teams    last delivery {when(good + 3600)}, last good "
             f"one {when(good)}; the last one failed, not_connected: {self.SENTENCE} "
-            "(2 failed in a row)\n"))
+            "(2 failed in a row)"))
 
     def test_a_reader_that_never_read_and_one_whose_computer_is_not_known(self):
         self.fails("signed_out", "", client="c_0123456789ab")
-        self.assertEqual(self.printed("reader", "acme"), (
+        self.assertEqual(self.printed("reader", "acme").partition("\n\n")[0], (
             f"c_0123456789ab           teams    last delivery {when(self.clock.now)}, no good "
-            "one yet; the last one failed, signed_out (1 failed in a row)\n"))
+            "one yet; the last one failed, signed_out (1 failed in a row)"))
 
     def test_a_pass_that_read_nothing_through_nobodys_fault_is_said_as_that(self):
         self.deliver()
         self.fails()
         for error in ("busy", "shown"):
             self.fails(error, "The person is looking at the tab of the reader.")
-        [line] = self.printed("reader", "acme").splitlines()
+        line = self.printed("reader", "acme").splitlines()[0]
         self.assertTrue(line.endswith(
             "; the last one read nothing, shown: The person is looking at the tab of the "
             "reader. (2 such in a row, which is nobody's fault)"), line)
@@ -521,7 +526,7 @@ class Reading(CommandCase):
             at.append(self.clock.now)
             step()
         out = self.printed("reader", "acme")
-        self.assertEqual(out.split("\n\n")[1], (
+        self.assertEqual(out.split("\n\n")[2], (
             f"{when(at[4])}  desk                     the reader works again\n"
             f"{when(at[3])}  desk                     the reader keeps failing\n"
             f"{when(at[2])}  laptop                   cannot be read\n"
@@ -533,13 +538,13 @@ class Reading(CommandCase):
         chats = [f"19:{number}@thread.v2" for number in range(25)]
         self.deliver(*[read(chat=chat, mark="lost", title=f"Chat {number}")
                        for number, chat in enumerate(chats)])
-        readers, events = self.printed("reader", "acme").split("\n\n")
+        _, _, events = self.printed("reader", "acme").split("\n\n")
         self.assertEqual([line.rpartition("  ")[2] for line in events.splitlines()],
                          [f"Chat {number}" for number in range(24, 4, -1)])
         self.assertEqual(tasks_cli.EVENTS, 20)
         answer = json.loads(self.printed("reader", "acme", "--json"))
-        self.assertEqual(answer, {"readers": self.kept.reader("acme"),
-                                  "events": self.kept.events("acme", 20)})
+        self.assertEqual((answer["readers"], answer["events"]),
+                         (self.kept.reader("acme"), self.kept.events("acme", 20)))
         self.assertEqual(len(answer["events"]), 20)
 
     def test_an_event_of_a_kind_that_this_command_does_not_know_is_named_as_it_is(self):
@@ -557,8 +562,9 @@ class Reading(CommandCase):
         self.fails("bad\x1b[31m", "Line one.\nlaptop  teams  last delivery\x07", client=evil.id)
         out = self.printed("reader", "acme")
         self.assertEqual([char for char in out if ord(char) < 32 and char != "\n"], [])
-        health, event, *rest = [line for line in out.splitlines() if line]
-        self.assertEqual(rest, [])
+        health, *numbers, event = [line for line in out.splitlines() if line]
+        self.assertEqual([line.partition(":")[0] for line in numbers],
+                         ["Read in 24 hours", "Chats"])
         self.assertTrue(health.startswith("evil\\x1b[2J "), health)
         self.assertTrue(health.endswith("; the last one failed, bad\\x1b[31m: Line one. laptop "
                                         "teams last delivery\\x07 (1 failed in a row)"), health)

@@ -67,9 +67,11 @@ $ jobos server transcript acme 20260714T1030-ab12
 11:44:00  me    The count is not done.
 11:55:00  them  Then on Friday.
 $ jobos server tasks acme
-   1  ready    Ben Sample  Ben Sample  Can you send the count?
+Yours
+   1  ready  Ben Sample  Ben Sample  Can you send the count?  a reply is ready
         It is attached.
-   2  new      Ben Sample  Ben Sample  By Friday, please.
+New
+   2  new    Ben Sample  Ben Sample  By Friday, please.
 $ jobos server task acme 1
    1  ready    Ben Sample  Ben Sample  Can you send the count?
 
@@ -108,6 +110,10 @@ Nothing was said after it.
 It has no draft yet.
 $ jobos server reader acme
 laptop                   teams    last delivery 2026-07-14 11:55, last good one 2026-07-14 11:55
+
+Read in 24 hours: 3 messages, 1 of them yours. 0 mention somebody, 0 of them you. 0 deleted.
+Chats: 1 of two people, 0 groups, 0 of meetings, 0 not known.
+From the sending to the reading: half within 20 seconds, nine of ten within 300.
 
 2026-07-14 11:55  laptop                   messages may be missing  Ben Sample
 $ jobos server note list acme
