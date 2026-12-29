@@ -6,10 +6,14 @@ delivery that was read: it goes in the transaction that takes the recording's ow
 records, and in the one that notes a delivery of other bytes under the same name. Where the server
 deletes a recording's file for its age, the recording's row stays, and the words stay with it.
 
+A key, the number of a card or a password can stand on a screen. Before anything is kept of a line,
+a mark takes the place of what is secret in it (`scrub.cleaned`). Whoever reads the line sees the
+mark, and no search finds a word of it (`searched`).
+
 The row holds two things beside the numbers that say how far the reading is:
 
-- `words`, every word of the recording once, as a search compares it (`notes.compared`), so that a
-  search opens only the recordings that have what it looks for;
+- `words`, every word of the recording once, as a search compares it (`searched`), so that a search
+  opens only the recordings that have what it looks for;
 - `seen`, the pictures and their lines, as JSON that is compressed with `zlib`:
 
       {"size": [1920, 1080],
@@ -43,7 +47,7 @@ import zlib
 from typing import Any, Callable, Collection, Iterable, Iterator
 
 from jobos import ring
-from jobos.server import notes
+from jobos.server import notes, scrub
 
 WINDOW = 200
 """How many recordings `Texts.window` gives at a time."""
@@ -103,6 +107,12 @@ def install(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+def searched(text: str) -> str:
+    """What the search looks through where a line, or several of them, read `text`: all of it but
+    the marks, which are no words of the screen."""
+    return notes.compared(scrub.unmarked(text))
+
+
 def _packed(seen: dict) -> bytes:
     return zlib.compress(json.dumps(seen, ensure_ascii=False, separators=(",", ":")).encode())
 
@@ -141,6 +151,13 @@ def _same_place(one: list[int], other: list[int]) -> bool:
     return (abs(left - its_left) <= MOVED and abs(top - its_top) <= MOVED
             and abs(left + width - its_left - its_width) <= MOVED
             and abs(top + height - its_top - its_height) <= MOVED)
+
+
+def _cleaned(found: list[dict]) -> list[dict]:
+    """The lines of one picture without what is secret in them. They are looked at together, because
+    a key that is longer than its line goes on in the next one."""
+    texts = scrub.cleaned([line["text"] for line in found])
+    return [{**line, "text": text} for line, text in zip(found, texts)]
 
 
 def _numbered(found: list[dict], lines: list[list], by_text: dict[str, list[int]]) -> list[int]:
@@ -432,9 +449,13 @@ class Texts:
                              counted, and the recording is given up with it at the `TRIES`th time.
                              What still waited has failed then.
 
+        What is secret in a line of `read` is not kept, and a mark stands in its place.
+
         To write the same thing a second time changes nothing, except that a failure is counted
         each time.
         """
+        # Every delivery waits for the lock of the records, so the lines are looked at before it.
+        read = [[at, _cleaned(what) if isinstance(what, list) else what] for at, what in read]
         with self._write() as db:
             there = db.execute(
                 "SELECT start FROM segments WHERE client = ? AND name = ? AND sha256 = ?",
@@ -457,7 +478,7 @@ class Texts:
             states = [state for *_, state in seen["pictures"]]
             waiting = [state for state in states if state in (1, 2)]
             words = dict.fromkeys(word for text, *_ in seen["lines"]
-                                  for word in notes.compared(text).split())
+                                  for word in searched(text).split())
             now: dict[str, Any] = {
                 "client": begun["client"], "name": begun["name"], "start": there["start"],
                 "sha256": begun["sha256"],

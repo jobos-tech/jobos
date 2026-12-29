@@ -85,8 +85,9 @@ def search(store: Store, job: str, question: str, start: float | None = None,
 
     The words are what is left of the question when it is cut at its blanks. They are compared as
     the search of the notes compares them (`notes.compared`), and a word is found inside of a longer
-    one. `start` and `end` narrow the search to the pictures whose stretches hold a moment between
-    the two, and `clients` to these pairings.
+    one. The mark that stands in the place of something secret has none (`screen_text.searched`).
+    `start` and `end` narrow the search to the pictures whose stretches hold a moment between the
+    two, and `clients` to these pairings.
 
     `places` has for each place
 
@@ -352,7 +353,7 @@ def _shown(texts: Texts, job: str, place: dict, words: list[str], pairings: list
     heading = digest.heading(around, at)
     lines = sorted((line for number, line in enumerate(picture["lines"])
                     if number not in heading["own"]
-                    and any(word in notes.compared(line["text"]) for word in words)),
+                    and any(word in screen_text.searched(line["text"]) for word in words)),
                    key=lambda line: (line["top"], line["left"]))
     return {"client": place["client"], "at": at, "moment": f"{at:.3f}", "size": place["size"],
             "from": place["from"], "to": place["to"], "title": heading["title"],
@@ -376,7 +377,7 @@ def _places(texts: Texts, client: str, words: list[str], first: float, until: fl
         if picture["state"] == "waiting":
             continue
         # One whose reading failed has no line, and so it lacks every word.
-        shown = notes.compared("\n".join(line["text"] for line in picture["lines"]))
+        shown = screen_text.searched("\n".join(line["text"] for line in picture["lines"]))
         there = all(word in shown for word in words)
         if place is not None and not (there and recording["run"] == place["run"]):
             yield place
