@@ -1816,6 +1816,18 @@ class Notes(Files):
         self.assertNotIn("no later pairing sends it", out)
         self.assertIn(f"The 1 recording in {made.parent} is not deleted, because ", out)
 
+    def test_that_is_said_whatever_ends_the_command_afterward(self):
+        self.paired()
+        made, note = self.recording(), pairing.recorded_for_file(self.dirs)
+        pairing.clear(self.dirs)
+        for ends in (KeyboardInterrupt, PermissionError(errno.EACCES, "Permission denied", "/x")):
+            with self.subTest(ends), self.refused(note.name), \
+                    mock.patch.object(uninstall, "_leave_agents", side_effect=ends):
+                _, out, _ = self.uninstall("--yes")
+            self.assertIn("A later pairing for the same job on the same server sends what is in "
+                          f"{made.parent}. That it is kept could not be noted: {note} cannot be "
+                          "used: Permission denied.", self.group(out, "Kept:"))
+
     def test_where_the_no_cannot_be_noted_they_go(self):
         """A later pairing would take a note without it for that of a job that the person has only
         left, and remove what a server has."""

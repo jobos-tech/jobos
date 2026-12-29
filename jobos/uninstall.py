@@ -2591,12 +2591,6 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
             report.kept += _ring_stays(plan.ring)
             report.kept += [f"{_capital(one.what)} stay in {one.path}."
                             for one in _about_temporary(plan.agents)]
-        if report.unkept and (_in_the_ring(plan) or plan.ring.place is None):
-            # Nothing of the command is left to do there, so it does not hold up the tool.
-            report.kept.append(
-                "A later pairing for the same job on the same server sends what is in "
-                f"{plan.ring.place or 'the directory of the recordings'}. That it is kept could "
-                f"not be noted: {report.unkept}.")
         _started_since(plan, still, has_left and not still, report)
         if "the records" in plan.data:
             report.kept.append("A picture that was saved with `jobos server frame` is where the "
@@ -2612,6 +2606,12 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         report.left.append(f"The command could not go on: {_why(error)}. {_again()}")
     finally:
         held.close()
+    if report.unkept and (_in_the_ring(plan) or plan.ring.place is None):
+        # Also where the command was ended before it was done. Nothing of it is left to do there, so
+        # this does not hold up the tool.
+        report.kept.append("A later pairing for the same job on the same server sends what is in "
+                           f"{plan.ring.place or 'the directory of the recordings'}. That it is "
+                           f"kept could not be noted: {report.unkept}.")
     by_hand = tool_goes and autostart._system() == "win32"
     for line in _summary(plan, report, tool_goes, by_hand):
         terminal.say(line)

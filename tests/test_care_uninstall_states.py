@@ -93,7 +93,9 @@ server does not answer, and an entry that the command leaves holds the files, an
 SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
           784: (700536, LINKED + 1), 785: (293000092, WAITS + 1), 786: (294000168, KEPT + 1),
           787: (294000236, KEPT + 1), 788: (294000269, KEPT + 1), 789: (294000292, KEPT + 1),
-          790: (295000181, KEPT + 1), 791: (301000090, BACK + 1)}
+          790: (295000181, KEPT + 1), 791: (301000090, BACK + 1), 792: (305000222, CUT + 1),
+          793: (304000138, HELD + 1), 794: (304000097, HELD + 1), 795: (305000267, CUT + 1),
+          796: (304000009, HELD + 1)}
 """States that a longer run has found and that showed a fault, by the number that each has here: the
 number that makes it, and one of its kind."""
 
@@ -1165,7 +1167,7 @@ class Promises(Computer):
                 before = seen(state.at)
                 answers = [one[0] for one in given.split(", ")]
                 # Where an entry holds the files, there is no second question.
-                words = ["--delete-data"] if HELD < seed <= CUT and given == "yes, yes" else []
+                words = ["--delete-data"] if HELD < state.seed <= CUT and given == "yes, yes" else []
                 try:
                     with self.recorder_of(state), self.in_use(state), state.disk(), \
                             self.cut_off(state):
@@ -1189,7 +1191,7 @@ class Promises(Computer):
                              self.is_named) if not is_cut else (self.stays,):
                     broken += [f"{one} ({given})" for one in held(state, given, before, after, out)]
                 if given == "yes, no" and state.seed > KEPT or given != "no" and state.seed > HELD:
-                    broken += [f"{one} ({given}, joined)" for one in self.joined(state)]
+                    broken += [f"{one} ({given}, joined)" for one in self.joined(state, out)]
                 elif given != "no" and POSIX:
                     broken += [f"{one} ({given})" for one in self.lines(state, after, out)]
         if broken:
@@ -1683,23 +1685,30 @@ class Promises(Computer):
                 took and (state.notes_none or state.takes_none)):
             yield f"3: whether that could be noted: {said}"
 
-    def joined(self, state):
+    def joined(self, state, summary):
         """The first, of a JobOS that is installed again: the computer is paired, for the same
         server and job or for others, and a pass is made. Nothing that the person has kept in the
         ring goes to that server, nothing of it is gone, and how many a server has is said. Only
         what the person has had deleted stays in the ring, for the recorder to delete it. The same
         holds where the command has not come to its end and the pairing has ended, whatever the
         person had answered (`State.unfinished`): the server answers again then, and the computer is
-        paired for the same job. Where a recorder can still run the pairing has not ended."""
+        paired for the same job. Where a recorder can still run the pairing has not ended. Where the
+        summary says that the ring could not be noted as kept, that has to be so, and no more is
+        promised."""
         dirs, out, err = state.dirs, io.StringIO(), io.StringIO()
         if (len(self.asked) < 2 and state.seed <= HELD or state.goes_on or state.untold == "client"
                 or pairing.load(dirs) is not None):
             return
         before, knows, noted = seen(state.at), pairing.is_kept(dirs), []
+        if "That it is kept could not be noted: " in summary:
+            if knows:
+                yield "3: the ring is noted as kept, and the summary says that it is not"
+            return
         with contextlib.suppress(deletions.Unreadable):
             noted = deletions.entries(dirs)
         with contextlib.chdir(state.work):      # the settings can name the ring by no whole path
-            in_the_ring = {one.name for one in ring.list_segments(pairing.ring_dir(dirs))}
+            in_the_ring = {one.name for one in ring.list_segments(pairing.ring_dir(dirs))
+                           if not ring.holds_nothing(pairing.ring_dir(dirs) / one.name)}
             has = in_the_ring & client_run.delivered(pairing.ring_dir(dirs),
                                                      client_run.uploaded_file(dirs))
         server, job = state.random.choice((("http://192.0.2.10:8760", "acme"),
