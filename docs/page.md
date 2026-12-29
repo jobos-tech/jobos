@@ -16,10 +16,10 @@ and a link under its head leads to each. Timeline shows the last twelve hours or
 each computer, on which you see what was recorded, where the computer played sound and which
 meetings there were, the screen at any moment, the recording played from there with its sound, and
 the transcript of a meeting beside the player ([Meetings and
-transcripts](meetings.md#meetings-and-transcripts)). Search finds when words stood on a screen or
-were said in a meeting. Tasks shows what awaits your answer. Memory lists what was decided, promised
-and left open in the job ([What was decided and
-promised](memory.md#what-was-decided-and-promised)). Environment
+transcripts](meetings.md#meetings-and-transcripts)). From there you can also save a part of a day as
+a video file. Search finds when words stood on a screen or were said in a meeting. Tasks shows what
+awaits your answer. Memory lists what was decided, promised and left open in the job ([What was
+decided and promised](memory.md#what-was-decided-and-promised)). Environment
 variables lists the variables of the job, shows a value when you ask for it, and lets you change
 them ([The variables of a job](job.md#the-variables-of-a-job)). AI usage shows what the models of the
 job's agent took, for each day or hour ([What the agent's models
@@ -111,11 +111,38 @@ when to when that was and why. To move within the stretch, click its bar or one 
 A click beside the stretch ends the watching, and so does the button, which says Stop meanwhile. The
 speed that you set in the browser's player stays for the recordings that follow.
 
+Download makes a video file of the stretch, for you to keep or to give to somebody. The panel first
+says what the file would hold: when it begins and ends, about how much room it takes, and each time
+of the stretch that is not in it, with the reason, as where nothing was recorded or where there is
+sound and no picture. A recorded picture can be cut only every few seconds, so the file can begin
+some seconds before the stretch. Nothing is built before you press Build it, and Cancel takes the
+question back. A file holds 20 seconds at the least and four hours at the most. Where the server can
+build none of the stretch, the panel says why. Where the picture cannot be cut near the beginning,
+it has buttons for the nearest moments at which it can be, and the stretch then begins at the one
+that you press.
+
+Under Downloads, at the end of the view, stand all files that were asked for, the newest first,
+whichever day is shown. Each line says how the file stands: that it waits, how many of its pieces
+are built, how much room it takes, why it failed, or that it was canceled. The server goes on
+building when you look at something else or close the page. What is in it opens a list of the
+moments that the file shows, up to its end, each behind its place in the file, and says what of the
+stretch is missing and why. Where the picture changed its form within the stretch, as with another
+size of the screen, there are several files.
+
+Save has your browser save a file as it saves any other. A browser can keep a page from beginning
+that. The line therefore offers for a minute to get the file by a link, which you click yourself.
+The link is good once, and for a minute. Cancel takes back a file that is not ready. Delete asks
+"Delete?" and deletes at a second press within three seconds. A download is a copy: it is kept until
+you delete it, also when the recording is deleted for its age. When you delete a recording that it
+was made from, it goes too. The line under the list says how much room the downloads of all jobs
+take, with what is held for those that are still to be built, and how much they may take together.
+
 Some keys need no bar with the focus. `j` chooses the next meeting and `k` the one before, and both
-choose the last one where none is chosen. For a chosen stretch, `w` watches it or stops, `[` and `]`
-move its beginning by a minute, back and forth, `{` and `}` do the same with its end, and Esc stops
-the watching or else takes the stretch back. While you type in a field, none of them does this. The
-line Keys under the bars opens a table of the keys.
+choose the last one where none is chosen. For a chosen stretch, `w` watches it or stops, `d` does
+what Download does, `[` and `]` move its beginning by a minute, back and forth, `{` and `}` do the
+same with its end, and Esc takes back the question about a file, or stops the watching, or else
+takes the stretch back. While you type in a field, none of them does this. The line Keys under the
+bars opens a table of the keys.
 
 On a recorded computer the sound that the page plays is recorded like any other sound, so about a
 minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
@@ -206,21 +233,24 @@ accounts until the page has used it.
 Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
 With that sign-in nothing can be changed and no value of a variable can be read. The page says
 "reads only" beside its name then. In the place of the button Dismiss it shows the command that
-dismisses the task, no statement in Memory has a button that changes it, Settings shows what is set
-as text, and Environment variables has the names and the descriptions alone.
+dismisses the task, a stretch has no button Download, the downloads are listed without buttons, no
+statement in Memory has a button that changes it, Settings shows what is set as text, and
+Environment variables has the names and the descriptions alone.
 
 ```
 jobos server changes acme
 ```
 
 lists what was changed of the job, the newest first, with the time and the way: `page` for the page,
-`command` for a command in a terminal, and `program` for a program that holds the owner token. There
-is a line for each task that was dismissed or that a program closed because it needs no reply, for
-each setting of the job that was set or cleared, for each of its variables that was added, changed
-or removed, and for each statement that was accepted, corrected, withdrawn or brought back.
-Statements that were accepted together have one line with their number. A line names a task by its
-number, a statement by its identifier and the others by their names, and holds no word of a task or
-of a statement and no value. Without a job the command lists the changes of every job. It gives the
+`command` for a command in a terminal, `program` for a program that holds the owner token, and
+`server` for the server, when it has built a download. There is a line for each task that was
+dismissed or that a program closed because it needs no reply, for each setting of the job that was
+set or cleared, for each of its variables that was added, changed or removed, for each statement
+that was accepted, corrected, withdrawn or brought back, and for each download that was asked for,
+built, canceled or deleted. Statements that were accepted together have one line with their number.
+A line names a task and a download by their numbers, a statement by its identifier and the others by
+their names, and holds no word of a task or of a statement and no value. Without a job the command
+lists the changes of every job. It gives the
 newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its own
 ([Deleting a stretch](privacy.md#deleting-a-stretch)).
 
@@ -245,7 +275,8 @@ the views and their addresses, the clock of a job, the views Settings, Environme
 usage and Memory, the
 button Dismiss, the sign-in that only reads, the last twelve hours and the picture with which they
 open, the high blocks, the keys `j` and `k`, a chosen stretch, which was dragged, typed, trimmed and
-watched to its end over a break, and the view Computers, beside which a real recorder of a test
+watched to its end over a break, a file of a stretch, which was asked for, followed in the list,
+saved, canceled and deleted, and the view Computers, beside which a real recorder of a test
 picture was paused, resumed and stopped. In Safari on macOS 27.2 the page signed in, and the button
 as it was before its last change dismissed a task when a script pressed it. Nobody has clicked it in
 a window yet, and none of this was tried on Windows. The page has not been tried through a forwarded

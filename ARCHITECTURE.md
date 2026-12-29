@@ -2260,8 +2260,9 @@ for days beside an agent, and nothing of it was tried on macOS or Windows.
 The server shows what it recorded on a page of its own, at `/`. The page shows one job in one of its
 views, and a row of links leads to them. The timeline shows the last hours or one day: a bar for
 each computer with the stretches of its recording, the periods in which it played sound and its
-meetings, the screen at a chosen moment, the recording played from there, and a meeting's
-transcript. The picture of a moment and the button that plays from there are in sight together: the
+meetings, the screen at a chosen moment, the recording played from there, a meeting's
+transcript, and the stretches that were asked for as files.
+The picture of a moment and the button that plays from there are in sight together: the
 script gives the picture the height that the window leaves under the bars, and where that is too
 little it moves the page to them. The view of the search finds words that stood on the screens and
 words that were said in the meetings, and each place that it shows is a link to its moment on the
@@ -2382,6 +2383,30 @@ A stretch of `timeline` lasts as long as its picture and its sound together, and
 for a second or two behind the picture, so the last second of a stretch can be one without a
 picture. A recorder that closes its files slowly says a later end than the last picture has. Where
 the chosen second has none, the view therefore goes back by a second at a time, five times at most.
+
+`downloads.js`, which the timeline loads as well, has the question before a file is built of the
+stretch, and the list of the downloads ([A stretch as a file](#a-stretch-as-a-file)). What a file
+would hold and whether one can be built is the server's to say. So the page has no bounds of its
+own: it sends the request with `dry` first, for which nothing is built, and says a refusal in the
+server's words. Where the picture cannot be cut near the beginning, the refusal names the nearest
+moments at which it can be, and the page has a button for each, because a stretch is dragged, typed
+and trimmed by the minute. The question names times, so before it the page asks for the jobs, and
+with them for the time zone. A question goes with its stretch, also while one of these answers is on
+its way. With the question the page makes the identifier of the request. An answer can be lost when
+the server has the request already. The question therefore stays, a second press sends the same
+identifier, and the server builds one file.
+
+The list is asked for every two seconds while a download waits or is being built, and every fifteen
+otherwise, but only while the timeline is shown and its tab is in front. A download keeps its line
+in the list, and only what has changed is written into it. So what is open in a line and the
+keyboard's place stay.
+
+A browser sends no key with a link, and a script that got a file itself would hold all of it in
+memory. So the page asks for a pass, which is good once, for one file and for a minute. It puts the
+pass into the address of a link that has the attribute `download`, and clicks that. With the
+attribute a refusal ends as a download that failed and does not take the page away. A browser that
+lets no script begin a download does not say so to the script. The line of the download therefore
+offers a link for a minute, which has a pass of its own and which the person clicks.
 
 What a computer does now is one word, which the server makes of its last report and the age of that
 (`timeline.state`). The first of these that holds is taken: `stopped` where the recorder said that
