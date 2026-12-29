@@ -238,7 +238,9 @@ class SystemPackages(unittest.TestCase):
     def test_a_try_that_hangs_is_ended_and_the_next_one_goes_on(self):
         self.stand_in("apt-get", 'echo "apt-get $1" >> "$NOTES"\n'
                                  '[ "$(grep -c ^apt-get "$NOTES")" -gt 1 ] || exec sleep 50')
-        self.assertEqual(self.run_step(self.step.replace(" 240 ", " 0.2 ")),
+        # The first try has to have begun when its time is over, also where a program that was
+        # written a moment ago takes some tenths of a second to start.
+        self.assertEqual(self.run_step(self.step.replace(" 240 ", " 3 ")),
                          (0, ["apt-get update", "apt-get update", "apt-get install"]))
 
 
