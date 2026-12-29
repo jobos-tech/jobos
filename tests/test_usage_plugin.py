@@ -1282,7 +1282,8 @@ class Hooks(Disk):
             for hook, given in GIVEN.items():
                 for callback in broken.hooks[hook]:
                     self.assertIsNone(callback(**given()))
-        self.assertEqual(len(self.lines()), 3)
+        # Only the settings say where to count, so those requests are in no number either.
+        self.assertEqual((len(self.lines()), self.sizes()), (3, {"waiting": 3}))
         [record] = logged.records
         self.assertEqual((record.name, record.levelname), (LOG, "WARNING"))
         self.assertEqual(record.getMessage(), CANNOT + ": a hook failed (RuntimeError).")

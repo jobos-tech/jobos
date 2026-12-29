@@ -25,8 +25,10 @@ line that the thread could not take, that came beyond the bound or that the disk
 a request whose job cannot be told.
 
 Not counted: a request that is broken off before its answer is whole, for which Hermes calls
-no hook; what an agent asks before the plugin is loaded; and what an agent asks that runs
-under another account than the server, which cannot write beside the server's state file.
+none of the hooks that this module registers; what an agent asks before the plugin is loaded;
+what it asks while the plugin's settings cannot be read, which name the server's state file; and
+what an agent asks that runs under another account than the server, which cannot write beside that
+file.
 
 The names and types of what a hook is given are those of Hermes Agent 1.1.2.
 """
@@ -386,7 +388,8 @@ def _line(directory: str, stem: str, data: bytes) -> None:
 def _add(directory: str, name: str, number: int) -> int:
     """Add `number` bytes to the end of the file `name` there, which is made where it is missing,
     and return how many were added. Each addition goes to the end as it is then, so that two
-    processes that add at once both count."""
+    processes that add at once both count. Windows can lose one of two such additions, and the
+    file then gives a number that is too small."""
     opened = os.open(os.path.join(directory, name),
                      os.O_WRONLY | os.O_APPEND | os.O_CREAT | _BYTES | _NO_LINK, 0o600)
     try:

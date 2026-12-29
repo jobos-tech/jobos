@@ -2126,12 +2126,14 @@ job](#what-you-set-for-a-job)), and for a job with a time zone the last line say
 is. A day on which that clock is put forward or back has an hour less or an hour more, and an hour
 that comes twice is named both times with how far the clock is from UTC in it.
 
-Counting begins with the next start of Hermes's gateway after `jobos hermes install`, and what the
-agent asked before the plugin was loaded is not counted afterward. The plugin leaves a small file
-for each request in the directory `usage` of the `state` directory that `jobos paths` prints. The
-server takes these in when it starts, once an hour after that, and each time a program asks it for
-the numbers. The command needs no running server: it takes in what waits there before it prints, so
-a request whose file is there is in its sums. A chat goes on while the server is stopped.
+Counting begins when Hermes has loaded the plugin, and what the agent asked before that is not
+counted afterward. Where a gateway was running when you installed the plugin, start it again to be
+sure that it counts ([above](#giving-a-hermes-agent-the-recordings) has the command). The plugin
+leaves a small file for each request in the directory `usage` of the `state` directory that `jobos
+paths` prints. The server takes these in when it starts, once an hour after that, and each time a
+program asks it for the numbers. The command needs no running server: it takes in what waits there
+before it prints, so a request whose file is there is in its sums. A chat goes on while the server
+is stopped.
 
 A file holds what the server then keeps of the request, as one row in its records: an identifier
 that the plugin drew for it, when the request ended, for which job, what it was for, the name that
@@ -2144,9 +2146,11 @@ stretch](#deleting-a-stretch)), and the server removes a row 400 days after its 
 
 Not counted, and in none of these numbers:
 
-- A request that you break off before its answer is whole: Hermes tells a plugin nothing of it.
+- A request that you break off before its answer is whole. Hermes does not tell a plugin what it
+  took.
 - What an agent asks that runs under another account than the server. It cannot write into that
   directory.
+- A request that is made while the plugin's settings cannot be read, which name that directory.
 - What an agent asks that reaches JobOS through `jobos mcp` ([Giving another agent the
   recordings](#giving-another-agent-the-recordings)). Only Hermes tells a plugin of the requests
   that an agent makes.
@@ -2166,8 +2170,8 @@ count can be larger.
 
 The plugin's part of this and the server's were tried each by itself. With Hermes Agent 1.1.2 and a
 model of OpenAI's API, the requests and the four numbers that Hermes gave a plugin added up to what
-Hermes itself keeps of each session, in 31 sessions: chats, helpers, the daily pass at its time and
-by `hermes cron run`, and two agents in one gateway at the same moment.
+Hermes itself keeps of each session, in 26 sessions with an answered request: chats, helpers, the
+daily pass at its time and by `hermes cron run`, and two agents in one gateway at the same moment.
 With the plugin of this JobOS the files of one chat of three requests did. On Debian 13, with files
 that were written by hand in the same form, the command took such files in, set aside one that was
 none, left a directory of such a name where it was, and printed each of the sentences above by the

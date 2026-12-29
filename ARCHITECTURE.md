@@ -2340,11 +2340,12 @@ thread, the lines that wait for it, the helpers that are at work and the bytes t
 are therefore kept in one object of the process, which every load finds again.
 
 Not counted: a request that the person breaks off, for which Hermes calls none of these hooks,
-whether no word had come yet or the answer was half there; an agent under another account than
-the server, which cannot write beside the state file; an agent that another program serves
-through `jobos mcp`, where no hook exists; and an agent under Hermes's isolation of plugins
-(`plugins.isolation: host`), where the plugin loads in a process of its own and nothing further
-has been tried. The numbers were held against Hermes's own with one provider, OpenAI's API.
+whether no word had come yet or the answer was half there; a request while the settings cannot be
+read, which name the state file; an agent under another account than the server, which cannot
+write beside that file; an agent that another program serves through `jobos mcp`, where no hook
+exists; and an agent under Hermes's isolation of plugins (`plugins.isolation: host`), where the
+plugin loads in a process of its own and nothing further has been tried. The numbers were held
+against Hermes's own with one provider, OpenAI's API.
 
 ### The account of an agent
 
