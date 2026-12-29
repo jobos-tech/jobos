@@ -345,6 +345,59 @@ class Ended(Paired):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Outdated(Paired):
+    """The line on a newer JobOS, which comes with one minute's answer and goes with another's."""
+
+    START = "job=acme&view=computers"
+    BUDGET = 400_000
+
+    STEPS = """
+    const section = byId("view-computers");
+    await until("the computers", function () { return heads().length; });
+    seen.first = section.textContent;
+    await happens("newer");
+    await sleep(60000);
+    seen.told = section.textContent;
+    seen.last = section.lastElementChild.textContent;
+    const button = section.lastElementChild.querySelector("button");
+    button.click();
+    await sleep(300);
+    seen.wrote = [wrote.slice(), button.textContent];
+    button.focus();
+    await sleep(60000);
+    seen.kept = document.activeElement === button;
+    await happens("newest");
+    await sleep(60000);
+    seen.after = section.textContent;
+    """
+
+    LINE = "There is a newer JobOS, from 30 December. jobos update brings it. Copy the command"
+
+    @classmethod
+    def newer(cls):
+        cls.service.newer = lambda: "30 December"
+
+    @classmethod
+    def newest(cls):
+        cls.service.newer = lambda: None
+
+    def test_the_line_is_the_last_of_the_view_while_a_newer_one_is_known(self):
+        self.assertEqual(self.seen["last"], self.LINE)
+        self.assertEqual(self.seen["told"], self.seen["first"] + self.LINE)
+
+    def test_nothing_of_it_is_there_before_and_after(self):
+        self.assertNotIn("newer JobOS", self.seen["first"])
+        self.assertNotIn("jobos update", self.seen["first"])
+        self.assertEqual(self.seen["after"], self.seen["first"])
+
+    def test_the_command_is_copied_like_every_other(self):
+        self.assertEqual(self.seen["wrote"], [["jobos update"], "Copied"])
+
+    def test_the_next_answer_leaves_the_line_as_it_stands(self):
+        self.assertTrue(self.seen["kept"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class ByTheMinute(Paired):
     """What changes while the view is open, and what its elements keep."""
 

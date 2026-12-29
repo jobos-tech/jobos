@@ -19,3 +19,8 @@
 #view-computers code + span {
   flex: 1 1 14rem;
 }
+
+/* The command that brings a newer JobOS stands within a sentence and is as wide as its words. */
+#view-computers .newer code {
+  flex: 0 1 auto;
+}

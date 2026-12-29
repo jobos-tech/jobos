@@ -1,5 +1,6 @@
 /* The view of the job's computers: for each one whose pairing is in force, what it does now, when
-   it reported last, and the commands that can be typed for it.
+   it reported last, and the commands that can be typed for it. Below them it says when there is a
+   newer JobOS than the one on the server's computer, where the person has it look for one.
 
    The page asks for the computers every minute, so this view asks for nothing by itself. Nothing in
    it changes anything: a computer that is recorded calls the server and takes no command from it.
@@ -44,8 +45,8 @@ let page = null;
 let clock = null;
 
 /* The elements that the view has whatever it lists: the holder of the blocks, the sentence that
-   there is no computer, and what holds that and the line on pairing another one. Null until the
-   first answer has come. */
+   there is no computer, what holds that and the line on pairing another one, and the holder of the
+   line on a newer JobOS, with the date that stands in it. Null until the first answer has come. */
 let parts = null;
 
 /* The block of each computer that is listed, by the identifier of its pairing, with those elements
@@ -101,6 +102,7 @@ function heard(found) {
   ordered(parts.blocks, own.map(function (one) { return listed[one.id].whole; }));
   put(parts.none, own.length ? "" : "No computer records for this job yet.");
   parts.foot.classList.toggle("part", own.length > 0);
+  outdated(found.newer);
 }
 
 /* No answer came. The page says so and keeps what it shows. */
@@ -165,13 +167,31 @@ function made() {
   const section = byId("view-computers");
   const denied = refusing();
   parts = { blocks: section.appendChild(make("div")), foot: section.appendChild(make("div")),
-            none: make("p") };
+            newer: section.appendChild(make("div")), none: make("p"), date: null };
   parts.foot.appendChild(parts.none);
   parts.foot.appendChild(joined(make("p", "command"), [
     make("span", "", "To pair another computer:"),
     ...copied(make("code", "", "jobos server invite " + page.job().slug), denied)
   ]));
   parts.foot.appendChild(denied);
+}
+
+/* Say that there is a newer JobOS, of this date in the server's words, and what brings it. Null is
+   for none that is known. */
+function outdated(date) {
+  if (parts.date === date) {
+    return;
+  }
+  parts.date = date;
+  empty(parts.newer);
+  if (date !== null) {
+    const denied = refusing();
+    const [code, button] = copied(make("code", "", "jobos update"), denied);
+    parts.newer.append(joined(make("p", "command newer"), [
+      make("span", "", "There is a newer JobOS, from " + date + "."), code,
+      make("span", "", "brings it."), button
+    ]), denied);
+  }
 }
 
 function blockOf(one) {

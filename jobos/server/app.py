@@ -453,14 +453,16 @@ class Service:
         """Every pairing, with the identifier of the one that stands for its computer and with the
         `state` of the computer, which is null for one that never reported and for one that runs no
         recorder (`timeline.state`). `no_room` says beside them whether the server takes no
-        recordings now (`Archive.no_room`)."""
+        recordings now (`Archive.no_room`), and `newer` of which date a newer JobOS is than the one
+        that is installed on this computer, or null where none is known (`jobos.newer.day`)."""
         paired = self.store.clients()
         stands = timeline.computers(paired)
         now = self.clock()
         return {"clients": [{**_shown(client), "computer": stands[client.id],
                              "state": timeline.state(client.status, None if client.seen_at is None
                                                      else now - client.seen_at)}
-                            for client in paired], "no_room": self.archive.no_room()}
+                            for client in paired], "no_room": self.archive.no_room(),
+                "newer": self.newer() if self.newer is not None else None}
 
     def revoke(self, identifier: str) -> dict:
         return {"client": _shown(self.store.revoke(identifier))}
@@ -527,6 +529,10 @@ class Service:
 
     deletions: deletion.Deletions
     """What deletes a stretch at a person's word, which `run.serve` gives the service."""
+
+    newer: Callable[[], str | None] | None = None
+    """What gives the date of a newer JobOS where one is known, which `run.serve` gives the
+    service."""
 
     sound_arrived: Callable[[], None] | None = None
     """What is called when a sound file has arrived and the records have its row, which `run.serve`

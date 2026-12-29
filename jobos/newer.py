@@ -162,6 +162,37 @@ def start(stop: threading.Event, dirs: paths.Dirs) -> threading.Thread:
     return thread
 
 
+# -- what is said of it ----------------------------------------------------------------------
+
+def _date(seconds: float) -> str:
+    """The date of a moment by this computer's clock, such as `30 December`."""
+    there = time.localtime(seconds)
+    return f"{there.tm_mday} {time.strftime('%B', there)}"
+
+
+def day(dirs: paths.Dirs) -> str | None:
+    """The date of the newer JobOS that the last look has found. None where it has found none,
+    where the person wants no look any more, and where `jobos update` would not bring it: another
+    JobOS is installed by now, or this one was installed to stay at its commit.
+
+    A file that cannot be read says nothing either: this is an addition to what a person asked."""
+    with contextlib.suppress(OSError):
+        found = last(dirs)
+        # What was installed from where is asked last, because that alone takes some time.
+        if (found is not None and found.newest not in (None, found.installed) and wanted(dirs)
+                and found.installed == installed()):
+            return _date(found.date)
+    return None
+
+
+def line(dirs: paths.Dirs) -> str | None:
+    """That there is a newer JobOS, and what brings it; None where `day` knows of none."""
+    found = day(dirs)
+    return f"There is a newer JobOS, from {found}. `jobos update` brings it." if found else None
+
+
+# -- GitHub ----------------------------------------------------------------------------------
+
 def _connection() -> http.client.HTTPSConnection:
     return http.client.HTTPSConnection(HOST, timeout=SECONDS)
 

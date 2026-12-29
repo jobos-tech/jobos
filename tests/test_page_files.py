@@ -41,7 +41,7 @@ SIZES = {
     "timeline.js": 53_000,
     "memory.css": 5_000,
     "memory.js": 36_000,
-    "computers.js": 8_000,
+    "computers.js": 9_000,
     "computers.css": 1_000,
     "search.css": 5_000,
     "search.js": 33_000,

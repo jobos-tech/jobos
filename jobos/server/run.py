@@ -423,6 +423,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # both with `stop`.
     service.settings = configured
     service.state = dirs.state      # where the lines of the agent's requests wait
+    service.newer = lambda: newer.day(dirs)
     # The engine that the settings choose is asked for now, so that one that is broken
     # stands in the log from the start and not from the first meeting on.
     engines.choose(configured)

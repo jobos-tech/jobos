@@ -790,7 +790,9 @@ async function look() {
   /* The sentence stands above the picture, which gives way to it. */
   fit();
   if (state.view.heard) {
-    state.view.heard({ tasks: answers[0].tasks, clients: answers[1].clients });
+    state.view.heard({
+      tasks: answers[0].tasks, clients: answers[1].clients, newer: answers[1].newer
+    });
   }
 }
 

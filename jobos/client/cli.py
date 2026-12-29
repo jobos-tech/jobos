@@ -684,6 +684,8 @@ def _status(args: argparse.Namespace) -> int:
         print(f"Nothing is sent: {paths.refused(error)}.")
     print("The reader of your chats is on; `jobos client reader status` says how it goes."
           if reader_run.switch(dirs).on else "The reader of your chats is off.")
+    if outdated := newer.line(dirs):
+        print(outdated)
     return 0
 
 
