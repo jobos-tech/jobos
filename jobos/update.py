@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from jobos import about, autostart, files, hermes, paths
+from jobos.client import cli as client_cli
 from jobos.client import pairing
 from jobos.server import cli as server_cli
 from jobos.server import run, running, store
@@ -329,6 +330,17 @@ def _refused(error: OSError) -> str:
     return paths.refused(error) or error.strerror or str(error)
 
 
+NOTHING_RECORDED = (
+    "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "
+    f"Somebody at the Mac has to answer macOS's questions about JobOS: {client_cli.MACOS_STEPS}. "
+    "The recording begins by itself a few seconds after the last answer. Where it does not, "
+    "`jobos client allow` at the Mac has macOS ask again.")
+"""The last words where macOS keeps the recorder from the screen, for whoever reads them, who can be
+an agent away from the Mac. They do not go by whether a question stands on the screen: one that
+outlives the program that asked leads nowhere, because the answer about the microphone closes it and
+no question about the screen follows."""
+
+
 def _joined(words: list[str]) -> str:
     """`a`, `a and b` or `a, b and c`."""
     return " and ".join(filter(None, [", ".join(words[:-1]), *words[-1:]]))
@@ -568,6 +580,9 @@ class _Finish:
         self.journal: dict = {}
         self.whole = True
         """Whether nothing has failed so far."""
+        self.questions: list[dict] = []
+        """The settings that name an application which macOS has to be asked about, as a build
+        leaves them (`macos_build.build`): the roles run again before that is done."""
         self.same: list[str] = []
         """What was found to be of the installed JobOS already."""
         self.helper = _helper()
@@ -591,22 +606,58 @@ class _Finish:
         ends = [role for role in self.found.by_entry if self.is_behind(role)]
         if ends and earlier is None:
             print(_again(ends, "now"))
+        recorder = self.found.roles["client"]
+        builds = self.can_build and (recorder.by_entry or not recorder.runs)
+        if builds:
+            print("The application JobOS, through which the recorder works, is built again now. "
+                  "Where it comes out different, macOS asks again whether JobOS may record, and "
+                  "nothing is recorded until somebody at this Mac has answered. So stay at the "
+                  "Mac until this command has ended.")
         sys.stdout.flush()
         self.journal = _begin(self.dirs, self.found, ends, (earlier or {}).get("jobos"),
                               copy or bool((earlier or {}).get("copy_records")))
         for role in ends:
             self.end(role)
         withheld = self.copy_records() or self.open_records()
-        self.build_helper()
-        for role in autostart.ROLES:
-            self.write_entry(role)
-        # The recorder first: nothing is recorded until it runs.
-        gaps = {role: self.start(role, withheld if role == "server" else None)
-                for role in reversed(autostart.ROLES)}
+        gaps: dict[str, float | None] = {}
+        if builds:
+            # The build takes up to a minute, and the server does not wait for it: a recorder of
+            # another computer delivers to it meanwhile.
+            self.write_entry("server")
+            gaps["server"] = self.start("server", withheld)
+            self.build_helper()
+            self.write_entry("client")
+            gaps["client"] = self.start("client", None)
+        else:
+            self.build_helper()
+            for role in autostart.ROLES:
+                self.write_entry(role)
+            # The recorder first: nothing is recorded until it runs.
+            for role in reversed(autostart.ROLES):
+                gaps[role] = self.start(role, withheld if role == "server" else None)
         self.say_roles(gaps)
         self.refresh_agents()
+        # A build has the recorder started again, so it is in no list of what is up to date.
+        refused = not self.questions and self.is_refused()
+        if refused:
+            self.same = [what for what in self.same if what != f"the {_NOUN['client']}"]
         if self.same:
             print(f"Up to date already: {_joined(self.same)}.")
+        status = self.close()
+        # Last of all: whatever ends the command while it waits for the person finds both roles
+        # running and every other step taken.
+        if self.questions:
+            refused = not self.has_macos_ask()
+        if refused:
+            sys.stdout.flush()
+            print(NOTHING_RECORDED if autostart.runs("client") else client_cli.MACOS_REFUSES,
+                  file=sys.stderr, flush=True)
+            return 1
+        return status
+
+    def close(self) -> int:
+        """Forget the journal, or say that the update is not finished. Returns the status of the
+        command."""
         if self.whole:
             files.remove(journal_file(self.dirs))
             return 0
@@ -728,7 +779,7 @@ class _Finish:
                 return
             before = self.helper.read_bytes()
             place = None if app.parent == macos.app_dirs()[0] else str(app.parent)
-            done = macos_build._command(argparse.Namespace(to=place)) == 0
+            done = macos_build._command(argparse.Namespace(to=place), self.questions.append) == 0
             # Where the person left macOS's question, which follows a build, the application is in
             # place all the same, and the command has said what is left to do.
             if done or self.helper.read_bytes() != before:
@@ -794,6 +845,34 @@ class _Finish:
                 print(f"The {_NOUN[role]} was started by hand and goes on with {which}. To start "
                       f"it again from the installed one: `jobos {role} stop`, then `jobos {role} "
                       "run`.")
+
+    def is_refused(self) -> bool:
+        """Whether the recorder runs by its entry and macOS does not let it record the screen. The
+        application is asked, which macOS opens as it opens the one that the recorder works
+        through. A recorder that a person started in a terminal has that terminal's permissions,
+        which only its own status tells, and one that did not answer is not known to be refused."""
+        if self.helper is None or not _role(self.dirs, "client", None).by_entry:
+            return False
+        from jobos.client.recorder import macos
+
+        return macos.allowed(str(self.helper)).get("screen") is False
+
+    def has_macos_ask(self) -> bool:
+        """Have macOS ask about the application that was built, wait for the answers, and return
+        whether it lets JobOS record the screen. A Ctrl-C ends the wait and nothing else."""
+        from jobos.client.recorder import macos
+
+        app = self.questions[-1]["app"]
+        print(client_cli.MACOS_ASKS, flush=True)
+        try:
+            macos.ask(app)
+        except OSError as error:
+            print(f"jobos: macOS did not open the helper application at {macos.bundle(app)}: "
+                  f"{error}", file=sys.stderr)
+            return False
+        except KeyboardInterrupt:
+            print()     # below the sign that the terminal wrote for the Ctrl-C
+        return client_cli._macos_lets(app)
 
     def refresh_agents(self) -> None:
         known = hermes.known_agents(self.dirs)

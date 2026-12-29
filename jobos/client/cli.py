@@ -1005,6 +1005,28 @@ def _answered(answer: dict) -> int:
     return 1
 
 
+MACOS_STEPS = ("for the microphone (choose Allow), for the screen (choose Open System Settings, "
+               "turn JobOS on in the list there and give the password of the account), and then "
+               "whether JobOS is to be quit and opened again (Quit & Reopen and Later are both "
+               "right)")
+"""The questions of macOS about the application, in the order in which it asks them, each with its
+answer. The password is that of the account at the Mac."""
+
+MACOS_ASKS = ("macOS asks about the application JobOS now, for what it may not do yet: "
+              f"{MACOS_STEPS}. When the recording starts, it can ask once more (choose Allow).")
+
+# macOS asks about the screen once the question about the microphone is answered, and lists the
+# application only once it has asked. So the questions come before System Settings here. The switch
+# of an entry that macOS made for another build stands at on, and does nothing for this one. Only
+# without the entry does macOS ask again.
+MACOS_REFUSES = (
+    "jobos: macOS does not let JobOS record the screen. Run `jobos client allow` again at the Mac "
+    f"and answer its questions: {MACOS_STEPS}. Where macOS asks nothing about the screen, turn "
+    "JobOS on in System Settings, under Privacy & Security, Screen & System Audio Recording. "
+    "Where it is on there already, that entry belongs to another build of the application: select "
+    "it, press the minus sign under the list, and run `jobos client allow` once more.")
+
+
 def _allow_macos(cfg: dict) -> int:
     from jobos.client.recorder import macos
 
@@ -1017,32 +1039,33 @@ def _allow_macos(cfg: dict) -> int:
         print(f"jobos: {app} is not in an application (a directory whose name ends in .app), "
               "and macOS asks about an application only.", file=sys.stderr)
         return 1
-    print("macOS asks about the application JobOS now, for what it may not do yet: for the "
-          "microphone (choose Allow) and for the screen (choose Open System Settings and turn "
-          "JobOS on in the list there). When the recording starts, it asks once more (choose "
-          "Allow).", flush=True)
+    print(MACOS_ASKS, flush=True)
     try:
         macos.ask(app)
     except OSError as error:
         print(f"jobos: macOS did not open the helper application at {macos.bundle(app)}: "
               f"{error}", file=sys.stderr)
         return 1
+    if not _macos_lets(app):
+        print(MACOS_REFUSES, file=sys.stderr)
+        return 1
+    return 0
+
+
+def _macos_lets(app: str) -> bool:
+    """Whether macOS lets the application whose program is `app` record the screen. Where it does,
+    says what macOS allows it."""
+    from jobos.client.recorder import macos
+
     allowed = macos.allowed(app)
     if not allowed.get("screen"):
-        # The switch of an entry that macOS made for another build stands at on, and does
-        # nothing for this one. Only without the entry does macOS ask again.
-        print("jobos: macOS does not let JobOS record the screen. Turn JobOS on in System "
-              "Settings, under Privacy & Security, Screen & System Audio Recording. Where it is "
-              "on already, that entry belongs to another build of the application: select it, "
-              "press the minus sign under the list, and run `jobos client allow` again.",
-              file=sys.stderr)
-        return 1
+        return False
     if allowed.get("microphone") != "granted":
         print("macOS lets JobOS record the screen and the sound the Mac plays. The microphone "
               "is not allowed, so your own voice is not recorded.")
     else:
         print("macOS lets JobOS record the screen, the sound the Mac plays and the microphone.")
-    return 0
+    return True
 
 
 def _read(path: Path) -> dict:

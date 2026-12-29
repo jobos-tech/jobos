@@ -469,7 +469,7 @@ class Build(AMacWithTools):
                 self.assertEqual((code, err), (0, ""))
                 self.assertEqual(out, "".join(BUILT.format(app=self.app, more="")
                                               .splitlines(keepends=True)[:2]))
-                asks_anew.assert_called_once_with(self.program)
+                asks_anew.assert_called_once_with(self.program, client_cli._allow_macos, False)
                 self.assertEqual(tree(self.own), self.fresh(f"build {number}"))
                 self.assertEqual([path.name for path in self.own.iterdir()], ["JobOS.app"])
 

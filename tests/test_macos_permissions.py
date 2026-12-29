@@ -343,6 +343,11 @@ class Allow(OnAMac):
                          "the terminal never starts the program itself")
         first, last = out.splitlines()
         self.assertIn("macOS asks about the application JobOS", first)
+        steps = [first.find(step) for step in (
+            "microphone (choose Allow)", "Open System Settings", "turn JobOS on", "password",
+            "Quit & Reopen", "When the recording starts, it can ask once more")]
+        self.assertNotIn(-1, steps, first)
+        self.assertEqual(steps, sorted(steps), "in the order in which macOS asks")
         for word in ("microphone", "Allow", "screen", "Open System Settings", "turn JobOS on"):
             self.assertIn(word, first)
         self.assertEqual(last, "macOS lets JobOS record the screen, the sound the Mac plays and "
@@ -370,10 +375,13 @@ class Allow(OnAMac):
         code, _, err = self.client("allow")
         self.assertEqual((code, err.count("\n")), (1, 1))
         self.assertTrue(err.startswith("jobos: macOS does not let JobOS record the screen"), err)
-        self.assertIn("System Settings, under Privacy & Security, Screen & System Audio Recording",
-                      err)
-        self.assertIn("minus sign under the list", err)
-        self.assertIn("run `jobos client allow` again", err)
+        steps = [err.find(step) for step in (
+            "Run `jobos client allow` again at the Mac", "for the microphone (choose Allow)",
+            "for the screen (choose Open System Settings",
+            "System Settings, under Privacy & Security, Screen & System Audio Recording",
+            "minus sign under the list", "run `jobos client allow` once more")]
+        self.assertNotIn(-1, steps, err)
+        self.assertEqual(steps, sorted(steps), "its list is empty until macOS has asked")
 
     def test_an_answer_is_not_read_from_an_earlier_one(self):
         self.mac.change(allows=["microphone"])
@@ -548,8 +556,40 @@ class AnotherBuild(Building):
         after = self.mac.kept
         self.assertEqual([after[name] for name in ("screen", "microphone", "noted")],
                          [kept[name] for name in ("screen", "microphone", "noted")])
-        self.assertEqual((after["asked"], self.mac.calls("tccutil"), self.mac.calls("open")),
-                         ([], [], []))
+        self.assertEqual((after["asked"], self.mac.calls("tccutil")), ([], []))
+        self.assertEqual([words[-1] for words in self.mac.calls("open")], ["state"],
+                         "the application says that macOS lets it")
+
+    def test_one_that_changes_nothing_and_that_macos_does_not_let_record_is_asked_about(self):
+        """As after a question that nobody has answered: what macOS allowed stays nowhere."""
+        self.build(build="the first build")
+        self.mac.change(asked=[], calls=[], screen={}, noted=False)
+        code, out, err = self.build(build="the first build")
+        self.assertEqual((code, err), (0, ""))
+        for sentence in (self.SAME, self.FORGOTTEN):
+            self.assertNotIn(sentence, out)
+        self.assertIn("\nIt is the same as the one that was there, and macOS does not let it "
+                      "record the screen, so macOS was told to forget what it kept of it.\nmacOS "
+                      "asks about the application JobOS now", out)
+        self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "screen"]])
+        self.assertEqual(self.mac.calls("tccutil"),
+                         [["reset", "ScreenCapture", "tech.jobos.recorder"]])
+        self.mac.change(asked=[], screen={}, fails=["tccutil"])
+        _, out, err = self.build(build="the first build")
+        self.assertEqual(self.mac.kept["asked"], [])
+        self.assertTrue(err.startswith(
+            "jobos: macOS does not let this application record the screen, and did not forget what "
+            "it keeps of it (the stand-in for tccutil fails). "), err)
+
+    def test_a_caller_can_have_the_question_left_to_it(self):
+        """macOS has forgotten the build before by then, so that it asks at all."""
+        left = []
+        with mock.patch.dict(os.environ, {"STAND_IN_BUILD": "the second build"}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(macos_build.build(None, "darwin", left.append), 0)
+        self.assertEqual(left, [{"app": str(self.program)}])
+        self.assertTrue(out.getvalue().endswith(f"{self.FORGOTTEN}\n"), out.getvalue())
+        self.assertEqual((self.mac.kept["asked"], self.mac.kept["screen"]), ([], {}))
 
     def test_one_that_is_signed_with_a_certificate_is_left_alone(self):
         for build in ("the second build", "the third build"):

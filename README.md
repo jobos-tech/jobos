@@ -470,10 +470,13 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
 - On macOS the helper application is built again unless JobOS has noted that it was made from the
   sources of the installed version. Only an update makes that note, so the first one builds the
   application also where nothing in it has changed. The build takes about a minute. The recorder is
-  ended for it, and a server that the update has ended starts after it too. Where the new
+  ended for it, and a server that the update has ended starts again before it. Where the new
   application differs from the one that was there, macOS asks for the screen and the microphone
-  again, and the command waits for your answers. Beside a recorder that you started in a terminal
-  the application is left as it is, and the command says how to have it built.
+  again. The server and the recorder run again by then, the command waits for your answers, and
+  nothing is recorded until you have given them. If macOS does not let JobOS record the screen in
+  the end, the command says so and how to change it, and ends with status 1, and so does every later
+  update until it is allowed. Beside a recorder that you started in a terminal the application is
+  left as it is, and the command says how to have it built.
 - Each Hermes agent that JobOS was installed for gets the plugin of the newer JobOS, and a gateway
   that is running has it once you have started it again ([Giving a Hermes agent the
   recordings](#giving-a-hermes-agent-the-recordings)). Another agent that has the tools of `jobos

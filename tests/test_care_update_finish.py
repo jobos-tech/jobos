@@ -607,13 +607,17 @@ class Helper(Finishing):
         self.program = self.app / macos.PROGRAM
         for patch in (mock.patch.object(macos_build, "_recorder_runs",
                                         lambda: "client" in self.roles),
-                      mock.patch.object(macos_build, "_ask_anew", self.asks)):
+                      mock.patch.object(macos_build, "_ask_anew", self.asks),
+                      mock.patch.object(macos, "ask", lambda app: None),
+                      mock.patch.object(macos, "allowed", lambda app: {
+                          "screen": True, "microphone": "granted"})):
             patch.start()
             self.addCleanup(patch.stop)
         self.asked = []
 
-    def asks(self, program):
+    def asks(self, program, ask, same):
         self.asked.append(program)
+        ask({"app": str(program)})
 
     def put(self, app=None):
         """An application that an older JobOS built."""
@@ -642,13 +646,14 @@ class Helper(Finishing):
         self.updated()
         command = macos_build._command
 
-        def build(args):
+        def build(args, ask):
             self.events.append("build")
-            return command(args)
+            return command(args, ask)
 
         with mock.patch.object(macos_build, "_command", build):
             out = self.finish()
-        self.assertEqual(self.events, [*BOTH[:2], "build", *BOTH[2:]])
+        self.assertEqual(self.events, [*BOTH[:2], "start server", "build", "start client"],
+                         "the server does not wait for the build")
         self.assertEqual((self.built(), self.asked), ("a build\n", [self.program]))
         self.assertIn(f"The helper application is at {self.app}.\n", out)
 
@@ -708,7 +713,8 @@ class Helper(Finishing):
         with mock.patch.dict(os.environ, {"STAND_IN_FAILS": "swiftc"}):
             _, err = self.fails()
         self.assertIn(f"The one at {self.app} is as it was.\n", err)
-        self.assertEqual((self.built(), self.events), ("an older build\n", BOTH))
+        self.assertEqual((self.built(), self.events), (
+            "an older build\n", [*BOTH[:2], "start server", "start client"]))
         self.events.clear()
         self.finish()
         self.assertEqual((self.built(), self.events), ("a build\n", ["end client", "start client"]))

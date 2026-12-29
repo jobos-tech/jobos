@@ -2040,6 +2040,11 @@ helper application again where it is not known to be made from the installed sou
 each entry that is not as this JobOS writes it, starts what was ended, the recorder first, and gives
 the plugin's files to each agent on JobOS's list. An agent that was given JobOS before there was a
 list is known where it is Hermes's default one and its settings name the token file of this JobOS.
+Where the application is to be built, the server starts before the build and the recorder after it.
+What macOS has to be asked about the new application is asked last, when both run again and the
+journal is gone: the command waits minutes for a person then, and whatever ends it meanwhile leaves
+nothing undone but the answer. A recorder that macOS keeps from the screen at the end is named with
+what to do, and the status is 1 although the update is finished.
 The moment at which a role is ended is written into the journal before it is told to end, so a role
 that an update leaves behind is known to be the next one's to start. A step that fails is said, and
 the later ones are taken all the same. The server alone waits: it is not started on records that
