@@ -311,6 +311,11 @@ def holds(one: dict, when: clock.Clock) -> str:
     day alone."""
     if one["source"] == "meeting":
         return when.written(one["at"], MINUTE)
+    return day_of(one, when)
+
+
+def day_of(one: dict, when: clock.Clock) -> str:
+    """The day of a statement: the one that was named for it, or else that of its moment."""
     return one["day"] or str(when.date(one["at"]))
 
 

@@ -39,11 +39,13 @@ class _Parser(argparse.ArgumentParser):
     left over becomes the file. A later argparse leaves no such word over.
     """
 
+    late = "file"       # the argument that is given so
+
     def parse_known_args(self, args=None, namespace=None):
         namespace, left = super().parse_known_args(args, namespace)
-        if (len(left) == 1 and getattr(namespace, "file", "") is None
+        if (len(left) == 1 and getattr(namespace, self.late, "") is None
                 and (left[0] == "-" or not left[0].startswith("-"))):
-            namespace.file = left.pop()
+            setattr(namespace, self.late, left.pop())
         return namespace, left
 
 
