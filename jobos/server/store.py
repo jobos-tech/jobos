@@ -27,6 +27,7 @@ from jobos.server import variables
 from jobos.server import usage
 from jobos.server import statements
 from jobos.server import records
+from jobos.server import work
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -283,6 +284,9 @@ _STEPS = {
         # How many downloads went with the deletion.
         "ALTER TABLE deletions ADD COLUMN downloads INTEGER NOT NULL DEFAULT 0",
     ],
+    # The names of the work, whose tables are new. A JobOS that does not know them would leave
+    # those of a time that it deletes.
+    11: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -436,6 +440,7 @@ class Store:
         self.usage = usage.Usage(self._connection, self._lock, clock)
         self.statements = statements.Statements(self)
         self.records = records.Records(self)
+        self.work = work.Work(self)
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
@@ -482,6 +487,7 @@ class Store:
             usage.install(db)
             statements.install(db)
             records.install(db)
+            work.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))
