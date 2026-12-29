@@ -15,12 +15,15 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import accounts, files
+from tests import forked
 from tests.fake_accounts import CHATGPT, CLAUDE, CLAUDE_PAGE, DEVICE, GROK
 from tests.test_accounts_look import SIGNED_IN, WHO, Case
 from tests.test_talk import WAIT, alive
 
 ROOT = Path(__file__).resolve().parent.parent
-COMMAND = "import sys; from jobos import accounts, cli; {}; sys.exit(cli.main(sys.argv[1:]))"
+COMMAND = ("import subprocess, sys; from tests import forked; "
+           "subprocess.Popen = forked.popen('fake_accounts.py'); "
+           "from jobos import accounts, cli; {}; sys.exit(cli.main(sys.argv[1:]))")
 ON_A_TERMINAL = unittest.skipIf(
     files.WINDOWS, "JobOS reads these sign-ins at a pseudo-terminal: Python has none on Windows")
 
@@ -36,7 +39,15 @@ NO_PLAN = ("is set to none of the three plans. A sign-in to one of them can be t
            "jobos hermes sign-out chatgpt")
 
 
-class Signing(Case):
+class Quick(Case):
+    """The computer of the other tests, whose stand-ins start at once."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(subprocess, "Popen", forked.popen("fake_accounts.py")))
+
+
+class Signing(Quick):
     def setUp(self):
         super().setUp()
         self.left = []
@@ -1086,7 +1097,7 @@ class ClaudeOnAPage(Signing):
         self.is_gone(*self.started())
 
 
-class SignOut(Case):
+class SignOut(Quick):
     """`jobos hermes sign-out`, which asks nothing: a sign-in brings back what it ends."""
 
     BY_USE = ("Where Hermes finds an API key of yours, it answers with that, and that is charged "
