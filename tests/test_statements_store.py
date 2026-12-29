@@ -317,16 +317,19 @@ class WhatIsRefused(StoreCase):
 
         why = f"the meeting {self.meeting['id']} has no transcript now, so its words cannot be " \
               "quoted: "
-        for change, ends in (
-                ({"state": "waiting"}, "it waits for one"), ({"open": 1}, "it waits for one"),
-                ({"open": 1, "state": "running"}, "it waits for one"),
-                ({"state": "running"}, "one is being made"),
-                ({"state": "failed", "reason": "the engine ended"}, "the engine ended")):
+        goes_on = f"the meeting {self.meeting['id']} may still be going on, and its words can be " \
+                  "quoted once it is over"
+        for change, says in (
+                ({"state": "waiting"}, why + "it waits for one"),
+                ({"state": "running"}, why + "one is being made"),
+                ({"state": "failed", "reason": "the engine ended"}, why + "the engine ended"),
+                # Whoever quotes its words has read them: it has a transcript so far.
+                ({"open": 1}, goes_on), ({"open": 1, "state": "waiting"}, goes_on),
+                ({"open": 1, "state": "running"}, goes_on)):
             row(**change)
             with self.subTest(change=change):
                 self.assertEqual(self.whole_is_refused(
-                    409, "no_transcript", self.quoted, self.meeting, PILOT, wording=words),
-                    why + ends)
+                    409, "no_transcript", self.quoted, self.meeting, PILOT, wording=words), says)
         self.made_whole(self.meeting)
         row()
         words = self.its_wording(self.meeting)

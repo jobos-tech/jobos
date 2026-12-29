@@ -722,10 +722,13 @@ class _Meeting:
 
 def _no_transcript(meeting: dict) -> Refused:
     """The refusal of a meeting whose words are not given now. Those of one that may still be going
-    on are not, whatever there is of its transcript."""
-    state = "waiting" if meeting["open"] else meeting["state"]
+    on are not, whatever there is of its transcript. Whoever quotes them has read them so far, so
+    the refusal does not say that there is no transcript."""
+    if meeting["open"]:
+        return Refused(409, "no_transcript", f"the meeting {meeting['id']} may still be going on, "
+                                             "and its words can be quoted once it is over")
     why = {"waiting": "it waits for one", "running": "one is being made",
-           "ready": "what is kept of it cannot be read"}.get(state, meeting["reason"])
+           "ready": "what is kept of it cannot be read"}.get(meeting["state"], meeting["reason"])
     return Refused(409, "no_transcript", f"the meeting {meeting['id']} has no transcript now, so "
                                          f"its words cannot be quoted: {why}")
 
