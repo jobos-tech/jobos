@@ -39,7 +39,11 @@ const CHANGED = {
   statements_accepted: "accepted {} statements",
   statement_corrected: "corrected the statement {}",
   statement_withdrawn: "withdrew the statement {}",
-  statement_restored: "brought back the statement {}"
+  statement_restored: "brought back the statement {}",
+  download_asked: "asked for the download {}",
+  download_ready: "built the download {}",
+  download_canceled: "canceled the download {}",
+  download_deleted: "deleted the download {}"
 };
 
 /* What the entry module gives this view (`init`). */
