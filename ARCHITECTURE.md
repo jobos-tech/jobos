@@ -958,6 +958,15 @@ JobOS never starts a browser, types nothing into a page and sends nothing there.
 of a chat has taken an unread mark that the person had set, the reader gives it back through the
 application's own menu.
 
+Beside the words the reader says what helps to tell whom a message is for: of a chat its kind, which
+is two people, a group or a meeting, and the address that opens it, and of a message the names that
+it mentions and whether its author deleted it. The first two come from the form of the chat's id,
+the others from the page. The reader says what it sees and judges nothing. Where the page has
+another form than the one that is expected, the key is empty or left out and the message is
+delivered all the same. None of these forms was seen on the page of a real account yet. `jobos
+client reader check --page` counts the chats of each kind, so that somebody with an account can tell
+whether the forms of the ids hold.
+
 A session in the browser has one caller at a time, because the first tab of another ends it.
 Whatever works in it holds a lease first: the lock that a recorder takes on its ring, on the
 reader's directory for the job.
@@ -1099,9 +1108,9 @@ the pairings that answer has `no_room`: null, or the free room and the reserve i
 `reserve`) while the server takes no segments ([Archive](#archive)), and `newer`: null, or the date
 of a JobOS that is newer than the one on the server's computer, as `30 December`
 ([Updating](#updating)). A client has eight requests.
-[`docs/protocol.md`](docs/protocol.md) describes six of them one by one, for whoever writes a client
-of their own. The other two are those of the reader ([The reader](#the-reader)), which the document
-does not describe yet.
+[`docs/protocol.md`](docs/protocol.md) describes seven of them one by one, for whoever writes a
+client of their own. The eighth asks for the plan of a reader ([The reader](#the-reader)), and the
+document does not describe it yet.
 
 A client token cannot read a recording, a transcript or a message. It is a credential for
 delivering, and for deleting what its own pairing delivered of the last 24 hours ([Deleting a
