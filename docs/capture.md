@@ -121,7 +121,7 @@ A class that lacks one of the methods without a default is refused before the re
 | `kind` | `"none"` | the name of the session, which the status has as `session_type` |
 | `profile` | `"desktop"` | [the kind of source](#the-kind-of-source) |
 | `sentences` | `{}` | what `jobos client status` says for the module's own words ([The gate](#the-gate)) |
-| `lasting` | `()` | `("video",)` where the writer of the picture goes on from one file to the next ([Where a file begins](#where-a-file-begins)) |
+| `lasting` | `()` | the writers that go on from one file to the next, `"video"`, `"audio"` or both ([Where a file begins](#where-a-file-begins)) |
 | `audio_maps` | `("[far]", "[near]")` | where [the two sides of the sound](#the-sound) are in what `audio_inputs` names |
 
 `profile` and `sentences` are read from the class and not from the object, because the recorder
@@ -247,12 +247,29 @@ file: a feeder that needs a second for it costs that second at every change of f
 own module for macOS loses about a third of a second of the sound there, and a little less of
 the picture.
 
-A source that only one program can read, or that takes longer to open than can be missed, has
-`lasting = ("video",)`. Its writer is started once, with its feeder if it has one, and ffmpeg cuts
-the files itself. It can cut only at a key frame: a file begins with the first one after the full
-five minutes. So a key frame comes every `gop_seconds` here too, whoever encodes. Two of them are
-at least one second apart, because two files that begin in one second would have one name. The
-sound has no such way, and two programs read it for a moment at every change of files.
+A source that only one program can read, or that takes longer to open than can be missed, names
+its writer in `lasting`: `("video",)`, `("audio",)` or both. Such a writer is started once, with
+its feeder if it has one, and ffmpeg cuts the files itself. It can cut the picture only at a key
+frame: a file begins with the first one after the full five minutes. So a key frame comes every
+`gop_seconds` here too, whoever encodes. Two of them are at least one second apart, because two
+files that begin in one second would have one name. The sound is cut right after the full five
+minutes, between two packets: each packet is in one of the two files, and none is missing.
+
+ffmpeg names a file by the second in which it opens it, and it opens the first file of a writer
+only when it has studied the input. ffmpeg 7.1 reads four seconds of raw samples for that, and the
+first file would be named four seconds after its content began. So a raw input of a writer that
+lasts has `-analyzeduration 0 -probesize 32` in front of it, which `shared.UNSTUDIED` holds: its
+other arguments say all there is to know of it. The base class's `audio_inputs` puts the words
+there where `audio` is named, and a module with raw inputs of its own puts them in front of each.
+JobOS's module for Wayland, whose feeder writes encoded H.264, gives `-fpsprobesize 0
+-analyzeduration 100000` instead. ffmpeg then opens the first file when the first content has come.
+On macOS that was about a quarter of a second after the start of the feeder, and by so much the
+content of a first file can begin before the second in its name.
+
+One case is left for the sound. Where ffmpeg opens the first file in the twentieth of a second
+after a full five minutes, it has not made its cut there yet. The file that it then begins has the
+same second in its name and replaces the first one, and what that held, less than a tenth of a
+second of the sound, is in no file. About one start in six thousand falls into that moment.
 
 ### The size
 

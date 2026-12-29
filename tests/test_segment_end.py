@@ -354,6 +354,65 @@ class FilesThatFfmpegCuts(Recording):
         self.assertIsNone(self.says()["v"], "the encoder has ended")
 
 
+class ASoundThatFfmpegCuts(Recording):
+    """Both encoders go on from file to file, as on macOS: what the status says of the files
+    of the sound, and what the uploader then takes for finished."""
+
+    def setUp(self):
+        super().setUp()
+        self.made.capture.lasting = ("video", "audio")
+
+    def launch(self, command, **kwargs):
+        """The test makes the files of both encoders."""
+        if command[-1] not in [writer.pattern() for writer in self.made.writers]:
+            return super().launch(command, **kwargs)
+        self.encoders.append(Cutting())
+        return self.encoders[-1]
+
+    def begins(self, start):
+        for track in "va":
+            path = Path(self.root, ring.segment_name(track, start))
+            path.write_bytes(BEGINNING)
+            os.utime(path, (self.moment, self.moment))
+
+    def names(self, start):
+        return {track: ring.segment_name(track, start) for track in "va"}
+
+    def test_the_status_names_the_newest_file_of_the_sound_that_its_encoder_has_begun(self):
+        before = recorders.put(self.root, "a", T0 - 100)
+        said = []
+
+        def begins(start):
+            said.append(self.says())
+            self.begins(start)
+
+        self.record(lambda: begins(T0 + 10), lambda: (self.next_period(), begins(T0 + 300)),
+                    lambda: said.append(self.says()))
+        self.assertEqual(said, [{"v": None, "a": None}, self.names(T0 + 10),
+                                self.names(T0 + 300)])
+        self.assertEqual(len(self.encoders), 2, "no change of files starts a program")
+        self.assertTrue(os.path.exists(before))
+        self.assertEqual(self.says(), {"v": None, "a": None}, "the encoders have ended")
+
+    def test_the_uploader_takes_what_was_begun_before_the_open_file_and_leaves_that_one(self):
+        passes = []
+
+        def a_pass():
+            passes.append(self.uploader.run_once())
+
+        def cut():
+            self.next_period()
+            self.begins(T0 + 300)
+
+        self.record(lambda: self.begins(T0 + 10), a_pass, cut, a_pass, a_pass)
+        old, new = sorted(self.names(T0 + 10).values()), sorted(self.names(T0 + 300).values())
+        self.assertEqual([(sorted(done.sent), sorted(done.removed)) for done in passes],
+                         [([], []), (old, old), ([], [])])
+        self.assertEqual(self.in_the_ring(), new)
+        # Until the recorder has ended: then no encoder has a file open.
+        self.assertEqual(sorted(self.uploader.run_once(quiet=0.0).sent), new)
+
+
 class WhoIsBelieved(unittest.TestCase):
     """What a pass goes by: the status that it finds and the lock on the ring."""
 
@@ -511,9 +570,18 @@ class WhoIsBelieved(unittest.TestCase):
 class WhatFfmpegDoes(unittest.TestCase):
     MADE, CLOSED = 0x100, 0x8       # IN_CREATE and IN_CLOSE_WRITE
 
+    PICTURE = ("video", ring.VIDEO, "testsrc2=size=128x72:rate=10", "-c:v", "libx264", "-g", "5")
+    SOUND = ("audio", ring.AUDIO, "sine=frequency=440", "-c:a", "libopus", "-b:a", "40k")
+
     def test_it_ends_a_file_that_it_cuts_before_it_opens_the_next(self):
         """So a later file is enough to know that the one before is finished. Linux tells what
         happens in a directory in the order in which it happens."""
+        self.cuts(*self.PICTURE)
+
+    def test_so_it_does_with_the_files_of_the_sound(self):
+        self.cuts(*self.SOUND)
+
+    def cuts(self, writer, track, source, *encoding):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         libc = ctypes.CDLL(None, use_errno=True)
@@ -523,9 +591,8 @@ class WhatFfmpegDoes(unittest.TestCase):
                                                   self.MADE | self.CLOSED), 0)
         cfg = {"root": tmp.name, "segment_seconds": 1}
         encoder = subprocess.Popen(
-            [FFMPEG, "-v", "error", "-nostdin", "-re", "-f", "lavfi", "-i",
-             "testsrc2=size=128x72:rate=10", "-c:v", "libx264", "-g", "5",
-             *S.Writer("video", ring.VIDEO, cfg, None)._segment_args()],
+            [FFMPEG, "-v", "error", "-nostdin", "-re", "-f", "lavfi", "-i", source, *encoding,
+             *S.Writer(writer, track, cfg, None)._segment_args()],
             stdin=subprocess.DEVNULL, env=dict(os.environ, TZ="UTC"))
         self.addCleanup(encoder.wait)
         self.addCleanup(encoder.kill)

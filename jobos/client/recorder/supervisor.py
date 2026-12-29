@@ -109,7 +109,10 @@ second before it, and would replace a file that was begun in that second.
 
 A writer that begins its first file within this time after a boundary ends it at the next key
 frame. The two files have names of their own as long as key frames are at least a second apart,
-and a recording has one every `gop_seconds`."""
+and a recording has one every `gop_seconds`. Every packet of the sound is a key frame. So a first
+file of the sound that is begun within this time after a boundary is ended at once, and the next
+file has its name and replaces it: what it held of the sound, less than a tenth of a second, is in
+no file."""
 
 VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
                  "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
@@ -903,8 +906,10 @@ class Writer:
 
     def audio_command(self, target: str) -> list[str]:
         """The audio encoder's command: the two sides as two mono Opus streams of one file,
-        each titled with its side."""
+        each titled with its side. It writes `target`, unless ffmpeg cuts this writer's files
+        itself."""
         cfg = self.cfg
+        out = self._segment_args() if self.cut_by_ffmpeg() else [*FLUSHED, target]
         if self.capture:
             inputs = self.capture.audio_inputs()
             far, near = self.capture.audio_maps
@@ -916,7 +921,7 @@ class Writer:
         return self._ffmpeg() + inputs + [
             "-map", far, "-map", near,
             "-c:a", "libopus", "-b:a", cfg["audio_bitrate"], "-application", "audio", "-ac", "1",
-            "-metadata:s:a:0", "title=far", "-metadata:s:a:1", "title=near", *FLUSHED, target]
+            "-metadata:s:a:0", "title=far", "-metadata:s:a:1", "title=near", *out]
 
     def _env(self) -> dict:
         """The environment of this writer's processes."""

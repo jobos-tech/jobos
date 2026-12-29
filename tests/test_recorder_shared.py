@@ -553,6 +553,35 @@ class Status(WithCapture):
         self.assertEqual((self.capture.audio_maps, self.capture.lasting),
                          (("[far]", "[near]"), ()))
 
+    def test_the_input_of_a_sound_that_lasts_is_studied_as_little_as_can_be(self):
+        """ffmpeg names the first file of a writer that lasts when it opens it, and an ffmpeg
+        that studies its input first opens it seconds after the sound began."""
+        self.capture.lasting = ("video", "audio")
+        inputs = self.capture.audio_inputs()
+        self.assertEqual(inputs[:4], ["-analyzeduration", "0", "-probesize", "32"])
+        self.assertEqual(inputs[4:12], ["-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "-"])
+        self.assertIn("[far]", inputs[-1])
+        self.capture.lasting = ("video",)
+        self.assertEqual(self.capture.audio_inputs(), inputs[4:])
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_ffmpeg_takes_those_words_and_loses_no_sample_for_them(self):
+        frames = shared.RATE // 2
+        stereo = array.array("h", range(-frames, frames))
+        self.capture.lasting = ("audio",)
+        target = self.root / "sound.mkv"
+        far, near = self.capture.audio_maps
+        quiet = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin"]
+        made = subprocess.run(
+            [*quiet, "-y", *self.capture.audio_inputs(), "-map", far, "-map", near,
+             "-c:a", "pcm_s16le", "-f", "matroska", str(target)],
+            input=stereo.tobytes(), capture_output=True, timeout=60)
+        self.assertEqual((made.returncode, made.stderr), (0, b""))
+        sides = [array.array("h", subprocess.run(
+            [*quiet, "-i", str(target), "-map", f"0:a:{stream}", "-f", "s16le", "-"],
+            capture_output=True, timeout=60).stdout) for stream in (0, 1)]
+        self.assertEqual(sides, [stereo[0::2], stereo[1::2]])
+
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_ffmpeg_puts_the_left_channel_on_the_far_side_and_the_right_on_the_near(self):
         frames = shared.RATE // 2

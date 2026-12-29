@@ -78,6 +78,13 @@ fixed time. The expression forces one every `gop` seconds of the stream instead,
 upper bound that stays out of its way. The color arguments name what the feeders deliver,
 BT.709 in limited range, so that a player does not have to guess."""
 
+UNSTUDIED = ("-analyzeduration", "0", "-probesize", "32")
+"""Arguments in front of a raw input of a writer that lasts (`Capture.lasting`): ffmpeg is to
+begin without studying the input. Its arguments say all there is to know of a raw stream, and
+ffmpeg names the first file of such a writer only when it has done with the study. ffmpeg 7.1
+reads four seconds of a stream of samples for it, and ffmpeg 9 none. 32 bytes are the least that
+ffmpeg takes for the size of what it studies."""
+
 HIDDEN = {"creationflags": 0x08000000} if os.name == "nt" else {}
 """Keyword arguments for a program that a feeder starts. On Windows a console program started
 by a process that has no console opens a console window of its own; CREATE_NO_WINDOW keeps it
@@ -145,9 +152,21 @@ class Capture:
     lasting = ()
     """The names of the writers whose feeder goes on from one segment to the next. None here:
     every segment gets feeders of its own, and the supervisor starts the writer of the next
-    segment before it ends the one before. With `video` in it the picture's writer is started
-    once and ffmpeg cuts the files itself, each at the first key frame after the boundary. The
-    sound's writer has no such way, so `audio` cannot be named."""
+    segment before it ends the one before. A writer that is named, `video` or `audio`, is
+    started once, and ffmpeg cuts its files itself: those of the picture each at the first key
+    frame after the boundary, those of the sound right after the boundary.
+
+    ffmpeg names a file by the second in which it opens it, and it opens the first file of a
+    writer once it has studied the input. So a raw input of a writer that lasts has `UNSTUDIED`
+    in front of it, as the one of `audio_inputs` has here, or the name of the first file is
+    seconds later than its content. With it the name is late by no more than the time from the
+    start of the feeder to the first content that ffmpeg has from it.
+
+    Two files that are begun in one second have one name, and the later one replaces the
+    other. For the picture, key frames that are a second apart keep that from happening. For
+    the sound nothing does where ffmpeg opens the first file in the moment between a boundary
+    and its cut (`supervisor.CUT_BEHIND_SECONDS`): that file is replaced, with less than a
+    tenth of a second of the sound in it."""
 
     audio_maps = ("[far]", "[near]")
     """The far and the near side of the sound, in this order, as ffmpeg's `-map` names them:
@@ -241,7 +260,8 @@ class Capture:
         the recorder with `die_with_parent` and ends it in `close`."""
         # No timestamps from the clock here. The feeder writes exactly as many samples as time
         # has passed, so their count is the time.
-        return ["-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "-", "-filter_complex",
+        return [*(UNSTUDIED if "audio" in self.lasting else ()),
+                "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "-", "-filter_complex",
                 "[0:a]asplit[l][r];[l]pan=mono|c0=c0[far];[r]pan=mono|c0=c1[near]"]
 
     def signal(self, desktop_signal) -> str:

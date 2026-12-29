@@ -1,3 +1,4 @@
+import array
 import contextlib
 import errno
 import io
@@ -17,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import ring
-from jobos.client.recorder import AlreadyRunning, helper_environment
+from jobos.client.recorder import AlreadyRunning, helper_environment, shared
 from jobos.client.recorder import supervisor as S
 from jobos.hermes_plugin import tools
 from jobos.server import timeline
@@ -1254,6 +1255,71 @@ class CaptureSeam(Case):
             writer.segment_started_at = S.now() - 2 * self.cfg["segment_seconds"]
         self.assertEqual((video.roll_due(), audio.roll_due()), (False, True))
 
+    def test_the_feeder_of_the_sound_can_last_as_well(self):
+        made = self.capturing_ring()
+        video, audio = made.writers
+        single = audio.audio_command("a.mkv")
+        made.capture.lasting = ("audio",)
+        self.assertEqual((video.cut_by_ffmpeg(), audio.cut_by_ffmpeg()), (False, True))
+        command = audio.audio_command("ignored.mkv")
+        encoded = command.index("title=near") + 1
+        self.assertEqual(
+            command[encoded:],
+            ["-f", "segment", "-segment_time", "300", "-segment_atclocktime", "1",
+             "-segment_clocktime_offset", "0.05", "-reset_timestamps", "1", "-strftime", "1",
+             "-segment_format_options", "flush_packets=1:cluster_time_limit=1000",
+             audio.pattern()])
+        self.assertEqual(audio.pattern(), os.path.join(self.root, "a-%Y%m%dT%H%M%S.mkv"))
+        # What is encoded, and how, is the same whoever cuts the files.
+        self.assertEqual(command[:encoded], single[:encoded])
+        self.assertEqual(single[encoded:],
+                         ["-flush_packets", "1", "-f", "matroska", "-cluster_time_limit", "1000",
+                          "a.mkv"])
+        # The picture's writer still writes the one file that it is given.
+        self.assertEqual(video.video_command("v.mkv")[-1], "v.mkv")
+        # The supervisor leaves the sound's writer alone at a boundary, and cuts the other.
+        for writer in made.writers:
+            writer.proc = mock.Mock(poll=mock.Mock(return_value=None))
+            writer.segment_started_at = S.now() - 2 * self.cfg["segment_seconds"]
+        self.assertEqual((video.roll_due(), audio.roll_due()), (True, False))
+        made.capture.lasting = ("video", "audio")
+        self.assertEqual((video.roll_due(), audio.roll_due()), (False, False))
+
+    def test_a_sound_that_lasts_gets_no_new_programs_at_a_boundary(self):
+        """ffmpeg begins the next file there. The sign of life is the growth of the two newest
+        files together, so it is seen across the cut, and a writer whose files stand still is
+        started again like any other."""
+        children = self.launcher()
+        made = self.capturing_ring(stall_seconds=10, idle_retry_seconds=30)
+        made.capture.lasting = ("audio",)
+        audio = made.writers[1]
+        clock = [T0 + 290.0]
+        self.enterContext(mock.patch.object(S, "now", side_effect=lambda: clock[0]))
+        self.assertEqual(audio.tick(True)["state"], "running")
+        put(self.root, "a", T0 + 290, 100, mtime=clock[0])
+        clock[0] += 5
+        self.assertEqual(audio.tick(True)["state"], "running")
+        # The boundary has passed, and ffmpeg has begun the next file.
+        clock[0] = T0 + 305.0
+        put(self.root, "a", T0 + 300, 40, mtime=clock[0])
+        state = audio.tick(True)
+        self.assertEqual((state["state"], state["last_growth_at"], state["newest_bytes"]),
+                         ("running", T0 + 305.0, 140))
+        self.assertEqual((len(children), state["restarts"]), (2, 1))
+        for child in children:
+            child.send_signal.assert_not_called()
+        # No program has ended with the file, so the status has no cost of a closed one, as
+        # for a picture that lasts.
+        self.assertEqual(audio.report(), {"last_segment": None})
+        # Nothing grows any more.
+        clock[0] += 11
+        self.assertEqual(audio.tick(True)["state"], "idle")
+        feeder, encoder = children
+        encoder.send_signal.assert_called_once_with(signal.SIGINT)
+        feeder.send_signal.assert_called_once_with(signal.SIGTERM)
+        clock[0] += 30
+        self.assertEqual((audio.tick(True)["restarts"], len(children)), (2, 4))
+
     def test_a_feeder_is_started_first_and_its_output_given_to_the_encoder(self):
         children = self.launcher()
         made = self.capturing_ring()
@@ -1885,9 +1951,179 @@ class Patterns(FakeCapture):
         return None
 
 
+TONE_FROM, TONE_RISES = 500.0, 200.0
+"""The pitch of the tone of `TONE` at its beginning, in Hz, and by how much it rises in a
+second. So the pitch that is heard says which moment of the tone it is."""
+
+TONE = f"""
+import array, math, sys, time
+rate, start, done, phase = 48000, time.monotonic(), 0, 0.0
+while True:
+    due = int((time.monotonic() - start) * rate) - done
+    if due <= 0:
+        time.sleep(0.01)
+        continue
+    block = array.array("h", bytes(4 * due))
+    for n in range(due):
+        phase += 2 * math.pi * ({TONE_FROM} + {TONE_RISES} * (done + n) / rate) / rate
+        block[2 * n] = int(12000 * math.sin(phase))
+    sys.stdout.buffer.write(block.tobytes())
+    sys.stdout.buffer.flush()
+    done += due
+"""
+"""A feeder of the sound: a tone that rises on the far side and silence on the near side, as
+16-bit stereo, with as many samples as time has passed."""
+
+
+def tone_at(samples, begin, end, rate=48000, window=2400):
+    """The moment of the tone of `TONE` at which the sound `samples` would have begun, by the
+    pitch between two of its samples: the median over windows of a twentieth of a second. The
+    pitch of a window is read from the upward crossings of zero, and is that of its middle."""
+    found = []
+    for at in range(begin, end - window, window):
+        part = samples[at:at + window]
+        ups = [n - 1 + part[n - 1] / (part[n - 1] - part[n]) for n in range(1, window)
+               if part[n - 1] < 0 <= part[n]]
+        if len(ups) > 3:
+            pitch = (len(ups) - 1) * rate / (ups[-1] - ups[0])
+            found.append((pitch - TONE_FROM) / TONE_RISES - (at + (ups[0] + ups[-1]) / 2) / rate)
+    found.sort()
+    return found[len(found) // 2]
+
+
+class RisingTone(Patterns):
+    """A capture whose sound comes from a feeder, with the arguments that the base class of the
+    capture modules has for one. Both writers last."""
+
+    lasting = ("video", "audio")
+    audio_maps = shared.Capture.audio_maps
+    audio_inputs = shared.Capture.audio_inputs
+    program = None
+    """The file with the feeder's program, which the test names (`RealWriters.lasting_sound`)."""
+
+    def feeder_command(self, writer_name):
+        return [sys.executable, "-B", self.program] if writer_name == "audio" else None
+
+
 @unittest.skipUnless(TOOLS and os.name == "posix", "needs ffmpeg, ffprobe and POSIX signals")
 class RealWriters(unittest.TestCase):
     """Both writers as real ffmpeg processes, for a few periods of two seconds."""
+
+    def lasting_sound(self, feeder):
+        """A ring whose sound comes from the Python program `feeder` and lasts."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root, program = os.path.join(tmp.name, "ring"), os.path.join(tmp.name, "feeder.py")
+        Path(program).write_text(feeder, encoding="utf-8")
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": os.path.join(tmp.name, "home")}):
+            cfg = S.defaults()
+        cfg.update(root=root, status_path=os.path.join(root, "status.json"),
+                   log_path=os.path.join(tmp.name, "recorder.log"),
+                   state_dir=os.path.join(tmp.name, "state"), segment_seconds=2)
+        self.enterContext(mock.patch.object(RisingTone, "program", program))
+        with mock.patch.object(S, "capture_module",
+                               return_value=types.SimpleNamespace(Capture=RisingTone)):
+            made = S.Ring(cfg)
+        self.addCleanup(made.logfh.close)
+        self.addCleanup(made.lock.close)
+        self.addCleanup(made.writers[1].stop)
+        return made
+
+    def test_the_first_file_of_a_sound_that_lasts_does_not_wait_for_a_study_of_it(self):
+        """ffmpeg names that file when it opens it. One that studied its input first, as ffmpeg
+        7.1 does with four seconds of samples, would have none after the one second that this
+        feeder writes, however long it is waited for."""
+        made = self.lasting_sound(
+            "import sys, time\n"
+            "sys.stdout.buffer.write(bytes(4 * 48000))\n"
+            "sys.stdout.buffer.flush()\n"
+            "time.sleep(600)\n")
+        audio = made.writers[1]
+        audio.start()
+        patience = time.monotonic() + 30
+        while not made.listing().segments(ring.AUDIO):
+            self.assertLess(time.monotonic(), patience, "waited 30 s for the first file")
+            time.sleep(0.05)
+        self.assertTrue(audio.alive())
+
+    def test_a_sound_that_lasts_is_cut_on_the_clock_and_nothing_is_missing_at_a_join(self):
+        made = self.lasting_sound(TONE)
+        root, audio = made.cfg["root"], made.writers[1]
+        period = made.cfg["segment_seconds"]
+        states = []
+
+        def tick():
+            states[:] = [audio.tick(True, made.listing())]
+
+        def sounds():
+            return [segment for segment in ring.list_segments(root)
+                    if segment.track == ring.AUDIO]
+
+        def until(there, what):
+            patience = time.monotonic() + 30
+            while not there():
+                self.assertLess(time.monotonic(), patience, f"waited 30 s for {what}")
+                time.sleep(0.1)
+                tick()
+
+        def next_boundary(start):
+            return (start // period + 1) * period
+
+        def two_cuts_and_a_file_after_them():
+            """Whether ffmpeg has cut the files at two boundaries that follow one another, has
+            named the file that it began at each by that boundary, and has begun one more, so
+            that the last of the three is whole."""
+            starts = [segment.start for segment in sounds()]
+            return any(second == next_boundary(first) and third == next_boundary(second)
+                       for first, second, third in zip(starts, starts[1:], starts[2:-1]))
+
+        # A zone far from UTC: an ffmpeg that named its files by this computer's clock would
+        # be hours out.
+        with mock.patch.dict(os.environ, {"TZ": FAR_ZONE}), patient():
+            before = time.time()
+            tick()
+            feeder, encoder = audio.feeder, audio.proc
+            until(sounds, "the first file of the sound")
+            seen = time.time()
+            until(two_cuts_and_a_file_after_them, "files named by two boundaries on end")
+            self.assertEqual([state["state"] for state in states], ["running"])
+            # No boundary gave the sound other programs.
+            self.assertEqual((audio.feeder, audio.proc, audio.restarts), (feeder, encoder, 1))
+            audio.stop()
+
+        found = sounds()
+        # The first file is named by the second in which ffmpeg opened it, in UTC, which is
+        # no earlier than the start of the feeder and no later than the pass that found it.
+        self.assertLessEqual(int(before), found[0].start, found[0].name)
+        self.assertLessEqual(found[0].start, seen, found[0].name)
+        # No later file is named by a second before its boundary. On a busy computer one can
+        # be begun late and named by a later second.
+        for earlier, later in zip(found, found[1:]):
+            self.assertLessEqual(next_boundary(earlier.start), later.start, later.name)
+
+        def far_side(segment):
+            heard = subprocess.run(
+                ["ffmpeg", "-v", "error", "-nostdin", "-i", os.path.join(root, segment.name),
+                 "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"],
+                capture_output=True, check=True, timeout=60).stdout
+            return array.array("h", heard)
+
+        # The tone goes on from each file into the next: what the end of the one and the
+        # beginning of the other have of it are the same moment, but for what the decoder
+        # leaves out at the beginning of a file, some hundredths of a second at most.
+        sides = [far_side(segment) for segment in found]
+        joins = 0
+        for (old, heard), (new, goes_on) in zip(zip(found, sides), zip(found[1:], sides[1:])):
+            if min(len(heard), len(goes_on)) < 24000:
+                continue        # the first file and the last can be too short to tell
+            ends = len(heard) / 48000 + tone_at(heard, len(heard) - 14400, len(heard))
+            begins = tone_at(goes_on, 2400, 16800)
+            self.assertAlmostEqual(begins, ends, delta=0.03, msg=f"{old.name}, {new.name}")
+            joins += 1
+        self.assertGreaterEqual(joins, 1, [segment.name for segment in found])
+        sizes = S.track_bytes(os.path.join(root, found[1].name))
+        self.assertGreater(sizes["far"], sizes["near"])
+        self.assertGreater(sizes["near"], 0)
 
     def test_segments_are_cut_on_the_clock_named_in_utc_and_closed(self):
         tmp = tempfile.TemporaryDirectory()
