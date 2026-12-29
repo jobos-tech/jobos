@@ -1,5 +1,6 @@
 """What the Hermes plugin leaves of each request that the agent makes to a model: the line, with
-what the request was for, how it ended and the numbers of its tokens.
+what the request was for, how it ended and the numbers of its tokens, and the file that the line
+is written to beside the server's state file.
 
 What a hook is given here is what Hermes Agent 1.1.2 gave it when a stock Hermes asked a model
 through OpenAI's API: the keywords and their types are written down from that, and the values are
@@ -7,15 +8,30 @@ examples. The texts `ASKED`, `SAID` and `REFUSED` stand where a request, an answ
 have their words, and nothing of them may reach a line.
 """
 
+import errno
+import importlib.util
 import json
 import math
+import os
 import re
+import shutil
+import stat
+import sys
+import tempfile
+import threading
 import time
 import types
 import unittest
 from dataclasses import dataclass
+from pathlib import Path
+from unittest import mock
 
 from jobos.hermes_plugin import evening, usage
+
+LOG = "jobos.hermes_plugin.usage"
+CANNOT = "JobOS cannot count the requests of this agent"
+WAIT = usage.WAIT
+"""The module's logger, the beginning of its one warning, and the time for which a hook waits."""
 
 ASKED = "Which supplier wrote about the harbor on Tuesday?"
 SAID = "The supplier asked for the signed contract before the weekend."
@@ -461,6 +477,479 @@ class Line(Case):
         self.assertEqual([len(str(line[key])) for key in ("job", "task", "chat", "provider")],
                          [63, 60, 100, 100])
         self.assertLess(len(json.dumps(line).encode()), 1024)
+
+
+class Os:
+    """The module `os` with some of its functions replaced, for the module under test alone."""
+
+    def __init__(self, **replaced):
+        self.__dict__.update(replaced)
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+
+def forgotten() -> None:
+    """End the plugin's thread and have the process keep nothing of the counting, as a process
+    that has just begun."""
+    held = vars(sys).pop(usage.KEPT, None)
+    thread = getattr(held, "thread", None)
+    if thread is not None and thread.is_alive():
+        held.lines.put(None, timeout=10)
+        thread.join(10)
+        if thread.is_alive():
+            raise AssertionError("the thread of the plugin did not end")
+
+
+def again() -> types.ModuleType:
+    """The module as a new one of its own. Hermes Agent 1.1.2 loads a plugin again in a process
+    that runs on, and each load is a new module."""
+    spec = importlib.util.spec_from_file_location("jobos.hermes_plugin.usage_again",
+                                                  usage.__file__)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Disk(Case):
+    """Beside a server's state file in a temporary directory.
+
+    A hook waits here for as long as the thread takes, so that no test is ahead of the thread.
+    The tests of the wait itself set the time that the module has.
+    """
+
+    def setUp(self):
+        forgotten()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(forgotten)
+        self.state = Path(tmp.name, "state")
+        self.state.mkdir()
+        self.usage = self.state / "usage"
+        self.directory = usage.place(str(self.state / "server.json"))
+        self.replaced(usage, "WAIT", 30)
+
+    def replaced(self, where, name: str, by) -> None:
+        patch = mock.patch.object(where, name, by)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def made(self, **other) -> dict:
+        return usage.line("post_api_request", answered(**other), "acme", "chats", CHAT)
+
+    def leave(self, number: int = 1) -> list:
+        """Have this many lines written, and return them."""
+        lines = [self.made() for _ in range(number)]
+        for line in lines:
+            self.assertIsNone(usage.hand(self.directory, line))
+        return lines
+
+    def names(self) -> list:
+        return sorted(os.listdir(self.usage))
+
+    def lines(self) -> list:
+        return [json.loads(path.read_bytes()) for path in sorted(self.usage.glob("*.json"))]
+
+    def sizes(self) -> dict:
+        """The files of the directory whose size is a number, each with that number."""
+        return {path.name: path.stat().st_size for path in self.usage.iterdir()
+                if not path.suffix}
+
+    def hanging(self) -> tuple:
+        """Have the disk hang where the thread writes a line: the event that says that the
+        thread is there, and the one that lets it go on."""
+        there, on, write = threading.Event(), threading.Event(), usage._line
+
+        def hangs(*given):
+            there.set()
+            on.wait(60)
+            write(*given)
+
+        self.replaced(usage, "_line", hangs)
+        self.addCleanup(on.set)
+        return there, on
+
+    def drained(self) -> None:
+        """Wait until the thread has taken everything that waited for it."""
+        ends = time.monotonic() + 30
+        while not usage.kept().lines.empty():
+            self.assertLess(time.monotonic(), ends, "the thread did not take what waited")
+            time.sleep(0.01)
+
+
+class Writing(Disk):
+    def test_a_line_is_one_whole_file_named_by_its_identifier_and_waiting_counts_it(self):
+        [made] = self.leave()
+        name = made["id"] + ".json"
+        self.assertEqual(self.names(), [name, "waiting"])
+        written = (self.usage / name).read_bytes()
+        self.assertEqual(json.loads(written), made)
+        self.assertEqual(written, written.decode("ascii").strip().encode())
+        self.assertNotIn(b"\n", written)
+        self.assertLessEqual(len(written), 2048)
+        self.assertEqual(self.sizes(), {"waiting": 1})
+        more = self.leave(4)
+        self.assertEqual(self.sizes(), {"waiting": 5})
+        self.assertEqual(sorted(line["id"] for line in self.lines()),
+                         sorted(line["id"] for line in [made, *more]))
+        self.assertEqual(self.names(), sorted([*(line["id"] + ".json" for line in [made, *more]),
+                                               "waiting"]))
+
+    def test_a_line_is_written_under_another_name_and_then_moved_into_place(self):
+        seen = []
+
+        def replace(source, target):
+            seen.append((os.path.basename(source), os.path.basename(target),
+                         Path(source).read_bytes(), sorted(os.listdir(self.usage))))
+            os.replace(source, target)
+
+        made = self.made()
+        with mock.patch.object(usage, "os", Os(replace=replace)):
+            usage.hand(self.directory, made)
+        [(source, target, data, there)] = seen
+        self.assertEqual((source, target, there),
+                         (made["id"] + ".tmp", made["id"] + ".json", [made["id"] + ".tmp"]))
+        self.assertEqual(json.loads(data), made)
+        self.assertEqual(self.names(), [made["id"] + ".json", "waiting"])
+
+    def test_a_line_that_cannot_be_moved_leaves_nothing_of_it_behind_and_is_counted(self):
+        def refuses(source, target):
+            raise PermissionError(errno.EACCES, REFUSED)
+
+        with self.assertLogs(LOG, "WARNING"), mock.patch.object(usage, "os", Os(replace=refuses)):
+            self.leave(2)
+        self.assertEqual((self.names(), self.sizes()), (["dropped"], {"dropped": 2}))
+
+    @unittest.skipUnless(os.name == "posix", "a file has no mode of this kind on this system")
+    def test_the_directory_and_its_files_are_made_for_this_account_alone(self):
+        self.addCleanup(os.umask, os.umask(0))      # so that the modes are the module's own
+        modes = []
+
+        def replace(source, target):
+            modes.append(stat.S_IMODE(os.stat(source).st_mode))
+            os.replace(source, target)
+
+        with mock.patch.object(usage, "os", Os(replace=replace)):
+            self.leave()
+        usage.hand(self.directory, None)
+        with mock.patch.object(usage, "BOUND", 1):
+            self.leave()
+        self.assertEqual(stat.S_IMODE(self.usage.stat().st_mode), 0o700)
+        self.assertEqual(modes, [0o600])
+        self.assertEqual(sorted(self.sizes()), ["dropped", "unattributed", "waiting"])
+        for path in self.usage.iterdir():
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600, path.name)
+
+    @unittest.skipUnless(os.name == "posix", "a file has no mode of this kind on this system")
+    def test_a_directory_that_is_there_is_left_as_it_is(self):
+        self.usage.mkdir(mode=0o750)
+        self.usage.chmod(0o750)
+        self.leave(2)
+        self.assertEqual(stat.S_IMODE(self.usage.stat().st_mode), 0o750)
+        self.assertEqual(self.sizes(), {"waiting": 2})
+
+    def test_a_state_directory_that_is_gone_is_not_made_again(self):
+        self.leave()
+        shutil.rmtree(self.state)
+        with self.assertLogs(LOG, "DEBUG") as logged:
+            self.leave(3)
+            self.assertIsNone(usage.hand(self.directory, None))
+        self.assertFalse(self.state.exists())
+        [record] = logged.records
+        self.assertEqual(record.levelname, "WARNING")
+        self.assertIn(CANNOT, record.getMessage())
+        self.assertIn("(FileNotFoundError)", record.getMessage())
+        self.assertNotIn(str(self.state), record.getMessage())
+        # Where the directory is there again, what was not written is counted with the next line.
+        self.state.mkdir()
+        self.leave()
+        self.assertEqual(self.sizes(), {"waiting": 1, "dropped": 3, "unattributed": 1})
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_the_place_of_the_lines_is_usage_beside_the_state_file_that_the_setting_names(self):
+        self.assertEqual(Path(self.directory), self.usage)
+        self.assertEqual(os.path.basename(self.directory), "usage")
+        for setting in ("", "server.json", "state/server.json", "./server.json", None, 7, True,
+                        os.fsencode(self.state / "server.json"), self.state / "server.json",
+                        [str(self.state / "server.json")], Raises()):
+            with self.subTest(setting=setting):
+                self.assertEqual(usage.place(setting), "")
+
+    def test_beside_a_stopped_server_the_lines_end_at_their_bound_and_the_rest_is_counted(self):
+        self.assertEqual(usage.BOUND, 5000)
+        self.usage.mkdir()
+        (self.usage / "waiting").write_bytes(b"." * 4998)
+        with self.assertNoLogs(LOG, "WARNING"):       # the bound is no fault
+            self.leave(5)
+            self.assertEqual(len(self.lines()), 2)
+            self.assertEqual(self.sizes(), {"waiting": 5000, "dropped": 3})
+            # The server has taken a line in and set the size: one more line has room.
+            os.truncate(self.usage / "waiting", 4999)
+            self.leave(2)
+        self.assertEqual(len(self.lines()), 3)
+        self.assertEqual(self.sizes(), {"waiting": 5000, "dropped": 4})
+        self.assertEqual([name for name in self.names() if name.endswith(".tmp")], [])
+
+    def test_a_line_longer_than_the_server_takes_is_not_written_and_is_counted(self):
+        self.assertEqual(usage.LONGEST, 2048)
+        first, second = self.made(), self.made()
+        with mock.patch.object(usage, "LONGEST",
+                               len(json.dumps(first, separators=(",", ":"))) - 1):
+            usage.hand(self.directory, first)
+        self.assertEqual((self.lines(), self.sizes()), ([], {"dropped": 1}))
+        with mock.patch.object(usage, "LONGEST", len(json.dumps(second, separators=(",", ":")))):
+            usage.hand(self.directory, second)
+        self.assertEqual((self.lines(), self.sizes()), ([second], {"dropped": 1, "waiting": 1}))
+        self.assertEqual(len((self.usage / (second["id"] + ".json")).read_bytes()),
+                         len(json.dumps(second, separators=(",", ":"))))
+
+    def test_a_request_of_no_job_leaves_no_line_and_is_counted(self):
+        self.assertIsNone(usage.hand(self.directory, None))
+        self.assertIsNone(usage.hand(
+            self.directory, usage.line("post_api_request", answered(), "", "chats", CHAT)))
+        self.assertEqual((self.names(), self.sizes()), (["unattributed"], {"unattributed": 2}))
+
+    def test_a_hook_waits_until_the_thread_has_written_its_line(self):
+        there, on = self.hanging()
+        hook = threading.Thread(target=usage.hand, args=(self.directory, self.made()))
+        hook.start()
+        self.addCleanup(hook.join, 10)
+        self.assertTrue(there.wait(10))
+        hook.join(0.3)
+        self.assertTrue(hook.is_alive(), "the hook was back before its line was written")
+        self.assertEqual(self.lines(), [])
+        on.set()
+        hook.join(10)
+        self.assertFalse(hook.is_alive())
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_a_hook_is_back_as_soon_as_its_line_is_written(self):
+        with mock.patch.object(usage, "WAIT", 5):
+            began = time.monotonic()
+            self.leave(3)
+            took = time.monotonic() - began
+        self.assertLess(took, 4)
+        self.assertEqual(len(self.lines()), 3)
+
+    def test_a_slow_disk_holds_a_chat_up_for_a_fifth_of_a_second_at_most(self):
+        self.assertEqual(WAIT, 0.2)
+        there, on = self.hanging()
+        took = []
+
+        def hook():
+            began = time.monotonic()
+            usage.hand(self.directory, self.made())
+            took.append(time.monotonic() - began)
+
+        with mock.patch.object(usage, "WAIT", WAIT):
+            chat = threading.Thread(target=hook)
+            chat.start()
+            self.addCleanup(chat.join, 10)
+            chat.join(5)
+            self.assertFalse(chat.is_alive(), "the hook went on waiting for the disk")
+        self.assertTrue(there.is_set())
+        self.assertGreaterEqual(took[0], 0.19)
+        self.assertEqual(self.lines(), [])
+        # Once the disk goes on, the line is written after all.
+        on.set()
+        self.leave()
+        self.assertEqual((len(self.lines()), self.sizes()), (2, {"waiting": 2}))
+
+    def test_the_hundred_and_first_line_that_waits_is_not_written_and_is_counted(self):
+        self.assertEqual(usage.WAITING, 100)
+        there, on = self.hanging()
+        with mock.patch.object(usage, "WAIT", 0.001):
+            self.leave()                    # the thread has this one, and hangs
+            self.assertTrue(there.wait(10))
+            self.leave(100)                 # these wait for the thread
+            hook = threading.Thread(target=usage.hand, args=(self.directory, self.made()))
+            hook.start()
+            hook.join(10)
+            self.assertFalse(hook.is_alive(), "the hook waited for room")
+            self.assertIsNone(usage.hand(self.directory, None))
+            self.assertIsNone(usage.hand(self.directory, None))
+        self.assertEqual(self.names(), [])
+        on.set()
+        self.drained()
+        self.leave()
+        self.assertEqual(len(self.lines()), 102)
+        self.assertEqual(self.sizes(), {"waiting": 102, "dropped": 1, "unattributed": 2})
+
+    def test_a_full_disk_leaves_the_chat_as_it_was_and_the_number_is_written_later(self):
+        def full(path, flags, mode=0o777):
+            raise OSError(errno.ENOSPC, REFUSED)
+
+        with self.assertLogs(LOG, "DEBUG") as logged:
+            with mock.patch.object(usage, "os", Os(open=full)):
+                self.leave(3)
+                self.assertIsNone(usage.hand(self.directory, None))
+                self.assertIsNone(usage.hand(self.directory, None))
+        self.assertEqual(self.names(), [])
+        [record] = logged.records
+        self.assertIn(CANNOT, record.getMessage())
+        self.assertIn("(OSError)", record.getMessage())
+        self.assertNoWord(record.getMessage())
+        self.leave()
+        self.assertEqual(len(self.lines()), 1)
+        self.assertEqual(self.sizes(), {"waiting": 1, "dropped": 3, "unattributed": 2})
+
+    def test_a_line_that_cannot_be_written_is_counted_at_once_where_the_count_can_be(self):
+        def refuses(*given):
+            raise OSError(errno.EIO, REFUSED)
+
+        with self.assertLogs(LOG, "WARNING"), mock.patch.object(usage, "_line", refuses):
+            self.leave(2)
+            self.assertEqual((self.names(), self.sizes()), (["dropped"], {"dropped": 2}))
+
+    def test_what_is_owed_is_written_as_far_as_the_disk_takes_it(self):
+        add = usage._add
+
+        def full(path, flags, mode=0o777):
+            raise OSError(errno.ENOSPC, REFUSED)
+
+        with self.assertLogs(LOG, "WARNING"), mock.patch.object(usage, "os", Os(open=full)):
+            self.leave(3)
+        with mock.patch.object(usage, "_add", lambda directory, name, number:
+                               add(directory, name, 1)):
+            self.leave()
+            self.assertEqual(self.sizes(), {"waiting": 1, "dropped": 1})
+            self.leave()
+            self.assertEqual(self.sizes(), {"waiting": 2, "dropped": 2})
+        self.leave(2)
+        self.assertEqual(self.sizes(), {"waiting": 4, "dropped": 3})
+
+    def test_a_line_whose_count_cannot_be_written_is_a_line_all_the_same(self):
+        add = usage._add
+
+        def refuses(directory, name, number):
+            if name == "waiting":
+                raise OSError(errno.EACCES, REFUSED)
+            return add(directory, name, number)
+
+        with self.assertNoLogs(LOG, "WARNING"), mock.patch.object(usage, "_add", refuses):
+            self.leave(2)
+        self.assertEqual((len(self.lines()), self.sizes()), (2, {}))
+        # What `waiting` missed is not made up for: the server sets its size at each look.
+        self.assertEqual(usage.kept().owed, {})
+        self.leave()
+        self.assertEqual((len(self.lines()), self.sizes()), (3, {"waiting": 1}))
+
+    @unittest.skipUnless(hasattr(os, "O_NOFOLLOW") and hasattr(os, "symlink"),
+                         "this system cannot refuse to follow a link")
+    def test_no_link_in_the_directory_is_followed(self):
+        self.usage.mkdir()
+        elsewhere = self.state / "elsewhere"
+        elsewhere.write_bytes(b"x" * 6000)
+        for name in ("waiting", "dropped", "unattributed"):
+            os.symlink(elsewhere, self.usage / name)
+        made = self.made()
+        os.symlink(elsewhere, self.usage / (made["id"] + ".tmp"))
+        with self.assertLogs(LOG, "WARNING"):
+            usage.hand(self.directory, made)        # its name is taken by a link
+        # The link's own size is not the bound, whatever the file behind it holds.
+        [written] = self.leave()
+        usage.hand(self.directory, None)
+        with mock.patch.object(usage, "BOUND", 0):
+            self.leave()
+        self.assertEqual(elsewhere.read_bytes(), b"x" * 6000)
+        self.assertEqual(self.lines(), [written])
+        self.assertEqual(self.names(), sorted([written["id"] + ".json", "dropped",
+                                               "unattributed", "waiting"]))
+        self.assertTrue(all((self.usage / name).is_symlink() for name in self.sizes()))
+
+    def test_the_log_names_the_class_of_an_error_and_not_its_text(self):
+        def refuses(path, mode=0o777):
+            raise PermissionError(errno.EACCES, REFUSED, path)
+
+        with self.assertLogs("jobos.hermes_plugin", "DEBUG") as logged:
+            with mock.patch.object(usage, "os", Os(mkdir=refuses)):
+                self.leave(3)
+                self.assertIsNone(usage.hand(self.directory, None))
+        [record] = logged.records       # one warning for a process, whatever comes after
+        self.assertEqual((record.name, record.levelname), (LOG, "WARNING"))
+        self.assertTrue(record.getMessage().startswith(CANNOT + ": "), record.getMessage())
+        self.assertIn("(PermissionError)", record.getMessage())
+        self.assertNoWord(record.getMessage())
+        self.assertNotIn(str(self.state), record.getMessage())
+        self.assertIsNone(record.exc_info)
+        self.assertEqual(record.args, ())
+
+    def test_an_error_that_nobody_foresaw_does_not_end_the_thread(self):
+        def breaks(*given):
+            raise RuntimeError(REFUSED)
+
+        with self.assertLogs("jobos.hermes_plugin", "DEBUG") as logged:
+            with mock.patch.object(usage, "_settle", breaks):
+                self.leave(2)
+        [record] = logged.records
+        self.assertIn(CANNOT, record.getMessage())
+        self.assertIn("(RuntimeError)", record.getMessage())
+        self.assertNoWord(record.getMessage())
+        self.assertIsNone(record.exc_info)
+        self.leave()
+        self.assertEqual((len(self.lines()), self.sizes()), (1, {"waiting": 1}))
+
+    def test_every_load_of_the_module_in_a_process_has_the_same_thread_and_what_is_kept(self):
+        held = usage.kept()
+        self.assertIs(usage.kept(), held)
+        self.assertIs(getattr(sys, usage.KEPT), held)
+        later = again()
+        self.assertIsNot(later, usage)
+        self.assertIsNot(later.Kept, usage.Kept)
+        self.assertIs(later.kept(), held)
+        self.leave()
+        later.hand(self.directory, later.line("post_api_request", answered(), "acme", "chats",
+                                              CHAT))
+        self.leave()
+        threads = [thread for thread in threading.enumerate() if thread.name == "jobos-usage"]
+        self.assertEqual(threads, [held.thread])
+        self.assertTrue(held.thread.daemon)
+        self.assertEqual((len(self.lines()), self.sizes()), (3, {"waiting": 3}))
+        # A process that has kept nothing yet makes it at the first call, also from a later load.
+        forgotten()
+        self.assertFalse(hasattr(sys, usage.KEPT))
+        fresh = later.kept()
+        self.assertIsNot(fresh, held)
+        self.assertIs(usage.kept(), fresh)
+
+    def test_a_thread_that_has_ended_is_started_again_for_the_next_line(self):
+        self.leave()
+        held = usage.kept()
+        first = held.thread
+        held.lines.put(None)
+        first.join(10)
+        self.assertFalse(first.is_alive())
+        with mock.patch.object(usage, "WAIT", 10):
+            self.leave()
+        self.assertIsNot(held.thread, first)
+        self.assertTrue(held.thread.is_alive())
+        self.assertEqual((len(self.lines()), self.sizes()), (2, {"waiting": 2}))
+
+    def test_a_thread_that_cannot_be_started_leaves_the_chat_as_it_was_and_is_counted(self):
+        class Refused(threading.Thread):
+            def start(self):
+                raise RuntimeError(REFUSED)
+
+        with mock.patch.object(usage, "threading", Os(Thread=Refused, Event=threading.Event,
+                                                      Lock=threading.Lock)):
+            self.leave(2)
+            self.assertIsNone(usage.hand(self.directory, None))
+        self.assertFalse(self.usage.exists())
+        self.leave()
+        self.assertEqual((len(self.lines()), self.sizes()),
+                         (1, {"waiting": 1, "dropped": 2, "unattributed": 1}))
+
+    def test_lines_from_several_threads_at_once_are_all_written_and_counted(self):
+        hooks = [threading.Thread(target=self.leave, args=(25,)) for _ in range(8)]
+        for hook in hooks:
+            hook.start()
+        for hook in hooks:
+            hook.join(60)
+        self.assertEqual([hook.is_alive() for hook in hooks], [False] * 8)
+        self.assertEqual(len({line["id"] for line in self.lines()}), 200)
+        self.assertEqual(self.sizes(), {"waiting": 200})
+        self.assertEqual(len([thread for thread in threading.enumerate()
+                              if thread.name == "jobos-usage"]), 1)
 
 
 if __name__ == "__main__":
