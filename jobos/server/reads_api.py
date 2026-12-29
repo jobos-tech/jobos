@@ -3,9 +3,14 @@
 
 The tools of an agent ask the server with the owner token, as every program of the owner's account
 may, and name the agent in the header `X-JobOS-Agent`: the plugin for Hermes and `jobos mcp` share
-the code that asks (`jobos/hermes_plugin/tools.py`). The page and the commands name none and leave
-no line. The name is what an agent says of itself, so nothing is decided by it: it is shown to the
-person and is good for nothing else.
+the code that asks (`jobos/hermes_plugin/tools.py`). The name is what an agent says of itself, so
+nothing is decided by it: it is shown to the person and is good for nothing else.
+
+A program that asks with the token and sends no such header leaves a line as well, as one that
+gives no name (`UNNAMED`). It is a script of the person's, or a Hermes that was running when JobOS
+was updated: that one goes on with its older copy of the plugin until its next start. Without a line
+the person would take it that nothing was read. The page asks with a key of its own and leaves none,
+and no command asks here for anything of a job.
 
     GET  /v1/owner/jobs/<job>/reads?edges=...    what the agents of the job have read, by day
                                                  (`Reads.asked`). `edges` are the moments between
@@ -36,8 +41,15 @@ from jobos.server.usage import edges_of
 HEADER = "X-JobOS-Agent"
 """The header in which a tool names the agent that it works for: UTF-8, percent-encoded."""
 
+HANDED_ON = "X-JobOS-Handed-On"
+"""The header with which a tool says `no` where the agent is given nothing of the answer, or was
+given some of it before. Such a look is no reading, and leaves no line."""
+
 NAMELESS = "an agent over MCP"
-"""What an agent is called that gives no name. One in Hermes always has one."""
+"""What an agent is called whose name is empty. One in Hermes always has one."""
+
+UNNAMED = "a program that gives no name"
+"""What a program is called that sends no `HEADER`."""
 
 CHARACTERS = 60
 """How many characters of an agent's name are kept."""
@@ -157,11 +169,11 @@ computers, which the tools need to find their own, are of no one job and leave n
 
 
 def leave(handler, method: str, status: int, body: dict | bytes) -> None:
-    """Have a line written of an answer that gave an agent something of a job. The listener calls
-    this once the answer is sent, so that nobody waits for it, and nothing that fails here reaches
-    who asked."""
-    agent = handler.headers.get(HEADER)
-    if agent is None or method != "GET" or status != 200:
+    """Have a line written of an answer that gave an agent, or a program that gives no name,
+    something of a job. The listener calls this once the answer is sent, so that nobody waits for
+    it, and nothing that fails here reaches who asked. An answer to the page goes another way
+    (`page.send`) and does not come here."""
+    if handler.headers.get(HANDED_ON) == "no" or method != "GET" or status != 200:
         return
     try:
         url = urlsplit(handler.path)
@@ -169,7 +181,9 @@ def leave(handler, method: str, status: int, body: dict | bytes) -> None:
         gives = GIVES.get(match.group(2)) if match else None
         given = gives and gives(handler.service.store, match.group(1), parse_qs(url.query), body)
         if given:
-            handler.service.store.reads.leave(match.group(1), named(agent), *given)
+            agent = handler.headers.get(HEADER)
+            handler.service.store.reads.leave(
+                match.group(1), UNNAMED if agent is None else named(agent), *given)
     except Exception:
         log.exception("what an agent was given could not be noted")
 

@@ -395,9 +395,10 @@ class Server:
         writing go through here, so both go to the address whose listener showed that it
         holds the token when this was made, and to no other. A request names the agent, and the
         server keeps a line for the person of what it gave (`jobos.server.reads`)."""
-        headers = {"Authorization": f"Bearer {self.token}"}
-        if handed_on:
-            headers["X-JobOS-Agent"] = quote(self.agent, safe="", errors=HALVES)
+        headers = {"Authorization": f"Bearer {self.token}",
+                   "X-JobOS-Agent": quote(self.agent, safe="", errors=HALVES)}
+        if not handed_on:
+            headers["X-JobOS-Handed-On"] = "no"
         if body is not None:
             headers["Content-Type"] = "application/json"
         connection = http.client.HTTPConnection(self.host, self.port, timeout=seconds)

@@ -180,8 +180,9 @@ nothing else.
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
 
-A tool of an agent names that agent in the header `X-JobOS-Agent`. Where its answer gives something
-of a job, a line of that is kept for the person (`jobos.server.reads_api`).
+A tool of an agent names that agent in the header `X-JobOS-Agent`. Where an answer gives something
+of a job to an agent, or to a program that does not say who it is, a line of that is kept for the
+person (`jobos.server.reads_api`).
 
 Delivering a segment: each request carries `Content-Range` and `X-JobOS-SHA256`, the digest of
 the whole file. `Content-Range: bytes */<total>` with an empty body asks where the upload

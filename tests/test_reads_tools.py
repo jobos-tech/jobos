@@ -182,12 +182,14 @@ class Requests(Wired):
     class Heard(Wire):
         def __init__(self, answers):
             super().__init__(answers)
-            self.named = []         # (method, path, agent) of every request with the token
+            self.named = []         # of every request with the token: the method, the path, the
+                                    # agent, and whether the answer is handed on
 
         def request(self, method, target, body=None, headers=None):
             super().request(method, target, body, headers)
             if "Authorization" in (headers or {}):
-                self.named.append((method, self.path, headers.get("X-JobOS-Agent")))
+                self.named.append((method, self.path, headers.get("X-JobOS-Agent"),
+                                   headers.get("X-JobOS-Handed-On")))
 
     def setUp(self):
         super().setUp()
@@ -201,9 +203,9 @@ class Requests(Wired):
             with self.subTest(tool=name):
                 before = len(self.wire.named)
                 self.call(name, {}, **args)
-                self.assertEqual({agent for *_, agent in self.wire.named[before:]}, {"Hermes"})
+                self.assertEqual({said for *_, said, _ in self.wire.named[before:]}, {"Hermes"})
 
-    def test_a_look_that_is_not_handed_on_names_none(self):
+    def test_a_look_that_is_not_handed_on_says_so(self):
         self.wire.answers |= {
             "/v1/owner/jobs/acme/meetings/m": (200, {"turns": [], "meeting": {
                 "id": "m", "transcript": "ready", "input": "a" * 64}}),
@@ -212,9 +214,9 @@ class Requests(Wired):
                 "meeting": "m"}})}
         answer = self.call("jobos_remember", {}, kind="meeting", meeting="m", title="t", text="x")
         self.assertNotIn("error", answer)
-        self.assertEqual({agent for _, path, agent in self.wire.named if path.endswith("/m")},
-                         {None})
-        self.assertEqual(self.wire.named[-1], ("POST", "/v1/owner/jobs/acme/notes", "Hermes"))
+        self.assertEqual([said for said in self.wire.named if said[1].endswith(("/m", "/notes"))],
+                         [("GET", "/v1/owner/jobs/acme/meetings/m", "Hermes", "no"),
+                          ("POST", "/v1/owner/jobs/acme/notes", "Hermes", None)])
 
 
 if __name__ == "__main__":

@@ -209,13 +209,21 @@ class Given(Case):
 
 
 class NoLine(Case):
-    def test_an_answer_to_the_page_or_to_a_program_that_names_no_agent(self):
+    def test_an_answer_to_the_page(self):
+        """Also where a browser sent the header, which the page does not."""
         self.recorded(T0, T0 + P)
-        key = self.service.page.exchange(self.service.page.ticket())
-        with self.assertNoLogs("jobos.server", "ERROR"):
-            self.agent(f"frame?at={T0}", name=None)
-            self.agent(f"frame?at={T0}", token=key, Host=f"127.0.0.1:{self.address[1]}")
+        for name in (None, "Hermes"):
+            key = self.service.page.exchange(self.service.page.ticket())
+            self.agent(f"frame?at={T0}", name=name, token=key,
+                       Host=f"127.0.0.1:{self.address[1]}")
         self.assertEqual(self.rows(), [])
+
+    def test_a_look_that_a_tool_takes_for_itself(self):
+        for name in ("Hermes", None):
+            self.agent("search?words=yard", name=name, **{"X-JobOS-Handed-On": "no"})
+        self.assertEqual(self.rows(), [])
+        self.agent("search?words=yard", **{"X-JobOS-Handed-On": "yes"})
+        self.assertEqual(len(self.rows()), 1)
 
     def test_a_request_that_is_refused(self):
         for what, status in (("meetings/20260314T1400-abcd", 404), ("search?words=", 400),
@@ -255,6 +263,13 @@ class NoLine(Case):
 
 
 class Name(Case):
+    def test_a_program_that_does_not_say_who_it_is_leaves_a_line_all_the_same(self):
+        """A Hermes that runs on with an older copy of the plugin reads as much as a new one."""
+        self.recorded(T0, T0 + P)
+        self.agent(f"frame?at={T0}", name=None)
+        self.assertEqual(self.rows(), [("a program that gives no name", "picture", T0, T0,
+                                        self.studio.id)])
+
     def test_a_name_is_kept_as_it_prints_on_one_line(self):
         for given, kept in (("Claude Code", "Claude Code"), ("  Codex \r\n CLI\x07 ", "Codex CLI"),
                             ("Агент 007", "Агент 007"), ("a\u202eb\u200bc", "a b c"),
