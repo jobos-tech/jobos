@@ -1,0 +1,382 @@
+"""The icon of JobOS in the tray of Windows, as a program of its own.
+
+`icon.py` starts it (`command`) with a pipe at its standard input and one at its standard output,
+and has it show what it is given. The words, the order of the items and what a click does are
+`icon.py`'s. This program knows none of them. Each line on a pipe is one JSON object:
+
+    {"show": {"state": "paused", "menu": [["text", "key", [...]], ...]}}    to this program
+
+The first sentence of the menu is also the tip of the icon, which a screen reader reads out.
+
+    {"place": true}     from this program: whether the icon is in the tray, once and again when
+                        that changes
+
+It ends when its standard input does, which Windows closes with the process that has the other
+end, however that ends. It also ends when somebody closes its window (`request_stop`). At its end
+it takes the icon out of the tray, where one that is left behind stays until the mouse passes
+over it.
+
+The tray belongs to Explorer, which forgets every icon when it ends and tells each window when it
+is there again. It tells only windows at the top, so this program has one, which nobody sees.
+
+The system's libraries are reached through `ctypes` alone, by the recorder's way of calling them,
+and only inside the functions that use them, so the module imports on every system.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import functools
+import json
+import math
+import os
+import queue
+import struct
+import sys
+import textwrap
+import threading
+import zlib
+from ctypes import byref, c_int, c_uint32, c_ushort, c_void_p, c_wchar_p
+from pathlib import Path
+from typing import BinaryIO
+
+from jobos import autostart
+from jobos.client.recorder.windows import WindowClass, function, last_error
+
+WINDOWS = sys.platform == "win32"
+
+LINES = 0x8001
+"""The message with which the thread that reads the lines wakes the window (WM_APP + 1)."""
+CLICKED = 0x8002
+"""The message by which Explorer tells what was done with the icon (WM_APP + 2)."""
+CLOSE, SCREEN, TIMER = 0x0010, 0x007E, 0x0113       # WM_CLOSE, WM_DISPLAYCHANGE, WM_TIMER
+
+ADD, CHANGE, REMOVE, TAKE_VERSION = 0, 1, 2, 4
+"""What the taskbar is told of the icon: NIM_ADD, NIM_MODIFY, NIM_DELETE and NIM_SETVERSION."""
+
+AS_SHOWN = 0x01 | 0x02 | 0x04 | 0x80
+"""The fields that say what is shown: NIF_MESSAGE, NIF_ICON, NIF_TIP and NIF_SHOWTIP, without which
+version 4 shows no tip."""
+
+NUMBER = 0x4A4F
+"""The number of the icon. Windows remembers where a person has dragged an icon by the file of its
+program and this number, and the program is Python, which can show icons of others too."""
+
+LOOK_SECONDS = 15
+"""How often the window looks whether the icon has a place in the tray, and the right size."""
+
+PROCEDURE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)(
+    ctypes.c_ssize_t, c_void_p, c_uint32, ctypes.c_size_t, ctypes.c_ssize_t)
+"""What receives the messages of a window: the window, the message, and its two parameters."""
+
+MAKE_ICON = c_void_p, ctypes.c_char_p, c_uint32, c_int, c_uint32, c_int, c_int, c_uint32
+"""The types of `CreateIconFromResourceEx`, that of its result first."""
+
+
+class IconData(ctypes.Structure):
+    """NOTIFYICONDATAW. Its texts are numbers of 16 bits, which `write` fills in."""
+
+    _fields_ = [("size", c_uint32), ("window", c_void_p), ("number", c_uint32),
+                ("flags", c_uint32), ("message", c_uint32), ("icon", c_void_p),
+                ("tip", c_ushort * 128), ("state", c_uint32), ("state_mask", c_uint32),
+                ("info", c_ushort * 256), ("version", c_uint32), ("title", c_ushort * 64),
+                ("info_flags", c_uint32), ("guid", ctypes.c_ubyte * 16), ("balloon", c_void_p)]
+
+
+# -- how it is started and ended ---------------------------------------------------------------
+
+def command() -> list[str]:
+    """What starts this program: the Python of this installation that opens no console window."""
+    return [str(Path(autostart._python()).with_name("pythonw.exe")), "-P", "-B", "-m",
+            "jobos.client.icon_windows"]
+
+
+def window_name() -> str:
+    """The name of the window's class, by which the icon of this copy of JobOS is found. A second
+    copy on the account has one of its own, as its entries for a start at login have."""
+    suffix = autostart._suffix()
+    return f"JobOS icon{' ' + suffix if suffix else ''}"
+
+
+def request_stop() -> bool:
+    """Ask the icon of this copy of JobOS to end. Whether there was one to ask.
+
+    It is gone a moment later, so a caller that has to wait for the end asks again until the answer
+    is False.
+    """
+    if not WINDOWS:
+        return False
+    window = function("user32", "FindWindowW", c_void_p, c_wchar_p, c_wchar_p)(window_name(), None)
+    if window:
+        _post(window, CLOSE)
+    return bool(window)
+
+
+def _post(window: int, message: int) -> None:
+    function("user32", "PostMessageW", c_int, c_void_p, c_uint32, ctypes.c_size_t,
+             ctypes.c_ssize_t)(window, message, 0, 0)
+
+
+# -- the pictures --------------------------------------------------------------------------------
+
+RED, AMBER, GRAY = (220, 50, 47), (200, 120, 0), (128, 128, 128)
+"""Each can be seen on a light and on a dark taskbar. What tells the states apart is the shape."""
+
+
+def _ring(x: float, y: float) -> bool:
+    return 4.6 <= math.hypot(x - 8, y - 8) <= 6.6
+
+
+def _sign(x: float, y: float) -> bool:
+    """A triangle with one corner at the top, and an exclamation mark left open in it."""
+    exclamation = abs(x - 8) <= 1 and (6 <= y <= 10 or 11 <= y <= 13)
+    return 1.5 <= y <= 15 and abs(x - 8) <= 0.5 + (y - 1.5) * 0.48 and not exclamation
+
+
+PICTURES = {
+    "recording": (RED, lambda x, y: math.hypot(x - 8, y - 8) <= 6.6),
+    "left_out": (GRAY, lambda x, y: _ring(x, y) or (abs(x - y) <= 1.6
+                                                    and math.hypot(x - 8, y - 8) <= 6.6)),
+    "paused": (GRAY, lambda x, y: 2 <= y <= 14 and 2 <= abs(x - 8) <= 5),
+    "cannot": (AMBER, _sign),
+    "stopped": (GRAY, _ring),
+}
+"""For each state its color, and whether a point belongs to its shape. The points are those of a
+square whose side is 16, the size of the icon on a screen of 100 percent."""
+
+FINE = 4
+"""How many points stand for one place of a picture, along each side."""
+
+
+@functools.lru_cache(maxsize=len(PICTURES))
+def picture(state: str, side: int) -> bytes:
+    """The picture of a state as a PNG file of `side` places along each side."""
+    color, inside = PICTURES[state]
+    at = [(point + 0.5) * 16 / (side * FINE) for point in range(side * FINE)]
+    rows = bytearray()
+    for row in range(side):
+        rows.append(0)
+        for column in range(side):
+            covered = sum(inside(x, y) for y in at[row * FINE:(row + 1) * FINE]
+                          for x in at[column * FINE:(column + 1) * FINE])
+            rows += bytes((*color, 255 * covered // FINE ** 2))
+
+    def part(kind: bytes, data: bytes) -> bytes:
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+    # Eight bits for each of red, green, blue and how solid the place is.
+    head = struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", head) + part(b"IDAT", zlib.compress(bytes(rows)))
+            + part(b"IEND", b""))
+
+
+# -- the texts -----------------------------------------------------------------------------------
+
+def fitted(text: str, room: int) -> str:
+    """`text` as it is where Windows has room for it, and otherwise cut at the end of a word.
+
+    `room` counts as Windows counts, which takes a letter outside of Unicode's first plane for two.
+    """
+    width = room
+    while True:
+        short = textwrap.shorten(text, width, placeholder="\u2026", break_on_hyphens=False)
+        if len(_as_windows(short)) <= 2 * room:
+            return short
+        width -= 1
+
+
+def _as_windows(text: str) -> bytes:
+    return text.encode("utf-16-le", "replace")
+
+
+def write(field: ctypes.Array, text: str) -> None:
+    """Put `text` into a field of a structure, cut where the field is too short for it. The field
+    is all zeros before."""
+    units = _as_windows(fitted(text, len(field) - 1))
+    ctypes.memmove(field, units, len(units))
+
+
+# -- the icon ------------------------------------------------------------------------------------
+
+class Face:
+    """The icon, and the window that belongs to it. Everything but `hear` runs in the thread that
+    has made the window (`open`), because Windows gives its messages to no other."""
+
+    def __init__(self, out: BinaryIO) -> None:
+        self.out = out
+        self.lines: queue.SimpleQueue[bytes | None] = queue.SimpleQueue()
+        self.shown: dict | None = None
+        """What the last line had it show. None before the first."""
+        self.place: bool | None = None
+        """Whether the icon is in the tray. None before it was tried."""
+        self.drawn = 0
+        """The size of the last picture, in places along each side."""
+        self.failed: Exception | None = None
+
+    def open(self) -> None:
+        """Make the window. Raises `OSError` where Windows gives none."""
+        # -4 is DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2. Without it Windows says that every
+        # screen has 100 percent, and blows up what is drawn for that.
+        function("user32", "SetProcessDpiAwarenessContext", c_int, c_void_p)(-4)
+        self.taskbar_is_new = function("user32", "RegisterWindowMessageW", c_uint32, c_wchar_p)(
+            "TaskbarCreated")
+        # Windows keeps neither the procedure nor the name alive.
+        self.procedure = PROCEDURE(self.receive)
+        self.kind = WindowClass(procedure=ctypes.cast(self.procedure, c_void_p).value,
+                                name=window_name())
+        function("user32", "RegisterClassW", c_ushort, c_void_p)(byref(self.kind))
+        self.window = function(
+            "user32", "CreateWindowExW", c_void_p, c_uint32, c_wchar_p, c_wchar_p, c_uint32,
+            c_int, c_int, c_int, c_int, c_void_p, c_void_p, c_void_p, c_void_p)(
+                0, self.kind.name, self.kind.name, 0, 0, 0, 0, 0, None, None, None, None)
+        if not self.window:
+            raise OSError(last_error(), "Windows gave the icon no window")
+        function("user32", "SetTimer", ctypes.c_size_t, c_void_p, ctypes.c_size_t, c_uint32,
+                 c_void_p)(self.window, 1, LOOK_SECONDS * 1000, None)
+
+    def run(self) -> None:
+        """Receive the window's messages until the lines end or the window is closed. Raises what
+        kept a line from being shown."""
+        message = (ctypes.c_ubyte * 48)()       # MSG
+        take = function("user32", "GetMessageW", c_int, c_void_p, c_void_p, c_uint32, c_uint32)
+        pass_on = function("user32", "DispatchMessageW", ctypes.c_ssize_t, c_void_p)
+        while take(message, None, 0, 0) > 0:
+            pass_on(message)
+        self.notify(REMOVE)
+        if self.failed:
+            raise self.failed
+
+    def read(self, lines: BinaryIO) -> None:
+        """Hand on every line, and at the end of them that they have ended. This is the work of a
+        thread of its own."""
+        try:
+            for line in lines:
+                self.hear(line)
+        except OSError:
+            pass        # the process at the other end was killed
+        self.hear(None)
+
+    def hear(self, line: bytes | None) -> None:
+        self.lines.put(line)
+        _post(self.window, LINES)
+
+    def receive(self, window: int, message: int, first: int, second: int) -> int:
+        """The answer to one message of the window. An error in here would be lost in Windows, so
+        it is kept for `run`."""
+        try:
+            if message == LINES:
+                while not self.lines.empty():
+                    self.follow(self.lines.get())
+            elif message == self.taskbar_is_new:
+                self.put()
+            elif message in (TIMER, SCREEN):
+                self.look()
+            elif message == CLOSE:
+                self.end()
+            else:
+                return function("user32", "DefWindowProcW", ctypes.c_ssize_t, c_void_p, c_uint32,
+                                ctypes.c_size_t, ctypes.c_ssize_t)(window, message, first, second)
+        except Exception as error:
+            self.failed = self.failed or error
+            self.end()
+        return 0
+
+    def follow(self, line: bytes | None) -> None:
+        """Do what a line says. None is the end of the lines."""
+        said = {} if line is None else json.loads(line)
+        if line is None:
+            self.end()
+        if "show" in said:
+            self.shown = said["show"]
+            self.put()
+
+    def end(self) -> None:
+        function("user32", "PostQuitMessage", None, c_int)(0)
+
+    def say(self, **line: object) -> None:
+        """Tell the process that started this one something, in a line of its own."""
+        try:
+            self.out.write(json.dumps(line).encode() + b"\n")
+            self.out.flush()
+        except OSError:
+            self.end()      # nobody reads it any more
+
+    # The tray
+
+    def look(self) -> None:
+        """Offer an icon again that has no place, and draw one anew that has the wrong size. Windows
+        says when the display changes, but the taskbar can take its new scale after that."""
+        if not self.place or self.drawn != self.side():
+            self.put()
+
+    def put(self) -> None:
+        """Have the tray show the state and the sentence of the last line, whether the icon is in
+        it or not."""
+        if self.shown is None:
+            return
+        self.drawn = self.side()
+        icon, tip = self.icon(self.shown["state"], self.drawn), self.shown["menu"][0][0]
+        there = self.notify(CHANGE, AS_SHOWN, icon, tip=tip)
+        if not there and self.notify(ADD, AS_SHOWN, icon, tip=""):
+            # It comes without a tip: a screen reader says the one that an icon came with for as
+            # long as the icon is there, and after it the one that it has at the time.
+            there = self.notify(CHANGE, AS_SHOWN, icon, tip=tip)
+        # The taskbar has made a copy of its own.
+        function("user32", "DestroyIcon", c_int, c_void_p)(icon)
+        # Its clicks come in the form of version 4. An icon that is new begins with an older one.
+        there = there and self.notify(TAKE_VERSION)
+        if there != self.place:
+            self.place = there
+            self.say(place=there)
+
+    def notify(self, what: int, flags: int = 0, icon: int | None = None, **texts: str) -> bool:
+        """Tell the taskbar something of the icon. Whether it took it."""
+        data = IconData(size=ctypes.sizeof(IconData), window=self.window, number=NUMBER,
+                        flags=flags, message=CLICKED, icon=icon, version=4)
+        for name, text in texts.items():
+            write(getattr(data, name), text)
+        return bool(function("shell32", "Shell_NotifyIconW", c_int, c_uint32, c_void_p)(
+            what, byref(data)))
+
+    def side(self) -> int:
+        """The size of a small icon on the taskbar's screen, in places along each side."""
+        taskbar = function("user32", "FindWindowW", c_void_p, c_wchar_p, c_wchar_p)(
+            "Shell_TrayWnd", None)
+        scale = function("user32", "GetDpiForWindow", c_uint32, c_void_p)(taskbar) or 96
+        # 49 is SM_CXSMICON.
+        return function("user32", "GetSystemMetricsForDpi", c_int, c_int, c_uint32)(49, scale)
+
+    def icon(self, state: str, side: int) -> int:
+        """The icon for a state in this size."""
+        drawn, (result, *kinds) = picture(state, side), MAKE_ICON
+        # An icon and no pointer, in the one version of the form that there is.
+        return function("user32", "CreateIconFromResourceEx", result, *kinds)(
+            drawn, len(drawn), 1, 0x00030000, side, side, 0)
+
+
+USAGE = """\
+usage: python -m jobos.client.icon_windows
+It shows JobOS's icon in the tray of Windows for `jobos client icon run`, which starts it with a
+pipe at its standard input and one at its standard output."""
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv or not WINDOWS or sys.stdin is None or sys.stdout is None:
+        print(USAGE, file=sys.stderr)
+        return 2
+    face = Face(sys.stdout.buffer)
+    face.open()
+    threading.Thread(target=face.read, args=(sys.stdin.buffer,), daemon=True).start()
+    face.run()
+    return 0
+
+
+if __name__ == "__main__":
+    code = 1
+    try:
+        code = main()
+    except Exception:
+        sys.excepthook(*sys.exc_info())
+    # No shutdown of the interpreter: a thread may still be reading the standard input.
+    os._exit(code)

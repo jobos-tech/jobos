@@ -23,7 +23,7 @@ from unittest import mock
 
 import jobos
 from jobos import autostart, files, paths, ring
-from jobos.client import icon_linux, icon_menu, recorder
+from jobos.client import icon_linux, icon_menu, icon_windows, recorder
 from jobos.client.recorder import linux, supervisor
 from jobos.server import text_pass, transcribe
 from jobos.server.archive import Archive
@@ -140,6 +140,13 @@ class Starts(AmongNamesakes):
                 code, errors = self.runs(recorder.helper(module, *words), env)
                 self.assertEqual((code != 0, said in errors), (True, True), errors)
                 self.assertEqual(self.loaded(), [])
+
+    def test_the_face_of_the_icon_on_windows(self):
+        """It is given a word that it does not know. The Python in the command is one that opens no
+        window, which only Windows has."""
+        code, errors = self.runs([sys.executable, *icon_windows.command()[1:], "no-such-word"])
+        self.assertEqual((code, "usage: " in errors), (2, True), errors)
+        self.assertEqual(self.loaded(), [])
 
     def test_what_a_click_in_the_menu_of_the_icon_starts(self):
         """It is given a command that JobOS does not have."""
