@@ -1,6 +1,8 @@
 import os
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos import paths
 
@@ -59,6 +61,47 @@ class Directories(unittest.TestCase):
     def test_windows_without_the_variable_falls_back_to_the_profile(self):
         got = paths.dirs(env={}, platform="win32", home="/profile")
         self.assertEqual(got.config, Path("/profile/AppData/Local/JobOS/config"))
+
+
+class Places(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_two_paths_lead_to_one_place_or_to_two(self):
+        """Neither has to be there. What a disk takes for one name it says itself."""
+        there, other = self.tmp / "there", self.tmp / "other"
+        there.mkdir()
+        other.mkdir()
+        root = Path(there.anchor)
+        for one, two, same in ((there, there, True), (there / "a" / "b", there / "a" / "b", True),
+                               (there, other, False), (there / "a", other / "a", False),
+                               (there / "a", there / "b", False), (there, there / "a", False),
+                               (root, root, True), (root, there, False), (root / "a", root, False)):
+            with self.subTest(one=one, two=two):
+                self.assertIs(paths.is_one_place(one, two), same)
+                self.assertIs(paths.is_one_place(two, one), same)
+        alike = os.path.samefile
+
+        def names(one, two):
+            return alike(*(str(path).replace("THERE", "there") for path in (one, two)))
+
+        with mock.patch.object(paths.os.path, "samefile", names):
+            self.assertTrue(paths.is_one_place(self.tmp / "THERE" / "a", there / "a"))
+            self.assertFalse(paths.is_one_place(self.tmp / "THERE" / "a", other / "a"))
+
+    @posix_only
+    def test_a_link_on_the_way_leads_to_the_same_place(self):
+        """What is at its end need not be there, as the state file of a server that does not run."""
+        disk, way = self.tmp / "disk", self.tmp / "way"
+        disk.mkdir()
+        os.symlink(disk, way)
+        for name in ("home", "home/state/server.json"):
+            with self.subTest(name):
+                self.assertTrue(paths.is_one_place(way / name, disk / name))
+                self.assertFalse(paths.is_one_place(way / name, self.tmp / name))
+        self.assertFalse(paths.is_one_place(way / "home", disk / "another"))
+        os.symlink(disk / "gone", self.tmp / "by another name")
+        self.assertTrue(paths.is_one_place(self.tmp / "by another name", disk / "gone"))
 
 
 if __name__ == "__main__":

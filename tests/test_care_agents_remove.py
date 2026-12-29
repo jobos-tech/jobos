@@ -219,6 +219,7 @@ class Remove(Stock):
                 "records that it made.\n"
                 f"The plugin's files are removed from {home / 'plugins' / 'jobos'}.\n")
 
+
     def test_everything_of_jobos_is_taken_out_of_the_agent_and_nothing_else(self):
         home = self.install()
         settings = self.read(home, "settings.json")
@@ -355,6 +356,38 @@ class WhoseAgent(Stock):
                     f"{other}. Nothing was removed from it.\n"), ""))
                 self.assertEqual((self.state(home), self.known()), (before, []))
                 self.assertEqual([call[2:4] for call in self.calls()], self.ASKED)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_an_agent_that_was_set_up_under_another_name_of_this_home_is_this_ones(self):
+        """A link is on the way to the files that its settings name. That of the server is not
+        there, because no server runs."""
+        home = self.install()
+        for key, path in hermes.own_files(self.dirs).items():
+            os.symlink(Path(path).parent, self.tmp / key)
+            self.change(home, key, str(self.tmp / key / Path(path).name))
+        self.assertFalse((self.tmp / "state_file" / "server.json").exists())
+        code, out, err = self.remove()
+        self.assertEqual((code, err, self.state(home), self.known()), (0, "", self.GONE, []))
+        self.assertNotIn("another JobOS", out)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_an_agent_of_another_jobos_is_told_of_as_its_settings_name_that_one(self):
+        """By a link, too, that has the name of this one's directory. A name that is no whole path
+        is for the directory in which the agent runs, and not for that of this command, from which
+        this one would lead to the file of this JobOS."""
+        other = self.tmp / "other" / "config"
+        other.mkdir(parents=True)
+        os.symlink(self.tmp / "other", self.tmp / "way")
+        from_here = os.path.relpath(hermes.own_files(self.dirs)["token_file"], self.tmp)
+        for name in (str(self.tmp / "way" / "config" / "owner-token"), from_here, 7):
+            with self.subTest(name):
+                home = self.install()
+                self.change(home, "token_file", name)
+                before = self.state(home)
+                self.assertEqual(self.remove(), (0, (
+                    f"The Hermes agent at {home} works for another JobOS: its settings name "
+                    f"{name}. Nothing was removed from it.\n"), ""))
+                self.assertEqual((self.state(home), self.known()), (before, []))
 
     def test_settings_that_name_no_file_of_another_jobos_are_this_ones(self):
         """An agent that was installed before the plugin read the server's state file has no

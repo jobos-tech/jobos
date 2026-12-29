@@ -105,5 +105,16 @@ def refused(error: OSError) -> str | None:
     return f"{_TEMPORARY.sub('', path)} cannot be used: {error.strerror}"
 
 
+def is_one_place(one: Path, other: Path) -> bool:
+    """Whether two paths lead to one place, which need not be there: a link can be on the way, and
+    a disk can take two spellings for one name."""
+    if os.path.realpath(one) == os.path.realpath(other):
+        return True
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return one.name == other.name != "" and is_one_place(one.parent, other.parent)
+
+
 def _under(root: Path) -> Dirs:
     return Dirs(config=root / "config", data=root / "data", state=root / "state")

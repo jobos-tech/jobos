@@ -669,7 +669,8 @@ def _unlisted(dirs: paths.Dirs, known: list[dict]) -> dict | None:
         told = asked.setting(f"{hermes.ENTRY}.settings")
     except hermes.HermesFailed:
         return None
-    if not isinstance(told, dict) or told.get("token_file") != hermes.own_files(dirs)["token_file"]:
+    own = hermes.own_files(dirs)["token_file"]
+    if not isinstance(told, dict) or not hermes._is_own(told.get("token_file"), own):
         return None
     return {"home": str(home), "profile": None, "job": ""}
 

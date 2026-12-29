@@ -493,7 +493,15 @@ def _file_of_another(dirs: paths.Dirs, told: object) -> str | None:
     """The file of another JobOS that the plugin's settings `told` name, if they name one."""
     told = told if isinstance(told, dict) else {}
     return next((told[key] for key, own in own_files(dirs).items()
-                 if told.get(key) and told[key] != own), None)
+                 if told.get(key) and not _is_own(told[key], own)), None)
+
+
+def _is_own(told: object, own: str) -> bool:
+    """Whether a value of the plugin's settings names `own`, a file of this JobOS that need not be
+    there. The home of one JobOS can be named in two ways, with a link on one of them. A path that
+    is not whole is meant from the directory in which the agent runs, and tells nothing here."""
+    return (isinstance(told, str) and os.path.isabs(told)
+            and paths.is_one_place(Path(told), Path(own)))
 
 
 def _remove_files(target: Path) -> tuple[bool, list[Path]]:

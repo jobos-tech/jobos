@@ -855,10 +855,24 @@ class Agents(Finishing):
                       "that time is not known here, and has the older plugin until `jobos hermes "
                       "install JOB --profile NAME`.\n", out)
 
-    def test_an_agent_whose_settings_do_not_name_this_jobos_is_not_touched(self):
-        """Another JobOS on the account, or another program with a plugin of that name."""
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_the_default_agent_of_a_home_that_was_named_in_another_way_is_found_too(self):
+        """A link was on the way to JobOS's home when the agent was given JobOS."""
         home = self.agent("unlisted", listed=False)
-        for settings in ({"token_file": "/another/owner-token"}, {}, None, ["token_file"]):
+        own = Path(hermes.own_files(self.dirs)["token_file"])
+        os.symlink(own.parent, self.tmp / "way")
+        self.standing_in(home, {"token_file": str(self.tmp / "way" / own.name)})
+        self.assertIn(f"The Hermes agent at {home} has the plugin of this JobOS. ", self.finish())
+        self.assert_refreshed(home)
+
+    def test_an_agent_whose_settings_do_not_name_this_jobos_is_not_touched(self):
+        """Another JobOS on the account, or another program with a plugin of that name. A path that
+        is not whole is for the directory in which the agent runs, and not for that of this command,
+        from which this one would lead to the file of this JobOS."""
+        home = self.agent("unlisted", listed=False)
+        from_here = os.path.relpath(hermes.own_files(self.dirs)["token_file"], self.tmp)
+        for settings in ({"token_file": "/another/owner-token"}, {"token_file": from_here},
+                         {"token_file": 7}, {}, None, ["token_file"]):
             with self.subTest(settings):
                 self.standing_in(home, settings)
                 self.assertEqual(self.finish(), f"JobOS {OLD} is installed.\n")
