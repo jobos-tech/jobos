@@ -56,6 +56,10 @@ _SHOWN = ("number", "clients", "first", "last", "state", "bytes", "count", "done
 _LISTS = ("clients", "files", "pieces")
 """Those of them that hold a list as JSON."""
 
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/downloads(?:/([1-9][0-9]{0,17})/(cancel|delete))?")
+
+_REQUEST = re.compile(r"[0-9a-f]{32}")
+
 _IS = {"waiting": "waits", "running": "is being built", "ready": "is finished",
        "failed": "has failed"}
 """How the sentences say of a download that it is in a state."""
@@ -341,6 +345,78 @@ class Downloads:
             return []
         return [self._where(job) / name for name in names
                 if re.fullmatch(rf"{number}-[0-9]+\.mp4", name)]
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer the four requests for the downloads of a job, and None for any other. The listener
+    has let the request through its gate for the owner's addresses before, and a page key through to
+    what `jobos.server.page` lets it read and change.
+
+        GET  .../downloads                  `{"downloads", "taken", "most"}`: `Downloads.listed`,
+                                            and how many bytes those of all jobs take and may take
+        POST .../downloads                  ask for one (`Downloads.ask`): 201 with
+                                            `{"download"}`, or 200 with the one that was asked for
+                                            with this `request` before. With `dry` nothing is asked
+                                            for, and the answer is `{"plan"}`
+        POST .../downloads/<number>/cancel  `{"download"}`
+        POST .../downloads/<number>/delete  `{"deleted", "left"}`: its number, and whether a file
+                                            of it is still to be removed
+    """
+    match = _ADDRESS.fullmatch(path)
+    if not match or method != "POST" and (method != "GET" or match[2]):
+        return None
+    kept = handler.service.downloads
+    job = handler.service.store.job(match[1])["slug"]
+    if method == "GET":
+        return 200, {"downloads": kept.listed(job), "taken": kept.taken(), "most": kept.limit}
+    body = handler._json()
+    if match[2]:
+        _takes(body, ())
+        number = int(match[2])
+        if match[3] == "cancel":
+            return 200, {"download": kept.cancel(job, number, handler.way)}
+        return 200, {"deleted": number, "left": kept.delete(job, number, handler.way)}
+    first, last, clients, request = _asked(body)
+    if request is None:
+        return 200, {"plan": kept.plan(job, first, last, clients)}
+    made, new = kept.ask(job, first, last, clients, handler.way, request)
+    return 201 if new else 200, {"download": made}
+
+
+def _asked(body: dict) -> tuple[int, int, list[str] | None, str | None]:
+    """What a request asks for: the first and the last moment, the pairings, and its identifier,
+    which is None where it asks for the plan alone."""
+    _takes(body, ("from", "to", "clients", "request", "dry"))
+    first, last = body.get("from"), body.get("to")
+    if not _is_moment(first) or not _is_moment(last) or first >= last:
+        raise Refused(400, "bad_stretch", "a stretch is from and to, each in whole seconds since "
+                                          "1970, and from is before to")
+    clients = body.get("clients")
+    if "clients" in body and not (isinstance(clients, list) and clients
+                                  and all(isinstance(one, str) for one in clients)):
+        raise Refused(400, "bad_request", "clients is a list of identifiers of the job's clients, "
+                                          "and is left out where one computer alone recorded then")
+    dry, request = body.get("dry", False), body.get("request")
+    if not isinstance(dry, bool):
+        raise Refused(400, "bad_request", "dry is true or false")
+    if not dry and not (isinstance(request, str) and _REQUEST.fullmatch(request)):
+        raise Refused(400, "bad_request", "request is 32 hexadecimal digits in lower case, new "
+                                          "ones for each download")
+    return first, last, clients, None if dry else request
+
+
+def _is_moment(value: object) -> bool:
+    return (isinstance(value, int) and not isinstance(value, bool)
+            and 0 <= value < 10 ** timeline.END_DIGITS)
+
+
+def _takes(body: dict, keys: tuple[str, ...]) -> None:
+    """Refuse a request with a key that is none of `keys`, so that one that is spelled wrong is
+    noticed."""
+    others = sorted(set(body) - set(keys))
+    if others:
+        raise Refused(400, "bad_request", f"this request takes {', '.join(keys) or 'nothing'} and "
+                                          f"not: {', '.join(others)}")
 
 
 def _shown(row: sqlite3.Row) -> dict:

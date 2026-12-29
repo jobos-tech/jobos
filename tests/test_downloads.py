@@ -15,14 +15,17 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, ring
-from jobos.server import archive, building, changes, downloads
+from jobos.server import archive, building, changes, downloads, run
 from jobos.server import store as store_module
 from jobos.server.building import BuildError
 from jobos.server.downloads import Downloads
 from jobos.server.refused import Refused
 from jobos.server.store import Store
+from tests import test_server_run
+from tests.test_page_changes import PageCase
 from tests.test_server_arrivals import SCHEMA_2
 from tests.test_server_store import SCHEMA_1
+from tests.test_server_tasks_api import OWNER
 from tests.test_server_timeline import T0, TimelineCase
 
 P = ring.PERIOD
@@ -429,8 +432,6 @@ class Room(Case):
         self.assertEqual(self.states(), [])
 
     def test_the_setting_counts_gigabytes_and_its_example_is_what_a_server_does_without_it(self):
-        from jobos.server import run
-
         self.assertEqual(self.downloads.limit, 10 * GB)
         self.assertEqual(Downloads(self.store, self.archive, limit_gb=3).limit, 3 * GB)
         self.assertEqual(json.loads(run.KINDS["downloads_gb"][1]), downloads.LIMIT_GB)
@@ -537,6 +538,167 @@ class TakenBack(Case):
         self.assertFalse(self.downloads.delete("acme", 1, "page"))
         self.assertEqual((self.states(), self.downloads.taken()), ([], 0))
         self.assertEqual(list(where.iterdir()), [])
+
+
+DOWNLOADS = "/v1/owner/jobs/acme/downloads"
+
+DRY = {"from": T0, "to": T0 + 60, "dry": True}
+
+
+class Requests(PageCase):
+    """The four requests, of a program with the owner token and of a browser that is signed in."""
+
+    def setUp(self):
+        super().setUp()
+        self.downloads = Downloads(self.store, self.service.archive)
+        self.service.downloads = self.downloads
+        self.enterContext(mock.patch.object(building, "cut",
+                                            lambda archive, job, picture, first, ffmpeg: first - 3))
+        name = ring.segment_name(ring.VIDEO, T0)
+        self.store.record_segment(self.laptop.id, "acme", name, "v", T0, 1000, "0" * 64, T0 + P)
+        self.asks = {"request": REQUEST, "from": T0, "to": T0 + 60, "clients": [self.laptop.id]}
+        self.by = {"page": {"token": self.key, "headers": self.own}, "program": {"token": OWNER}}
+
+    def rows(self):
+        return self.store._one("SELECT COUNT(*) FROM downloads")[0]
+
+    def test_a_download_is_asked_for_listed_canceled_and_deleted(self):
+        for number, (way, by) in enumerate(self.by.items(), 1):
+            with self.subTest(way=way):
+                request = f"{number:032x}"
+                status, answer = self.ask("POST", DOWNLOADS, {**self.asks, "request": request},
+                                          **by)
+                self.assertEqual((status, list(answer)), (201, ["download"]))
+                made = answer["download"]
+                self.assertEqual(sorted(made), sorted((
+                    "number", "clients", "first", "last", "state", "bytes", "count", "done",
+                    "files", "pieces", "asked_at", "ended_at", "reason")))
+                self.assertEqual((made["number"], made["state"], made["clients"]),
+                                 (number, "waiting", [self.laptop.id]))
+                self.assertEqual(self.ask("POST", DOWNLOADS, {**self.asks, "request": request},
+                                          **by), (200, answer), "the first answer was lost")
+                self.assertEqual(self.ask("GET", DOWNLOADS, **by), (200, {
+                    "downloads": [made], "taken": made["bytes"], "most": 10 * GB}))
+                status, answer = self.ask("POST", f"{DOWNLOADS}/{number}/cancel", {}, **by)
+                self.assertEqual((status, list(answer), answer["download"]["state"]),
+                                 (200, ["download"], "canceled"))
+                self.assertEqual(self.ask("POST", f"{DOWNLOADS}/{number}/delete", {}, **by),
+                                 (200, {"deleted": number, "left": False}))
+                self.assertEqual(self.ask("GET", DOWNLOADS, **by),
+                                 (200, {"downloads": [], "taken": 0, "most": 10 * GB}))
+                self.assertEqual([(line["way"], line["what"], line["name"])
+                                  for line in self.store.changes.listed("acme", 3)],
+                                 [(way, f"download_{what}", str(number))
+                                  for what in ("deleted", "canceled", "asked")])
+
+    def test_dry_says_what_it_would_hold_and_writes_nothing(self):
+        for by in self.by.values():
+            status, answer = self.ask("POST", DOWNLOADS, DRY, **by)
+            self.assertEqual((status, list(answer)), (200, ["plan"]))
+            self.assertEqual(sorted(answer["plan"]), sorted((
+                "from", "to", "clients", "begins", "ends", "pieces", "size", "reserves", "gaps")))
+            self.assertEqual((answer["plan"]["clients"], answer["plan"]["begins"]),
+                             ([self.laptop.id], T0 - 3), "one computer alone recorded then")
+            self.assertEqual(self.ask("POST", DOWNLOADS, {**self.asks, "dry": True}, **by),
+                             (200, answer), "an identifier changes nothing of that")
+        self.assertEqual(self.rows(), 0)
+
+    def test_a_file_that_stays_is_said(self):
+        with mock.patch.object(self.downloads, "removed", return_value=False):
+            self.ask("POST", DOWNLOADS, self.asks, token=OWNER)
+            self.ask("POST", f"{DOWNLOADS}/1/cancel", {}, token=OWNER)
+            self.assertEqual(self.ask("POST", f"{DOWNLOADS}/1/delete", {}, token=OWNER),
+                             (200, {"deleted": 1, "left": True}))
+
+    def test_a_refusal_has_its_status_its_word_its_sentence_and_what_it_carries(self):
+        with mock.patch.object(building, "cut", side_effect=BuildError(
+                "no_cut", "not near", before=T0 - 20, after=None)):
+            status, answer = self.ask("POST", DOWNLOADS, self.asks, token=OWNER)
+        self.assertEqual((status, sorted(answer)), (409, ["after", "before", "error", "message"]))
+        self.assertEqual((answer["error"], answer["before"], answer["after"]),
+                         ("no_cut", T0 - 20, None))
+        for number, what in ((7, "cancel"), (7, "delete"), (10 ** 17, "cancel")):
+            self.assertEqual(self.ask("POST", f"{DOWNLOADS}/{number}/{what}", {}, token=OWNER),
+                             (404, {"error": "no_download",
+                                    "message": f"acme has no download {number}"}))
+        self.refused((404, "no_job"), "GET", "/v1/owner/jobs/nobody/downloads", token=OWNER)
+
+    def test_what_is_not_well_formed_is_refused_and_writes_nothing(self):
+        stretch = ("a stretch is from and to, each in whole seconds since 1970, and from is before "
+                   "to")
+        clients = ("clients is a list of identifiers of the job's clients, and is left out where "
+                   "one computer alone recorded then")
+        request = "request is 32 hexadecimal digits in lower case, new ones for each download"
+        for word, sentence, bodies in (
+                ("bad_stretch", stretch, (
+                    {"from": None}, {"from": "1"}, {"from": T0 + 0.5}, {"from": True}, {"from": -1},
+                    {"to": None}, {"to": T0}, {"to": 10 ** 12}, {"from": 10 ** 30})),
+                ("bad_request", clients, ({"clients": None}, {"clients": []}, {"clients": "c_1"},
+                                          {"clients": [1]})),
+                ("bad_request", request, ({"request": None}, {"request": REQUEST.upper()},
+                                          {"request": REQUEST[1:]}, {"request": REQUEST + "0"},
+                                          {"request": 5}, {"dry": False, "request": "x"})),
+                ("bad_request", "dry is true or false", ({"dry": 1}, {"dry": None})),
+                ("bad_request", "this request takes from, to, clients, request, dry and not: "
+                                "client, name", ({"name": "x", "client": "c_1"},))):
+            for body in bodies:
+                with self.subTest(body=body):
+                    self.assertEqual(
+                        self.ask("POST", DOWNLOADS, {**self.asks, **body}, token=OWNER),
+                        (400, {"error": word, "message": sentence}))
+        self.assertEqual(self.ask("POST", f"{DOWNLOADS}/1/cancel", {"why": "x"}, token=OWNER),
+                         (400, {"error": "bad_request",
+                                "message": "this request takes nothing and not: why"}))
+        self.assertEqual(self.rows(), 0)
+
+    def test_no_other_address_and_no_other_method_is_answered(self):
+        for method, path in (("PUT", DOWNLOADS), ("GET", f"{DOWNLOADS}/1/cancel"),
+                             ("POST", f"{DOWNLOADS}/1"), ("GET", f"{DOWNLOADS}/1"),
+                             ("POST", f"{DOWNLOADS}/0/cancel"), ("POST", f"{DOWNLOADS}/x/cancel"),
+                             ("POST", f"{DOWNLOADS}/{10 ** 18}/cancel"),
+                             ("POST", f"{DOWNLOADS}/1/remove"), ("GET", f"{DOWNLOADS}/")):
+            with self.subTest(method=method, path=path):
+                self.refused((404, "not_found"), method, path, token=OWNER)
+
+    def test_a_read_only_key_gets_the_list_and_no_plan_and_no_download(self):
+        self.ask("POST", DOWNLOADS, self.asks, token=OWNER)
+        by = {"token": self.looking(), "headers": self.own}
+        status, answer = self.ask("GET", DOWNLOADS, **by)
+        self.assertEqual((status, [one["number"] for one in answer["downloads"]]), (200, [1]))
+        for path, body in ((DOWNLOADS, DRY), (DOWNLOADS, {**self.asks, "request": "1" * 32}),
+                           (f"{DOWNLOADS}/1/cancel", {}), (f"{DOWNLOADS}/1/delete", {})):
+            self.refused((403, "read_only"), "POST", path, body, **by)
+        self.assertEqual([one["state"] for one in self.downloads.listed("acme")], ["waiting"])
+
+    def test_the_page_sends_nothing_that_its_list_has_not(self):
+        for path, body in ((DOWNLOADS, {**DRY, "name": "x"}), (f"{DOWNLOADS}/1/cancel", {"a": 1}),
+                           (f"{DOWNLOADS}/1/delete", {"a": 1})):
+            self.refused((403, "page_sends"), "POST", path, body, **self.by["page"])
+
+
+class Server(test_server_run.Case):
+    def made(self, **settings):
+        """The downloads of a server that starts beside these settings, and what they are given."""
+        self.settings.write_text(json.dumps(settings), encoding="utf-8")
+        made = []
+
+        class Noted(Downloads):
+            def __init__(self, *given, **named):
+                super().__init__(*given, **named)
+                made.append(self)
+
+        with mock.patch.object(run.downloads, "Downloads", Noted):
+            self.assertEqual(self.started(), 0)
+        [one] = made
+        return one
+
+    def test_a_server_keeps_downloads_by_its_settings(self):
+        one = self.made()
+        self.assertEqual((one.limit, one.ffmpeg), (10 * GB, "ffmpeg"))
+        self.assertEqual((one.archive.root, one.archive.reserve), (self.dirs.data, 5 * GB))
+        one = self.made(downloads_gb=0, ffmpeg="/opt/ffmpeg", min_free_gb=1)
+        self.assertEqual((one.limit, one.ffmpeg, one.archive.reserve), (0, "/opt/ffmpeg", GB))
+        self.assertEqual(self.made(downloads_gb=3).limit, 3 * GB)
 
 
 class Form(unittest.TestCase):

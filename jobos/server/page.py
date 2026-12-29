@@ -98,14 +98,16 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/statements",
     r"/v1/owner/jobs/[^/]+/statements/[^/]+",
     r"/v1/owner/jobs/[^/]+/statements/[^/]+/source",
+    r"/v1/owner/jobs/[^/]+/downloads",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
 transcript, a job's tasks and one task, the state of a job's readers, when words stood on a
 job's screens, how far these are read, what was changed of a job, its settings, the variables
 of a job without their values, what the models of a job's agent took, what a stretch has to play,
-when words were said in its meetings, what stood on its screens in a stretch of time, and the
-statements of a job's memory. This is the whole list, and the one place where it is held."""
+when words were said in its meetings, what stood on its screens in a stretch of time, the
+statements of a job's memory, and its downloads. This is the whole list, and the one place where it
+is held."""
 
 
 @dataclass(frozen=True)
@@ -130,13 +132,18 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/statements/[^/]+/correct"),
            ("text", "whose", "kind")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/statements/[^/]+/(withdraw|restore)"), (), {}),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads"),
+           ("from", "to", "clients", "request", "dry")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/cancel"), (), {}),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/delete"), (), {}),
 )
 """What a page key that may change something can ask, each with `POST`: a task is dismissed,
-settings of a job are set or cleared, a variable of a job is set or removed, and statements of its
-memory are accepted, corrected, withdrawn and brought back. None is added there and none removed.
-The value of a variable is asked for here too, although that changes nothing: a key that only looks
-is given to a page which others see, and is given no value. This is the whole list, and the one
-place where it is held. An address or a body that is not here is refused."""
+settings of a job are set or cleared, a variable of a job is set or removed, statements of its
+memory are accepted, corrected, withdrawn and brought back, and a download is asked for, canceled or
+deleted. No statement is added there and none removed. The value of a variable is asked for here
+too, although that changes nothing: a key that only looks is given to a page which others see, and
+is given no value. This is the whole list, and the one place where it is held. An address or a body
+that is not here is refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program

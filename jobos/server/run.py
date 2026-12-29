@@ -18,8 +18,8 @@ from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, newer, paths
-from jobos.server import (deletion, engines, meetings, page, passes, play, retention, text_pass,
-                          transcribe, usage)
+from jobos.server import (deletion, downloads, engines, meetings, page, passes, play, retention,
+                          text_pass, transcribe, usage)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.store import Store
@@ -443,6 +443,9 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     service.deletions = deletion.Deletions(
         store, service.archive, finder, dirs.state,
         configured.get("client_delete_hours", deletion.CLIENT_HOURS), reader=reader)
+    service.downloads = downloads.Downloads(
+        store, service.archive, service.ffmpeg,
+        configured.get("downloads_gb", downloads.LIMIT_GB))
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted. The files that
     # an earlier server made to be played go first, whatever they are of. The transcripts are

@@ -129,6 +129,14 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/records/next    hand out the meeting whose record is to be written
                                               next, to one asker alone; with `not_made` give back
                                               one that was handed out
+    GET  /v1/owner/jobs/<job>/downloads       the stretches that are kept as files or are to be,
+                                              newest first, and how much room all of them take
+    POST /v1/owner/jobs/<job>/downloads       ask for a stretch as a file, or with `dry` say what
+                                              it would hold
+    POST /v1/owner/jobs/<job>/downloads/<number>/cancel
+                                              take back one that is not ready
+    POST /v1/owner/jobs/<job>/downloads/<number>/delete
+                                              delete one that has ended, with its files
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
@@ -139,12 +147,12 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's pieces,
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the two searches,
 what stood on its screens in a stretch of time, how far they are read, what was changed of it, its
-settings, what the models of its agent took, the statements of its memory and the list of its
-variables, which has no value. One that may change something closes a task as well, with
+settings, what the models of its agent took, the statements of its memory, its downloads and the
+list of its variables, which has no value. One that may change something closes a task as well, with
 `{"why": "dismissed"}` as the whole body, saves settings of a job, changes and removes a variable
-and is given its value, and accepts, corrects, withdraws and brings back a statement. All of these
-are taken from the server's own page alone, which `Origin` has to name. A page key opens nothing
-else.
+and is given its value, accepts, corrects, withdraws and brings back a statement, and asks for a
+download, cancels it and deletes it. All of these are taken from the server's own page alone, which
+`Origin` has to name. A page key opens nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
@@ -197,6 +205,7 @@ from jobos.server import pieces
 from jobos.server import said_search
 from jobos.server import statements, statements_api
 from jobos.server import records
+from jobos.server import downloads
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -235,15 +244,16 @@ _STATUS = {
 
 
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
-          usage.owner, pieces.owner, said_search.owner, statements_api.owner, records.owner)
+          usage.owner, pieces.owner, said_search.owner, statements_api.owner, records.owner,
+          downloads.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
-took, for what a stretch of it has to play, for what was said in its meetings, for the statements
-of its memory, and for the meetings whose record is due. Each takes the
-handler, the method, the path and the query of a request that was let through. It gives the status
-and the body of the answer, or None for a request that is not its own, and the first answer holds. A
-refusal is raised, as `Refused` where the module has no error of its own."""
+took, for what a stretch of it has to play, for what was said in its meetings, for the statements of
+its memory, for the meetings whose record is due, and for its downloads. Each takes the handler,
+the method, the path and the query of a request that was let through. It gives the status and the
+body of the answer, or None for a request that is not its own, and the first answer holds. A refusal
+is raised, as `Refused` where the module has no error of its own."""
 
 
 class Refusal(Exception):
@@ -540,6 +550,9 @@ class Service:
     newer: Callable[[], str | None] | None = None
     """What gives the date of a newer JobOS where one is known, which `run.serve` gives the
     service."""
+
+    downloads: downloads.Downloads
+    """What keeps stretches as files, which `run.serve` gives the service."""
 
     sound_arrived: Callable[[], None] | None = None
     """What is called when a sound file has arrived and the records have its row, which `run.serve`

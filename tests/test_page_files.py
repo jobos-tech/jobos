@@ -291,9 +291,12 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("session"), "/v1/page/session")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = (
+            "/v1/owner/jobs/acme/downloads",
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
+            "/v1/owner/jobs/acme/downloads",
+            "/v1/owner/jobs/acme/downloads/3/cancel", "/v1/owner/jobs/acme/downloads/3/delete",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}

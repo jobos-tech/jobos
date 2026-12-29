@@ -550,13 +550,14 @@ class EveryAddress(PageCase):
         "search", "text", "changes", "settings",
         "variables", "usage",
         "pieces", "said",
-        "activity", "statements", "statements/1", "statements/1/source",
+        "activity", "statements", "statements/1", "statements/1/source", "downloads",
     ))}
     CHANGES = {
         f"{TASKS}/1/close", "/v1/owner/jobs/acme/settings",
         *(f"/v1/owner/jobs/acme/variables{what}" for what in ("", "/remove", "/value")),
         *(f"/v1/owner/jobs/acme/statements/{what}" for what in (
             "accept", "1/correct", "1/withdraw", "1/restore")),
+        *(f"/v1/owner/jobs/acme/downloads{what}" for what in ("", "/1/cancel", "/1/delete")),
     }
     PROOF = "/v1/owner/proof"
     """What asks nobody for a token: a program learns by it whether to send one."""
@@ -564,8 +565,8 @@ class EveryAddress(PageCase):
     def listed(self):
         """The method and the path of each, with an example for the parts that are left open."""
         found = re.findall(r"\b(GET|POST|PUT) +(/v1/owner/[^\s?]+)", app.__doc__)
-        return {(method, path.replace("<job>", "acme").replace("<id>", "1"))
-                for method, path in found}
+        return {(method, path.replace("<job>", "acme").replace("<id>", "1")
+                 .replace("<number>", "1")) for method, path in found}
 
     def test_every_address_of_the_owner_that_is_on_neither_list_is_refused_to_a_page_key(self):
         listed, through = self.listed(), set()

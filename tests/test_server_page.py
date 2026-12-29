@@ -130,6 +130,7 @@ class Tickets(unittest.TestCase):
                    "/v1/owner/jobs/acme/activity", "/v1/owner/jobs/acme/statements",
                    "/v1/owner/jobs/acme/statements/s_1",
                    "/v1/owner/jobs/acme/statements/s_1/source",
+                   "/v1/owner/jobs/acme/downloads",
                    ]
         self.assertEqual(len(page.READS), len(allowed))
         for path in allowed:
@@ -150,7 +151,8 @@ class Tickets(unittest.TestCase):
                      "/v1/owner/stop", "/v1/owner/page-ticket", "/v1/owner/jobs\n",
                      "/v1/owner/jobs/acme/timeline\n", "/v2/owner/jobs", "/v1/status",
                      "/v1/segments/v-20260314T101500.mkv", "/v1/pair", "/v1/leave",
-                     "/v1/owner/jobs/acme/variables/value"):
+                     "/v1/owner/jobs/acme/variables/value",
+                     "/v1/owner/jobs/acme/downloads/3", "/v1/owner/jobs/acme/downloads/3/cancel"):
             self.assertFalse(page.reads("GET", path), path)
 
 
