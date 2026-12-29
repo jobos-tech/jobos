@@ -87,9 +87,9 @@ method after the other. One pass asks in this order:
 4. `report`, and then `write_status` with what it answered.
 
 A writer has to be started when recording begins, for a new file after each full five minutes of
-the clock, and after it has ended by itself or stalled. When the recorder ends, it ends its
-writers, calls `close`, and asks for `report` and `write_status` once more, for the status that
-says that it has stopped.
+the clock where it is not in `lasting`, and after it has ended by itself or stalled. When the
+recorder ends, it ends its writers, calls `close`, and asks for `report` and `write_status` once
+more, for the status that says that it has stopped.
 
 A pass waits for every answer, so no method may take long. An exception from any of them ends the
 recorder.

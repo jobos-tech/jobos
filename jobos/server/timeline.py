@@ -24,12 +24,17 @@ FRAME_SECONDS = 30
 LATE_SECONDS = ring.LATE_SECONDS
 """A writer opens the file of a new period a few seconds after the period began: it waits for
 the next key frame, and what it writes has been on its way for a moment. With a key frame
-every five seconds, which is the recorder's default, that is up to five seconds and a moment;
-up to three were seen. The file of the period before goes on until then. So a segment that
-begins up to this long after the one before it ended still continues it, and the picture of a
-moment may be in a file that began in the period before, or in one whose name is this much
-later. A recorder whose settings put its key frames ten seconds apart or more can name a file
-later than this, and its recordings then read as stretches that end and begin anew."""
+every five seconds, which is the recorder's default, that is up to five seconds and a moment.
+On macOS the arithmetic gives up to seven where the screen goes still just then: a picture comes
+once a second from there on, so the key frame can be one late, and ffmpeg opens the file with
+the picture after it. Such a moment, made on purpose, had the content begin 5.9 seconds after
+the period and the file 6.9 seconds after it; a recorder's feeders had 5.2 at the most. The file
+of the period before goes on until then. So a segment that begins up to this long after the one
+before it ended still continues it, and the picture of a moment may be in a file that began in
+the period before, or in one whose name is this much later. A recorder whose settings put its
+key frames ten seconds apart or more can name a file later than this, by the arithmetic also
+with about nine on a Mac whose screen goes still, and its recordings then read as stretches that
+end and begin anew."""
 
 END_DIGITS = 12
 """The longest text that is read as the end of a recording. The last second that a segment's
