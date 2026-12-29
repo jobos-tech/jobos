@@ -175,8 +175,14 @@ class Menu:
         return _object(pairing.recorder_dir(self.dirs) / "status.json")
 
     def _front(self, now: float) -> dict:
-        """What was seen at the last look at the windows. Empty where nobody has looked lately."""
-        found = _asked(_object, self.dirs.state / "front" / "now.json", otherwise={})
+        """What was seen at the last look at the windows. Empty where nobody has looked lately.
+
+        The recorder's settings name the directory. Where they cannot be read, it is looked for at
+        the usual place, as the ring is (`pairing.ring_dir`)."""
+        from jobos.client import leave_out
+
+        state = _asked(leave_out.kept_in, self.dirs, otherwise=self.dirs.state)
+        found = _asked(_object, state / "front" / "now.json", otherwise={})
         at = found.get("at")
         fresh = isinstance(at, (int, float)) and abs(now - at) <= FRONT_SECONDS
         return found if fresh else {}

@@ -179,6 +179,31 @@ class Anew(Case):
         self.assertEqual(self.leave_out.asked, 2)
 
 
+class TheLastLook(Case):
+    """It lies where the recorder's settings say, because whoever looks at the windows goes by
+    them."""
+
+    def setUp(self):
+        super().setUp()
+        self.front_is(FIREFOX, "Firefox", left_out=["KeePassXC"], how="cut")
+
+    def test_it_is_read_in_the_directory_that_the_recorder_s_settings_name(self):
+        self.assertEqual(self.menu.shown().state, "left_out")
+        other = self.home / "another directory"
+        files.write_json(self.dirs.config / "recorder.json", {"state_dir": str(other)})
+        self.assertEqual(self.menu.shown().state, "recording")
+        self.assertNotIn("Leave out Firefox from now on", self.texts())
+        other.mkdir()
+        (self.dirs.state / "front").rename(other / "front")
+        self.assertEqual(self.menu.shown().state, "left_out")
+        self.assertIn("Leave out Firefox from now on", self.texts())
+
+    def test_settings_that_cannot_be_read_leave_it_at_its_usual_place(self):
+        """The recorder that runs has read them when it started."""
+        (self.dirs.config / "recorder.json").write_text("{", encoding="utf-8")
+        self.assertEqual(self.menu.shown().state, "left_out")
+
+
 class InFront(Case):
     """The item for the application in front."""
 

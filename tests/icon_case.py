@@ -25,6 +25,7 @@ import jobos.client
 import jobos.client.cli
 from jobos import files, paths
 from jobos.client import describe, pairing
+from jobos.client.recorder import supervisor
 
 NOW = time.mktime((2026, 3, 14, 14, 15, 10, 0, 0, -1))
 """A quarter past two in the afternoon by this computer's clock, wherever it stands."""
@@ -100,6 +101,9 @@ class LeaveOut(types.ModuleType):
         if left == [self.added, self.brought]:
             raise ValueError(f"nothing with the name {name} is on the list")
         self.added, self.brought = left
+
+    def kept_in(self, dirs):
+        return Path(supervisor.load_config(dirs.config / "recorder.json")["state_dir"])
 
     def how(self, dirs):
         self.asked += 1
