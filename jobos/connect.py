@@ -34,6 +34,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
@@ -411,32 +412,67 @@ def _capital(text: str) -> str:
 
 # -- the files of the agents -----------------------------------------------------------------
 
-def _text(file: Path) -> str:
-    """The text of the file, and an empty one where there is none."""
+EMPTY_SECONDS = 1.0
+"""How long an empty file may be one that its program is writing: such a program can empty the file
+first and fill it afterward."""
+
+TRIES = 5
+"""How often a change is made anew because the file was written meanwhile."""
+
+
+def _bytes(file: Path) -> bytes | None:
+    """What the file holds. None where there is none."""
     try:
-        return files.patiently(file.read_bytes).decode("utf-8")
+        return files.patiently(file.read_bytes)
     except FileNotFoundError:
-        return ""
+        return None
+
+
+def _whole(file: Path) -> bytes | None:
+    """The same, and for an empty file what stands in it as soon as its program has filled it. One
+    that stays empty is an empty one."""
+    until = time.monotonic() + EMPTY_SECONDS
+    while (found := _bytes(file)) == b"" and time.monotonic() < until:
+        time.sleep(0.05)
+    return found
+
+
+def _decoded(found: bytes | None) -> str:
+    try:
+        return (found or b"").decode("utf-8")
     except UnicodeDecodeError:
         raise Unexpected("it is not text in UTF-8") from None
+
+
+def _text(file: Path) -> str:
+    """The text of the file, and an empty one where there is none."""
+    return _decoded(_whole(file))
 
 
 def _change(file: Path, change: Callable[[str], str]) -> None:
     """Put what `change` makes of the file's text in its place, in one step and with the rights that
     the file has. A new one is for the person alone, because such settings can hold keys. What a
-    link leads to is changed, and the link stays."""
+    link leads to is changed, and the link stays.
+
+    The program that the file belongs to can write it at the same moment. What it has written since
+    the file was read is not replaced: the change is made anew from there. Raises `NotDone` where
+    that does not end."""
     there = Path(os.path.realpath(file))
-    text = _text(there)
-    mark = "\ufeff" if text.startswith("\ufeff") else ""
-    changed = mark + change(text.removeprefix(mark))
-    if changed == text:
-        return
-    mode = 0o600
-    if there.exists():
-        if not os.access(there, os.W_OK):       # which would not keep it from being replaced
-            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(file))
-        mode = stat.S_IMODE(there.stat().st_mode)
-    files.write_atomic(there, changed, mode=mode)
+    for _ in range(TRIES):
+        was = _whole(there)
+        text = _decoded(was)
+        mark = "\ufeff" if text.startswith("\ufeff") else ""
+        changed = mark + change(text.removeprefix(mark))
+        if changed == text:
+            return
+        mode = 0o600
+        if was is not None:
+            if not os.access(there, os.W_OK):       # which would not keep it from being replaced
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(file))
+            mode = stat.S_IMODE(there.stat().st_mode)
+        if files.write_atomic(there, changed, mode=mode, still=lambda: _bytes(there) == was):
+            return
+    raise NotDone(f"Another program goes on writing {file}. Try it again later.")
 
 
 # -- what JobOS has entered ------------------------------------------------------------------

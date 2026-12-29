@@ -1,12 +1,14 @@
 """`jobos connect` and `jobos disconnect`: a job goes into the settings of an AI agent and out of
 them again, and nothing else in them changes."""
 
+import functools
 import json
 import os
 import shutil
 import stat
 import sys
 import tempfile
+import threading
 import tomllib
 import unittest
 from pathlib import Path
@@ -830,6 +832,75 @@ class Files(Account):
         self.assertTrue(self.file("cursor").read_bytes().startswith(b"\xef\xbb\xbf{"))
         self.jobos("disconnect", "acme", "cursor")
         self.assertEqual(self.file("cursor").read_bytes(), marked)
+
+    def test_a_file_that_its_program_has_just_emptied_is_not_taken_for_an_empty_one(self):
+        """A program that writes its settings in place empties the file and then fills it."""
+        self.has(*self.AGENTS)
+        for agent in self.AGENTS:
+            with self.subTest(agent=agent):
+                self.file(agent).write_bytes(b"")
+                fills = threading.Timer(0.2, self.file(agent).write_bytes,
+                                        [SETTINGS[agent].encode("utf-8")])
+                fills.start()
+                self.connected(agent)
+                fills.join()
+                self.assertEqual({*self.servers(agent)},
+                                 {*json.loads(SETTINGS[agent])["mcpServers"], "jobos-acme"})
+
+    def test_a_file_that_stays_empty_is_an_empty_one(self):
+        self.has("cursor")
+        self.file("cursor").write_bytes(b"")
+        with mock.patch.object(connect, "EMPTY_SECONDS", 0.1):
+            self.connected("cursor")
+        self.assertEqual([*self.servers("cursor")], ["jobos-acme"])
+
+    def meanwhile(self, *acts):
+        """The agent does one of these each time, after JobOS has read the settings and before it
+        has put its own change in their place."""
+        acts = iter(acts)
+        for name in ("put", "drop"):
+            change = getattr(jsontext, name)
+
+            def changed(text, *rest, change=change):
+                made = change(text, *rest)
+                next(acts, lambda: None)()
+                return made
+
+            self.enterContext(mock.patch.object(jsontext, name, changed))
+
+    def test_what_its_program_writes_meanwhile_is_not_replaced(self):
+        for word in ("connect", "disconnect"):
+            with self.subTest(word):
+                self.has("cursor")
+                if word == "disconnect":
+                    self.connected("cursor")
+                now = self.text("cursor").replace('"files"', '"mail"').encode("utf-8")
+                fills = threading.Timer(0.2, self.file("cursor").write_bytes, [now])
+
+                def writes(empties=self.file("cursor").write_bytes, fills=fills):
+                    empties(b"")
+                    fills.start()
+
+                self.meanwhile(writes)
+                status, _, err = self.jobos(word, "acme", "cursor",
+                                            *(["--yes"] if word == "connect" else []))
+                fills.join()
+                self.assertEqual((status, err), (0, ""))
+                self.assertEqual({*self.servers("cursor")},
+                                 {"mail"} | ({"jobos-acme"} if word == "connect" else set()))
+
+    def test_a_file_that_is_written_again_and_again_is_left_to_its_program(self):
+        self.has("cursor")
+        texts = [SETTINGS["cursor"].encode("utf-8") + b" " * count for count in range(1, 50)]
+        self.meanwhile(*(functools.partial(self.file("cursor").write_bytes, text)
+                         for text in texts))
+        status, _, err = self.jobos("connect", "acme", "cursor", "--yes")
+        self.assertEqual(status, 1)
+        self.assertIn(f"Another program goes on writing {self.file('cursor')}. Try it again later.",
+                      err)
+        self.assertEqual(self.file("cursor").read_bytes(), texts[connect.TRIES - 1])
+        self.assertEqual(os.listdir(self.file("cursor").parent), ["mcp.json"])
+        self.assertEqual(self.noted(), [])
 
 
 class TheList(Account):

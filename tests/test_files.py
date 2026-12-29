@@ -43,6 +43,25 @@ class AtomicFiles(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "two")
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["value.txt"])
 
+    def test_a_file_that_is_no_longer_the_same_is_not_replaced(self):
+        target = self.dir / "value.txt"
+        self.assertIs(files.write_atomic(target, "one", still=lambda: not target.exists()), True)
+        self.assertIs(files.write_atomic(target, "two", still=lambda: not target.exists()), False)
+        self.assertEqual(target.read_text(encoding="utf-8"), "one")
+        self.assertEqual([p.name for p in self.dir.iterdir()], ["value.txt"])
+
+    def test_that_is_asked_again_before_each_further_try(self):
+        """Windows refuses while another program has the file open, which may be writing it."""
+        target = self.dir / "value.txt"
+        files.write_atomic(target, "one")
+        same = iter([True, False])
+        with mock.patch.object(files, "WINDOWS", True), \
+                mock.patch.object(files.time, "sleep"), \
+                mock.patch.object(files.os, "replace", side_effect=PermissionError):
+            self.assertIs(files.write_atomic(target, "two", still=lambda: next(same)), False)
+        self.assertEqual(target.read_text(encoding="utf-8"), "one")
+        self.assertEqual([p.name for p in self.dir.iterdir()], ["value.txt"])
+
     @unittest.skipUnless(os.name == "posix", "mode bits are a POSIX matter")
     def test_private_file_is_readable_by_its_owner_alone(self):
         target = self.dir / "token"
