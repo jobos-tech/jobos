@@ -114,7 +114,7 @@ class Menu:
         try:
             action(*arguments)
         except (OSError, ValueError) as error:
-            self.say(title, _refusal(error))
+            self.say(title, _sentences(_refusal(error)))
 
     def _begin(self, key: str) -> None:
         """Start the program of a click. While that of an earlier click on the same item is at
@@ -402,7 +402,7 @@ def _word(key: str, status: int, out: str, err: str) -> tuple[str, str] | None:
     """The title and the text that are said once the program of a click has ended: what the command
     itself printed. None where nothing is said, because the person sees what came of the click."""
     what = key.partition(" ")[0]
-    trouble = " ".join(line.removeprefix("jobos: ") for line in err.splitlines())
+    trouble = _sentences(err)
     if what == "delete":
         lines = out.splitlines()
         # What it was about to do stands before these lines, and what stays as it was behind them.
@@ -460,6 +460,20 @@ def _in_one_sentence(came: list[str]) -> str:
     where = "here and on the server" if any("server" in line for line in came) else "here"
     return (f"Deleted: what was recorded from {min(begins, key=by_time)} to "
             f"{max(ends, key=by_time)}, {where}{''.join(more)}.")
+
+
+def _sentences(error: str) -> str:
+    """The lines of an error, each as a sentence with a capital at its beginning and a full stop at
+    its end. It has neither where a command prints it, behind the command's own name. A name such
+    as macOS, a path, an address and a command in backticks stay as they are."""
+    said = []
+    for line in filter(None, map(str.strip, error.splitlines())):
+        line = line.removeprefix("jobos: ")
+        first = line.partition(" ")[0]
+        if first.isalpha() and first.islower():
+            line = first.capitalize() + line[len(first):]
+        said.append(line if line.endswith((".", ":")) else f"{line}.")
+    return " ".join(said)
 
 
 def _refusal(error: Exception) -> str:

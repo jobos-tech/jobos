@@ -28,7 +28,7 @@ from tests.test_icon_watch import Clock
 T0 = support.T0
 
 DENIED = PermissionError(13, "Permission denied", "/home/you/a-file")
-REFUSED = "/home/you/a-file cannot be used: Permission denied"
+REFUSED = "/home/you/a-file cannot be used: Permission denied."
 
 
 class Program:
@@ -114,7 +114,7 @@ class AtOnce(Case):
                 ("pause 300", pairing, "pause", DENIED, "JobOS is not paused", REFUSED),
                 ("resume", files, "remove", DENIED, "JobOS is still paused", REFUSED),
                 (f"leave-out {FIREFOX}", leave_out, "add", damaged,
-                 "JobOS still records Firefox", "the list is damaged"),
+                 "JobOS still records Firefox", "The list is damaged."),
                 (f"record {SIGNAL}", leave_out, "remove", DENIED,
                  "JobOS still leaves out Signal", REFUSED)):
             with self.subTest(key), mock.patch.object(module, function, side_effect=error):
@@ -208,10 +208,29 @@ class OfItsOwn(Case):
                 self.offers(text)
                 self.click(text)
                 self.started[-1].ends(1, out="The entry is installed.\n",
-                                      err="jobos: ffmpeg is not found.\r\nInstall it first.\n")
+                                      err="jobos: cannot find ffmpeg: install it\r\n"
+                                          "The recorder starts once that is corrected.\n")
                 self.menu.shown()
                 self.menu.shown()
-                self.assertEqual(self.said, [(title, "ffmpeg is not found. Install it first.")])
+                self.assertEqual(self.said, [(title, "Cannot find ffmpeg: install it. The "
+                                                     "recorder starts once that is corrected.")])
+
+    def test_only_a_plain_word_gets_a_capital_and_no_line_a_second_stop(self):
+        """A command prints its error behind its own name, so it begins small there."""
+        for line, said in (
+                ("the server does not answer", "The server does not answer."),
+                ("no browser could be started. `jobos server page` prints an address",
+                 "No browser could be started. `jobos server page` prints an address."),
+                ("macOS did not open it.", "macOS did not open it."),
+                ("`jobos server run` starts one", "`jobos server run` starts one."),
+                ("http://127.0.0.1:8760 does not answer", "http://127.0.0.1:8760 does not answer."),
+                ("there it says:\n\n  disk full", "There it says: Disk full.")):
+            with self.subTest(line):
+                self.said.clear()
+                self.click("Open the page of today")
+                self.started[-1].ends(1, err=f"jobos: {line}\n")
+                self.menu.shown()
+                self.assertEqual(self.said, [("JobOS could not open the page", said)])
 
     def test_a_program_that_was_ended_without_a_word_is_said_all_the_same(self):
         self.click("Delete the last 5 minutes")
@@ -465,7 +484,7 @@ class ThePage(case.Computer):
                                           side_effect=StoreError("records", "damaged")),
                  "damaged"),
                 ("a file that is refused", mock.patch("jobos.server.run.owner_token",
-                                                      side_effect=DENIED), REFUSED),
+                                                      side_effect=DENIED), REFUSED[:-1]),
                 ("no browser", mock.patch("webbrowser.open", return_value=False),
                  "no browser could be started. `jobos server page` prints an address to open in "
                  "one")):
