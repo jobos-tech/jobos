@@ -19,12 +19,12 @@ from pathlib import Path
 SECONDS = {
     "test_macos_sign": 200,
     "test_reader_chromeuse": 146,
-    "test_install_scripts": 97,
     "test_accounts": 93,
     "test_macos_sign_build": 87,
     "test_macos_permissions": 50,
     "test_page_search_browser": 49,
     "test_server_transcribe": 48,
+    "test_install_scripts": 45,
     "test_page_stretch_browser": 40,
     "test_recorder_ring_away": 40,
     "test_care_agents_remove": 36,

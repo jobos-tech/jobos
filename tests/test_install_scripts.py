@@ -138,10 +138,10 @@ command line tools, unless it is the call that fails.
 Every answer is written in UTF-8, whatever the encoding of the console is, as uv writes its own
 on every system. STAND_IN_NOTICE is what stands before the name of a directory in uv's answer.
 """
+# A script starts hundreds of these. So only what every Python has loaded is used, but where a
+# file is copied or a directory is deleted.
 import os
-import shutil
 import sys
-from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 name, words = sys.argv[1], sys.argv[2:]
@@ -158,39 +158,48 @@ if fails and call.startswith(fails):
         print("a line from before the failure")
     print(f"the stand-in for {name} fails", file=sys.stderr)
     sys.exit(3)
-tool = Path(os.environ["STAND_IN_TOOLS"]) / "jobos"
-damaged = (tool / "damaged").exists()
-installed = tool / "commit"
+tool = os.path.join(os.environ["STAND_IN_TOOLS"], "jobos")
+damaged = os.path.exists(os.path.join(tool, "damaged"))
+installed = os.path.join(tool, "commit")
 holds = os.environ.get("STAND_IN_SOURCE_HOLDS", "")
 anew = any(words[at:at + 2] == ["--reinstall-package", "jobos"] for at in range(len(words)))
+
+
+def install():
+    with open(installed, "w", encoding="utf-8") as commit:
+        commit.write(holds)
+
+
 if name in ("curl", "wget"):
     # What was fetched is uv's installer, for a shell: it starts this program as one.
-    print('"$STAND_IN_PYTHON" "$STAND_IN_PROGRAM" installer')
+    print('"$STAND_IN_PYTHON" -I -S "$STAND_IN_PROGRAM" installer')
 elif name == "installer":
     # It brings what is staged, if it is told where to; otherwise it installs nothing.
     target = os.environ.get("STAND_IN_INSTALLS_TO")
     if target:
-        Path(target).mkdir(parents=True, exist_ok=True)
-        for program in Path(os.environ["STAND_IN_STAGED"]).iterdir():
-            shutil.copy2(program, Path(target) / program.name)
+        import shutil
+        os.makedirs(target, exist_ok=True)
+        for program in os.scandir(os.environ["STAND_IN_STAGED"]):
+            shutil.copy2(program.path, os.path.join(target, program.name))
 elif words[:2] == ["tool", "dir"]:
     print(os.environ.get("STAND_IN_NOTICE", "")
           + os.environ["STAND_IN_TOOL_BIN" if "--bin" in words else "STAND_IN_TOOLS"])
 elif words[:2] == ["tool", "upgrade"]:
-    if damaged or not tool.is_dir():
+    if damaged or not os.path.isdir(tool):
         sys.exit("error: Failed to upgrade jobos")
     if anew:
-        installed.write_text(holds, encoding="utf-8")
+        install()
         print("Modified jobos environment")
     print("Nothing to upgrade")
 elif words[:2] == ["tool", "install"]:
     if damaged and "--force" not in words:
         sys.exit("error: Invalid environment: missing Python executable")
     if "--force" in words:
+        import shutil
         shutil.rmtree(tool, ignore_errors=True)
-    if anew or not tool.is_dir():
-        tool.mkdir(parents=True, exist_ok=True)
-        installed.write_text(holds, encoding="utf-8")
+    if anew or not os.path.isdir(tool):
+        os.makedirs(tool, exist_ok=True)
+        install()
     print("Installed 1 executable: jobos")
 elif name == "cmd":
     print("a line that is the answer to no question")
@@ -201,7 +210,10 @@ elif name == "xcode-select":
 elif name == "jobos":
     if damaged:
         sys.exit("error: this stand-in is the command of a damaged environment")
-    commit = installed.read_text(encoding="utf-8") if installed.exists() else ""
+    commit = ""
+    if os.path.exists(installed):
+        with open(installed, encoding="utf-8") as file:
+            commit = file.read()
     print("jobos 0.0.1" + (f" ({commit})" if commit else ""))
 '''
 
@@ -266,12 +278,12 @@ class Stage(unittest.TestCase):
         noted = noted or name
         if WINDOWS:
             path = directory / f"{name}.cmd"
-            path.write_text(f'@"{sys.executable}" "{self.program}" {noted} %*\n',
+            path.write_text(f'@"{sys.executable}" -I -S "{self.program}" {noted} %*\n',
                             encoding="mbcs")
         else:
             path = directory / name
-            path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{self.program}" {noted} "$@"\n',
-                            encoding="utf-8")
+            path.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I -S "{self.program}" {noted} '
+                            '"$@"\n', encoding="utf-8")
             path.chmod(0o755)
         return path
 
