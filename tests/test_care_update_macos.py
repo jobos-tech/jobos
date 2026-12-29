@@ -30,6 +30,10 @@ STAYS = ("The application JobOS, through which the recorder works, is built agai
 
 ALLOWED = ("macOS lets JobOS record the screen, the sound the Mac plays and the microphone.\n")
 
+NO_RESTART = (
+    " Do not restart the Mac before these questions are answered: a restart while macOS asks about "
+    "the microphone counts as Don't Allow, and macOS does not ask about it again.\n")
+
 NOTHING = (
     "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "
     "Somebody at the Mac has to answer macOS's questions about JobOS: for the microphone (choose "
@@ -37,7 +41,7 @@ NOTHING = (
     "give the password of the account), and then whether JobOS is to be quit and opened again "
     "(choose Later, because JobOS needs no new start). The recording begins by itself a few "
     "seconds after the last answer. Where it does not, `jobos client allow` at the Mac has macOS "
-    "ask again.\n")
+    "ask again." + NO_RESTART)
 
 
 ASK = (
@@ -46,7 +50,7 @@ ASK = (
     "Allow), for the screen (choose Open System Settings, turn JobOS on in the list there and "
     "give the password of the account), and then whether JobOS is to be quit and opened again "
     "(choose Later, because JobOS needs no new start). The recording begins by itself a few "
-    "seconds after the last answer.\n")
+    "seconds after the last answer." + NO_RESTART)
 """Where the command itself has asked nothing."""
 
 
@@ -166,7 +170,7 @@ class TheQuestion(OnAMac):
         self.ends("client")
         self.mac.change(allows=[])
         code, _, err = self.run_command("--finish")
-        self.assertEqual((code, err), (1, f"{client_cli.MACOS_REFUSES}\n"))
+        self.assertEqual((code, err), (1, f"{client_cli.MACOS_REFUSES}{NO_RESTART}"))
 
     def test_a_step_that_failed_is_said_before_the_question_and_keeps_its_journal(self):
         self.mac.change(allows=[])

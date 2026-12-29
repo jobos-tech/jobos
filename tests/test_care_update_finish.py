@@ -16,6 +16,7 @@ from jobos.client import cli as client_cli
 from jobos.client.recorder import macos, macos_build
 from jobos.server import run, store
 from tests.care_update_support import NEW, OLD, SYSTEMS, Computer
+from tests.test_autostart_windows_switch import OFF
 from tests.test_recorder_macos_build import Tools, with_a_shell
 
 BOTH = ["end server", "end client", "start client", "start server"]
@@ -143,9 +144,45 @@ class EndsAndStarts(Finishing):
         self.entry("client", text="[Unit]\nDescription=an older text\n", switched_on=False)
         self.starts("client")
         self.first_half()
-        self.finish()
+        self.assertIn("\nThe recorder does not start when you log in: its entry is switched off. "
+                      "`jobos client autostart on` switches it on again.\n", self.finish())
         self.assertEqual(self.events, ["end client", "reload", "start client"])
         self.assertEqual(self.enabled, set(), "the unit was enabled")
+
+    def test_a_role_that_was_started_again_and_that_the_next_login_does_not_start_is_named(self):
+        """Behind the sentence that it was started, and of that role alone."""
+        noun = {"server": "server", "client": "recorder"}
+        listed = {"server": "python.exe", "client": "JobOS"}
+        """What macOS lists: the program of the entry, which for the recorder is the application."""
+        why = {"linux": "its entry is switched off. `jobos {role} autostart on` switches it on "
+                        "again.",
+               "darwin": "{listed} is switched off in System Settings, under General, Login "
+                         "Items. Switch it on there.",
+               "win32": "it is switched off in Windows' settings, under Apps, Startup, where "
+                        "Windows lists it as \"Python\". `jobos {role} autostart on` switches it "
+                        "on again."}
+        for system in SYSTEMS:
+            for off in (["server"], ["client"], ["server", "client"]):
+                with self.on(system), self.subTest(off=off):
+                    self.updated()
+                    for role in off:
+                        self.enabled.discard(role)
+                        self.registry.keys.setdefault(autostart.APPROVED_KEY, {})[
+                            f"JobOS {role}"] = OFF
+                    out = self.finish()
+                    said = "".join(
+                        f"The {noun[role]} does not start when you log in: "
+                        f"{why[system].format(role=role, listed=listed[role])}\n" for role in off)
+                    self.assertIn(f" seconds after its start).\n{said}Up to date already: ", out)
+                    self.assertEqual(out.count("does not start"), len(off))
+                    self.forget()
+
+    def test_of_a_role_that_was_not_started_again_that_is_not_said(self):
+        self.updated()
+        self.enabled.clear()
+        self.starts("client", by="hand", jobos=NEW)
+        self.ends("server")
+        self.assertNotIn("does not start", self.finish())
 
     def test_where_there_was_no_entry_there_is_none_afterward(self):
         for system in SYSTEMS:

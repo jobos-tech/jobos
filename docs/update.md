@@ -43,7 +43,8 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
   `jobos update --finish` starts the icon again later.
 - An entry that is not as the newer JobOS writes it is written anew, also where you have changed it
   yourself, and macOS then shows a notice that JobOS or its Python can run in the background, which
-  wants no answer. One that you have switched off stays off.
+  wants no answer. One that you have switched off stays off, and where its server or recorder was
+  started again, the command says that the next login does not start it.
 - On macOS the helper application is built again unless JobOS has noted that it was made from the
   sources of the installed version. Only an update makes that note, so the first one builds the
   application also where nothing in it has changed. The build takes about a minute. The recorder is

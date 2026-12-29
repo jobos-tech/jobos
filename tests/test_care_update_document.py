@@ -72,7 +72,8 @@ class Document(Computer):
             "An entry that is not as the newer JobOS writes it is written anew, also where you "
             "have changed it yourself, and macOS then shows a notice that JobOS or its Python can "
             "run in the background, which wants no answer. One that you have switched off stays "
-            "off.",
+            "off, and where its server or recorder was started again, the command says that the "
+            "next login does not start it.",
             flat(self.guide))
 
     def test_what_the_trials_found_as_before_and_what_not(self):

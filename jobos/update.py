@@ -414,6 +414,11 @@ an agent away from the Mac: where this command has had macOS ask, and where it h
 second case no question need stand on the screen, so the first step there is the command that
 asks."""
 
+NO_RESTART = ("Do not restart the Mac before these questions are answered: a restart while macOS "
+              "asks about the microphone counts as Don't Allow, and macOS does not ask about it "
+              "again.")
+"""What stands behind those words, and behind the ones for a Mac on which no recorder runs."""
+
 
 def _joined(words: list[str]) -> str:
     """`a`, `a and b` or `a, b and c`."""
@@ -887,7 +892,7 @@ class _Finish:
         if refused:
             sys.stdout.flush()
             print(client_cli.MACOS_REFUSES if not autostart.runs("client") else
-                  ANSWER_MACOS if asked else ASK_MACOS, file=sys.stderr, flush=True)
+                  ANSWER_MACOS if asked else ASK_MACOS, NO_RESTART, file=sys.stderr, flush=True)
             return 1
         # Somebody whose output goes into a file would not see what the command waits for.
         if status == 0 and client_cli._at_a_terminal() and sys.stdout.isatty():
@@ -1146,9 +1151,9 @@ class _Finish:
             print(f"JobOS has an icon now. It {NOT_THERE}")
 
     def say_roles(self, gaps: dict[str, float | None], kept: bool) -> None:
-        """Say which roles were started again, and of each that a person started and that is not
-        known to run from the installed JobOS how it is started again. `kept` is whether macOS keeps
-        the recorder from the screen."""
+        """Say which roles were started again, and which of those the next login does not start. Of
+        each that a person started and that is not known to run from the installed JobOS, say how
+        it is started again. `kept` is whether macOS keeps the recorder from the screen."""
         started = [role for role, gap in gaps.items() if gap is not None]
         started.sort(key=list(_NOUN).index)
         if started:
@@ -1163,6 +1168,13 @@ class _Finish:
                    f"{server_cli._ago(gaps['client'])}{then})")
             print(f"{who} {'were' if len(started) > 1 else 'was'} started again from the "
                   f"installed JobOS{gap}.")
+        for role in started:
+            if not _starts_at_login(role):
+                # macOS and Windows say where a person has switched it off, and systemd does not.
+                off = autostart._switched_off(autostart._way(role))
+                print(f"The {_NOUN[role]} does not start when you log in: "
+                      + (off or f"its entry is switched off. `{autostart._switch(role)} on` "
+                                "switches it on again."))
         for role, state in self.found.roles.items():
             if not state.runs or state.other:
                 continue

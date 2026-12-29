@@ -148,6 +148,12 @@ class EndsAndStarts(WithAnIcon):
         self.assertEqual((self.events, self.roles), (ALL[:3], {}))
         self.assertEqual(set(self.journal()["ends"]), {"server", "client", "icon"})
 
+    def test_one_that_the_next_login_does_not_start_is_named_with_its_own_command(self):
+        self.updated()
+        self.enabled.discard("icon")
+        self.assertIn("\nThe icon does not start when you log in: its entry is switched off. "
+                      "`jobos client icon on` switches it on again.\n", self.finish())
+
     def test_one_of_the_installed_jobos_is_left(self):
         for system in SYSTEMS:
             with self.on(system):
