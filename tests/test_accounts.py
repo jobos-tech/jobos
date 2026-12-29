@@ -1528,13 +1528,14 @@ class APage(Signing):
         still, take_away = [], accounts._Hermes.take_away
 
         def takes_away(asked, *words, **more):
-            still.extend([*(alive(pid) for pid in self.started()), asked.gone()])
+            self.is_gone(*self.started())       # a program that was killed can take a moment to go
+            still.append(asked.gone())
             return take_away(asked, *words, **more)
 
         with mock.patch.object(accounts._Hermes, "take_away", takes_away), \
                 self.assertRaises(accounts.Stopped):
             self.sign_in(gone=lambda: self.is_waiting("-z"))
-        self.assertEqual((still, self.world.settings()), ([False, False, False], {}))
+        self.assertEqual((still, self.world.settings()), ([False], {}))
 
     def test_an_error_that_nobody_expected_takes_back_what_was_written(self):
         self.world.approve()
