@@ -11,7 +11,8 @@ The screen feeder writes NV12 pictures to its standard output, each with its tim
 the sound feeder 16-bit stereo samples at 48 kHz. While a window of an application can be seen that
 the person has left out of the recording, a plain picture takes the place of each one that the
 screen feeder reads. The directory FRONT has the list of those applications
-(`jobos.client.recorder.front`).
+(`jobos.client.recorder.front`). The sound feeder also looks every two seconds which programs use
+the sound, by which the recorder knows the end of a call (`jobos.client.recorder.calls_windows`).
 
 ffmpeg's `ddagrab` reads the screen through Desktop Duplication, which hands over a picture only
 when the screen has changed. The screen feeder writes the last picture again meanwhile, so a
@@ -50,7 +51,7 @@ from ctypes import POINTER, byref, c_int, c_int64, c_uint32, c_ushort, c_void_p,
 from pathlib import Path
 
 from jobos.client import recorder
-from jobos.client.recorder import shared
+from jobos.client.recorder import calls, shared
 from jobos.client.recorder.shared import CANNOT_GRAB, NO_PICTURE, QUALITY, RATE, feed_screen
 
 WINDOWS = sys.platform == "win32"
@@ -293,6 +294,7 @@ class Capture(shared.Capture):
         self.fed = False            # whether this run has started a screen feeder yet
         self.misses = self.failures = 0
         self.closed = threading.Event()
+        self.users = calls.Handed.of_recorder(cfg["state_dir"])
         self.claim()
         own_job()
         # Windows tells only a program with a window that the person signs out or that the
@@ -420,6 +422,13 @@ class Capture(shared.Capture):
         return recorder.helper("windows", "screen", os.path.join(self.cfg["state_dir"], "front"),
                                self.cfg["ffmpeg"], width, height, turn, self.cfg["fps"],
                                self.grabber, *first, python=python)
+
+    def set_environment(self, env):
+        self.users.give(env)
+
+    def sound_users(self):
+        """As the feeder of the sound has seen them (`calls_windows`)."""
+        return self.users.read()
 
     def feeder_exit(self, code, writer="video"):
         """The video writer ended by itself, and its feeder with `code`.
@@ -617,7 +626,9 @@ class Side(shared.Samples):
 
 def feed_sound(out) -> int:
     """Write both sides of the sound to `out` until the reader is gone or the computer has
-    slept."""
+    slept, and tell the recorder every two seconds who else uses the sound."""
+    from jobos.client.recorder import calls_windows     # which uses this module itself
+
     ole = dll("ole32")
     ole.CoInitializeEx(None, 0)         # COINIT_MULTITHREADED
     enumerator = c_void_p()
@@ -626,10 +637,19 @@ def feed_sound(out) -> int:
                                 byref(GUID(ENUMERATOR[1])), byref(enumerator))
     if code:
         raise ctypes.WinError(code)
+    users = calls.Handed.of_feeder(os.environ)
+
+    def look():
+        try:
+            users.write(*calls_windows.users(enumerator))
+        except OSError:
+            pass        # nothing is known now, and the file gets old
+
     # Windows plays a call on the default device and records it from the default device for
     # communications.
     shared.interleave([Side(enumerator, RENDER, CONSOLE),
-                       Side(enumerator, RECORD, COMMUNICATIONS)], out)
+                       Side(enumerator, RECORD, COMMUNICATIONS)], out,
+                      **({"look": look} if users else {}))
     return 0
 
 

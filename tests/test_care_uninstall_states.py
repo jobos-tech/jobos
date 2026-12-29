@@ -201,9 +201,9 @@ CONFIG = {"server.json": SETTING, "owner-token": SETTING, "agents.json": SETTING
           "reader.json": PAIRING}
 
 FRONT = {"config": {"leave-out.json": SETTING, "front/list.json": MINE},
-         "state": {**dict.fromkeys(("front/list.json", "front/now.json", "front/icon.json",
-                                    "front/icon.lock", "icon.log", "icon.log.1", "icon.log.pid"),
-                                   WORKING),
+         "state": {**dict.fromkeys(("front/list.json", "front/now.json", "front/sound.json",
+                                    "front/icon.json", "front/icon.lock", "icon.log",
+                                    "icon.log.1", "icon.log.pid"), WORKING),
                    "leave-out.json": MINE, "front/mine.txt": MINE}}
 """What came with the list of the applications that are left out and with the icon, and beside it
 files of the person's under the same names in another place. `State.later` decides which are there,

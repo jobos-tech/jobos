@@ -383,7 +383,8 @@ class Capture:
 
 # The sound feeder.
 
-def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0):
+def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0,
+               look=lambda: None):
     """Write the two `sides` to `out` as one stereo stream of 16-bit samples that keeps to the
     clock, until the reader is gone or the computer has slept.
 
@@ -392,6 +393,9 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
     when that has changed; `Samples` is the base for one. A side that has fewer samples than
     are due is filled up with silence: it has no device, or its device delivers nothing while
     nothing plays.
+
+    `look` is called every `follow_every` seconds too. It sees who else uses the sound (`calls`),
+    and may take as long as the devices can wait to be read, which is a second.
     """
     start = last = clock()
     follow_at, sent = start, 0
@@ -405,6 +409,7 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
             follow_at = now + follow_every
             for side in sides:
                 side.follow()
+            look()
         for side in sides:
             side.read()
         # The stream runs 100 ms behind the clock, so that samples a device delivers late

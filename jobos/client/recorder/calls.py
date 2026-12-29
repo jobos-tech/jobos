@@ -9,14 +9,21 @@ is closed then, which sends the last words, and the server takes no pause for th
 (`jobos.server.records`).
 
 Two times are all that goes on from here. What stands for a program is compared with what stood for
-it at the look before, stays in the memory of the recorder, and is written down nowhere.
+it at the look before, and its name is written down nowhere. Where a feeder has the look, which is a
+process of its own, it hands on what cannot be read as a name (`Handed`).
 """
 
 from __future__ import annotations
 
+import hmac
 import math
-from collections.abc import Collection, Hashable
+import secrets
+import time
+from collections.abc import Collection, Hashable, Mapping, MutableMapping
 from dataclasses import dataclass
+from pathlib import Path
+
+from jobos.client.recorder import shared
 
 LOOK_SECONDS = 2
 """From one look to the next. The end of a call is known a few seconds after it, and that is as good
@@ -37,8 +44,8 @@ which nobody else says a word there are few in a call to which somebody only lis
 
 ALONE_SECONDS = 600
 """A program that holds the microphone and has had no sound open for so long is in no call. The
-program of a call keeps its sound open while nobody speaks. A page that was left open in a room where
-nobody is any more does not, nor does a program that takes dictation and gave a signal once."""
+program of a call keeps its sound open while nobody speaks. A page that was left open in a room
+where nobody is any more does not, nor does a program that takes dictation and gave a signal once."""
 
 PLAYS_ON_SECONDS = 120
 """And it has ended the call so long after it let go of the microphone, whatever it plays. A browser
@@ -157,3 +164,68 @@ class Calls:
         if self.since is None or self.goes_on() and t - self.at > STALE_SECONDS:
             return {}
         return {"since": int(self.since), "ended": None if self.ended is None else int(self.ended)}
+
+
+KEEP_SECONDS = 10
+"""How often a feeder writes down what it found although it is the same as before."""
+
+FRESH_SECONDS = 20
+"""The age from which on that says nothing about the present."""
+
+
+class Handed:
+    """What a feeder finds, on its way to the recorder: the file `front/sound.json` in the state
+    directory, with who listens and who plays.
+
+    A program stands there as a digest that is made with a key. The recorder thinks the key up when
+    it starts and gives it to its feeders in their environment, so a program is the same in each of
+    them. Once the recorder has ended nobody has the key, and nothing tells which program it was.
+    """
+
+    FILE, KEY = "JOBOS_SOUND_USERS", "JOBOS_SOUND_KEY"
+
+    def __init__(self, path: Path | str, key: str) -> None:
+        self.path, self.key = Path(path), key
+        self.written: list[list[str]] = []      # what the file has, as this feeder wrote it
+        self.at = -math.inf                     # and when
+
+    @classmethod
+    def of_recorder(cls, state_dir: Path | str) -> Handed:
+        path = Path(state_dir, "front", "sound.json")
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return cls(path, secrets.token_hex(16))
+
+    @classmethod
+    def of_feeder(cls, env: Mapping[str, str]) -> Handed | None:
+        """As the environment of a feeder says it. None for one that no recorder has started."""
+        return cls(env[cls.FILE], env[cls.KEY]) if cls.FILE in env and cls.KEY in env else None
+
+    def give(self, env: MutableMapping[str, str]) -> None:
+        """Put into the environment of a feeder what `of_feeder` reads there."""
+        env[self.FILE], env[self.KEY] = str(self.path), self.key
+
+    def write(self, listening: Collection[str], playing: Collection[str]) -> None:
+        """What a look of the feeder has found, by names or paths of programs."""
+        found = [sorted(map(self._digest, programs)) for programs in (listening, playing)]
+        now = time.time()
+        if found == self.written and 0 <= now - self.at < KEEP_SECONDS:
+            return
+        try:
+            shared.save(self.path, {"at": now, "listening": found[0], "playing": found[1]})
+        except OSError:
+            return      # as on Windows while the recorder reads it. The next look writes it
+        self.written, self.at = found, now
+
+    def _digest(self, program: str) -> str:
+        return hmac.new(self.key.encode(), program.encode(), "sha256").hexdigest()[:16]
+
+    def read(self) -> tuple[set[str], set[str]] | None:
+        """The programs that listen and those that play, by the last look of a feeder. None where
+        none was made lately."""
+        left = shared.read(self.path)
+        try:
+            if abs(time.time() - left["at"]) < FRESH_SECONDS:
+                return set(left["listening"]), set(left["playing"])
+        except (LookupError, TypeError):
+            pass
+        return None

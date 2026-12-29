@@ -313,8 +313,8 @@ class Listening:
         return self.file is not None and abs(t - self.end) <= STALE_SECONDS
 
     def close_now(self, t: float) -> str | bool:
-        """For which close the file is to be closed early at this moment, False where for none. It is
-        taken for closed then, so the caller does it, or ends the writer altogether."""
+        """For which close the file is to be closed early at this moment, False where for none. It
+        is taken for closed then, so the caller does it, or ends the writer altogether."""
         if (not self._current(t) or t - self.file.start < EDGE_SECONDS
                 or self.period - t % self.period <= EDGE_SECONDS):
             return False

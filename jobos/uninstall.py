@@ -113,9 +113,9 @@ CAPTURE_FILES = ("capture.json", "portal-token", "allow-screen.request")
 """What the recorder's capture module keeps in the directory that the setting `state_dir` names:
 its last report, the desktop's permission to go on without asking, and a request to ask."""
 
-FRONT_FILES = ("list.json", "now.json")
-"""What the recorder and the program with the pictures keep in the directory `front` there: what is
-left out, and what the last look at the windows has found."""
+FRONT_FILES = ("list.json", "now.json", "sound.json")
+"""What the recorder and its feeders keep in the directory `front` there: what is left out, what the
+last look at the windows has found, and what the last one at who uses the sound."""
 
 _UNFINISHED = re.compile(own_files.UNFINISHED)
 

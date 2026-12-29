@@ -536,7 +536,8 @@ def remove_leftovers(cfg: dict) -> None:
     note = [cfg["note_path"]] if "note_path" in cfg else []
     for written in (cfg["status_path"], os.path.join(cfg["root"], TRACKS_CACHE),
                     os.path.join(cfg["state_dir"], "capture.json"),
-                    os.path.join(cfg["state_dir"], "front", "now.json"), *note):
+                    os.path.join(cfg["state_dir"], "front", "now.json"),
+                    os.path.join(cfg["state_dir"], "front", "sound.json"), *note):
         directory, name = os.path.split(os.path.abspath(written))
         try:
             found = os.listdir(directory)
