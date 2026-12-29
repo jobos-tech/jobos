@@ -415,9 +415,9 @@ func run(_ command: [String]) -> Never {
     let arguments: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
     let error = posix_spawn(&pid, command[0], nil, nil, arguments, environ)
     if error != 0 { fail("\(command[0]) does not start: \(String(cString: strerror(error)))") }
-    func ended() {
+    func ended(_ options: Int32) {
         var status: Int32 = 0
-        guard waitpid(pid, &status, WNOHANG) == pid else { return }
+        guard waitpid(pid, &status, options) == pid else { return }
         exit(status & 0x7f == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f))
     }
     // A request to stop goes to the child alone. The recorder closes its files then, and this
@@ -430,11 +430,12 @@ func run(_ command: [String]) -> Never {
         kept.append(source)
     }
     let watch = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
-    watch.setEventHandler(handler: ended)
+    // macOS tells of the end of a process a moment before it can be waited for, and only once.
+    watch.setEventHandler { ended(0) }
     watch.resume()
     kept.append(watch)
     // It may have ended before the watch began.
-    ended()
+    ended(WNOHANG)
     dispatchMain()
 }
 
