@@ -1,8 +1,9 @@
 """What the tools say where they do not give what was asked for: JobOS could not do its work, or
 the answer is no. Each is asked for in both ways in which an agent has the tools, through the
 plugin's handler as Hermes calls it and through `jobos mcp`, beside a stand-in for the server. What
-the two tools for the words on the screens say by themselves is held by the tests of each,
-`test_hermes_plugin_words_activity` and `test_hermes_plugin_words_search`."""
+the three tools for the words of a job say by themselves is held by the tests of each,
+`test_hermes_plugin_words_activity`, `test_hermes_plugin_words_search` and
+`test_hermes_plugin_words_said`."""
 
 import json
 import os
@@ -169,6 +170,7 @@ FAILURES = (
           ("jobos_search", {"words": "found"}, "GET", "/search"),
           ("jobos_screen", {}, "GET", "/segments"),
           ("jobos_screen", AT, "GET", "/frame"), ("jobos_meetings", {}, "GET", "/meetings"),
+          ("jobos_said", {"words": "found"}, "GET", "/said"),
           ("jobos_transcript", {"meeting": "m"}, "GET", "/meetings/m"),
           ("jobos_recall", {}, "GET", "/notes"), ("jobos_recall", {"id": "n"}, "GET", "/notes/n"),
           ("jobos_remember", {"kind": "fact", "title": "A fact", "text": "It holds."}, "POST",

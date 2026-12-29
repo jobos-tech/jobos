@@ -1,5 +1,5 @@
-"""The two tools for the words that stood on the recorded screens: `activity` says what stood there
-between two moments, and `search` finds when words stood there.
+"""The tools for the words of a job: `activity` says what stood on the recorded screens between two
+moments, `search` finds when words stood there, and `spoken` when they were said in a meeting.
 
 Where a recognizer is installed, the server reads the words on the recorded screens some minutes
 after they were recorded. With each answer about them it says what it knows of the time that was
@@ -10,6 +10,9 @@ the place of an answer (`_refuse_unread`).
 
 The server writes one text by one distance from UTC. So a stretch in which the clock was put forward
 or back is asked for in parts, and their texts stand under each other.
+
+What was said is found in the transcripts of the meetings, and that answer has nothing of a screen.
+Its `note` says how many of the meetings have no transcript.
 """
 
 from __future__ import annotations
@@ -31,6 +34,10 @@ number of `jobos.server.text_api`, which this directory cannot import where Herm
 
 TEXT = 200
 """How many characters of a title and of a line are told of a place at the most."""
+
+TURN = 500
+"""How many characters are told of a turn. That is about what somebody says in half a minute. A
+recognizer of the person's own can give a whole meeting as one turn."""
 
 NOTE = 1000
 """How many characters a note has at the most."""
@@ -150,17 +157,8 @@ def _up_to_now(args: dict, clock: Clock) -> tuple[float, float]:
 @answering
 def search(settings: dict, args: dict) -> dict:
     server = server_of(settings)
-    words = str(args.get("words") or "").strip()
-    if not words:
-        raise No("`words` is what to look for: a name, a number or a part of one.")
-    clock = clock_of(server)
-    begins, ends = _stretch(args, clock)
-    known = server.clients(ended=True)
-    chosen = tools._client(server, args.get("computer"), known)
-    found = json.loads(server.about_job(
-        "search", words=words, start=_asked(begins), end=_asked(ends),
-        client=[client["id"] for client in chosen] if chosen else None,
-        next=str(args["next"]) if args.get("next") else None))
+    clock, known, (begins, ends), query = _looked_for(server, args)
+    found = json.loads(server.about_job("search", **query))
     _refuse_unread(found["reading"])
     called = _called(server, known)
     return {"job": server.job, "clock": clock.said,
@@ -169,6 +167,33 @@ def search(settings: dict, args: dict) -> dict:
             "note": _note(found["reading"], called if _several(known) else {}, ends, clock.now,
                           clock, deleted=begins is not None or ends is not None,
                           found=bool(found["places"]))}
+
+
+@answering
+def spoken(settings: dict, args: dict) -> dict:
+    server = server_of(settings)
+    clock, known, _, query = _looked_for(server, args)
+    found = json.loads(server.about_job("said", **query))
+    called = _called(server, known)
+    return {"job": server.job, "clock": clock.said,
+            "places": [_talk(place, called, clock, query["words"]) for place in found["places"]],
+            "next": found["next"], "note": _without(found["missing"])}
+
+
+def _looked_for(server: Server, args: dict) -> tuple[Clock, list[dict], tuple, dict]:
+    """What both searches make of their arguments: the clock, the pairings of the job, the stretch
+    that was asked for, and the query for the server."""
+    words = str(args.get("words") or "").strip()
+    if not words:
+        raise No("`words` is what to look for: a name, a number or a part of one.")
+    clock = clock_of(server)
+    begins, ends = _stretch(args, clock)
+    known = server.clients(ended=True)
+    chosen = tools._client(server, args.get("computer"), known)
+    return clock, known, (begins, ends), {
+        "words": words, "start": _asked(begins), "end": _asked(ends),
+        "client": [client["id"] for client in chosen] if chosen else None,
+        "next": str(args["next"]) if args.get("next") else None}
 
 
 def _stretch(args: dict, clock: Clock) -> tuple[float | None, float | None]:
@@ -217,6 +242,44 @@ def _place(place: dict, called: dict[str, str], clock: Clock) -> dict:
             "lines": [{"text": _cut(line["text"], TEXT), "box": line["box"]}
                       for line in place["lines"]],
             "more_lines": place["more_lines"]}
+
+
+def _talk(place: dict, called: dict[str, str], clock: Clock, words: str) -> dict:
+    """A place that a search for these words found in a meeting, as the agent is told of it. Its
+    turns are the lines of `jobos_transcript`, which gives the whole for its `meeting`."""
+    return {"computer": called.get(place["client"], place["client"]), "meeting": place["meeting"],
+            "from": tools._local(place["from"], clock), "to": tools._local(place["to"], clock),
+            "turns": [tools._line(turn | {"text": _part(turn["text"], words)}, clock)
+                      for turn in place["turns"]],
+            "more_turns": place["more_turns"]}
+
+
+def _part(text: str, words: str) -> str:
+    """What is told of a turn: all of it, or `TURN` characters of a longer one, with `\u2026` where
+    it was cut. It is the first part in which one of the words is seen, and the beginning where none
+    is, as with an accent that the turn has as a character of its own."""
+    # Each part begins in the middle of the one before, so a word on the edge of one is whole in
+    # the next.
+    begins = next((begins for begins in range(0, len(text), TURN // 2) if any(
+        word in text[begins:begins + TURN].casefold() for word in words.casefold().split())), 0)
+    return (("\u2026" if begins else "") + text[begins:begins + TURN]
+            + ("\u2026" if begins + TURN < len(text) else ""))
+
+
+def _without(missing: dict) -> str | None:
+    """What a search in the meetings does not know, by what the server says is `missing`: a remark
+    on each line, and None where there is nothing to say."""
+    meetings, without, remarks = missing["meetings"], missing["without"], []
+    if missing["sentence"]:
+        remarks.append("New meetings get no transcript. Tell the person why: "
+                       + _cut(missing["sentence"], SENTENCE))
+    if not meetings:
+        remarks.append("There is no meeting in what was asked for.")
+    elif without:
+        remarks.append(f"{without} of {meetings} meeting{'' if meetings == 1 else 's'} "
+                       f"{'has' if without == 1 else 'have'} no transcript, so what was said there "
+                       "is not searched: jobos_meetings says why.")
+    return "\n".join(remarks) or None
 
 
 def _nothing_read(reading: dict) -> bool:

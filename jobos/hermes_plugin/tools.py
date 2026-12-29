@@ -953,6 +953,11 @@ def parts(lines: list[str], limit: int) -> list[list[str]]:
     return found
 
 
+def _line(turn: dict, clock: Clock) -> str:
+    """A turn of a transcript as the agent reads it: when it began, who spoke, and the words."""
+    return f"{clock.written(turn['start'], '%H:%M:%S')} {turn['side']}: {turn['text']}"
+
+
 def named_meeting(args: dict) -> str:
     """The identifier of the meeting that the argument `meeting` names."""
     identifier = str(args.get("meeting") or "").strip()
@@ -1008,8 +1013,7 @@ def transcript(settings: dict, args: dict) -> dict:
                  "more of the meeting's sound arrived. Read it again from part 1.")
     names = {client.get("id"): client.get("name") for client in server.clients()}
     clock = clock_of(server)
-    lines = [f"{clock.written(turn['start'], '%H:%M:%S')} {turn['side']}: {turn['text']}"
-             for turn in found["turns"]]
+    lines = [_line(turn, clock) for turn in found["turns"]]
     cut = parts(lines, PART_CHARACTERS)
     if part > len(cut):
         raise No(f"This transcript has {len(cut)} part{'' if len(cut) == 1 else 's'}; "

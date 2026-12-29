@@ -1719,7 +1719,7 @@ Hermes gateway that is running loads a plugin when it is switched on. Where the 
 already, the command switches it off and on again for that, and the gateway has what was set. One
 gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
 default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
-its own. A session started afterward has nine tools:
+its own. A session started afterward has ten tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -1729,6 +1729,7 @@ its own. A session started afterward has nine tools:
 | `jobos_search` | when given words stood on the screens, the newest place first: its time, its window, the lines with the words, and the moment of the picture in which they were read |
 | `jobos_screen` | the screen of a computer at a moment, as a JPEG file that the agent looks at with its image tool |
 | `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, where the transcript of each stands, and whether the job's notes hold a record of it |
+| `jobos_said` | when given words were said in the job's meetings, the newest place first: its time, its meeting and up to three of the turns with the words |
 | `jobos_transcript` | what was said in one meeting, turn by turn, with `me` for the microphone and `them` for what the computer played; a long one in parts |
 | `jobos_recall` | the job's notes, found by words, kind or age, the newest first; one note whole, a long one in parts |
 | `jobos_remember` | writes a note of the job: the record of a meeting, the record of a day, or a fact |
@@ -1771,7 +1772,7 @@ writes a short name such as `007` or `off` into the agent's settings in double q
 plugin reads it without them. Where the setting holds a number or a switch all the same, a tool
 says so and names that command, which writes the name so that it stays text.
 
-Eight of the tools read what the server has and change nothing there, and `jobos_remember` writes
+Nine of the tools read what the server has and change nothing there, and `jobos_remember` writes
 notes of the job and nothing else. All of them ask the server on this computer and no other: the
 plugin sends the owner token to a loopback address only, and only after the listener there has shown
 that it holds the same token ([What is recorded, and where it
@@ -2250,7 +2251,7 @@ and anything on macOS or Windows.
 
 ## Giving another agent the recordings
 
-An agent other than Hermes can have the same nine tools, if it takes tools by the Model Context
+An agent other than Hermes can have the same ten tools, if it takes tools by the Model Context
 Protocol from a program that it starts. On the computer that runs the server, and as the account
 that runs it:
 

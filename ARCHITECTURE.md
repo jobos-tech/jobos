@@ -2179,8 +2179,9 @@ as text, and the section is empty.
 
 Of the table's rows, three exist: the tools, one piece of recurring work, and the message with which
 that work ends. The tools are `jobos_computers`, `jobos_timeline`, `jobos_activity`, `jobos_search`,
-`jobos_screen`, `jobos_meetings`, `jobos_transcript`, `jobos_recall` and `jobos_remember`. The first
-eight read what the server has and change nothing there; `jobos_remember` writes notes of the job
+`jobos_screen`, `jobos_meetings`, `jobos_said`, `jobos_transcript`, `jobos_recall` and
+`jobos_remember`. The first nine read what the server has and change nothing there; `jobos_remember`
+writes notes of the job
 through the owner API and nothing else. What a tool returns becomes part of the agent's
 conversation, and so it goes to the model provider that the profile uses, as everything does that an
 agent reads.

@@ -13,6 +13,7 @@ provides_tools:
   - jobos_search
   - jobos_screen
   - jobos_meetings
+  - jobos_said
   - jobos_transcript
   - jobos_recall
   - jobos_remember

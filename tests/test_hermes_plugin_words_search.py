@@ -42,7 +42,9 @@ def found(*places, older=None, computers=(computer(),), sentence=None):
 
 class Searched(Noting, Beside):
     """Beside a stand-in for the server that has the computers `laptop` and `tower`, a day after
-    the moment `T`."""
+    the moment `T`. `test_hermes_plugin_words_said` asks the search in the meetings in this way."""
+
+    TOOL, ASKED = "jobos_search", "search"
 
     def setUp(self):
         super().setUp()
@@ -54,7 +56,7 @@ class Searched(Noting, Beside):
         self.answers[CLIENTS] = 200, {"clients": list(clients)}
 
     def search(self, **args):
-        return self.by_the_plugin("jobos_search", {"words": "qf"} | args)
+        return self.by_the_plugin(self.TOOL, {"words": "qf"} | args)
 
 
 class TheQuestion(Searched):
@@ -79,7 +81,7 @@ class TheQuestion(Searched):
             with self.subTest(args=args):
                 del self.queries[:]
                 self.assertNotIn("error", self.search(**args))
-                self.assertEqual(self.asked("search"), [{"words": ["qf"]} | asked])
+                self.assertEqual(self.asked(self.ASKED), [{"words": ["qf"]} | asked])
                 self.assertEqual([path for path, _ in self.queries].count(CLIENTS), 1)
 
 

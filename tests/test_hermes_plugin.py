@@ -60,8 +60,8 @@ from before a job had a clock."""
 
 EVERY_TOOL = (("jobos_computers", {}), ("jobos_timeline", {}), ("jobos_activity", {}),
               ("jobos_search", {"words": "found"}), ("jobos_screen", {}),
-              ("jobos_meetings", {}), ("jobos_transcript", {"meeting": "m"}),
-              ("jobos_recall", {}),
+              ("jobos_meetings", {}), ("jobos_said", {"words": "found"}),
+              ("jobos_transcript", {"meeting": "m"}), ("jobos_recall", {}),
               ("jobos_remember", {"kind": "fact", "title": "A fact", "text": "It holds."}))
 """Every tool of the plugin, each with arguments that it takes."""
 

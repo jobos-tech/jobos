@@ -28,8 +28,8 @@ SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "sta
 TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline),
          (schemas.ACTIVITY, words.activity), (schemas.SEARCH, words.search),
          (schemas.SCREEN, tools.screen), (schemas.MEETINGS, tools.meetings),
-         (schemas.TRANSCRIPT, tools.transcript), (schemas.RECALL, memory.recall),
-         (schemas.REMEMBER, memory.remember))
+         (schemas.SAID, words.spoken), (schemas.TRANSCRIPT, tools.transcript),
+         (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
 given the settings, with `scheduled` beside them, and the arguments, and returns JSON text.
 `register` gives them to Hermes, and in JobOS `jobos mcp` offers the same ones to any agent, with

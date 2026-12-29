@@ -24,6 +24,7 @@ from tests.test_hermes_plugin_answers import (CLIENTS, DELETED, JOB, LAPTOP, MEE
 from tests.test_hermes_plugin_words import BesideTheServer, Noting
 from tests.test_hermes_plugin_words_activity import TEXT, told
 from tests.test_hermes_plugin_words_note import computer
+from tests.test_hermes_plugin_words_said import answered, talk
 from tests.test_hermes_plugin_words_search import found, place
 from tests.test_mcp_tools import registered
 from tests.test_plugin_clock_rules import (BACK, CASE, DAY, HOUR, ISO, MINUTE, SECOND, answer, own,
@@ -125,6 +126,15 @@ def each_tool(case, now):
             {"meetings": of_day(case, today)},
             days | {"meetings": [{"id": "m", "computer": "laptop", "from": at(AT),
                                   "to": at(AT + 1800), "minutes": 30, "transcript": "ready"}]}),
+        "jobos_said": (
+            {"words": "qf"} | between, clients | {JOB + "/said": answered(talk(
+                meeting="m", to=AT + 63.0, more_turns=0, turns=[
+                    {"start": AT + 60.5, "end": AT + 63.0, "side": "them", "text": "QF holds."}],
+                **{"from": AT + 60.5}))},
+            {"said": asked | {"words": ["qf"]}},
+            {"job": "acme", "next": None, "note": None, "places": [{
+                "computer": "laptop", "meeting": "m", "from": at(AT + 60), "to": at(AT + 63),
+                "turns": [f"{shown(case, AT + 60, SECOND)} them: QF holds."], "more_turns": 0}]}),
         "jobos_transcript": (
             {"meeting": "m"}, clients | {JOB + "/meetings/m": (200, {"meeting": meeting, "turns": [
                 {"start": AT + 60.5, "end": AT + 63, "side": "them", "text": "It holds."}]})}, {},
@@ -286,6 +296,7 @@ class TheHourThatComesTwice(Clocks):
                                              **{"from": moment})),
                 JOB + "/frame": (200, b"a picture"),
                 JOB + "/meetings": (200, {"meetings": [meeting]}),
+                JOB + "/said": answered(talk(to=moment, **{"from": moment})),
                 JOB + "/meetings/m": (200, {"meeting": meeting, "turns": []}),
                 ("GET", JOB + "/notes"): (200, {"notes": [note], "more": False}),
                 JOB + "/notes/n": (200, {"note": note}),
@@ -312,7 +323,8 @@ class TheHourThatComesTwice(Clocks):
         ways = [JOBS.written(moment, "%Y-%m-%dT%H:%M") for moment in TWICE]
         for name, argument, more in (
                 ("jobos_screen", "at", {}), ("jobos_search", "from", {"words": "qf"}),
-                ("jobos_search", "to", {"words": "qf"}), ("jobos_activity", "from", {}),
+                ("jobos_search", "to", {"words": "qf"}), ("jobos_said", "from", {"words": "qf"}),
+                ("jobos_said", "to", {"words": "qf"}), ("jobos_activity", "from", {}),
                 ("jobos_activity", "to", {"from": shown(JOBS, TWICE[0] - DAY / 2)})):
             for text in (f"{day}T{time}", f" {day} {time}:00 "):
                 with self.subTest(tool=name, argument=argument, text=text):
@@ -322,8 +334,8 @@ class TheHourThatComesTwice(Clocks):
                                  f"acme's clock: write {ways[0]} for the first or {ways[1]} for "
                                  "the second.",
                         "clock": BY_THE_JOBS})
-                    self.assertEqual([self.asked(what) for what in ("frame", "search", "activity")],
-                                     [[], [], []])
+                    self.assertEqual([self.asked(what) for what in ("frame", "search", "said",
+                                                                    "activity")], [[], [], [], []])
 
     def test_each_of_the_two_ways_leads_to_its_moment(self):
         self.anew({JOB + "/frame": (200, b"a picture")})
@@ -363,7 +375,8 @@ class Refused(Clocks):
     def test_two_moments_in_the_wrong_order_are_refused_by_the_clock(self):
         """One of the two can have an offset of its own."""
         begins, ends = shown(JOBS, AT), JOBS.written(AT - 60, ISO)
-        for name, more in (("jobos_activity", {}), ("jobos_search", {"words": "qf"})):
+        for name, more in (("jobos_activity", {}), ("jobos_search", {"words": "qf"}),
+                           ("jobos_said", {"words": "qf"})):
             with self.subTest(tool=name):
                 self.assertEqual(self.by_the_plugin(name, {"from": begins, "to": ends} | more), {
                     "error": f"`from` is {begins!r} and `to` is {ends!r}: the first has to be the "
@@ -415,7 +428,7 @@ class WhatAModelReads(unittest.TestCase):
     PHRASE = "by the clock that the answer names"
     SAID = {"jobos_timeline": ["the tool"], "jobos_meetings": ["the tool"],
             "jobos_transcript": ["the tool"], "jobos_activity": ["from"],
-            "jobos_search": ["from"], "jobos_screen": ["at"]}
+            "jobos_search": ["from"], "jobos_said": ["from"], "jobos_screen": ["at"]}
     """The descriptions of a tool, its own and that of an argument, that speak of a time."""
 
     def test_every_description_that_speaks_of_a_time_says_by_whose_clock_it_is(self):

@@ -127,6 +127,7 @@ class Calls(Served):
                                      "to": plugin.local(self.t0 + 170)}, "text"),
                  "jobos_search": ({"words": "aisle"}, "places"),
                  "jobos_meetings": ({"days": 2}, "meetings"),
+                 "jobos_said": ({"words": "caf\u00e9"}, "places"),
                  "jobos_transcript": ({"meeting": meeting}, "text"),
                  "jobos_recall": ({"words": "recorded"}, "notes"),
                  "jobos_remember": (record, "replaced")}

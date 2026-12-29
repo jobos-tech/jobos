@@ -93,8 +93,8 @@ class Hints(Case):
             "jobos_computers": {"readOnlyHint": True}, "jobos_timeline": {"readOnlyHint": True},
             "jobos_activity": {"readOnlyHint": True}, "jobos_search": {"readOnlyHint": True},
             "jobos_screen": {"readOnlyHint": True}, "jobos_meetings": {"readOnlyHint": True},
-            "jobos_transcript": {"readOnlyHint": True}, "jobos_recall": {"readOnlyHint": True},
-            "jobos_remember": {"readOnlyHint": False}})
+            "jobos_said": {"readOnlyHint": True}, "jobos_transcript": {"readOnlyHint": True},
+            "jobos_recall": {"readOnlyHint": True}, "jobos_remember": {"readOnlyHint": False}})
 
     def test_a_tool_that_the_plugin_gets_is_not_said_to_only_read(self):
         """Whether it does is not known here, and an agent can run a tool that only reads
