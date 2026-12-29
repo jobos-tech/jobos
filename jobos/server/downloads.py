@@ -188,6 +188,10 @@ class Downloads:
             raise Refused(404, "no_download", f"{job} has no download {number}")
         return row
 
+    def entry(self, job: str, number: int) -> dict:
+        """One download of a job, as it is listed."""
+        return _shown(self._row(job, number))
+
     # Asking
 
     def plan(self, job: str, first: int, last: int, clients: list[str] | None = None) -> dict:
@@ -228,7 +232,7 @@ class Downloads:
                  now)).lastrowid
             _note(db, number, plan.pieces)
             changes.made(db, now, way, "download_asked", job, str(number))
-        return _shown(self._row(job, number)), True
+        return self.entry(job, number), True
 
     def _asked_before(self, job: str, request: str | None) -> dict | None:
         # A command has no identifier, and in the records nothing equals none.
@@ -565,7 +569,7 @@ class Downloads:
                 changes.made(db, now, way, "download_canceled", job, str(number))
             elif row["state"] != "canceled":
                 raise _not_so(row, "delete it")
-        return _shown(self._row(job, number))
+        return self.entry(job, number)
 
     def delete(self, job: str, number: int, way: str) -> bool:
         """Delete a download with its files. Raises `Refused` for one that waits or is being built.

@@ -32,6 +32,7 @@ from jobos.server import usage_cli
 from jobos.server import statements_cli
 from jobos.server import job_cli
 from jobos.server import variables_cli
+from jobos.server import downloads_cli
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import Store, StoreError, unusable
 
@@ -132,6 +133,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     changes_cli.add_parsers(actions, _guarded)
     usage_cli.add_parsers(actions, _guarded)
     statements_cli.add_parsers(actions, _guarded)
+    downloads_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
                                             "this computer")
@@ -532,9 +534,9 @@ def _delete(args: argparse.Namespace) -> int:
     return 0
 
 
-def _agreed(terminal) -> bool:
+def _agreed(terminal, question: str = "It cannot be undone. Go on? [y/N]") -> bool:
     try:
-        answer = terminal.line("It cannot be undone. Go on? [y/N]")
+        answer = terminal.line(question)
     except (KeyboardInterrupt, EOFError):
         print()
         return False
