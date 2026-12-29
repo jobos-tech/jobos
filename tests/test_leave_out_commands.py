@@ -296,6 +296,14 @@ class Adding(Computer):
         self.assertTrue(self.refuses("add", "Signl").endswith("\nOpen it and run this again.\n"))
         self.assertFalse(self.file.exists())
 
+    def test_what_macos_itself_always_has_on_the_screen_is_not_among_them(self):
+        self.on("mac")
+        there = [window(app, name) for app, name in (
+            ("com.apple.dock", "Dock"), ("Window Server", "Window Server"),
+            ("com.apple.WindowManager", "WindowManager"), ("com.apple.finder", "Finder"))]
+        with mock.patch.object(leave_out, "look", return_value=(there, (1920, 1080))):
+            self.assertIn(" These have a window now: Finder.\n", self.refuses("add", "Signl"))
+
     def test_where_the_windows_cannot_be_looked_at_it_says_how_else_to_name_it(self):
         for system, what in (("mac", "its bundle identifier"),
                              ("windows", "the file of its program"),

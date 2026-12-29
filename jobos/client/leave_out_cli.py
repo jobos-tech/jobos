@@ -34,6 +34,10 @@ IDENTIFIERS = {"mac": "its bundle identifier, such as org.mozilla.firefox",
                "linux": "the class of its window, such as firefox"}
 """What each system calls an application."""
 
+ALWAYS_THERE = {"com.apple.dock", "com.apple.windowmanager", "window server"}
+"""Parts of macOS that have a window at every moment, in small letters: the Dock, the picture of the
+desktop and the menu bar. Nobody means them with a name that JobOS does not find."""
+
 
 def add_parser(actions: argparse._SubParsersAction) -> None:
     """Register `jobos client leave-out` among the actions of the client."""
@@ -196,7 +200,8 @@ def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
 
 def _not_found(name: str, windows: list[front.Window], looked: bool, why: str) -> list[str]:
     if looked:
-        names = sorted({one.name for one in windows if one.name}, key=str.lower)
+        names = sorted({one.name for one in windows
+                        if one.name and one.app.lower() not in ALWAYS_THERE}, key=str.lower)
         have = f" These have a window now: {', '.join(names)}." if names else ""
         return [f"no application with the name {name} has a window now or is installed where JobOS "
                 "looks.", f"Open it and run this again.{have}"]
