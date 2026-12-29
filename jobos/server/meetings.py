@@ -384,7 +384,14 @@ def so_far(store: Store, meeting: dict) -> dict:
     return {**meeting, "end": min(meeting["end"], int(reaches))}
 
 
-def shown(meeting: dict, missing: str | None = None, open: bool = False) -> dict:
+def given(store: Store, meeting: dict, missing: str | None = None, open: bool = False) -> dict:
+    """A meeting of the records as `shown` gives it, as far as it goes now (`so_far`)."""
+    return shown(so_far(store, meeting), missing, open,
+                 store.heard.said_until(meeting) if open else None)
+
+
+def shown(meeting: dict, missing: str | None = None, open: bool = False,
+          said_until: int | None = None) -> dict:
     """A meeting as the commands and the owner's addresses give it.
 
     `transcript` says where its transcript stands: `ready`, `waiting`, `running`, `failed`
@@ -395,8 +402,9 @@ def shown(meeting: dict, missing: str | None = None, open: bool = False) -> dict
     from a transcript can tell by it whether the transcript is still the same one.
 
     With `open` the asker knows that a meeting may still be going on, and `so_far` says whether
-    this one may. Whoever does not say so would take what there is of such a meeting for the whole
-    of it, and is told that its transcript waits, whatever the records say of that.
+    this one may, and `said_until` up to when its words are there, None where there are none yet.
+    Whoever does not say so would take what there is of such a meeting for the whole of it, and is
+    told that its transcript waits, whatever the records say of that.
     """
     state, reason = meeting["state"], meeting["reason"]
     going = bool(meeting.get("open"))
@@ -407,7 +415,7 @@ def shown(meeting: dict, missing: str | None = None, open: bool = False) -> dict
     return {"id": meeting["id"], "client": meeting["client"], "start": meeting["start"],
             "end": meeting["end"], "long": meeting["end"] - meeting["start"] > LONG,
             "transcript": state, "reason": reason, "input": meeting["sound"],
-            **({"so_far": going} if open else {})}
+            **({"so_far": going, "said_until": said_until} if open else {})}
 
 
 def listed(store: Store, job: str, start: int | None = None, end: int | None = None,
@@ -425,7 +433,7 @@ def listed(store: Store, job: str, start: int | None = None, end: int | None = N
     if programs.find(ffprobe) is None and store.unmeasured(1, job):
         raise _no_ffprobe(ffprobe)
     missing = engines.choose(settings or {})[1]
-    return [shown(so_far(store, meeting), missing, open)
+    return [given(store, meeting, missing, open)
             for meeting in store.meetings(job, start, end, open)]
 
 
@@ -537,6 +545,11 @@ class Pass:
                     if self.maker is not None and what != "added":
                         # Its transcript was made from other sound, or for no meeting.
                         self.maker.forget(job, identifier)
+            for identifier in changes["changed"]:
+                # Until here it waited, so that a server which ends in between leaves no transcript
+                # of other sound beside a meeting that is said to be ready.
+                meeting = self.store.meeting(job, identifier)
+                self.store.heard.work_out(client, meeting["start"], meeting["end"])
         return changes
 
     def wake(self) -> None:

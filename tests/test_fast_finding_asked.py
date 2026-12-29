@@ -54,7 +54,7 @@ class TheOwnersAddresses(Asked):
         given = self.get("?open=1")["meetings"]
         self.assertEqual([(one["id"], one["so_far"]) for one in given],
                          [(over["id"], False), (self.meeting["id"], True)])
-        self.assertEqual([set(one) for one in given], [KEYS | {"so_far"}] * 2)
+        self.assertEqual([set(one) for one in given], [KEYS | {"so_far", "said_until"}] * 2)
         self.assertEqual([one["id"] for one in self.get(f"?start={T0}&open=1")["meetings"]],
                          [self.meeting["id"]])
         self.ends()
@@ -78,7 +78,7 @@ class TheOwnersAddresses(Asked):
                     self.assertEqual((answer["turns"], answer["engine"]), ([], None))
                 answer = self.get(self.one + "?open=1")
                 given = answer["meeting"]
-                self.assertEqual(set(given), KEYS | {"so_far"})
+                self.assertEqual(set(given), KEYS | {"so_far", "said_until"})
                 self.assertIs(given["so_far"], True)
                 self.assertEqual((given["transcript"], given["reason"]), (state, reason))
                 self.assertEqual(answer["turns"], TURNS if state == "ready" else [])
@@ -87,7 +87,7 @@ class TheOwnersAddresses(Asked):
         self.transcript()
         self.ends()
         self.store.mark_meeting("acme", self.meeting["id"], "ready")
-        for query, keys in (("", KEYS), ("?open=1", KEYS | {"so_far"})):
+        for query, keys in (("", KEYS), ("?open=1", KEYS | {"so_far", "said_until"})):
             answer = self.get(self.one + query)
             self.assertEqual((answer["turns"], set(answer["meeting"])), (TURNS, keys))
         self.assertIs(answer["meeting"]["so_far"], False)

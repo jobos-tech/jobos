@@ -133,11 +133,21 @@ def read(root: Path | str, job: str, identifier: str) -> dict | None:
     return files.read_json(kept(root, job, identifier)[0])
 
 
+NOTHING = "Nothing was said that the recognizer made out."
+"""What stands where a transcript has no turn."""
+
+
 def lines(document: dict, by: clock.Clock) -> list[str]:
     """A transcript's turns, one line each: the time on the clock `by`, who spoke, and the
-    words."""
-    return [f"{by.written(turn['start'], '%H:%M:%S')}  {turn['side']:4}  {turn['text']}"
-            for turn in document["turns"]]
+    words. A stretch whose sound could not be made into words has a line in its place."""
+    said = [(turn["start"], 1, f"{by.written(turn['start'], '%H:%M:%S')}  {turn['side']:4}  "
+                               f"{turn['text']}") for turn in document["turns"]]
+    # The end of a recording is told by its last second, so it is given to the nearest minute.
+    said += [(hole["start"], 0, f"{by.written(hole['start'], '%H:%M')} to "
+                                f"{by.written(round(hole['end'] / 60) * 60, '%H:%M')}: this "
+                                f"stretch could not be made into words: {hole['reason']}")
+             for hole in document.get("missing") or ()]
+    return [line for *_, line in sorted(said, key=lambda one: one[:2])]
 
 
 def text(document: dict, by: clock.Clock) -> str:
@@ -146,16 +156,30 @@ def text(document: dict, by: clock.Clock) -> str:
     meeting = document["meeting"]
     head = (f"Meeting {meeting['id']} of {meeting['job']}, "
             f"{by.span(meeting['start'], meeting['end'], '%H:%M')}")
-    body = lines(document, by) or ["Nothing was said that the recognizer made out."]
+    body = lines(document, by) + ([] if document["turns"] else [NOTHING])
     return "\n".join([head, *filter(None, [by.said()]), "", *body]) + "\n"
 
 
-def published(root: Path | str, meeting: dict, open: bool = False) -> dict | None:
+def published(store: Store, root: Path | str, meeting: dict, open: bool = False,
+              lacks: str | None = None) -> dict | None:
     """The transcript of a meeting as the records have it now, None where there is none to
-    give: the meeting's transcript is not ready, or what is kept was made from other sound
-    than the meeting has, or the meeting may still be going on and the asker does not say with
-    `open` that it knows of such meetings."""
-    if meeting["state"] != "ready" or (meeting["open"] and not open):
+    give.
+
+    It is put together from the words of the meeting's files (`hearing.Heard.transcript`, which
+    says what `lacks` is). A meeting of which no file was heard by itself has the transcript that
+    was made of it as a whole, where that is ready and of the sound that the meeting has now.
+
+    An asker who says with `open` that it knows of meetings that may still be going on is given the
+    words that are there, whatever is missing, with `said_until`. Everybody else is given those of
+    a meeting that is over and of which no file waits."""
+    if not open and (meeting["open"] or meeting["state"] != "ready"):
+        return None
+    document = store.heard.transcript(meeting, lacks)
+    if document is not None:
+        if not open:
+            del document["said_until"]
+        return document
+    if meeting["state"] != "ready":
         return None
     document = read(root, meeting["job"], meeting["id"])
     if not isinstance(document, dict) or document.get("input") != meeting["sound"]:
@@ -168,15 +192,20 @@ def shown(store: Store, root: Path | str, job: str, identifier: str,
     """A meeting with the turns of its transcript, as the owner's address gives it. A
     meeting whose transcript is not ready has no turns, and `meeting` says where it stands.
     Without `open` one that may still be going on is answered for in the same way, whatever
-    there is of it (`meetings.shown`)."""
+    there is of it (`meetings.shown`). With `open` the turns are those that are there.
+
+    `missing` has the stretches between them whose sound has no words, each with its `start`, its
+    `end`, whether it `waits` to be made into words, and the `reason`."""
+    lacks = engines.choose(settings or {})[1]
     store.job(job)
-    meeting = store.meeting(job, identifier)
-    document = published(root, meeting, open) or {}
-    return {"meeting": meetings.shown(meetings.so_far(store, meeting),
-                                      engines.choose(settings or {})[1], open),
+    with store.transaction():       # the meeting and its words as they are at one moment
+        meeting = store.meeting(job, identifier)
+        document = published(store, root, meeting, open, lacks) or {}
+        given = meetings.given(store, meeting, lacks, open)
+    return {"meeting": given,
             "engine": document.get("engine"), "model": document.get("model"),
             "language": document.get("language"), "made_at": document.get("made_at"),
-            "turns": document.get("turns") or []}
+            "turns": document.get("turns") or [], "missing": document.get("missing") or []}
 
 
 # Joining the sound

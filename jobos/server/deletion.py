@@ -691,7 +691,11 @@ class Deletions:
         return self.watch.maker.give_up(made["job"], meeting)
 
     def _meetings(self, made: dict, client: str, span: str) -> bool:
-        self.watch.judge(made["job"], client, *json.loads(span))
+        first, until = json.loads(span)
+        self.watch.judge(made["job"], client, first, until)
+        # A meeting that is still found has the words of the recordings that are left, also where
+        # nothing else of it changed.
+        self.store.heard.work_out(client, first - 1, until)
         return True
 
     def _transcript(self, made: dict, client: str, meeting: str) -> bool:

@@ -126,10 +126,10 @@ def _transcript(args: argparse.Namespace) -> int:
         store.job(args.job)
         by = clock.of(store, args.job)
         recorded = store.meeting(args.job, args.meeting)
+        document = transcribe.published(store, dirs.data, recorded)
     finally:
         store.close()
     meeting = meetings.shown(recorded, engines.choose(run.command_settings(dirs))[1])
-    document = transcribe.published(dirs.data, recorded)
     if document is None:
         lacks = {
             "ready": f"has lost its transcript. {_again(args.job, meeting)}",
@@ -142,10 +142,11 @@ def _transcript(args: argparse.Namespace) -> int:
         raise ValueError(f"the meeting {meeting['id']} {lacks}")
     if args.json:
         print(json.dumps(document, indent=2))
-    elif turns := transcribe.lines(document, by):
-        print("\n".join([*turns, *filter(None, [by.said()])]))
+    elif said := transcribe.lines(document, by):
+        said += [] if document["turns"] else [transcribe.NOTHING]
+        print("\n".join([*said, *filter(None, [by.said()])]))
     else:
-        print("Nothing was said that the recognizer made out.")
+        print(transcribe.NOTHING)
     return 0
 
 

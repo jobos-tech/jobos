@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Collection
 
+from jobos import ring
 from jobos.server import changes, hearing, matching, notes, screen_text, tasks
 from jobos.server import job_settings
 from jobos.server import variables
@@ -633,10 +634,12 @@ class Store:
         `resumed` says that every byte had arrived with an earlier request, which did not come to
         its end. It can have written the row and not have moved the file. What was made of the
         segment since was made of an earlier file or of none then, and the digest, which is the
-        same as before, does not tell. So its words go. A measurement of it counts as one of
-        other bytes from now on, and the transcripts of the meetings in which it counted are due
-        again. The row of the measurement stays, because a transcript is made from the segments
-        that have one, and can be begun before the pass measures this one anew.
+        same as before, does not tell. So its words go, and a measurement of it counts as one of
+        other bytes from now on. The row of the measurement stays: without it the meeting would
+        have no sound there until the pass measures the segment anew.
+
+        A meeting that the segment begins in has it as one more file to hear from then on, or
+        once more where its bytes are others now.
 
         Returns whether the segment was noted. It is not where a deletion turns it away
         (`jobos.server.deletion.turned_away`). That is asked in the same transaction: a
@@ -655,12 +658,11 @@ class Store:
                 for table in ("screen_text", "heard"):
                     db.execute(f"DELETE FROM {table} WHERE client = ? AND name = ? "
                                "AND (sha256 <> ? OR ?)", (client, name, sha256, resumed))
-                if resumed and db.execute(
-                        "UPDATE sound SET sha256 = '' WHERE client = ? AND name = ? "
-                        "AND sha256 = ?", (client, name, sha256)).rowcount:
-                    db.execute("UPDATE meetings SET state = 'waiting', reason = NULL, "
-                               'changed_at = ? WHERE client = ? AND start <= ? AND "end" > ?',
-                               (self.clock(), client, start, start))
+                if resumed:
+                    db.execute("UPDATE sound SET sha256 = '' WHERE client = ? AND name = ? "
+                               "AND sha256 = ?", (client, name, sha256))
+                known = db.execute("SELECT 1 FROM segments WHERE client = ? AND name = ? "
+                                   "AND sha256 = ?", (client, name, sha256)).fetchone()
                 arrival = self._arrivals(db, 1)
                 db.execute(
                     "INSERT INTO segments (client, name, job, track, start, bytes, sha256, "
@@ -671,6 +673,8 @@ class Store:
                     "pruned_at = NULL, arrival = excluded.arrival",
                     (client, name, job, track, start, size, sha256, self.clock(), ended,
                      arrival))
+                if track == ring.AUDIO and (resumed or known is None):
+                    self.heard.restate(db, client, start, start + 1)
             if place is not None:
                 place()
         return True
@@ -796,9 +800,10 @@ class Store:
         `found` is what the measurements say now: `start`, `end` and `sound`, a digest of the
         segments in between, and `open` for one that may still be going on. A meeting that is
         found as it is recorded is left as it is. One whose end or sound differs is updated, and
-        its transcript is due again. One that begins where none is recorded is added, and one
-        that is no longer found is removed. Returns the identifiers `added`, `changed` and
-        `removed`.
+        its transcript waits: whoever calls this has what is kept of the old one removed, and then
+        where it stands worked out (`hearing.Heard.work_out`). One that begins where none is
+        recorded is added, and stands where its files do. One that is no longer found is removed.
+        Returns the identifiers `added`, `changed` and `removed`.
 
         The mark of an open meeting is set and taken off by itself. That is no change of the
         meeting: it says nothing of the sound that a transcript is made from, so the state of
@@ -830,6 +835,7 @@ class Store:
                         "changed_at, open) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)",
                         (job, identifier, client, meeting["start"], meeting["end"],
                          meeting["sound"], now, going))
+                    self.heard.restate(db, client, meeting["start"], meeting["end"])
                     done["added"].append(identifier)
                     continue
                 if (row["end"], row["sound"]) != (meeting["end"], meeting["sound"]):

@@ -461,15 +461,18 @@ class WhatIsMadeOfItsSoundMeanwhile(Replacing):
         for start, measured, resumed, state in (
                 (first - 1, whole, True, "ready"), (first, whole, True, "waiting"),
                 (last - 1, whole, True, "waiting"), (last, whole, True, "ready"),
-                # A recording of the picture is not measured. One whose earlier form was measured
-                # alone is measured next, and that one gives the meeting another digest.
-                (first, None, True, "ready"), (first, earlier, True, "ready"),
-                # The same bytes that come a second time are what was measured.
+                # A recording of the picture has no words. One whose earlier form was measured has
+                # its new bytes heard, whatever the measurement says until it is measured again.
+                (first, None, True, "ready"), (first, earlier, True, "waiting"),
+                # The same bytes that come a second time are what was heard.
                 (first, whole, False, "ready")):
             with self.subTest(start=start - first, measured=measured, resumed=resumed):
-                self.store.mark_meeting("acme", meeting["id"], "ready")
                 track = ring.AUDIO if measured else ring.VIDEO
                 name = ring.segment_name(track, start)
+                if not resumed:
+                    self.store.record_segment(
+                        self.client.id, "acme", name, track, start, 160, whole)
+                self.store.mark_meeting("acme", meeting["id"], "ready")
                 if measured:
                     self.store.note_sound(self.client.id, "acme", name, start, measured, None)
                 self.assertTrue(self.store.record_segment(

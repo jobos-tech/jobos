@@ -119,7 +119,7 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
         ready = [meeting for name, meeting in meetings.items() if name not in without]
         # Whether there is an older one is told by the one after the last that is given.
         places = list(itertools.islice(
-            _in_order(root, ready, words, first, last, position, without), limit + 1))
+            _in_order(store, root, ready, words, first, last, position, without), limit + 1))
         # A person can have had a meeting deleted since the list was made, also after its file was
         # read. Where the records have the meeting of a place no longer as it was then, nothing of
         # this is given, and the search begins anew.
@@ -164,8 +164,8 @@ def _latest(meeting: dict) -> int:
     return 2 * meeting["end"] - meeting["start"]
 
 
-def _in_order(root: Path | str, meetings: Iterable[dict], words: list[str], first: float,
-              last: float, position: tuple[int, str, str] | None,
+def _in_order(store: Store, root: Path | str, meetings: Iterable[dict], words: list[str],
+              first: float, last: float, position: tuple[int, str, str] | None,
               without: set[str]) -> Iterator[dict]:
     """The places of these meetings by their keys, those alone that come after `position`. A meeting
     is read when the next place can be one of its own. One that turns out to have no transcript to
@@ -177,7 +177,7 @@ def _in_order(root: Path | str, meetings: Iterable[dict], words: list[str], firs
             yield heapq.heappop(found)[1]
         if position is not None and 1000 * meeting["start"] > -position[0]:
             continue        # all of it comes before the position
-        places = _places(root, meeting, words, plain, first, last)
+        places = _places(store, root, meeting, words, plain, first, last)
         if places is None:
             without.add(meeting["id"])
             continue
@@ -190,15 +190,15 @@ def _in_order(root: Path | str, meetings: Iterable[dict], words: list[str], firs
 
 # One meeting
 
-def _places(root: Path | str, meeting: dict, words: list[str], plain: list[bytes], first: float,
-            last: float) -> list[dict] | None:
+def _places(store: Store, root: Path | str, meeting: dict, words: list[str], plain: list[bytes],
+            first: float, last: float) -> list[dict] | None:
     """The places of a meeting, None where it has no transcript to give: there is no file, the
     system refuses it, it is damaged or of other sound."""
     path, _ = transcribe.kept(root, meeting["job"], meeting["id"])
     try:
         if plain and _lacks(files.patiently(path.read_bytes), meeting["sound"], plain):
             return []
-        document = transcribe.published(root, meeting)
+        document = transcribe.published(store, root, meeting)
         if document is None:
             return None
         return [_place(meeting, talk) for talk in _talks(document.get("turns") or [], words, first,

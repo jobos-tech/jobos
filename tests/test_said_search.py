@@ -471,11 +471,11 @@ class WhatIsDeleted(SaidCase):
                 self.setUp()
                 left = iter([self.gone])
 
-                def reading(root, meeting):
+                def reading(store, root, meeting):
                     due = meeting["id"] == self.gone and next(left, None)
                     if due and when == "before":
                         self.delete(T0 + 300, T0 + 400)
-                    document = published(root, meeting)
+                    document = published(store, root, meeting)
                     if due and when == "after":
                         self.delete(T0 + 300, T0 + 400)
                     return document
@@ -488,10 +488,10 @@ class WhatIsDeleted(SaidCase):
         """The words were found by then, and the answer is not given yet."""
         published, left = transcribe.published, iter([self.kept])
 
-        def reading(root, meeting):
+        def reading(store, root, meeting):
             if meeting["id"] == self.kept and next(left, None):
                 self.delete(T0 + 300, T0 + 400)
-            return published(root, meeting)
+            return published(store, root, meeting)
 
         with mock.patch.object(transcribe, "published", reading):
             self.assertEqual(self.said("one"), [["One b."]])
@@ -526,11 +526,11 @@ class HowItReads(SaidCase):
         self.meeting(T0, (0, "me", "One."))
         published, asked = transcribe.published, []
 
-        def reading(root, meeting):
+        def reading(store, root, meeting):
             other = threading.Thread(target=lambda: asked.append(self.store.jobs()), daemon=True)
             other.start()
             other.join(30)
-            return published(root, meeting)
+            return published(store, root, meeting)
 
         with mock.patch.object(transcribe, "published", reading):
             self.said("one")

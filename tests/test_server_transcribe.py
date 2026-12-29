@@ -785,9 +785,11 @@ class Makes(MakerCase):
         self.until(lambda: self.state_of(identifier) == "ready")
         meeting = self.store.meeting("acme", identifier)
         self.assertEqual(self.document(identifier)["input"], meeting["sound"])
-        self.assertEqual(transcribe.published(self.archive.root, meeting)["turns"], TURNS)
+        self.assertEqual(
+            transcribe.published(self.store, self.archive.root, meeting)["turns"], TURNS)
         for other in ({"sound": "1" * 16}, {"state": "failed"}, {"state": "waiting"}):
-            self.assertIsNone(transcribe.published(self.archive.root, meeting | other), other)
+            self.assertIsNone(
+                transcribe.published(self.store, self.archive.root, meeting | other), other)
         answer = transcribe.shown(self.store, self.archive.root, "acme", identifier,
                                   self.settings)
         self.assertEqual((answer["turns"], answer["meeting"]["input"]),
@@ -1269,7 +1271,7 @@ class OwnerAddresses(Home):
                         "end": T0 + 3 * P, "long": False, "transcript": "ready",
                         "reason": None, "input": "0" * 16, "record": "none", "note": None},
             "engine": "command", "model": None, "language": "en",
-            "made_at": document["made_at"], "turns": TURNS})
+            "made_at": document["made_at"], "turns": TURNS, "missing": []})
 
     def test_a_meeting_without_a_transcript_has_no_turns_and_says_where_it_stands(self):
         address = f"/v1/owner/jobs/acme/meetings/{self.meeting}"
