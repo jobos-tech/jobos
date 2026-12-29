@@ -171,8 +171,7 @@ class Judging(unittest.TestCase):
         rows = quiet_hours(periods=3) + [row(10 + n, far=0) for n in range(8)]
         rows += [row(20 + n, far=meetings.BUCKET - 1) for n in range(8)]
         self.assertEqual(meetings.floor(rows), QUIET)
-        self.assertEqual(meetings.floor([row(n, far=0) for n in range(5)]), 0)
-        self.assertEqual(meetings.floor([]), 0)
+        self.assertEqual(meetings.floor([row(n, far=0) for n in range(5)]), meetings.SILENCE)
         # A stream that fills one bucket is the smallest that counts.
         self.assertEqual(meetings.floor([row(n, far=meetings.BUCKET) for n in range(3)]),
                          meetings.BUCKET)
@@ -210,9 +209,9 @@ class Judging(unittest.TestCase):
         halves[1]["far"] -= 1
         self.assertEqual(heard(quiet_hours(periods=8) + halves), [])
 
-    def test_without_a_floor_nothing_has_sound(self):
+    def test_beside_empty_files_alone_sound_is_known_all_the_same(self):
         self.assertEqual(heard([row(n, far=0) for n in range(4)] + [row(5, far=LOUD,
-                                                                       seconds=100.0)]), [])
+                                                                       seconds=100.0)]), [5])
 
 
 class Runs(unittest.TestCase):
@@ -505,7 +504,7 @@ class Passing(PassCase):
         # meeting would not stand out. Nothing new arrived for its time, so it stays.
         self.now += 40 * 86400
         late = (self.now - T0) // P - 30
-        for period in range(late, late + 20):
+        for period in range(late, late + meetings.COMMON):
             self.segment(self.one, period, far=LOUD)
         self.watch.once()
         self.assertEqual(self.store.meetings("acme"), [meeting])
@@ -526,19 +525,20 @@ class Passing(PassCase):
         self.assertEqual(self.watch.once()["measured"], 30)
         self.assertEqual(self.store.meetings("acme"), [])
 
-    def test_a_first_recording_that_begins_with_a_meeting_is_found_once_quiet_follows(self):
-        """A floor needs silence. Until the computer has delivered some, nothing stands
-        out against it; the days before are judged again when it has."""
+    def test_a_first_recording_that_begins_with_a_meeting_is_found_before_quiet_follows(self):
+        """The computer has delivered no silence yet that the meeting could be held against. It is
+        the same meeting once there is some."""
         for period in range(12):
             self.segment(self.one, period, far=400_000 + 20_000 * period)
         self.now = T0 + 14 * P + meetings.DELIVERY
         self.watch.once()
-        self.assertEqual(self.store.meetings("acme"), [])
+        found = self.store.meetings("acme")
+        self.assertEqual(self.spans(), [(-1, 13)])
         for period in range(20, 32):
             self.segment(self.one, period)
         self.now = T0 + 33 * P
         self.watch.once()
-        self.assertEqual(self.spans(), [(-1, 13)])
+        self.assertEqual(self.store.meetings("acme"), found)
 
     def test_a_segment_that_cannot_be_measured_is_noted_and_not_tried_again(self):
         self.hours(self.one, loud=(4, 6))

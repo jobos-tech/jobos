@@ -38,9 +38,9 @@ class HeardCase(TimelineCase):
                                   {"far": far, "near": LOUD, "seconds": seconds})
         return name
 
-    def silence(self, far=QUIET, client=None):
-        """An hour of silence on the day before, by which the files of the range are judged."""
-        for number in range(12):
+    def silence(self, far=QUIET, client=None, files=meetings.COMMON):
+        """Two hours of silence on the day before, by which the files of the range are judged."""
+        for number in range(files):
             self.file(T0 - 24 * HOUR + number * P, far, client=client)
 
     def another(self, job="acme"):
@@ -93,13 +93,13 @@ class Words(HeardCase):
                               {"far": LOUD, "near": 0, "seconds": 300.0})
         self.assertEqual(self.spans(), [(0, P, "speech")])
 
-    def test_a_computer_whose_silence_is_not_known_yet_has_no_quiet_and_no_speech(self):
-        """No whole file was measured, so nothing says what silence takes."""
+    def test_a_computer_that_has_recorded_no_silence_yet_has_quiet_and_speech_too(self):
+        """No whole file was measured that would say what silence takes."""
         self.file(T0, **SHORT, ended=T0 + 100)
         self.file(T0 + P, QUIET // 3, 100.0, ended=T0 + P + 100)
-        self.assertEqual(self.spans(), [(0, 100, "unheard"), (P, P + 100, "unheard")])
-        self.file(T0 - HOUR)
-        self.assertEqual(self.spans(), [(0, 100, "speech"), (P, P + 100, "quiet")])
+        for _measured in range(2):
+            self.assertEqual(self.spans(), [(0, 100, "speech"), (P, P + 100, "quiet")])
+            self.file(T0 - HOUR)
 
     def test_two_pairings_are_judged_each_by_its_own_silence(self):
         """The same file is nearly seven times the silence of the one and three times that of the
@@ -112,13 +112,15 @@ class Words(HeardCase):
                                         studio.id: [[T0, T0 + P, "quiet"]]})
 
     def test_the_measurements_of_a_week_to_both_sides_count_and_none_beyond(self):
-        """A computer's silence takes more or less once its recorder has changed."""
+        """A computer's silence takes more or less once its recorder has changed. That of this one
+        takes so much that it is known by the last of its files alone."""
         last = T0 + HOUR
-        for begins, word in ((T0 - WEEK, "speech"), (T0 - WEEK - P, "unheard"),
-                             (last + WEEK - P, "speech"), (last + WEEK, "unheard")):
+        for begins, word in ((T0 - WEEK, "quiet"), (T0 - WEEK - P, "speech"),
+                             (last + WEEK - P, "quiet"), (last + WEEK, "speech")):
             with self.subTest(silence=begins - T0):
                 client = self.another()
-                self.file(begins, client=client)
+                self.silence(120_000, client, meetings.COMMON - 1)
+                self.file(begins, 120_000, client=client)
                 self.file(T0, **SHORT, ended=T0 + 100, client=client)
                 self.assertEqual(self.spans(client=client), [(0, 100, word)])
 

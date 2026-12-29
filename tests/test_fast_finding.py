@@ -105,9 +105,10 @@ class OnePeriod(unittest.TestCase):
         self.assertTrue(self.sounds((0, 100.0, None), (100, 195.0, 180_000), at=5),
                         "the file that was measured reaches the end")
 
-    def test_without_a_floor_a_period_that_goes_on_has_no_sound_either(self):
-        for at in (-10, 500):
-            self.assertEqual(meetings.sounding(files(8, (0, 200.0, LOUD)), self.END + at), [])
+    def test_without_a_silent_file_a_period_that_goes_on_is_judged_too(self):
+        for far, sound in ((LOUD, [T0 // P + 8]), (ASKED, [])):
+            with self.subTest(far=far):
+                self.assertEqual(meetings.sounding(files(8, (0, 200.0, far)), self.END - 10), sound)
 
 
 class WhatIsHeldBack(unittest.TestCase):

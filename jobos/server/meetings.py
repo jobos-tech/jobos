@@ -13,7 +13,7 @@ found in the sound it delivers, in three steps:
    it is awaited (`sounding`). Only the far side is judged: a person who talks in the room with
    nothing playing fills the microphone's side and the file, and is not in a meeting. What
    silence holds is taken from the measurements themselves, because it depends on the encoder
-   (`floor`).
+   and the device, and from what Opus spends on silence until they can say it (`floor`).
 3. **Join.** Periods with sound that follow each other are a run, and a run is a meeting,
    widened by a period at each end. It is one from its first period on, and is marked as open
    until the periods that end the run are over (`found`).
@@ -61,6 +61,15 @@ BUCKET = 5000
 periods lie within a few hundred bytes of each other. A stream that holds less than one
 bucket for a period is empty, and an empty stream is not a measurement of silence."""
 
+SILENCE = 45_000
+"""What the far side of a period holds in which nothing was played: Opus spends 3 bytes on a packet
+of digital silence, and a second has 50. Recorders on Debian, macOS and Windows left 44,991 to
+45,176."""
+
+COMMON = 24
+"""A size of more than twice `SILENCE` is taken for that of silence once so many files have it, which
+is two hours of them. Those of a call or of music differ by tens of thousands of bytes."""
+
 WHOLE_SHARE = 0.9
 """A segment counts toward the floor only if it is at least this share of a period long. A
 writer that is restarted again and again leaves more short files than whole ones, and their
@@ -87,9 +96,8 @@ one as between the two."""
 
 WINDOW = 7 * 24 * 3600
 """How far back a pass judges again when a client has something new, and how much earlier
-than that it reads to find the floor. A floor is only as good as the silence it has seen: a
-computer whose first recording is a meeting has none until quiet periods follow. What is
-older than this is judged again only when a segment for that time arrives."""
+than that it reads to find the floor. What is older than this is judged again only when a
+segment for that time arrives."""
 
 MEASURE_SECONDS = 20.0
 """How long one pass may spend on segments that were not measured before. An archive that
@@ -192,13 +200,16 @@ def _measured(rows: list[dict]) -> list[dict]:
 
 
 def floor(rows: list[dict]) -> float:
-    """The bytes the far side of a silent period holds, found from measurements; 0 where
-    there is nothing to find it from.
+    """The bytes the far side of a silent period holds, found from measurements.
 
     It is the commonest size, not the smallest: silence is what a working day holds most
     of, and the small sizes are those of files that were cut short. Sizes are compared as
     what the stream would hold over a whole period. Of two sizes that are equally common
     the smaller is taken, silence being the floor.
+
+    A computer that was set up an hour ago can have recorded nothing but a call, whose size is
+    then the commonest one. So a size that digital silence does not explain has to be that of
+    `COMMON` files. Until then, and without a whole file, silence holds `SILENCE`.
     """
     buckets: dict[int, list[float]] = {}
     for row in _measured(rows):
@@ -208,9 +219,10 @@ def floor(rows: list[dict]) -> float:
         if size >= BUCKET:
             buckets.setdefault(int(size // BUCKET), []).append(size)
     if not buckets:
-        return 0
-    commonest = max(sorted(buckets), key=lambda bucket: len(buckets[bucket]))
-    return sum(buckets[commonest]) / len(buckets[commonest])
+        return SILENCE
+    commonest = buckets[max(sorted(buckets), key=lambda bucket: len(buckets[bucket]))]
+    level = sum(commonest) / len(commonest)
+    return level if level <= 2 * SILENCE or len(commonest) >= COMMON else SILENCE
 
 
 def _reaches(rows: list[dict]) -> dict[int, float]:
@@ -255,14 +267,13 @@ def sounding(rows: list[dict], now: float) -> list[int]:
         return min(seconds, PERIOD) if _is_over(period, reaches, now) else PERIOD
 
     return sorted(period for period, (far, seconds) in heard.items()
-                  if level > 0 and far * PERIOD > level * FACTOR * length(period, seconds))
+                  if far * PERIOD > level * FACTOR * length(period, seconds))
 
 
 def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]:
     """For each pairing what its sound files of `[start, end)` hold, as spans `[from, to, word]` in
-    the order of time: `speech`, `quiet`, or `unheard` for a file that was not measured and for
-    every file while no silence is known to hold it against. A pairing without such a file is left
-    out.
+    the order of time: `speech`, `quiet`, or `unheard` for a file that was not measured. A pairing
+    without such a file is left out.
 
     Each pairing is judged by its own measurements, those of the range and of `WINDOW` to both sides
     of it, and at this moment by the clock of the records. So a file has the word that the pass has
@@ -280,7 +291,7 @@ def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]
     spans = {}
     for client, own in files.items():
         rows = store.sound(client, start - WINDOW, end + WINDOW)
-        known, loud = floor(rows) > 0, set(sounding(rows, store.clock()))
+        loud = set(sounding(rows, store.clock()))
         # What was measured of other bytes, before the computer sent the file again, is not its own.
         measured = {(row["name"], row["sha256"]) for row in _measured(rows)}
         found: list[list] = []
@@ -295,7 +306,7 @@ def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]
             begins = max(begins, start)
             if last <= begins:
                 continue
-            if not known or (segment["name"], segment["sha256"]) not in measured:
+            if (segment["name"], segment["sha256"]) not in measured:
                 word = "unheard"
             else:
                 word = "speech" if segment["start"] // PERIOD in loud else "quiet"

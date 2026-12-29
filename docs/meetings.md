@@ -10,7 +10,8 @@ Nothing is started for a meeting. A recorded computer delivers its sound as two 
 plays and its microphone, and the running server takes a stretch in which the computer played
 sound for a meeting, whatever the microphone heard. It works in the five-minute periods of the
 recordings: a meeting begins and ends with a period and has one period added at each end. It is
-listed once its first recording with sound has arrived.
+listed once its first recording with sound has arrived, also on a computer that was set up just
+before.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
 computer and is not found. And any sound that the computer plays for about a minute, a video for

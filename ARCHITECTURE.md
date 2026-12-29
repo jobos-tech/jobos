@@ -1339,7 +1339,8 @@ arrives and about once a minute. It takes three steps:
 | What | Value | Why |
 |---|---|---|
 | The factor | 6 times the floor | periods that held a conversation lay at 8.8 times the floor and above, periods without one at 4.6 times and below |
-| The floor: what the far side of a silent period holds | the commonest size among the segments of the last days, sorted into buckets of 5000 bytes | it depends on the encoder, and silence is what a working day holds most of |
+| The floor: what the far side of a silent period holds | the commonest size among the segments of the last days, sorted into buckets of 5000 bytes | it depends on the encoder and the device, and silence is what a working day holds most of |
+| The floor of a computer whose commonest size is more than 90,000 bytes, or that has no whole segment | 45,000 bytes, until 24 segments have that size | Opus spends 3 bytes on each of the 50 packets of a second of digital silence. The commonest size of a new computer can be that of a call, and 24 segments of a call or of music are not of one size |
 | A segment counts toward the floor | if it is at least nine tenths of a period long | a writer that is restarted leaves short files, whose sizes say nothing about silence |
 | A pause inside a run | one period without sound | a conversation has pauses; two such periods end the run |
 | Widening | one period before the run and one after | people greet each other before a period reaches the factor |
@@ -2337,14 +2338,13 @@ later moves no moment.
 The view asks for `timeline` with `sound=1`. The answer then has under `sound`, for each pairing,
 spans with a word for what its sound files hold (`meetings.heard`): `speech` for a period that has
 sound by the rule that finds the meetings ([Meetings and transcripts](#meetings-and-transcripts)),
-`quiet` for one that was measured and has none, and `unheard` for a file that was not measured, or
-while nothing says how large the silence of a computer is. Each pairing is judged by its own
-measurements, those of the range and of a week to both sides of it. The page draws `speech` high and
-all the rest of a recording low, and calls nothing quiet that has another word. A bar and the list
-of meetings can differ by some minutes, because a meeting is widened at each end and goes on over a
-silent period. Both have one limit: while silence is not the commonest thing in a computer's
-recordings, as in its first hours, the size of its sound can be taken for silence, and a call then
-shows as quiet and is not listed. Under `newest` the answer has the start of the job's newest
+`quiet` for one that was measured and has none, and `unheard` for a file that was not measured. Each
+pairing is judged by its own measurements, those of the range and of a week to both sides of it. The
+page draws `speech` high and all the rest of a recording low, and calls nothing quiet that has
+another word. A bar and the list of meetings can differ by some minutes, because a meeting is
+widened at each end and goes on over a silent period. Both have one limit: a faint noise that a
+program plays all the time counts as sound on a new computer, until 24 whole recordings hold as much
+of it and it is taken for silence. Under `newest` the answer has the start of the job's newest
 recording, whose day the page names where the last hours are empty. Without `sound=1` the answer has
 the stretches alone.
 
