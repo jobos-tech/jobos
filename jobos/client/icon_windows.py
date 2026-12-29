@@ -6,10 +6,14 @@ and has it show what it is given. The words, the order of the items and what a c
 
     {"show": {"state": "paused", "menu": [["text", "key", [...]], ...]}}    to this program
 
-The first sentence of the menu is also the tip of the icon, which a screen reader reads out.
+An item of the menu is its text, its key and the items of the menu below it. One without a key says
+something or has a menu below it, and one without a text is the line between two groups. The first
+sentence is also the tip of the icon, which a screen reader reads out.
 
-    {"place": true}     from this program: whether the icon is in the tray, once and again when
-                        that changes
+    {"place": true}             from this program: whether the icon is in the tray, once and again
+                                when that changes
+    {"chosen": "pause 1800"}    the key of what was chosen in the menu. Before the menu is seen it
+                                is "open", which a `show` answers
 
 It ends when its standard input does, which Windows closes with the process that has the other
 end, however that ends. It also ends when somebody closes its window (`request_stop`). At its end
@@ -35,8 +39,9 @@ import struct
 import sys
 import textwrap
 import threading
+import time
 import zlib
-from ctypes import byref, c_int, c_uint32, c_ushort, c_void_p, c_wchar_p
+from ctypes import byref, c_int, c_short, c_uint32, c_ushort, c_void_p, c_wchar_p
 from pathlib import Path
 from typing import BinaryIO
 
@@ -51,8 +56,13 @@ CLICKED = 0x8002
 """The message by which Explorer tells what was done with the icon (WM_APP + 2)."""
 CLOSE, SCREEN, TIMER = 0x0010, 0x007E, 0x0113       # WM_CLOSE, WM_DISPLAYCHANGE, WM_TIMER
 
-ADD, CHANGE, REMOVE, TAKE_VERSION = 0, 1, 2, 4
-"""What the taskbar is told of the icon: NIM_ADD, NIM_MODIFY, NIM_DELETE and NIM_SETVERSION."""
+OPENS = 0x007B, 0x0400, 0x0401
+"""What opens the menu: WM_CONTEXTMENU, NIN_SELECT and NIN_KEYSELECT, by which either mouse button
+and the keyboard arrive. The buttons are told one by one as well, before these."""
+
+ADD, CHANGE, REMOVE, TAKE_KEYBOARD, TAKE_VERSION = range(5)
+"""What the taskbar is told of the icon: NIM_ADD, NIM_MODIFY, NIM_DELETE, NIM_SETFOCUS and
+NIM_SETVERSION."""
 
 AS_SHOWN = 0x01 | 0x02 | 0x04 | 0x80
 """The fields that say what is shown: NIF_MESSAGE, NIF_ICON, NIF_TIP and NIF_SHOWTIP, without which
@@ -64,6 +74,14 @@ program and this number, and the program is Python, which can show icons of othe
 
 LOOK_SECONDS = 15
 """How often the window looks whether the icon has a place in the tray, and the right size."""
+
+OPEN_SECONDS = 0.5
+"""How long a menu that is about to open waits for the newest state, which comes within some
+milliseconds. Without it the menu shows what is known."""
+
+WIDE = 60
+"""How many letters a line of the menu has at most where it only says something. The menu is as wide
+as its widest line."""
 
 PROCEDURE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)(
     ctypes.c_ssize_t, c_void_p, c_uint32, ctypes.c_size_t, ctypes.c_ssize_t)
@@ -211,6 +229,9 @@ class Face:
         """Whether the icon is in the tray. None before it was tried."""
         self.drawn = 0
         """The size of the last picture, in places along each side."""
+        self.menu: int | None = None
+        """The menu that is open."""
+        self.ending = False
         self.failed: Exception | None = None
 
     def open(self) -> None:
@@ -265,8 +286,10 @@ class Face:
         it is kept for `run`."""
         try:
             if message == LINES:
-                while not self.lines.empty():
-                    self.follow(self.lines.get())
+                self.catch_up()
+            elif message == CLICKED:
+                if second & 0xFFFF in OPENS:
+                    self.clicked(first)
             elif message == self.taskbar_is_new:
                 self.put()
             elif message in (TIMER, SCREEN):
@@ -281,6 +304,11 @@ class Face:
             self.end()
         return 0
 
+    def catch_up(self) -> None:
+        """Do what the lines say that have come by now."""
+        while not self.lines.empty():
+            self.follow(self.lines.get())
+
     def follow(self, line: bytes | None) -> None:
         """Do what a line says. None is the end of the lines."""
         said = {} if line is None else json.loads(line)
@@ -291,6 +319,10 @@ class Face:
             self.put()
 
     def end(self) -> None:
+        """Have `run` return. An open menu goes first, because it takes the messages meanwhile."""
+        self.ending = True
+        if self.menu:
+            function("user32", "EndMenu", c_int)()
         function("user32", "PostQuitMessage", None, c_int)(0)
 
     def say(self, **line: object) -> None:
@@ -352,6 +384,66 @@ class Face:
         # An icon and no pointer, in the one version of the form that there is.
         return function("user32", "CreateIconFromResourceEx", result, *kinds)(
             drawn, len(drawn), 1, 0x00030000, side, side, 0)
+
+    # The menu
+
+    def clicked(self, place: int) -> None:
+        """Open the menu where the icon is, and tell what was chosen once it is closed. The window
+        gets its messages meanwhile, a second click among them."""
+        if self.menu:
+            return
+        self.ask()
+        if self.ending:
+            return
+        keys: list[str] = []
+        self.menu = self.build(self.shown["menu"], keys)
+        # Windows closes a menu at a click elsewhere only where its window has the keyboard.
+        function("user32", "SetForegroundWindow", c_int, c_void_p)(self.window)
+        # TPM_RETURNCMD, and TPM_RIGHTBUTTON, with which the right button chooses as well. The
+        # place has x in its lower and y in its upper half, each with a sign.
+        chosen = function("user32", "TrackPopupMenu", c_int, c_void_p, c_uint32, c_int, c_int,
+                          c_int, c_void_p, c_void_p)(
+            self.menu, 0x0100 | 0x0002, c_short(place).value, c_short(place >> 16).value, 0,
+            self.window, None)
+        function("user32", "DestroyMenu", c_int, c_void_p)(self.menu)
+        self.menu = None
+        if function("user32", "GetForegroundWindow", c_void_p)() == self.window:
+            self.notify(TAKE_KEYBOARD)
+        if chosen:
+            self.say(chosen=keys[chosen - 1])
+
+    def ask(self) -> None:
+        """Say that the menu is about to be seen, and wait for the answer, which is the next
+        `show`."""
+        self.catch_up()
+        self.say(chosen="open")
+        before, until = self.shown, time.monotonic() + OPEN_SECONDS
+        while self.shown is before:
+            try:
+                self.follow(self.lines.get(timeout=max(0.0, until - time.monotonic())))
+            except queue.Empty:
+                return
+
+    def build(self, items: list, keys: list[str]) -> int:
+        """A menu of the system with these items and the menus below them. The key of each that can
+        be chosen is added to `keys`, and Windows tells it by its place there, from 1 on."""
+        made = function("user32", "CreatePopupMenu", c_void_p)()
+
+        def add(kind: int, number: int = 0, text: str | None = None) -> None:
+            function("user32", "AppendMenuW", c_int, c_void_p, c_uint32, ctypes.c_size_t,
+                     c_wchar_p)(made, kind, number, text and text.replace("&", "&&"))
+        for text, key, below in items:
+            if not text:
+                add(0x0800)                                     # MF_SEPARATOR
+            elif below:
+                add(0x0010, self.build(below, keys), text)      # MF_POPUP
+            elif key:
+                keys.append(key)
+                add(0, len(keys), text)
+            else:
+                for line in textwrap.wrap(text, WIDE):
+                    add(0x0001, 0, line)                        # MF_GRAYED
+        return made
 
 
 USAGE = """\

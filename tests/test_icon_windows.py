@@ -1,4 +1,4 @@
-"""The icon in the tray of Windows: its picture in each state, its tip, and its end.
+"""The icon in the tray of Windows: its picture in each state, its tip, its menu, and its end.
 
 The tests run on every system against the stand-in of `icon_windows_case`. Those at the end need
 Windows and start the program itself. None of them needs a taskbar, which the session of a test
@@ -11,9 +11,11 @@ import hashlib
 import io
 import json
 import os
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -21,7 +23,8 @@ from unittest import mock
 
 from jobos.client import icon_windows as W
 from jobos.client import recorder
-from tests.icon_windows_case import RECORDS, Desktop, Pipe, WithDesktop, pixels, show, text
+from tests.icon_windows_case import (LINE, MENU, OTHER, RECORDS, TASKBAR, Desktop, Pipe,
+                                     WithDesktop, choices, pixels, show, text)
 
 STATES = ("recording", "left_out", "paused", "cannot", "stopped")
 SIDES = (16, 20, 24, 28, 32, 40, 48, 64)
@@ -116,10 +119,9 @@ class InTheTray(WithDesktop):
         for scale, side in ((96, 16), (120, 20), (144, 24), (192, 32)):
             self.desktop = Desktop()
             self.desktop.scale = scale
-            with mock.patch.object(W, "function", self.desktop):
-                self.face()
-                self.lines(show())
-                self.assertEqual(len(self.desktop.icon[0]), side)
+            self.face()
+            self.lines(show())
+            self.assertEqual(len(self.desktop.icon[0]), side)
         # Windows tells a program the true scale only once it has said that it goes by it.
         self.assertEqual(self.desktop.calls[0][0], "SetProcessDpiAwarenessContext")
         self.assertEqual(self.desktop.calls[0][1], (-4,), "each screen by its own scale")
@@ -157,17 +159,15 @@ class InTheTray(WithDesktop):
     def test_another_scale_of_the_screen_draws_the_icon_anew(self):
         """Windows 11 says then that the display has changed. Windows 10 says it in the same words
         as a new taskbar, although the icon is still there."""
-        for number, name in enumerate(("WM_DISPLAYCHANGE", "TaskbarCreated")):
-            self.desktop = Desktop()
-            with self.subTest(name), mock.patch.object(W, "function", self.desktop):
-                self.face()
-                self.lines(show())
-                self.desktop.scale = 192
-                self.desktop.tell((0x7E, 0xC0DE)[number], 32, 0x04380780)
-                self.work()
-                self.assertEqual(self.desktop.icon[0], pixels(W.picture("recording", 32)))
-                self.assertEqual(self.desktop.handles, {}, "Windows has a limited number of them")
-                self.assertEqual(self.pipe.of("place"), [True])
+        for message in (0x7E, 0xC0DE):      # WM_DISPLAYCHANGE and TaskbarCreated
+            self.face()
+            self.lines(show())
+            self.desktop.scale = 192
+            self.desktop.tell(message, 32, 0x04380780)
+            self.work()
+            self.assertEqual(self.desktop.icon[0], pixels(W.picture("recording", 32)))
+            self.assertEqual(self.desktop.handles, {}, "Windows has a limited number of them")
+            self.assertEqual(self.pipe.of("place"), [True])
 
     def test_a_taskbar_that_takes_its_new_scale_late_is_seen_at_the_next_look(self):
         self.face()
@@ -215,6 +215,199 @@ class InTheTray(WithDesktop):
         self.face()
         with mock.patch.object(self.desktop, "DefWindowProcW", return_value=4711):
             self.assertEqual(self.desktop.receive(0x5150, 0x11, 0, 0), 4711)
+
+
+class TheMenu(WithDesktop):
+    def test_either_button_and_the_keyboard_open_it(self):
+        """The right button and Shift+F10 come as WM_CONTEXTMENU. The left one and Enter come as
+        NIN_SELECT, in the overflow of Windows 11, or as NIN_KEYSELECT."""
+        for event in (0x7B, 0x400, 0x401):
+            self.face()
+            self.lines(show("recording", *MENU))
+            self.desktop.click(event)
+            self.work()
+            self.assertEqual(len(self.desktop.opened), 1, hex(event))
+            self.assertEqual(self.pipe.of("chosen"), ["open"])
+
+    def test_what_else_the_mouse_does_with_the_icon_opens_nothing(self):
+        """Each button comes three times: it goes down, it goes up, and then what that means. A
+        mouse that passes and a word of the system that goes are told as well."""
+        self.face()
+        self.lines(show("recording", *MENU))
+        for event in (0x200, 0x201, 0x202, 0x203, 0x204, 0x205, 0x402, 0x403, 0x404, 0x406, 0x407):
+            self.desktop.click(event)
+        self.work()
+        self.assertEqual((self.desktop.opened, self.pipe.of("chosen")), ([], []))
+
+    def test_it_opens_at_the_icon(self):
+        """Also on a screen at the left of the main one or above it, where places are negative."""
+        for place in ((1455, 932), (-3, 1070), (700, -12), (0, 0)):
+            self.face()
+            self.lines(show("recording", *MENU))
+            self.desktop.click(0x7B, *place)
+            self.work()
+            self.assertEqual(self.desktop.opened, [place])
+
+    def test_it_has_every_item_in_its_order_with_the_menus_below(self):
+        self.assertEqual(self.menu(), [
+            RECORDS, LINE,
+            ["Pause", "For 5 minutes", "For an hour", "Until I resume"],
+            "Leave out Firefox from now on",
+            ["What is left out", "Record Signal again",
+             "1Password, KeePassXC and 10 more, which JobOS brings", LINE, "The sound goes on."],
+            ["Delete the last minutes", "Whole recordings go. It cannot be undone.",
+             "Delete the last 5 minutes"],
+            LINE, "Open the page of today"])
+        self.assertEqual(self.desktop.menus, {}, "Windows has a limited number of them")
+
+    def test_what_is_chosen_is_told_by_its_key(self):
+        for path, key in choices(MENU):
+            self.menu(lambda: path)
+            self.assertEqual(self.pipe.of("chosen"), ["open", key])
+
+    def test_a_menu_that_is_closed_chooses_nothing(self):
+        self.menu(lambda: None)
+        self.assertEqual(self.pipe.of("chosen"), ["open"])
+
+    def test_it_opens_again_after_a_choice(self):
+        self.menu(lambda: ["Open the page of today"])
+        for _ in range(2):
+            self.desktop.click()
+            self.work()
+        self.assertEqual(self.pipe.of("chosen"), ["open", "page"] * 3)
+
+    def test_it_shows_how_things_stand_when_it_opens(self):
+        """What is shown can be two seconds old, and a pause can have ended since."""
+        def answer(line):
+            if line == {"chosen": "open"}:
+                return show("paused", ["JobOS is paused until 14:45.", "", []],
+                            ["Resume now", "resume", []])
+        self.assertEqual(self.menu(lambda: ["Resume now"], answer=answer),
+                         ["JobOS is paused until 14:45.", "Resume now"])
+        self.assertEqual(self.pipe.of("chosen"), ["open", "resume"])
+        self.assertEqual(self.desktop.icon[0], pixels(W.picture("paused", 16)))
+
+    def test_it_waits_for_the_answer(self):
+        """The answer takes some milliseconds, and other lines can come before it."""
+        def answer(line):
+            if line == {"chosen": "open"}:
+                face, newest = self.pipe.face, show("paused", ["Paused.", "", []])
+                late = threading.Timer(0.2, face.lines.put, [json.dumps(newest).encode()])
+                late.start()
+                self.addCleanup(late.join)
+                return {"later": "a line of a kind that this face does not know"}
+        self.assertEqual(self.menu(answer=answer), ["Paused."])
+
+    def test_an_answer_that_says_nothing_new_opens_it_at_once(self):
+        with mock.patch.object(W, "OPEN_SECONDS", 20):
+            began = time.monotonic()
+            self.assertEqual(self.menu()[0], RECORDS)
+            self.assertLess(time.monotonic() - began, 10)
+
+    def test_a_line_from_before_the_click_is_no_answer(self):
+        def answer(line):
+            if line == {"chosen": "open"}:
+                return show("stopped", ["JobOS has stopped.", "", []])
+        self.face(answer)
+        self.lines(show("recording", *MENU))
+        self.desktop.person = lambda: seen.append(self.desktop.texts())
+        seen = []
+        self.pipe.face.lines.put(json.dumps(show("paused", ["Paused.", "", []])).encode())
+        self.desktop.click()
+        self.work()
+        self.assertEqual(seen, [["JobOS has stopped."]])
+
+    def test_without_an_answer_it_opens_all_the_same(self):
+        with mock.patch.object(W, "OPEN_SECONDS", 0.05):
+            self.assertEqual(self.menu(answer=lambda line: None)[0], RECORDS)
+        self.assertLessEqual(W.OPEN_SECONDS, 0.5, "a person takes a longer wait for a fault")
+
+    def test_a_second_click_while_it_is_open_opens_no_other(self):
+        def person():
+            self.desktop.click()
+            self.desktop.click(0x7B)
+            self.desktop.handle_messages()
+            return ["Open the page of today"]
+        self.menu(person)
+        self.assertEqual(len(self.desktop.opened), 1)
+        self.assertEqual(self.pipe.of("chosen"), ["open", "page"])
+
+    def test_it_stays_as_it_was_read_while_the_state_changes(self):
+        """What the person clicks on is what they have read. The icon does not wait."""
+        def person():
+            self.pipe.face.hear(json.dumps(show("stopped", ["JobOS has stopped.", "", []],
+                                                ["Start recording", "start", []])).encode())
+            self.desktop.handle_messages()
+            self.assertEqual(self.desktop.icon[1], "JobOS has stopped.")
+            return ["Pause", "For an hour"]
+        self.menu(person)
+        self.assertEqual(self.pipe.of("chosen"), ["open", "pause 3600"])
+
+    def test_an_ampersand_is_shown(self):
+        """Windows takes a single one for the mark of a key, and swallows it."""
+        read = self.menu(menu=[["A & B is left out.", "", []], ["Record A & B again", "x", []],
+                               ["A & B", "", [["C && D", "y", []]]]])
+        self.assertEqual(read, ["A & B is left out.", "Record A & B again", ["A & B", "C && D"]])
+
+    def test_a_long_sentence_stands_on_several_lines(self):
+        """A menu is as wide as its widest item, and Windows breaks none. What can be chosen is
+        never on two of them, because each line would be an item."""
+        sentence = ("JobOS goes by the application's own window: what another program shows of it, "
+                    "such as its name in the task bar, is recorded. " * 2).strip()
+        chosen = "Leave out " + "a program with a long name " * 4 + "from now on"
+        first, *lines, last = self.menu(menu=[[RECORDS, "", []], [sentence, "", []],
+                                              [chosen, "z", []]])
+        self.assertEqual((first, last), (RECORDS, chosen))
+        self.assertGreater(len(lines), 2)
+        self.assertLessEqual(max(map(len, lines)), 60)
+        self.assertEqual(" ".join(lines), sentence)
+
+    def test_the_keyboard_goes_back_to_the_tray(self):
+        """The face has taken it for the menu, and nobody can type into a window that is not
+        seen."""
+        for does in (lambda: None, lambda: ["Open the page of today"]):
+            self.menu(does)
+            self.assertEqual(self.desktop.front, TASKBAR)
+
+    def test_the_keyboard_stays_with_a_window_that_the_person_has_gone_to(self):
+        def person():
+            self.desktop.front = OTHER
+        self.menu(person)
+        self.assertEqual(self.desktop.front, OTHER)
+
+    def test_the_end_closes_it(self):
+        """It would stand on the screen, and the icon in the tray, without a JobOS behind it."""
+        def ends():
+            self.pipe.face.hear(None)
+
+        def is_asked_to():
+            self.assertTrue(W.request_stop())
+
+        def fails():
+            self.pipe.face.hear(b"no JSON\n")
+        for way in (ends, is_asked_to, fails):
+            def person():
+                way()
+                self.desktop.handle_messages()
+                self.assertIsNone(self.desktop.seen, "it is still open")
+            with self.subTest(way.__name__), \
+                    self.assertRaises(ValueError) if way is fails else contextlib.nullcontext():
+                self.menu(person)
+            self.assertTrue(self.ended)
+            self.assertEqual(self.desktop.menus, {})
+
+    def test_it_does_not_open_once_the_face_ends(self):
+        def ends(line):
+            if line == {"chosen": "open"}:
+                self.pipe.face.lines.put(None)
+
+        def is_gone(line):
+            if line == {"chosen": "open"}:
+                raise BrokenPipeError(32, "The pipe has been ended")
+        for answer in (ends, is_gone):
+            with self.subTest(answer.__name__):
+                self.assertIsNone(self.menu(answer=answer))
+                self.assertTrue(self.ended)
 
 
 class TheEnd(WithDesktop):
@@ -376,12 +569,13 @@ class OnWindows(unittest.TestCase):
                         capture_output=True)
         return started
 
-    def window(self, there, seconds=30):
-        """Wait until the face's window is there, or until it is gone. Whether that came true."""
+    def window(self, there, seconds=30, name=None):
+        """Wait until the face's window is there, or the one that is called `name`, or until it is
+        gone. Whether that came true."""
         until = time.monotonic() + seconds
         find = W.function("user32", "FindWindowW", ctypes.c_void_p, ctypes.c_wchar_p,
                           ctypes.c_wchar_p)
-        while bool(find(W.window_name(), None)) != there:
+        while bool(find(name or W.window_name(), None)) != there:
             if time.monotonic() > until:
                 return False
             time.sleep(0.1)
@@ -411,6 +605,82 @@ class OnWindows(unittest.TestCase):
         starter.kill()
         starter.wait(60)
         self.assertTrue(self.window(there=False), "it stays in the tray of a JobOS that is gone")
+
+    def with_an_open_menu(self):
+        """A face whose menu is open, with a queue of the lines that it has said since. The click is
+        told as the taskbar tells it, so this needs no taskbar."""
+        face, said = self.start(stdin=subprocess.PIPE), queue.SimpleQueue()
+
+        def read():
+            for line in face.stdout:
+                said.put(json.loads(line))
+        reader = threading.Thread(target=read)
+        reader.start()
+        self.addCleanup(reader.join, 60)        # before its pipe is closed
+        self.addCleanup(subprocess.run, ["taskkill", "/PID", str(face.pid), "/F"],
+                        capture_output=True)
+        self.addCleanup(face.stdin.close)
+        self.assertTrue(self.window(there=True))
+        line = json.dumps(show("recording", *MENU)).encode() + b"\n"
+        face.stdin.write(line)
+        face.stdin.flush()
+        self.assertIn("place", said.get(timeout=30))
+        self.post(W.CLICKED, 300 << 16 | 400, W.NUMBER << 16 | 0x7B)
+        self.assertEqual(said.get(timeout=30), {"chosen": "open"})
+        face.stdin.write(line)
+        face.stdin.flush()
+        self.assertTrue(self.window(there=True, name=self.OPEN_MENU))
+        return face, said
+
+    OPEN_MENU = "#32768"
+    """The name by which Windows knows the window of every menu that is open."""
+
+    def post(self, message, first, second=0):
+        window = W.function("user32", "FindWindowW", ctypes.c_void_p, ctypes.c_wchar_p,
+                            ctypes.c_wchar_p)(W.window_name(), None)
+        W.function("user32", "PostMessageW", ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32,
+                   ctypes.c_size_t, ctypes.c_ssize_t)(window, message, first, second)
+
+    def test_the_menu_of_windows_has_the_items(self):
+        self.with_an_open_menu()
+        window = W.function("user32", "FindWindowW", ctypes.c_void_p, ctypes.c_wchar_p,
+                            ctypes.c_wchar_p)(self.OPEN_MENU, None)
+        # MN_GETHMENU
+        menu = W.function("user32", "SendMessageW", ctypes.c_void_p, ctypes.c_void_p,
+                          ctypes.c_uint32, ctypes.c_size_t, ctypes.c_ssize_t)(window, 0x01E1, 0, 0)
+        count = W.function("user32", "GetMenuItemCount", ctypes.c_int, ctypes.c_void_p)
+        below = W.function("user32", "GetSubMenu", ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int)
+        name = W.function("user32", "GetMenuStringW", ctypes.c_int, ctypes.c_void_p,
+                          ctypes.c_uint32, ctypes.c_wchar_p, ctypes.c_int, ctypes.c_uint32)
+        state = W.function("user32", "GetMenuState", ctypes.c_uint32, ctypes.c_void_p,
+                           ctypes.c_uint32, ctypes.c_uint32)
+
+        def items(menu):
+            for at in range(count(menu)):
+                words = ctypes.create_unicode_buffer(200)
+                name(menu, at, words, 200, 0x0400)              # MF_BYPOSITION
+                inside = below(menu, at)
+                yield (words.value, None if inside else bool(state(menu, at, 0x0400) & 1),
+                       list(items(inside)) if inside else [])
+
+        def wanted(items):
+            for words, key, inside in items:
+                yield words, None if inside else not key, list(wanted(inside))
+        self.assertEqual(list(items(menu)), list(wanted(MENU)))
+
+    def test_what_the_keyboard_chooses_there_comes_back(self):
+        face, said = self.with_an_open_menu()
+        for key in (0x26, 0x0D):            # the arrow up, which begins at the last item, and Enter
+            self.post(0x0100, key)          # WM_KEYDOWN
+        self.assertEqual(said.get(timeout=30), {"chosen": "page"})
+        self.assertTrue(self.window(there=False, name=self.OPEN_MENU))
+        self.assertIsNone(face.poll())
+
+    def test_the_end_of_the_lines_closes_the_menu(self):
+        face, _ = self.with_an_open_menu()
+        face.stdin.close()
+        self.assertEqual(face.wait(30), 0)
+        self.assertTrue(self.window(there=False, name=self.OPEN_MENU))
 
     def test_windows_makes_an_icon_of_each_picture(self):
         make = W.function("user32", "CreateIconFromResourceEx", *W.MAKE_ICON)

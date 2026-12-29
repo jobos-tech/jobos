@@ -1,6 +1,6 @@
 """Windows as the face of the icon meets it, for the tests on every system: a taskbar with its
-tray and the queue of a window. Beside it the other side of the pipe, which is `icon.py` in the
-product.
+tray, the queue of a window, and a menu with a person at it. Beside it the other side of the pipe,
+which is `icon.py` in the product.
 
 `Desktop` takes the place of `function` in `jobos.client.icon_windows`. It answers each call into
 the system by a method of the same name, and takes only what the types that were declared for the
@@ -10,6 +10,7 @@ call take.
 import ctypes
 import json
 import queue
+import re
 import struct
 import unittest
 import zlib
@@ -19,7 +20,31 @@ from jobos.client import icon_windows as W
 
 WINDOW = 0x5150
 TASKBAR = 0xBA5
+OTHER = 0xE1E
+"""The window of the program that the person works with."""
+
 RECORDS = "JobOS records the screen and the sound."
+
+LINE = "-" * 9
+"""How `Desktop` gives the line between two groups of a menu."""
+
+MENU = [
+    [RECORDS, "", []],
+    ["", "", []],
+    ["Pause", "", [["For 5 minutes", "pause 300", []], ["For an hour", "pause 3600", []],
+                   ["Until I resume", "pause", []]]],
+    ["Leave out Firefox from now on", "leave-out firefox", []],
+    ["What is left out", "", [
+        ["Record Signal again", "record signal", []],
+        ["1Password, KeePassXC and 10 more, which JobOS brings", "", []],
+        ["", "", []],
+        ["The sound goes on.", "", []]]],
+    ["Delete the last minutes", "", [
+        ["Whole recordings go. It cannot be undone.", "", []],
+        ["Delete the last 5 minutes", "delete 5m", []]]],
+    ["", "", []],
+    ["Open the page of today", "page", []]]
+"""A menu with an item of each kind."""
 
 
 def show(state="recording", *menu):
@@ -49,14 +74,26 @@ def pixels(picture: bytes) -> list[list[tuple[int, int, int, int]]]:
     return [[tuple(row[x:x + 4]) for x in range(0, len(row), 4)] for row in rows]
 
 
+def choices(items, above=()):
+    """What can be chosen in a menu: for each the texts on the way to it, and its key."""
+    for words, key, below in items:
+        yield from [((*above, words), key)] if key else choices(below, (*above, words))
+
+
 class Desktop:
     """A login session on Windows. `taskbar` is whether Explorer runs, and `scale` the dots per inch
-    of the screen that has the taskbar."""
+    of the screen that has the taskbar.
+
+    `person` is called while a menu is open. It returns the item that is chosen, by its text and
+    those of the menus before it, or None where the menu is closed by Escape. `front` is the window
+    that has the keyboard."""
 
     def __init__(self):
         self.taskbar, self.scale, self.window = True, 96, None
         self.calls, self.handles, self.tray, self.said = [], {}, {}, []
         self.messages, self.handled = queue.Queue(), None
+        self.front, self.menus, self.seen, self.opened = OTHER, {}, None, []
+        self.person = lambda: None
 
     def __call__(self, library, name, result, *kinds):
         method = getattr(self, name)
@@ -118,6 +155,77 @@ class Desktop:
         """A message to the window, by the system."""
         self.messages.put((WINDOW, message, first, second))
 
+    # The menu. One is a list of its items: the text, the number, and the items of the menu below.
+
+    def CreatePopupMenu(self):
+        handle = 0x3E0 + len(self.called("CreatePopupMenu"))
+        self.menus[handle] = []
+        return handle
+
+    def AppendMenuW(self, menu, flags, number, words):
+        assert flags or number, "0 is what the menu returns where nothing was chosen"
+        # Windows shows an ampersand only where two stand together.
+        words = words and re.sub("&(.)", r"\1", words)
+        kinds = {0x800: (LINE, None, []),                               # MF_SEPARATOR
+                 0x10: (words, None, self.menus.get(number)),           # MF_POPUP
+                 1: (words, None, []), 0: (words, number, [])}          # MF_GRAYED, MF_STRING
+        if flags == 0x10:
+            del self.menus[number]      # it belongs to the menu above it from now on
+        self.menus[menu].append(kinds[flags])
+        return 1
+
+    def SetForegroundWindow(self, window):
+        self.front = window
+        return 1
+
+    def GetForegroundWindow(self):
+        return self.front
+
+    def TrackPopupMenu(self, menu, flags, x, y, reserved, window, rectangle):
+        """It returns when the menu is closed, and handles the messages of its thread meanwhile."""
+        assert flags & 0x100, "without TPM_RETURNCMD the choice comes as a message of its own"
+        assert flags & 2, "without TPM_RIGHTBUTTON the right button chooses nothing"
+        assert self.front == WINDOW, "a click elsewhere would not close the menu"
+        assert self.seen is None, "one menu is open already"
+        self.opened.append((x, y))
+        self.seen = self.menus[menu]
+        chosen, items = self.person(), self.seen
+        self.seen = None
+        if chosen is None or items is None:
+            return 0
+        *above, last = chosen
+        for name in above:
+            (items,) = [below for text, _, below in items if text == name and below]
+        (number,) = [number for text, number, _ in items if text == last and number]
+        return number
+
+    def EndMenu(self):
+        self.seen = None
+        return 1
+
+    def DestroyMenu(self, menu):
+        del self.menus[menu]
+        return 1
+
+    def handle_messages(self):
+        """What an open menu does with the messages that wait. The end of the program is no message
+        for a window, and stays for the loop behind the menu."""
+        ends = False
+        while not self.messages.empty():
+            message = self.messages.get()
+            if message is None:
+                ends = True
+            else:
+                self.receive(*message)
+        if ends:
+            self.messages.put(None)
+
+    def texts(self, items=None):
+        """The open menu as a person reads it: a text for each item, and a list with the text and
+        the items below it for one that opens a menu."""
+        return [[words, *self.texts(below)] if below else words
+                for words, _, below in (self.seen if items is None else items)]
+
     # The taskbar.
 
     def FindWindowW(self, kind, name):
@@ -150,7 +258,7 @@ class Desktop:
         there = self.tray.get(icon.number)
         if not self.taskbar or (there is None) != (what == 0):
             return 0
-        getattr(self, ("add", "change", "remove", "give_back", "take")[what])(icon, there)
+        getattr(self, ("add", "change", "remove", "take_keyboard", "take")[what])(icon, there)
         return 1
 
     def add(self, icon, _):
@@ -172,6 +280,9 @@ class Desktop:
     def remove(self, icon, _):
         del self.tray[icon.number]
 
+    def take_keyboard(self, icon, there):
+        self.front = TASKBAR
+
     def take(self, icon, there):
         there.version = icon.version
 
@@ -182,6 +293,11 @@ class Desktop:
         """What every window at the top is told once the new taskbar is there."""
         self.taskbar, self.scale = True, scale
         self.tell(0xC0DE)
+
+    def click(self, event=0x400, x=1455, y=932):
+        """What the taskbar tells of the icon in the form of version 4."""
+        ((number, icon),) = self.tray.items()
+        self.tell(icon.message, (y & 0xFFFF) << 16 | x & 0xFFFF, number << 16 | event)
 
     def heard(self):
         """What Windows gives a screen reader as the name of the icon: the tip that it came with,
@@ -225,7 +341,7 @@ class WithDesktop(unittest.TestCase):
 
     def setUp(self):
         self.desktop = Desktop()
-        for change in (mock.patch.object(W, "function", self.desktop),
+        for change in (mock.patch.object(W, "function", lambda *words: self.desktop(*words)),
                        mock.patch.object(W, "WINDOWS", True),
                        mock.patch.dict("os.environ")):
             change.start()
@@ -233,16 +349,39 @@ class WithDesktop(unittest.TestCase):
         W.os.environ.pop("JOBOS_HOME", None)
         self.pipe = Pipe()
 
+    def again(self, line):
+        """What the product answers to "open": how things stand, also where nothing is new."""
+        return self.last if line == {"chosen": "open"} else None
+
     def face(self, answer=None):
-        """A face whose window is there. Nothing is in the tray before the first line."""
-        self.pipe, self.ended = Pipe(answer), False
+        """A face whose window is there, each in a session of its own. Nothing is in the tray
+        before the first line."""
+        if self.desktop.window:
+            self.desktop = Desktop()
+        self.pipe, self.ended = Pipe(answer or self.again), False
         self.pipe.face = W.Face(self.pipe)
         self.pipe.face.open()
         return self.pipe.face
 
+    def menu(self, does=lambda: None, menu=MENU, answer=None, state="recording"):
+        """Have the face show `menu`, click on its icon, and do `does` while the menu is open.
+        Returns the menu as the person read it."""
+        read = []
+
+        def person():
+            read.append(self.desktop.texts())
+            return does()
+        self.face(answer)
+        self.desktop.person = person
+        self.lines(show(state, *menu))
+        self.desktop.click()
+        self.work()
+        return read[0] if read else None
+
     def lines(self, *lines):
         """Hand lines to the face, as the thread that reads them does, and let it work."""
         for line in lines:
+            self.last = line
             self.pipe.face.hear(json.dumps(line).encode())
         self.work()
 
