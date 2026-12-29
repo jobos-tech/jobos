@@ -160,10 +160,10 @@ def about(cid: str) -> dict:
     """What the id of a conversation says of its chat, as a delivery holds it: `kind`, which is
     `two`, `group` or `meeting`, and `link`, the address that opens the chat.
 
-    Both are empty where the id has none of the forms in `KINDS`, and the server then goes by
-    the chat's title and by the words of a message. An ending alone decides nothing:
-    `@thread.v2` ends the ids of groups, of meetings and of others, and a chat of two people
-    that was taken for a group would have the messages set aside that do not name the person.
+    Both are empty where the id has none of the forms in `KINDS`. An ending alone decides
+    nothing: `@thread.v2` ends the ids of groups, of meetings and of others. No kind does less
+    harm than a wrong one, because in a chat of two people every message is for the person, and
+    in a group only a message that names them is known to be.
     """
     for kind, form in KINDS.items():
         if form.fullmatch(cid):

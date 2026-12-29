@@ -128,7 +128,8 @@ _QUIETLY = r"""
 # each once and 20 at the most. A mark is expected to be an element whose `itemtype` holds
 # `Mention`, as that of a picture holds `AMSImage`, with the name as its text. No such mark
 # was seen on the page of a real account yet. One in a quoted message or in the preview of a
-# link stands in words that are not the message's own.
+# link stands in words that are not the message's own. A name is cut to 120 characters, as a
+# chat's title is.
 _MENTIONS = r"""
   const mentionsIn = (body) => {
     const names = new Set();
@@ -144,7 +145,8 @@ _MENTIONS = r"""
 # The id of the one message of the pane that was deleted, or '' where the page does not tell.
 # What the application leaves in the place of a deleted message was not seen on the page of a
 # real account yet. It is expected to be a row that keeps its id and shows nothing in the
-# elements of its words and its files: no text, no file's card and no picture of any kind.
+# elements of its words and its files: no text, no file's card and no `img`, which can be an
+# emoji as well as a picture that was sent.
 #
 # A page that is still drawing has such rows as well. So nothing is said while the pane shows
 # a busy mark, nor unless every other message of it shows something and there is another one.
