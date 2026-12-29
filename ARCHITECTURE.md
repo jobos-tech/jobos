@@ -2007,8 +2007,11 @@ Everything goes by whole minutes, so that lengths add up.
   meeting, and in one in which a line came onto a screen that was not there in the picture before.
   Digits are left out of that, so a clock is nothing that happens. A line with nine tenths of its
   letters at the same place is the same line, because a recognizer reads a line that stands still in
-  two ways now and then. Where the words are not all read, nobody can say whether something
-  happened, and the minutes count.
+  two ways now and then. Of a line from which something secret was left out only the letters around
+  the mark have to be the same. Otherwise a screen that stood still would change while the server
+  goes over the words that it has ([The words on the screens](#the-words-on-the-screens)), at the
+  place between a recording that is done and one that is not. Where the words are not all read,
+  nobody can say whether something happened, and the minutes count.
 - A gap of fifteen minutes that do not count ends a stretch, and so does time that has a name. A
   shorter gap lies inside of it, is no part of its length and is given with its reason.
 - A meeting is a stretch of its own, from the minute of its first word to that of its last. The
@@ -2020,9 +2023,10 @@ Everything goes by whole minutes, so that lengths add up.
   words in common, by the side that has fewer, and where that share is the smallest within five
   minutes. Where the ten minutes on one side have no words at all, it is where the words end or
   begin, so time that is not read yet stands by itself. The desktop's own lines are left out, by the
-  rule of [the text of a stretch](#the-text-of-a-stretch). A minute has the words of the one picture
-  that stood there for the longest time: the last seconds of the window before would stand on both
-  sides of every place.
+  rule of [the text of a stretch](#the-text-of-a-stretch), and so are the marks in the place of what
+  is secret, which would stand on both sides. A minute has the words of the one picture that stood
+  there for the longest time: the last seconds of the window before would stand on both sides of
+  every place.
 - A stretch of more than an hour is cut once more where its two sides are least alike. A day has
   forty stretches at the most, and of more the two neighbors that are most alike become one. What is
   shorter than five minutes and stands alone counts and is given as a sum.

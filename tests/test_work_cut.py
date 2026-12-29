@@ -290,6 +290,24 @@ class NothingHappened(Case):
                                     [line("a sentence that is written on", width=120)]),
                          "with other letters both ends count")
 
+    def test_a_line_that_lost_something_secret_is_the_line_that_had_it(self):
+        """The records are gone over one recording after the other when more is left out than before
+        (`screen_text.Texts.renew`). Until then the older ones still have what a newer one lacks."""
+        had = line("password: north-Shelves for the shop", width=300)
+        lacks = line("password: [password left out] for the shop", width=300)
+        alone = line("[key left out]", width=300)
+        more = line("password: [password left out] for the [variable left out]", width=300)
+        for first, then in ((had, lacks), (lacks, had), (had, alone), (alone, had), (lacks, more)):
+            with self.subTest(first=first["text"], then=then["text"]):
+                self.assertTrue(self.still([first], [then]))
+
+    def test_beside_what_was_left_out_a_line_is_known_by_its_other_letters_and_its_place(self):
+        lacks = line("password: [password left out] for the shop", width=300)
+        for first, then in ((lacks, line("the parcels of the north are here", width=300)),
+                            (line("password", width=300), lacks), (lacks, {**lacks, "top": 200})):
+            with self.subTest(first=first["text"], then=then["text"], top=then["top"]):
+                self.assertFalse(self.still([first], [then]))
+
     def test_a_line_that_moved_by_a_dot_is_the_same_line_and_one_elsewhere_is_new(self):
         self.assertTrue(self.still([line("a word", top=100)], [line("a word", top=112)]))
         self.assertFalse(self.still([line("a word", top=100)], [line("a word", top=113)]))
@@ -567,6 +585,16 @@ class TheWords(Case):
         one = computer(("a", 30), ("b", 30))
         for picture in one["pictures"]:
             picture["lines"] = [*picture["lines"], line(same, top=700)]
+        self.assertEqual(self.times(one), [(0, 30, 30), (30, 60, 30)])
+
+    def test_the_marks_of_what_was_left_out_are_no_words(self):
+        """Half of the words of each side would be those of the marks."""
+        marks = "[password left out] [card number left out] [account number left out]"
+        one = computer(("a", 60), pictures=[
+            shot(minute, minute + 1, [line(" ".join(words("ab"[minute >= 30])[:6])),
+                                      line(marks, top=300),
+                                      line("ab" if minute % 2 else "cd", top=500)])
+            for minute in range(60)])
         self.assertEqual(self.times(one), [(0, 30, 30), (30, 60, 30)])
 
     def test_words_are_compared_as_the_search_compares_them(self):

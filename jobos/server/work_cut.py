@@ -11,7 +11,7 @@ It goes by whole minutes, so that lengths add up. These are its rules:
    and where a meeting goes on whose sound was recorded.
 2. *Something happened* in a minute in which a line came onto a screen that was not there before
    (`_happened`), and in every minute of a meeting. Digits do not count, so a clock is nothing that
-   happens.
+   happens. Nor does a line change when something secret is left out of it (`_same`).
 3. Minutes in which nothing happened do not count where `Numbers.still` or more of them follow each
    other. Where the words of the screen are not all read, nobody can say whether something did, and
    the minutes count.
@@ -45,10 +45,10 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import cached_property
 from itertools import groupby, pairwise
-from typing import Callable, Collection, Iterable, Iterator
+from typing import Callable, Collection, Iterable, Iterator, NamedTuple
 
 from jobos import ring
-from jobos.server import digest, meetings, notes
+from jobos.server import digest, meetings, notes, scrub
 
 MINUTE = 60
 
@@ -224,9 +224,10 @@ class _Computer:
 
     @cached_property
     def words(self) -> dict[int, frozenset[str]]:
-        """The words of each minute, without those of the desktop's own lines. Where no other word
-        stands on the screen it has these: on a computer that shows one window all day nothing tells
-        the desktop's lines from those of the window."""
+        """The words of each minute, without those of the desktop's own lines, and without the marks
+        in the place of what was left out. Where no other word stands on the screen it has these: on
+        a computer that shows one window all day nothing tells the desktop's lines from those of the
+        window."""
         is_own = digest.desktop(self.pictures)
         known: dict[str, list[str]] = {}    # by the text of a line, as most stand in many pictures
 
@@ -235,7 +236,7 @@ class _Computer:
             for line in lines:
                 text = line["text"]
                 if text not in known:
-                    known[text] = _WORD.findall(notes.compared(text))
+                    known[text] = _WORD.findall(notes.compared(scrub.unmarked(text)))
                 found.update(known[text])
             return frozenset(found)
 
@@ -276,20 +277,29 @@ def _heard(meeting: dict) -> str:
 
 # What happened
 
+class _Letters(NamedTuple):
+    """The letters by which a line is known again. `lacks` says that something secret was left out
+    of the line, so that these are not all that it had."""
+
+    text: str
+    lacks: bool
+
+
 def _happened(pictures: list[dict], alike: float, asked: Collection[int]) -> set[int]:
     """Those of the minutes that are asked for in which a line came onto a screen that was not there
     in the picture before. After a time without a picture everything on the screen is new."""
     found: set[int] = set()
-    letters: dict[str, str] = {}
+    letters: dict[str, _Letters] = {}
 
-    def lines(picture: dict) -> dict[str, list[tuple[int, ...]]]:
+    def lines(picture: dict) -> dict[_Letters, list[tuple[int, ...]]]:
         """The places of the lines of a picture by their letters."""
-        places: dict[str, list[tuple[int, ...]]] = {}
+        places: dict[_Letters, list[tuple[int, ...]]] = {}
         for line in picture["lines"]:
             text, left, top = line["text"], line["left"], line["top"]
             if text not in letters:
-                letters[text] = _NO_LETTER.sub("", notes.compared(text))
-            if letters[text]:
+                rest = scrub.unmarked(text)
+                letters[text] = _Letters(_NO_LETTER.sub("", notes.compared(rest)), rest != text)
+            if any(letters[text]):
                 places.setdefault(letters[text], []).append(
                     (left, top, left + line["width"], top + line["height"]))
         return places
@@ -303,15 +313,15 @@ def _happened(pictures: list[dict], alike: float, asked: Collection[int]) -> set
     return found
 
 
-def _differ(lines: dict[str, list[tuple[int, ...]]], before: dict[str, list[tuple[int, ...]]],
-            alike: float) -> bool:
+def _differ(lines: dict[_Letters, list[tuple[int, ...]]],
+            before: dict[_Letters, list[tuple[int, ...]]], alike: float) -> bool:
     """Whether one of the lines of a picture is new beside those of the picture before."""
     return any(_is_new(text, place, before, alike)
                for text, places in lines.items() for place in places)
 
 
-def _is_new(text: str, place: tuple[int, ...], before: dict[str, list[tuple[int, ...]]],
-            alike: float) -> bool:
+def _is_new(text: _Letters, place: tuple[int, ...],
+            before: dict[_Letters, list[tuple[int, ...]]], alike: float) -> bool:
     """Whether none of the lines of `before`, which are known by their letters, is this one: at the
     same place, with nearly the same letters. A recognizer reads a line that stands still in two
     ways now and then. Where all the letters are the same, one end of the line is enough, because a
@@ -320,9 +330,20 @@ def _is_new(text: str, place: tuple[int, ...], before: dict[str, list[tuple[int,
            and any(digest.near((one,), (other,)) for one, other in zip(there[::2], place[::2]))
            for there in before.get(text, ())):
         return False
-    return not any(digest.near(there, place)
-                   and SequenceMatcher(None, other, text, autojunk=False).ratio() >= alike
+    return not any(digest.near(there, place) and _same(other, text, alike)
                    for other, places in before.items() for there in places)
+
+
+def _same(one: _Letters, other: _Letters, alike: float) -> bool:
+    """Whether two lines at one place have nearly the same letters. Of a line that lacks something
+    only the letters that are left have to stand in the other one. When more is left out than
+    before, the records are gone over one recording after the other (`screen_text.Texts.renew`), and
+    until that is done one line can have its secret in a recording and lack it in the next."""
+    matches = SequenceMatcher(None, one.text, other.text, autojunk=False)
+    if not (one.lacks or other.lacks):
+        return matches.ratio() >= alike
+    left = min(len(each.text) for each in (one, other) if each.lacks)
+    return sum(block.size for block in matches.get_matching_blocks()) >= alike * left
 
 
 # The minutes of the day

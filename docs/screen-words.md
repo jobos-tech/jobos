@@ -116,8 +116,8 @@ Copy it now, it is not shown again: [key left out]
 DB_PASSWORD=[password left out]
 ```
 
-You see the mark in Search and in the terminal, and your agent reads it. A search for the words of a
-mark does not find it. The mark says what stood there:
+You see the mark in Search, in Work beside time that has no name, and in the terminal, and your
+agent reads it. A search for the words of a mark does not find it. The mark says what stood there:
 
 | Mark | What stood there |
 |---|---|
