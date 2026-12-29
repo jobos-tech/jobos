@@ -1,9 +1,9 @@
 /* The chosen stretch of the timeline: a part of one bar with a first and a last moment. This file
    is the timeline's own, which gives it what it needs of the view (`init`). It takes the pointer
    that is dragged over a bar and the times that are typed above the bars, draws the stretch on its
-   bar, and has the panel under the bars, with six pictures of the stretch and a link to the search
-   of it, and the keys that trim the stretch or take it back. And it has the stretch watched from
-   its first to its last moment.
+   bar, and has the panel under the bars, with six pictures of the stretch, a link to the search of
+   it and the button that asks for a file of it (`downloads.js`), and the keys that trim the stretch
+   or take it back. And it has the stretch watched from its first to its last moment.
 
    A stretch names its pairings: those of its computer that recorded in it. Every request about it
    asks for these, so that all that the page shows of it is of one computer. It is one minute long
@@ -12,9 +12,10 @@
    the part of it that lies in the range, and all else is of the whole. */
 
 import {
-  SAYS, Trouble, byId, drawn, empty, joined, make, put, reveal, sentence
+  SAYS, Trouble, byId, drawn, empty, joined, make, pressed, put, reveal, sentence
 } from "./common.js";
 import * as clock from "./clock.js";
+import * as downloads from "./downloads.js";
 
 const MINUTE = 60;
 
@@ -81,6 +82,7 @@ const state = {
   band: [],             /* what is drawn of the stretch */
   meetings: [],         /* the meetings in the panel */
   search: null,         /* the link in the panel to the search of the stretch */
+  download: null,       /* the button that asks for a file of it. A page that only reads has none */
   frames: [],           /* the places of the pictures: the button, the picture or the word in its
                            place, the time under it, and the moment that it is of */
   asks: new AbortController(),   /* what gives up the requests for them */
@@ -130,6 +132,12 @@ export function init(given) {
   });
   state.search = make("a");
   byId("watch").after(" ", state.search);
+  byId("key-d").hidden = !view.page.changes();
+  if (view.page.changes()) {
+    state.download = pressed("", asked);
+    state.download.id = "download";
+    byId("watch").after(" ", state.download);
+  }
 }
 
 /* The stretch that is chosen, as `{ clients, from, to }`, or null. */
@@ -173,6 +181,7 @@ function choose(stretch) {
 function become(stretch) {
   const watched = state.watched;
   state.chosen = stretch;
+  downloads.chosen(stretch);
   if (watched) {
     unwatched();
     view.still();
@@ -252,23 +261,40 @@ function trim(name) {
   }
 }
 
+/* Ask what a file of the stretch would hold, before it is built. Where the picture cannot be cut
+   near its beginning, the person can have it begin at another moment, which need be no full
+   minute. */
+function asked() {
+  return downloads.ask(state.chosen, state.download, function (from) {
+    const { clients, to } = state.chosen;
+    choose({ clients: view.recorded(clients[0], from, to), from: from, to: to });
+    return asked();
+  });
+}
+
 /* The keys of a stretch. Without one they are the browser's. One that is held down trims on, and
-   does nothing else a second time. */
+   does nothing else a second time. Escape goes back by one step: it takes back the question about a
+   file, or stops the watching, or takes the stretch back. */
 export function keyed(event) {
   const name = KEYS[event.key];
-  if (!state.chosen || !name && event.key !== "w" && event.key !== "Escape") {
-    return;
+  const asks = event.key === "d" && state.download;
+  if (!state.chosen || !name && !asks && event.key !== "w" && event.key !== "Escape") {
+    return null;
   }
   event.preventDefault();
   if (name) {
     trim(name);
-  } else if (event.repeat) {
-    return;
+  } else if (event.repeat || event.key === "Escape" && downloads.dropped()) {
+    return null;
+  } else if (asks) {
+    state.download.focus({ preventScroll: true });
+    return asked();
   } else if (state.watched || event.key === "w") {
     toggled();
   } else {
     close();
   }
+  return null;
 }
 
 /* The two fields */
@@ -748,8 +774,12 @@ export function refresh() {
       meeting.within.focus({ preventScroll: true });
     }
   });
-  /* Without a stretch the link is empty, because its address names the job and the pairings. */
+  /* Without a stretch the link is empty, because its address names the job and the pairings, and so
+     is the button beside it. */
   put(state.search, stretch ? "Search this stretch" : "");
+  if (state.download) {
+    put(state.download, stretch ? "Download" : "");
+  }
   if (stretch) {
     put(byId("stretched"),
       view.name(stretch.clients[0]) + ", " + ends(stretch) + ", " + long(stretch));

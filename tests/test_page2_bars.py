@@ -31,7 +31,7 @@ from unittest import mock
 from urllib.parse import parse_qsl, urlsplit
 
 from jobos import ring
-from jobos.server import deletion, meetings, page, play, timeline, transcribe
+from jobos.server import deletion, downloads, meetings, page, play, timeline, transcribe
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -207,6 +207,7 @@ class Driven(unittest.TestCase):
         cls.service = Service(cls.store, Archive(cls.root), "owner-token-for-tests",
                               ffmpeg=str(cls.root / "no-ffmpeg"))
         cls.service.settings = {}
+        cls.service.downloads = downloads.Downloads(cls.store, cls.service.archive)
         server = make_server(cls.service)
         cls.addClassCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()

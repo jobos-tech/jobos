@@ -31,8 +31,9 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # beyond its line writes the new number there, so that somebody notices when the page grows. No
 # line has room in advance.
 SIZES = {
-    "clock.js": 15_000,
+    "clock.js": 16_000,
     "common.js": 12_000,
+    "downloads.js": 7_000,
     "index.html": 9_000,
     "page.css": 25_000,
     "page.js": 37_000,
@@ -47,9 +48,9 @@ SIZES = {
     "search.js": 33_000,
     "usage.css": 5_000,
     "usage.js": 29_000,
-    "variables.css": 4_000,
+    "variables.css": 3_000,
     "variables.js": 33_000,
-    "stretch.js": 29_000,
+    "stretch.js": 31_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -295,7 +296,6 @@ class Files(unittest.TestCase):
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
-            "/v1/owner/jobs/acme/downloads",
             "/v1/owner/jobs/acme/downloads/3/cancel", "/v1/owner/jobs/acme/downloads/3/delete",
             "/v1/owner/jobs/acme/downloads/3/pass",
         )

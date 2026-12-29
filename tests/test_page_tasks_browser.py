@@ -25,7 +25,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.server import page
+from jobos.server import downloads, page
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -176,6 +176,7 @@ class Tasked(unittest.TestCase):
         cls.service = Service(cls.store, Archive(root), "owner-token-for-tests",
                               ffmpeg=str(root / "no-ffmpeg"))
         cls.service.settings = {}
+        cls.service.downloads = downloads.Downloads(cls.store, cls.service.archive)
         server = make_server(cls.service)
         cls.addClassCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()

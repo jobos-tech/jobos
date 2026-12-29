@@ -68,6 +68,7 @@
             <tbody>
               <tr><th scope="row"><kbd>j</kbd> <kbd>k</kbd></th><td>The next and the previous meeting. Where none is chosen, both choose the last one.</td></tr>
               <tr><th scope="row"><kbd>w</kbd></th><td>Watch the chosen stretch, or stop.</td></tr>
+              <tr id="key-d"><th scope="row"><kbd>d</kbd></th><td>What a file of the chosen stretch would hold, before it is built. Esc takes the question back.</td></tr>
               <tr><th scope="row"><kbd>[</kbd> <kbd>]</kbd></th><td>The beginning of the chosen stretch a minute earlier, and a minute later.</td></tr>
               <tr><th scope="row"><kbd>{</kbd> <kbd>}</kbd></th><td>The end of the chosen stretch a minute earlier, and a minute later.</td></tr>
               <tr><th scope="row"><kbd>Esc</kbd></th><td>Stop watching, or else take the stretch back.</td></tr>
@@ -96,6 +97,7 @@
         <ul id="within" class="meetings"></ul>
         <ul id="pictures" class="pictures" aria-label="Six pictures of the stretch"></ul>
         <p class="watch"><button type="button" id="watch" class="button">Watch</button></p>
+        <div id="question" class="question" role="alert" aria-atomic="false"></div>
       </section>
 
       <div class="stage">

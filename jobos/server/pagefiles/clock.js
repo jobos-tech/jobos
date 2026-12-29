@@ -293,19 +293,25 @@ export function wall(moment, clock = offset) {
 
 /* Writing */
 
-/* What stands behind a time that comes twice: its offset. Nothing stands behind another one. */
-function behind(moment) {
+/* What stands behind a time that comes twice: its offset. Nothing stands behind another one, unless
+   the offset is to stand there `always`. */
+function behind(moment, always) {
   const ahead = offset(moment);
-  return moments(Number(moment) + ahead).length > 1 ? " " + signed(ahead) : "";
+  return always || moments(Number(moment) + ahead).length > 1 ? " " + signed(ahead) : "";
 }
 
-function told(form, moment) {
-  return shows[form].format(moment * 1000) + behind(moment);
+function told(form, moment, always) {
+  return shows[form].format(moment * 1000) + behind(moment, always);
 }
 
 /* Hours, minutes and seconds. */
 export function time(moment) {
   return told("time", moment);
+}
+
+/* The same, always with its offset. */
+export function timed(moment) {
+  return told("time", moment, true);
 }
 
 /* Hours and minutes. */

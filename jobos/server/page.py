@@ -191,6 +191,7 @@ FILES = {
     "/page/stretch.js": ("stretch.js", "text/javascript; charset=utf-8"),
     "/page/memory.js": ("memory.js", "text/javascript; charset=utf-8"),
     "/page/memory.css": ("memory.css", "text/css; charset=utf-8"),
+    "/page/downloads.js": ("downloads.js", "text/javascript; charset=utf-8"),
 }
 """The page's own addresses: the file behind each, and the kind it is sent as."""
 

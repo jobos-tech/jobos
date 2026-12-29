@@ -10,6 +10,7 @@ import { SAYS, Trouble, byId, drawn, empty, make, reveal, sentence } from "./com
 import {
   dayOf, lastHours, longDay, marks, minute, moved, shortDay, startOf, time, whose
 } from "./clock.js";
+import * as downloads from "./downloads.js";
 import * as stretch from "./stretch.js";
 
 /* A key that is held down moves the moment many times a second, and each picture is cut
@@ -122,6 +123,7 @@ export function init(given) {
   page = given;
   page.minute(again, missed);
   page.keys(keyed);
+  downloads.init({ page: page });
   stretch.init({
     page: page, range: range, row: rowOf, client: foremost, name: nameOf, recorded: recorded,
     meetings: overlapping, entry: entry, hear: listen, look: choose, still: still,

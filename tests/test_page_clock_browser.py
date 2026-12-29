@@ -312,6 +312,7 @@ class Written(Clocked):
           found[name] = [alone[name]((moment + made(moment)) * 1000), clock[name](moment)];
         });
         found.exact = clock.exact(moment);
+        found.timed = clock.timed(moment);
         return found;
       });
     });
@@ -380,6 +381,13 @@ class Written(Clocked):
                     with self.subTest(case=case.name, moment=moment, form=name):
                         self.assertEqual(written, f"{alone} {signed(case.offset(moment))}"
                                          if twice else alone)
+
+    def test_a_time_that_always_has_its_offset_has_it_once(self):
+        for case, seen in zip(CASES, self.seen["around"], strict=True):
+            for moment, found in zip(self.around(case), seen, strict=True):
+                with self.subTest(case=case.name, moment=moment):
+                    self.assertEqual(found["timed"],
+                                     f"{found['time'][0]} {signed(case.offset(moment))}")
 
     def test_a_moment_with_its_offset_is_written_as_the_servers_commands_write_it(self):
         for case, seen in zip(CASES, self.seen["around"], strict=True):
