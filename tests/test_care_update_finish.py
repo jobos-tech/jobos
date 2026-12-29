@@ -379,13 +379,13 @@ class Fails(Finishing):
     def test_records_that_cannot_be_opened_keep_the_server_ended_and_not_the_recorder(self):
         for system in SYSTEMS:
             with self.on(system):
-                path = self.records(form=99)
+                path = self.records()
+                path.write_text("no records", encoding="utf-8")
                 self.updated()
                 out, err = self.fails()
                 self.assertEqual(err, (
-                    f"jobos: the server's records could not be opened: {path} has schema 99, and "
-                    f"this JobOS reads up to {store.SCHEMA}: a newer JobOS wrote it, and that is "
-                    "the one to run.\n"
+                    f"jobos: the server's records could not be opened: the server's records in "
+                    f"{path} cannot be used: file is not a database.\n"
                     "jobos: the server was not started again: its records could not be opened."
                     f"{NEXT_LOGIN}\n"))
                 self.assertEqual(self.events, ["end server", "end client", "start client"])

@@ -55,7 +55,7 @@ from jobos import about, autostart, files, hermes, paths
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing
 from jobos.server import cli as server_cli
-from jobos.server import run, running, store
+from jobos.server import deletion, run, running, store
 
 _NOUN = {"server": "server", "client": "recorder"}
 """What a person calls the program of each role."""
@@ -584,14 +584,24 @@ def _gone(role: str) -> bool:
     return True
 
 
-def _form(path: Path) -> int | None:
+def _form(path: Path, how: str = "mode=ro") -> int | None:
     """The number of the form that the server's records at `path` have. None where they do not tell
-    it: what is wrong with them is said by `store.Store`, which opens them next."""
+    it: what is wrong with them is said by `store.Store`, which opens them next. `how` is what
+    SQLite is told of the file."""
     try:
-        with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as records:
+        with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?{how}", uri=True)) as records:
             return int(records.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()[0])
     except (sqlite3.Error, TypeError, ValueError):
         return None
+
+
+def _readable_copy(records: Path) -> Path | None:
+    """The newest copy beside the server's records that this JobOS can read; None without one. A
+    copy is opened as a file that nobody changes. SQLite otherwise leaves two files of its own
+    beside it, which `jobos server delete` would name as copies."""
+    readable = [copy for copy in map(Path, deletion.copies(records))
+                if 1 <= (_form(copy, "immutable=1") or 0) <= store.SCHEMA]
+    return max(readable, key=lambda copy: copy.stat().st_mtime, default=None)
 
 
 def _unused(path: Path) -> Path:
@@ -700,6 +710,9 @@ class _Finish:
             files.read_json(self.helper_note) != _built(self.helper))
         """Whether the Mac's helper application is not noted to be made from this JobOS."""
         self.can_build = self.helper_is_older and _can_build()
+        self.newer: int | None = None
+        """The form of the server's records, where that is a newer JobOS's and this one cannot open
+        them."""
 
     def run(self, copy: bool) -> int:
         """Take every step, and return the status of the command. The records are copied where
@@ -755,11 +768,13 @@ class _Finish:
             self.same = [what for what in self.same if what != f"the {_NOUN['client']}"]
         if self.same:
             print(f"Up to date already: {_joined(self.same)}.")
-        fixed = _fixed_commit()
+        # Of records that a newer JobOS wrote `close` says what is to be done, with the same line.
+        fixed = None if self.newer else _fixed_commit()
         if fixed:
             print(_stays_at(fixed))
         # Of a role that was ended and has not come up, `start` has said what is to be done.
-        for line in _idle(self.dirs, [role for role in ended if gaps[role] is None]):
+        spoken = [role for role in ended if gaps[role] is None] + ["server"] * bool(self.newer)
+        for line in _idle(self.dirs, spoken):
             print(line)
         status = self.close()
         # Last of all: whatever ends the command while it waits for the person finds both roles
@@ -785,9 +800,32 @@ class _Finish:
         # one that runs again by now is passed over.
         with contextlib.suppress(OSError):
             _write_journal(self.dirs, self.journal)
-        self.fails("the update is not finished. Once that is put right, `jobos update --finish` "
-                   "goes on from here.")
+        self.fails("the update is not finished" + (
+            f": {self.ways_on()}" if self.newer else
+            ". Once that is put right, `jobos update --finish` goes on from here."))
         return 1
+
+    def ways_on(self) -> str:
+        """What is wrong with records that a newer JobOS wrote, and what leads on from there."""
+        from jobos.server import engines
+
+        path = run.store_path(self.dirs)
+        copy, newest = _readable_copy(path), _with_install_line(
+            "This line does that:", "do that, one after the other in PowerShell:",
+            engines.REPOSITORY)
+        said = (f"the server's records in {path} have the form of a newer JobOS, schema "
+                f"{self.newer}, and this one reads up to {store.SCHEMA}, so no server of this "
+                "JobOS runs on them. ")
+        if copy is None:
+            return (f"{said}No copy that this JobOS reads is beside them, so the way on is to "
+                    f"install the newest JobOS. {newest}")
+        # A copy that is written over the file of a server that runs damages both.
+        ends = "" if _runs("server") is False else "end the server with `jobos server stop`, "
+        return (f"{said}There are two ways on. To stay with this JobOS, put back the copy of them "
+                f"that it reads: {ends}delete {path.name}-wal and {path.name}-shm where they are "
+                f"there, copy {copy} over {path.name}, and run `jobos update --finish`. What came "
+                "after that copy is not in it. To keep everything, install the newest JobOS. "
+                f"{newest}")
 
     def is_behind(self, role: str) -> bool:
         """Whether a role has to be started again: it is not known to run from the installed
@@ -896,8 +934,13 @@ class _Finish:
             print(f"The server's records in {path} are brought to the form of this JobOS now. A "
                   "JobOS older than this one cannot open them afterward.", flush=True)
         with self.trying("the server's records could not be opened"):
-            store.Store(path).close()
-            return None
+            try:
+                store.Store(path).close()
+                return None
+            except store.StoreError:
+                if (form or 0) <= store.SCHEMA:
+                    raise
+            self.newer, self.whole = form, False
         return "its records could not be opened"
 
     def build_helper(self) -> None:
@@ -946,7 +989,7 @@ class _Finish:
         `withheld` from it, the reason for which is given then. Returns for how many seconds the
         role had stopped, and None where it was not started or has not come up."""
         ended, noun, gap = self.journal["ends"].get(role), _NOUN[role], None
-        if ended is None:
+        if ended is None or role == "server" and self.newer:
             return None
         with self.trying(f"the {noun} was not started again", role):
             if autostart.runs(role):

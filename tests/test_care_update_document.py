@@ -1,12 +1,14 @@
 """What the documents say of `jobos update`, held against the command itself."""
 
+import contextlib
 import re
+import sqlite3
 import sys
 from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, hermes, update
-from jobos.server import deletion
+from jobos.server import deletion, store
 from tests.care_update_support import NEW, Computer
 from tests.documents import every, read
 
@@ -93,6 +95,21 @@ class Document(Computer):
             flat(self.guide))
         for script in ("install.sh", "install.ps1"):
             self.assertIn("jobos update --finish", read(script))
+
+    def test_a_finish_on_records_of_a_newer_jobos_names_what_the_page_says(self):
+        records = self.records(form=store.SCHEMA + 1)
+        copy = records.with_name("server.db.before-0.0.1-a27b6a9")
+        for form in (store.SCHEMA + 1, store.SCHEMA):
+            update._copy(records, copy)
+            with contextlib.closing(sqlite3.connect(copy)) as raw, raw:
+                raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(form),))
+            code, _, err = self.run_command("--finish")
+            self.assertEqual((code, f"copy {copy} over server.db" in err, "sh\n" in err[-4:]),
+                             (1, form == store.SCHEMA, True))
+        self.assertIn(
+            "`jobos update --finish` names what leads on from there as well: how to put back a "
+            "copy of the records that the older JobOS can read, where one is beside them, and the "
+            "line that installs the newest JobOS.", flat(self.guide))
 
     def test_the_command_takes_every_form_in_which_it_is_written(self):
         written = {document: set(re.findall(r"`(jobos (?:--home DIR )?update[^`]*)`",

@@ -119,6 +119,10 @@ afterward, and ends with a line such as
 jobos: /home/you/.local/share/jobos/server.db has schema 3, and this JobOS reads up to 2: a newer JobOS wrote it, and that is the one to run
 ```
 
+`jobos update --finish` names what leads on from there as well: how to put back a copy of the
+records that the older JobOS can read, where one is beside them, and the line that installs the
+newest JobOS.
+
 If you may want to go back, run `jobos update --copy-records`. It copies the records before the
 newer JobOS opens them, to a file beside them with the name of the version that is about to do so,
 such as `server.db.before-0.0.1-a27b6a9`. It keeps all that the records held then, also what you
