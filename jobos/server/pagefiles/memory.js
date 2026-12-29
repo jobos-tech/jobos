@@ -5,8 +5,10 @@
    looked for them there and has checked nothing else (`jobos.server.statements`). So what an agent
    wrote is unread until the person has accepted it, and the view says of each who wrote it.
 
-   The list is asked for when the view is opened and when something else is chosen, and not once a
-   minute. What stands here in the words of `jobos server statement` has these from the command. */
+   The list is asked for when the view is opened, when something else is chosen and once somebody
+   stops typing or presses Enter, and not once a minute. What is looked for stands on the page and
+   nowhere else: a browser keeps addresses in its history, so it is in none. What stands here in the
+   words of `jobos server statement` has these from the command. */
 
 import { byId, empty, joined, line, make, ordered, put, quoted, sentence } from "./common.js";
 import { dayOf, daysBetween, longDay, minute } from "./clock.js";
@@ -31,6 +33,12 @@ const BUTTONS = [
 const FIRST = 20;
 const MORE = 30;
 const MOST = 100;
+
+/* How many facts among the notes the server gives at the most. */
+const FACTS = 20;
+
+/* How many milliseconds after the last key the words are asked for. */
+const REST = 300;
 
 /* From how many days on it is said how long after a meeting a statement was written down. */
 const LATE = 7;
@@ -62,8 +70,11 @@ const SINCE = {
 /* What the entry module gives this view (`init`). */
 let page = null;
 
-/* The word of the button that is chosen. */
+/* The word of the button that is chosen, what stands in the field for words, and the timer that
+   runs while somebody types there. */
 let kind = null;
+let typed = "";
+let resting = null;
 
 /* How many statements are listed, and the identifier of the one from which a link led away. The
    view shows as many when it comes into sight again, and brings the keyboard's place back to that
@@ -101,11 +112,13 @@ export function show(words) {
 
 /* The view is made anew when it comes into sight again. With `over` nothing of the job stays. */
 export function leave(over) {
+  clearTimeout(resting);
   parts = held = items = null;
   empty(byId("view-memory"));
   if (over) {
     count = FIRST;
     place = null;
+    typed = "";
   }
 }
 
@@ -114,6 +127,9 @@ export function leave(over) {
 /* What is asked for, whatever part of the list is wanted. */
 function sought() {
   const asked = {};
+  if (line(typed)) {
+    asked.words = line(typed);
+  }
   if (kind) {
     asked[kind === UNREAD ? "standing" : "kind"] = kind;
   }
@@ -121,6 +137,12 @@ function sought() {
     asked.withdrawn = 1;
   }
   return asked;
+}
+
+/* Whether the facts among the notes are asked for as well: where words are looked for, whatever the
+   kind, and where the kind is that of a fact. No note is unread. */
+function noted() {
+  return kind === "fact" || kind === null && line(typed) !== "";
 }
 
 async function answer(more, signal) {
@@ -136,12 +158,14 @@ async function load(number, back) {
     button.setAttribute("aria-pressed", String(BUTTONS[index].word === kind));
   });
   page.note({ kind: kind });
+  clearTimeout(resting);
   question.abort();
   question = new AbortController();
   const signal = question.signal;
   let found;
   try {
-    found = await answer({ limit: Math.min(number, MOST) }, signal);
+    found = await answer(Object.assign({ limit: Math.min(number, MOST) },
+      noted() ? { facts: 1 } : {}), signal);
   } catch (trouble) {
     if (!signal.aborted) {
       parts.shown.hidden = true;
@@ -154,6 +178,7 @@ async function load(number, back) {
   numbered(found);
   held = found.statements;
   listed(found.more);
+  factual(found.facts || []);
   if (items.has(back)) {
     page.focus(items.get(back).at);
   }
@@ -305,7 +330,25 @@ function listed(more) {
   }));
   count = held.length;
   parts.more.hidden = !more;
-  put(parts.none, held.length ? "" : page.job().slug + " has no such statement.");
+}
+
+/* The facts among the notes, below the statements, and what is said where there is neither. */
+function factual(facts) {
+  const job = page.job().slug;
+  parts.facts.hidden = !facts.length;
+  put(parts.newest, facts.length < FACTS ? "" : "The " + FACTS + " that were changed last.");
+  parts.notes.replaceChildren(...facts.map(function (one) {
+    const item = make("li");
+    const length = Array.from(one.text).length;
+    item.append(make("h3"), make("p"), make("p", "hint", "A note, not a statement." +
+      (one.characters > length ? " These are the first " + number(length) + " of its " +
+      number(one.characters) + " characters." : "")));
+    item.children[0].appendChild(quoted("", line(one.title)));
+    item.children[1].appendChild(quoted("text", one.text));
+    return item;
+  }));
+  put(parts.none, held.length || facts.length ? "" : kind === null && noted()
+    ? "Nothing in the memory of " + job + " holds these words." : job + " has no such statement.");
 }
 
 function madeDay() {
@@ -390,6 +433,35 @@ function chooser(one) {
   return button;
 }
 
+/* The field for words. It asks the browser neither to keep what is typed nor to check it. What an
+   input method is still composing is no word yet. One browser says that this has ended and no more,
+   and another one tells of a change behind that. */
+function finder() {
+  const input = make("input");
+  const label = make("label", "", "Find words");
+  input.type = "text";
+  input.id = label.htmlFor = "memory-words";
+  input.autocomplete = "off";
+  input.setAttribute("spellcheck", "false");
+  input.value = typed;
+  function typing(event) {
+    clearTimeout(resting);
+    if (!event.isComposing) {
+      typed = input.value;
+      resting = setTimeout(function () { return load(FIRST); }, REST);
+    }
+  }
+  input.addEventListener("input", typing);
+  input.addEventListener("compositionend", typing);
+  input.addEventListener("keydown", function (event) {
+    /* With an input method Enter takes over the word that it proposes. */
+    if (event.key === "Enter" && !event.isComposing) {
+      load(FIRST);
+    }
+  });
+  return joined(make("div", "field"), [label, input]);
+}
+
 /* The box that has the withdrawn statements listed as well, with its label. */
 function box() {
   const input = make("input");
@@ -422,7 +494,8 @@ function made() {
             reads: make("span"), begin: begun(), seek: make("div"), shown: make("div"),
             counts: [], blocks: new Map(), none: make("p", "none"), list: make("ol", "remembered"),
             asking: null, more: make("button", "quiet more", "More"),
-            trouble: make("p", "trouble") };
+            trouble: make("p", "trouble"), facts: make("div", "facts"), newest: make("p", "hint"),
+            notes: make("ul") };
   settings.href = page.link("settings");
   joined(reads, [parts.reads, settings]);
   parts.buttons = BUTTONS.map(chooser);
@@ -430,8 +503,9 @@ function made() {
   parts.trouble.setAttribute("role", "alert");
   parts.more.type = "button";
   parts.more.addEventListener("click", further);
-  parts.seek.append(joined(buttons, parts.buttons), box());
-  parts.shown.append(parts.none, parts.list, parts.more, parts.trouble);
+  parts.seek.append(finder(), joined(buttons, parts.buttons), box());
+  parts.facts.append(make("h2", "", "Facts among the notes"), parts.newest, parts.notes);
+  parts.shown.append(parts.none, parts.list, parts.more, parts.trouble, parts.facts);
   parts.checked.hidden = reads.hidden = parts.begin.hidden = parts.seek.hidden = true;
   parts.shown.hidden = true;
   byId("view-memory").append(parts.tally, parts.checked, reads, parts.begin, parts.seek,

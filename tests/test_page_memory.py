@@ -159,7 +159,7 @@ class InMemory(Settled):
       })[0];
     }
     function box() {
-      return holder.querySelector("input[type=checkbox]");
+      return byId("memory-withdrawn");
     }
     /* Press the key that leads to the search: whether the page took it, the view that is shown
        then, and where the keyboard's place is. */
@@ -168,6 +168,29 @@ class InMemory(Settled):
       document.activeElement.dispatchEvent(event);
       await sleep(300);
       return [event.defaultPrevented, words().view, document.activeElement.id];
+    }
+    /* Type into a field as a person does, a key every hundred milliseconds. */
+    async function types(text, field) {
+      const into = field || byId("memory-words");
+      for (const sign of text) {
+        into.value += sign;
+        into.dispatchEvent(new Event("input", { bubbles: true }));
+        await sleep(100);
+      }
+    }
+    function cleared(field) {
+      const into = field || byId("memory-words");
+      into.value = "";
+      into.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    /* What stands below the statements: the heading, the line under it, and the title, the text and
+       the last line of each fact. */
+    function facts() {
+      return [sees(holder, ".facts h2").join(), sees(holder, ".facts > .hint").join(),
+              Array.from(holder.querySelectorAll(".facts li")).filter(visible).map(function (one) {
+                return [sees(one, "h3").join(), one.querySelector(".text").innerText,
+                        sees(one, ".hint").join()];
+              })];
     }
     /* What the browser writes of these moments by the job's clock. */
     seen.writes = Object.fromEntries(/*MOMENTS*/.map(function (moment) {
@@ -814,6 +837,262 @@ class LeftAndUnanswered(InMemory):
         self.assertEqual(self.seen["key"], [True, "search", "looked-for"])
 
 
+NOTE = "A note, not a statement."
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Searched(InMemory):
+    """Words that somebody looks for. They stand in statements, in their quotes, in the names of
+    whose these are, and in facts among the notes."""
+
+    # A little more than is given of a note, with signs outside the first 65,536.
+    LONG = "The yard has one wall. " + "\U0001F9F1 is counted. " * 150
+
+    @classmethod
+    def remembers(cls):
+        meeting = cls.meeting(
+            "desk", "2026-03-14 10:15", 60, (60, "them", "The crew comes at six."),
+            (90, "me", "The gate opens at seven."))
+        cls.stated("2026-03-14 18:00",
+                   says("decision", "They begin early.", "the crew comes at six"),
+                   says("fact", "The gate opens.", "the gate opens at seven", whose="Crew office"),
+                   meeting=meeting)
+        cls.stated("2026-03-14 18:00", says("fact", "The crew has a list."),
+                   says("action", "Paint the gate."), day="2026-03-14", writer=None)
+        for number, (title, text) in enumerate((
+                ("Crew list", MARKUP + "\nThe crew list lies in the folder."), ("Wall", cls.LONG),
+                *((f"Lamp {number}", "A lamp of the yard.") for number in range(1, 20)))):
+            with mock.patch.object(cls.store.notes, "clock",
+                                   lambda: at("2026-03-01 09:00") + number):
+                cls.store.notes.write("acme", {"kind": "fact", "title": title, "text": text})
+        cls.document("Crew", "The crew stands in a document as well.", "2026-03-14 09:00")
+
+    STEPS = """
+    const field = byId("memory-words");
+    seen.field = [holder.querySelector("label[for=memory-words]").textContent, field.type,
+                  field.autocomplete, field.getAttribute("spellcheck")];
+    seen.all = [memory(), facts(), questions()];
+    await types("crew");
+    await sleep(190);
+    seen.early = questions();
+    await sleep(500);
+    seen.crew = [memory(), facts(), questions()];
+    seen.markup = holder.querySelectorAll(".facts b, .facts i").length;
+    for (const name of ["Decisions", "Unread", "Facts"]) {
+      seen[name] = [await press(name), facts(), questions()];
+    }
+    /* A button that is pressed at once after a key asks for the words with it, and once. */
+    await types(" list");
+    seen["at once"] = [await press("All"), facts(), questions()];
+    await sleep(500);
+    seen["and then"] = questions();
+    async function looked(text) {
+      cleared();
+      await types(text);
+      await sleep(500);
+      return [memory(), facts(), questions()];
+    }
+    seen.blank = await looked("  ");
+    seen.nothing = await looked("zebra");
+    seen["nothing of a kind"] = [await press("Decisions"), await press("Facts")];
+    await press("All");
+    seen.notes = await looked("folder");
+    seen.yard = await looked("yard");
+    cleared();
+    await sleep(500);
+    questions();
+    seen.facts = [await press("Facts"), facts(), questions()];
+    await press("All");
+
+    /* What was typed stays while another view is shown, which it does not keep waiting. */
+    await looked("crew");
+    await types(" l");
+    await chosen("Tasks");
+    await sleep(1000);
+    seen.away = questions();
+    await chosen("Memory");
+    seen.back = [byId("memory-words").value, memory(), questions()];
+    await types("x");
+    await job("globex");
+    await sleep(1000);
+    seen.other = [byId("memory-words").value, questions(), words()];
+    await job("acme");
+    seen.anew = [byId("memory-words").value, questions()];
+
+    /* The answers come late: to an earlier word, and after the view was left. */
+    let come = null;
+    waits = new Promise(function (resolve) { come = resolve; });
+    await looked("gate");
+    waits = null;
+    const now = await looked("crew");
+    come();
+    await sleep(500);
+    seen.late = [now, [memory(), facts(), questions()]];
+    waits = new Promise(function (resolve) { come = resolve; });
+    await looked("gate");
+    waits = null;
+    await chosen("Tasks");
+    come();
+    await sleep(500);
+    seen.left = [holder.childElementCount, byId("title").textContent, byId("said").textContent];
+    """
+
+    def test_a_word_is_asked_for_once_three_tenths_of_a_second_after_the_last_key(self):
+        """The field asks the browser neither to keep nor to check what is typed."""
+        self.assertEqual(self.seen["field"], ["Find words", "text", "off", "false"])
+        self.assertEqual(self.seen["early"], [])
+        view, _, asked = self.seen["crew"]
+        self.assertEqual(asked, [{"limit": "20", "words": "crew", "facts": "1"}])
+        self.assertEqual(view["statements"], ["The gate opens.", "They begin early.",
+                                              "The crew has a list."])
+        view, _, asked = self.seen["at once"]
+        self.assertEqual(asked, [{"limit": "20", "words": "crew list", "facts": "1"}])
+        self.assertEqual(view["statements"], ["The crew has a list."])
+        self.assertEqual(self.seen["and then"], [])
+
+    def test_the_buttons_say_how_many_hold_the_words_and_the_heading_says_what_there_is(self):
+        view = self.seen["crew"][0]
+        self.assertEqual(view["kinds"], ["All 3", "Unread 2", "Decisions 1", "Constraints 0",
+                                         "Commitments 0", "Open questions 0", "Next actions 0",
+                                         "Facts 2"])
+        self.assertEqual(view["tally"], "4 statements from 1 meeting and 1 day. 2 are unread.")
+        self.assertEqual(self.seen["Decisions"][0]["statements"], ["They begin early."])
+
+    def test_the_facts_among_the_notes_stand_below_the_statements(self):
+        """Where words are looked for among all statements, and with the kind Facts. A document that
+        holds the words is none of them."""
+        self.assertEqual(self.seen["all"][1:], [["", "", []], [{"limit": "20"}]])
+        crew = ["Facts among the notes", "", [
+            ["Crew list", MARKUP + "\nThe crew list lies in the folder.", NOTE]]]
+        self.assertEqual(self.seen["crew"][1], crew)
+        self.assertEqual(self.seen["markup"], 0)
+        for name, asked in (("Decisions", {"kind": "decision"}),
+                            ("Unread", {"standing": "unread"})):
+            self.assertEqual(self.seen[name][1:], [
+                ["", "", []], [{"limit": "20", "words": "crew", **asked}]])
+        self.assertEqual(self.seen["Facts"][1:], [crew, [
+            {"limit": "20", "words": "crew", "kind": "fact", "facts": "1"}]])
+
+    def test_the_kind_facts_shows_the_newest_of_them_without_a_word(self):
+        """Twenty at the most, which the view says, because there can be more."""
+        view, (head, hint, facts), asked = self.seen["facts"]
+        self.assertEqual(asked, [{"limit": "20", "kind": "fact", "facts": "1"}])
+        self.assertEqual(view["statements"], ["The gate opens.", "The crew has a list."])
+        self.assertEqual((head, hint, len(facts)),
+                         ("Facts among the notes", "The 20 that were changed last.", 20))
+        self.assertEqual((facts[0][0], facts[-1][0]), ("Lamp 19", "Wall"))
+
+    def test_of_a_long_note_its_beginning_is_shown_and_that_is_said(self):
+        self.assertEqual(self.seen["facts"][1][2][-1], [
+            "Wall", self.LONG[:2000],
+            f"{NOTE} These are the first 2,000 of its {len(self.LONG.rstrip()):,} characters."])
+
+    def test_where_nothing_holds_the_words_the_view_says_so(self):
+        """A fact among the notes that holds them is something."""
+        view, facts, asked = self.seen["nothing"]
+        self.assertEqual((view["none"], view["statements"], facts[2]),
+                         ("Nothing in the memory of acme holds these words.", [], []))
+        self.assertEqual([one["none"] for one in self.seen["nothing of a kind"]],
+                         ["acme has no such statement."] * 2)
+        view, facts, _ = self.seen["notes"]
+        self.assertEqual((view["none"], view["statements"], len(facts[2])), ("", [], 1))
+        self.assertEqual(self.seen["blank"], self.seen["all"], "blanks are no word")
+        self.assertEqual((self.seen["all"][0]["none"], self.seen["all"][1][2]), ("", []),
+                         "statements without a fact are something, too")
+
+    def test_what_is_looked_for_stays_on_the_page_and_out_of_the_address(self):
+        """Until another job is chosen."""
+        for name in ("crew", "Facts"):
+            self.assertEqual(self.seen[name][0]["words"].keys() - {"kind"}, {"job", "view"})
+        self.assertEqual(self.seen["away"], [], "nobody asks while another view is shown")
+        text, view, asked = self.seen["back"]
+        self.assertEqual((text, asked), ("crew l", [{"limit": "20", "words": "crew l",
+                                                     "facts": "1"}]))
+        self.assertEqual(self.seen["other"], ["", [{"limit": "20"}],
+                                              {"job": "globex", "view": "memory"}])
+        self.assertEqual(self.seen["anew"], ["", [{"limit": "20"}]])
+
+    def test_the_answer_to_an_earlier_search_and_one_after_the_view_was_left_are_dropped(self):
+        now, later = self.seen["late"]
+        self.assertEqual(later[:2], now[:2])
+        self.assertEqual(self.seen["left"], [0, "Acme Ltd, Tasks", ""])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Typed(InMemory):
+    """How words get from the field into a question: after a rest, by Enter, and out of an input
+    method, which composes a word in several steps."""
+
+    @classmethod
+    def remembers(cls):
+        cls.stated("2026-03-14 18:00", says("fact", "The crew comes."),
+                   says("fact", "The crew has a list."), day="2026-03-14", writer=None)
+
+    STEPS = """
+    const field = byId("memory-words");
+    function enter(more) {
+      field.dispatchEvent(new KeyboardEvent("keydown",
+        Object.assign({ key: "Enter", bubbles: true, cancelable: true }, more)));
+    }
+    function changes(text, composing) {
+      field.value = text;
+      field.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: composing }));
+    }
+    function ends() {
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    }
+    questions();
+    await types("list");
+    enter();
+    await sleep(100);
+    seen.enter = [questions(), memory().statements];
+    await sleep(500);
+    seen["and then"] = questions();
+    enter();
+    await sleep(100);
+    seen["once more"] = questions();
+    enter({ key: "ArrowLeft" });
+    await sleep(100);
+    seen.arrow = questions();
+
+    /* The first letters come before the rest of the question before is over. */
+    changes("list ", false);
+    await sleep(100);
+    changes("list c", true);
+    await sleep(500);
+    changes("list cr", true);
+    enter({ isComposing: true });
+    await sleep(500);
+    seen.composing = questions();
+    ends();
+    await sleep(500);
+    seen.ended = [questions(), memory().statements];
+    /* A browser that tells of the change behind the end. */
+    changes("c", true);
+    changes("comes", true);
+    ends();
+    changes("comes", false);
+    await sleep(500);
+    seen.behind = [questions(), memory().statements];
+    """
+
+    def test_enter_asks_at_once_and_the_rest_asks_for_nothing_more(self):
+        """Pressed again, it asks again. Another key asks for nothing by itself."""
+        asked = [{"limit": "20", "words": "list", "facts": "1"}]
+        self.assertEqual(self.seen["enter"], [asked, ["The crew has a list."]])
+        self.assertEqual([self.seen[name] for name in ("and then", "once more", "arrow")],
+                         [[], asked, []])
+
+    def test_a_word_that_is_composed_only_in_part_is_no_question(self):
+        """Nor does the Enter ask that takes over what an input method proposes."""
+        self.assertEqual(self.seen["composing"], [])
+        for name, words, found in (("ended", "list cr", "The crew has a list."),
+                                   ("behind", "comes", "The crew comes.")):
+            with self.subTest(way=name):
+                self.assertEqual(self.seen[name], [
+                    [{"limit": "20", "words": words, "facts": "1"}], [found]])
+
+
 UNBROKEN = "a_word_that_has_no_place_to_break_" * 3
 
 
@@ -834,6 +1113,7 @@ class Placed(InMemory, Sized):
                                   document=title)
         cls.store.statements.withdraw("acme", identifier, "command")
         cls.points("desk", "2026-03-14 10:15", 60, "gates", range(60, 60 + 24 * 60, 60))
+        cls.store.notes.write("acme", {"kind": "fact", "title": UNBROKEN, "text": UNBROKEN})
 
     STEPS = """
     function lies(element) {
@@ -884,13 +1164,17 @@ class Placed(InMemory, Sized):
     seen.holds = [holder.querySelectorAll(".statement").length, sees(holder, ".marks").length];
     await press("More");
     seen.more = placed();
+    await types("break");
+    await sleep(500);
+    seen.facts = placed();
+    seen.holds.push(facts()[2].length);
     await job("globex");
     seen.begin = placed();
     """
 
     def test_nothing_is_cut_and_nothing_lies_outside_the_window_or_over_a_control(self):
-        self.assertEqual(self.seen["holds"], [20, 20])
-        for name in ("list", "more", "begin"):
+        self.assertEqual(self.seen["holds"], [20, 20, 1])
+        for name in ("list", "more", "facts", "begin"):
             with self.subTest(step=name):
                 seen = self.seen[name]
                 self.assertFalse(seen["wide"], "the page cannot be moved to the side")
