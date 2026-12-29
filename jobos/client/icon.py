@@ -10,7 +10,10 @@ What the person sees is the work of a face, a program for each system that knows
 of JobOS. The two talk over pipes, in lines of one JSON object each:
 
     to the face      {"show": {"state": "paused", "menu": [["text", "key", [...]], ...]}}
-                     {"say": {"title": "...", "text": "..."}}
+                     {"say": {"title": "...", "text": "...", "keep": true}}
+                                                 a notification. With `keep` it is true later as
+                                                 well, and the face keeps it while the system shows
+                                                 none
     from the face    {"chosen": "pause 1800"}    the key of what was chosen in the menu. Before the
                                                  menu is seen it is "open", which a `show` answers
                      {"idle": 3.2}               every fifteen seconds, those since the last key or
@@ -18,6 +21,8 @@ of JobOS. The two talk over pipes, in lines of one JSON object each:
                                                  tells them
                      {"place": true}             whether the desktop has a place for an icon, once
                                                  and again when that changes
+                     {"said": false}             on Windows, that a notification without `keep` was
+                                                 not shown, as while a program fills the screen
                      {"notifications": "asked"}  on a Mac, how macOS stands on the notifications of
                                                  JobOS, likewise (`NOTIFICATIONS`)
 
@@ -32,6 +37,7 @@ role of `jobos.autostart`, and comes and goes with the recorder's.
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib
 import json
 import logging
@@ -126,6 +132,7 @@ class Face:
         self.place: bool | None = None      # whether the desktop has one for an icon, once told
         self.notifications: str | None = None       # a key of `NOTIFICATIONS`, once told
         self._writes, self._process = writes, process
+        self._refused = False
         self._idle: float | None = None
         self._idle_at = 0.0
         # A thread reads, because Windows has no other way to wait for a pipe and for a time.
@@ -136,9 +143,10 @@ class Face:
     def show(self, shown: Shown) -> None:
         self._write({"show": {"state": shown.state, "menu": shown.menu}})
 
-    def say(self, title: str, text: str) -> None:
-        """Have the system tell the person something, by a notification."""
-        self._write({"say": {"title": title, "text": text}})
+    def say(self, title: str, text: str, keep: bool = False) -> None:
+        """Have the system tell the person something, by a notification. Where it shows none at the
+        time, the face keeps one that is still true later (`keep`), and refuses another one."""
+        self._write({"say": {"title": title, "text": text, **({"keep": True} if keep else {})}})
 
     def chosen(self, seconds: float) -> str | None:
         """The key of what the person chooses within so many seconds, None where that is nothing.
@@ -157,8 +165,15 @@ class Face:
                 self.place = told["place"]
             if isinstance(told.get("notifications"), str):
                 self.notifications = told["notifications"]
+            if told.get("said") is False:
+                self._refused = True
             if isinstance(told.get("chosen"), str):
                 return told["chosen"]
+
+    def refused(self) -> bool:
+        """Whether the face has told that a notification was not shown, since this was asked."""
+        refused, self._refused = self._refused, False
+        return refused
 
     def idle(self) -> float | None:
         """The seconds since the last key or movement of the mouse. None where nobody tells them, or
@@ -255,7 +270,7 @@ class Icon:
         from jobos.client.recorder import supervisor
 
         self.dirs, self.face = dirs, face
-        self.menu = _menu(dirs, face.say)
+        self.menu = _menu(dirs, functools.partial(face.say, keep=True))     # what came of a click
         self.shown: Shown | None = None
         self.opens = False          # whether the menu is about to be seen
         self.watch = watch.Watch(dirs, autostart._system())
@@ -280,6 +295,8 @@ class Icon:
                 self.face.say(*word)
         key = self.face.chosen(max(0.0, min(PASS_SECONDS, self.look_at - time.monotonic())))
         self.opens = key == "open"
+        if self.face.refused():
+            self.watch.take_back()
         if key is not None:
             self.tried(self.menu.choose, key)
 

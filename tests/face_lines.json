@@ -115,6 +115,7 @@
   ["", "", []],
   ["Open the page of today", "page", []]]}},
 {"say": {"title": "JobOS is not recording", "text": "Nothing has been recorded since 14:12."}},
+{"say": {"title": "JobOS has deleted it", "text": "Deleted: what was recorded.", "keep": true}},
 {"chosen": "open"},
 {"chosen": "pause 300"},
 {"chosen": "pause 900"},
@@ -136,6 +137,7 @@
 {"idle": null},
 {"place": true},
 {"place": false},
+{"said": false},
 {"notifications": "asked"},
 {"notifications": "allowed"},
 {"notifications": "refused"}

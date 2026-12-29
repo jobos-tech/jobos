@@ -67,14 +67,14 @@ class TheLines(unittest.TestCase):
 
     def test_the_two_programs_for_a_face_take_the_same_lines(self):
         self.assertEqual({kind for line in LINES for kind in line},
-                         {"show", "say", "chosen", "idle", "place", "notifications"})
+                         {"show", "say", "chosen", "idle", "place", "said", "notifications"})
         self.assertEqual({shown["state"] for shown in of("show")},
                          {"recording", "left_out", "paused", "cannot", "stopped"})
         for shown in of("show"):
             self.face.show(icon.Shown(shown["state"], menu(shown["menu"])))
             self.assertEqual(self.heard(), [{"show": shown}])
         for said in of("say"):
-            self.face.say(said["title"], said["text"])
+            self.face.say(said["title"], said["text"], keep="keep" in said)
             self.assertEqual(self.heard(), [{"say": said}])
         for key in of("chosen"):
             self.tell({"chosen": key})
@@ -88,6 +88,11 @@ class TheLines(unittest.TestCase):
             self.tell({"place": place}, {"chosen": "open"})
             self.assertEqual(self.face.chosen(PATIENCE), "open")
             self.assertIs(self.face.place, place)
+        self.assertFalse(self.face.refused())
+        for said in of("said"):
+            self.tell({"said": said}, {"chosen": "open"})
+            self.assertEqual(self.face.chosen(PATIENCE), "open")
+            self.assertEqual([self.face.refused(), self.face.refused()], [True, False])
         self.assertIsNone(self.face.notifications)
         for state in of("notifications"):
             self.tell({"notifications": state}, {"chosen": "open"})
@@ -104,10 +109,11 @@ class TheLines(unittest.TestCase):
 
     def test_what_is_no_line_of_these_is_passed_over(self):
         os.write(self.tells, b'\n[]\n7\n"open"\n{\n\xff\n{"chosen": 7}\n{"idle": "long"}\n'
-                             b'{"place": 1}\n{"notifications": true}\n{"chosen": "page"}\n')
+                             b'{"place": 1}\n{"notifications": true}\n{"said": 0}\n'
+                             b'{"chosen": "page"}\n')
         self.assertEqual(self.face.chosen(PATIENCE), "page")
-        self.assertEqual((self.face.idle(), self.face.place, self.face.notifications),
-                         (None, None, None))
+        self.assertEqual((self.face.idle(), self.face.place, self.face.notifications,
+                          self.face.refused()), (None, None, None, False))
 
     def test_an_age_counts_for_a_minute(self):
         """A face that hangs would have the person away, or there, for good."""
@@ -147,12 +153,19 @@ class Shows:
     def __init__(self):
         self.now, self.given, self.keys, self.age = 1000.0, [], [], 0.0
         self.place = self.notifications = None
+        self.kept, self.refuses, self.told = [], False, False
 
     def show(self, shown):
         self.given.append(shown)
 
-    def say(self, title, text):
+    def say(self, title, text, keep=False):
         self.given.append((title, text))
+        self.kept += [title] * keep
+        self.told = self.refuses and not keep
+
+    def refused(self):
+        told, self.told = self.told, False
+        return told
 
     def idle(self):
         return self.age
@@ -232,6 +245,20 @@ class ThePasses(unittest.TestCase):
         self.word = None
         self.passes(made, 60)
         self.assertEqual(self.face.given, [("JobOS is still paused", "Choose Resume now.")])
+
+    def test_a_word_that_was_not_shown_goes_back_to_the_watch(self):
+        """It is the watch that knows whether it is still true later. What came of a click is, so
+        the face keeps that."""
+        made = self.made(Menu)
+        self.word, back = watch.Word("JobOS is not recording", "Nothing."), []
+        with mock.patch.object(watch.Watch, "take_back", lambda one: back.append(self.face.now)):
+            self.passes(made, 30)
+            self.assertEqual(back, [])
+            self.face.refuses = True
+            made.menu.say("JobOS has deleted it", "Deleted.")
+            self.passes(made, 30)
+        self.assertEqual(len(back), 2)
+        self.assertEqual(self.face.kept, ["JobOS has deleted it"])
 
     def test_a_fault_in_the_watch_ends_nothing_and_is_noted_once(self):
         """If it ended the process, another one would begin to count anew each time."""
@@ -535,7 +562,7 @@ class TheProcess(unittest.TestCase):
         process.stdin.write('{"chosen": "page"}\n')
         process.stdin.flush()
         self.assertEqual(json.loads(process.stdout.readline()),
-                         {"say": {"title": "page", "text": "was chosen"}})
+                         {"say": {"title": "page", "text": "was chosen", "keep": True}})
         self.assertIs(icon.runs(self.dirs()), True)
         process.stdin.close()
         process.stdin = None

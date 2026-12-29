@@ -94,6 +94,7 @@ class Watch:
         self.picture_at: float | None = None        # the last look at which there was a picture
         self.pause: tuple[int, int] | None = None   # the one in force: its end and its length
         self.over: int | None = None                # the length of one whose end is not said yet
+        self.before: tuple | None = None            # what the last word has changed, as it was
 
     def look(self, now: float, there: bool) -> Word | None:
         """What the person is to be told at the moment `now`, None for nothing. `there` is whether
@@ -110,6 +111,14 @@ class Watch:
             return None
         return (self._gap(seen) or self._window(seen) or self._forgotten(seen)
                 or self._end_of_a_pause(seen))
+
+    def take_back(self) -> None:
+        """The last word was not shown to the person. What it is about is said at a later look, if
+        it is still so then."""
+        if self.before is not None:
+            self.told, self.still_told_on, self.over, stretches = self.before
+            for stretch, told in stretches:
+                stretch.told = told
 
     def _gap(self, seen: _Seen) -> Word | None:
         """Nothing is recorded, or only the picture or only the sound, and the person has not asked
@@ -207,6 +216,7 @@ class Watch:
                 self.over = length
         if self.over is None or not any(seen.written.values()):
             return None
+        self._say("again")
         length, self.over = self.over, None
         return Word("JobOS records again", f"The pause of {_length(length)} is over.")
 
@@ -219,6 +229,8 @@ class Watch:
 
     def _say(self, kind: str, *stretches: _Stretch) -> None:
         """Note that these stretches are told now, by a word of this kind."""
+        self.before = (dict(self.told), self.still_told_on, self.over,
+                       [(stretch, stretch.told) for stretch in stretches])
         self.told[kind] = self.there
         for stretch in stretches:
             stretch.told = self.there

@@ -831,6 +831,81 @@ class AWindowOfTheList(Desk):
             "JobOS is not recording the sound", "JobOS has recorded no picture for 15 minutes"])
 
 
+class NotShown(Desk):
+    """The system shows no notification at the time, as Windows does not while a program fills the
+    screen. The word is taken back, and said at a later look if it is true then."""
+
+    def refused(self, seconds, **how):
+        """So much time goes by, in which no word is shown. Returns those that were given."""
+        words = []
+        for _ in range(seconds // watch.LOOK_SECONDS):
+            if (found := self.look(**how)) is not None:
+                words.append(found)
+                self.watch.take_back()
+        return words
+
+    NOT = {"picture": False, "sound": False}
+
+    def test_what_goes_on_is_said_at_each_look_until_it_is_shown(self):
+        self.passes(60)
+        self.ended()
+        self.assertEqual(self.refused(300, **self.NOT), [
+            ("JobOS is not recording", on_a_mac(T0 + 60) + BY_ITSELF)])
+        self.assertEqual(len(self.refused(HOUR, **self.NOT)), HOUR // 15)
+        self.assertEqual(len(self.nothing(HOUR)), 1, "shown, and the hour counts from there")
+        self.assertEqual(len(self.nothing(15)), 1)
+
+    def test_a_word_of_a_later_hour_too(self):
+        self.passes(60)
+        self.ended()
+        self.assertEqual(len(self.nothing(300)), 1)
+        self.assertEqual(len(self.refused(HOUR + 30, **self.NOT)), 3)
+        self.assertEqual(len(self.nothing(HOUR)), 1)
+
+    def test_what_is_over_by_then_is_not_said(self):
+        self.passes(60)
+        self.ended()
+        self.assertEqual(len(self.refused(600, **self.NOT)), 21)
+        self.starts()
+        self.assertEqual(self.passes(HOUR), [])
+
+    def test_one_of_the_two_tracks(self):
+        self.assertEqual({found.title for found in self.refused(600, picture=False)},
+                         {"JobOS is not recording the picture"})
+        self.assertEqual([found.title for found in self.nothing(15)], ["JobOS is not recording"])
+
+    def test_the_end_of_a_pause(self):
+        self.passes(60)
+        for later, said in ((None, 1), (files.remove, 0)):
+            files.write_atomic(self.flag, f"until {self.now + 300} since {self.now}")
+            self.nothing(300)
+            files.remove(self.flag)
+            self.assertEqual({found.title for found in self.refused(60)}, {"JobOS records again"})
+            if later:
+                files.write_atomic(self.flag, "")       # the person pauses it again
+                self.nothing(60)
+                files.remove(self.flag)
+            self.assertEqual(len(self.passes(60)), said)
+
+    def test_a_forgotten_pause_on_each_day(self):
+        self.passes(60)
+        files.write_atomic(self.flag, "")
+        self.assertEqual(len(self.refused(HOUR + 60, **self.NOT)), 5)
+        self.assertEqual(len(self.nothing(HOUR)), 1)
+        self.now += 24 * HOUR
+        self.assertEqual(len(self.refused(60, **self.NOT)), 4)
+        self.assertEqual(len(self.nothing(2 * HOUR)), 1)
+
+    def test_a_window_of_the_list(self):
+        self.passes(60)
+        front = {"left_out": ["KeePassXC"], "since": self.now}
+        for _ in range(60):
+            self.refused(15, front=front)
+        self.assertEqual(self.refused(60, front=front)[-1].title,
+                         "JobOS has recorded no picture for 16 minutes")
+        self.assertEqual(len(self.passes(HOUR, front=front)), 1)
+
+
 class ItsSize(Desk):
     """Windows and macOS cut a longer notification off, and the end of it says what to do. Every
     word is tried at its longest: with the moment of another day, and with names that have no
