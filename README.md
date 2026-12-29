@@ -802,7 +802,8 @@ The second prints what was said, one line for each turn:
 
 `them` is what the computer played and `me` is the microphone, so who spoke is not guessed. The
 people on the far side are not told apart from each other. `jobos server transcribe JOB MEETING`
-has a transcript made again.
+has a transcript made again. `jobos server search acme found stock --said` finds in which meeting
+something was said ([The words on the screens](#the-words-on-the-screens)).
 
 A transcript needs a speech recognizer on the server's computer, and JobOS runs without one:
 the meetings are then listed with the line that installs it in the place of a transcript. JobOS
@@ -1018,7 +1019,8 @@ again.
 jobos server search acme found stock
 ```
 
-finds when words stood on a recorded screen of the job, the newest place first:
+finds when words stood on a recorded screen of the job and, under that, when they were said in its
+meetings, the newest place first:
 
 ```
 "found" and "stock" stood on the screen together 2 times, the newest first:
@@ -1031,6 +1033,16 @@ finds when words stood on a recorded screen of the job, the newest place first:
 The screen of laptop is read from 2026-03-14 09:00:04 to 10:20:00, but for 1 recording that waits.
 See the first of these screens with:
 jobos server frame acme --client laptop --at 2026-03-14T10:17:05.204
+
+"found" and "stock" came up in meetings together once:
+
+2026-03-14 12:58:07 to 12:58:45  laptop  20260314T1245-4998
+    12:58:07  them  And the seven pallets that we found?
+    12:58:40  me    They are booked as stock on Friday.
+
+1 of 3 meetings has no transcript. Why: jobos server meetings acme
+Read the first of these meetings with:
+jobos server transcript acme 20260314T1245-4998
 ```
 
 All the words have to have stood on one screen at the same time, in any order. A word is also found
@@ -1045,9 +1057,18 @@ one that was not read. The command that it prints saves the first of these scree
 With a fraction of a second, also with `.000`, `jobos server frame --at` gives the picture that was
 read at that moment.
 
-An answer has up to twenty places, or as many as `--limit` says, up to 100. Where there are older
-ones it names the `--next` that asks for them. `--last 2h`, `--day 2026-03-14`, or `--from` and
-`--to` narrow the search to a stretch of time, and `--client` to one computer.
+What was said is found in the transcripts ([Meetings and
+transcripts](#meetings-and-transcripts)), and the words are compared in the same way. All of them
+have to have been said in one meeting, by either side, with a minute at the most from the end of a
+turn that has one of them to the beginning of the next. A place is given with its time, its
+computer, the identifier of its meeting and up to three of these turns. A meeting without a
+transcript cannot be searched, so the answer says how many there are. `--screens` prints only what
+stood on the screens, and `--said` only what was said.
+
+An answer has up to twenty places of each kind, or as many as `--limit` says, up to 100. Where there
+are older ones it names the `--next` that asks for them, behind the `--screens` or the `--said` that
+it belongs to. `--last 2h`, `--day 2026-03-14`, or `--from` and `--to` narrow the search to a
+stretch of time, and `--client` to one computer.
 
 ```
 jobos server activity acme --last 1h
@@ -1091,9 +1112,11 @@ The three commands read the records themselves, beside a server that runs and wi
 `/v1/owner/jobs/acme/search?words=found%20stock`, `/v1/owner/jobs/acme/activity?start=...&end=...`
 and `/v1/owner/jobs/acme/text` ([Asking for the words](ARCHITECTURE.md#asking-for-the-words)). A
 place has `client` and `moment` there, and `/v1/owner/jobs/acme/frame?client=...&at=...` gives its
-picture when it is given the two as they stand. The server's page has no search yet. An agent has
-two tools for the words, `jobos_activity` and `jobos_search`, in the Hermes plugin and through
-`jobos mcp` ([Giving a Hermes agent the recordings](#giving-a-hermes-agent-the-recordings)).
+picture when it is given the two as they stand. With `--said` beside `--json` the search prints the
+answer of `/v1/owner/jobs/acme/said?words=found%20stock`. The server's page has no search yet. An
+agent has three tools for the words, `jobos_activity`, `jobos_search` and `jobos_said`, in the
+Hermes plugin and through `jobos mcp` ([Giving a Hermes agent the
+recordings](#giving-a-hermes-agent-the-recordings)).
 
 A Python package can add another recognizer. It names its engine in the entry-point group
 `jobos.text_engines`, and `"screen_text": {"engine": "NAME"}` in `server.json` has the server use
@@ -1741,6 +1764,9 @@ and the other tools work without it. The `note` of an answer says which times ar
 the agent does not take what is missing for something that was never on a screen. What is being
 recorded now can be asked for some minutes later.
 
+`jobos_said` finds words in the transcripts of the meetings, and its `note` says how many of the
+meetings have none. `jobos_transcript` gives the whole of a meeting that it names.
+
 The tools take and give every time by the clock of the job ([What you set for a
 job](#what-you-set-for-a-job)), and each answer that holds a time says whose clock that is. Where
 the clock is put forward or back within a stretch, `jobos_activity` gives both sides of the change
@@ -1816,7 +1842,8 @@ remembers](#what-the-agent-knows-and-remembers)), and it wrote a fact into the j
 began with the job's name and brief. The daily pass ran by Hermes's own clock and by hand: it wrote
 the records of meetings and of days, which were true to the transcripts, sent nothing on a day with
 nothing recorded, and said so where no JobOS server ran. `jobos hermes remove` took the plugin, its
-settings and the daily job out again. `jobos_activity` and `jobos_search` came after that trial.
+settings and the daily job out again. `jobos_activity`, `jobos_search` and `jobos_said` came after
+that trial.
 Since then the daily pass also reads what stood on the screens or is kept from them, the tools name
 the day in their answers and go by the clock of the job, and every chat is told which skill the
 daily pass is and, where you have set them, what the job is in one line and what you are called
@@ -1999,7 +2026,8 @@ jobos hermes install acme --evening 18:30 --evening-screens off
 ```
 
 keeps the pass from the screens. In a run of the pass `jobos_activity`, `jobos_search` and
-`jobos_screen` then give the agent nothing, whatever it asks for, and the server is not asked. The
+`jobos_screen` then give the agent nothing, whatever it asks for, and the server is not asked.
+`jobos_said` still answers, because it looks into the transcripts alone. The
 records of the meetings are written as before, and the record of the day from the times of the
 recordings and from the meetings. `--evening-screens on` gives the pass the screens back, and an
 install without the option leaves this as it was. The option does not cover everything:
@@ -2308,8 +2336,8 @@ Five things are not as with the plugin in Hermes:
 The program speaks five revisions of the protocol: 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26
 and 2024-11-05. [ARCHITECTURE.md](ARCHITECTURE.md#other-agents) says how it is built. Hermes Agent
 1.1.1 used the seven tools that there were then through it on Debian 13 with Xfce. No other agent
-has used it yet, no model has used `jobos_activity` or `jobos_search` through it, and nothing of it
-has been tried on macOS or Windows.
+has used it yet, no model has used `jobos_activity`, `jobos_search` or `jobos_said` through it, and
+nothing of it has been tried on macOS or Windows.
 
 ## What is recorded, and where it goes
 
