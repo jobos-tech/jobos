@@ -1,0 +1,378 @@
+"""What JobOS itself writes into its three directories, and a list of what is in them.
+
+`TABLE` has, for each of the three directories of `jobos.paths`, the files and the directories that
+JobOS makes at its top, each by its name or by the form of a name with a part that changes. Each has
+a class, which says what it is to the person whose computer this is: a working file, a recording, a
+setting. Of a directory the table says how its inside is known as well. Most are laid out by JobOS,
+and there each file has a name or a form again. Some are filled by another program under names of
+its own, such as the working directory of a transcript, and are of one class with all that is in
+them.
+
+`walk` makes one list of everything that is in the three directories, each entry once and with its
+class. What the table does not know is somebody else's (`Class.UNKNOWN`), and `jobos uninstall`
+leaves it where it is. So whatever JobOS writes there has to be in the table.
+
+Nothing here changes a file.
+"""
+
+from __future__ import annotations
+
+import enum
+import os
+import re
+import stat
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+from jobos import paths, ring
+
+
+class Class(enum.Enum):
+    """What an entry is to the person. It does not depend on what the person is asked."""
+
+    WORKING = "working"
+    """A log, a flag, a cache, a picture that JobOS made for the moment."""
+    PAIRING = "pairing"
+    """The pairing with a server, and the switch of the reader of chats, which belongs to it."""
+    RECORDINGS = "recordings"
+    """A recording, finished or not, and what was made of recordings: a transcript."""
+    RECORDS = "records"
+    """The server's database, SQLite's own files beside it, and the copies that an update makes."""
+    SETTINGS = "settings"
+    PASSES = "passes"
+    """What the passes of installed packages keep. It is theirs (`docs/passes.md`)."""
+    LINK = "link"
+    """A link, or a junction of Windows. JobOS makes none, so it is a person's."""
+    UNKNOWN = "unknown"
+    """What is under no name that JobOS gives."""
+
+
+_STRICTEST = (Class.PASSES, Class.SETTINGS, Class.RECORDS, Class.RECORDINGS, Class.PAIRING,
+              Class.WORKING)
+"""Where two of the three directories are one place, a name can be in the tables of both. It has the
+class that comes first here, which is the one that needs the most before the file may go."""
+
+
+class Kind(enum.Enum):
+    FILE = "file"
+    DIRECTORY = "directory"
+    LINK = "link"
+    OTHER = "other"
+    """A socket, a pipe or a device, and what the system does not let be looked at."""
+
+
+UNFINISHED = r"\.[a-z0-9_]{8}\.tmp"
+"""What follows a file's name in that of the file which `files.write_atomic` writes first. A program
+that is ended in the middle of it leaves such a file."""
+
+
+@dataclass(frozen=True)
+class Row:
+    """A name that JobOS gives, or a form of names."""
+
+    form: str
+    """A regular expression for the whole name."""
+    what: Class
+    directory: bool = False
+    replaced: bool = False
+    """Whether `files.write_atomic` writes the file, so that one can be left beside it which was not
+    written to its end."""
+    inside: tuple[Row, ...] | None = ()
+    """What JobOS makes in the directory. None where another program fills it, and everything in it
+    is of the class of the directory."""
+
+    def fits(self, name: str) -> bool:
+        ending = f"(?:{UNFINISHED})?" if self.replaced else ""
+        return re.fullmatch(f"(?:{self.form}){ending}", name) is not None
+
+
+def _replaced(form: str, what: Class) -> Row:
+    return Row(form, what, replaced=True)
+
+
+def _directory(form: str, what: Class, *inside: Row) -> Row:
+    return Row(form, what, directory=True, inside=inside)
+
+
+def _filled(form: str, what: Class) -> Row:
+    return Row(form, what, directory=True, inside=None)
+
+
+_JOB = "[a-z0-9][a-z0-9-]{0,62}"
+_CLIENT = "c_[0-9a-f]{6,32}"
+_SECOND = "[0-9]{8}T[0-9]{6}"
+_MEETING = "[0-9]{8}T[0-9]{4}-[0-9a-f]{4,32}"
+_SEGMENT = rf"[a-z]-{_SECOND}\.mkv"
+
+TABLE: dict[str, tuple[Row, ...]] = {
+    "config": (
+        # The certificate of a Mac, with which JobOS signs the helper application that it builds
+        # (`jobos.client.recorder.macos_sign`). It is in a keychain file, and macOS writes beside
+        # such a one under names of its own.
+        _filled("signing", Class.WORKING),
+        _replaced(r"\.signing-room", Class.WORKING),
+        _replaced(r"client\.json", Class.PAIRING),
+        _replaced(r"reader\.json", Class.PAIRING),
+        _replaced(r"owner-token", Class.SETTINGS),
+        _replaced(r"agents\.json", Class.SETTINGS),
+        # A person writes these two. JobOS only reads them.
+        Row(r"(?:server|recorder)\.json", Class.SETTINGS),
+    ),
+    "data": (
+        # The recordings themselves are known by their names wherever they are (`_Walk`), so they
+        # have no row here.
+        _directory("ring", Class.RECORDINGS,
+                   _replaced(r"(?:status|tracks)\.json", Class.WORKING),
+                   Row(r"recorder\.lock", Class.WORKING)),
+        _directory("jobs", Class.RECORDINGS, _directory(
+            _JOB, Class.RECORDINGS,
+            _directory("recordings", Class.RECORDINGS, _directory(
+                _CLIENT, Class.RECORDINGS, _directory("[0-9]{8}", Class.RECORDINGS))),
+            _directory("meetings", Class.RECORDINGS,
+                       _replaced(rf"{_MEETING}\.(?:json|txt)", Class.RECORDINGS)))),
+        _directory("incoming", Class.RECORDINGS, _directory(
+            _CLIENT, Class.RECORDINGS,
+            Row(rf"{_SEGMENT}\.[0-9a-f]{{16}}\.part", Class.RECORDINGS))),
+        _directory("set-aside", Class.RECORDINGS,
+                   _directory(rf"{_SECOND}-[a-z0-9-]+", Class.RECORDINGS)),
+        _filled("passes", Class.PASSES),
+        # SQLite keeps files of its own beside the records, and beside a copy that is being made.
+        Row(r"server\.db(?:-(?:wal|shm|journal))?", Class.RECORDS),
+        # The copy of an update, with the version from which it went on. That begins with a digit.
+        Row(r"server\.db\.before-[0-9][\w.-]*", Class.RECORDS),
+    ),
+    "state": (
+        _replaced(r"server\.json", Class.WORKING),
+        Row(r"(?:server|client)\.log(?:\.1)?", Class.WORKING),
+        _replaced(r"(?:server|client)\.log\.pid", Class.WORKING),
+        Row(r"(?:recorder|transcribe)\.log", Class.WORKING),
+        # One for each recording that is heard. An older JobOS made one for a whole meeting.
+        _directory("transcribe", Class.WORKING,
+                   _filled(rf"{_CLIENT}-{_SEGMENT}|{_JOB}-{_MEETING}", Class.WORKING)),
+        _filled("screen-text", Class.WORKING),
+        # Copies, which a server makes to have a recording played. The recording is not one of them.
+        _directory("play", Class.WORKING,
+                   Row(rf"jobos-play-{_JOB}-[0-9]+-[a-z0-9_]{{8}}\.mp4", Class.WORKING)),
+        _replaced(rf"{_JOB}-{_SECOND}\.jpg", Class.WORKING),
+        _replaced("(?:paired|paused)", Class.WORKING),
+        _replaced(r"(?:recorded-for|recorder-ring|uploaded|unanswered)\.json", Class.WORKING),
+        _replaced(r"deliver-now\.request", Class.WORKING),
+        _replaced(r"reader-status\.json", Class.WORKING),
+        _directory("reader", Class.WORKING, _filled(f"jobos-{_JOB}", Class.WORKING)),
+        _replaced(r"capture\.json", Class.WORKING),
+        _replaced(r"allow-screen\.request", Class.WORKING),
+        _replaced("portal-token", Class.WORKING),
+        _replaced(r"deletions\.json", Class.WORKING),
+        _directory("(?:deletions|ring-kept)", Class.WORKING, Row(r"recorder\.lock", Class.WORKING)),
+        _replaced(r"(?:update|helper)\.json", Class.WORKING),
+        Row(r"update\.window", Class.WORKING),
+    ),
+}
+"""What JobOS writes at the top of each of the three directories, and below that."""
+
+_THREE = {"config": Class.SETTINGS, "data": Class.RECORDS, "state": Class.WORKING}
+"""The class of each of the three directories itself."""
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """Something that is in one of the three directories, or one of them itself."""
+
+    path: str
+    kind: Kind
+    what: Class
+    top: str
+    """The nearest of the three directories above it, or itself where it is one of them, as
+    `jobos.paths` writes it."""
+    size: int = 0
+    """How many bytes a file holds."""
+    leads_to: str = ""
+    """The place to which a link leads, which need not be there."""
+    instead: Class | None = None
+    """Of a link: the class of what JobOS has under this name. None where it has nothing."""
+    error: str = ""
+    """The system's words where it did not let the entry be looked at. What is in such a directory
+    is not known."""
+
+    @property
+    def own(self) -> bool:
+        """Whether it is a directory that JobOS has made."""
+        return self.kind is Kind.DIRECTORY and self.what not in (Class.PASSES, Class.UNKNOWN)
+
+
+JUNCTION = 0xA0000003
+"""How Windows marks a directory that leads to another one, by which people there have a directory
+on another disk. `stat` has the name on Windows alone."""
+
+
+def is_link(path: Path | str) -> bool:
+    """Whether what is at `path` is a link or a junction. To Python a junction is a directory, and a
+    walk or a removal that did not ask would go on in what it leads to."""
+    try:
+        return _leads_on(os.lstat(path))
+    except OSError:
+        return False
+
+
+def _leads_on(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) == JUNCTION
+
+
+def walk(dirs: paths.Dirs, theirs: Iterable[Path] = ()) -> list[Entry]:
+    """Everything that is in the three directories, and each of them itself, a directory before
+    what is in it. No link is followed: it is an entry, and what it leads to is on the list only
+    where that lies in one of the three itself, at its own place and once. What is at the places
+    `theirs`, with all that is in it, is not JobOS's, whatever its name and whatever is around it.
+
+    Raises `OSError` where one of the three cannot be read. A directory below them that cannot be
+    read is an entry that says so.
+    """
+    return _Walk(dirs, theirs).found
+
+
+class _Walk:
+    def __init__(self, dirs: paths.Dirs, theirs: Iterable[Path]) -> None:
+        self.found: list[Entry] = []
+        self.theirs = {(info.st_dev, info.st_ino) for info in map(_stat, theirs) if info}
+        three = [(name, str(getattr(dirs, name))) for name in ("data", "config", "state")]
+        passes = os.path.join(str(dirs.data), "passes")
+        self.passes = _place(passes)
+        # By place, because two of the three can be one directory, in two spellings as well, and
+        # one that is a link leads to a place too: the rows for what is in it.
+        self.rows: dict[tuple[int, int], tuple[Row, ...]] = {}
+        for name, path in three:
+            place = _place(path)
+            if place is not None:
+                self.rows[place] = (*self.rows.get(place, ()), *TABLE[name])
+        self.three = {_place(path) for _, path in three if not is_link(path)}
+        self.walked: set[tuple[int, int]] = set()
+        for name, path in three:
+            if is_link(path):
+                self._link(path, path, _THREE[name])
+            elif (place := _place(path)) is not None and place not in self.walked:
+                os.listdir(path)        # raises where the walk would only note it
+                held = Path(os.path.realpath(path)).is_relative_to(os.path.realpath(passes))
+                self._directory(path, place, path, _THREE[name], self.rows[place], held)
+
+    def _directory(self, path: str, place: tuple[int, int], top: str, what: Class,
+                   rows: tuple[Row, ...] | None, held: bool) -> None:
+        """Note the directory at `path` and what is in it. `rows` is what JobOS makes there, None
+        where all of it is of the class `what`. `held` is whether it lies in the directory of the
+        passes, or in the place to which that is a link."""
+        self.walked.add(place)
+        try:
+            names = sorted(os.listdir(path))
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            self.found.append(Entry(path, Kind.DIRECTORY, what, top, error=_words(error)))
+            return
+        self.found.append(Entry(path, Kind.DIRECTORY, what, top))
+        for name in names:
+            self._entry(os.path.join(path, name), name, top, what, rows,
+                        held or place == self.passes)
+
+    def _entry(self, path: str, name: str, top: str, above: Class,
+               rows: tuple[Row, ...] | None, held: bool) -> None:
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            self.found.append(Entry(path, Kind.OTHER, Class.UNKNOWN, top, error=_words(error)))
+            return
+        if _leads_on(info):
+            row = _row(rows or (), name)
+            instead = (Class.RECORDINGS if ring.parse_name(name) else
+                       None if row is None else row.what)
+            self._link(path, top, instead, Class.PASSES if above is Class.PASSES else Class.LINK)
+        elif stat.S_ISDIR(info.st_mode):
+            self._below(path, (info.st_dev, info.st_ino), name, top, above, rows, held)
+        else:
+            whole = stat.S_ISREG(info.st_mode)
+            row = _row(rows or (), name, directory=False) if whole else None
+            what = (Class.UNKNOWN if (info.st_dev, info.st_ino) in self.theirs else
+                    above if rows is None else
+                    Class.RECORDINGS if whole and ring.parse_name(name) else
+                    Class.UNKNOWN if row is None else row.what)
+            self.found.append(Entry(path, Kind.FILE if whole else Kind.OTHER, what, top,
+                                    info.st_size))
+
+    def _below(self, path: str, place: tuple[int, int], name: str, top: str, above: Class,
+               rows: tuple[Row, ...] | None, held: bool) -> None:
+        """Go on in a directory below one of the three."""
+        if place in self.three:
+            return      # it is one of them, and has a walk and a table of its own
+        if place in self.theirs:
+            self._directory(path, place, top, Class.UNKNOWN, None, held)
+            return
+        if rows is None:
+            self._directory(path, place, top, above, None, held)
+            return
+        row = _row(rows, name, directory=True)
+        if (row is not None and row.inside is None and row.what is not Class.PASSES
+                and (held or not self._of_one_kind(path, place))):
+            row = None
+        if row is None:
+            self._directory(path, place, top, Class.UNKNOWN, (), held)
+        else:
+            self._directory(path, place, top, row.what, row.inside, held)
+
+    def _of_one_kind(self, path: str, place: tuple[int, int]) -> bool:
+        """Whether a directory that another program fills holds nothing that is to stay when it
+        goes: none of the three directories, nothing that the passes keep, no link, no recording,
+        and nothing that cannot be looked at. One of the three or the directory of the passes can
+        also be a link that leads into it."""
+        if place in self.rows or place == self.passes:
+            return False
+        try:
+            names = os.listdir(path)
+        except FileNotFoundError:
+            return True         # gone meanwhile, as the program that fills it removes it
+        except OSError:
+            return False
+        for name in names:
+            at = os.path.join(path, name)
+            try:
+                info = os.lstat(at)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return False
+            if (_leads_on(info) or ring.parse_name(name)
+                    or (info.st_dev, info.st_ino) in self.theirs):
+                return False
+            if (stat.S_ISDIR(info.st_mode)
+                    and not self._of_one_kind(at, (info.st_dev, info.st_ino))):
+                return False
+        return True
+
+    def _link(self, path: str, top: str, instead: Class | None, what: Class = Class.LINK) -> None:
+        self.found.append(Entry(path, Kind.LINK, what, top, leads_to=os.path.realpath(path),
+                                instead=instead))
+
+
+def _stat(path: str | Path) -> os.stat_result | None:
+    try:
+        return os.stat(path)
+    except OSError:
+        return None
+
+
+def _place(path: str) -> tuple[int, int] | None:
+    """Which directory is at `path`, or at the end of the link there: what the system knows it by,
+    however it is spelled. None where there is none."""
+    info = _stat(path)
+    return (info.st_dev, info.st_ino) if info and stat.S_ISDIR(info.st_mode) else None
+
+
+def _row(rows: tuple[Row, ...], name: str, directory: bool | None = None) -> Row | None:
+    """The row that knows `name`, of a file or of a directory or, without a word, of either."""
+    fitting = [row for row in rows
+               if directory in (None, row.directory) and row.fits(name)]
+    return min(fitting, key=lambda row: _STRICTEST.index(row.what), default=None)
+
+
+def _words(error: OSError) -> str:
+    return error.strerror or str(error)
