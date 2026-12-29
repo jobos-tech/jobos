@@ -606,12 +606,15 @@ function holds(row, at) {
 }
 
 /* The line under the bars: what is under the pointer, and without a pointer what the chosen moment
-   is. Where the bars show neither, it says how a moment is chosen. */
+   is. Where the bars show neither, it says how a moment is chosen. The line has its sentence as
+   its title too: a window that is wide and not high cuts what one line does not hold. */
 function under() {
   const place = state.pointer || { client: barOf(state.client), at: state.at };
   const row = place.at !== null && place.at >= state.start && rowOf(place.client);
-  byId("under").textContent = row ? minute(place.at) + ", " + holds(row, place.at)
+  const line = byId("under");
+  line.textContent = row ? minute(place.at) + ", " + holds(row, place.at)
     : state.rows.length ? SAYS.how : "";
+  line.title = line.textContent;
 }
 
 /* The hours under the bars, as the clock shows them. Each begins where it does on the bars, because

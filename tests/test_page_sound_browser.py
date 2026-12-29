@@ -69,6 +69,10 @@ class Heard(Viewed):
       return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
         .format(at * 1000);
     }
+    /* What the line under the bars says, and what it has as its title. */
+    function titled() {
+      return [byId("under").textContent, byId("under").getAttribute("title")];
+    }
     await begun();
     await until("the bars", function () { return document.querySelector(".bar"); });
     await sleep(300);
@@ -81,11 +85,13 @@ class Heard(Viewed):
       return getComputedStyle(document.querySelector(kind)).fill;
     });
     seen.nothing = byId("under").textContent;
+    seen.titled = [titled()];
     seen.places = [places()];
     seen.under = {};
     for (const time of /*TIMES*/) {
       seen.under[time] = point("laptop", time);
     }
+    seen.titled.push(titled());
     seen.places.push(places());
     seen.studio = point("studio", "8:12");
     seen.desk = ["8:12", "8:32"].map(function (time) { return point("desk", time); });
@@ -94,6 +100,7 @@ class Heard(Viewed):
     /* A moment is chosen, and the pointer goes over another bar and away. */
     await after(function () { document.querySelector("#meetings button").click(); });
     seen.chosen = [byId("under").textContent, bar("laptop").getAttribute("aria-valuetext")];
+    seen.titled.push(titled());
     seen.other = [point("studio", "9:30"), bar("laptop").getAttribute("aria-valuetext")];
     seen.away.push(away("studio"));
     seen.places.push(places());
@@ -115,6 +122,7 @@ class Heard(Viewed):
       return byId("said").textContent && !document.querySelector(".bar");
     });
     seen.empty = byId("under").textContent;
+    seen.titled.push(titled());
     """
 
     @classmethod
@@ -210,6 +218,15 @@ class OnTheBars(Heard):
         self.assertEqual(self.seen["empty"], "")
         self.assertEqual(self.seen["chosen"][0], chosen)
         self.assertEqual(self.seen["other"][0], self.said("9:30", "no recording"))
+
+    def test_the_line_has_its_sentence_as_its_title_too(self):
+        """Whatever it says: how a moment is chosen, what is under the pointer, what the chosen
+        moment is, or nothing. A window that is wide and not high cuts a sentence that is wider
+        than its room, and a pointer that rests on the line shows it whole."""
+        self.assertEqual([text for text, _ in self.seen["titled"]], [
+            HOW, self.said("9:30", "no recording"), self.said("8:10", SPEECH, meeting=True), ""])
+        for text, title in self.seen["titled"]:
+            self.assertEqual(title, text)
 
     def test_the_words_follow_the_time_for_a_screen_reader(self):
         """They are those of the chosen moment, wherever the pointer is."""
