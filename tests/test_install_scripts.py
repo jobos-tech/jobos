@@ -1233,6 +1233,26 @@ class InstallPs1(SecondRun, Stage):
         self.assertIn(address, said_first)
         self.assertIn(f'\n    & "{self.jobos}" setup\n', out)
 
+    def test_in_the_ise_the_powershell_beside_it_runs_uvs_installer(self):
+        """The ISE is a program of its own, which refuses the words that a PowerShell is started
+        with: a box came up that said so, and no uv was installed. `Get-Process` answers here as
+        it does there."""
+        self.stand_in("uv", self.staged)
+        first = ("function Get-Process { [pscustomobject]@{ "
+                 "Path = 'C:\\missing\\powershell_ise.exe' } }; ")
+        if WINDOWS:     # where Windows PowerShell has the program that is meant beside it
+            self.enterContext(mock.patch.dict(globals(), POWERSHELL=shutil.which("powershell")))
+        else:           # a function that has the path of that program for its name
+            first += ("Invoke-Expression ('function ' + (Join-Path $PSHOME 'powershell.exe') + "
+                      f"' {{ & \"{POWERSHELL}\" @args }}'); ")
+        _, out, err = self.run_script(pasted=True, first=first,
+                                      JOBOS_UV_INSTALLER=self.installer(),
+                                      STAND_IN_INSTALLS_TO=str(self.tools))
+        self.assertNotIn("jobos: ", err)
+        self.assertEqual(self.fetched, ["/install.ps1"])
+        self.assertEqual(self.calls(), ["installer"] + self.installed)
+        self.assertIn(f'\n    & "{self.jobos}" setup\n', out)
+
     def test_uv_is_found_where_its_installer_was_told_to_put_it(self):
         self.stand_in("uv", self.staged)
         elsewhere = self.tmp / "other bin"
@@ -1525,6 +1545,14 @@ class WhatTheScriptsAre(unittest.TestCase):
             ("uv", "tool upgrade"), ("uv", "tool install")])
         self.assertEqual(code.count("[Console]::OutputEncoding = "), 2)
         self.assertIn("try { [Console]::OutputEncoding = $was } catch { }", code)
+
+    def test_the_powershell_script_says_what_went_wrong_through_its_host(self):
+        """The ISE has no console on which `[Console]::Error` could show a line, so an install
+        that had failed looked like one that was done. The host of the ISE shows the line in its
+        window, and that of a terminal writes it to the standard error where that is redirected."""
+        code = self.code("install.ps1")
+        self.assertNotIn("[Console]::Error", code)
+        self.assertEqual(code.count('$Host.UI.WriteErrorLine("jobos: '), 1)
 
     def test_the_powershell_script_never_ends_the_powershell_it_is_pasted_into(self):
         """`exit` in text that `iex` evaluates closes the person's window. The script may

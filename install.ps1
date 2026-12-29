@@ -93,8 +93,9 @@
         if (-not $uv) {
             Write-Host "JobOS is installed with uv, which this computer does not have yet."
             Write-Host "Installing uv first, with its own installer from $installer"
-            # In a PowerShell of its own, as uv's instructions run it.
+            # In a PowerShell of its own, as uv's instructions run it. The ISE takes no such words.
             $shell = (Get-Process -Id $PID).Path
+            if ($shell -like "*\powershell_ise.exe") { $shell = Join-Path $PSHOME "powershell.exe" }
             & $shell -NoProfile -ExecutionPolicy Bypass -Command "irm '$installer' | iex"
             if ($LASTEXITCODE -ne 0) { throw "uv's installer from $installer failed" }
             $uv = Find-Program "uv" $uvDirs
@@ -192,7 +193,7 @@
             Write-Host "uv's installer has put both on the PATH of terminals opened afterward."
         }
     } catch {
-        [Console]::Error.WriteLine("jobos: " + $_.Exception.Message)
+        $Host.UI.WriteErrorLine("jobos: " + $_.Exception.Message)   # the ISE has no console
         if ($PSCommandPath) { exit 1 }
     }
 }
