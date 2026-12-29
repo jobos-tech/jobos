@@ -1,0 +1,442 @@
+"""JobOS's icon: a process of its own, which shows what the recorder does and says when nothing is
+recorded.
+
+It is no part of the recorder, because it has to be there when the recorder is not, and because a
+fault in it must not end a recording. What it shows and says it has read from files that others
+write (`jobos.client.watch`), and it keeps nothing but a note of itself. So it can be ended at any
+moment, and nothing is lost.
+
+What the person sees is the work of a face, a program for each system that knows no rule and no word
+of JobOS. The two talk over pipes, in lines of one JSON object each:
+
+    to the face      {"show": {"state": "paused", "menu": [["text", "key", [...]], ...]}}
+                     {"say": {"title": "...", "text": "..."}}
+    from the face    {"chosen": "pause 1800"}    the key of what was chosen in the menu. Before the
+                                                 menu is seen it is "open", which a `show` answers
+                     {"idle": 3.2}               every fifteen seconds, those since the last key or
+                                                 movement of the mouse. It is null where nobody
+                                                 tells them
+                     {"place": true}             whether the desktop has a place for an icon, once
+                                                 and again when that changes
+
+On a Mac the face is the helper application, because macOS shows the icons and the notifications of
+applications alone. launchd starts it, and it has this program as its child. On another system this
+program starts the face. Each of the two ends when the other one has.
+
+`jobos client icon on|off|status` is about the entry that starts the icon at login. It is one more
+role of `jobos.autostart`, and comes and goes with the recorder's.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import logging
+import os
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+from typing import Any, Callable, NamedTuple
+
+from jobos import about, autostart, files, logfile, paths
+from jobos.client import watch
+
+PASS_SECONDS = 2.0
+"""How old what the icon shows can be."""
+
+IDLE_SECONDS = 60.0
+"""For how long that counts which the face has told of the last key. It tells it every fifteen
+seconds."""
+
+END_SECONDS = 10
+"""How long an icon, or the face that it has started, may take to end."""
+
+LOCK, NOTE = "icon.lock", "icon.json"
+"""The files of the icon in the directory `front` of the state directory: the lock that it holds for
+as long as it runs, and what it says of itself."""
+
+NONE_HERE = "JobOS has no icon on this system yet."
+THERE = "JobOS's icon is there, and starts at login from now on."
+GONE = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
+        "recording stops. `jobos client icon on` brings it back.")
+
+log = logging.getLogger("jobos.icon")
+
+
+class Item(NamedTuple):
+    """A line of the menu. One without a key only says something, and one without a text is the line
+    between two groups."""
+
+    text: str
+    key: str = ""
+    items: tuple[Item, ...] = ()        # a menu below this one
+
+
+class Shown(NamedTuple):
+    """What the icon shows: its state, by which a face chooses the picture, and its menu."""
+
+    state: str                          # recording, left_out, paused, cannot or stopped
+    menu: tuple[Item, ...]
+
+
+class Gone(Exception):
+    """The face has ended."""
+
+
+class NoFace(Exception):
+    """This computer has no program that could be the face."""
+
+
+class Face:
+    """The program that shows the icon, at the other end of two pipes."""
+
+    def __init__(self, reads: int, writes: int, process: subprocess.Popen | None = None) -> None:
+        self.place: bool | None = None      # whether the desktop has one for an icon, once told
+        self._writes, self._process = writes, process
+        self._idle: float | None = None
+        self._idle_at = 0.0
+        # A thread reads, because Windows has no other way to wait for a pipe and for a time.
+        self._told: queue.SimpleQueue[dict | None] = queue.SimpleQueue()
+        self._reader = threading.Thread(target=self._read, args=(reads,), name="face", daemon=True)
+        self._reader.start()
+
+    def show(self, shown: Shown) -> None:
+        self._write({"show": {"state": shown.state, "menu": shown.menu}})
+
+    def say(self, title: str, text: str) -> None:
+        """Have the system tell the person something, by a notification."""
+        self._write({"say": {"title": title, "text": text}})
+
+    def chosen(self, seconds: float) -> str | None:
+        """The key of what the person chooses within so many seconds, None where that is nothing.
+        What else the face tells meanwhile is kept. Raises `Gone` once the face has ended."""
+        until = time.monotonic() + seconds
+        while True:
+            try:
+                told = self._told.get(timeout=max(0.0, until - time.monotonic()))
+            except queue.Empty:
+                return None
+            if told is None:
+                raise Gone
+            if "idle" in told:
+                self._idle, self._idle_at = told["idle"], time.monotonic()
+            if isinstance(told.get("place"), bool):
+                self.place = told["place"]
+            if isinstance(told.get("chosen"), str):
+                return told["chosen"]
+
+    def idle(self) -> float | None:
+        """The seconds since the last key or movement of the mouse. None where nobody tells them, or
+        has not for a while."""
+        known = isinstance(self._idle, (int, float))
+        return self._idle if known and time.monotonic() - self._idle_at < IDLE_SECONDS else None
+
+    def close(self) -> None:
+        """End a face that this program has started. It does so by itself when its input ends."""
+        if self._process is None:
+            return
+        self._process.stdin.close()
+        try:
+            self._process.wait(END_SECONDS)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait()
+        self._reader.join(END_SECONDS)
+        self._process.stdout.close()
+
+    def _write(self, line: dict) -> None:
+        left = json.dumps(line).encode("ascii") + b"\n"
+        try:
+            while left:
+                left = left[os.write(self._writes, left):]
+        except OSError:
+            raise Gone from None
+
+    def _read(self, reads: int) -> None:
+        """Take the face's lines apart until it has ended. What is no object is passed over."""
+        rest = b""
+        while True:
+            try:
+                # Not through a file object: a thread that waits in one keeps Python from ending.
+                got = os.read(reads, 65536)
+            except OSError:
+                got = b""
+            if not got:
+                self._told.put(None)
+                return
+            *lines, rest = (rest + got).split(b"\n")
+            for line in lines:
+                try:
+                    told = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(told, dict):
+                    self._told.put(told)
+
+
+def _of_the_application() -> Face:
+    """The helper application of a Mac, which has started this program."""
+    if sys.stdin is None or sys.stdin.isatty():
+        raise autostart.Unsupported("macOS shows the icons of applications alone. `jobos client "
+                                    "icon on` starts the one that shows JobOS's.")
+    writes = os.dup(1)
+    os.dup2(2, 1)       # what this program prints goes into its log, and not to the application
+    return Face(0, writes)
+
+
+def _started(module: str) -> Face:
+    """The face that this program starts, by the words that `command()` of its module gives."""
+    words = importlib.import_module(f"jobos.client.{module}").command()
+    if not words:
+        raise NoFace("This computer has no program that can show JobOS's icon.")
+    process = subprocess.Popen(words, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    return Face(process.stdout.fileno(), process.stdin.fileno(), process)
+
+
+_FACES: dict[str, Callable[[], Face]] = {
+    "darwin": _of_the_application,
+}
+"""How this program comes by its face, on each system that has one. On a system without a line here
+there is no icon: nothing starts one, and no command and no sentence speaks of it (`has_face`). The
+line of a face that this program starts is `lambda: _started("icon_of_that_system")`."""
+
+
+def has_face() -> bool:
+    """Whether JobOS has an icon on this system."""
+    return autostart._system() in _FACES
+
+
+def _menu(dirs: paths.Dirs, say: Callable[[str, str], None]):
+    """What gives the state with its menu (`shown`) and does what was chosen in it (`choose`). None
+    as long as there is no menu: the icon is the notifications alone then."""
+    return None
+
+
+class Icon:
+    """What the process does for as long as its face is there."""
+
+    def __init__(self, dirs: paths.Dirs, face: Face) -> None:
+        from jobos.client.recorder import supervisor
+
+        self.dirs, self.face = dirs, face
+        self.menu = _menu(dirs, face.say)
+        self.shown: Shown | None = None
+        self.opens = False          # whether the menu is about to be seen
+        self.watch = watch.Watch(dirs, autostart._system())
+        self.look_at = time.monotonic()
+        self.faults: set[str] = set()       # where something has failed, by the lines of code
+        self.me = {"pid": os.getpid(), "started": supervisor.process_start(os.getpid()),
+                   "jobos": about.version()}
+        self.noted: dict | None = None
+
+    def step(self) -> None:
+        """Show what has changed, say what there is to say, and wait a moment for a click. Raises
+        `Gone` once the face has ended."""
+        self.note()
+        if self.menu is not None:
+            now = self.tried(self.menu.shown)
+            if now is not None and (self.opens or now != self.shown):
+                self.face.show(now)
+                self.shown = now
+        if time.monotonic() >= self.look_at:
+            self.look_at = time.monotonic() + watch.LOOK_SECONDS
+            word = self.tried(self.look)
+            if word is not None:
+                self.face.say(*word)
+        key = self.face.chosen(max(0.0, min(PASS_SECONDS, self.look_at - time.monotonic())))
+        self.opens = key == "open"
+        if key is not None and self.menu is not None:
+            self.tried(self.menu.choose, key)
+
+    def look(self) -> watch.Word | None:
+        """What the watch has to say at this moment."""
+        return self.watch.look(time.time(), watch.at_the_computer(_locked(), self.face.idle()))
+
+    def tried(self, does: Callable[..., Any], *words: str) -> Any:
+        """What `does` returns, None where it fails. No fault in the watch or in the menu ends the
+        process: another one would be started, whose watch counts from the beginning, so that nobody
+        would ever say that nothing is recorded. The log has each fault once."""
+        try:
+            return does(*words)
+        except Gone:        # by a word that the menu has the face say
+            raise
+        except Exception as error:
+            where = "".join(traceback.format_tb(error.__traceback__))
+            if where not in self.faults:
+                self.faults.add(where)
+                log.exception("something failed, and the icon goes on without it")
+            return None
+
+    def note(self) -> None:
+        """Say in a file which process this is, of which JobOS, and whether the desktop has a place
+        for its icon. A disk that is full does not end the process, which is there to say that
+        nothing is recorded."""
+        now = {**self.me, "place": self.face.place}
+        if now != self.noted:
+            try:
+                files.write_json(_front(self.dirs) / NOTE, now)
+                self.noted = now
+            except OSError:
+                pass
+
+
+def _locked() -> bool:
+    """Whether nobody can be at the screen: it is locked, on a Mac also dark, or this login has
+    none."""
+    if autostart._system() == "darwin":
+        from jobos.client.recorder import macos
+
+        there, locked = macos.session_state()
+    elif autostart._system() == "win32":
+        from jobos.client.recorder import windows
+
+        there, locked = windows.session_state()
+    else:
+        from jobos.client.recorder import linux
+
+        there, _kind, locked = linux.local_session()
+    return locked or not there
+
+
+def _front(dirs: paths.Dirs) -> Path:
+    return dirs.state / "front"
+
+
+def runs(dirs: paths.Dirs) -> bool:
+    """Whether the icon of this copy of JobOS runs, by the lock that it holds. The system gives that
+    up when the process ends, however it ends."""
+    from jobos.client.recorder import supervisor
+
+    return supervisor.claimed(_front(dirs), LOCK) is True
+
+
+def told(dirs: paths.Dirs) -> dict:
+    """What the icon has said of itself (`Icon.note`). One that was killed leaves it, so whether an
+    icon runs is for `runs` to tell."""
+    return autostart._wrote(_front(dirs) / NOTE)
+
+
+def stop(dirs: paths.Dirs) -> bool:
+    """Have the icon of this copy end on Windows, where no program can ask another one to by a
+    signal: its face is asked, and the process ends with its face. Returns whether it is gone."""
+    from jobos.client import icon_windows
+
+    until = time.monotonic() + END_SECONDS
+    while runs(dirs):
+        if time.monotonic() >= until:
+            return False
+        icon_windows.request_stop()
+        time.sleep(autostart.POLL_SECONDS)
+    return True
+
+
+# -- the commands ----------------------------------------------------------------------------
+
+def add_parser(actions: argparse._SubParsersAction) -> None:
+    """Register `jobos client icon on|off|status|run`."""
+    parser = actions.add_parser(
+        "icon", help="JobOS's icon, which also tells you when nothing is recorded")
+    parser.add_argument("switch", choices=("on", "off", "status", "run"),
+                        help="on: put the icon there, now and when you log in; off: take it away; "
+                             "status: say which of the two holds; run: be the icon, as what "
+                             "starts at login is")
+    parser.set_defaults(run=_command)
+
+
+def _command(args: argparse.Namespace) -> int:
+    try:
+        if not has_face():
+            raise autostart.Unsupported(NONE_HERE)
+        if args.switch == "run":
+            return run()
+        print({"on": on, "off": off, "status": status}[args.switch]())
+    except (autostart.Unsupported, autostart.Failed) as error:
+        print(f"jobos: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def on() -> str:
+    """Install the entry that starts the icon at login, and start an icon where none runs. Returns
+    the sentences to print. Raises `autostart.Unsupported` or `autostart.Failed`."""
+    try:
+        said = autostart.on("icon")
+    except autostart.NotRunning as kept:
+        raise autostart.Failed(f"{kept.installed} But {kept}") from None
+    return THERE if _stands() else said
+
+
+def off() -> str:
+    """End the icon that the entry has started and remove the entry. Returns the sentences to print.
+    Raises as `on` does."""
+    there = autostart._way("icon").exists()
+    said = autostart.off("icon")
+    return GONE if there and not runs(paths.dirs()) else said
+
+
+def status() -> str:
+    """Whether the icon runs and whether it starts at login, in sentences."""
+    return ("The icon runs, and starts at login." if _stands()
+            else autostart.status("icon")["detail"])
+
+
+def _stands() -> bool:
+    """Whether the icon runs and comes back at the next login."""
+    now = autostart.status("icon")
+    return bool(now["installed"] and now["running"]
+                and not autostart._switched_off(autostart._way("icon")))
+
+
+def follow(switch: str) -> None:
+    """Have the icon come or go with the recorder, whose entry `jobos client autostart` has switched
+    `on` or `off`, and print what became of it. What keeps the icon away is printed as well and
+    fails nothing: the recorder records without it."""
+    if not has_face():
+        return
+    try:
+        way = autostart._way("icon")
+        if switch == "off" and way.exists():
+            print(off())
+        elif switch == "on" and not (_stands() and way.current()):
+            print(on())
+    except (autostart.Unsupported, autostart.Failed, OSError) as error:
+        print(f"jobos: {error}", file=sys.stderr)
+
+
+def run() -> int:
+    """`jobos client icon run`: be the icon until the face has ended or the system says stop."""
+    from jobos.client.recorder import AlreadyRunning, supervisor
+
+    dirs = paths.prepare(paths.dirs())
+    logfile.replace_missing(dirs.state / "icon.log")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    try:
+        held = supervisor.claim(files.private_dir(_front(dirs)), LOCK)
+    except AlreadyRunning:
+        print("jobos: JobOS's icon runs already.", file=sys.stderr)
+        return 1
+    with held:
+        for number in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(number, lambda *_: sys.exit(0))
+        try:
+            face = _FACES[autostart._system()]()
+        except NoFace as none:
+            # It ends well, or what has started it would start it again and again.
+            print(f"jobos: {none}", file=sys.stderr)
+            return 0
+        try:
+            icon = Icon(dirs, face)
+            while True:
+                icon.step()
+        except Gone:
+            print("jobos: the program that shows JobOS's icon has ended.", file=sys.stderr)
+            return 1
+        finally:
+            face.close()
+            files.remove(_front(dirs) / NOTE)

@@ -24,7 +24,7 @@ from unittest import mock
 
 from jobos import autostart, cli, files, paths
 from jobos.client import cli as client_cli
-from jobos.client import pairing
+from jobos.client import icon, pairing
 from jobos.client.recorder import macos, supervisor, windows
 from jobos.server import run, running
 
@@ -201,7 +201,10 @@ class Fixture(unittest.TestCase):
                       mock.patch.object(autostart, "program", self.program),
                       # Nothing is started here, so no role would ever say that it runs.
                       # A role that `on` starts is taken to have come up.
-                      mock.patch.object(autostart, "_came_up", lambda role: True)):
+                      mock.patch.object(autostart, "_came_up", lambda role: True),
+                      # The icon, which comes and goes with the recorder's entry, has tests of
+                      # its own (`tests/test_icon_autostart.py`).
+                      mock.patch.dict(icon._FACES, clear=True)):
             patch.start()
             self.addCleanup(patch.stop)
         for name in ("JOBOS_HOME", "HERMES_HOME", "FAKE_FAILS", "FAKE_NO_MANAGER", "FAKE_LINGER",

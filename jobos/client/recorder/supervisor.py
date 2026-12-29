@@ -453,8 +453,9 @@ def _try_lock(runtime, held) -> None:
         raise BlockingIOError from None
 
 
-def claim(root: str):
+def claim(root: str | os.PathLike, name: str = LOCK):
     """Become the one recorder of the ring in the directory `root`, or raise `AlreadyRunning`.
+    With another `name` of the lock's file it is the claim of another program that runs once.
 
     The claim is a lock on a file in that directory: an advisory lock through `fcntl`, and
     on Windows a lock on the file's first byte through the C runtime. The system gives the
@@ -468,7 +469,7 @@ def claim(root: str):
     system cannot lock raises the system's own `OSError`. On Windows the capture module
     claims a name of the login session as well, which it makes from the same directory.
     """
-    held = open(os.path.join(root, LOCK), "ab")
+    held = open(os.path.join(root, name), "ab")
     try:
         _lock(_msvcrt(), held)
     except BlockingIOError:
@@ -480,7 +481,7 @@ def claim(root: str):
     return held
 
 
-def claimed(root: str | os.PathLike) -> bool | None:
+def claimed(root: str | os.PathLike, name: str = LOCK) -> bool | None:
     """Whether a recorder runs for the ring in the directory `root`, as the lock on the
     ring tells.
 
@@ -496,7 +497,7 @@ def claimed(root: str | os.PathLike) -> bool | None:
     try:
         # Opened for writing, though nothing is written: over NFS, Linux locks a file in the
         # way a recorder does only then.
-        held = open(os.path.join(root, LOCK), "r+b")
+        held = open(os.path.join(root, name), "r+b")
     except FileNotFoundError:
         return None
     with held:

@@ -7,6 +7,11 @@ remove and describe an entry of the system's own way of starting a program for o
     macOS    a launchd agent, `tech.jobos.server` or `tech.jobos.client`
     Windows  a value of the account's `Run` key, `JobOS server` or `JobOS client`
 
+JobOS's icon is a third role with an entry of the same kind, whose name ends in `icon`. It has the
+commands `jobos client icon on|off|status`, and its entry comes and goes with the recorder's
+(`jobos.client.icon`). `on` never ends an icon that runs, not even to start it with a new command:
+`on` can have been started from the menu of that icon, and would end with it.
+
 The entry runs a role as `PYTHON -P -m jobos ROLE run`, with the Python that runs this
 installation, so that nothing depends on a `jobos` command being found by the session that
 starts the entry. Everything is the account's own: nothing here asks for elevated rights or
@@ -114,8 +119,11 @@ from jobos import files, logfile, paths, programs
 
 ROLES = ("server", "client")
 
-_NOUN = {"server": "server", "client": "recorder"}
+_NOUN = {"server": "server", "client": "recorder", "icon": "icon"}
 """What a person calls the program of each role."""
+
+_WORDS = {"server": "server", "client": "client", "icon": "client icon"}
+"""What comes after `jobos` in the commands of each role, as in `jobos client icon run`."""
 
 STOP_SECONDS = 60
 """How long an entry gives its role to end before the system ends it by force. The recorder
@@ -154,14 +162,17 @@ Description=JobOS {noun}
 ExecStart={command}
 Restart=on-failure
 RestartSec=10
-{more}# The stop signal goes to the main process alone, which ends what it started itself and
-# closes its recordings. It has a minute for that.
-KillMode=mixed
+{more}KillMode=mixed
 TimeoutStopSec={stop}
 
 [Install]
 WantedBy=default.target
 """
+
+_ENDS = ("# The stop signal goes to the main process alone, which ends what it started itself and\n"
+         "# closes its recordings. It has a minute for that.\n")
+_ENDS_ITS_FACE = ("# The stop signal goes to the main process alone, which ends the program that "
+                  "shows the icon.\n")
 
 _WAITS_LONGER = "RestartSteps=5\nRestartMaxDelaySec=300\n"
 """What the server's unit holds beside `RestartSec=`: systemd waits longer after each failure,
@@ -210,6 +221,7 @@ def add_parser(actions: argparse._SubParsersAction, role: str) -> None:
 
 
 def _command(args: argparse.Namespace) -> int:
+    code = 0
     try:
         if args.switch == "on":
             print(on(args.role))
@@ -221,11 +233,15 @@ def _command(args: argparse.Namespace) -> int:
         # What was done is said as what was done, and what was not as an error.
         print(kept.installed, flush=True)
         print(f"jobos: {kept}", file=sys.stderr)
-        return 1
+        code = 1
     except (Unsupported, Failed) as error:
         print(f"jobos: {error}", file=sys.stderr)
         return 1
-    return 0
+    if args.role == "client" and args.switch != "status":
+        from jobos.client import icon
+
+        icon.follow(args.switch)
+    return code
 
 
 def on(role: str, asks: bool = False) -> str:
@@ -268,9 +284,10 @@ def on(role: str, asks: bool = False) -> str:
             # that moment ends well, and nothing starts it again. So only a role that runs
             # makes its unit one to leave alone.
             active = active and there
-        if not by_hand:
+        left_alone = by_hand or there and role == "icon"
+        if not left_alone:
             refused = _refusal(role)
-        lacks = _lacks_ffmpeg(role, way, start=not by_hand and not refused)
+        lacks = _lacks_ffmpeg(role, way, start=not left_alone and not refused)
         if lacks and not isinstance(way, _Systemd):
             raise Unsupported(lacks)
         # A unit names no ffmpeg, so it is right as soon as there is one. It is installed then, and
@@ -279,10 +296,10 @@ def on(role: str, asks: bool = False) -> str:
         # Before the entry is written and the role is started: where the system refuses this,
         # nothing has been done.
         changed = _switch_on(way)
-        if refused:
+        if refused or left_alone:
             way.install(start=False, active=False)
         else:
-            way.install(start=not by_hand, active=active)
+            way.install(start=True, active=active)
     except OSError as error:
         raise Failed(f"{way.how} could not be installed: {error}") from None
     off = _switched_off(way)
@@ -292,12 +309,14 @@ def on(role: str, asks: bool = False) -> str:
     if refused:
         # What is wrong is not always the file: it can be the package of a capture module.
         raise NotRunning(said[0], f"{refused}\nThe {noun} starts once that is corrected, at the "
-                                  f"next login or with `jobos {role} autostart on` again.",
+                                  f"next login or with `{_switch(role)} on` again.",
                          started=False)
     if by_hand:
         said.append(f"The {noun} runs already, started by hand, and was left alone. The entry "
                     f"takes over at the next login, or at once if you stop the running {noun} "
-                    f"and run `jobos {role} autostart on` again.")
+                    f"and run `{_switch(role)} on` again.")
+    elif left_alone:
+        pass        # Nothing was done to it.
     elif _came_up(role):
         said.append(f"The {noun} was started now.")
     elif way.alive() is False:
@@ -305,7 +324,7 @@ def on(role: str, asks: bool = False) -> str:
                          started=True)
     else:
         said.append(f"The {noun} was started and had not come up within {STARTED_SECONDS} "
-                    f"seconds. `jobos {role} autostart status` says later whether it runs.")
+                    f"seconds. `{_switch(role)} status` says later whether it runs.")
     # A way's notes are about a role that its entry started. The way is told when the role
     # that runs now is one that a person started, of which a note may not be true. The notes
     # of launchd's way are all about macOS's questions.
@@ -329,8 +348,8 @@ def off(role: str) -> str:
         raise Failed(f"{way.how} could not be removed: {error}") from None
     removed = f"{_capital(way.how)} is removed: the {noun} no longer starts when you log in."
     if by_hand:
-        return (f"{removed}\nThe {noun} that runs now was started by hand and was left alone. "
-                f"`jobos {role} stop` ends it.")
+        return (f"{removed}\nThe {noun} that runs now was started by hand and was left alone."
+                + ("" if role == "icon" else f" `jobos {role} stop` ends it."))
     return f"{removed} What the entry had started is stopped."
 
 
@@ -406,7 +425,7 @@ def status(role: str) -> dict:
         entry = f"The {noun} starts when you log in: {way.how} is installed."
     else:
         entry = (f"Nothing starts the {noun} when you log in: {way.how} is not installed. "
-                 f"`jobos {role} autostart on` installs it.")
+                 f"`{_switch(role)} on` installs it.")
     return {"installed": installed, "starts": installed and not off, "running": there,
             "how": way.how, "detail": f"{entry}\n{now}"}
 
@@ -451,12 +470,17 @@ def runs(role: str) -> bool:
     """Whether the role runs now for this installation, however it was started. The server
     is looked for by its state file, as the command that stops it looks. The recorder is
     asked for of the lock on its ring. Where that lock does not tell, it is looked for by the
-    process that its status file names or, on Windows, by the age of that file's status."""
+    process that its status file names or, on Windows, by the age of that file's status. The icon
+    is asked for of a lock too."""
     dirs = paths.dirs()
     if role == "server":
         from jobos.server import running
 
         return running.find(dirs) is not None
+    if role == "icon":
+        from jobos.client import icon
+
+        return icon.runs(dirs)
     from jobos.client import cli, describe, pairing
 
     held = cli._held(dirs)
@@ -494,8 +518,10 @@ def _refusal(role: str) -> str | None:
 
     The settings are read as the program reads them when it starts: the server's file, the
     address in it and the days in it as `jobos.server.run.serve` does, and the recorder's
-    file as `jobos client run` does.
+    file as `jobos client run` does. The icon has none that could keep it from starting.
     """
+    if role == "icon":
+        return None
     dirs = paths.dirs()
     if role == "server":
         from jobos.server import retention, run
@@ -534,10 +560,13 @@ def _lacks_ffmpeg(role: str, way, start: bool) -> str:
     What counts is the `PATH` that the role gets. A launchd agent has the directory in which this
     shell finds ffmpeg, and a role that `on` starts on Windows has the `PATH` of this shell. A
     systemd unit has that of the service manager. There only the recorder is asked for: the server
-    starts without ffmpeg, and looks for it whenever it needs it.
+    starts without ffmpeg, and looks for it whenever it needs it. The icon needs none. That its
+    agent names the directory of one is for a recorder that is started from its menu.
 
     A setting that names a program which is not there does not count. Beside an ffmpeg that is
     found, it is left to the role, which refuses it when it starts."""
+    if role == "icon":
+        return ""
     from jobos.client.recorder import needs
 
     system, path = _system(), None
@@ -629,7 +658,13 @@ def command(role: str) -> list[str]:
     is the home of the account. A file there with the name of a module of Python's own, such as
     `calendar.py`, would be run in the place of that one, and the role would not start."""
     home = _home()
-    return [_python(), "-P", "-m", "jobos", *(["--home", home] if home else []), role, "run"]
+    return [_python(), "-P", "-m", "jobos", *(["--home", home] if home else []),
+            *_WORDS[role].split(), "run"]
+
+
+def _switch(role: str) -> str:
+    """The command that has `on`, `off` and `status` for the entry of a role."""
+    return "jobos client icon" if role == "icon" else f"jobos {role} autostart"
 
 
 def _capital(text: str) -> str:
@@ -646,7 +681,8 @@ def _way(role: str):
     if system == "win32":
         return _RunKey(role)
     raise Unsupported(f"JobOS knows no way of starting a program at login on this system "
-                      f"({system}). Start the {_NOUN[role]} by hand with: jobos {role} run")
+                      f"({system}). Start the {_NOUN[role]} by hand with: jobos {_WORDS[role]} "
+                      "run")
 
 
 # -- the system's tools ----------------------------------------------------------------------
@@ -714,11 +750,13 @@ class _Systemd:
 
     def text(self) -> str:
         if self.role == "server":
-            more = _WAITS_LONGER
+            more = _WAITS_LONGER + _ENDS
+        elif self.role == "icon":
+            more = _ENDS_ITS_FACE
         else:
             from jobos.client.recorder import supervisor
 
-            more = _NOT_AGAIN.format(status=supervisor.SETTINGS_REFUSED)
+            more = _NOT_AGAIN.format(status=supervisor.SETTINGS_REFUSED) + _ENDS
         return _UNIT.format(
             noun=_NOUN[self.role], stop=STOP_SECONDS, more=more,
             command=" ".join(_systemd_word(word) for word in command(self.role)))
@@ -728,7 +766,7 @@ class _Systemd:
             raise Unsupported(
                 "This login has no systemd user manager, which is what starts a program at "
                 "login on this system (`systemctl --user` does not answer). Start the "
-                f"{_NOUN[self.role]} by hand with: jobos {self.role} run")
+                f"{_NOUN[self.role]} by hand with: jobos {_WORDS[self.role]} run")
 
     def exists(self) -> bool:
         return self.path.is_file()
@@ -833,6 +871,10 @@ class _Launchd:
             # and gives the permission to record to that program. So launchd starts the helper
             # application, which holds the permissions and runs the recorder as its child.
             return [self.helper(), "run", *command(self.role)]
+        if self.role == "icon":
+            # It shows the icons and the notifications of applications alone. So this one shows
+            # JobOS's, and has the program that decides over them as its child.
+            return [self.helper(), "face", *command(self.role)]
         return command(self.role)
 
     def definition(self) -> bytes:
@@ -879,7 +921,18 @@ class _Launchd:
         if program("launchctl") is None:
             raise Unsupported(
                 "`launchctl`, which is what starts a program at login on this system, was not "
-                f"found. Start the {noun} by hand with: jobos {self.role} run")
+                "found." + ("" if self.role == "icon" else
+                            f" Start the {noun} by hand with: jobos {self.role} run"))
+        if self.role == "icon":
+            helper, build = self.helper(), ("`jobos client helper build`, then run `jobos client "
+                                            "icon on` again.")
+            if not os.path.exists(helper):
+                raise Unsupported(
+                    f"The helper application is not at {helper}. macOS shows the icons of "
+                    f"applications alone, so that one shows JobOS's. Build it with {build}")
+            if not _yes(helper, "face"):
+                raise Unsupported(f"The helper application at {helper} is older than this JobOS "
+                                  f"and shows no icon. Build it anew with {build}")
         if self.role == "client" and not os.path.exists(self.helper()):
             raise Unsupported(
                 f"The helper application is not at {self.helper()}. macOS gives the permission "
@@ -1039,8 +1092,8 @@ class _RunKey:
         if not os.path.exists(pythonw):
             raise Unsupported(
                 f"There is no {pythonw}, which is what starts a program at login without a "
-                f"console window. Start the {_NOUN[self.role]} by hand with: jobos {self.role} "
-                "run")
+                f"console window. Start the {_NOUN[self.role]} by hand with: jobos "
+                f"{_WORDS[self.role]} run")
 
     def value(self) -> str | None:
         """The command line the registry has for this entry; None when it has none."""
@@ -1118,6 +1171,10 @@ class _RunKey:
             from jobos.server import running
 
             pid = _wrote(running.state_file(dirs)).get("pid")
+        elif self.role == "icon":
+            from jobos.client import icon
+
+            pid = icon.told(dirs).get("pid")
         else:
             from jobos.client import pairing
 
@@ -1159,6 +1216,12 @@ class _RunKey:
                 raise Failed(str(refused)) from None
             if ended is False:
                 raise Failed(f"the server did not end within {running.STOP_SECONDS} seconds")
+            return
+        if self.role == "icon":
+            from jobos.client import icon
+
+            if not icon.stop(paths.dirs()):
+                raise Failed(f"the icon did not end within {icon.END_SECONDS} seconds")
             return
         # A recorder is asked only while one runs for this copy, and through the event of
         # its ring, so the recorder of another copy is not ended.

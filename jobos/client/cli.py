@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from jobos import about, autostart, files, logfile, newer, paths, ring
-from jobos.client import deletions, describe, leave_out_cli, leaving, pairing, run
+from jobos.client import deletions, describe, icon, leave_out_cli, leaving, pairing, run
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
 from jobos.client.leaving import LEAVE_SECONDS
 from jobos.client.reader import cli as reader_cli
@@ -78,6 +78,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     stop = actions.add_parser("stop", help="end the recorder that runs on this computer")
     stop.set_defaults(run=_stop)
     autostart.add_parser(actions, "client")
+    icon.add_parser(actions)
 
     allow = actions.add_parser(
         "allow", help="let the recorder see the screen, where the system has to be asked")

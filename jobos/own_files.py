@@ -156,8 +156,8 @@ TABLE: dict[str, tuple[Row, ...]] = {
     ),
     "state": (
         _replaced(r"server\.json", Class.WORKING),
-        Row(r"(?:server|client)\.log(?:\.1)?", Class.WORKING),
-        _replaced(r"(?:server|client)\.log\.pid", Class.WORKING),
+        Row(r"(?:server|client|icon)\.log(?:\.1)?", Class.WORKING),
+        _replaced(r"(?:server|client|icon)\.log\.pid", Class.WORKING),
         Row(r"(?:recorder|transcribe)\.log", Class.WORKING),
         # One for each recording that is heard. An older JobOS made one for a whole meeting.
         _directory("transcribe", Class.WORKING,
@@ -173,7 +173,8 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"reader-status\.json", Class.WORKING),
         _directory("reader", Class.WORKING, _filled(f"jobos-{_JOB}", Class.WORKING)),
         _replaced(r"capture\.json", Class.WORKING),
-        _directory("front", Class.WORKING, _replaced(r"(?:list|now)\.json", Class.WORKING)),
+        _directory("front", Class.WORKING, _replaced(r"(?:list|now|icon)\.json", Class.WORKING),
+                   Row(r"icon\.lock", Class.WORKING)),
         _replaced(r"allow-screen\.request", Class.WORKING),
         _replaced("portal-token", Class.WORKING),
         _replaced(r"deletions\.json", Class.WORKING),
