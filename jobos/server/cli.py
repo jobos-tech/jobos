@@ -29,6 +29,7 @@ from jobos.server import tasks_cli
 from jobos.server import text_cli
 from jobos.server import changes_cli
 from jobos.server import usage_cli
+from jobos.server import statements_cli
 from jobos.server import job_cli
 from jobos.server import variables_cli
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
@@ -130,6 +131,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     text_cli.add_parsers(actions, _guarded)
     changes_cli.add_parsers(actions, _guarded)
     usage_cli.add_parsers(actions, _guarded)
+    statements_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
                                             "this computer")
