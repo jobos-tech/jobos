@@ -10,8 +10,9 @@ Nothing is started for a meeting. A recorded computer delivers its sound as two 
 plays and its microphone, and the running server takes a stretch in which the computer played
 sound for a meeting, whatever the microphone heard. It works in the five-minute periods of the
 recordings: a meeting begins and ends with a period and has one period added at each end. It is
-listed once its first recording with sound has arrived, also on a computer that was set up just
-before.
+listed once its first recording with sound has arrived. On your first day with JobOS you see your
+first call there a few minutes after its first words, and for two hours a faint noise that a program
+plays all the time can show as a meeting too.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
 computer and is not found. And any sound that the computer plays for about a minute, a video for
@@ -66,10 +67,12 @@ that much longer or shorter than the five minutes. In the next recording it is r
 The sound is made into words while the meeting goes on: each recording of five minutes is heard
 when it has arrived, and its words are in the transcript from then on. The recorder closes a
 recording early when the others have been silent for 45 seconds, so the last words of a call can be
-read some minutes after they were said. When the recognizer was tried on Debian 13, on a computer
-with 24 processor threads that was busy with other work, it had heard each recording 39 to 67
-seconds after it had arrived. It takes longer where it does not keep up with the calls or the
-computer cannot deliver what it records.
+read some minutes after they were said. This was tried on Debian 13, in a virtual machine with four
+processor threads that recorded a call and made it into words: the first words were there five
+minutes after the call had begun, while it went on, and the last ones 73 seconds after they were
+said. On a busy computer with 24 threads a recording had been heard 39 to 67 seconds after it had
+arrived. It takes longer where the recognizer does not keep up with the calls or the computer cannot
+deliver what it records.
 
 Where more words can come, the last line says so:
 

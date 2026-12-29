@@ -88,7 +88,8 @@ to what was said at that moment, and on with the recording while it plays. Where
 it away from the words that are spoken, it stays, until you choose another moment or have these
 words in sight again. A click on a line of it plays the recording from there.
 
-A meeting that may still be going on has `so far` behind its times, and the last line of its
+Open the page during a call or right after it, and the transcript shows what was said last. A
+meeting that may still be going on has `so far` behind its times, and the last line of its
 transcript says up to when its words go. More of them come by themselves while the page is open, and
 what you read or have marked meanwhile stays where it is.
 

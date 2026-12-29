@@ -86,6 +86,33 @@ class WhatSilenceHolds(unittest.TestCase):
         self.assertEqual(heard(rows), [0, 1])
 
 
+class AFileThatIsShorterThanItsPeriod(unittest.TestCase):
+    """The first one after a start and the last one before a stop are held against what silence of
+    their own length takes, and not of five minutes. While more of the period is awaited nobody
+    knows its length, and it is a whole one."""
+
+    HELD = 6 * meetings.SILENCE
+    END = T0 + P
+
+    def sounds(self, seconds, far, late=0, now=END + meetings.DELIVERY):
+        return bool(meetings.sounding([row(0, far=far, seconds=seconds, late=late)], now))
+
+    def test_the_first_and_the_last_file_are_held_against_their_own_seconds(self):
+        for seconds in (30.0, 100.0, 146.128):
+            held = self.HELD * seconds / P
+            for late in (0, P - seconds):
+                with self.subTest(seconds=seconds, late=late):
+                    self.assertEqual([self.sounds(seconds, far, int(late))
+                                      for far in (held - 1, held + 1)], [False, True])
+
+    def test_a_file_that_was_closed_early_is_held_against_the_whole_period_until_that_is_over(self):
+        for far, now, sound in ((100_000, self.END + 119, False), (100_000, self.END + 120, True),
+                                (self.HELD, self.END - 190, False),
+                                (self.HELD + 1, self.END - 190, True)):
+            with self.subTest(far=far, now=now - self.END):
+                self.assertEqual(self.sounds(100.0, far, now=now), sound)
+
+
 class AWeek(unittest.TestCase):
     """For a computer that has been recording for days nothing is judged in another way."""
 
