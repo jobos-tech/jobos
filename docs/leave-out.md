@@ -5,13 +5,13 @@
 JobOS can leave applications out of what it records. The password managers that it knows are on the
 list from the start, and you can put any other application on it. Look whether yours is there.
 
-So far it does this on a Mac and on Windows:
+So far it does this on a Mac, on Windows and on Linux with X11:
 
 | System | What becomes of an application on the list |
 |---|---|
 | macOS | its windows are in no picture, and what it plays is left out. The microphone goes on and hears what comes out of the loudspeakers. The rest of the screen and all other sound are recorded |
 | Windows | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
-| Linux with X11 | it is recorded like everything else. This part is not built yet |
+| Linux with X11 | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
 | Linux with Wayland | it is recorded like everything else. These desktops tell no program which windows are open |
 
 Where nothing is left out, `jobos setup`, `jobos client status` and `jobos client leave-out` say so.
@@ -24,6 +24,7 @@ jobos client pause --for 5m
 - [The list](#the-list)
 - [What the recording of a Mac shows](#what-the-recording-of-a-mac-shows)
 - [What the recording of a Windows computer shows](#what-the-recording-of-a-windows-computer-shows)
+- [What the recording of Linux with X11 shows](#what-the-recording-of-linux-with-x11-shows)
 - [Changing it](#changing-it)
 - [Where the list is kept](#where-the-list-is-kept)
 - [Where the helper application is older](#where-the-helper-application-is-older)
@@ -67,7 +68,10 @@ So these things are recorded although the application is on the list:
   windows into the application's icon: System Settings, Desktop & Dock, "Minimize windows into
   application icon".
 - **The application inside another window,** as in that of a remote desktop.
-- **A call in the application, on Windows.** The sound goes on there. Pause JobOS for such a call.
+- **A call in the application, on Windows and on Linux.** The sound goes on there. Pause JobOS for
+  such a call.
+- **Some small pictures and menus on Linux,** which are named
+  [below](#what-the-recording-of-linux-with-x11-shows).
 
 ## What the recording of a Mac shows
 
@@ -97,6 +101,37 @@ None of this happens while the application has no window at all.
 
 Some password managers keep their window out of every picture of the screen by themselves. For such
 a window nothing turns gray. The recording shows what is behind it, or a black place.
+
+If the picture stays gray, `jobos client status` says which application can be seen, or why JobOS
+cannot tell.
+
+## What the recording of Linux with X11 shows
+
+While any part of a window of the application can be seen, the whole picture is plain gray. JobOS
+does not take the one window out of the picture there, as it does on a Mac. The gray begins with
+the window and ends about three quarters of a second after it. Many desktops let a window that has
+gone fade out, and JobOS records no picture that could still show it.
+
+So minimize or close your password manager when you have what you need. While it stands open in a
+corner, nothing else that you do is in the picture either. A window that is minimized, wholly behind
+other windows or on another desktop makes nothing gray. One that is rolled up to its title bar does.
+
+Some desktops show the open windows in small, and the application can be one of them, also while it
+is minimized:
+
+- **On Xfce, KDE and MATE** the picture is gray while the small pictures of Alt+Tab are there, and
+  on KDE also in its view of all windows. This happens only while the application has a window.
+- **On GNOME and Cinnamon** nobody can tell that they are there, so they are recorded. In their view
+  of all windows you can read what a window holds. Minimize or close your password manager there,
+  and do not leave it open behind another window.
+
+These are recorded as well:
+
+- **A menu of the application** that is open while none of its windows is, as the one under its icon
+  in the panel.
+- **The end of a window that fades out slowly.** JobOS waits for half a second. The slowest fading
+  of the desktops that were tried took 0.4 seconds. If you have set a slower one, the last of it can
+  be in the picture.
 
 If the picture stays gray, `jobos client status` says which application can be seen, or why JobOS
 cannot tell.

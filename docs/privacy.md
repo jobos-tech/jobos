@@ -16,9 +16,9 @@ somebody has to be logged in for it. The recordings go to the server the compute
 to nowhere else: JobOS has no service of its own, and nothing in it sends data to anyone but that
 server.
 
-On a Mac and on Windows the password managers that JobOS knows are left out from the start, and so
-is every application that you name. [What is left out of the recording](leave-out.md) says what that
-covers, and what is recorded all the same.
+On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
+the start, and so is every application that you name. [What is left out of the
+recording](leave-out.md) says what that covers, and what is recorded all the same.
 
 The reader of your chats is off until you switch it on ([Tasks](tasks.md#tasks)). JobOS sends what it reads
 to your server and to no other place, as it sends the recordings. On the recorded computer it keeps
@@ -175,8 +175,11 @@ The server keeps every recording unless it is told for how many days to keep vid
 what an archive holds. At 1920 by 1080 pixels, eight hours of a Linux desktop on which text scrolls
 and windows move come to about three gigabytes of video. Eight hours of a still screen come to a
 third of one there, and to three quarters of one on a Mac with a photograph as its background. These
-sizes are reckoned from recordings of ten minutes. Eight hours of sound come to about 0.3 gigabytes
-where neither side is ever silent, and to a tenth of that where nothing is heard.
+sizes are reckoned from recordings of ten minutes. A still screen takes more room the more text it
+shows: on a Linux desktop with X11, a terminal full of small text, in which nothing moved, took 7.6
+megabytes a minute, which makes 3.7 gigabytes in eight hours. That was measured for five minutes on
+a virtual computer. Eight hours of sound come to about 0.3 gigabytes where neither side is ever
+silent, and to a tenth of that where nothing is heard.
 
 `keep_video_days` in `server.json` sets the limit:
 

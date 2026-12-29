@@ -14,7 +14,8 @@ That is a capture module, chosen by `sys.platform`:
 An installed Python package can bring another capture module, which the setting `capture` of
 the recorder then names. `modules` finds it.
 
-`shared` holds what the macOS and Windows modules have in common.
+`shared` holds what the macOS and Windows modules have in common, and the module for Linux takes
+its feeder of the screen from there for X11.
 
 A capture module provides one class, `Capture(cfg, writers, die_with_parent)`. The supervisor
 asks it for the arguments and feeders of each writer, tells it when a feeder ends, and asks it

@@ -199,10 +199,9 @@ def defaults() -> dict:
         # Pictures a second. Ten show a day of work well enough: a recording is played as it
         # was recorded, and a picture is cut at a moment. Where a feeder hands over whole
         # pictures (macOS, Windows), ten cost about two thirds of what fifteen do while the
-        # whole screen moves. On Linux every picture is encoded, also one that equals the
+        # whole screen moves. On Wayland every picture is encoded, also one that equals the
         # picture before it. With thirty, that took a third to half of a core of a fast
-        # processor on a Wayland desktop on which nothing moved but the clock; ten took 14
-        # percent.
+        # processor on a desktop on which nothing moved but the clock; ten took 14 percent.
         "fps": 10,
         # Seconds from one keyframe to the next. Keyframes are most of what a still screen
         # takes. At the rate of ten minutes on Linux, with 1920 by 1080 pixels, eight hours of
