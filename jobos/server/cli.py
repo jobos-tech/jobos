@@ -31,6 +31,7 @@ from jobos.server import text_cli
 from jobos.server import changes_cli
 from jobos.server import usage_cli
 from jobos.server import statements_cli
+from jobos.server import work_cli
 from jobos.server import job_cli
 from jobos.server import variables_cli
 from jobos.server import downloads_cli
@@ -136,6 +137,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     usage_cli.add_parsers(actions, _guarded)
     statements_cli.add_parsers(actions, _guarded)
     downloads_cli.add_parsers(actions, _guarded)
+    work_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
                                             "this computer")
@@ -561,18 +563,7 @@ def _asked_stretch(args: argparse.Namespace, now: int, by: clock.Clock, *, cut: 
             raise ValueError(f"not a duration: {args.last} (try 15m, 90s or 2h)")
         return max(0, now - int(found[1]) * {"s": 1, "m": 60, "h": 3600}[found[2]]), now
     if args.day is not None:
-        today = by.date(now)
-        try:
-            day = date.fromisoformat(args.day)
-        except ValueError:
-            raise ValueError(f"not a day: {args.day} (try {today - timedelta(days=1)})") from None
-        if sure and by.name and not by.known:
-            # Which refuses the day as it does a time without an offset. The text is written anew,
-            # because a day such as 20260314 is a number of seconds there.
-            by.moment(day.isoformat(), sure)
-        if day > today:
-            raise ValueError(f"{day} is still to come")
-        first, last = by.day(day)
+        first, last = by.day(_asked_day(args.day, now, by, sure))
         return first, min(last, now)        # of today, what was recorded so far
     first = max(0, _second(args.begin, by, sure))
     if first >= now:
@@ -585,6 +576,26 @@ def _asked_stretch(args: argparse.Namespace, now: int, by: clock.Clock, *, cut: 
     if last <= first:
         raise ValueError("--to has to be later than --from")
     return first, last
+
+
+def _asked_day(text: str | None, now: int, by: clock.Clock, sure: bool = False) -> date:
+    """The day that somebody typed, by the clock `by`, and today where nobody typed one. Raises
+    `ValueError` for what is no day and for one that has not begun at the moment `now`. `sure` is
+    the one of `_asked_stretch`."""
+    today = by.date(now)
+    if text is None:
+        return today
+    try:
+        day = date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"not a day: {text} (try {today - timedelta(days=1)})") from None
+    if sure and by.name and not by.known:
+        # Which refuses the day as it does a time without an offset. The text is written anew,
+        # because a day such as 20260314 is a number of seconds there.
+        by.moment(day.isoformat(), sure)
+    if day > today:
+        raise ValueError(f"{day} is still to come")
+    return day
 
 
 def _second(text: str, by: clock.Clock, sure: bool) -> int:
