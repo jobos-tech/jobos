@@ -56,8 +56,9 @@ from jobos.server.store import Store
 from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
 
 (FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS, AGAIN, BEGUN,
- WAITS, KEPT, BACK, LONG_AGO) = (
-     240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980, 1020, 1040, 1060, 1100, 1140)
+ WAITS, KEPT, BACK, LONG_AGO, HELD, CUT) = (
+     240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980, 1020, 1040, 1060, 1100, 1140,
+     1180, 1220)
 """The states with a higher number have more in them (`State.further`, `State.of_the_roles`,
 `State.at_login`, `State.of_a_mac`, `State.of_the_tool`), or are at a place that not every system
 gives: with one directory around the three, which JobOS has made and nobody has named, as a Mac and
@@ -73,7 +74,9 @@ recordings, in those above `WAITS` the recorder is at work in another ring than 
 (`State.elsewhere`), and in those above `KEPT` JobOS is installed again afterward and the computer
 paired (`Promises.joined`). In those above `BACK` the server has still to do its part of a deletion
 that was finished on this computer (`State.brought_back`), and in those above `LONG_AGO` one is on
-the list that nobody speaks of any more (`State.refused_long_ago`)."""
+the list that nobody speaks of any more (`State.refused_long_ago`). In those above `HELD` the
+server does not answer, and an entry that the command leaves holds the files, and in those above
+`CUT` the person ends the command once the pairing has ended (`State.unfinished`)."""
 
 SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
           784: (700536, LINKED + 1), 785: (293000092, WAITS + 1), 786: (294000168, KEPT + 1),
@@ -82,7 +85,7 @@ SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT
 """States that a longer run has found and that showed a fault, by the number that each has here: the
 number that makes it, and one of its kind."""
 
-SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, LONG_AGO + 41))
+SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, CUT + 41))
 """The states. A number that once showed a fault stays here."""
 
 POSIX = os.name == "posix"
@@ -226,6 +229,8 @@ class State:
         self.back = set()       # the roles that somebody has started again and that still run
         self.server_has = set()     # the names of the recordings that are noted as delivered
         self.silent = None      # a deletion that the person is told nothing of any more
+        self.is_out = False     # whether the server that it is paired with does not answer
+        self.cut = None         # the step at which the person ends the command, and at which call
         self.began = T0 - 86400 # when the pairing began
         self.moved = {}         # where the recordings of an earlier one were moved, by their names
         self.waits_at = None    # the ring in which the recorder is, where the settings name another
@@ -523,6 +528,8 @@ class State:
             self.of_a_mac(dirs)
         if self.tool:
             self.of_the_tool(dirs)
+        elif HELD < self.seed <= CUT:
+            self.at_login()
         elif self.seed > PLACED:
             self.random.choice((self.at_login, lambda: self.of_a_mac(dirs)))()
         if (LINKED < self.seed <= SHUT or self.seed > SEEN) and POSIX and not self.tool:
@@ -538,6 +545,8 @@ class State:
             self.refused_long_ago(dirs)
         if self.seed > ANSWERS:
             self.of_the_server(dirs)
+        if self.seed > HELD:
+            self.unfinished()
         with contextlib.suppress(OSError):      # a link to something else in the place of its file
             self.is_paired = pairing.load(dirs) is not None and not self.is_away(dirs.config)
         if (self.seed > UNTOLD and self.runs
@@ -594,9 +603,7 @@ class State:
         it; for another home; and something of the person's under a name that JobOS gives."""
         home = self.environment.get("JOBOS_HOME")
         if home and POSIX and self.chance(0.5):
-            os.symlink(home, self.at / "another way")
-            self.what[str(self.at / "another way")] = LINK
-            self.entry(STARTS, self.at / "another way")
+            self.by_another_path(home)
         if self.chance(0.3):
             self.entry(STARTS, home, "/x/start the server of mine")
         if self.chance(0.6):
@@ -717,6 +724,38 @@ class State:
             self.takes_none = dirs.config
             self.told.append("the settings directory takes no change")
 
+    def by_another_path(self, home, role=None):
+        way = self.at / "another way"
+        if not os.path.lexists(way):
+            os.symlink(home, way)
+            self.what[str(way)] = LINK
+        self.entry(STARTS, way, role=role)
+
+    def unfinished(self):
+        """The removal does not come to its end, and the server does not answer. So what is in the
+        ring and was not delivered before is had by no server. Either an entry that the command
+        leaves starts a role of this home, by another path to it or in a way that JobOS does not
+        have, and the files stay. Or the person ends the command, at one of its steps after the
+        pairing has ended."""
+        self.is_out = True
+        self.told.append("the server does not answer")
+        if self.seed <= CUT:
+            home = self.environment.get("JOBOS_HOME")
+            for role in self.random.sample(uninstall.ROLES, 2):
+                if STARTS in self.what.values():
+                    break
+                if home and POSIX:
+                    self.by_another_path(home, role)
+                else:
+                    self.entry(STARTS, home, "/x/start the server of mine", role)
+            return
+        self.cut = self.random.choice((
+            ("_end_server", 0), ("_end_reader", 0), ("_remove_application", 0),
+            ("_leave_agents", 0), ("_end_roles", 0), ("_remove_files", 0),
+            *(("_take", number) for number in range(6)), ("_drop_directories", 0),
+            ("_started_since", 0), ("_may_remove_the_tool", 0)))
+        self.told.append("a Ctrl-C at `%s`, call %d after the pairing has ended" % self.cut)
+
     def of_the_server(self, dirs):
         """More recordings wait. Of some the server says that it has deleted their time itself, and
         it can go away under the offer. On a full disk nothing of that can be noted."""
@@ -742,8 +781,9 @@ class State:
 
     @property
     def is_off(self):
-        """Whether the server that the computer is paired with is its own and does not run."""
-        return self.is_own and not self.serves and self.untold != "server"
+        """Whether the server that the computer is paired with does not answer: this computer's own
+        one that does not run, or another (`is_out`)."""
+        return self.is_out or self.is_own and not self.serves and self.untold != "server"
 
     def answer(self, name):
         """What the server does with this recording."""
@@ -895,7 +935,7 @@ class State:
 
     def pair(self, dirs):
         """A pairing, some of the ring delivered under it. Or what is left of one."""
-        if self.chance(0.9 if self.seed > SHUT else 0.5):
+        if self.seed > HELD or self.chance(0.9 if self.seed > SHUT else 0.5):
             pairing.save(dirs, pairing.Pairing("http://192.0.2.10:8760", CLIENT, TOKEN,
                                                {"slug": "acme", "name": "Acme Ltd"}))
             if BEGUN < self.seed <= WAITS:
@@ -1087,9 +1127,12 @@ class Promises(Computer):
                 state.settled()
                 before = seen(state.at)
                 answers = [one[0] for one in given.split(", ")]
+                # Where an entry holds the files, there is no second question.
+                words = ["--delete-data"] if HELD < seed <= CUT and given == "yes, yes" else []
                 try:
-                    with self.recorder_of(state), self.in_use(state), state.disk():
-                        status, out, err = self.uninstall(answers=answers)
+                    with self.recorder_of(state), self.in_use(state), state.disk(), \
+                            self.cut_off(state):
+                        status, out, err = self.uninstall(*words, answers=answers)
                 except Exception as error:
                     broken.append(f"3: {given}: the command ended with {error!r}")
                     continue
@@ -1104,10 +1147,11 @@ class Promises(Computer):
                     if not stops:
                         broken += [f"{one} ({given})" for one in self.asks_nothing(status, out)]
                     continue
+                is_cut = "The command was ended before it was done." in out
                 for held in (self.stays, self.goes_on, self.serves_on, self.is_said,
-                             self.is_named):
+                             self.is_named) if not is_cut else (self.stays,):
                     broken += [f"{one} ({given})" for one in held(state, given, before, after, out)]
-                if given == "yes, no" and state.seed > KEPT:
+                if given == "yes, no" and state.seed > KEPT or given != "no" and state.seed > HELD:
                     broken += [f"{one} ({given}, joined)" for one in self.joined(state)]
                 elif given != "no" and POSIX:
                     broken += [f"{one} ({given})" for one in self.lines(state, after, out)]
@@ -1116,6 +1160,25 @@ class Promises(Computer):
                       f"\n  the state: {'; '.join(state.told) or 'an ordinary one'}\n  "
                       + "\n  ".join(broken).replace(str(self.tmp), "") + "\n"
                       + "\n".join(last).replace(str(self.tmp), ""))
+
+    @contextlib.contextmanager
+    def cut_off(self, state):
+        """The person presses Ctrl-C at the step of the state, once the pairing has ended."""
+        if state.cut is None:
+            yield
+            return
+        name, calls = state.cut
+        goes_on, left = getattr(uninstall, name), [calls]
+
+        def step(*words, **more):
+            if pairing.load(state.dirs) is None:
+                if not left[0]:
+                    raise KeyboardInterrupt
+                left[0] -= 1
+            return goes_on(*words, **more)
+
+        with mock.patch.object(uninstall, name, step):
+            yield
 
     @contextlib.contextmanager
     def recorder_of(self, state):
@@ -1338,7 +1401,8 @@ class Promises(Computer):
         names = LEAVING if not waits else LEAVING[1:] if given == "yes, yes" else ()
         still_paired = state.locks_none and pairing.load(state.dirs) is not None
         noted = [Path(path) for path in new     # what was delivered, and the directory for it
-                 if (state.stays or state.takes_none == state.dirs.config or still_paired)
+                 if (state.stays or state.takes_none == state.dirs.config or still_paired
+                     or state.cut)      # and what a command that was ended has left
                  and os.path.basename(path) in names]
         for path in new:
             if not any(one.is_relative_to(path) for one in noted):
@@ -1586,11 +1650,12 @@ class Promises(Computer):
         """The first, of a JobOS that is installed again: the computer is paired, for the same
         server and job or for others, and a pass is made. Nothing that the person has kept in the
         ring goes to that server, nothing of it is gone, and how many a server has is said. Only
-        what the person has had deleted stays in the ring, for the recorder to delete it. Where
-        the second question was not asked, or where a recorder can still run, nothing is kept yet:
-        JobOS is still on this computer, and the command goes on with that when it is run again."""
+        what the person has had deleted stays in the ring, for the recorder to delete it. The same
+        holds where the command has not come to its end and the pairing has ended, whatever the
+        person had answered (`State.unfinished`): the server answers again then, and the computer is
+        paired for the same job. Where a recorder can still run the pairing has not ended."""
         dirs, out, err = state.dirs, io.StringIO(), io.StringIO()
-        if (len(self.asked) < 2 or state.goes_on or state.untold == "client"
+        if (len(self.asked) < 2 and state.seed <= HELD or state.goes_on or state.untold == "client"
                 or pairing.load(dirs) is not None):
             return
         before, knows, noted = seen(state.at), pairing.is_kept(dirs), []
@@ -1603,6 +1668,8 @@ class Promises(Computer):
         server, job = state.random.choice((("http://192.0.2.10:8760", "acme"),
                                            ("http://192.0.2.10:8760", "globex"),
                                            ("http://192.0.2.20:8760", "acme")))
+        if state.seed > HELD:
+            server, job, state.is_out = "http://192.0.2.10:8760", "acme", False
         state.offered.clear()
         with mock.patch.multiple(
                 api.Api, health=lambda _: {}, pair=lambda *_: {
@@ -1750,7 +1817,8 @@ class Promises(Computer):
                 r"(?m)^The recorder(, if it runs, .+,)? is not ended", out):
             yield "5: the plan does not say that the recorder is not ended"
         if given == "yes, yes":
-            asked = " ".join(self.asked[1:])
+            # With `--delete-data` the one question names all of it.
+            asked = " ".join(self.asked[0 if HELD < state.seed <= CUT else 1:])
             for what in {state.what[path] for path in state.what if path not in after}:
                 if what in (RECORDING, RECORD, SETTING) and not any(
                         what in self.kinds(word) for word in asked.split()):

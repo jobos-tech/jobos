@@ -1427,7 +1427,8 @@ def _for_deletions(dirs: paths.Dirs) -> list[Path]:
 def _for_leaving(dirs: paths.Dirs) -> list[Path]:
     """What is written or removed where a pairing ends, beside the recordings (`leaving.leave`)."""
     return [pairing.settings_file(dirs), pairing.paired_flag(dirs), pairing.paused_flag(dirs),
-            client_run.unanswered_file(dirs), client_run.request_file(dirs),
+            pairing.recorded_for_file(dirs), client_run.unanswered_file(dirs),
+            client_run.request_file(dirs),
             client_run.kept_dir(dirs) / "recorder.lock", reader_run.switch_file(dirs),
             reader_run.status_file(dirs), *_for_deletions(dirs)]
 
@@ -1692,6 +1693,31 @@ def _moved_files(settings: dict | None, dirs: paths.Dirs) -> list[str]:
             f"stays, because a file of yours can have the name: {_and(there)}."]
 
 
+def _in_the_ring(plan: Plan) -> list[ring.Segment]:
+    """The recordings in the ring now. None where its place is not known."""
+    return ring.list_segments(plan.ring.place) if plan.ring.place else []
+
+
+def _is_never_sent(dirs: paths.Dirs) -> bool:
+    """Whether every later pairing sets aside what is in the ring now (`client_run.set_aside`)."""
+    return pairing.is_kept(dirs) or pairing.recorded_for(dirs) is None
+
+
+def _not_deleted(plan: Plan, still: Iterable[str]) -> str:
+    """That the recordings of the ring stay although the person had said yes to their deletion, as a
+    sentence: the files stay for the roles `still`. Empty where the ring has none, or where nobody
+    can tell."""
+    there = _in_the_ring(plan)
+    if not there:
+        return ""
+    them, roles = "it" if len(there) == 1 else "them", " or the ".join(
+        _NOUN[role] for role in ROLES if role in still)
+    return (f"The {_recordings(len(there))} in {plan.ring.place} {_is(there)} not deleted, because "
+            f"JobOS's files stay as long as the {roles} runs or starts at login; "
+            + (f"no later pairing sends {them}, and " if _is_never_sent(plan.dirs) else "")
+            + f"`{_jobos('uninstall', '--delete-data')}` deletes {them} after that.")
+
+
 def _ring_stays(ring_: Ring) -> list[str]:
     """What the summary says of recordings that this command did not look at."""
     if ring_.place or ring_.listed:
@@ -1901,14 +1927,19 @@ def _notes_that_stay(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring,
     the ring stays: as long as a server has one that is there or can be there, or takes one of
     those that are `offered` to it. A later plan counts by them, and a later pairing goes by them
     (`pairing.keep`). They are working files, and go as such where no server has any."""
-    named = files.read_json(client_run.uploaded_file(dirs), default={})
     if not offered and not (client_run.delivered(ring_.place, client_run.uploaded_file(dirs))
-                            if ring_.place else isinstance(named, dict) and named):
+                            if ring_.place else _named_by_a_server(dirs)):
         return None
     names = client_run.uploaded_file(dirs), pairing.recorded_for_file(dirs)
     those = tuple(one for one in _files(found, Class.WORKING) if any(
         one.path.endswith(path.name) and _inside(Path(one.path), path) for path in names))
     return Group(NOTES, Path(those[0].top), those) if those else None
+
+
+def _named_by_a_server(dirs: paths.Dirs) -> dict:
+    """What the notes of the ring say that a server has, whether it is in the ring now or not."""
+    named = files.read_json(client_run.uploaded_file(dirs), default={})
+    return named if isinstance(named, dict) else {}
 
 
 def _keeps_notes(dirs: paths.Dirs, ring_: Ring) -> bool:
@@ -1920,16 +1951,23 @@ def _keeps_notes(dirs: paths.Dirs, ring_: Ring) -> bool:
 
 
 def _keep_the_ring(dirs: paths.Dirs) -> None:
-    """Have no later pairing send or remove what is in the ring, where the files stay for a role
-    that may run. The person has kept it, or has had it deleted and this command could not do that
-    yet. Where that cannot be noted the notes of the ring go, as they do with the files."""
-    notes = [path for path in (client_run.uploaded_file(dirs), pairing.recorded_for_file(dirs))
-             if os.path.lexists(path)]
+    """Have no later pairing send or remove what is in the ring, whatever becomes of this command
+    from here on: the person keeps it, or has it deleted and that is not done yet. It is noted while
+    the pairing is still there. Whether a recording is in the ring now does not matter, because its
+    disk can be away.
+
+    A later pairing sends the ring where one note names its job, and removes from it what the other
+    names (`client_run.set_aside`). Without them the ring is another's to every pairing. So nothing
+    is noted where they say nothing, and the notes go where nothing can be added to them, as on a
+    full disk. Raises the `OSError` where that fails as well."""
+    notes = [path for path, says in (
+        (pairing.recorded_for_file(dirs), pairing.recorded_for(dirs)),
+        (client_run.uploaded_file(dirs), _named_by_a_server(dirs))) if says]
     if notes and not _noted_as_kept(dirs):
         for path in notes:
-            if not _link_in_the_way(dirs, [path]):
-                with contextlib.suppress(OSError):
-                    files.remove(path)
+            if link := _link_in_the_way(dirs, [path]):
+                raise OSError(errno.ELOOP, "it is a link", link)
+            files.remove(path)
 
 
 def _noted_as_kept(dirs: paths.Dirs) -> bool:
@@ -2500,6 +2538,9 @@ class Report:
     directory with all that is in it. It stays, whatever was answered."""
     unheld: Unheld | None = None
     """Why the recorder was not ended (`_end_recorder`)."""
+    unkept: str = ""
+    """Why it could not be noted that no later pairing sends what is in the ring, as the end of a
+    sentence (`_keep_the_ring`)."""
     taken: set[str] = field(default_factory=set)
     """The names of the recordings that the server took from this command. The note that says so on
     this computer cannot always be written."""
@@ -2509,7 +2550,8 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
     """Remove what `plan` names, step by step, and say what became of it. `delete` is whether the
     recordings, the records and the settings go as well. Returns the status of the command, unless
     this process goes on as uv, which removes the tool."""
-    report, tool_goes, delete = Report(plan.sharing), False, delete and not plan.held
+    report, tool_goes, asked = Report(plan.sharing), False, delete
+    delete = delete and not plan.held
     with contextlib.suppress(OSError):
         # The directory in which the command was started can be one of those that go. Windows does
         # not remove one in which a program is, and uv does not run in one that is gone.
@@ -2533,9 +2575,6 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
             terminal.say("Removing the files.")
             _remove_files(plan, delete, report)
         else:
-            if (has_left and "client" not in still
-                    and any("recording" in what for what in plan.data)):
-                _keep_the_ring(plan.dirs)
             there = [str(one) for one in dict.fromkeys(_three(plan.dirs)) if one.exists()]
             went = _went_with_the_pairing(plan, delete)
             report.removed += went
@@ -2544,12 +2583,20 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
                        else " as they are")
                 report.kept.append(f"JobOS's directories stay{but}: {_and(there)}.")
             outside = [one for one in plan.ring.outside if os.path.lexists(one.path)]
-            if outside:
+            if asked and has_left and (said := _not_deleted(plan, still)):
+                report.kept.append(said)
+            elif outside:
                 report.kept.append(f"The {_recordings(len(outside))} in {plan.ring.place} "
                                    f"{'stays' if len(outside) == 1 else 'stay'} as well.")
             report.kept += _ring_stays(plan.ring)
             report.kept += [f"{_capital(one.what)} stay in {one.path}."
                             for one in _about_temporary(plan.agents)]
+        if report.unkept and (_in_the_ring(plan) or plan.ring.place is None):
+            # Nothing of the command is left to do there, so it does not hold up the tool.
+            report.kept.append(
+                "A later pairing for the same job on the same server sends what is in "
+                f"{plan.ring.place or 'the directory of the recordings'}. That it is kept could "
+                f"not be noted: {report.unkept}.")
         _started_since(plan, still, has_left and not still, report)
         if "the records" in plan.data:
             report.kept.append("A picture that was saved with `jobos server frame` is where the "
@@ -2753,7 +2800,10 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
     recorder has ended and the command goes on.
 
     A server that is away, or that does not take a deletion, keeps nobody from leaving. What it was
-    not told is said."""
+    not told is said.
+
+    What is in the ring when the pairing goes is kept from every later one (`_keep_the_ring`). Where
+    the pairing had ended before, that is done at once, unless a recorder still runs."""
     stuck = plan.stuck or report.unheld and _stuck(plan.dirs, plan.known, report.unheld)
     if not stuck and plan.known and _running("client", plan)[0] is not False:
         stuck = _waits_for_the_recorder(plan, delete)
@@ -2766,6 +2816,11 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
             (report.own_server if is_own else report.server).extend(
                 describe.undeleted([replace(one, here=False)], time.time()))
 
+    if plan.known is None and _running("client", plan)[0] is False:
+        try:
+            _keep_the_ring(plan.dirs)
+        except OSError as error:
+            report.unkept = _why(error)
     if plan.known is None and (plan.blocked or not plan.waiting):
         still_there(replace(one, request=deletions.CLOSED, reason=deletions.UNPAIRED,
                             closed=int(time.time())) for one in plan.waiting if one.answer is None)
@@ -2782,8 +2837,10 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
             report.taken.update(done.sent)
             of_the_server.append(_took(offered, done, stay=not delete))
         # What can be delivered is by now, so the leaving delivers nothing itself.
-        left = leaving.leave(plan.dirs, deliver=lambda _: False,
-                             keep_ring=not (delete and delivers), keep_list=bool(plan.unused))
+        left = leaving.leave(
+            plan.dirs, deliver=lambda _: False, keep_ring=not (delete and delivers),
+            keep_list=bool(plan.unused),
+            before_it_ends=(lambda: _keep_the_ring(plan.dirs)) if plan.known else None)
     except OSError as error:
         if plan.known is None or _is_paired(plan.dirs):
             report.left.append(

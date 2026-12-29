@@ -1514,9 +1514,9 @@ class Notes(Files):
         self.made = [self.recording(start=T0 + 300 * number) for number in range(3)]
         before()
         stands = [{"complete": True}] * takes + [api.Unreachable("away")] * 3
+        self.tells = mock.Mock(return_value=api.TOLD)
         with mock.patch.multiple(
-                api.Api, leave=mock.Mock(return_value=api.TOLD),
-                status=mock.Mock(return_value={"time": 0}),
+                api.Api, leave=self.tells, status=mock.Mock(return_value={"time": 0}),
                 upload_stands=mock.Mock(side_effect=stands)):
             _, out, _ = self.uninstall(answers=answers)
         self.told, _, summary = out.partition("Offering the last recordings")
@@ -1634,15 +1634,187 @@ class Notes(Files):
         self.assertEqual(len(self.asked), 2)
         self.assertFalse(any(path.exists() for path in self.of_the_client))
 
-    def test_and_none_was_given_where_nobody_was_asked(self):
-        """What starts the server has to go first. JobOS is still on this computer then, and a
-        pairing for the same job goes on with the ring."""
-        with mock.patch.object(uninstall, "_at_login", lambda role, _: (
-                "", ("It has to go first.",) if role == "server" else ())):
-            self.assertIn(", with everything else that is in them: ", self.kept(1))
-        self.assertEqual((len(self.asked), pairing.load(self.dirs)), (1, None))
+    def held(self, role="server"):
+        """An entry that the command leaves can start this role, so the files stay."""
+        return mock.patch.object(uninstall, "_at_login", lambda one, _: (
+            "", ("It has to go first.",) if one == role else ()))
+
+    def none_is_sent(self, *there):
+        """The computer is paired no more, and a pairing for the same job leaves nothing in the ring
+        that a pass could send."""
+        self.assertIsNone(pairing.load(self.dirs))
+        moved, _ = client_run.set_aside(self.dirs, self.for_acme_again())
+        self.assertEqual([one.name for one in moved], [path.name for path in there])
+        self.assertEqual(ring.list_segments(pairing.ring_dir(self.dirs)), [])
+
+    def test_they_hold_too_where_what_starts_a_role_has_to_go_first(self):
+        """There is no question about the recordings then. The pairing has ended all the same."""
+        for role, takes in itertools.product(uninstall.ROLES, (0, 1)):
+            with self.subTest(role, takes=takes), self.copy(self.tmp / f"copy {role} {takes}"), \
+                    self.held(role):
+                out = self.kept(takes)
+                self.assertIn(", with everything else that is in them: ", out)
+                self.assertNotIn("not deleted", out)
+                self.assertEqual((len(self.asked), pairing.is_kept(self.dirs)), (1, True))
+                self.none_is_sent(*self.made)
+
+    def not_deleted(self, those, role, them="them"):
+        """The sentence of the summary, of `those` recordings and the role that needs the files."""
+        return (f"  The {those} in {pairing.ring_dir(self.dirs)} {'is' if them == 'it' else 'are'} "
+                f"not deleted, because JobOS's files stay as long as the {role} runs or starts at "
+                f"login; no later pairing sends {them}, and "
+                f"`{uninstall._jobos('uninstall', '--delete-data')}` deletes {them} after that.\n")
+
+    def test_a_yes_to_the_recordings_that_such_an_entry_holds_up_is_answered(self):
+        for role, noun in (("server", "server"), ("client", "recorder")):
+            with self.subTest(role), self.copy(self.tmp / f"copy {role}"), self.held(role):
+                self.paired()
+                made = [self.recording(start=T0 + 300 * number) for number in range(2)]
+                with mock.patch.multiple(
+                        api.Api, leave=mock.Mock(return_value=api.NOT_TOLD),
+                        upload_stands=mock.Mock(side_effect=api.Unreachable("away"))):
+                    _, out, _ = self.uninstall("--delete-data", answers=["y"])
+                self.assertIn(self.not_deleted("2 recordings", noun), out)
+                self.none_is_sent(*made)
+
+    def test_and_one_that_a_role_holds_up_which_may_run(self):
+        with mock.patch.object(uninstall, "_runs",
+                               lambda role, *_: None if role == "server" else False):
+            out = self.kept(2, answers=("y", "y"))
+        self.assertIn(self.not_deleted("1 recording", "server", "it"), out)
+
+    def test_nothing_is_said_so_of_a_ring_without_a_recording(self):
+        self.paired()
+        with self.held(), mock.patch.object(api.Api, "leave", return_value=api.TOLD):
+            _, out, _ = self.uninstall("--delete-data", answers=["y"])
+        self.assertIn("  This computer no longer records for Acme Ltd.\n", out)
+        self.assertNotIn("not deleted", out)
+
+    STEPS = ("_end_server", "_end_reader", "_remove_application", "_leave_agents", "_end_roles",
+             "_remove_files", "_take", "_started_since", "_may_remove_the_tool")
+
+    def test_it_holds_whatever_step_the_person_ends_the_command_at(self):
+        """The pairing has ended, and the files are there or go at that moment."""
+        for name, answers in itertools.product(self.STEPS, (("y", "n"), ("y", "y"))):
+            def step(*words, goes_on=getattr(uninstall, name), **more):
+                if pairing.load(self.dirs) is None:
+                    raise KeyboardInterrupt
+                return goes_on(*words, **more)
+
+            with self.subTest(name, answers=answers), \
+                    self.copy(self.tmp / f"copy {name} {answers[1]}"), \
+                    mock.patch.object(uninstall, name, step):
+                self.assertIn("  The command was ended before it was done. ",
+                              self.kept(0, answers=answers))
+                self.none_is_sent(*(path for path in self.made if path.exists()))
+
+    def test_it_is_noted_while_the_pairing_is_still_there(self):
+        """Then it holds after a power cut as well."""
+        clear, noted = pairing.clear, []
+
+        def clears(dirs):
+            noted.append((pairing.load(dirs) is not None, pairing.is_kept(dirs)))
+            clear(dirs)
+
+        with mock.patch.object(pairing, "clear", clears):
+            self.kept(1)
+        self.assertEqual(noted, [(True, True)])
+
+    def test_and_where_the_pairing_had_ended_before(self):
+        self.paired()
+        made = [self.recording()]
+        pairing.clear(self.dirs)
+        with mock.patch.object(uninstall, "_runs",
+                               lambda role, *_: None if role == "server" else False):
+            _, out, _ = self.uninstall("--delete-data", answers=["y"])
+        self.assertIn(self.not_deleted("1 recording", "server", "it"), out)
+        self.none_is_sent(*made)
+
+    def test_beside_a_recorder_that_still_runs_no_such_thing_is_said(self):
+        self.paired()
+        self.recording()
+        pairing.clear(self.dirs)
+        with mock.patch.object(uninstall, "_runs", lambda role, *_: role == "client"):
+            _, out, _ = self.uninstall("--delete-data", answers=["y"])
+        self.assertIn(" is not deleted, because JobOS's files stay as long as the recorder runs or "
+                      "starts at login; `jobos uninstall --delete-data` deletes it after that.\n",
+                      out)
         self.assertFalse(pairing.is_kept(self.dirs))
-        self.assertEqual(client_run.set_aside(self.dirs, self.for_acme_again()), ([], None))
+
+    def test_nothing_is_noted_where_the_notes_say_nothing(self):
+        """Every later pairing sets such a ring aside. A note that is made then would only be one
+        more file."""
+        self.paired()
+        made, note = self.recording(), pairing.recorded_for_file(self.dirs)
+        pairing.clear(self.dirs)
+        for said in ("{}", "[]", "no list"):
+            with self.subTest(said):
+                client_run.uploaded_file(self.dirs).write_text(said, encoding="utf-8")
+                note.unlink(missing_ok=True)
+                uninstall._keep_the_ring(self.dirs)
+                self.assertFalse(note.exists())
+        self.none_is_sent(made)
+
+    def test_but_it_is_where_they_only_say_what_a_server_has(self):
+        """An older JobOS noted nothing else. A pairing would remove that from the ring."""
+        self.paired()
+        made = self.recording()
+        files.write_json(client_run.uploaded_file(self.dirs),
+                         {made.name: uploader._mark(ring.list_segments(made.parent)[0])})
+        pairing.clear(self.dirs)
+        pairing.recorded_for_file(self.dirs).unlink()
+        uninstall._keep_the_ring(self.dirs)
+        self.none_is_sent(made)
+
+    def test_nothing_is_noted_where_nothing_goes(self):
+        """The pairing had ended before, and the files stay for an entry. The command asks nothing
+        and changes nothing, so a pairing for the same job goes on with the ring."""
+        self.paired()
+        self.recording()
+        pairing.clear(self.dirs)
+        with self.held():
+            _, out, _ = self.uninstall("--delete-data", answers=["y"])
+        self.assertIn("\nNothing was removed. ", out)
+        self.assertEqual((self.asked, pairing.is_kept(self.dirs)), ([], False))
+
+    def refused(self, *names):
+        """The notes with these names can be neither written nor removed."""
+        write, remove = files.write_json, files.remove
+
+        def writes(path, *more, **how):
+            if os.path.basename(path) in names:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            write(path, *more, **how)
+
+        def removes(path, *more, **how):
+            if os.path.basename(path) in names:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return remove(path, *more, **how)
+
+        return mock.patch.multiple(files, write_json=writes, remove=removes)
+
+    def test_where_neither_can_be_done_the_computer_stays_paired(self):
+        note = pairing.recorded_for_file(self.dirs)
+        out = self.kept(0, before=lambda: self.enterContext(self.refused(note.name)))
+        self.assertIn(f"  This computer is still paired: {note} cannot be used: Permission denied. "
+                      "`jobos client leave` ends the pairing, ", out)
+        self.assertEqual((pairing.load(self.dirs) is None, pairing.is_kept(self.dirs)),
+                         (False, False))
+        self.tells.assert_not_called()
+        self.assertTrue(all(path.exists() for path in self.made))
+
+    def test_and_where_it_was_paired_no_more_that_is_said(self):
+        self.paired()
+        made, note = self.recording(), pairing.recorded_for_file(self.dirs)
+        pairing.clear(self.dirs)
+        with self.refused(note.name), mock.patch.object(
+                uninstall, "_runs", lambda role, *_: None if role == "server" else False):
+            _, out, _ = self.uninstall("--delete-data", answers=["y"])
+        self.assertIn("  A later pairing for the same job on the same server sends what is in "
+                      f"{pairing.ring_dir(self.dirs)}. That it is kept could not be noted: {note} "
+                      "cannot be used: Permission denied.\n", out)
+        self.assertNotIn("no later pairing sends it", out)
+        self.assertIn(f"The 1 recording in {made.parent} is not deleted, because ", out)
 
     def test_where_the_no_cannot_be_noted_they_go(self):
         """A later pairing would take a note without it for that of a job that the person has only
@@ -1662,32 +1834,25 @@ class Notes(Files):
 
     @unittest.skipUnless(os.name == "posix", "makes a link")
     def test_a_link_in_the_place_of_that_note_is_left_as_it_is(self):
-        """It is the person's. The other note goes then, and a later pairing deletes nothing."""
-        place, mine = pairing.recorded_for_file(self.dirs), self.tmp / "mine.json"
-
-        def links():
-            place.rename(mine)
-            os.symlink(mine, place)
-            self.noted = mine.read_bytes()
-
-        out = self.kept(before=links)
-        self.assertNotIn(uninstall._capital(self.NOTES), out)
-        self.assertEqual((os.readlink(place), mine.read_bytes()), (str(mine), self.noted))
-        self.assertFalse(client_run.uploaded_file(self.dirs).exists())
-
-    @unittest.skipUnless(os.name == "posix", "makes a link")
-    def test_and_where_the_files_stay(self):
-        place, mine = pairing.recorded_for_file(self.dirs), self.tmp / "mine.json"
-
-        def links():
-            place.rename(mine)
-            os.symlink(mine, place)
-            self.noted = mine.read_bytes()
-
-        with mock.patch.object(uninstall, "_runs",
-                               lambda role, *_: None if role == "server" else False):
-            self.assertIn(", with everything else that is in them: ", self.kept(before=links))
-        self.assertEqual((os.readlink(place), mine.read_bytes()), (str(mine), self.noted))
+        """It is the person's, so nothing can be noted there, and a later pairing would go by what
+        it leads to. The computer stays paired, which the plan says. Once the person has ended the
+        pairing, the command says that a later one can send what stays."""
+        self.paired()
+        made, place, mine = self.recording(), pairing.recorded_for_file(self.dirs), \
+            self.tmp / "mine.json"
+        place.rename(mine)
+        os.symlink(mine, place)
+        noted = mine.read_bytes()
+        _, out, _ = self.uninstall(answers=["y", "n"])
+        self.assertIn(f"This computer stays paired with Acme Ltd, because {place} is a link, ", out)
+        self.assertIsNotNone(pairing.load(self.dirs))
+        pairing.clear(self.dirs)
+        _, out, _ = self.uninstall(answers=["y", "n"])
+        self.assertIn("A later pairing for the same job on the same server sends what is in "
+                      f"{made.parent}. That it is kept could not be noted: {place} cannot be used: "
+                      "it is a link.", self.group(out, "Kept:"))
+        self.assertEqual((os.readlink(place), mine.read_bytes()), (str(mine), noted))
+        self.assertTrue(made.exists())
         self.assertFalse(client_run.uploaded_file(self.dirs).exists())
 
     def test_what_a_later_pairing_has_set_aside_is_counted_by_whether_a_server_has_it(self):
@@ -2557,14 +2722,21 @@ class Said(Files):
         files.write_json(self.dirs.config / "recorder.json", {"root": str(outside)})
         there = [self.recording(start=T0 + 300 * number) for number in range(3)]
         with self.goes_on("client"):
-            for left, said in ((3, "The 3 recordings in {} stay as well."),
-                               (1, "The 1 recording in {} stays as well.")):
+            for left, said, first in ((3, "The 3 recordings in {} stay as well.",
+                                       "The 3 recordings in {} are not deleted, because "),
+                                      (1, "The 1 recording in {} stays as well.",
+                                       "The 1 recording in {} is not deleted, because ")):
                 with self.meanwhile(lambda: [path.unlink() for path in there[left:]]):
                     out = self.removed("--delete-data")
-                self.assertIn(said.format(outside), self.group(out, "Kept:"))
+                [said_of] = [one for one in self.group(out, "Kept:") if str(outside) in one]
+                self.assertTrue(said_of.startswith(first.format(outside)), said_of)
+                self.assertIn("; no later pairing sends ", said_of)
+                self.assertIn(said.format(outside), self.group(self.removed(), "Kept:"))
                 there = [path for path in there if path.exists()]
             with self.meanwhile(there[0].unlink):
-                self.assertNotIn("as well.", self.removed("--delete-data"))
+                out = self.removed("--delete-data")
+                self.assertNotIn("as well.", out)
+                self.assertNotIn("not deleted", out)
 
 
 class Held(Files):

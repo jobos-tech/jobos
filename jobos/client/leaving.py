@@ -49,7 +49,7 @@ class Left:
 
 def leave(dirs: paths.Dirs, delete_recordings: bool = False,
           deliver: Callable[[paths.Dirs], bool] | None = None, keep_ring: bool = False,
-          keep_list: bool = False) -> Left:
+          keep_list: bool = False, before_it_ends: Callable[[], None] | None = None) -> Left:
     """End the pairing of this computer, and say what became of it.
 
     What the ring holds is delivered first, unless `delete_recordings` says that it is deleted
@@ -71,6 +71,10 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
     none of them, and `Left.deletions` is empty. That is for a caller that has found that the list
     cannot be used. Without it such a list keeps the computer paired.
 
+    `before_it_ends` is called before the server is told and the pairing goes. What a caller writes
+    down there holds whatever ends this process afterward. An `OSError` of it keeps the computer
+    paired, on both sides.
+
     Leaving does not depend on the server. One that is away, or that refuses, costs its part of
     the answer and raises nothing.
     """
@@ -83,6 +87,8 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
         # The server is asked and told while this computer still has the token to do it with.
         # The pairing is forgotten here whatever the answers are.
         undeleted = [] if keep_list else deletions.ask_before_leaving(dirs, known)
+        if before_it_ends is not None:
+            before_it_ends()
         server = None if known is None else Api.leave(known.server, known.token)
         # Why recordings may stay behind is noted of this pairing, and is read before it goes.
         still = None if known is None else run.standstill(dirs, known)

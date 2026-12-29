@@ -340,7 +340,8 @@ def _whose(noted: object) -> dict | None:
 def keep(dirs: paths.Dirs) -> None:
     """Note that the person keeps the recordings in the ring while JobOS goes from this computer.
     They are an earlier pairing's from then on, whichever comes: none sends them, and none removes
-    what a server has of them (`run.set_aside`)."""
+    what a server has of them (`run.set_aside`). The pairing in force goes on as before, because
+    only the next one asks for this."""
     path = recorded_for_file(dirs)
     noted = files.read_json(path)
     whose = {} if _whose(noted) is None else {**noted, "since": _since(noted, path)}

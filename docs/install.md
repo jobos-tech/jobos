@@ -168,7 +168,8 @@ can meet:
   one that does. One that you start while the files are being removed is named as well, and is not
   ended. Beside a recorder that has not ended the computer stays paired: that recorder goes on to
   deliver, and what the server has then leaves this computer. Where nothing can go now, the command
-  asks nothing and says what comes first.
+  asks nothing and says what comes first. Once the pairing has ended, no later one sends the
+  recordings that stay, also where you had asked for them to be deleted.
 - **The computer is its own server.** Where the pairing cannot end yet, that server runs on, because
   the last recordings need it. Where you have ended it yourself before, the plan says what it leaves
   undone, and how to have that done first.
