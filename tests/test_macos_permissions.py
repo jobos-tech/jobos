@@ -1266,6 +1266,10 @@ class TheSetup(first_runs.Computer):
     def setUp(self):
         super().setUp()
         self.gate = "consent_needed"
+        # On a Mac that has JobOS its real application would be found.
+        found = mock.patch.object(macos, "app_dirs", lambda: (self.tmp / "Applications",))
+        found.start()
+        self.addCleanup(found.stop)
         self.program = self.tmp / "my apps" / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
         self.program.parent.mkdir(parents=True)
         self.program.touch()
