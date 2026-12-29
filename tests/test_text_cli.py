@@ -570,12 +570,19 @@ class BesideAServer(CommandCase):
         thread = threading.Thread(target=deliver)
         thread.start()
         try:
-            beside = [self.printed(*command) for command in self.COMMANDS]
+            # The three can end before the other thread has had a turn. So they are asked again
+            # until a recording was taken between the first of them and the last.
+            until = time.monotonic() + 60
+            while True:
+                before = len(taken)
+                self.assertEqual([self.printed(*command) for command in self.COMMANDS], alone)
+                meanwhile = len(taken) - before
+                if meanwhile or time.monotonic() > until:
+                    break
         finally:
             over.set()
             thread.join(60)
-        self.assertEqual(beside, alone)
-        self.assertTrue(taken)
+        self.assertTrue(meanwhile, "a recording was taken while the commands ran")
         self.assertEqual(len(self.store.segments("globex")), len(taken), "each one was taken")
 
     def test_each_command_works_without_a_server(self):
