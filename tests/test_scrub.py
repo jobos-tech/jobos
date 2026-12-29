@@ -329,6 +329,34 @@ class BehindTheirNames(Case):
                    'if token == "nocompress":', "TOKEN=the-owner-of-it", "PASSWORD = from_a_file",
                    "secret: my-tls-secret-2", "token: front-records-2", "password: dbPassword")
 
+    def test_the_word_for_password_in_other_languages(self):
+        value = made.password(self.r)
+        for name in ("Passwort: ", "WLAN-Passwort: ", "DB_PASSWORT=", "Kennwort: ",
+                     "Mot de passe : ", "Contrase\u00f1a: ", "Contrasena: ", "DB_SENHA=", "Senha: ",
+                     "Palavra-passe: ", "Palavra passe: ", "Parola d'ordine: ",
+                     "Parola d\u2019ordine: ", "Wachtwoord: ", "Databasewachtwoord: ",
+                     "Has\u0142o: ", "HAS\u0141O: ", "Haslo: ", "\u015eifre: ",
+                     "\u015e\u0130FRE: ", "Sifre: ", "SIFRE=", "Parola: ", "Passw0rt: ",
+                     "Kennw0rt: ", "M0t de passe : ", "C0ntrasena: ", "Par0la: ", "Wachtw00rd: ",
+                     "Hasl0: ", "Slfre: "):
+            with self.subTest(name=name):
+                self.assertEqual(one(f"{name}{value} x"), f"{name}{PASSWORD} x")
+                self.assertEqual(one(f'"{name.rstrip(" :=")}": "{value}"'),
+                                 f'"{name.rstrip(" :=")}": "{PASSWORD}"')
+
+    def test_a_sentence_with_that_word_stays(self):
+        self.stays("Passwort: mindestens acht Zeichen", "Kennwort vergessen?",
+                   "Mot de passe : obligatoire pour entrer", "Mot de passe oubli\u00e9 ?",
+                   "Contrase\u00f1a: obligatoria para entrar", "\u00bfTu contrase\u00f1a?",
+                   "Senha: obrigat\u00f3ria para entrar", "Esqueceu a palavra-passe?",
+                   "Parola d'ordine: obbligatoria per entrare", "Una parola: semplicemente",
+                   "Wachtwoord: verplicht veld", "Wachtwoord vergeten?",
+                   "Has\u0142o: wymagane przy logowaniu", "Nie pami\u0119tasz has\u0142a?",
+                   "\u015eifre: zorunludur bu alan", "\u015eifremi unuttum")
+        # The word can stand within another one.
+        value = made.password(self.r)
+        self.stays(f"Resenha: {value}", f"De\u015fifre: {value}")
+
     def test_a_password_that_a_program_made(self):
         """Such a one can begin like a placeholder or have a parenthesis like a part of a program.
         A few of a hundred stay for that, and no more."""

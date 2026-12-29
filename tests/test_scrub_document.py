@@ -13,6 +13,10 @@ from tests.documents import fenced, flat, read
 
 NUMBERS = {8: "eight"}
 
+WORDS = {"German": "Passwort", "French": "Mot de passe", "Spanish": "Contrase\u00f1a",
+         "Portuguese": "Senha", "Italian": "Parola d'ordine", "Dutch": "Wachtwoord",
+         "Polish": "Has\u0142o", "Turkish": "\u015eifre"}
+
 
 class WhatTheGuideSays(unittest.TestCase):
     def setUp(self):
@@ -42,6 +46,15 @@ class WhatTheGuideSays(unittest.TestCase):
                     given += 1
         self.assertEqual(given, 5)
         self.says(f"counts where it has {NUMBERS[scrub.SHORT]} characters or more")
+
+    def test_the_word_for_password_counts_in_the_languages_that_are_named(self):
+        value = made.run(random.Random(self.id()), 20)
+        [named] = re.findall("the word for it in ([^;]+);", self.rows["[password left out]"])
+        self.assertEqual(re.split(", | or ", named), list(WORDS))
+        for language, word in WORDS.items():
+            with self.subTest(language=language):
+                self.assertEqual(scrub.cleaned([f"{word}: {value}"]),
+                                 [f"{word}: [password left out]"])
 
     def test_the_names_of_the_variables_end_in_what_is_given(self):
         ends = re.findall("[a-z]{3,}", variables._SECRET.pattern)

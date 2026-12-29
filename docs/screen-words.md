@@ -123,7 +123,7 @@ mark does not find it. The mark says what stood there:
 |---|---|
 | `[key left out]` | a key of AWS, GitHub, GitLab, Slack, Stripe, OpenAI, Anthropic, Google, npm, PyPI or Hugging Face, which JobOS knows by its beginning; a line of a private key; or what stood behind a name such as `api_key` or `secret` |
 | `[token left out]` | a signed token, as web services use it for a sign-in; or what stood behind `token` or `Authorization: Bearer` |
-| `[password left out]` | what stood behind `password`; or the password within the address of a page or a database |
+| `[password left out]` | what stood behind `password`, or behind the word for it in German, French, Spanish, Portuguese, Italian, Dutch, Polish or Turkish; or the password within the address of a page or a database |
 | `[card number left out]` | the number of a card, where its check digit is right |
 | `[account number left out]` | the number of a bank account (IBAN), where its check digits are right |
 | `[variable left out]` | the value of a variable that you keep for the job, where its name ends in `PASSWORD`, `TOKEN`, `SECRET` or `KEY` ([The variables of a job](job.md#the-variables-of-a-job)) |
@@ -135,8 +135,8 @@ setting for any of this.
 
 Do not rely on it. These stay among the words:
 
-- A password without its name, as in a chat or in a table, and one behind a name that is not
-  English. JobOS takes it for a word like any other, unless you keep it for the job.
+- A password without its name, as in a chat or in a table, and one behind a name in another
+  language than these. JobOS takes it for a word like any other, unless you keep it for the job.
 - A password that is an ordinary word, where the line does not make it clear that it is the value:
   `password: sunshine` can be a sentence too.
 - A key of another maker without its name.

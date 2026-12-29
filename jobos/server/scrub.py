@@ -33,7 +33,7 @@ import itertools
 import re
 from typing import Callable, Collection, Iterable, Iterator, NamedTuple
 
-FORMS = 2
+FORMS = 3
 """The number of the forms. Whoever has more left out raises it by one, and the server then goes
 over the lines that it keeps already (`screen_text.Texts.renew`)."""
 
@@ -278,11 +278,17 @@ def _private_keys(lines: list[str]) -> Iterator[tuple[int, Span]]:
 # The value behind a name
 
 _NAMES = {
-    PASSWORD: r"passw[o0]rd|passwd|passphrase|passc[o0]de|pwd|(?<=[_-])pass",
+    PASSWORD: r"passw[o0]rd|passwd|passphrase|passc[o0]de|pwd|(?<=[_-])pass"
+              # In German, French, Spanish, Dutch, Portuguese, Italian, Polish and Turkish. Some
+              # of these stand at the end of other words, so no letter may be in front of them.
+              r"|(?:passw|kennw)[o0]rt|m[o0]t de passe|c[o0]ntrase[n\u00f1]a|wachtw[o0]{2}rd"
+              r"|palavra[ -]passe|(?<![^\W_])(?:senha|par[o0]la(?: d['\u2019][o0]rdine)?"
+              r"|has[l\u0142][o0]|[s\u015f][il1]fre)",
     TOKEN: r"t[o0]ken|(?P<header>auth[o0]r[il1]zat[il1][o0]n)",
     KEY: r"(?:ap[il1]|access|secret|pr[il1]vate|auth|acc[o0]unt|master|s[il1]gn[il1]ng"
          r"|encrypt[il1][o0]n)[_ .-]?key|secret"}
-_HINTS = ("pass", "pwd", "token", "t0ken", "secret", "key", "auth")
+_HINTS = ("pass", "pwd", "kennw", "ntrase", "wachtw", "senha", "parol", "par0l", "hasl",
+          "has\u0142", "fre", "token", "t0ken", "secret", "key", "auth")
 
 # Between the two stand `=`, `:` or `>`, the signs that close the name, and those that open the
 # value. A recognizer can give a wide `:`. Behind an option of a command stands a blank alone.
