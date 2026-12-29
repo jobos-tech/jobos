@@ -121,46 +121,62 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
 def _run(args: argparse.Namespace) -> int:
     if not sys.stdin.isatty():
         return _serve(args.job)
+    try:
+        job = known_job(args.job)
+    except StoreError as error:
+        print(f"jobos: {error}", file=sys.stderr)
+        return 1
+    from jobos import connect       # which uses this module itself
+
+    print("This program is for an AI agent, which starts it and speaks with it over its "
+          "standard input and output, by the Model Context Protocol. It gives the agent the "
+          f"tools that look into what JobOS recorded for the job {job} and that keep the "
+          f"job's notes.\n\n`jobos connect {job}` puts it into the settings of "
+          f"{connect.EVERY_ONE}. For another agent on this computer, add this to its settings. An "
+          "agent whose settings have another form takes the same command and arguments.\n\n"
+          f"{stanza(job)}")
+    return 0
+
+
+def known_job(name: str) -> str:
+    """The short name of the job `name`, by which the tools ask for it, from the records of the
+    server on this computer. Raises `StoreError` where they have no such job or cannot be opened,
+    and where this account has no server here, with a sentence for the person."""
     records = run.store_path(paths.dirs())
     try:
         # `Store` would make the file where there is none. Any other error, as that of a
         # directory which is closed to this account, says no such thing and is `cli.main`'s.
         records.stat()
     except FileNotFoundError:
-        print(f"jobos: this account has no JobOS server on this computer, since {records} does "
-              "not exist; run this on the computer that runs the server, as the account that "
-              "owns it.", file=sys.stderr)
-        return 1
+        raise StoreError("no_records", (
+            f"this account has no JobOS server on this computer, since {records} does not exist; "
+            "run this on the computer that runs the server, as the account that owns it.")) \
+            from None
+    store = Store(records)      # records that cannot be opened are refused
     try:
-        store = Store(records)      # records that cannot be opened are refused
-        try:
-            job = store.job(args.job)["slug"]
-        finally:
-            store.close()
-    except StoreError as error:
-        print(f"jobos: {error}", file=sys.stderr)
-        return 1
-    print("This program is for an AI agent, which starts it and speaks with it over its "
-          "standard input and output, by the Model Context Protocol. It gives the agent the "
-          f"tools that look into what JobOS recorded for the job {job} and that keep the "
-          "job's notes.\n\nAdd this to the settings of an agent on this computer. An agent whose "
-          f"settings have another form takes the same command and arguments.\n\n{stanza(job)}")
-    return 0
+        return store.job(name)["slug"]
+    finally:
+        store.close()
 
 
-def stanza(job: str) -> str:
-    """The entry for an agent's settings, in the form that most agents share. It names the
-    installed JobOS as an entry for a start at login does: this installation's Python by its
-    full path and, for a second copy, the home that sets it apart.
+def command(job: str) -> list[str]:
+    """What an agent starts to have the tools for a job. It names the installed JobOS as an entry
+    for a start at login does: this installation's Python by its full path and, for a second copy,
+    the home that sets it apart.
 
     The `-P` in it matters here too. An agent can start the program in the directory that the
     person works in, and Python looks there first for the module that it is told to run and for
     each one that this imports. With `-P` it does not, so a `json.py` in a project neither stands
     in the way of the program nor is run by it.
     """
-    program, *words = autostart.command("server")[:-2]      # without the role and its `run`
-    return json.dumps({"mcpServers": {f"jobos-{job}": {
-        "command": program, "args": [*words, "mcp", job]}}}, indent=2)
+    return [*autostart.command("server")[:-2], "mcp", job]      # without the role and its `run`
+
+
+def stanza(job: str) -> str:
+    """The entry for an agent's settings, in the form that most agents share."""
+    program, *words = command(job)
+    return json.dumps({"mcpServers": {f"jobos-{job}": {"command": program, "args": words}}},
+                      indent=2)
 
 
 # -- the exchange ----------------------------------------------------------------------------

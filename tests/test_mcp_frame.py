@@ -424,8 +424,10 @@ class AtATerminal(Case):
             "tools that look into what JobOS recorded for the job acme and that keep the job's "
             "notes."))
         self.assertEqual(what_to_do, (
-            "Add this to the settings of an agent on this computer. An agent whose settings "
-            "have another form takes the same command and arguments."))
+            "`jobos connect acme` puts it into the settings of Claude Code, the Claude "
+            "application, Codex, Cursor (Grok Build), VS Code or Gemini CLI. For another agent on "
+            "this computer, add this to its settings. An agent whose settings have another form "
+            "takes the same command and arguments."))
         self.assertEqual(json.loads(stanza), {"mcpServers": {"jobos-acme": {
             "command": sys.executable, "args": ["-P", "-m", "jobos", "mcp", "acme"]}}})
 

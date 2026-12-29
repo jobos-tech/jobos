@@ -42,12 +42,13 @@ def remove(path: Path | str) -> bool:
     return True
 
 
-def write_atomic(path: Path | str, data: bytes | str, private: bool = False) -> None:
+def write_atomic(path: Path | str, data: bytes | str, private: bool = False,
+                 mode: int | None = None) -> None:
     """Replace `path` with `data` in one step, creating its directory if needed.
 
-    With `private`, the file is created readable by its owner alone. On Windows the mode bits
-    mean nothing; there the per-user directories JobOS writes to are already closed to other
-    accounts.
+    With `private`, the file is created readable by its owner alone. `mode` gives it other rights,
+    for a file that is not JobOS's own and keeps those it has. On Windows the mode bits mean
+    nothing; there the per-user directories JobOS writes to are already closed to other accounts.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -56,10 +57,10 @@ def write_atomic(path: Path | str, data: bytes | str, private: bool = False) -> 
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     try:
         with os.fdopen(handle, "wb") as out:
-            if private and os.name == "posix":
-                os.fchmod(out.fileno(), 0o600)
-            elif os.name == "posix":
-                os.fchmod(out.fileno(), 0o644)
+            if os.name == "posix":
+                if mode is None:
+                    mode = 0o600 if private else 0o644
+                os.fchmod(out.fileno(), mode)
             out.write(data)
             out.flush()
             os.fsync(out.fileno())
