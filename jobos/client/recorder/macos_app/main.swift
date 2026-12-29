@@ -129,8 +129,9 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     // what decides which pictures are written.
     var judge: Judge?
     var film: Film<CVPixelBuffer>?
-    /// Single pictures that macOS was asked for on the main queue and has not brought yet.
-    let singles = DispatchGroup()
+    /// What macOS was asked for on the main queue and has not answered yet: a single picture, or
+    /// another filter.
+    let asked = DispatchGroup()
     // On the main queue, for `cut`: the applications that the filter leaves out, whether it is
     // being changed, when there was a reason for that last, and the next look at it.
     var cutOut: [pid_t: SCRunningApplication] = [:]
@@ -155,10 +156,10 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         if started { stop() }
     }
 
-    /// To be called on the main queue. A single picture that is under way is finished first, as the
-    /// start of a stream is.
+    /// To be called on the main queue. A single picture or another filter that is under way is
+    /// finished first, as the start of a stream is.
     func stop() {
-        singles.notify(queue: .main) { self.stream?.stopCapture { _ in exit(0) } }
+        asked.notify(queue: .main) { self.stream?.stopCapture { _ in exit(0) } }
     }
 
     /// Start a stream of the main screen that delivers `outputs`.

@@ -563,10 +563,12 @@ extension Capture {
         // Not those alone that have a window on the screen: the filter is to be there before one.
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { all, _ in
             DispatchQueue.main.async {
-                guard let all, let (filter, out) = self.leavingOut(all),
+                guard let all, !self.leaving, let (filter, out) = self.leavingOut(all),
                       Set(out.keys) != judge.leavesOut else { return done() }
+                self.asked.enter()
                 stream.updateContentFilter(filter) { error in
                     let since = moment()
+                    self.asked.leave()
                     DispatchQueue.main.async {
                         // After an error the next one has only what macOS names by itself.
                         self.cutOut = error == nil ? out : [:]
@@ -606,15 +608,15 @@ extension Capture {
                 _ then: @escaping (CVPixelBuffer?, Double) -> Void) {
         DispatchQueue.main.async {
             if self.leaving { return }
-            let asked = moment()
+            let now = moment()
             func here(_ picture: CVPixelBuffer?) {
-                self.queue.async { if !self.quiet { then(picture, asked) } }
+                self.queue.async { if !self.quiet { then(picture, now) } }
             }
             guard let filter = self.filter else { return here(nil) }
-            self.singles.enter()
+            self.asked.enter()
             SCScreenshotManager.captureSampleBuffer(
                 contentFilter: filter, configuration: configuration) { sample, _ in
-                self.singles.leave()
+                self.asked.leave()
                 here(sample.flatMap(CMSampleBufferGetImageBuffer))
             }
         }
