@@ -4,6 +4,8 @@ A note is a text of one kind. The person writes the brief and adds documents wit
 server's commands. The agent writes the records of meetings and of days, and facts, with
 `jobos_remember`, and finds and reads notes of every kind with `jobos_recall`. In a run of
 a cron job it writes the records and no fact.
+
+`jobos_recall` also gives the statements of the job, which `statements` has everything about.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ import json
 import time
 from urllib.parse import quote
 
-from . import tools
+from . import statements, tools
 from .clock import Clock
 from .tools import Failed, No, Server, answering, clock_of, server_of
 
@@ -72,11 +74,16 @@ def _no_note(identifier: str) -> No:
 @answering
 def recall(settings: dict, args: dict) -> dict:
     identifier = str(args.get("id") or "").strip()
+    if identifier.startswith(statements.PREFIX):
+        one = statements.whole(settings, identifier)
+        if one is not None:
+            return one
     if identifier:
         return _whole(settings, identifier, args)
     kind = str(args.get("kind") or "").strip() or None
-    if kind is not None and kind not in KINDS:
-        raise No("`kind` is `brief`, `meeting`, `day`, `fact` or `document`.")
+    if kind is not None and kind not in (*KINDS, *statements.KINDS):
+        raise No("`kind` is `brief`, `meeting`, `day`, `fact`, `document`, `decision`, "
+                 "`constraint`, `commitment`, `question` or `action`.")
     since = None
     if args.get("days") not in (None, ""):
         days = tools._number(args["days"])
@@ -84,13 +91,34 @@ def recall(settings: dict, args: dict) -> dict:
             raise No("`days` is a whole number from 1 to 366.")
         since = int(time.time()) - days * 24 * 3600
     server = server_of(settings)
-    found = json.loads(server.about_job(
-        "notes", words=str(args.get("words") or "").strip() or None, kind=kind, since=since,
-        limit=LISTED))
+    asked = {"words": str(args.get("words") or "").strip() or None, "kind": kind, "since": since}
+    # A kind that only the one of the two has asks for that one alone.
+    found = (json.loads(server.about_job("notes", **asked, limit=LISTED))
+             if kind is None or kind in KINDS else None)
+    stated = (statements.matching(server, **asked)
+              if kind is None or kind in statements.KINDS else None)
+    if found is None and stated is None:
+        raise No(statements.OLDER)
+    notes = found["notes"] if found else []
+    answer, said, clock = {"job": server.job}, [], None
+    if notes or stated and (stated["accepted"] or stated["unread"]):
+        clock = clock_of(server)
+        answer["clock"] = clock.said
+    if stated:
+        answer |= statements.listed(stated, clock)
+    if found:
+        answer["notes"], told = _listed(server, found, clock)
+        said.append(told)
+    if stated:
+        said.append(statements.how_many(stated))
+    return answer | {"note": " ".join(said)}
+
+
+def _listed(server: Server, found: dict, clock: Clock | None) -> tuple[list[dict], str]:
+    """The notes that the server `found`, as the agent is told of them, and the sentence on how many
+    there are. `clock` is None where there are none."""
     if not found["notes"]:
-        return {"job": server.job, "notes": [],
-                "note": "This job has no notes that match what was asked."}
-    clock = clock_of(server)
+        return [], "This job has no notes that match what was asked."
     # Texts are given whole from the top of the list for as long as they fit into one
     # answer together. From the first that does not fit, a note is given by its first
     # lines, also one that would fit: what is whole is then the newest of what matched.
@@ -118,7 +146,7 @@ def recall(settings: dict, args: dict) -> dict:
     if found.get("more"):
         said += (" More notes matched than these: ask with more words, a kind or fewer "
                  "days.")
-    return {"job": server.job, "clock": clock.said, "notes": listed, "note": said}
+    return listed, said
 
 
 def _whole(settings: dict, identifier: str, args: dict) -> dict:

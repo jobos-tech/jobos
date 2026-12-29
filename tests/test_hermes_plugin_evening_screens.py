@@ -308,11 +308,13 @@ class Written:
         return ast.unparse(address)
 
 
-NO_SCREEN = {"jobs", "clients", "clock", "deletions", "timeline", "meetings", "said", "notes"}
+NO_SCREEN = {"jobs", "clients", "clock", "deletions", "timeline", "meetings", "said", "notes",
+             "statements"}
 """What the server is asked for that gives nothing of a screen: names, times, what was said, what
 was written down, and the time that it is by the clock of the job. `said` finds words in the
 transcripts of the meetings and nowhere else, which `test_hermes_plugin_words_said` holds with the
-same words on a screen."""
+same words on a screen. A statement rests on words of a meeting or of a document, or on what the
+person said."""
 
 
 class TheList(unittest.TestCase):
@@ -350,7 +352,8 @@ class TheList(unittest.TestCase):
                 "jobos_activity": {"activity", "clients"}, "jobos_search": {"search", "clients"},
                 "jobos_screen": {"segments", "frame", "clients"},
                 "jobos_meetings": {"meetings", "clients"}, "jobos_said": {"said", "clients"},
-                "jobos_transcript": {"meetings", "clients"}, "jobos_recall": {"notes"},
+                "jobos_transcript": {"meetings", "clients"},
+                "jobos_recall": {"notes", "statements"},
                 "jobos_remember": {"meetings", "notes"}}.items():
             with self.subTest(tool=name):
                 self.assertEqual(asks[name], expected | {"clock"})
