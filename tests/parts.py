@@ -21,7 +21,6 @@ SECONDS = {
     "test_reader_chromeuse": 146,
     "test_install_scripts": 97,
     "test_accounts": 93,
-    "test_hermes_install_switch": 92,
     "test_macos_sign_build": 87,
     "test_macos_permissions": 50,
     "test_page_search_browser": 49,

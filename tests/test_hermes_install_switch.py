@@ -14,6 +14,7 @@ from unittest import mock
 from jobos import hermes
 from jobos.server import run
 from jobos.server.store import Store
+from tests import forked
 from tests import test_hermes_install as their
 from tests.test_hermes_plugin_evening import Context, Cron, load
 
@@ -26,6 +27,7 @@ class Gateway(their.Install):
 
     def setUp(self):
         super().setUp()
+        self.enterContext(mock.patch.object(subprocess, "run", forked.run("fake_hermes.py")))
         self.cron = Cron()
         self.named = self.root / "profiles" / "acme-agent"
 
