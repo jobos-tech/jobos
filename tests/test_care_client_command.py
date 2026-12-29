@@ -21,6 +21,7 @@ FIRST = NOW - 600
 
 LOGS = ("The logs of this computer are kept: they say when it recorded, and nothing of what it "
         "recorded.\n")
+WHOLE = "A recording that holds some of that time is deleted as a whole, and any other stays. "
 GOES_ON = "Recording goes on.\n"
 PAUSED = "Recording is paused, as it was before. `jobos client resume` allows it again.\n"
 FOR_A_DELETION = ("Recording is paused for a deletion. The recorder ends that pause by itself, as "
@@ -129,12 +130,14 @@ class BesideARecorder(Deletes):
         self.assertEqual(self.in_the_ring(), self.before)
 
     def test_a_stretch_in_the_past_that_touches_the_file_being_written(self):
-        """That file is deleted up to now, and the question says so."""
+        """That file is deleted up to now, and the question says so behind what was asked for."""
         self.a_recorder_runs()
         first, last = T0 + 960, T0 + 1000
         status, out, err = self.delete("--from", str(first), "--to", str(last))
-        self.assertIn(f"from {self.at(T0 + 900)} to now: 2 recordings here (4.0 KB)", self.question)
-        self.assertIn("so it begins earlier and ends later than you asked.", self.question)
+        self.assertIn(f" from {self.at(first)} to {self.at(last)}: 2 recordings here (4.0 KB)",
+                      self.question)
+        self.assertIn(f"What is deleted here reaches from {self.at(T0 + 900)} to now, ",
+                      self.question)
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(out, "\n" + self.here(2, T0 + 900, NOW + 4)
                          + "The server had nothing of that time.\n" + GOES_ON + LOGS)
@@ -498,12 +501,53 @@ class TheQuestion(Deletes):
     def test_it_says_what_goes_here_and_on_the_server(self):
         self.delete("--last", "10m")
         self.assertEqual(self.question, (
-            f"This deletes what this computer recorded from {self.at(T0 + 300)} to now: 6 "
+            f"This deletes what this computer recorded from {self.at(FIRST)} to now: 6 "
             "recordings here (12.0 KB), and on its server (Acme Ltd) the recordings of that time, "
             "the words read from them, the transcripts of the meetings in it and what the agent "
-            "wrote about those meetings. "
-            "Whole recordings of five minutes are deleted, so it begins earlier than you asked. "
+            f"wrote about those meetings. {WHOLE}"
+            f"What is deleted here reaches from {self.at(T0 + 300)} to {self.at(NOW - 1)}, and "
+            f"what is deleted on the server can reach from {self.at(T0 + 300)} to now. "
             "It cannot be undone. Go on? [y/N] "))
+
+    def nothing_anywhere(self):
+        """Take the recordings of the fixture away, for a test that makes its own."""
+        for name in self.in_the_ring():
+            files.remove(self.root / name)
+        self.server.kept.clear()
+
+    def test_a_recording_that_holds_nothing_of_the_asked_time_is_not_said_to_go(self):
+        """A person asks for the last minute. A recording that began before it goes, and one that
+        the server has from before a pause is of the same minutes and stays."""
+        self.nothing_anywhere()
+        self.clock.now = T0 + 960
+        self.server.kept[ring.segment_name("v", T0 + 620)] = (T0 + 620, T0 + 660)
+        self.recording("v", T0 + 700, ended=T0 + 901)
+        self.recording("v", T0 + 902, ended=T0 + 959)
+        self.a_recorder_runs()
+        status, out, _err = self.delete("--last", "1m")
+        self.assertIn(f" from {self.at(T0 + 900)} to now: 2 recordings here (4.0 KB)",
+                      self.question)
+        self.assertIn(f"{WHOLE}What is deleted here reaches from {self.at(T0 + 700)} to now, and "
+                      f"what is deleted on the server can reach from {self.at(T0 + 600)} to now. ",
+                      self.question)
+        self.assertEqual((status, self.in_the_ring()), (0, []))
+        self.assertIn("The server had nothing of that time.\n", out)
+        self.assertEqual(list(self.server.kept), [ring.segment_name("v", T0 + 620)])
+
+    def test_nor_is_one_at_a_computer_that_is_not_paired(self):
+        """The recorder had to begin a new file of the sound, and not of the picture."""
+        self.nothing_anywhere()
+        pairing.clear(self.dirs)
+        ended = self.recording("a", T0 + 300, ended=T0 + 400)
+        self.recording("a", T0 + 410, ended=T0 + 599)
+        self.recording("v", T0 + 300, ended=T0 + 599)
+        self.delete("--from", str(T0 + 450), "--to", str(T0 + 500))
+        self.assertEqual(self.question, (
+            f"This deletes what this computer recorded from {self.at(T0 + 450)} to "
+            f"{self.at(T0 + 500)}: 2 recordings here (4.0 KB). This computer is not paired, so no "
+            f"server is asked. {WHOLE}What is deleted here reaches from {self.at(T0 + 300)} to "
+            f"{self.at(T0 + 599)}. It cannot be undone. Go on? [y/N] "))
+        self.assertEqual(self.in_the_ring(), [ended])
 
     def test_anything_but_yes_deletes_nothing(self):
         for types in ("", "n", "no", "maybe", "yesterday"):
@@ -544,43 +588,52 @@ class TheQuestion(Deletes):
         seconds after it has ended."""
         for name in (*self.before, *self.within):
             files.remove(self.root / name)
-        for words, first, last, asked in (
-                (("--last", "10m"), T0 + 300, None, "begins earlier"),
-                (("--from", str(T0 + 400), "--to", str(T0 + 700)), T0 + 300, T0 + 910,
-                 "begins earlier and ends later"),
+        for asked, first, last in (
+                ((FIRST, None), T0 + 300, None),
+                ((T0 + 400, T0 + 700), T0 + 300, T0 + 910),
                 # The recording of the period before goes on for some seconds into the next.
-                (("--from", str(T0 + 300), "--to", str(T0 + 600)), T0, T0 + 610,
-                 "begins earlier and ends later"),
-                (("--from", str(T0 + 311), "--to", str(T0 + 601)), T0 + 300, T0 + 910,
-                 "begins earlier and ends later")):
-            with self.subTest(words):
-                self.delete(*words, types="n")
-                until = "now" if last is None else self.at(last)
-                self.assertIn(f" from {self.at(first)} to {until}: ", self.question)
-                self.assertIn(f"so it {asked} than you asked. ", self.question)
+                ((T0 + 300, T0 + 600), T0, T0 + 610),
+                ((T0 + 311, T0 + 601), T0 + 300, T0 + 910)):
+            with self.subTest(asked):
+                begin, end = asked
+                self.delete("--from", str(begin), *(["--to", str(end)] if end else []), types="n")
+                to, until = ("now" if one is None else self.at(one) for one in (end, last))
+                self.assertIn(f" from {self.at(begin)} to {to}: ", self.question)
+                self.assertIn(f"hat is deleted on the server can reach from {self.at(first)} to "
+                              f"{until}. ", self.question)
 
     def test_a_computer_that_is_not_paired_is_told_the_stretch_of_what_it_has(self):
         pairing.clear(self.dirs)
         self.delete("--from", str(T0 + 300), "--to", str(T0 + 600), types="n")
         self.assertIn(f" from {self.at(T0 + 300)} to {self.at(T0 + 600)}: ", self.question)
-        self.assertNotIn("Whole recordings", self.question)
-        self.delete("--from", str(T0 + 310), "--to", str(T0 + 590), types="n")
-        self.assertIn(f" from {self.at(T0 + 300)} to {self.at(T0 + 599)}: ", self.question)
-        self.assertIn("so it begins earlier and ends later than you asked. ", self.question)
+        self.assertIn("so no server is asked. It cannot be undone. ", self.question,
+                      "no more goes than was asked for")
+        for first, last in ((T0 + 310, T0 + 590), (T0 + 300, T0 + 590), (T0 + 310, T0 + 600)):
+            with self.subTest(first=first, last=last):
+                self.delete("--from", str(first), "--to", str(last), types="n")
+                self.assertIn(f" from {self.at(first)} to {self.at(last)}: ", self.question)
+                self.assertIn(f"{WHOLE}What is deleted here reaches from {self.at(T0 + 300)} to "
+                              f"{self.at(T0 + 599)}. It cannot", self.question)
+
+    def test_what_is_here_is_not_told_of_where_it_lies_within_the_asked_time(self):
+        self.delete("--from", str(T0 + 300), "--to", str(T0 + 600), types="n")
+        self.assertIn(f"{WHOLE}What is deleted on the server can reach from {self.at(T0)} to "
+                      f"{self.at(T0 + 610)}. ", self.question)
 
     def test_what_is_here_of_the_first_moment_and_of_the_last_tells_how_much_wider_it_is(self):
         """The recorder was started in the middle of a period, and ended in the middle of one. A
         server may have more of both periods than this computer, which does not know."""
-        for name in self.in_the_ring():
-            files.remove(self.root / name)
+        self.nothing_anywhere()
         self.recording("v", T0 + 320, ended=T0 + 599)
         self.recording("v", T0 + 600, ended=T0 + 777)
         self.recording("v", T0 + 1000)
+        here = f"What is deleted here reaches from {self.at(T0 + 320)} to {self.at(T0 + 777)}"
         self.delete("--from", str(T0 + 400), "--to", str(T0 + 700), types="n")
-        self.assertIn(f" from {self.at(T0 + 300)} to {self.at(T0 + 910)}: ", self.question)
+        self.assertIn(f"{here}, and what is deleted on the server can reach from "
+                      f"{self.at(T0 + 300)} to {self.at(T0 + 910)}. ", self.question)
         pairing.clear(self.dirs)
         self.delete("--from", str(T0 + 400), "--to", str(T0 + 700), types="n")
-        self.assertIn(f" from {self.at(T0 + 320)} to {self.at(T0 + 777)}: ", self.question)
+        self.assertIn(f"{here}. ", self.question)
 
     def test_without_a_server_it_ends_where_it_was_asked_to(self):
         pairing.clear(self.dirs)
@@ -590,17 +643,20 @@ class TheQuestion(Deletes):
         self.assertIn(f" from {self.at(T0 + 300)} to {self.at(T0 + 700)}: 2 rec", self.question)
 
     def test_the_end_of_a_period_that_is_not_over_is_now(self):
-        for name in self.in_the_ring():
-            files.remove(self.root / name)
+        self.nothing_anywhere()
         self.delete("--from", str(T0 + 911), "--to", str(T0 + 920), types="n")
-        self.assertIn(f" from {self.at(T0 + 900)} to now: no recordings here, ", self.question)
+        self.assertIn(f" from {self.at(T0 + 911)} to {self.at(T0 + 920)}: no recordings here, ",
+                      self.question)
+        self.assertIn(f"{WHOLE}What is deleted on the server can reach from {self.at(T0 + 900)} to "
+                      "now. ", self.question)
 
     def test_the_newest_of_a_recorder_that_does_not_run_ends_where_it_was_written_last(self):
         """Nobody writes it, so what is deleted does not reach to now."""
         pairing.clear(self.dirs)
         self.clock.now = NOW + 7200
         self.delete("--from", str(T0 + 960), "--to", str(T0 + 1000), types="n")
-        self.assertIn(f" from {self.at(T0 + 900)} to {self.at(NOW - 1)}: 2 rec", self.question)
+        self.assertIn(f"What is deleted here reaches from {self.at(T0 + 900)} to "
+                      f"{self.at(NOW - 1)}. ", self.question)
 
     def test_a_moment_of_another_day_has_its_date(self):
         self.clock.now = NOW + 2 * 86400
@@ -639,7 +695,8 @@ class TheStretch(Deletes):
 
     def test_a_duration_from_before_the_clock_began_is_taken_from_its_beginning(self):
         self.assertEqual(self.reads("--last", "9999999h"), (0, None))
-        self.assertIn(f"from {self.at(0)} to now", self.question, "Windows prints none before it")
+        self.assertIn(f"can reach from {self.at(0)} to now", self.question,
+                      "Windows prints none before it")
 
     def test_moments(self):
         said = datetime.fromtimestamp(T0 + 60).isoformat()

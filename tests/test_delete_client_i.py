@@ -126,8 +126,9 @@ class TheCommand(EarlierSettings):
         self.records_into(self.earlier)
         status, _out, err = self.delete("--last", "10m")
         self.assertEqual((status, err), (1, self.sentence(self.earlier, 2)))
-        self.assertIn(PLAN.format("2 recordings of that time (4.0 KB)", self.earlier),
-                      self.question)
+        self.assertIn("This computer is not paired, so no server is asked."
+                      + PLAN.format("2 recordings of that time (4.0 KB)", self.earlier),
+                      self.question, "and nothing goes that could reach further")
         self.assertTrue(self.entry().here)
 
     def test_a_ring_that_is_not_found_is_said_beside_it(self):

@@ -2434,11 +2434,11 @@ file that is being written goes as well: recording pauses for some seconds until
 closed it, and then goes on. A pause of your own stays. Recordings that were set aside because the
 computer was paired anew go too, and the question names their job where it is known.
 
-A computer does not know which recordings its server has. So where it is paired, the question names
-how far a recording can reach that holds some of the time you asked for, which can be some minutes
-more on each side. What goes, on the computer and on the server, are the recordings that hold some
-of the time you asked for. Another one that lies within the named time stays, such as one from
-before a pause.
+The question names the time that you asked for, and then how far the recordings reach that hold
+some of it, because each of those is deleted as a whole. A computer does not know which recordings
+its server has. So for the server the question says how far one can reach, which can be some
+minutes more on each side. A recording that holds nothing of the time you asked for stays, even
+where it lies within those other times, such as one from before a pause.
 
 Here a moment and a day are those of this computer's own clock, whatever time zone the job has.
 

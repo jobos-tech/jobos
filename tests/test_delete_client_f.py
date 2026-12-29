@@ -207,6 +207,8 @@ class ADeletionWithoutTheRing(Settings):
                 status, out, err = self.delete("--from", str(FIRST), "--to", str(LAST))
                 self.assertIn(": the recordings in its ring, which is not found now, and on its "
                               "server (Acme Ltd) ", self.question)
+                self.assertIn("What is deleted here and on the server can reach from "
+                              f"{self.at(T0)} to {self.at(LAST + 10)}. ", self.question)
                 self.assertNotIn("Nothing of that time was on this computer", out)
                 self.assertIn("The server had nothing of that time.\n", out, "which was asked")
                 self.assertEqual((status, err), (1, (
@@ -270,6 +272,8 @@ class ADeletionWithoutTheRing(Settings):
                 self.assertEqual(self.delete("--from", str(FIRST), "--to", str(LAST))[0], 1)
                 self.assertIn(": the recordings in its ring, which is not found now. This "
                               "computer is not paired, ", self.question)
+                self.assertIn(f"What is deleted here can reach from {self.at(T0)} to "
+                              f"{self.at(LAST + 10)}. ", self.question)
                 self.assertTrue(self.entry().here)
                 shows()
                 self.clock.now += deletions.AT_WORK_SECONDS
@@ -280,10 +284,12 @@ class ADeletionWithoutTheRing(Settings):
         where = self.aside()
         for name, shows in self.hidden():
             with self.subTest(name):
-                self.recording("v", FIRST, where=where)
+                self.recording("v", FIRST, where=where, ended=LAST + 40)
                 status, out, _err = self.delete("--from", str(FIRST), "--to", str(LAST))
                 self.assertIn(": 1 recording here (2.0 KB) and the recordings in its ring, which "
                               "is not found now, and on ", self.question)
+                self.assertIn("What is deleted here and on the server can reach from "
+                              f"{self.at(T0)} to {self.at(LAST + 40)}. ", self.question)
                 self.assertIn("Deleted here: 1 recording from ", out)
                 self.assertEqual((status, self.entry().here, list(where.iterdir())), (1, True, []))
                 shows()

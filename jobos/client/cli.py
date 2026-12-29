@@ -350,26 +350,17 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
     so that nobody can count what that holds. `beyond` is what the recorder holds of it in another
     directory (`deletions.out_of_reach`), which stays.
 
-    A recording goes as a whole, so what is said to go is wider than what was asked. What is here
-    tells how much wider for a computer that is not paired. A server has most of what is older than
-    some minutes, and this computer does not know what that is. So with one the two moments are the
-    first and the last that a recording of the stretch can reach (`_reach`), or further ones that a
-    recording here has reached.
+    The stretch is named as it was asked for. More than that goes, because a recording goes as a
+    whole, and how far those reach stands behind it (`_how_far`).
     """
-    begins, ends = (first, last or now) if known is None else _reach(first, last or now)
-    begins = max(0, min([begins, *(one.start for one in found)]))
-    if last is None or deletions.being_written(found):
-        ends = now
-    ends = min(now, max([ends, *(one.until for one in found)]))
-    to = "now" if ends == now else describe.moment(ends, now)
     here = (f"{_number(found)} here ({_size(sum(one.size for one in found))})" if found
             else "no recordings here" if not beyond
             else "no recordings in the directory that the recorder's settings name now")
     if lost:
         there = "the recordings in its ring, which is not found now"
         here = f"{here} and {there}" if found else there
-    said = [f"This deletes what this computer recorded from {describe.moment(begins, now)} to "
-            f"{to}: {here}" + (
+    said = [f"This deletes what this computer recorded {_from_to(first, last or now, now)}: "
+            f"{here}" + (
                 ". This computer is not paired, so no server is asked." if known is None else
                 f", and on its server ({_job(known)}) the recordings of that time, the words "
                 "read from them, the transcripts of the meetings in it and what the agent wrote "
@@ -383,16 +374,47 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
         said.append(f"Of the recordings here, {whose}: "
                     f"{'it was' if aside.total() == 1 else 'they were'} set aside when this "
                     "computer was paired anew.")
-    wider = ["begins earlier"] if begins < first else []
-    wider += ["ends later"] if last is not None and ends > last else []
-    if wider:
-        said.append(f"Whole recordings of five minutes are deleted, so it {' and '.join(wider)} "
-                    "than you asked.")
+    how_far = _how_far(found, first, last or now, known, now, lost)
+    if how_far:
+        said.append("A recording that holds some of that time is deleted as a whole, and any other "
+                    f"stays. {how_far}")
     if beyond:
         said.append(f"It does not delete {_number(beyond)} of that time "
                     f"({_size(sum(one.size for one in beyond))}) in {beyond[0].path.parent}, "
                     "where the recorder records.")
     return " ".join([*said, "It cannot be undone."])
+
+
+def _from_to(begins: int, ends: int, now: int) -> str:
+    """The two moments of a stretch, for the question. One that has not come yet is now."""
+    to = "now" if ends >= now else describe.moment(ends, now)
+    return f"from {describe.moment(max(0, begins), now)} to {to}"
+
+
+def _how_far(found: list[deletions.Held], first: int, last: int,
+             known: pairing.Pairing | None, now: int, lost: bool) -> str:
+    """How far the recordings reach that a deletion of the stretch from `first` to `last` removes,
+    as a sentence. Empty where nothing goes that was not asked for.
+
+    What is here tells it. What a server has this computer does not know, nor what a ring holds
+    that is not found (`lost`). There it is how far a recording of the stretch can reach
+    (`_reach`), or further where one that is here does.
+    """
+    said = []
+    if found and not lost:
+        begins, ends = min(one.start for one in found), max(one.until for one in found)
+        if deletions.being_written(found):
+            ends = max(ends, now)
+        if begins < first or ends > last:
+            said.append(f"what is deleted here reaches {_from_to(begins, ends, now)}")
+    if known is not None or lost:
+        where = " and ".join(["here"] * lost + ["on the server"] * (known is not None))
+        begins, ends = _reach(first, last)
+        begins = min([begins, *(one.start for one in found)])
+        ends = max([ends, *(one.until for one in found)])
+        said.append(f"what is deleted {where} can reach {_from_to(begins, ends, now)}")
+    sentence = ", and ".join(said)
+    return sentence and f"{sentence[0].upper()}{sentence[1:]}."
 
 
 def _reach(first: int, last: int) -> tuple[int, int]:

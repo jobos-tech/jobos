@@ -284,10 +284,13 @@ class TheTwoMomentsOfTheQuestion(support.Computer):
         self.enterContext(mock.patch("jobos.autostart.runs", return_value=False))
 
     def names(self, begins, ends, stretch):
-        """Hold that the question for this stretch names these two moments, None for now."""
-        self.delete("--from", str(stretch[0]), "--to", str(stretch[1]), types="n")
+        """Hold that the question names this stretch and then these two moments, None for now."""
+        first, last = stretch
+        self.delete("--from", str(first), "--to", str(last), types="n")
+        self.assertIn(f" from {self.at(first)} to {self.at(last)}: ", self.question)
         until = "now" if ends is None else self.at(ends)
-        self.assertIn(f" from {self.at(begins)} to {until}: ", self.question)
+        self.assertIn(f"hat is deleted on the server can reach from {self.at(begins)} to {until}. ",
+                      self.question)
 
     def test_the_first(self):
         """Up to ten seconds after a period has begun, the recording of the one before can go on."""
