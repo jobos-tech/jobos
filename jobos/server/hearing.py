@@ -11,8 +11,10 @@ file's words, and no other file is heard again for it.
 
 The transcript of a meeting is put together from the rows of its files when it is asked for
 (`Heard.transcript`). So nothing is kept that could be older than the words, and what a file that
-is missing leaves open is said. Where two files meet, the recognizer had begun anew. What it wrote
-on both sides of that border is mended here, in the text (`_mend`).
+is missing leaves open is said. A word lies where its own file began, and behind that where it is
+in the sound of the file. So no other file moves it, whatever sound the others have and whichever
+of them goes or arrives late. Where two files meet, the recognizer had begun anew. What it wrote on
+both sides of that border is mended here, in the text (`_mend`).
 
 Where a transcript stands follows from the files as well (`stands`). It is written with the meeting
 in every transaction that changes a file of the meeting or what is kept of one (`Heard.restate`),
@@ -32,8 +34,14 @@ TRIES = 2
 """How often it is tried to hear a file before that has failed for good."""
 
 BORDER_SECONDS = 2.0
-"""A piece that ends this close before the border of two files, and one of the same side that begins
-this close behind it, are given as one turn: a sentence does not end because a file does."""
+"""A piece that ends this close before the sound of its file does, and one of the same side that
+begins this close behind the beginning of the next file, are given as one turn: a sentence does not
+end because a file does."""
+
+GAP_SECONDS = 3.0
+"""How much less sound a file can have than the time to the beginning of the next one, where the
+sound of the two still follows each other. Recorders write a file that is a second or two shorter
+or longer than its period. After a longer gap nothing goes on over the border."""
 
 SHARED_WORDS = 5
 """How many words a second of sound that two files both hold can have, at the most."""
@@ -152,17 +160,18 @@ def _plain(word: str) -> str:
     return re.sub(r"[\W_]+", "", word).casefold()
 
 
-def _once(turns: list[dict], more: list[dict], border: float, shared: float) -> None:
+def _once(turns: list[dict], more: list[dict], begins: float, ended: float) -> None:
     """Take out of `more`, the turns of one side in a file, the words that the file before holds as
-    well, whose turns of that side are `turns`. Both hold `shared` seconds of sound. The words with
-    which the one ends and the other begins alike are given once, as far as that sound reaches."""
-    most = round(SHARED_WORDS * shared)
-    ends = [word for turn in turns if turn["end"] > border - shared
+    well, whose turns of that side are `turns`. Both hold the sound from where the one `begins` to
+    where the other `ended`. The words with which the turns of the one end and those of the other
+    begin alike are given once, as far as that sound reaches."""
+    most = round(SHARED_WORDS * (ended - begins))
+    last = [word for turn in turns if turn["end"] > begins
             for word in map(_plain, turn["text"].split()) if word][-most:]
-    begins = [word for turn in more if turn["start"] < border + shared
-              for word in map(_plain, turn["text"].split()) if word][:most]
-    doubled = next((count for count in range(min(len(ends), len(begins), most), 0, -1)
-                    if ends[-count:] == begins[:count]), 0)
+    first = [word for turn in more if turn["start"] < ended
+             for word in map(_plain, turn["text"].split()) if word][:most]
+    doubled = next((count for count in range(min(len(last), len(first), most), 0, -1)
+                    if last[-count:] == first[:count]), 0)
     for turn in more:
         if doubled:
             words = turn["text"].split()
@@ -171,22 +180,24 @@ def _once(turns: list[dict], more: list[dict], border: float, shared: float) -> 
             turn["text"] = " ".join(words)
 
 
-def _mend(turns: list[dict], more: list[dict], border: float, shared: float) -> list[dict]:
-    """`turns` and behind them `more`, the turns of the next file, whose sound follows at the moment
-    `border`. By their own times the two files both hold `shared` seconds of sound, where that is
-    above 0.
+def _mend(turns: list[dict], more: list[dict], begins: float, ended: float) -> list[dict]:
+    """`turns` and behind them `more`, the turns of the next file, whose sound `begins` at the one
+    moment. That of the file before it `ended` at the other. Where that is the later one, the two
+    files both hold the sound in between.
 
     What a person says twice stays twice, and so do words that the recognizer wrote in two ways."""
     for side in {turn["side"] for turn in more}:
         before = [turn for turn in turns if turn["side"] == side]
         behind = [turn for turn in more if turn["side"] == side]
-        if shared > 0:
-            _once(before, behind, border, shared)
+        if ended > begins:
+            _once(before, behind, begins, ended)
             behind = [turn for turn in behind if turn["text"]]
-        if (before and behind and border - before[-1]["end"] <= BORDER_SECONDS
-                and behind[0]["start"] - border <= BORDER_SECONDS):
+        if (before and behind and begins - ended <= GAP_SECONDS
+                and ended - before[-1]["end"] <= BORDER_SECONDS
+                and behind[0]["start"] - begins <= BORDER_SECONDS):
             last, first = before[-1], behind.pop(0)
-            last["end"], last["text"] = first["end"], f"{last['text']} {first['text']}"
+            last["end"] = max(last["end"], first["end"])
+            last["text"] = f"{last['text']} {first['text']}"
         more = [turn for turn in more
                 if turn["side"] != side or any(turn is one for one in behind)]
     return turns + more
@@ -253,30 +264,25 @@ class Heard:
         (`_missing`). `lacks` is what recognition lacks on this server, where it lacks something:
         a file that waits is then not being made into words.
 
-        The words of each file lie where the joined sound of the meeting would have them
-        (`transcribe.placed`): right behind the sound before it, unless its name says that it
-        began later."""
-        from jobos.server import transcribe     # it imports the records, which import this module
-
+        The turns are in the order of time. Each lies at the moment that its own file has for it.
+        One that goes on over a border of two files begins where the first says and ends where the
+        second does."""
         files = self._files(meeting, words=True)
         if not any(file["known"] for file in files):
             return None
         turns: list[dict] = []
-        before, reached = None, None
+        before = None
         for file in files:
             if file["heard"]:
-                begins = transcribe.placed(
-                    reached, (file["start"] - meeting["start"]) * transcribe.RATE)
-                border = meeting["start"] + begins / transcribe.RATE
-                more = [{**turn, "start": round(border + turn["start"], 2),
-                         "end": round(border + turn["end"], 2)}
+                more = [{**turn, "start": round(file["start"] + turn["start"], 2),
+                         "end": round(file["start"] + turn["end"], 2)}
                         for turn in json.loads(file["turns"])]
                 if before is not None and before["heard"]:
-                    turns = _mend(turns, more, border, _end(before) - file["start"])
+                    turns = _mend(turns, more, file["start"], _end(before))
                 else:
                     turns += more
-                reached = begins + round(file["seconds"] * transcribe.RATE)
             before = file
+        turns.sort(key=lambda turn: turn["start"])
         newest = max((file for file in files if file["heard"]), default=None,
                      key=lambda file: file["made_at"])
         return {"meeting": {key: meeting[key] for key in ("id", "job", "client", "start", "end")},

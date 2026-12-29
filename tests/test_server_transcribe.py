@@ -1,4 +1,4 @@
-"""Transcripts: the sound of a file on one clock, what is dropped over silence, the order of the
+"""Transcripts: the two sides of a sound file, what is dropped over silence, the order of the
 turns, and the child process that hears one file at a time. A stand-in takes the place of the
 recognizer everywhere."""
 
@@ -112,24 +112,8 @@ def local(seconds, form="%H:%M:%S"):
     return datetime.fromtimestamp(seconds).strftime(form)
 
 
-class Placing(unittest.TestCase):
-    def test_the_first_segment_lies_where_its_name_says(self):
-        self.assertEqual(transcribe.RATE, 16000, "the rate recognizers take")
-        self.assertEqual(transcribe.placed(None, 0), 0)
-        self.assertEqual(transcribe.placed(None, 120 * RATE), 120 * RATE)
-
-    def test_a_segment_follows_the_one_before_unless_it_is_due_three_seconds_later(self):
-        reached = 300 * RATE + 77
-        self.assertEqual(transcribe.GAP_SECONDS, 3.0)
-        for due, begins in ((reached, reached), (reached - 2 * RATE, reached),
-                            (reached + 3 * RATE, reached), (reached + 3 * RATE + 1,
-                                                            reached + 3 * RATE + 1),
-                            (reached + 600 * RATE, reached + 600 * RATE)):
-            self.assertEqual(transcribe.placed(reached, due), begins, due - reached)
-
-
 @needs_tools
-class Joining(unittest.TestCase):
+class Splitting(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -138,70 +122,50 @@ class Joining(unittest.TestCase):
         self.work.mkdir()
         self.count = 0
 
-    def segment(self, after, **sound):
-        """A segment that is named `after` seconds into the meeting."""
+    def segment(self, **sound):
         self.count += 1
         path = self.tmp / f"{self.count}.mkv"
         tone(path, **sound)
-        return {"path": str(path), "start": T0 + after}
+        return path
 
-    def join(self, *segments, **more):
-        made = transcribe.join(list(segments), T0, self.work, **more)
+    def split(self, path):
+        made = transcribe.split(path, self.work)
         self.assertEqual(sorted(path.name for path in made.values()), ["far.wav", "near.wav"])
         self.assertEqual(sorted(path.name for path in self.work.iterdir()),
                          ["far.wav", "near.wav"], "nothing else is left in the directory")
         return samples(made["far"]), samples(made["near"])
 
-    def test_each_side_is_a_file_of_its_own_on_the_meetings_clock(self):
-        far, near = self.join(self.segment(P, near=True), self.segment(0, far=True))
-        self.assertEqual(len(far), len(near))
-        self.assertAlmostEqual(len(far) / RATE, P + 4, delta=0.1)
-        self.assertGreater(peak(far, 0.5, 3.5), 1000)
-        self.assertEqual(peak(far, 4.5, P + 4), 0, "the others said nothing afterward")
-        self.assertEqual(peak(near, 0, P - 0.5), 0)
-        self.assertGreater(peak(near, P + 0.5, P + 3.5), 1000)
+    def test_each_side_is_a_file_of_its_own_and_both_are_of_one_length(self):
+        self.assertEqual(transcribe.RATE, 16000, "the rate recognizers take")
+        for talks in ({"far": True}, {"near": True}):
+            with self.subTest(talks):
+                sides = dict(zip(("far", "near"), self.split(self.segment(**talks))))
+                self.assertEqual(len(sides["far"]), len(sides["near"]))
+                self.assertAlmostEqual(len(sides["far"]) / RATE, 4, delta=0.1)
+                for side, sound in sides.items():
+                    if side in talks:
+                        self.assertGreater(peak(sound, 0.5, 3.5), 1000)
+                    else:
+                        self.assertEqual(peak(sound, 0, 4), 0)
 
-    def test_segments_that_follow_each_other_are_joined_without_a_seam(self):
-        """The second file is named a second after the first one's sound ends, as files
-        are; the third began four seconds after the second ended."""
-        far, _ = self.join(self.segment(0, far=True), self.segment(5, far=True),
-                           self.segment(12, far=True))
-        self.assertAlmostEqual(len(far) / RATE, 16, delta=0.1)
-        self.assertGreater(min(peak(far, at, at + 0.1) for at in (3.5, 3.9, 4.1, 4.5)), 1000)
-        self.assertEqual(peak(far, 8.5, 11.5), 0)
-        self.assertGreater(peak(far, 12.5, 15.5), 1000)
-
-    def test_a_recording_that_began_within_the_meeting_lies_at_its_own_time(self):
-        far, near = self.join(self.segment(120, far=True, near=True))
-        self.assertEqual((peak(far, 0, 119.5), peak(near, 0, 119.5)), (0, 0))
-        self.assertGreater(peak(far, 120.5, 123.5), 1000)
-        self.assertGreater(peak(near, 120.5, 123.5), 1000)
-
-    def test_a_segment_that_cannot_be_read_leaves_silence_and_the_rest_is_joined(self):
+    def test_a_segment_that_cannot_be_read_is_a_failure(self):
         broken = self.tmp / "broken.mkv"
         broken.write_bytes(b"not a Matroska file")
-        missing = {"path": str(self.tmp / "no-such-file.mkv"), "start": T0 + 2 * P}
-        far, _ = self.join(self.segment(0, far=True), {"path": str(broken), "start": T0 + P},
-                           missing, self.segment(3 * P, far=True))
-        self.assertEqual(peak(far, 4.5, 3 * P - 0.5), 0)
-        self.assertGreater(peak(far, 3 * P + 0.5, 3 * P + 3.5), 1000)
-        with self.assertRaises(transcribe.Failure) as caught:
-            transcribe.join([{"path": str(broken), "start": T0}, missing], T0, self.work)
-        self.assertIn("The sound of this recording could not be read", str(caught.exception))
+        for path in (broken, self.tmp / "no-such-file.mkv"):
+            with self.subTest(path.name), self.assertRaises(transcribe.Failure) as caught:
+                transcribe.split(path, self.work)
+            self.assertEqual(str(caught.exception),
+                             "The sound of this recording could not be read.")
 
     def test_a_file_that_is_a_script_for_ffmpeg_adds_no_sound(self):
         """A paired computer decides what bytes its segments hold. Left to find out what a
         file is, ffmpeg takes this one for a list of files and plays the recording that it
-        names a second time."""
-        real = self.segment(0, far=True)
+        names."""
+        real = self.segment(far=True)
         script = self.tmp / "script.mkv"
-        script.write_text(f"ffconcat version 1.0\nfile '{Path(real['path']).name}'\n",
-                          encoding="utf-8")
-        far, _ = self.join(real, {"path": str(script), "start": T0 + P})
-        self.assertGreater(peak(far, 0.5, 3.5), 1000)
-        self.assertAlmostEqual(len(far) / RATE, 4, delta=0.1)
+        script.write_text(f"ffconcat version 1.0\nfile '{real.name}'\n", encoding="utf-8")
         with self.assertRaises(transcribe.Failure):
-            transcribe.join([{"path": str(script), "start": T0}], T0, self.work)
+            transcribe.split(script, self.work)
 
     def test_every_program_that_reads_a_segment_is_told_what_kind_of_file_it_is(self):
         ran = []
@@ -211,7 +175,7 @@ class Joining(unittest.TestCase):
             return run(command)
 
         with mock.patch.object(engines, "run", noted):
-            self.join(self.segment(0, far=True))
+            self.split(self.segment(far=True))
         self.assertEqual([Path(command[0]).name for command in ran], ["ffprobe", "ffmpeg"])
         for command in ran:
             at = command.index("-i")
@@ -220,13 +184,13 @@ class Joining(unittest.TestCase):
             self.assertEqual(command.count("-i"), 1, "a segment is the one input of its run")
 
     def test_a_side_is_found_by_its_title_and_a_stream_without_one_is_the_far_side(self):
-        _, near = self.join(self.segment(0, far=True, titles=("near", "far")))
+        _, near = self.split(self.segment(far=True, titles=("near", "far")))
         self.assertGreater(peak(near, 0.5, 3.5), 1000)
         single = self.tmp / "single.mkv"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
                         "sine=frequency=440:sample_rate=48000", "-t", "4", "-c:a", "libopus",
                         "-ac", "1", str(single)], check=True)
-        far, near = self.join({"path": str(single), "start": T0})
+        far, near = self.split(single)
         self.assertGreater(peak(far, 0.5, 3.5), 1000)
         self.assertEqual((len(near), peak(near, 0, 4)), (len(far), 0))
 
@@ -246,11 +210,11 @@ class Joining(unittest.TestCase):
         self.assertEqual(transcribe.tools({"ffmpeg": str(named)}), (str(named), str(beside)))
 
     def test_a_missing_ffmpeg_or_ffprobe_is_said_plainly(self):
-        segment = self.segment(0, far=True)
+        segment = self.segment(far=True)
         for program in ("ffmpeg", "ffprobe"):
             with self.assertRaises(transcribe.Failure) as caught:
-                transcribe.join([segment], T0, self.work,
-                                **{program: str(self.tmp / "no-such-program")})
+                transcribe.split(segment, self.work,
+                                 **{program: str(self.tmp / "no-such-program")})
             self.assertIn("no-such-program was not found", str(caught.exception))
 
 

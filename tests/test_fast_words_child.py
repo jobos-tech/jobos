@@ -27,8 +27,8 @@ class Engine:
         return [{"start": 1.0, "end": 2.0, "text": f"on {Path(path).stem}"}]
 
 
-def joined(segments, start, work, ffmpeg, ffprobe):
-    """Stands for the joining of the sound, which needs ffmpeg: four seconds and a half of it on
+def split(path, work, ffmpeg, ffprobe):
+    """Stands for the reading of the sound, which needs ffmpeg: four seconds and a half of it on
     both sides."""
     paths = {side: Path(work) / f"{side}.wav" for side in transcribe.SIDES}
     for path in paths.values():
@@ -670,7 +670,7 @@ class ADamagedFile(Hearing):
     def start(self, command, **_):
         """The child does its work in this process, before anybody looks at it."""
         child = super().start(command)
-        with mock.patch.object(transcribe, "join", joined):
+        with mock.patch.object(transcribe, "split", split):
             child.returncode = transcribe.main([command[-1]])
         return child
 
@@ -723,16 +723,14 @@ class TheChildItself(unittest.TestCase):
         self.path = self.tmp / "sound.mkv"
         self.path.write_bytes(content("the sound", 200_000))
         self.sha256 = hashlib.sha256(self.path.read_bytes()).hexdigest()
-        self.joined = []
-        patch = mock.patch.object(transcribe, "join", self.join)
+        self.read = []
+        patch = mock.patch.object(transcribe, "split", self.split)
         patch.start()
         self.addCleanup(patch.stop)
 
-    def join(self, segments, start, work, ffmpeg, ffprobe):
-        [segment] = segments
-        self.joined.append((Path(segment["path"]), segment["start"] - start,
-                            Path(segment["path"]).read_bytes()))
-        return joined(segments, start, work, ffmpeg, ffprobe)
+    def split(self, path, work, ffmpeg, ffprobe):
+        self.read.append((path.parent, path.read_bytes()))
+        return split(path, work, ffmpeg, ffprobe)
 
     def task(self, **more):
         return {"path": str(self.path), "sha256": self.sha256, "settings": {},
@@ -743,8 +741,7 @@ class TheChildItself(unittest.TestCase):
             "turns": [{"start": 1.0, "end": 2.0, "side": "them", "text": "on far"},
                       {"start": 1.0, "end": 2.0, "side": "me", "text": "on near"}],
             "seconds": 4.5, "engine": "example", "model": None, "language": None})
-        [(path, after, data)] = self.joined
-        self.assertEqual((path.parent, after, data), (self.work, 0, self.path.read_bytes()))
+        self.assertEqual(self.read, [(self.work, self.path.read_bytes())])
 
     def test_no_other_bytes_are_heard_than_those_that_were_asked_for(self):
         """The archive can hold another delivery by then, or none."""
@@ -759,7 +756,7 @@ class TheChildItself(unittest.TestCase):
                 self.assertEqual(transcribe.main([str(task)]), 1)
                 self.assertEqual(files.read_json(self.work / "outcome.json"), {"error": reason})
                 self.assertFalse((self.work / "words.json").exists())
-        self.assertEqual(self.joined, [])
+        self.assertEqual(self.read, [])
 
 
 class WhereItStands(Hearing):

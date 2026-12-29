@@ -93,31 +93,22 @@ class WhereTheWordsLie(OfAMeeting):
         self.say(1, turn(5, 6, "here"))
         self.assertEqual([text for *_, text in self.told()], ["here"])
 
-    def test_a_files_words_lie_where_the_joined_sound_would_have_them(self):
-        """Right behind the sound before, but for a file whose name says that it began more than
-        three seconds later. What a file is named and how long it is differ by a second or two."""
+    def test_the_words_of_a_file_lie_where_the_file_began(self):
+        """Whatever the files before it hold: a little less or more than the time between them, or
+        much less."""
         client, begins = self.paired("desktop"), T0 + 100 * P
-        placed = [(0, 299.5), (300, 301.25), (601, 296.0), (900, 100.0), (1003, 60.0),
-                  (1200, 300.02), (1500, 10.0)]
-        lengths = {}
-        for start, seconds in placed:
+        lengths = {0: 299.5, 300: 302.2, 601: 296.0, 900: 100.0, 1003: 60.0, 1200: 300.02,
+                   1500: 10.0}
+        for start, seconds in lengths.items():
             name = self.deliver(client, begins + start, None, ring.AUDIO)
-            self.keep(self.store.segment(client.id, name), [turn(0, 1, name)], seconds=seconds)
-            lengths[name] = round(seconds * transcribe.RATE)
+            self.keep(self.store.segment(client.id, name), [turn(4.25, 5.5, name)],
+                      seconds=seconds)
         self.store.set_meetings("acme", client.id, 0, [
             {"start": begins, "end": begins + 6 * P, "sound": "0" * 64}])
-        meeting = self.store.meetings("acme", begins)[0]
-        by_file = {one["text"]: one["start"] for one
-                   in self.store.heard.transcript(meeting)["turns"]}
-        whole, reached = {}, None
-        for start, seconds in placed:           # as `transcribe.join` lays them
-            at = transcribe.placed(reached, start * transcribe.RATE)
-            name = ring.segment_name("a", begins + start)
-            whole[name] = round(begins + at / transcribe.RATE, 2)
-            reached = at + lengths[name]
-        self.assertEqual(by_file, whole)
-        self.assertEqual([round(at - begins, 2) for at in by_file.values()],
-                         [0, 299.5, 600.75, 900, 1000, 1200, 1500.02])
+        document = self.store.heard.transcript(self.store.meetings("acme", begins)[0])
+        self.assertEqual([(one["start"] - begins, one["end"] - begins)
+                          for one in document["turns"]],
+                         [(start + 4.25, start + 5.5) for start in lengths])
 
     def test_the_row_of_a_file_holds_nothing_of_the_files_beside_it(self):
         self.say(2, turn(0.5, 2, "in the morning."), turn(290, 299.5, "And then we"))
@@ -131,6 +122,61 @@ class WhereTheWordsLie(OfAMeeting):
         self.assertEqual(self.row(self.files[2]), alone)
         self.assertEqual([text for *_, text in self.told()],
                          ["in the morning.", "And then we go home."])
+
+
+class WhenAWordWasSaid(Words):
+    """Hours of twelve files each, which begin every five minutes and have a little less or more
+    sound than that. A word is said five seconds before the last one is over."""
+
+    LENGTHS = (299.3, 300.3, 301.0, 302.2)
+
+    def setUp(self):
+        super().setUp()
+        self.now, self.hours = T0 + 200 * P, {}
+        for number, seconds in enumerate(self.LENGTHS):
+            start = T0 + number * 30 * P
+            self.day(self.client, start, "qqqq" + 10 * "L" + 12 * "q")
+            self.hours[seconds] = start + 3 * P
+        self.watch.once()
+        self.assertEqual([(one["start"], one["end"]) for one in self.store.meetings("acme")],
+                         [(begins, begins + 12 * P) for begins in self.hours.values()])
+
+    def hears(self, start, seconds):
+        """Have a file of so many seconds be heard. Where it has less or more of them than the
+        time that it was recorded in, so does every part of it."""
+        said = (P - 5) * seconds / P
+        self.assertTrue(self.keep(
+            self.store.segment(self.client.id, ring.segment_name("a", start)),
+            [turn(said, said + 1, f"word {start}")], seconds=seconds))
+
+    def told(self, begins):
+        """When the transcript of the hour that `begins` then has the word of its last file, in
+        seconds from when it was said."""
+        [meeting] = [one for one in self.store.meetings("acme") if one["start"] == begins]
+        last = begins + 11 * P
+        [at] = [one["start"] for one in self.store.heard.transcript(meeting)["turns"]
+                if one["text"] == f"word {last}"]
+        return round(at - (last + P - 5), 2)
+
+    def test_it_is_told_as_exactly_as_its_own_file_goes_and_no_other_file_moves_it(self):
+        for seconds, begins in self.hours.items():
+            with self.subTest(seconds=seconds):
+                late, replaced, goes = (begins + number * P for number in (2, 5, 8))
+                for number in range(12):
+                    if begins + number * P != late:
+                        self.hears(begins + number * P, seconds)
+                told = self.told(begins)
+                self.assertLessEqual(abs(told), abs(seconds - P))
+                self.hears(late, seconds)
+                self.assertEqual(self.told(begins), told, "a file that comes late")
+                self.deliver(self.client, replaced, None, ring.AUDIO, 200)
+                self.assertEqual(self.told(begins), told, "one of which other bytes came")
+                self.hears(replaced, 120.0)
+                self.assertEqual(self.told(begins), told, "and which is shorter now")
+                self.delete(goes + 10, goes + 20)
+                self.assertIsNone(self.store.segment(self.client.id,
+                                                     ring.segment_name("a", goes)))
+                self.assertEqual(self.told(begins), told, "one that was deleted")
 
 
 class TheBorderOfTwoFiles(OfAMeeting):
@@ -150,6 +196,18 @@ class TheBorderOfTwoFiles(OfAMeeting):
                 self.say(1, turn(begins, 5, "two"))
                 self.assertEqual([text for *_, text in self.told()],
                                  ["one two"] if joined else ["one", "two"])
+
+    def test_a_file_can_have_up_to_three_seconds_less_sound_than_the_time_to_the_next(self):
+        """A sentence goes on over the border all the same, and the two seconds count from the end
+        of the sound."""
+        for seconds, ends, joined in ((299.3, 299.3, True), (299.3, 297.3, True),
+                                      (299.3, 297.29, False), (297.0, 297.0, True),
+                                      (296.99, 296.99, False)):
+            with self.subTest(seconds=seconds, ends=ends):
+                self.say(0, turn(290, ends, "one"), seconds=seconds)
+                self.say(1, turn(0, 5, "two"))
+                self.assertEqual(self.told(), [(290, 305, "them", "one two")] if joined else [
+                    (290, ends, "them", "one"), (300, 305, "them", "two")])
 
     def test_what_the_other_side_says_there_stays_with_the_other_side(self):
         self.say(0, turn(295, 299.5, "And you?"))
@@ -173,8 +231,7 @@ class TheBorderOfTwoFiles(OfAMeeting):
             "before the hole", "behind the hole", "before the pause", "behind the pause"])
 
     def test_a_short_file_that_failed_joins_nothing_either(self):
-        """The sound behind it lies right behind that before it, since less than three seconds are
-        between the two."""
+        """Less than three seconds are between the sound before it and that behind it."""
         client, begins = self.paired("desktop"), T0 + 100 * P
         found = {}
         for start in (0, 100, 102):
@@ -187,15 +244,35 @@ class TheBorderOfTwoFiles(OfAMeeting):
         self.store.heard.failed(found[100], "It could not be read.")
         document = self.store.heard.transcript(self.store.meetings("acme", begins)[0])
         self.assertEqual([(one["start"] - begins, one["text"]) for one in document["turns"]],
-                         [(98, "one"), (100, "two")])
+                         [(98, "one"), (102, "two")])
 
     def test_words_that_two_overlapping_files_both_hold_are_given_once(self):
         """The first file goes on for two seconds behind the second in the name of the next."""
         self.say(0, turn(290, 301.5, "So we send it on Monday, all of it."), seconds=302.0)
         self.say(1, turn(0, 4, "on monday all of it  And then?"), turn(6, 7, "On Monday."))
         self.assertEqual(self.told(), [
-            (290, 306, "them", "So we send it on Monday, all of it. And then?"),
-            (308, 309, "them", "On Monday.")])
+            (290, 304, "them", "So we send it on Monday, all of it. And then?"),
+            (306, 307, "them", "On Monday.")])
+
+    def test_the_turns_of_two_files_that_overlap_come_in_the_order_of_time(self):
+        """The second file begins while the first one still has two seconds to go."""
+        self.say(0, turn(290, 299, "Is that all?"), turn(301.5, 302, "I see.", "me"),
+                 seconds=302.2)
+        self.say(1, turn(0.5, 1.25, "It is."), turn(3, 4, "Fine.", "me"))
+        self.assertEqual(self.told(), [
+            (290, 299, "them", "Is that all?"), (300.5, 301.25, "them", "It is."),
+            (301.5, 302, "me", "I see."), (303, 304, "me", "Fine.")])
+
+    def test_a_sentence_ends_no_earlier_than_either_of_its_pieces(self):
+        """And the two seconds count from the end of the sound, also where the next file has begun
+        by then."""
+        for ends, joined in ((302.1, True), (300.2, True), (300.19, False)):
+            with self.subTest(ends=ends):
+                self.say(0, turn(290, ends, "So we go"), seconds=302.2)
+                self.say(1, turn(0.1, 0.9, "home."))
+                self.assertEqual(self.told(), [
+                    (290, max(ends, 300.9), "them", "So we go home.")] if joined else [
+                    (290, ends, "them", "So we go"), (300.1, 300.9, "them", "home.")])
 
     def test_words_that_both_hold_are_found_across_pieces_and_a_piece_can_go_whole(self):
         self.say(0, turn(290, 300.5, "It is late. So"), turn(300.6, 301, "we go."), seconds=302.0)

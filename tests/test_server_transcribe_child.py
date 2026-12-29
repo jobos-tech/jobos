@@ -381,7 +381,7 @@ class NotLoaded(unittest.TestCase):
             "settings": {}, "work": str(work)}), encoding="utf-8")
         sound = {side: work / f"{side}.wav" for side in transcribe.SIDES}
         printed = io.StringIO()
-        with mock.patch.object(transcribe, "join", return_value=sound), \
+        with mock.patch.object(transcribe, "split", return_value=sound), \
                 contextlib.redirect_stderr(printed):
             self.assertEqual(transcribe.main([str(task)]), 1)
         self.assertEqual(json.loads((work / "outcome.json").read_text(encoding="utf-8")),

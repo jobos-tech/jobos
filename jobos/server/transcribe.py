@@ -4,7 +4,7 @@ A sound segment holds the far side (what the computer played: the other people) 
 side (the microphone: the person) as two streams, so who spoke does not have to be guessed.
 Each segment of a meeting is heard by itself, when it has arrived:
 
-1. `join` writes each side as a mono WAV file at 16 kHz, which is what recognizers take.
+1. `split` writes each side as a mono WAV file at 16 kHz, which is what recognizers take.
 2. An engine (`jobos.server.engines`) says what it hears in each of the two files.
 3. `audible` drops what was heard where there is no sound: a recognizer writes words over
    silence, and a segment can begin and end with some.
@@ -61,12 +61,6 @@ log = logging.getLogger("jobos.server")
 
 RATE = 16000
 """Samples a second in the sound that is handed to a recognizer."""
-
-GAP_SECONDS = 3.0
-"""Segments are joined end to end unless the next one begins more than this much later than
-the sound has reached: then it is laid where its name says, and what lies between is
-silence. Files that follow each other differ from their names by a second or two, and
-joining them by name would cut words at every join."""
 
 SILENT_PEAK = 1
 """The largest sample, in steps of 16-bit sound, at or below which a stretch holds no sound.
@@ -260,21 +254,7 @@ def shown(store: Store, root: Path | str, job: str, identifier: str,
             "turns": document.get("turns") or [], "missing": document.get("missing") or []}
 
 
-# Joining the sound
-
-def placed(reached: int | None, due: int) -> int:
-    """The sample at which a segment's sound begins, given the sample the sound before it
-    `reached` and the one at which the segment is `due` by its name.
-
-    The first segment lies where it is due. A later one follows the sound before it without
-    a seam, unless it is due more than `GAP_SECONDS` after that: then nothing was recorded
-    in between, and it lies where it is due. Measuring against what the sound has reached,
-    and not against the segment before alone, keeps small differences from adding up.
-    """
-    if reached is None or due - reached > GAP_SECONDS * RATE:
-        return due
-    return reached
-
+# The sound of a segment
 
 def _streams(path: str, ffprobe: str) -> dict[str, int]:
     """The stream of each side in a sound segment, `{"far": index, "near": index}`. A side
@@ -320,54 +300,39 @@ def _silence(out: wave.Wave_write, samples: int) -> None:
         samples -= count
 
 
-def join(segments: list[dict], start: int, work: Path | str, ffmpeg: str = "ffmpeg",
-         ffprobe: str = "ffprobe") -> dict[str, Path]:
-    """Write the two sides of a meeting's sound into `work`, `far.wav` and `near.wav`: mono,
-    16 kHz, both on one clock that begins at `start`. Returns their paths.
+def split(path: Path | str, work: Path | str, ffmpeg: str = "ffmpeg",
+          ffprobe: str = "ffprobe") -> dict[str, Path]:
+    """Write the two sides of a sound segment into `work`, `far.wav` and `near.wav`: mono, 16 kHz.
+    Returns their paths. Raises `Failure` where there is no sound that could be read.
 
-    `segments` are the meeting's sound segments, `path` and `start` of each. Each is decoded
-    by itself, so one that its writer could not close (it has no length in its header) is
-    read to its last packet, and one that cannot be read at all leaves silence where it
-    would lie and does not end the join. `placed` says where each one's sound begins. A side
-    that a segment lacks, or has less of, is silent there, so the two files stay in step.
+    A segment that its writer could not close (it has no length in its header) is read to its last
+    packet. A side that the segment lacks, or has less of, is silent there, so the two files are of
+    one length and a moment has the same place in both.
 
-    No list of the segments is written for ffmpeg to follow. Each file is the one input of
-    a run of its own and is read as Matroska and nothing else (`archive.ffmpeg_input`), so
-    what a file holds cannot make ffmpeg open another one.
+    The segment is read as Matroska and nothing else (`archive.ffmpeg_input`), so what it holds
+    cannot make ffmpeg open another file.
     """
     work = Path(work)
-    paths = {side: work / f"{side}.wav" for side in SIDES}
-    out = {}
-    for side, path in paths.items():
-        out[side] = wave.open(str(path), "wb")
-        out[side].setnchannels(1)
-        out[side].setsampwidth(2)
-        out[side].setframerate(RATE)
-    reached = None
-    try:
-        for segment in sorted(segments, key=lambda one: one["start"]):
-            streams = _streams(segment["path"], ffprobe)
-            raw = _decode(segment["path"], streams, work, ffmpeg) if streams else {}
-            samples = max((path.stat().st_size // 2 for path in raw.values()), default=0)
-            if samples:
-                begins = placed(reached, round((segment["start"] - start) * RATE))
-                for side, wav in out.items():
-                    _silence(wav, begins - (reached or 0))
-                    written = 0
-                    if side in raw:
-                        with open(raw[side], "rb") as source:
-                            for block in iter(lambda: source.read(2 * _BLOCK), b""):
-                                wav.writeframesraw(block[:len(block) // 2 * 2])
-                                written += len(block) // 2
-                    _silence(wav, samples - written)
-                reached = begins + samples
-            for path in raw.values():
-                files.remove(path)
-    finally:
-        for wav in out.values():
-            wav.close()
-    if reached is None:
+    streams = _streams(str(path), ffprobe)
+    raw = _decode(str(path), streams, work, ffmpeg) if streams else {}
+    samples = max((one.stat().st_size // 2 for one in raw.values()), default=0)
+    if not samples:
         raise Failure("The sound of this recording could not be read.")
+    paths = {side: work / f"{side}.wav" for side in SIDES}
+    for side, target in paths.items():
+        with wave.open(str(target), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(RATE)
+            written = 0
+            if side in raw:
+                with open(raw[side], "rb") as source:
+                    for block in iter(lambda: source.read(2 * _BLOCK), b""):
+                        out.writeframesraw(block[:len(block) // 2 * 2])
+                        written += len(block) // 2
+            _silence(out, samples - written)
+    for one in raw.values():
+        files.remove(one)
     return paths
 
 
@@ -461,7 +426,7 @@ def make(task: dict, engine=None) -> dict:
             raise Failure(missing)
     work = Path(task["work"])
     own = _own(task["path"], task["sha256"], work)
-    sound = join([{"path": str(own), "start": 0}], 0, work, *tools(settings))
+    sound = split(own, work, *tools(settings))
     language, words = engines.language(settings), engines.words(settings)
     heard = {}
     for side in SIDES:

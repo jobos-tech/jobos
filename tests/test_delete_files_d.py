@@ -74,7 +74,7 @@ class AFailedTranscript(Case):
         if "jobos.server.transcribe" not in command:
             return self.started(command, **options)
         sound = {side: self.tmp / f"{side}.wav" for side in transcribe.SIDES}
-        with mock.patch.object(transcribe, "join", lambda *_: sound), \
+        with mock.patch.object(transcribe, "split", lambda *_: sound), \
                 contextlib.redirect_stderr(io.StringIO()):
             return Child(transcribe.main([command[-1]]))
 
