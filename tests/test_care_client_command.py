@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import shutil
 import unittest
 from datetime import date, datetime, timedelta
 from unittest import mock
@@ -389,6 +390,48 @@ class WithoutARecorder(Deletes):
             "This computer has no recording of that time, and it is not paired with a server that "
             "could have one. Nothing is to be deleted.\n"), ""))
         self.assertIsNone(self.question)
+
+    def finds_none(self, first, last):
+        """What the command says where the ring holds no recording at all."""
+        line = " ".join(["jobos client delete --from", datetime.fromtimestamp(first).isoformat(),
+                         "--to", datetime.fromtimestamp(last).isoformat()])
+        return (1, "", (
+            f"jobos: nothing was deleted. There is no recording at all in {self.root}, and this "
+            "computer is not paired with a server that could have one. If its recordings lie on a "
+            "disk that is not connected, they are still there, and nothing was written down to "
+            f"delete them later. Connect the disk and run: {line}\n")), line
+
+    def test_without_a_pairing_an_empty_ring_can_be_a_disk_that_is_away(self):
+        """The recordings would be sent once the computer is paired again. The line that is named
+        deletes what was asked for, also where `--last` counted from another moment."""
+        pairing.clear(self.dirs)
+        disk = self.root.with_name("disk")
+        self.root.rename(disk)
+        self.root.mkdir()                                   # the empty directory in its place
+        said, line = self.finds_none(NOW - 600, NOW)
+        self.assertEqual(self.delete("--last", "10m"), said)
+        self.assertIsNone(self.question)
+        self.assertEqual(deletions.entries(self.dirs), [])
+        self.root.rmdir()
+        disk.rename(self.root)
+        self.clock.now += 3600
+        self.assertEqual(self.delete(*line.split()[3:])[0], 0)
+        self.assertEqual(self.in_the_ring(), self.before)
+
+    def test_it_names_the_time_that_was_asked_for_in_every_form(self):
+        pairing.clear(self.dirs)
+        for name in self.in_the_ring():
+            files.remove(self.root / name)
+        self.recorder_says("stopped")                       # a file that is no recording
+        for words, first, last in ((("--from", str(T0)), T0, NOW),
+                                   (("--from", str(T0), "--to", str(T0 + 60)), T0, T0 + 60)):
+            with self.subTest(words):
+                self.assertEqual(self.delete(*words), self.finds_none(first, last)[0])
+
+    def test_so_it_is_where_nothing_was_ever_recorded(self):
+        pairing.clear(self.dirs)
+        shutil.rmtree(self.root)
+        self.assertEqual(self.delete("--last", "10m"), self.finds_none(NOW - 600, NOW)[0])
 
     def test_a_paired_computer_without_a_recording_of_that_time_asks_its_server(self):
         for name in self.within:

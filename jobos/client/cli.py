@@ -276,6 +276,18 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
     beyond = deletions.out_of_reach(dirs, first, last)
     lost = pairing.ring_unknown(dirs) is not None
     if known is None and not found and not beyond and not lost:
+        at = pairing.ring_dir(dirs)
+        if not ring.list_segments(at):
+            # So it looks as well while the disk of the recordings is away. The deletion is not
+            # written down for its return: nobody has been told what it would take, and a mistyped
+            # day would take what the disk brings back. A `--last` would name another time then.
+            begin, end = (datetime.fromtimestamp(one).isoformat() for one in (first, last or now))
+            print(f"jobos: nothing was deleted. There is no recording at all in {at}, and this "
+                  "computer is not paired with a server that could have one. If its recordings "
+                  "lie on a disk that is not connected, they are still there, and nothing was "
+                  "written down to delete them later. Connect the disk and run: jobos client "
+                  f"delete --from {begin} --to {end}", file=sys.stderr)
+            return 1
         print("This computer has no recording of that time, and it is not paired with a server "
               "that could have one. Nothing is to be deleted.")
         return 0
