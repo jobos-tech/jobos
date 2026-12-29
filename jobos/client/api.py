@@ -6,7 +6,7 @@ import http.client
 import json
 import socket
 import sys
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote, urlsplit
 
 import jobos
@@ -64,6 +64,10 @@ class Api:
         self._port = url.port
         self._prefix = url.path.rstrip("/")
         self._connection: http.client.HTTPConnection | None = None
+        self.last_call: Callable[[], dict | None] = lambda: None
+        """Says what this computer knows of its last call (`run.last_call`). Every request of a
+        delivery takes that along, so that the server knows of the end of a call with its last
+        words and not only with the next report."""
 
     def close(self) -> None:
         if self._connection is not None:
@@ -124,12 +128,12 @@ class Api:
         request, because any of them may be the one that completes the segment.
         """
         return self._ask("PUT", f"/v1/segments/{name}", b"", _delivery(
-            f"bytes */{total}", sha256, ended))
+            f"bytes */{total}", sha256, ended, self.last_call()))
 
     def upload_piece(self, name: str, sha256: str, total: int, first: int, data: bytes,
                      ended: int | None = None) -> dict:
         return self._ask("PUT", f"/v1/segments/{name}", data, _delivery(
-            f"bytes {first}-{first + len(data) - 1}/{total}", sha256, ended))
+            f"bytes {first}-{first + len(data) - 1}/{total}", sha256, ended, self.last_call()))
 
     def delete(self, identifier: str, first: int, last: int) -> dict:
         """Have the server delete what this computer delivered from the second `first` up to and
@@ -199,11 +203,14 @@ class Api:
         return response.status, data
 
 
-def _delivery(content_range: str, sha256: str, ended: int | None) -> dict[str, str]:
+def _delivery(content_range: str, sha256: str, ended: int | None,
+              call: dict | None) -> dict[str, str]:
     """The headers of one request of a segment's delivery."""
     headers = {"Content-Range": content_range, "X-JobOS-SHA256": sha256}
     if ended is not None:
         headers["X-JobOS-Ended"] = str(int(ended))
+    if call is not None:
+        headers["X-JobOS-Call"] = json.dumps(call)
     return headers
 
 

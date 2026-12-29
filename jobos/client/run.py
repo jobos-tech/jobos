@@ -270,6 +270,9 @@ def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
     since = _ours(dirs)
     segments = [segment for segment in ring.list_segments(pairing.ring_dir(dirs))
                 if segment.start >= since]
+    recorder = files.read_json(pairing.recorder_dir(dirs) / "status.json")
+    if isinstance(recorder, dict):
+        recorder.pop("call", None)      # it can be older than this pairing, or than the recorder
     return {
         "client": {"version": jobos.__version__, "system": system_name()},
         "paused": pairing.is_paused(dirs),
@@ -280,8 +283,31 @@ def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
             "newest": segments[-1].start if segments else None,
         },
         "waiting": last.waiting if last is not None else None,
-        "recorder": files.read_json(pairing.recorder_dir(dirs) / "status.json"),
+        "call": last_call(dirs),
+        "recorder": recorder,
     }
+
+
+def last_call(dirs: paths.Dirs) -> dict | None:
+    """What the recorder knows of the last call at this computer, as its status has it
+    (`calls.Calls.report`): `since` when, and when it `ended`. None where it knows of none, where
+    the call was under an earlier pairing, and where one went on for a recorder that no longer
+    runs."""
+    from jobos.client import describe       # which uses this module itself
+    from jobos.client.recorder import supervisor
+
+    where = pairing.recorder_dir(dirs)
+    try:
+        status = files.read_json(where / "status.json")
+    except OSError:
+        return None
+    call = status.get("call") if isinstance(status, dict) else None
+    if not isinstance(call, dict) or not call.get("since") or call["since"] < _ours(dirs):
+        return None
+    if (call.get("ended") is None
+            and not describe.runs(status, time.time(), supervisor.claimed(where))):
+        return None
+    return call
 
 
 def _ours(dirs: paths.Dirs) -> int:
@@ -509,9 +535,11 @@ def _stopped_for_a_pause(dirs: paths.Dirs) -> Iterator[dict]:
 def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
     """What delivers this computer's ring to the server behind `api`: every pass is one of its.
     None sends what a deletion covers or what was recorded under an earlier pairing, and none takes
-    anything out of a ring that is kept as it is (`ring_kept`)."""
+    anything out of a ring that is kept as it is (`ring_kept`). With each recording goes what is
+    known of the last call (`last_call`)."""
     from jobos.client import deletions      # which uses this module itself
 
+    api.last_call = lambda: last_call(dirs)
     return Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs), ffprobe=_ffprobe,
                     since=lambda: _since(dirs, api),
                     aside=_sets_aside(dirs),

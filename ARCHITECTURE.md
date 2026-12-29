@@ -2255,12 +2255,19 @@ nothing of it. A record is due when all of this holds:
 |---|---|---|
 | The words are there | each segment of the meeting was heard or has failed for good, and one at least was heard | what was decided can be in the segment that waits |
 | The person took part | the near side has at least 10 words | a video that is played looks like a meeting. It is a guess, and who only listened gets the record from the daily pass |
-| The meeting seems to be over | nobody said a word in the last 30 seconds of its sound, or its mark is gone | the mark goes ten minutes and more after the last word. A stretch that is missing or could not be heard is no silence |
+| The call is over | its computer says when it ended, and the sound that was heard goes up to then | the program in which one talks lets go of the microphone at the end, and the computer sees it. The person's words up to then count |
+| Or the meeting seems to be over, where the computer says nothing of a call in its time | nobody said a word in the last 300 seconds of its sound, or its mark is gone | the mark goes ten minutes and more after the last word. A stretch that is missing or could not be heard is no silence |
 | It is news | the meeting has no current record, and its sound ended within the last 24 hours | after an absence the older ones are left to the daily pass |
 
-People pause for longer than that, so the first message can come while the meeting goes on. A second
-one is due once the mark is gone, where the others have said at least 100 words since. There is
-never a third.
+Nothing is due of a time in which a call goes on, as its computer says. That holds for three minutes
+after its last report, because a computer can go off in the middle of a call.
+
+In 189 meetings of ten minutes and more, 46 of a hundred had a silence of 30 seconds before their
+end, and 5 had one of five minutes. So where silence decides, the first message can come while the
+meeting goes on. A second one is due once the mark is gone, where the others have said at least 100
+words since. There is never a third. Calls that follow each other closely are one meeting for the
+server. There each call that ends has a message, where the others have said at least 100 words since
+the last one, and however many there were.
 
 The transaction that chooses the meeting notes in the table `handouts` that it is handed out. So two
 agents that ask at the same moment never get the same one, also where two processes have the records

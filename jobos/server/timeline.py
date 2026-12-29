@@ -7,6 +7,7 @@ is nothing that could disagree with the recordings.
 from __future__ import annotations
 
 import itertools
+import json
 import math
 import subprocess
 import time
@@ -138,6 +139,37 @@ def state(status: object, age: float | None) -> str | None:
         return "paused"
     gate = _part(recorder, "capture").get("gate")
     return gate if isinstance(gate, str) else None
+
+
+def call(said: object) -> dict | None:
+    """What a computer says of its last call, in whole seconds since 1970: `since` when it goes on
+    or went on, and when it `ended`, None while it goes on. None where it says nothing of one, or
+    nothing that can be true."""
+    if not isinstance(said, dict):
+        return None
+    since, ended = said.get("since"), said.get("ended")
+    if not all(type(at) is int and 0 <= at < 10 ** END_DIGITS
+               for at in ((since,) if ended is None else (since, ended))):
+        return None
+    return {"since": since, "ended": ended} if ended is None or since <= ended else None
+
+
+def reported_call(said: str | None) -> dict | None:
+    """The same (`call`) from the text of a request's header, which has it as JSON."""
+    try:
+        return call(json.loads(said or "null"))
+    except (ValueError, RecursionError):
+        return None
+
+
+def last_call(status: object, age: float | None) -> dict | None:
+    """The last call of a computer (`call`), by its last report `status`, which came `age` seconds
+    ago. None where nobody knows of one. That it goes on is known for `SILENT_SECONDS`, because a
+    computer can go off or offline in the middle of it. That it ended stays true."""
+    found = call(status.get("call")) if isinstance(status, dict) else None
+    if found and found["ended"] is None and (age is None or age > SILENT_SECONDS):
+        return None
+    return found
 
 
 def stretches(store: Store, job: str, start: int | None = None,

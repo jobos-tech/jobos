@@ -39,8 +39,8 @@ TALK = [file(0, turn(0, 200, "Good morning. " * 50), turn(210, 220, TEN, "me")),
         file(1, turn(0, 299, "So this is the plan."))]
 """The beginning of a meeting, in which the person has said just enough."""
 
-LAST = file(2, turn(0, 200, "That is all."), turn(205, 210, "Goodbye.", "me"))
-"""The file that it ends with: ninety seconds of silence."""
+LAST = file(2)
+"""The file that it ends with: five minutes of silence."""
 
 END = T0 + 3 * P
 
@@ -65,16 +65,16 @@ class TheRule(unittest.TestCase):
                 self.assertIs(self.due(files, **(given[0] if given else {})), wanted)
 
     def test_a_record_is_due_when_both_sides_have_been_silent_at_the_end_of_the_sound(self):
-        over = {"open": False}
+        over, rest = {"open": False}, file(3, seconds=270.0)
         self.holds(
             ("the usual end of a call", True, [*TALK, LAST]),
-            ("thirty seconds after the last word of the others", True,
-             [*TALK, file(2, turn(0, 270, "That is all."))]),
-            ("a little less", False, [*TALK, file(2, turn(0, 270.01, "That is all."))]),
-            ("thirty seconds after the last word of the person", True,
-             [*TALK, file(2, turn(0, 100, "That is all."), turn(260, 270, "Yes.", "me"))]),
+            ("five minutes after the last word of the others", True,
+             [*TALK, file(2, turn(0, 270, "That is all.")), rest]),
+            ("a little less", False, [*TALK, file(2, turn(0, 270.01, "That is all.")), rest]),
+            ("five minutes after the last word of the person", True,
+             [*TALK, file(2, turn(0, 100, "That is all."), turn(260, 270, "Yes.", "me")), rest]),
             ("the last of two turns counts, whichever is given first", False,
-             [*TALK, file(2, turn(260, 270.01, "Yes.", "me"), turn(0, 100, "That is all."))]),
+             [*TALK, file(2, turn(260, 270.01, "Yes.", "me"), turn(0, 100, "That is all.")), rest]),
             ("somebody speaks at the end, and the mark has gone", True,
              [*TALK, file(2, turn(0, 299, "That is all."))], over))
 
@@ -83,40 +83,40 @@ class TheRule(unittest.TestCase):
                     [*TALK, file(2, turn(0, 1, "Bye.")), file(3, turn(0, 299, TEN, "me"))]))
 
     def test_the_silence_reaches_back_into_the_file_before_a_short_one(self):
-        def short(ends, late=0, seconds=20.0, before=300.0):
+        def short(ends, late=0, seconds=290.0, before=300.0):
             return [*TALK, file(2, turn(0, ends, "That is all."), seconds=before),
                     file(3, seconds=seconds, late=late)]
 
         self.holds(
-            ("twenty seconds, and ten before them", True, short(290)),
+            ("ten seconds less than five minutes, and ten before them", True, short(290)),
             ("a little less", False, short(290.01)),
-            ("thirty by itself, and somebody speaks up to its beginning", True,
-             short(300, seconds=30.0)),
-            ("a little less", False, short(300, seconds=29.99)),
+            ("five minutes by itself, and somebody speaks up to its beginning", True,
+             short(300, seconds=300.0)),
+            ("a little less", False, short(300, seconds=299.99)),
             ("three seconds lie between the two, as between two files of a recorder", True,
              short(287, before=297.0)),
             ("more than that is a stretch that is missing", False, short(200, before=296.9)),
-            ("the two share some seconds", True, short(290, late=-15, seconds=35.0)),
+            ("the two share some seconds", True, short(290, late=-15, seconds=305.0)),
             ("over three files", True, [
                 *TALK, file(2, turn(0, 280, "That is all."), seconds=280.0),
-                file(2, seconds=11.0, late=280), file(2, seconds=19.0, late=291)]),
+                file(2, seconds=11.0, late=280), file(2, seconds=289.0, late=291)]),
             ("a little less", False, [
                 *TALK, file(2, turn(0, 280, "That is all."), seconds=280.0),
-                file(2, seconds=11.0, late=280), file(2, seconds=18.99, late=291)]))
+                file(2, seconds=11.0, late=280), file(2, seconds=288.99, late=291)]))
 
     def test_the_sound_goes_as_far_as_the_furthest_of_the_files(self):
         """A second recorder was started beside the first for a moment."""
         def beside(ends, **more):
-            return [*TALK, file(2, turn(0, ends, "That is all.")), {
+            return [*TALK, file(2, turn(0, ends, "That is all."), seconds=570.0), {
                 **file(2, seconds=1.0, late=100), **more}]
 
         self.holds(
-            ("thirty seconds after the last word", True, beside(270)),
+            ("five minutes after the last word", True, beside(270)),
             ("a little less", False, beside(270.01)),
             ("the short one has failed", True, beside(270, heard=False, tries=hearing.TRIES,
                                                       turns=None, ended=T0 + 2 * P + 101)))
-        self.assertIs(self.due(beside(270), after=24 * HOUR - 100), True)
-        self.assertIs(self.due(beside(270), after=24 * HOUR - 99), False)
+        self.assertIs(self.due(beside(270), after=24 * HOUR + 170), True)
+        self.assertIs(self.due(beside(270), after=24 * HOUR + 171), False)
 
     def test_a_missing_or_failed_last_file_is_no_silence(self):
         silent = [*TALK, file(2)]
@@ -124,11 +124,11 @@ class TheRule(unittest.TestCase):
             ("a silent file", True, silent),
             ("one behind it has failed", False, [*silent, failed(3)]),
             ("and the mark has gone", True, [*silent, failed(3)], {"open": False}),
-            ("a failed one lies before twenty silent seconds", False,
-             [*TALK, failed(2), file(3, seconds=29.9)]),
-            ("a failed one lies before thirty", True, [*TALK, failed(2), file(3, seconds=30.0)]),
-            ("nothing is there before twenty silent seconds", False,
-             [*TALK, file(3, seconds=29.9)]))
+            ("a failed one lies before less than five silent minutes", False,
+             [*TALK, failed(2), file(3, seconds=299.9)]),
+            ("a failed one lies before five", True, [*TALK, failed(2), file(3)]),
+            ("nothing is there before less than five silent minutes", False,
+             [*TALK, file(3, seconds=299.9)]))
 
     def test_a_meeting_of_which_a_file_is_still_to_be_heard_is_not_due(self):
         for open in (True, False):
@@ -141,19 +141,21 @@ class TheRule(unittest.TestCase):
                 ("all have failed for good", False, [failed(0), failed(1)], {"open": open}))
 
     def test_a_video_without_a_word_of_the_person_is_never_handed_out(self):
-        def person(text, *others):
-            return [file(0, turn(0, 200, "word " * 200), turn(210, 220, text, "me"), *others)]
+        def person(text, *later):
+            return [file(0, turn(0, 200, "word " * 200), turn(210, 220, text, "me")),
+                    file(1, *later), file(2)]
 
         for open in (True, False):
             self.holds(
-                ("a video", False, [file(0, turn(0, 200, "word " * 200))], {"open": open}),
+                ("a video", False, [file(0, turn(0, 200, "word " * 200)), file(1)],
+                 {"open": open}),
                 ("ten words", True, person(TEN), {"open": open}),
                 ("nine words", False, person(TEN.partition(" ")[2]), {"open": open}),
                 ("signs are no words", False,
                  person("One two three four five six seven eight nine ... - ?"), {"open": open}),
                 ("five words in each of two files", True,
-                 person("One two three four five.")
-                 + [file(1, turn(1, 2, "One two three four five.", "me"))], {"open": open}),
+                 person("One two three four five.",
+                        turn(1, 2, "One two three four five.", "me")), {"open": open}),
                 ("somebody who writes without spaces", True, person("はい、金曜日に新しい計画を送ります。"),
                  {"open": open}))
 
@@ -164,7 +166,7 @@ class TheRule(unittest.TestCase):
 
     def test_a_meeting_of_the_day_before_yesterday_is_left_to_the_daily_pass(self):
         """The sound of it ends at the end of its last file, and not with that file's period."""
-        short = [*TALK, file(2, turn(0, 100, "That is all."), seconds=200.0)]
+        short = [TALK[0], file(1, turn(0, 200, "That is all.")), file(2, seconds=200.0)]
         for open in (True, False):
             for told in ((), [message(T0 - 1)]):
                 files = [*short[:-1], file(2, said(100), seconds=200.0)] if told else short
@@ -210,8 +212,9 @@ class TheRule(unittest.TestCase):
 class TheNumbers(unittest.TestCase):
     def test_they_are_those_that_were_decided(self):
         self.assertEqual((records.TOOK_PART, records.SILENCE_SECONDS, records.MORE_WORDS,
-                          records.RECENT), (10, 30, 100, 24 * HOUR))
-        self.assertLess(records.SILENCE_SECONDS, ring.PERIOD)
+                          records.RECENT), (10, 300, 100, 24 * HOUR))
+        # A meeting goes on for one period behind the last one in which somebody spoke.
+        self.assertLessEqual(records.SILENCE_SECONDS, ring.PERIOD)
 
 
 class WhereTheWordsLie(unittest.TestCase):

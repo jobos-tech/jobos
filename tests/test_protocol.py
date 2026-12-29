@@ -66,6 +66,8 @@ NUMBERS = [
     ("no more than 10 seconds after that stretch ends", timeline.LATE_SECONDS, 10),
     ("reports every 60 seconds", client_run.REPORT_EVERY, 60),
     ("the report is more than three minutes old", timeline.SILENT_SECONDS, 180),
+    ("which a report says for three minutes", timeline.SILENT_SECONDS, 180),
+    ("in at most twelve digits", timeline.END_DIGITS, 12),
     ("sends pieces of 4 MiB", uploader.PIECE, 4 * 1024 ** 2),
     ("waits 15, 30, 60 and 120 seconds after failures that follow each other, and 300 seconds "
      "from then on", client_run._WAITS, (15, 30, 60, 120, 300)),

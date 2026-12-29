@@ -207,9 +207,10 @@ class WhatIsDue(Handed):
 
     def test_nothing_is_handed_out_while_somebody_speaks(self):
         self.goes_on()
-        self.say(5, turn(1, 270.01, "So we go on."))
+        self.say(4, turn(1, 270.01, "So we go on."))
+        self.say(5, seconds=270.0)
         self.assertIsNone(self.given())
-        self.say(5, turn(1, 270, "So we go on."))
+        self.say(4, turn(1, 270, "So we go on."))
         self.assertEqual(self.given(), self.meeting()["id"])
 
     def test_nothing_is_handed_out_of_which_a_file_waits(self):

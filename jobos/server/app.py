@@ -197,7 +197,10 @@ stands; `bytes <first>-<last>/<total>` adds a piece, which must start where the 
 The answer says how much is `received` and whether the segment is `complete`. A request may
 also carry `X-JobOS-Ended`, the moment the recording in the file ended, in whole seconds since
 1970: it is kept as the end of the recording when it can be true of a segment of that name,
-and left out of the records otherwise. The delivery succeeds either way.
+and left out of the records otherwise. The delivery succeeds either way. So it does with
+`X-JobOS-Call`, what the computer knows of its last call: the object that its report has as `call`,
+as JSON. By that the server knows of the end of a call with the words that were said last
+(`jobos.server.records`).
 
 A segment that a person had deleted here is not taken again (`jobos.server.deletion`). Every
 request that delivers it is answered as if the segment were complete, with `deleted` beside it:
@@ -395,7 +398,8 @@ class Service:
         return {"ok": True}
 
     def upload(self, client: Client, name: str, content_range: str | None, sha256: str | None,
-               length: int, source, ended: str | None = None) -> tuple[int, dict]:
+               length: int, source, ended: str | None = None,
+               call: str | None = None) -> tuple[int, dict]:
         """One request of a segment's delivery. Returns the HTTP status and the answer.
 
         The segment is finished, which is checked against its digest, noted in the records and
@@ -453,6 +457,9 @@ class Service:
                 if held < total:
                     return 202, {"complete": False, "received": held}
             self.archive.verify(client.id, name, sha256, total)
+            # First of all, so that the end of a call is known when its last words are heard.
+            if last_call := timeline.reported_call(call):
+                self.store.note_call(client.id, last_call)
             # The row comes before the move, which replaces the file of an earlier upload of the
             # name: a deletion may have kept that one, and turns this one away until its row is
             # written. A move that is cut off is made by the question that follows, which finds
@@ -810,7 +817,7 @@ class Handler(BaseHTTPRequestHandler):
             status, body = service.upload(
                 client, path.removeprefix("/v1/segments/"), headers.get("Content-Range"),
                 headers.get("X-JobOS-SHA256"), self._unread, _Counted(self),
-                headers.get("X-JobOS-Ended"))
+                headers.get("X-JobOS-Ended"), headers.get("X-JobOS-Call"))
             return status, body
         if (method, path) == ("GET", "/v1/reader/plan"):
             return tasks_api.plan(self, service.client(authorization), url.query)

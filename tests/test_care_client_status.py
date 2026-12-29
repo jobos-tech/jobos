@@ -171,7 +171,7 @@ class OfADeletion(support.Computer):
 class InJson(support.Computer):
     """`jobos client status --json`, for a program. It is told what the sentences tell a person."""
 
-    KEYS = {"client", "paused", "ring", "waiting", "recorder", "pairing"}
+    KEYS = {"client", "paused", "ring", "waiting", "call", "recorder", "pairing"}
 
     def json(self):
         status, out, err = self.command("status", "--json")

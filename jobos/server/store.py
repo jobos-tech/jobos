@@ -758,6 +758,16 @@ class Store:
             db.execute("UPDATE clients SET seen_at = ?, status = ? WHERE id = ?",
                        (self.clock(), json.dumps(status, sort_keys=True), identifier))
 
+    def note_call(self, identifier: str, call: dict) -> None:
+        """Put what a computer says of its last call (`timeline.call`) into its last report, where
+        it stands until the next one. A computer that has not reported yet is about to."""
+        with self._write() as db:
+            row = db.execute("SELECT status FROM clients WHERE id = ?", (identifier,)).fetchone()
+            status = json.loads(row["status"] or "null")
+            if isinstance(status, dict):
+                db.execute("UPDATE clients SET status = ? WHERE id = ?",
+                           (json.dumps({**status, "call": call}, sort_keys=True), identifier))
+
     def revoke(self, identifier: str) -> Client:
         self.client(identifier)
         with self._write() as db:

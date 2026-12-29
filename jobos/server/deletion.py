@@ -134,8 +134,8 @@ KEPT = {
     "meta": "the form of the records, how many deliveries there were, and how the reading of the "
             "screens stands, which holds no word that was read",
     "jobs": "a job is not made of its recordings",
-    "clients": "who is paired; the last report of a computer counts what its ring holds, and the "
-               "next one replaces it",
+    "clients": "who is paired; the last report of a computer counts what its ring holds and says "
+               "when its last call was, and the next one replaces it",
     "pairings": "digests of the codes that computers were paired with",
     "conversations": "what was read of the person's chats, which is not made of recordings",
     "messages": "as `conversations`",

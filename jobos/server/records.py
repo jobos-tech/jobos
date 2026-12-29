@@ -5,10 +5,18 @@ to is worth most then. So the server says when the record of a meeting is due (`
 agent, which asks for it, writes it and tells the person. The rule stands here alone, and whoever
 asks knows nothing of it.
 
-A person is told of a meeting twice at the most. The first message comes when neither side has said
-a word for a while. That is well before the server can tell by the bytes of the recordings that the
-meeting is over (`jobos.server.meetings`), and it can be wrong: people pause. So there is a second
-one where much was said after the first, once the meeting is over.
+The computer on which the call was made knows its end best: the program in which one talks lets go
+of the microphone (`jobos.client.recorder.calls`). While the computer says that a call goes on, no
+record of that time is due. Once it says that the call ended, the record is due as soon as every
+word up to then is heard.
+
+Not every computer can say it, and who only listens to a talk without a microphone is in no call.
+Then silence decides, or the bytes of the recordings, by which the server can tell later that the
+meeting is over (`jobos.server.meetings`). Silence can be wrong: people pause.
+
+So a person is told of such a meeting twice at the most. There is a second message where much was
+said after the first, once the meeting is over. Calls that follow each other closely are one meeting
+by the bytes. Each of them has a message of its own when it ends, however many they are.
 
 A meeting whose record is due is handed out to the one who asks (`Records.next`), and to nobody else
 while that one can be at work on it. The table `handouts` has a row for each message that a meeting
@@ -48,11 +56,14 @@ somebody in the room beside a video, pass for taking part. Somebody who says yes
 hour does not. The record of such a meeting is written by the daily pass, or when it is asked
 for."""
 
-SILENCE_SECONDS = 30
+SILENCE_SECONDS = 300
 """For how long neither side has said a word where a meeting that has the mark of one that may
-still be going on is taken to be over. The mark goes ten minutes and more after the last word,
-because the bytes of a recording tell an end from a pause only after two periods without sound.
-While a meeting goes on, somebody speaks."""
+still be going on is taken to be over, and its computer says nothing of the call. The mark goes ten
+minutes and more after the last word, because the bytes of a recording tell an end from a pause only
+after two periods without sound.
+
+In 189 meetings of ten minutes and more, a silence of 30 seconds came in 46 of a hundred before
+their end, one of two minutes in 20, and one of five minutes in 5."""
 
 MORE_WORDS = 100
 """How many words the others have said at least after a message, where a second one is worth
@@ -128,10 +139,11 @@ def stretch(files: list[sqlite3.Row]) -> tuple[float, float] | None:
     return min(turn["start"] for turn in turns), max(turn["end"] for turn in turns)
 
 
-def _count(files: list[sqlite3.Row], side: str, after: float = -math.inf) -> int:
-    """How many words one side has said in these files, in turns that end after a moment."""
+def _count(files: list[sqlite3.Row], side: str, after: float, until: float = math.inf) -> int:
+    """How many words one side has said in these files, in turns that end after a moment and begin
+    before another."""
     return sum(len(words(turn["text"])) for file in files for turn in hearing.said_in(file)
-               if turn["side"] == side and turn["end"] > after)
+               if turn["side"] == side and turn["end"] > after and turn["start"] < until)
 
 
 def _share(one: dict | sqlite3.Row, other: dict | sqlite3.Row) -> bool:
@@ -149,28 +161,41 @@ def _within(meetings: list[dict], first: float, last: float) -> tuple[float, flo
 
 
 def due(files: list[sqlite3.Row], open: bool, current: bool, told: list[dict],
-        now: float) -> bool:
+        now: float, call: dict | None = None) -> bool:
     """Whether the record of a meeting is due at the moment `now`.
 
     `files` are the sound files of the meeting in the order of time, each with its words. `open`
     says that the meeting may still be going on, and `current` that a record of the words that it
     has now is there. `told` is the messages that the person got of the time in which the meeting
-    lies, each with the stretch of the words that it covers, from `first` to `last`.
+    lies, each with the stretch of the words that it covers, from `first` to `last`. `call` is the
+    last call of its computer (`timeline.last_call`), None where the computer says nothing of one.
 
     Nothing is due while a file waits to be heard, or where none could be; of a meeting whose
-    record is there; and of one whose sound ended more than `RECENT` seconds ago. Beside that, the
-    first message is due when the person has taken part (`TOOK_PART`) and both sides are silent
-    (`SILENCE_SECONDS`) or the meeting is over. The second is due when the meeting is over and the
-    others have said something more (`MORE_WORDS`). There is no third."""
-    if current or hearing.stands(files)[0] != "ready" or now - hearing.ends(files) > RECENT:
+    record is there; of one whose sound ended more than `RECENT` seconds ago; and while a call goes
+    on that had begun when this sound ended.
+
+    Beside that, the first message is due when the person has taken part (`TOOK_PART`), and a later
+    one when the others have said something more since the last (`MORE_WORDS`). It is due once the
+    sound reaches the end of the call, and then what was said up to that end counts. Where no call
+    has ended in it, the first waits until both sides are silent (`SILENCE_SECONDS`) or the meeting
+    is over, and the second until it is over. There is no third then."""
+    if current or hearing.stands(files)[0] != "ready":
         return False
-    if not told:
-        return (_count(files, "me") >= TOOK_PART
-                and (not open or hearing.silence(files) >= SILENCE_SECONDS))
+    ends = hearing.ends(files)
+    if now - ends > RECENT:
+        return False
     # Every word that a message covers has ended by its last moment, also where the next file had
     # begun by then. What ends later was said in the files behind.
-    return (len(told) == 1 and not open
-            and _count(files, "them", told[0]["last"]) >= MORE_WORDS)
+    side, after, least = (("them", told[-1]["last"], MORE_WORDS) if told
+                          else ("me", -math.inf, TOOK_PART))
+    if call and call["since"] < ends:
+        if call["ended"] is None:
+            return False
+        if call["ended"] <= ends and _count(files, side, after, call["ended"]) >= least:
+            return True
+    if len(told) > 1 or open and (told or hearing.silence(files) < SILENCE_SECONDS):
+        return False
+    return _count(files, side, after) >= least
 
 
 class Records:
@@ -191,7 +216,8 @@ class Records:
         The meetings come in the order of time, and behind the others those that were handed out
         before without a record. All of it is one transaction that writes, so two who ask at the
         same moment never get the same meeting, also from two processes."""
-        from jobos.server import meetings       # which imports the records, and they this module
+        # They import the records of the server, and those this module.
+        from jobos.server import meetings, timeline
 
         with self._store.transaction() as db:
             now = self._store.clock()
@@ -208,21 +234,27 @@ class Records:
                 key=lambda one: one["id"] in tried)
             listed = self._store.statements.marked(job, self._store.notes.marked(
                 job, [meetings.given(self._store, one, None, True) for one in found]))
+            calls = {}
+            for client in map(self._store.client, {meeting["client"] for meeting in found}):
+                calls[client.id] = timeline.last_call(
+                    client.status, None if client.seen_at is None else now - client.seen_at)
             for meeting, given in zip(found, listed):
                 files, told = self._store.heard.files(meeting), self._told(db, meeting)
-                if due(files, given["so_far"], given["record"] == "current", told, now):
+                if due(files, given["so_far"], given["record"] == "current", told, now,
+                       calls[meeting["client"]]):
                     first, last = stretch(files)
                     ends = self._hand_out(db, job, given, first, last, tried.get(meeting["id"]),
                                           now)
                     return {"meeting": {**given, "first": first, "last": last},
-                            "again": told[0]["last"] if told and told[0]["how"] == "written"
-                            else None, "last_try": ends}
+                            "again": next((one["last"] for one in reversed(told)
+                                           if one["how"] == "written"), None),
+                            "last_try": ends}
         return {"meeting": None}
 
     @staticmethod
     def _told(db: sqlite3.Connection, meeting: dict) -> list[dict]:
         """The messages of the stretch of time in which a meeting lies, whatever identifier it had
-        then."""
+        then, in the order of the words that they cover."""
         return [dict(row) for row in db.execute(
             "SELECT * FROM handouts WHERE client = ? AND last > ? AND first < ? "
             "AND how IN ('written', 'given_up', 'deleted') ORDER BY last",

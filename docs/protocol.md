@@ -59,6 +59,7 @@ request and no others:
 | `Content-Range` | `PUT /v1/segments/<name>` | which bytes of the file the body holds, or a question; see there |
 | `X-JobOS-SHA256` | `PUT /v1/segments/<name>` | the SHA-256 of the whole file, as 64 hexadecimal digits |
 | `X-JobOS-Ended` | `PUT /v1/segments/<name>`, if the client knows it | when the recording in the file ended, in whole seconds since 1970 |
+| `X-JobOS-Call` | `PUT /v1/segments/<name>`, if the client knows of a call | the `call` of [a report](#post-v1status), as JSON |
 | `Transfer-Encoding` | no request | a request that carries it is refused |
 
 Any request can be refused in these ways. The tables further down add what each request can
@@ -136,12 +137,19 @@ and says this of itself:
 ```json
 {"client": {"version": "0.0.1", "system": "linux"}, "paused": false,
  "ring": {"segments": 3, "bytes": 5347812, "oldest": 1773483300, "newest": 1773483900},
- "waiting": 1, "recorder": null}
+ "waiting": 1, "call": null, "recorder": null}
 ```
 
 `ring` describes the recordings of this pairing that are still on the client and `waiting` counts
 the finished ones that the server does not have yet. `recorder` is what the recorder says of
 itself, an object, or `null` where there is nothing to say.
+
+`call` is the last call at this computer, such as `{"since": 1773482400, "ended": 1773484200}`, in
+whole seconds since 1970 and in at most twelve digits. `ended` is `null` while the call goes on, and
+`call` is `null` where the client knows of none. The server goes by it when it says that the record
+of a meeting is due. None is while a call goes on, which a report says for three minutes. When the
+call has ended, the record is due as soon as every word up to then was heard. Where a client says
+nothing of calls, or something that cannot be true, the server waits for a silence.
 
 The server makes one word of the newest report and its age, for what the computer does now. The
 agent's tool `jobos_computers` gives it as `state`. The server's page has a sentence for it in the
@@ -243,6 +251,11 @@ request that completes the delivery, so a client that knows it sends it with eve
 kept as the end of the recording when it lies between the start that the name gives and 10 seconds
 after the end of that period. Any other value is left out of the records, and the delivery is taken
 all the same.
+
+`X-JobOS-Call` holds the `call` of [a report](#post-v1status) as it is at that moment. A client that
+closes its recording of the sound when a call ends says with it that the call has ended, and the
+server need not wait for the next report. The value comes from the request that completes the
+delivery and stands in the last report until the next one.
 
 | Status | Body | When |
 |---|---|---|
