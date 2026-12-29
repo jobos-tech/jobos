@@ -653,6 +653,8 @@ POST /v1/owner/jobs/<job>/variables/value
                                           the value of one variable, which the body names
 GET  /v1/owner/jobs/<job>/clock           the job's clock: how far it is from UTC, and from
                                           which moment on
+GET  /v1/owner/jobs/<job>/usage?edges=... what the models of the job's agent took between the
+                                          moments that the request names
 GET  /v1/owner/jobs/<job>/search?words=...
                                           when words stood on the recorded screens
 GET  /v1/owner/jobs/<job>/activity?start=...&end=...
@@ -1598,6 +1600,86 @@ that Python ignores. On Windows no process can become another one. There the com
 program on the `PATH` and by the endings of the `PATHEXT` that the program will have, starts it,
 passes over Ctrl-C while it waits, and ends with its status. A program that did not start is named
 as it was typed and never by its path, because a path can hold a value.
+
+### What the agent's models took
+
+JobOS asks no model. What a job's agent asks of one in Hermes is counted in two halves: the plugin
+leaves a line for each request that ended ([Hermes](#hermes)), and the server keeps a row for each
+line (`jobos/server/usage.py`). The halves share one directory and nothing else: `usage` in the
+server's state directory, beside the file that the plugin's setting `state_file` names. A request
+is reported by a file and not to the listener, so that a chat is not held up by a server that is
+slow, and goes on beside one that is stopped.
+
+A line is a file `ID.json` in that directory, where ID is 32 hexadecimal digits in lower case. The
+plugin writes it as `ID.tmp` and moves it into place, so a file of that name is whole. It holds one
+JSON object of 2,048 bytes at the most, with thirteen keys: `id`, `job`, `at`, `what`, `task`,
+`chat`, `provider`, `model`, `ended`, and the four counts of tokens `new`, `cached`, `written` and
+`output`. `KEYS` in the module says what each holds and in which form. The forms have room for
+numbers and for names, and for no word of a request, of an answer or of an error, and the server
+holds a line to them before it keeps it.
+
+Three more files lie there, and the size of each is a number. `waiting` is the number of lines in
+the directory: the plugin adds a byte for each line and writes no further line while the size has
+reached its bound, so that it needs no look through the directory. `dropped` and `unattributed` are
+how many requests left no line, and how many the plugin could tell to no job. The server sets the
+size of the first after each look, and reads the other two and never changes them. The plugin makes
+the directory and the server makes none: where it is missing, nothing waits.
+
+One look (`Usage.take`) takes in 200 lines at the most. It reads them, writes their rows in one
+transaction, removes their files after the commit, and sets the size of `waiting` to the number of
+files of the name of a line that are left. The identifier of a line is the key of its row, so a line
+that is taken in twice is one row: by a server that ended between the commit and the removal, and
+by a server and a command that look at the same moment. Of what else lies in the directory:
+
+- A name that is not that of a line is not opened and not removed.
+- A link, a directory, a device or a file of another account that has the name of a line is left as
+  it is, and named once in the log of each start. The file is opened without following a link where
+  the system can do that, and what counts is what was opened. Windows has no number for an account,
+  so the owner is not compared there, and a link to a file is read as that file.
+- A file that has the name of a line and is none is renamed to `ID.odd` and not read again. The log
+  has its name and the rule that it broke, and nothing of what it held: more than 2,048 bytes, no
+  JSON object in UTF-8, a key that is missing, an `id` that is not that of its name, a job that is
+  not there, a count that is neither null nor a whole number from 0 to a million million, a time
+  that is no finite number or lies more than a day ahead, or a text of another form.
+- A key that is not known is passed over, because a later plugin may write one.
+- A file that is gone when it is opened or removed is no error: another reader took it in.
+
+The server looks in a thread of its own, `jobos-usage`: when it starts, once an hour after that, and
+a second after a look that left lines waiting. A look that fails is logged, and the next one is made
+all the same. After each look the thread removes the rows that are older than 400 days, and from the
+directory the files `ID.tmp` and `ID.odd` that are older than a day. A look reads no further file
+once the server is told to end, and has then written no row and removed no file, so the server ends
+no later for it.
+
+`GET /v1/owner/jobs/<job>/usage?edges=...` answers with the sums (`Usage.asked`). `edges` are 2 to
+400 moments in whole seconds with commas between them, each later than the one before. Two neighbors
+are one bar, which holds the moments from the first up to and not including the second. So who asks
+decides whether a bar is a day or an hour, and the server needs no clock for the answer. Sums are
+the number of requests, the new input, the cached input and the output. The answer has them for all
+bars together, by what a request was for and by model, each with how many of the requests got no
+answer, and for each bar by what a request was for. New input is what the provider did not read
+from its cache, the counts `new` and `written` together. A count that a request came back without
+is null in its row and never 0: a sum holds what was given, and beside it stands how many answered
+requests lack that count. The answer also names the last request of the period that got no answer,
+with how it ended, and says when the job's first request was, how many lines still wait, and the
+two numbers of the plugin's files, which are of all jobs together. A word for what a request was
+for that this JobOS does not know is kept and shown as it is. A question makes one look before it
+is answered. The address is one of the owner's.
+
+`jobos server usage` asks the same function (`jobos/server/usage_cli.py`). It looks until no line
+waits, and takes the edges from the job's clock ([A job's settings and its
+clock](#a-jobs-settings-and-its-clock)): the days up to today, or the hours of one day as that clock
+gives them.
+
+The table is new and needs no step of the records' form: an older JobOS that opens the records
+leaves it alone. A deletion of a stretch keeps it as well, because nothing in it was made of a
+recording ([Deleting a stretch](#deleting-a-stretch)). What it does hold are the identifiers of the
+agent's chats and the times of their requests, so a copy or a backup of the records says when the
+person used the agent.
+
+Tried on Debian 13 with lines that were written by hand in the form that the plugin is to give them:
+the command in a home of its own, and the tests, which start the server and ask its listener. No
+line that an agent left has been taken in, and nothing of it was tried on macOS or Windows.
 
 ### The page
 

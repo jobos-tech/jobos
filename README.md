@@ -2043,6 +2043,102 @@ A run for which Hermes did not load the plugin has no tools and makes no record.
 message that says so and what to do, and the message goes where the record of the day would have
 gone. Hermes lists such a run as one that succeeded.
 
+### What the agent's models took
+
+```
+jobos server usage acme
+```
+
+This prints how many requests the job's agent made to a model in the last seven days and how many
+tokens they took: by what the requests were for, by model and by day.
+
+```
+AI usage of acme, 2026-03-08 to 2026-03-14.
+
+                              requests   new input   cached input   output
+Your chats                           6      49,504      1,204,500    1,560+
+The daily pass                       1      41,870        286,940    6,604
+Other scheduled jobs                 0           0              0        0
+All                                  7      91,374      1,491,440    8,164+
+
+By model
+example-api example-large-1          6      49,504      1,204,500    1,560+
+example-api example-small-1          1      41,870        286,940    6,604
+
+By day, new input and output together
+2026-03-08  Sun         0
+2026-03-09  Mon    32,704
+2026-03-10  Tue         0
+2026-03-11  Wed         0
+2026-03-12  Thu    18,000+
+2026-03-13  Fri    48,474
+2026-03-14  Sat       360
+
+3 of the requests of your chats were side requests of Hermes: vision 2, approval 1.
+1 request got no answer. It was in your chats on 2026-03-12 at 09:14: the provider's limit was
+reached.
+1 request came back without all of its counts. What it gave is in the sums, and a + marks each
+sum that is too low by the rest.
+Counted since 2026-02-27. JobOS counts what this job's agent asks of a model in Hermes. An
+agent that reaches JobOS through `jobos mcp` asks its model by itself, and is not in here.
+Times are acme's clock, UTC.
+```
+
+Each sentence under the sums is one line, and is broken here where the page ends.
+
+The first lines say what the requests were for. Your chats are what you asked in the agent's chats,
+with what its helpers asked for it. The daily pass is the one in which the agent makes the job's
+records once a day ([The daily pass](#the-daily-pass)). Other scheduled jobs are what else runs in
+Hermes at a time that somebody set. New input is what the provider did not read from its cache,
+cached input is what it read from there, and output is what the model wrote. The days are compared
+by new input and output together. JobOS knows no prices, so nothing here is a sum of money or a
+share of a plan: `jobos hermes account` says how much of a plan is used ([Signing the agent in to
+your plan](#signing-the-agent-in-to-your-plan)).
+
+The sentences under the sums are there only where there is something to say:
+
+- **Side requests** are requests that Hermes makes beside those of a chat or of a run, such as one
+  that looks at a picture. They are in the sums of that chat's or that run's line, and the sentence
+  says how many of the line's requests they were, by the names that Hermes gives them.
+- **A request that got no answer** is counted as a request and has no tokens. The sentence gives the
+  last such request of these days: what it was for, when it was, and how it ended. That is one of
+  six sentences: the provider refused the sign-in, its limit was reached, it does not have this
+  model, it did not answer in time, it refused the request, or the request failed.
+- **A request that came back without all of its counts** is in the sums with the counts that it has.
+  A count that is missing is not taken for nothing, so a + stands behind each sum that is too low
+  by it.
+- **Requests that could be told to no job, and requests that were not counted,** each have a
+  sentence with their number and the day of the last one. The agent's plugin keeps both numbers for
+  all jobs of this computer together and from the day on which it began to count, so they are the
+  same whatever job and whatever days you ask for.
+
+`Counted since` names the day of the first request that was counted for the job. A job for which
+none was counted gets one sentence in place of all this, which says so and names `jobos hermes
+install`.
+
+`--days N` shows 1 to 366 days up to today. `--day 2026-03-12` shows one day by its hours in place
+of the days. `--json` prints the numbers for a program, with every moment in seconds since 1970.
+The days and the hours are those of the job's clock ([What you set for a
+job](#what-you-set-for-a-job)), and the last line says whose clock it is. A day on which that clock
+is put forward or back has an hour less or an hour more, and an hour that comes twice is named both
+times with how far the clock is from UTC in it.
+
+The command needs no running server. The agent's plugin leaves a small file for each request in the
+directory `usage` under `state`, and the server takes these in when it starts, once an hour after
+that, and each time a program asks it for the numbers. The command takes in what waits there before
+it prints, so a request whose file is there is in its sums.
+
+What the server keeps of a request is one row in its records: when the request ended, for which
+job, what it was for, the identifier of the chat in Hermes, the provider and the model as Hermes
+names them, how it ended, and four counts of tokens. No word of what was asked or answered is in
+it. A deletion of a stretch leaves these rows as they are ([Deleting a
+stretch](#deleting-a-stretch)), and the server removes a row 400 days after its request.
+
+Tried on Debian 13 with files that were written by hand in the form that the plugin is to give
+them, and with no agent: the command in a home of its own, which took such a file in, set aside one
+that was none, and printed the sums by the clock of the computer. Not tried: files that an agent
+left, a server that runs for longer than a test does, and anything on macOS or Windows.
+
 ## Giving another agent the recordings
 
 An agent other than Hermes can have the same nine tools, if it takes tools by the Model Context
@@ -2221,6 +2317,9 @@ a job, `jobs/<job>/meetings` the transcripts, `passes/<pass>` what a pass of a p
 the file `server.db` the records: the jobs and what was set for each, the pairings, the index of the
 recordings, the meetings, the words that were read on the screens, the notes, the messages of your
 chats with their tasks, and [the variables of your jobs](#the-variables-of-a-job) with their values.
+It also has a row for each request that a job's agent made to a model ([What the agent's models
+took](#what-the-agents-models-took)), so a copy of it holds the identifiers of the agent's chats
+and the times at which you used the agent, and no word of a chat.
 What to back up is `data`, which is the archive and the records file, and `config`, which is small.
 Copy `server.db` while no server runs (`jobos server stop`): a running server keeps its newest
 entries in two more files beside it. `jobos update --copy-records` makes such a copy before an

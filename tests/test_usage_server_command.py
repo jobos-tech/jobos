@@ -13,6 +13,7 @@ import os
 import tempfile
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, paths
@@ -37,6 +38,36 @@ COUNTED = ("JobOS counts what this job's agent asks of a model in Hermes. An age
 """What stands behind the day since which a job is counted."""
 
 UTC = "Times are acme's clock, UTC.\n"
+
+SHOWN = (
+    "AI usage of acme, 2026-03-08 to 2026-03-14.\n"
+    "\n"
+    "                              requests   new input   cached input   output\n"
+    "Your chats                           6      49,504      1,204,500    1,560+\n"
+    "The daily pass                       1      41,870        286,940    6,604\n"
+    "Other scheduled jobs                 0           0              0        0\n"
+    "All                                  7      91,374      1,491,440    8,164+\n"
+    "\n"
+    "By model\n"
+    "example-api example-large-1          6      49,504      1,204,500    1,560+\n"
+    "example-api example-small-1          1      41,870        286,940    6,604\n"
+    "\n"
+    "By day, new input and output together\n"
+    "2026-03-08  Sun         0\n"
+    "2026-03-09  Mon    32,704\n"
+    "2026-03-10  Tue         0\n"
+    "2026-03-11  Wed         0\n"
+    "2026-03-12  Thu    18,000+\n"
+    "2026-03-13  Fri    48,474\n"
+    "2026-03-14  Sat       360\n"
+    "\n"
+    "3 of the requests of your chats were side requests of Hermes: vision 2, approval 1.\n"
+    "1 request got no answer. It was in your chats on 2026-03-12 at 09:14: the provider's limit "
+    "was reached.\n"
+    "1 request came back without all of its counts. What it gave is in the sums, and a + marks "
+    "each sum that is too low by the rest.\n"
+    f"Counted since 2026-02-27. {COUNTED}{UTC}")
+"""What the command prints of the requests of `WhatItPrints`, which the README shows as well."""
 
 
 def small(**values):
@@ -154,35 +185,21 @@ class WhatItPrints(Command):
             line(at=TODAY - 15 * DAY + 12 * HOUR),
             line(at=TODAY - 7 * DAY + 23 * HOUR, new=7, written=7, cached=7, output=7),
             line(at=TODAY + 9 * HOUR, job="globex", new=5, written=5, cached=5, output=5))
-        self.assertEqual(self.printed("acme"), (
-            "AI usage of acme, 2026-03-08 to 2026-03-14.\n"
-            "\n"
-            "                              requests   new input   cached input   output\n"
-            "Your chats                           6      49,504      1,204,500    1,560+\n"
-            "The daily pass                       1      41,870        286,940    6,604\n"
-            "Other scheduled jobs                 0           0              0        0\n"
-            "All                                  7      91,374      1,491,440    8,164+\n"
-            "\n"
-            "By model\n"
-            "example-api example-large-1          6      49,504      1,204,500    1,560+\n"
-            "example-api example-small-1          1      41,870        286,940    6,604\n"
-            "\n"
-            "By day, new input and output together\n"
-            "2026-03-08  Sun         0\n"
-            "2026-03-09  Mon    32,704\n"
-            "2026-03-10  Tue         0\n"
-            "2026-03-11  Wed         0\n"
-            "2026-03-12  Thu    18,000+\n"
-            "2026-03-13  Fri    48,474\n"
-            "2026-03-14  Sat       360\n"
-            "\n"
-            "3 of the requests of your chats were side requests of Hermes: vision 2, approval 1.\n"
-            "1 request got no answer. It was in your chats on 2026-03-12 at 09:14: the provider's "
-            "limit was reached.\n"
-            "1 request came back without all of its counts. What it gave is in the sums, and a + "
-            "marks each sum that is too low by the rest.\n"
-            f"Counted since 2026-02-27. {COUNTED}{UTC}"))
+        self.assertEqual(self.printed("acme"), SHOWN)
         self.assertEqual(os.listdir(self.directory), ["waiting"], "every line was taken in")
+
+    def test_the_readme_shows_these_lines_as_the_command_prints_them(self):
+        """Its example is the output above. A sentence that is longer than the page is broken
+        there, and a line that goes on begins with a small letter and has no columns."""
+        readme = Path(__file__).resolve().parent.parent.joinpath("README.md")
+        block = readme.read_text(encoding="utf-8").split("```\nAI usage of acme,", 1)[1]
+        lines = []
+        for shown in f"AI usage of acme,{block.split('```', 1)[0]}".split("\n"):
+            if shown[:1].islower() and "  " not in shown:
+                lines[-1] += f" {shown}"
+            else:
+                lines.append(shown)
+        self.assertEqual("\n".join(lines), SHOWN)
 
     def test_the_command_says_so_where_nothing_was_counted_and_where_there_is_no_such_job(self):
         self.took(small())
