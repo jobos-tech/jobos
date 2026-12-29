@@ -2155,13 +2155,14 @@ itself. Only where the server has not taken in every file yet, the view says how
 all jobs still wait, and asks again five times at the most.
 
 Counting begins when Hermes has loaded the plugin, and what the agent asked before that is not
-counted afterward. Where a gateway was running when you installed the plugin, start it again to be
-sure that it counts ([above](#giving-a-hermes-agent-the-recordings) has the command). The plugin
-leaves a small file for each request in the directory `usage` of the `state` directory that `jobos
-paths` prints. The server takes these in when it starts, once an hour after that, and each time it
-is asked for the numbers. The command needs no running server: it takes in what waits there
-before it prints, so a request whose file is there is in its sums. A chat goes on while the server
-is stopped.
+counted afterward. Where a gateway was running when you installed the plugin or brought JobOS up to
+date, start it again to be sure that it counts ([above](#giving-a-hermes-agent-the-recordings) has
+the command). That can be a gateway that Hermes started by itself for a chat and that ran on
+afterward. The plugin leaves a small file for each request in the directory `usage` of the `state`
+directory that `jobos paths` prints. The server takes these in when it starts, once an hour after
+that, and each time it is asked for the numbers. The command needs no running server: it takes in
+what waits there before it prints, so a request whose file is there is in its sums. A chat goes on
+while the server is stopped.
 
 A file holds what the server then keeps of the request, as one row in its records: an identifier
 that the plugin drew for it, when the request ended, for which job, what it was for, the name that
@@ -2188,25 +2189,34 @@ Agent 1.1.2 loads the plugin there in a process of its own, and whether a reques
 has not been tried.
 
 Where the system refuses to write a file, or where the agent's settings name no job or cannot be
-read, Hermes's log has a line that begins `JobOS cannot count the requests of this agent`. It has
-one such line for each process, with the first cause that was met. A disk that hangs holds a chat
-up for a fifth of a second at each request, and no longer. The files are not forced onto the disk,
-so the last ones can be missing after a power cut.
+read, Hermes's log says `JobOS cannot count the requests of this agent` and why. Each process of
+Hermes writes that line once, with the first cause that was met. It stands in each of the log files
+that Hermes keeps for the agent (`agent.log`, `errors.log` and `gateway.log`), behind the time, the
+level and the module that Hermes writes before it. A disk that hangs holds a chat up for a fifth of
+a second at each request, and no longer. The files of the requests are not forced onto the disk, so
+the last ones can be missing after a power cut.
 
 Hermes's own count of a session has neither its side requests nor its failed requests, so JobOS's
 count can be larger.
 
-The plugin's part of this and the server's were tried each by itself. With Hermes Agent 1.1.2 and a
-model of OpenAI's API, the requests and the four numbers that Hermes gave a plugin added up to what
-Hermes itself keeps of each session, in 26 sessions with an answered request: chats, helpers, the
-daily pass at its time and by `hermes cron run`, and two agents in one gateway at the same moment.
-With the plugin of this JobOS the files of one chat of three requests did. On Debian 13, with files
-that were written by hand in the same form, the command took such files in, set aside one that was
-none, left a directory of such a name where it was, and printed each of the sentences above by the
-clock of the computer. A server that was started as a program of its own took in 5,000 such files
-within half a minute of its start, answered while they waited, and ended within a second while most
-of them still waited. Not tried: a server that takes in what a running agent leaves, a server that
-runs for hours, another provider, a plan that you signed in to, and anything on macOS or Windows.
+Tried on Debian 13 with Hermes Agent 1.1.2 and a model of OpenAI's API, with a server beside the
+agent. In each of 14 chats and runs, the answered requests of the chat or run itself and their four
+numbers of tokens were those that Hermes keeps of it: chats in a gateway that ran as a service and
+in one that Hermes had started for the chat, a chat with a helper, the daily pass at its time and by
+`hermes cron run`, another scheduled job, and two agents in one gateway at the same moment. A
+gateway that had loaded the plugin of an older JobOS still counted nothing after `jobos update`. It
+counted after `jobos hermes install`, and after a new start. A chat went on beside a stopped server,
+which took its files in when it started. A server that no program asked for the numbers took in what
+waited an hour after its start.
+
+Parts of it were tried by themselves. A plugin that only wrote down the numbers that Hermes gives
+one had Hermes's own in 26 sessions with OpenAI's API and in 6 with a Claude plan. With files that
+were written by hand in the form of the plugin's, the command set aside one that was none, left a
+directory of such a name where it was, and printed each of the sentences above by the clock of the
+computer. A server took in 5,000 such files within half a minute of its start, answered while they
+waited, and ended within a second while most of them still waited. Not tried: this count with
+another provider or with a plan that you signed in to, a server that runs for days beside an agent,
+and anything on macOS or Windows.
 
 ## Giving another agent the recordings
 
