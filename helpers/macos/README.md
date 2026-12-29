@@ -252,7 +252,9 @@ ffmpeg -hide_banner -encoders | grep -E 'h264_videotoolbox|libopus'
   ([The signature](#the-signature)).
 - The application is not notarized, whatever signs it, so it cannot be passed on to another Mac
   through a download.
-- Nothing says that the application is older than the sources of the JobOS that is installed.
+- That the application is older than the installed JobOS is said only where it lacks something: the
+  status names it where the application does not know the list of what is left out, and `jobos
+  client icon on` where it cannot show the icon. Of other changes in its sources nothing is said.
 - A recorder that is started from a terminal runs with the terminal's permissions.
 
 ## Removing it
