@@ -49,9 +49,9 @@ exist so far.
 | Windows | nothing | Windows 11, without a graphics chip |
 | macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](helpers/macos/README.md)) | macOS 27.2 on Apple silicon |
 
-Each was tried in a virtual machine with one screen and without a real microphone. On Windows and
-on macOS that was before the recorder itself held every capture module to the pairing and the
-pause.
+Each was tried in a virtual machine with one screen and without a real microphone. On Windows that
+was before the recorder itself held every capture module to the pairing and the pause. On macOS the
+pause has been tried since, and the end of a pairing has not.
 
 `jobos client check` lists each of these as found or missing on the computer it runs on. For a
 missing one it names the Debian and Ubuntu package that brings it, for ffmpeg the command that
@@ -2034,6 +2034,22 @@ Where another desktop ends a share and does not say why, the recorder takes it f
 `jobos client status` says that recording is paused. A stop a few seconds before `jobos client
 delete`, or while it is at work, is kept as well ([Deleting a stretch](#deleting-a-stretch)).
 
+On macOS the menu bar shows a purple sign while the screen and the sound are recorded. Its menu
+names JobOS, or the terminal in which you started the recorder, and has a page for each of the two.
+Stop Sharing ends the one whose page is on show, and that pauses the whole recording: the recorder
+ends the other within some seconds, and nothing is recorded until `jobos client resume`. A second
+click does no harm.
+
+Every five minutes the recorder begins new files. The open menu can close by itself at that moment;
+open it again. If you click on Stop Sharing right before it, the recording stops, but macOS can go
+on showing its sign, or a dot beside the clock, until the Mac is started anew. Stop Sharing does
+nothing on an entry that is left like this, and the menu does not tell it from the entry of a
+recording that runs. So go by `jobos client status`, which says whether the computer records.
+`jobos client pause` stops the recording whatever the menu shows. When this was tried on macOS
+27.2, in a virtual machine, 24 of 33 clicks on Stop Sharing reached the recorder, and each of these
+stopped the recording. The other nine did nothing: eight were made while such an entry stood in the
+menu, and one when the menu had just closed.
+
 The server's page is served to a browser on the server's own computer and loads nothing from
 anywhere else. To play a recording, the server makes a file of it in the directory `play` under
 `state`, for your account alone, and removes the file once it is sent. A server that ends removes
@@ -2341,6 +2357,12 @@ file that is being written goes as well: recording pauses for some seconds until
 closed it, and then goes on. A pause of your own stays. Recordings that were set aside because the
 computer was paired anew go too, and the question names their job where it is known.
 
+A computer does not know which recordings its server has. So where it is paired, the question names
+how far a recording can reach that holds some of the time you asked for, which can be some minutes
+more on each side. What goes, on the computer and on the server, are the recordings that hold some
+of the time you asked for. Another one that lies within the named time stays, such as one from
+before a pause.
+
 Here a moment and a day are those of this computer's own clock, whatever time zone the job has.
 
 A deletion is written down before anything is removed, and from then on no recording of its time is
@@ -2388,13 +2410,14 @@ give the command once more for the same time, or delete the files by hand. That 
 recorder runs by the new settings. A `--last` counts from the new moment, so after a while name the
 time with `--from` and `--to`.
 
-If you end the share of the screen at the desktop's own sign, or in the menu bar on macOS, shortly
-before you give the command or while it is at work, that stop is kept. The command says that the
-share has just ended or that recording is paused, and it stays paused until `jobos client resume`.
-For macOS this was built from the log of one trial, and it has not been tried on a Mac since.
+If you end the share of the screen at the desktop's own sign, or with Stop Sharing in the menu bar
+on macOS, shortly before you give the command or while it is at work, that stop is kept. The
+command says that the share has just ended or that recording is paused, and it stays paused until
+`jobos client resume`.
 
 After a stop in the menu bar the recording can go on for some seconds, until the recorder has
-looked. `jobos client status` says whether it is paused.
+looked. `jobos client status` says whether it is paused. What else can happen in that menu is told
+under [What is recorded, and where it goes](#what-is-recorded-and-where-it-goes).
 
 A server that does not answer is asked again by the recorder until it has deleted the stretch, and
 one that could not remove everything at once until nothing is left. `jobos client status` names
@@ -2487,9 +2510,17 @@ refused the deletion, or had not carried it out yet, no further piece was sent. 
 the time by then, it turned the third away, and nothing of the recording was left there. For a
 program that the system does not end, only a stand-in was tried.
 
-The words of the screens in a deleted stretch, recordings of an earlier day, a server with several
-computers, a recording that a program on Windows has open, macOS and Windows have not been tried.
-With Xfce, on Debian 13, both commands were tried before their last changes and not since.
+On macOS 27.2, in a virtual machine and with the server on the same computer, `jobos client delete
+--last 1m` was given seventeen times while the computer recorded. Each time it deleted the
+recording that was being written, and once an earlier one that was at the server. Nine times a
+click on Stop Sharing had reached the recorder, from five seconds before the command to nearly five
+seconds after it, and recording stayed paused. The other eight times it went on by itself. The
+other forms of the command have not been tried there.
+
+The words of the screens in a deleted stretch, recordings of an earlier day and a server with
+several computers have not been tried, and neither has the command on Windows, where another
+program can have a recording open. With Xfce, on Debian 13, both commands were tried before their
+last changes and not since.
 
 ## License
 
