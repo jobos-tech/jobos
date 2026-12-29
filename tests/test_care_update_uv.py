@@ -130,12 +130,15 @@ class Uv(Computer):
                                      "earlier update had ended.\n"), err)
 
     def test_an_update_that_is_broken_off_while_uv_works(self):
+        """Where uv has ended with it, `--finish` would finish the older JobOS."""
         self.set_up()
-        with mock.patch.object(update, "_ask_uv", side_effect=KeyboardInterrupt):
-            code, _, err = self.run_command()
-        self.assertEqual((code, err, self.events), (1, (
-            "\njobos: the update was broken off. `jobos update --finish` goes on from there.\n"),
-            []))
+        for words, again in (((), "`jobos update`"),
+                             (("--copy-records",), "`jobos update --copy-records`")):
+            with self.subTest(words), \
+                    mock.patch.object(update, "_ask_uv", side_effect=KeyboardInterrupt):
+                code, _, err = self.run_command(*words)
+                self.assertEqual((code, err, self.events), (1, (
+                    f"\njobos: the update was broken off. {again} goes on from there.\n"), []))
 
     def test_an_installed_jobos_that_does_not_start_is_said(self):
         self.set_up()

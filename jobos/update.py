@@ -1325,8 +1325,12 @@ def _run(args: argparse.Namespace) -> int:
         ended = [role for role in autostart.ROLES
                  if ends.get(role) is not None and not autostart.runs(role)]
         which = _joined([f"the {_NOUN[role]}" for role in ended])
+        # Before anything was ended, uv may have been at work, and whether it has installed the
+        # newer JobOS by then is not known here. The whole command is right in both cases.
+        again = ("`jobos update --finish`" if ended or args.finish else
+                 _again_with(args.copy_records))
         said = ("\njobos: the update was broken off"
                 + (f", and {which} did not start again" if ended else "")
-                + ". `jobos update --finish` goes on from there.")
+                + f". {again} goes on from there.")
         print("\n".join([said, *_idle(dirs, ended)]), file=sys.stderr)
         return 1

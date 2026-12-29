@@ -191,7 +191,7 @@ class WhileUvWorks(real_programs.TakingOver):
                 command.kill()
                 command.wait()
         self.assertEqual(errors.read_text(encoding="utf-8"), (
-            "\njobos: the update was broken off. `jobos update --finish` goes on from there.\n"))
+            "\njobos: the update was broken off. `jobos update` goes on from there.\n"))
         self.assertFalse(self.package.exists())
         goes_on.touch()
         self.waits_for(done)
