@@ -313,7 +313,7 @@ def look(dirs: paths.Dirs) -> Plan:
                else _list_that_stays(dirs, found, ring_))
     # Where the place of the recordings is not known, none there goes with a yes either.
     asked = lasting if ring_.place or ring_.listed else None
-    shared = () if stuck or held else tuple(_about_temporary())
+    shared = () if stuck or held else tuple(_about_temporary(agents))
     return Plan(
         dirs, found, settings, ring_, roles, known, own_server, waiting, agents, pids,
         sharing, tool,
@@ -323,7 +323,7 @@ def look(dirs: paths.Dirs) -> Plan:
                  *(() if stuck or blocked or held else _about_deletions(unfinished)),
                  *_about_stale_links(name for name in ROLES if not (
                      name == "client" and unheld or name == "server" and serves_on)),
-                 *_about_agents(go),
+                 *_about_agents(go), *_pictures_of(agent for agent, _ in go),
                  *(() if stuck or held else
                    (*_about_files(_without(found, lasting)), *_about_sockets())),
                  *(() if sharing else shared)),
@@ -341,7 +341,10 @@ def look(dirs: paths.Dirs) -> Plan:
                  else _still_paired(computers or [], known)),
                *_about_entries(dirs, roles, known is not None and not stuck),
                *([in_agents] if in_agents else []), *_plugins_of_others(theirs),
-               *untold, *unlisted, *_unknown_places(settings, ring_),
+               *(said for agent, _, daily in theirs for said in (
+                   _pictures_behind_a_link if (agent, daily) in go else _pictures_stay)(agent)),
+               *_pictures_elsewhere(agents), *untold,
+               *unlisted, *_unknown_places(settings, ring_),
                *_moved_files(settings, dirs), *_about_links(dirs, found), *_unread(found),
                # A recorder that goes on, because the same disk is away, delivers.
                *([_not_used(dirs, unused)] if unused and not (unheld and unheld.why == unused)
@@ -1604,26 +1607,45 @@ def _made_to_play() -> list[Path]:
 
 
 SCREENS = "jobos-screens"
-"""The directory of the pictures that agents looked at, in the temporary directory."""
+"""The directory of the pictures that agents looked at, in the temporary directory of whoever wrote
+them."""
 
 
-def _screens() -> list[Path]:
-    """The directories of the pictures that agents looked at. The one that holds them all is the
-    last. One whose name the plugin would not write is a person's, and what is in it stays.
+def _screens(temporary: Path | None = None) -> list[Path]:
+    """The directories of the pictures that agents looked at in this temporary directory, which is
+    that of this command where none is given. The one that holds them all is the last. One whose
+    name the plugin would not write is a person's, and what is in it stays.
 
     Other accounts can write to the temporary directory, and a directory or a link of that name
     which one of them made could lead to any place."""
-    top = Path(tempfile.gettempdir()) / SCREENS
+    top = (temporary or Path(tempfile.gettempdir())) / SCREENS
     if not _of_this_account(top, stat.S_ISDIR):
         return []
     return [*(path for path in _readable(top, _PICTURES_OF)
               if _of_this_account(path, stat.S_ISDIR)), top]
 
 
-def _looked_at() -> list[Path]:
+def _looked_at(temporary: Path | None = None) -> list[Path]:
     """The pictures of recorded screens that agents looked at, in the directories of `_screens`."""
-    return [path for directory in _screens() for path in _readable(directory, _PICTURE)
+    return [path for directory in _screens(temporary) for path in _readable(directory, _PICTURE)
             if _of_this_account(path, stat.S_ISREG)]
+
+
+def _temporary_of(agent: dict) -> Path:
+    """The temporary directory of a Hermes agent's tools, in which the plugin writes its pictures.
+    Hermes gives them this one below the agent's home, unless the system or whoever started the
+    agent had set one."""
+    return Path(agent["home"]) / "cache" / "scratch"
+
+
+def _link_to_pictures(agent: dict) -> str:
+    """The link between an agent's home and the directory of its pictures behind which that one is,
+    or can be. Empty where there is none, and where nothing is there. Nothing is changed behind a
+    link. Where the home itself is, is how the person has laid out the disk."""
+    top = _temporary_of(agent) / SCREENS
+    link = next((str(one) for one in (top.parent.parent, top.parent, top)
+                 if own_files.is_link(one)), "")
+    return link if os.path.isdir(top) else ""
 
 
 def _of_this_account(path: Path, kind) -> bool:
@@ -1647,13 +1669,53 @@ def _about_sockets() -> list[Thing]:
     return [Thing("what a recorder that was killed has left", sockets[0].parent)] if sockets else []
 
 
-def _about_temporary() -> list[Thing]:
-    """What JobOS has left in the temporary directory, for whichever home."""
-    here, played, seen = Path(tempfile.gettempdir()), _made_to_play(), _looked_at()
-    return [*([Thing("copies of recordings that were made to be played", here, _size(played))]
-              if played else []),
-            *([Thing("pictures of the recorded screen that an agent looked at", here / SCREENS,
-                     _size(seen), "pictures that an agent looked at")] if seen else [])]
+def _about_temporary(agents: Iterable[dict]) -> list[Thing]:
+    """What JobOS has left in the temporary directory, for whichever home. Where that is the one of
+    these agents, its pictures are named with the agent."""
+    here, played = Path(tempfile.gettempdir()), _made_to_play()
+    said = [Thing("copies of recordings that were made to be played", here,
+                  _size(played))] if played else []
+    if any(paths.is_one_place(_temporary_of(agent), here) for agent in agents):
+        return said
+    return [*said, *_about_pictures(here)]
+
+
+def _about_pictures(temporary: Path) -> list[Thing]:
+    seen = _looked_at(temporary)
+    return [Thing("pictures of the recorded screen that an agent looked at", temporary / SCREENS,
+                  _size(seen), "pictures that an agent looked at")] if seen else []
+
+
+def _pictures_of(agents: Iterable[dict]) -> list[Thing]:
+    """The pictures that these agents looked at, which go with the plugin. Once an agent is off
+    JobOS's list, no later run finds them."""
+    return [thing for agent in agents if not _link_to_pictures(agent)
+            for thing in _about_pictures(_temporary_of(agent))]
+
+
+def _pictures_stay(agent: dict) -> list[str]:
+    """What there is to say of an agent's pictures where the plugin stays in it."""
+    at = _temporary_of(agent)
+    if _link_to_pictures(agent) or not _looked_at(at):
+        return _pictures_behind_a_link(agent)
+    return [f"Pictures of the recorded screen that the Hermes agent at {agent['home']} looked at "
+            f"stay in {at / SCREENS}."]
+
+
+def _pictures_behind_a_link(agent: dict) -> list[str]:
+    link = _link_to_pictures(agent)
+    return [f"{link} is a link. Pictures of the recorded screen that the Hermes agent at "
+            f"{agent['home']} looked at can be behind it, and stay there."] if link else []
+
+
+def _pictures_elsewhere(agents: Iterable[dict]) -> list[str]:
+    """Where the pictures of agents lie of which this command does not know. Without Hermes on this
+    computer there is none to speak of."""
+    if hermes.program() is None and not list(agents):
+        return []
+    return ["Pictures of the recorded screen that another Hermes agent looked at are not in this "
+            "plan: they lie in cache/scratch/jobos-screens below the home of that agent, or in "
+            "jobos-screens in the temporary directory that it was started with."]
 
 
 def _set_aside(dirs: paths.Dirs) -> list[tuple[Path, ring.Segment]]:
@@ -2607,6 +2669,7 @@ def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
     if stays:
         report.left.append(stays)
         report.needed.append(listed)
+        report.kept += [said for agent in plan.agents for said in _pictures_stay(agent)]
         return
     was_there = os.path.lexists(listed)
     missing = [one for one in listed.parents if not os.path.lexists(one)]
@@ -2621,6 +2684,12 @@ def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
             f"Nothing was removed from the Hermes agent at {agent['home']}, because the plugin "
             f"cannot be looked for there: {shut}."])
         (report.kept if another else report.removed).extend(done)
+        if another or left and _has_plugin(agent) is not False:
+            report.kept += _pictures_stay(agent)
+        elif _link_to_pictures(agent):
+            report.kept += _pictures_behind_a_link(agent)
+        else:
+            _remove_pictures(_temporary_of(agent), report)
         if left:
             report.needed.append(listed)
             named = ["--profile", agent["profile"]] if agent["profile"] else []
@@ -2656,6 +2725,33 @@ def _plugin_in(agent: dict) -> Path:
 
 
 # Files
+
+
+def _remove_pictures(temporary: Path, report: Report) -> None:
+    """Remove the pictures that agents looked at from this temporary directory, and what is empty
+    then of the directories that the plugin has made for them."""
+    directories = _screens(temporary)
+    _remove_named(_looked_at(temporary), "The pictures that an agent looked at", report)
+    _drop_empty(*directories)
+
+
+def _remove_named(found: Iterable[Path], what: str, report: Report) -> None:
+    """Remove these files, each a name of JobOS's own. A link is removed as a link."""
+    places: dict[Path, None] = {}
+    for path in dict.fromkeys(found):
+        try:
+            if files.remove(path):
+                places[path.parent] = None
+        except OSError as error:
+            report.left.append(_refused(path, error))
+    if places:
+        report.removed.append(f"{what} are removed from {_and(map(str, places))}.")
+
+
+def _refused(path: Path, error: OSError) -> str:
+    """The file is named as it is there, and not by what it was to be (`paths.refused`)."""
+    said = (error.strerror or str(error)).rstrip(".")
+    return f"{path} cannot be used: {said}. `{_by_hand(path)}` removes it."
 
 
 def _drop_empty(*directories: Path) -> None:

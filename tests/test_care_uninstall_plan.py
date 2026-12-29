@@ -23,12 +23,16 @@ from jobos.client import run as client_run
 from jobos.client.describe import moment
 from jobos.server import run as server_run
 from jobos.server import running
+from jobos.server.store import Store
 from jobos.setup import Terminal
 from tests.care_uninstall_support import (
     POWERSHELLS, T0, Computer, in_powershell, listing, placed_one_by_one,
     words_in_windows_powershell)
 
 EVERYTHING = "the recordings, the records and the settings"
+ELSEWHERE = ("Pictures of the recorded screen that another Hermes agent looked at are not in this "
+             "plan: they lie in cache/scratch/jobos-screens below the home of that agent, or in "
+             "jobos-screens in the temporary directory that it was started with.")
 BOTH = ("what starts the recorder and the server at login, the pairing with Acme Ltd, JobOS's "
         "plugin in Hermes, logs and working files")
 FIRST, SECOND = (f"Remove JobOS: {BOTH} and the tool? [y/N] ",
@@ -59,6 +63,37 @@ class Plan(Computer):
 
 
 class Look(Plan):
+    def test_a_home_with_both_roles_an_agent_and_a_pairing(self):
+        self.both()
+        self.recorder_runs()
+        plan = self.look()
+        self.assertEqual([(role.name, role.runs, role.entry) for role in plan.roles], [
+            ("client", True, "the systemd user unit jobos-client.service"),
+            ("server", False, "the systemd user unit jobos-server.service")])
+        state = self.dirs.state
+        logs = sum(path.stat().st_size for path in state.rglob("*") if path.is_file())
+        status = (self.dirs.data / "ring" / "status.json").stat().st_size
+        self.assertEqual([str(thing) for thing in plan.removed], [
+            "the recorder, which runs now, and what starts it at login",
+            "what starts the server at login",
+            "the pairing with Acme Ltd (the server is told; 2 recordings are offered to it first, "
+            "for at most 30 seconds)",
+            f"the plugin of the Hermes agent at {self.agents}, with its settings and its daily job",
+            f"logs and working files, {logs} bytes in {state}",
+            f"the recorder's working files, {status} bytes in {self.dirs.data / 'ring'}"])
+        records = (self.dirs.data / "server.db").stat().st_size
+        settings = sum((self.dirs.config / name).stat().st_size
+                       for name in ("server.json", "owner-token", "agents.json"))
+        self.assertEqual([(thing.what, thing.path, thing.size) for thing in plan.kept], [
+            ("the recordings and the records", self.dirs.data, records + 5000 + 4000),
+            ("the settings", self.dirs.config, settings)])
+        self.assertEqual(plan.data, ("the recordings", "the records", "the settings"))
+        self.assertEqual(plan.foreign, ("uv", "ffmpeg", "Hermes"))
+        self.assertEqual(plan.notes, (
+            "A computer is still paired with this server: laptop (acme). It goes on recording and "
+            "can no longer deliver. `jobos client leave` there ends that.", ELSEWHERE))
+        self.assertEqual((plan.sharing, plan.tool), ("", uninstall.Tool(
+            self.prefix, tuple(self.a_program("uv")))))
 
     def test_two_roles_of_which_the_same_is_true_stand_in_one_line(self):
         self.server_runs()
@@ -67,6 +102,21 @@ class Look(Plan):
             self.entry(role)
         self.assertEqual(str(self.look().removed[0]), "the recorder and the server, which run "
                                                       "now, and what starts them at login")
+
+    def test_a_server_alone(self):
+        self.server_is_here(["desk", "laptop"])
+        self.entry("server")
+        plan = self.look()
+        self.assertEqual(self.told(plan.removed), [
+            "what starts the server at login",
+            *self.told([f"logs and working files, 700 bytes in {self.dirs.state}"])])
+        self.assertEqual(plan.data, ("the recordings", "the records", "the settings"))
+        self.assertEqual(plan.notes, (
+            "2 computers are still paired with this server: desk (acme) and laptop (acme). They go "
+            "on recording and can no longer deliver. `jobos client leave` there ends that.",
+            ELSEWHERE))
+        self.hermes = None
+        self.assertNotIn(ELSEWHERE, self.look().notes, "this computer has no agents")
 
     NOT_TOLD = ("Whether other computers are paired with this server is not told here: %s. `jobos "
                 "server clients` lists each one that is. It goes on recording and can no longer "
@@ -134,6 +184,14 @@ class Look(Plan):
                     uninstall.shutil.rmtree(kept.parent)
                 self.assertEqual(self.look().own_server, own_server)
 
+    def test_a_computer_that_has_left_or_was_revoked_is_not_named(self):
+        [(desk, token), (laptop, _)] = self.server_is_here(["desk", "laptop"])
+        records = Store(server_run.store_path(self.dirs))
+        records.revoke(desk.id)
+        records.leave(laptop.id)
+        records.close()
+        self.assertEqual(self.look().notes, (ELSEWHERE,))
+
     def test_a_client_alone(self):
         self.paired()
         self.recording()
@@ -160,6 +218,14 @@ class Look(Plan):
             f"the recordings, 6.0 KB in {self.dirs.data}",
             "among them 2 recordings of an earlier pairing that no server has, 4.0 KB in "
             f"{self.dirs.data / 'ring'}"])
+
+    def test_nothing_is_set_up(self):
+        plan = self.look()
+        self.assertEqual((plan.roles, plan.removed, plan.kept, plan.data, plan.notes),
+                         ((), (), (), (), (ELSEWHERE,)))
+        self.assertFalse(plan.set_up)
+        self.hermes = None
+        self.assertEqual(self.look().notes, ())
 
     def test_a_deletion_that_waits_is_named_with_its_stretch_and_its_server(self):
         known = self.paired()
@@ -256,6 +322,27 @@ class Look(Plan):
         self.assertEqual(plan.kept, (uninstall.Thing(
             "what the passes of installed packages keep", self.dirs.data / "passes", 40),))
         self.assertEqual(plan.data, (), "there is nothing to ask the second question about")
+
+    def test_the_directories_that_the_recorders_settings_name_are_read(self):
+        ringed, logs = self.tmp / "elsewhere", self.tmp / "logs"
+        files.write_json(self.dirs.config / "recorder.json", {
+            "root": str(ringed), "log_path": str(logs / "recorder.log"), "state_dir": "beside",
+            "status_path": 7})
+        self.recording(where=ringed)
+        self.bookkeeping(ringed)
+        self.put(logs / "recorder.log", 50)
+        plan = self.look()
+        self.assertEqual(plan.removed, (), "a setting says where a file is, and not whose it is")
+        self.assertEqual(self.told(plan.kept)[0], "the recorder's recordings, 2.0 KB in elsewhere")
+        self.assertEqual(plan.data, (f"the 1 recording in {ringed}", "the settings"))
+        names = [ringed / name for name in ("recorder.lock", "status.json", "tracks.json")]
+        self.assertEqual(plan.notes, (
+            ELSEWHERE,
+            "The recorder's settings name beside as `state_dir`, which is not a whole path. JobOS "
+            "cannot tell where that is and leaves what is there.",
+            "The recorder's settings name places outside JobOS's directories. What it wrote there "
+            "stays, because a file of yours can have the name: "
+            f"{names[0]}, {names[1]}, {names[2]} and {logs / 'recorder.log'}."))
 
     def test_recordings_in_the_directory_of_the_logs_are_no_logs(self):
         """The recorder's settings can put the ring anywhere."""
@@ -554,6 +641,13 @@ class Look(Plan):
         with mock.patch.dict(os.environ, {"FAKE_LINGER": "no"}):
             self.assertEqual(self.look().foreign, ("chrome-use",),
                              "whether the recognizer has fetched a model, nobody has looked")
+
+    def test_records_that_cannot_be_read_are_said_and_end_nothing(self):
+        paths.prepare(self.dirs)
+        self.put(self.dirs.data / "server.db", 4000)
+        self.assertEqual(self.look().notes, (
+            "Which computers are paired with this server could not be read: file is not a "
+            "database.", ELSEWHERE))
 
     def test_a_server_that_does_not_answer_and_whose_process_is_there_runs(self):
         """Under load a server can take longer than the question waits."""
@@ -1555,6 +1649,22 @@ class Questions(Plan):
         lines = out.splitlines()
         at = lines.index("Kept, unless you say otherwise:")
         self.assertEqual(lines[at + 3:at + 5], always)
+
+    def test_where_nothing_is_set_up_the_tool_alone_is_offered(self):
+        size = (self.prefix / "uv-receipt.toml").stat().st_size
+        before = self.all_there()
+        status, out, err = self.uninstall(answers=["n"])
+        self.assertEqual((status, err, self.asked), (1, "", ["Remove the tool? [y/N] "]))
+        self.assertEqual(out, (
+            "JobOS is not set up on this computer: nothing of it runs or starts at login, and "
+            "there are no recordings, no records and no settings of it.\n"
+            "The installed tool can be removed:\n"
+            f"  JobOS itself, the tool `jobos` of uv, {size} bytes in {self.prefix}\n"
+            f"Not JobOS's to remove: uv, ffmpeg, Hermes\n{ELSEWHERE}\n\n"
+            "Nothing was removed.\n"))
+        self.assertEqual(self.all_there(), before, "a look makes no directory")
+        self.assertEqual(self.answered(answers=["y"]), (False, False))
+        self.assertEqual(self.asked, ["Remove the tool? [y/N] "])
 
     def test_where_there_is_nothing_at_all_to_remove_nothing_is_asked(self):
         self.assertEqual(self.uninstall("--keep-tool", answers=["y"])[0], 0)

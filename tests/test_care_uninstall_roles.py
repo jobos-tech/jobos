@@ -1114,6 +1114,15 @@ class ByHand(Steps):
                 self.assertEqual((said, len(words), words[1], str(PureWindowsPath(words[2]))),
                                  (line, 4, "--home", home))
 
+    def test_a_file_that_was_refused_is_named_as_it_is_there(self):
+        """The line removes the file with the name that the sentence gives."""
+        path = self.tmp / "client.json.ab_9xy01.tmp"
+        for error in (PermissionError(13, "Permission denied", str(path)),
+                      PermissionError(13, "Permission denied.")):
+            self.assertEqual(uninstall._refused(path, error),
+                             f"{path} cannot be used: Permission denied. "
+                             f"`{uninstall._by_hand(path)}` removes it.")
+
     @unittest.skipUnless(os.name == "posix", "the line of Linux and of a Mac")
     def test_a_name_that_begins_with_a_hyphen_is_no_option(self):
         path = uninstall.Path("-r f")

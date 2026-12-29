@@ -1,15 +1,18 @@
 """`jobos uninstall`: what lies outside JobOS's three directories and is shared by every JobOS of
 the account: the reader's side in Chrome, a Mac's application, and beside them the agents."""
 
+import contextlib
 import itertools
 import json
 import os
 import shutil
+import tempfile
 import unittest
 from unittest import mock
 
 from jobos import files, hermes, paths, uninstall
 from tests.care_uninstall_support import Computer, listing
+from tests.test_care_agents_remove import STOCK
 
 
 class Shared(Computer):
@@ -199,6 +202,142 @@ class Agents(Shared):
         there.write_text("[]", encoding="utf-8")
         self.hermes = None
         self.assertNotIn("The plugin stays", str(uninstall.look(self.dirs).notes))
+
+
+class Pictures(Shared):
+    """The pictures of the recorded screen that a Hermes agent looked at. They lie below its home,
+    where Hermes gives its tools a temporary directory, and only the plugin has ever removed any."""
+
+    NAMES = ("acme/c_0123456789ab-1773483300.jpg", "acme/screen-1773483300.4711.tmp",
+             "screen-1773483300.jpg")
+
+    def looked_at(self, home, *names):
+        """An agent has looked at pictures. Returns the directory that holds them, and them."""
+        top = home / "cache" / "scratch" / "jobos-screens"
+        return top, [self.put(top / name, 20) for name in names or self.NAMES]
+
+    @staticmethod
+    def goes(top):
+        """How the plan names three of them."""
+        return f"  pictures of the recorded screen that an agent looked at, 60 bytes in {top}\n"
+
+    def stay(self, home):
+        return (f"Pictures of the recorded screen that the Hermes agent at {home} looked at stay "
+                f"in {home / 'cache' / 'scratch' / 'jobos-screens'}.")
+
+    def test_they_stay_where_the_plugin_does(self):
+        """It can be another JobOS's, or it is, or Hermes does not switch it off."""
+        for number, why in enumerate(("cannot be told", "another's", "stays on")):
+            home = self.tmp / f"agent {number}"
+            with self.subTest(why), self.copy(self.tmp / f"copy {number}"):
+                with self.copy(self.tmp / "another") if why == "another's" else (
+                        contextlib.nullcontext()):
+                    self.agent(home, f"agent-{number}")
+                files.write_json(hermes.agents_file(self.dirs), [
+                    {"home": str(home), "profile": f"agent-{number}", "job": "acme"}])
+                _, seen = self.looked_at(home)
+                self.listed = self.another_home() if why == "cannot be told" else []
+                command = self.hermes
+                self.hermes = None if why == "cannot be told" else [
+                    *command[:1], str(self.speaks_for(home))]
+                with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "plugins disable"}
+                                     if why == "stays on" else {}):
+                    _, out, _ = self.uninstall("--yes")
+                self.hermes = command
+                self.assertTrue(all(one.exists() for one in seen))
+                self.assertTrue((home / "plugins" / "jobos" / "plugin.yaml").exists())
+                plan, _, summary = out.rpartition("\nJobOS is ")
+                self.assertIn(f"\n  {self.stay(home)}\n", summary)
+                self.assertEqual(f"\n{self.stay(home)}\n" in plan, why != "stays on")
+                self.assertEqual("  pictures of the recorded screen" in plan, why == "stays on")
+                self.assertNotIn("The pictures that an agent looked at are removed", out)
+
+    def speaks_for(self, home):
+        """A `hermes` that has one agent, whichever name it is given."""
+        path = home / "hermes.py"
+        path.write_text(f"import os\nos.environ['FAKE_HERMES_ROOT'] = {str(home)!r}\n"
+                        + STOCK.replace('root / "profiles" / name', "root"), encoding="utf-8")
+        return path
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_nothing_goes_behind_a_link_and_that_is_said(self):
+        for number, name in enumerate(("cache", "cache/scratch", "cache/scratch/jobos-screens",
+                                       "cache/scratch/jobos-screens/acme")):
+            with self.subTest(name), self.copy(self.tmp / f"copy {number}"):
+                cache = self.agents / "cache"
+                cache.unlink() if cache.is_symlink() else shutil.rmtree(cache, ignore_errors=True)
+                home, disk = self.agent(), self.tmp / f"disk {number}"
+                self.looked_at(home, self.NAMES[0])
+                link = home / name
+                link.rename(disk)
+                os.symlink(disk, link)
+                before = listing(disk)
+                _, out, _ = self.uninstall("--yes")
+                self.assertEqual((listing(disk), link.is_symlink()), (before, True))
+                said = (f"{link} is a link. Pictures of the recorded screen that the Hermes agent "
+                        f"at {home} looked at can be behind it, and stay there.\n")
+                self.assertEqual(out.count(said), 0 if name.endswith("acme") else 2)
+                self.assertNotIn("pictures of the recorded screen that an agent", out)
+
+    def test_nothing_is_said_of_an_agent_that_has_looked_at_none(self):
+        home = self.agent()
+        (home / "cache" / "scratch").mkdir(parents=True)
+        _, out, _ = self.uninstall("--yes")
+        self.assertNotIn("pictures of the recorded", out)
+        self.assertNotIn("The pictures that an agent", out)
+        self.assertTrue((home / "cache" / "scratch").is_dir())
+
+    def test_one_directory_is_named_once(self):
+        """An agent runs this command, whose temporary directory is that of the agent then."""
+        home = self.agent()
+        top, seen = self.looked_at(home)
+        with mock.patch.object(tempfile, "tempdir", str(top.parent)):
+            _, out, _ = self.uninstall("--yes")
+        self.assertEqual((out.count(self.goes(top)), any(one.exists() for one in seen)), (1, False))
+        self.assertEqual(out.count("The pictures that an agent looked at are removed from "), 1)
+
+    def test_what_stays_with_a_plugin_stays_in_the_terminals_directory_too(self):
+        """The same, of an agent that works for another JobOS."""
+        with self.copy(self.tmp / "another"):
+            home = self.agent()
+        files.write_json(hermes.agents_file(self.dirs), [
+            {"home": str(home), "profile": None, "job": "acme"}])
+        top, seen = self.looked_at(home)
+        with mock.patch.object(tempfile, "tempdir", str(top.parent)):
+            _, out, _ = self.uninstall("--yes")
+        self.assertTrue(all(one.exists() for one in seen))
+        self.assertEqual((out.count(self.stay(home)), self.goes(top) in out), (2, False), out)
+
+    def test_they_go_with_the_plugin_also_where_something_else_of_it_is_left(self):
+        home = self.agent()
+        _, seen = self.looked_at(home)
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "cron remove"}):
+            status, out, _ = self.uninstall("--yes")
+        self.assertFalse((home / "plugins" / "jobos").exists())
+        self.assertEqual((status, any(one.exists() for one in seen)), (1, False))
+        self.assertNotIn(self.stay(home), out)
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_a_link_behind_which_are_no_pictures_is_not_told_of(self):
+        home, disk = self.agent(), self.tmp / "disk"
+        disk.mkdir()
+        os.symlink(disk, home / "cache")
+        self.assertNotIn(f"{home / 'cache'} is a link", self.uninstall("--yes")[1])
+
+    def test_where_the_pictures_of_other_agents_lie_is_said_where_there_can_be_one(self):
+        said = ("Pictures of the recorded screen that another Hermes agent looked at are not in "
+                "this plan: they lie in cache/scratch/jobos-screens below the home of that agent, "
+                "or in jobos-screens in the temporary directory that it was started with.")
+        command = self.hermes
+        for there, listed, is_said in ((True, False, True), (False, True, True),
+                                       (False, False, False)):
+            with self.subTest(hermes=there, agent=listed):
+                files.remove(hermes.agents_file(self.dirs))
+                self.hermes = command
+                if listed:
+                    self.agent()
+                self.hermes = command if there else None
+                self.assertEqual(said in uninstall.look(self.dirs).notes, is_said)
 
 
 if __name__ == "__main__":

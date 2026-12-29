@@ -227,6 +227,11 @@ class Computer(Fixture):
         os.utime(path, (ring.period_end(start),) * 2)
         return path
 
+    def bookkeeping(self, where=None):
+        """What the recorder keeps beside the recordings. Returns the paths."""
+        where = where or pairing.ring_dir(self.dirs)
+        return [self.put(where / name) for name in uninstall.RING_FILES]
+
     def entry(self, role):
         """The role is started at login, and the entry started none now."""
         autostart._way(role).install(start=False, active=False)
