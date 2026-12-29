@@ -98,6 +98,24 @@ class Listening(ListenerCase):
         self.assertEqual((server.server_name, server.server_port), server.server_address[:2])
         self.assertTrue(server.daemon_threads)
 
+    def test_an_answer_is_sent_without_waiting_for_the_other_side(self):
+        """The head of an answer and its body are two writes. With Nagle's algorithm the second one
+        waits until the other side has acknowledged the first, and a computer puts that off by
+        40 milliseconds on a connection that is kept."""
+        handler, seen = self.server.RequestHandlerClass, []
+        handle = handler._handle
+
+        def watched(self, method):
+            seen.append(self.connection.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) != 0)
+            handle(self, method)
+
+        connection = http.client.HTTPConnection(self.host, self.port, timeout=10)
+        self.addCleanup(connection.close)
+        with mock.patch.object(handler, "_handle", watched):
+            for _ in range(2):
+                self.assertEqual(self.ask("GET", "/v1/health", connection=connection)[0], 200)
+        self.assertEqual(seen, [True, True])
+
     def test_on_windows_a_listener_takes_its_address_for_itself_alone(self):
         """Windows lets a second program bind an address that is in use, where the first one
         asked for reuse. Two servers would then answer on one port, each some of the time."""

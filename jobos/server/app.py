@@ -576,6 +576,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "jobos"
     sys_version = ""
     timeout = 120          # a peer that goes silent does not hold a thread for ever
+    disable_nagle_algorithm = True      # the body of an answer does not wait for the head's receipt
     service: Service       # set by `make_server`
 
     def do_GET(self) -> None:
