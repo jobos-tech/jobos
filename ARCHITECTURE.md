@@ -1604,8 +1604,9 @@ as it was typed and never by its path, because a path can hold a value.
 ### What the agent's models took
 
 JobOS asks no model. What a job's agent asks of one in Hermes is counted in two halves: the plugin
-leaves a line for each request that ended ([Hermes](#hermes)), and the server keeps a row for each
-line (`jobos/server/usage.py`). The halves share one directory and nothing else: `usage` in the
+leaves a line for each request that ended ([Counting what the agent asks of a
+model](#counting-what-the-agent-asks-of-a-model)), and the server keeps a row for each line
+(`jobos/server/usage.py`). The halves share one directory and nothing else: `usage` in the
 server's state directory, beside the file that the plugin's setting `state_file` names. A request
 is reported by a file and not to the listener, so that a chat is not held up by a server that is
 slow, and goes on beside one that is stopped.
@@ -1615,8 +1616,8 @@ plugin writes it as `ID.tmp` and moves it into place, so a file of that name is 
 JSON object of 2,048 bytes at the most, with thirteen keys: `id`, `job`, `at`, `what`, `task`,
 `chat`, `provider`, `model`, `ended`, and the four counts of tokens `new`, `cached`, `written` and
 `output`. `KEYS` in the module says what each holds and in which form: numbers, and names of a
-bounded length. The plugin puts no word of a request, of an answer or of an error into them, and the
-server holds a line to the forms before it keeps it.
+bounded length. Both halves hold a line to these forms, the plugin when it makes one and the server
+before it keeps one.
 
 Three more files lie there, and the size of each is a number. `waiting` is the number of lines in
 the directory: the plugin adds a byte for each line and writes no further line while the size has
@@ -1677,10 +1678,10 @@ recording ([Deleting a stretch](#deleting-a-stretch)). What it does hold are the
 agent's chats and the times of their requests, so a copy or a backup of the records says when the
 person used the agent.
 
-Tried on Debian 13 with lines that were written by hand in the form that the plugin is to give them:
-the command and the server as programs of their own in a home of their own, with 5,000 lines that
-waited when the server started, with a command that looked beside the server's thread, and with a
-server that was told to end while lines waited. No line that an agent left has been taken in, the
+Tried on Debian 13 with lines that were written by hand in the form that the plugin gives them: the
+command and the server as programs of their own in a home of their own, with 5,000 lines that waited
+when the server started, with a command that looked beside the server's thread, and with a server
+that was told to end while lines waited. No server has taken in what a running agent leaves, the
 hourly look has run by a test's clock alone, and nothing of it was tried on macOS or Windows.
 
 ### The page
@@ -2264,6 +2265,86 @@ plugin once more while it switches it off, and this one would make the job again
 The page that exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane in
 Hermes's applications, which would reach a person at another computer without a forwarded port, is
 not built.
+
+### Counting what the agent asks of a model
+
+What a job's agent takes of a model is counted where the requests are made, in the plugin
+(`jobos/hermes_plugin/usage.py`): it leaves a line for each of them. [What the agent's models
+took](#what-the-agents-models-took) says what a line holds, where it lies and how the server takes
+it in. The plugin registers five of Hermes's hooks, last in `register` and guarded by itself. A
+Hermes that refuses one of them has the tools, the section and the daily pass as before and one
+warning in its log, and the hooks that it did take count nothing: a count of some of the requests
+would be read as the count of all.
+
+| Hook | Hermes calls it | What it leaves |
+|---|---|---|
+| `post_api_request` | when a request of a chat or of a run was answered | a line with the numbers of tokens |
+| `api_request_error` | when such a request failed | a line with how it ended, without numbers |
+| `post_auxiliary_call` | for each attempt of a side request, which Hermes makes beside a chat: naming it, shortening it, looking at a picture with a model that is set for pictures | a line with the name that Hermes gives the side request |
+| `subagent_start`, `subagent_stop` | when a helper is sent off, and when it has ended | no line: they say whose requests a helper's are |
+
+The plugin puts each value of a line together from numbers and from texts that have the form of
+their key, and writes a text of another form as the empty text. Nothing that a hook is given is
+written as it came, and of an error only its status and the name of its class are read, to choose
+the word for how the request ended. So no word of a request, of an answer or of an error is in a
+line or in the log.
+
+The job is the plugin's setting `job`, read when the hook is called. Hermes Agent 1.1.2 calls for a
+request the hooks of that agent's copy of the plugin and of no other, also where one gateway serves
+two agents and both chat and run their daily pass at the same moment, so the setting is enough. A
+request of an agent whose setting names no job has no line and is counted as such.
+
+`what` is what the request was for, by the run of a cron job that Hermes names where the hook is
+called: `chats` where none executes, `daily_pass` for a run of the plugin's own job, also one that
+`hermes cron run` set off, and `scheduled` for every other run and where Hermes cannot be asked. A
+helper asks in a session of its own, and Hermes tells it of no run. So when a helper is sent off,
+its session is noted with the chat and the purpose of whoever sent it, and the helper of a helper
+takes what was noted for the first. Its requests then count to that chat or run. An entry goes
+when its helper has ended and not before.
+
+`ended` is `answered`, or one of six words for a failure:
+
+| `ended` | The provider's status |
+|---|---|
+| `sign_in` | 401, 403 |
+| `limit` | 402, 429 |
+| `model` | 404 |
+| `time` | 408, 504, or an error whose class has `Timeout` in its name |
+| `rejected` | 400, 413, 422 |
+| `error` | everything else, also a failure without a status |
+
+`new` is the input that the provider neither had in its cache nor put there, `cached` what it read
+from there, `written` what it put there for later, and `output` what the model wrote. Each is taken
+from the first of a few names under which a provider's count can come, and one that is missing is
+`null` and not 0. With OpenAI's API, Hermes Agent 1.1.2 gives `input_tokens` without the cached and
+the written part, and the lines of a session add up to the row that Hermes keeps of it, in requests
+and in all four numbers. Hermes's row has neither the side requests nor the failed ones. A failed
+request has no numbers.
+
+A hook puts its line together in its own call and hands it to one thread of the process,
+`jobos-usage`, for which it waits a fifth of a second at most. The thread writes the file, moves it
+into place and then adds its byte to `waiting`. On a disk in order all of that is done when the hook
+returns. On a disk that hangs the chat goes on, and a line that would be the 101st to wait for the
+thread is not written. Nor is one that comes while `waiting` says 5,000 or more. What is not written
+is counted, one byte for each case: in `dropped` a line that the thread could not take, that came
+beyond the bound or that the disk refused, and in `unattributed` a request whose job cannot be told.
+A byte that cannot be written either is written with the next request. What the thread still holds
+when the process ends is in neither, so both say at least how many there were. The plugin makes
+`usage` for the account alone where it is missing, and never the state directory above it: a gateway
+that runs on after JobOS was removed still has the plugin's code, and would otherwise make that
+directory anew. No file is forced onto the disk.
+
+Hermes Agent 1.1.2 loads a plugin again in a gateway that runs on, when a plugin is switched and
+when it brings the plugins of its own catalog up to date, and each load is a new module. The
+thread, the lines that wait for it, the helpers that are at work and the bytes that are still owed
+are therefore kept in one object of the process, which every load finds again.
+
+Not counted: a request that the person breaks off, for which Hermes calls none of these hooks,
+whether no word had come yet or the answer was half there; an agent under another account than
+the server, which cannot write beside the state file; an agent that another program serves
+through `jobos mcp`, where no hook exists; and an agent under Hermes's isolation of plugins
+(`plugins.isolation: host`), where the plugin loads in a process of its own and nothing further
+has been tried. The numbers were held against Hermes's own with one provider, OpenAI's API.
 
 ### The account of an agent
 

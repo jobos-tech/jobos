@@ -2097,20 +2097,24 @@ Hermes ([Signing the agent in to your plan](#signing-the-agent-in-to-your-plan))
 
 The sentences under the sums are there only where there is something to say:
 
-- **Side requests** are requests that Hermes makes beside those of a chat or of a run, such as one
-  that looks at a picture. They are in the sums of that chat's or that run's line, and the sentence
-  says how many of the line's requests they were, by the names that Hermes gives them.
-- **A request that got no answer** is counted as a request and has no tokens. The sentence gives the
-  last such request of these days: what it was for, when it was, and how it ended. That is one of
-  six sentences: the provider refused the sign-in, its limit was reached, it does not have this
-  model, it did not answer in time, it refused the request, or the request failed.
+- **Side requests** are requests that Hermes makes beside those of a chat or of a run: to name a
+  chat, to shorten a long one, or to look at a picture where a model for pictures is set. They are
+  in the sums of that chat's or that run's line, and the sentence says how many of the line's
+  requests they were, by the names that Hermes gives them.
+- **A request that got no answer** is counted as a request and has no tokens. Where Hermes asks
+  again, each attempt is a request. The sentence gives the last such request of these days: what it
+  was for, when it was, and how it ended. That is one of six sentences: the provider refused the
+  sign-in, its limit was reached, it does not have this model, it did not answer in time, it
+  refused the request, or the request failed.
 - **A request that came back without all of its counts** is in the sums with the counts that it has.
   A count that is missing is not taken for nothing, so a + stands behind each sum that is too low
   by it.
-- **Requests that could be told to no job, and requests that were not counted,** each have a
-  sentence with their number and the day of the last one. The agent's plugin keeps both numbers for
-  all jobs of this computer together and from the day on which it began to count, so they are the
-  same whatever job and whatever days you ask for.
+- **Requests that could be told to no job** are those of an agent whose settings name none.
+  **Requests that were not counted** are those of which the plugin could write no file: it writes
+  none while 5,000 wait for the server, and none where the disk does not take it. Each of the two
+  has a sentence with its number and the day on which that number last grew. The agent's plugin
+  keeps both numbers for all jobs of this computer together and from the day on which it began to
+  count, so they are the same whatever job and whatever days you ask for.
 
 `Counted since` names the day of the oldest request that the server has of the job. A job of which
 it has none gets one sentence in place of all this, which says so and names `jobos hermes install`.
@@ -2122,25 +2126,55 @@ job](#what-you-set-for-a-job)), and for a job with a time zone the last line say
 is. A day on which that clock is put forward or back has an hour less or an hour more, and an hour
 that comes twice is named both times with how far the clock is from UTC in it.
 
-The command needs no running server. The agent's plugin leaves a small file for each request in the
-directory `usage` under `state`, and the server takes these in when it starts, once an hour after
-that, and each time a program asks it for the numbers. The command takes in what waits there before
-it prints, so a request whose file is there is in its sums.
+Counting begins with the next start of Hermes's gateway after `jobos hermes install`, and what the
+agent asked before the plugin was loaded is not counted afterward. The plugin leaves a small file
+for each request in the directory `usage` of the `state` directory that `jobos paths` prints. The
+server takes these in when it starts, once an hour after that, and each time a program asks it for
+the numbers. The command needs no running server: it takes in what waits there before it prints, so
+a request whose file is there is in its sums. A chat goes on while the server is stopped.
 
-What the server keeps of a request is one row in its records: an identifier that the plugin drew
-for it, when the request ended, for which job, what it was for, the name that Hermes gives a side
-request, the identifier of the chat in Hermes, the provider and the model as Hermes names them, how
-it ended, and four counts of tokens. No word of what was asked or answered is in it. A deletion of
-a stretch leaves these rows as they are ([Deleting a stretch](#deleting-a-stretch)), and the server
-removes a row 400 days after its request.
+A file holds what the server then keeps of the request, as one row in its records: an identifier
+that the plugin drew for it, when the request ended, for which job, what it was for, the name that
+Hermes gives a side request, the identifier of the chat in Hermes, the provider and the model as
+Hermes names them, how it ended, and four counts of tokens: the input that the provider read from
+its cache, the input that it wrote there, the rest of the input, and the output. The new input of
+the sums above is the second and the third together. No word of what was asked or answered, or of
+an error, is in it. A deletion of a stretch leaves these rows as they are ([Deleting a
+stretch](#deleting-a-stretch)), and the server removes a row 400 days after its request.
 
-Tried on Debian 13 with files that were written by hand in the form that the plugin is to give
-them, and with no agent. The command, in a home of its own, took such files in, set aside one that
-was none, left a directory of such a name where it was, and printed each of the sentences above by
-the clock of the computer. A server that was started as a program of its own took in 5,000 such
-files within half a minute of its start, answered while they waited, and ended within a second
-while most of them still waited. Not tried: files that an agent left, a server that runs for hours,
-and anything on macOS or Windows.
+Not counted, and in none of these numbers:
+
+- A request that you break off before its answer is whole: Hermes tells a plugin nothing of it.
+- What an agent asks that runs under another account than the server. It cannot write into that
+  directory.
+- What an agent asks that reaches JobOS through `jobos mcp` ([Giving another agent the
+  recordings](#giving-another-agent-the-recordings)). Only Hermes tells a plugin of the requests
+  that an agent makes.
+
+Counting is not supported under Hermes's isolation of plugins (`plugins.isolation: host`): Hermes
+Agent 1.1.2 loads the plugin there in a process of its own, and whether a request is counted then
+has not been tried.
+
+Where the system refuses to write a file, or where the agent's settings name no job or cannot be
+read, Hermes's log has a line that begins `JobOS cannot count the requests of this agent`. It has
+one such line for each process, with the first cause that was met. A disk that hangs holds a chat
+up for a fifth of a second at each request, and no longer. The files are not forced onto the disk,
+so the last ones can be missing after a power cut.
+
+Hermes's own count of a session has neither its side requests nor its failed requests, so JobOS's
+count can be larger.
+
+The plugin's part of this and the server's were tried each by itself. With Hermes Agent 1.1.2 and a
+model of OpenAI's API, the requests and the four numbers that Hermes gave a plugin added up to what
+Hermes itself keeps of each session, in 31 sessions: chats, helpers, the daily pass at its time and
+by `hermes cron run`, and two agents in one gateway at the same moment.
+With the plugin of this JobOS the files of one chat of three requests did. On Debian 13, with files
+that were written by hand in the same form, the command took such files in, set aside one that was
+none, left a directory of such a name where it was, and printed each of the sentences above by the
+clock of the computer. A server that was started as a program of its own took in 5,000 such files
+within half a minute of its start, answered while they waited, and ended within a second while most
+of them still waited. Not tried: a server that takes in what a running agent leaves, a server that
+runs for hours, another provider, a plan that you signed in to, and anything on macOS or Windows.
 
 ## Giving another agent the recordings
 
