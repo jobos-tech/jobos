@@ -10,15 +10,16 @@ tests at once.
 
 `SECONDS` has the modules that take long. The seconds are those of a run of the workflow on
 December 29, 2026, on the slowest of its three systems, or an estimate where a module has become
-much faster since. They need not be exact, and a module that has become much slower or much faster
-gets its new ones.
+much faster since. Those of the icon are from a run on another Linux computer, because the workflow
+had not run them by then. They need not be exact, and a module that has become much slower or much
+faster gets its new ones.
 """
 
 import sys
 from pathlib import Path
 
 SECONDS = {
-    "test_care_uninstall_states": 256,
+    "test_care_uninstall_states": 276,
     "test_care_uninstall_files": 217,
     "test_reader_chromeuse": 133,
     "test_care_uninstall_roles": 123,
@@ -36,6 +37,7 @@ SECONDS = {
     "test_setup": 36,
     "test_autostart": 35,
     "test_fast_words_order": 35,
+    "test_icon_watch": 32,
     "test_page_variables_browser": 32,
     "test_variables_cli": 31,
     "test_building": 30,
@@ -60,11 +62,13 @@ SECONDS = {
     "test_server_meetings": 22,
     "test_text_pass": 22,
     "test_care_update_window": 21,
+    "test_icon_autostart": 20,
     "test_recorder_modules_document": 20,
     "test_repairs10_server_pairings": 20,
     "test_care_uninstall_outside": 20,
     "test_repairs8_setup_small": 19,
     "test_care_records_crash": 18,
+    "test_icon_process": 18,
     "test_reader_redraw": 18,
     "test_repairs5_autostart": 18,
     "test_talk": 18,
@@ -73,6 +77,7 @@ SECONDS = {
     "test_hermes_plugin_answers": 16,
     "test_variables_api": 16,
     "test_care_agents_list": 15,
+    "test_icon_uninstall": 15,
     "test_page_hours_browser": 15,
     "test_reader_teams_page": 15,
     "test_repairs8_server_installed": 15,
