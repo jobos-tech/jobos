@@ -1,0 +1,241 @@
+"""Finding what was said in the meetings of a job.
+
+The transcripts are files of the archive, one for each meeting (`jobos.server.transcribe`), and
+nothing of an answer is stored. What the search rests on:
+
+- Only a transcript that the server would show is searched (`transcribe.published`), and only while
+  its meeting stands in the records as it did when the search began (`search`).
+- A *place* is a stretch of talk of one meeting in which every word was said, by either side. It is
+  made of the turns that have one of the words, each of which begins at most `TOGETHER` seconds
+  after those before it ended (`_talks`).
+- The meetings are gone through from the newest back, and no farther than the answer needs
+  (`_in_order`). The lock of the records is held for the list of them, and not while a file is read.
+- A year has more than a thousand transcripts, and most of them lack the word. Reading the JSON of
+  one in English takes about three times as long as going through the raw text of its file, so a
+  file is passed over where that text shows that a word is nowhere in it (`_lacks`). Of a word
+  without a character of ASCII it shows nothing, and every file is read for one.
+
+Moments are in seconds since 1970, and those of a turn have hundredths of a second.
+"""
+
+from __future__ import annotations
+
+import heapq
+import itertools
+import math
+import re
+from pathlib import Path
+from typing import Collection, Iterable, Iterator
+
+from jobos import files
+from jobos.server import engines, notes, text_search, transcribe
+from jobos.server.store import Store
+from jobos.server.text_search import GIVEN, TextError
+
+TOGETHER = 60
+"""How many seconds after the turns before it have ended a turn begins at the most that is of one
+place with them."""
+
+TURNS = 3
+"""How many turns are given of a place."""
+
+_NEXT = re.compile(r"([0-9]{1,15}):(c_[0-9a-f]+):([0-9]{8}T[0-9]{4}-[0-9a-f]+)")
+
+_PLAIN = re.compile(r"[!#-~]+")
+"""What of a word stands in a transcript's file as it is: the visible characters of ASCII, but for
+the quotation mark, before which JSON writes a backslash. It writes one before a backslash as well,
+and a file that has two is read (`_ODD`)."""
+
+_SHARP_S = b"\\u00df"
+
+_ODD = re.compile(rb"\\(?:\\|u(?:0(?:1(?:30|49|7f)|37e)|1(?:e9[ae]|fef)|212a|fb0[0-6]))")
+"""What keeps the raw text of a transcript from showing that it lacks a word: a backslash in what
+was said, and each character of which `notes.compared` makes one of ASCII or several, such as the
+ligature of f and i. The sharp s, which becomes a double s, is common and is replaced instead."""
+
+
+def search(store: Store, root: Path | str, job: str, settings: dict, question: str,
+           start: float | None = None, end: float | None = None,
+           clients: Collection[str] | None = None, limit: int = GIVEN,
+           after: str | None = None) -> dict:
+    """The places at which every word of `question` was said in a meeting of the job: `limit` of
+    them at the most, by when they begin, the newest first. Of two that begin at once, that of the
+    pairing with the smaller identifier comes first. `root` is the server's data directory.
+
+    The words are cut and compared as `text_search.search` does it. `start` and `end` narrow the
+    search to the turns that have a moment between the two, and `clients` to the meetings of these
+    pairings.
+
+    `places` has for each place
+
+    - `client`, the pairing, and `meeting`, the identifier of the meeting;
+    - `from` and `to`, when its first turn with a word begins, and when the last of them has ended;
+    - `turns`, `TURNS` of these at the most in the order of time: those that bring a word which none
+      before them had, then the earliest of the others. Each has `start`, `end`, `side` and `text`;
+    - `more_turns`, how many others there are, and `at`, when the first one that is given begins.
+
+    `next` is None where there is no older place. Otherwise it is a word that has the older ones
+    given as `after`, together with the same question. It names the last place that was given, so a
+    transcript that arrives meanwhile moves none of the others.
+
+    `missing` says what was not searched: of the `meetings` that overlap the stretch, how many are
+    `without` a transcript to give, and in one `sentence` what the recognition of speech lacks by
+    the `settings`, None where it lacks nothing. That a file is damaged is known when it is read, so
+    one that the answer did not need is not among them.
+
+    A question without a word, one with too many of them and an `after` that is no such word are
+    refused with `bad_query`.
+    """
+    words, position = text_search.looked_for(question), _position(after)
+    first, last = (-math.inf if start is None else start), (math.inf if end is None else end)
+
+    def listed() -> dict[str, dict]:
+        """The meetings that were asked for, by their identifiers, as the records have them now."""
+        return {meeting["id"]: meeting for meeting in store.meetings(job, end=end)
+                if meeting["end"] > first and (clients is None or meeting["client"] in clients)}
+
+    while True:
+        meetings = listed()
+        without = {name for name, meeting in meetings.items() if meeting["state"] != "ready"}
+        ready = [meeting for name, meeting in meetings.items() if name not in without]
+        # Whether there is an older one is told by the one after the last that is given.
+        places = list(itertools.islice(
+            _in_order(root, ready, words, first, last, position, without), limit + 1))
+        # A person can have had a meeting deleted since the list was made, also after its file was
+        # read. Where the records have the meeting of a place no longer as it was then, nothing of
+        # this is given, and the search begins anew.
+        now = listed()
+        if all(now.get(place["meeting"]) == meetings[place["meeting"]] for place in places):
+            break
+    given = places[:limit]
+    return {"places": given, "next": _word(given[-1]) if len(places) > limit else None,
+            "missing": {"meetings": len(meetings), "without": len(without),
+                        "sentence": engines.choose(settings)[1]}}
+
+
+# The order of the places, and the word that goes on with them
+
+def _key(place: dict) -> tuple[int, str, str]:
+    """What the places are ordered by. No two have the same: those of one meeting lie apart. Two
+    meetings of one pairing can both hold a moment, because the sound of the one can go on for some
+    seconds where the other begins."""
+    return -round(1000 * place["from"]), place["client"], place["meeting"]
+
+
+def _word(place: dict) -> str:
+    """The word that has what comes after this place given."""
+    moment, client, meeting = _key(place)
+    return f"{-moment}:{client}:{meeting}"
+
+
+def _position(after: str | None) -> tuple[int, str, str] | None:
+    """The key of the place that the word `after` names, None without one."""
+    if after is None:
+        return None
+    named = _NEXT.fullmatch(after)
+    if not named:
+        raise TextError("bad_query", "`next` is a word that an answer to the same search gave")
+    return -int(named[1]), named[2], named[3]
+
+
+def _latest(meeting: dict) -> int:
+    """A moment after which no turn of a meeting begins. Its sound can go on after its end, because
+    it is joined from files of which each can hold some seconds of the one after it
+    (`transcribe.join`). That is far from doubling it."""
+    return 2 * meeting["end"] - meeting["start"]
+
+
+def _in_order(root: Path | str, meetings: Iterable[dict], words: list[str], first: float,
+              last: float, position: tuple[int, str, str] | None,
+              without: set[str]) -> Iterator[dict]:
+    """The places of these meetings by their keys, those alone that come after `position`. A meeting
+    is read when the next place can be one of its own. One that turns out to have no transcript to
+    give is added to `without`."""
+    plain = [part.encode() for word in words for part in _PLAIN.findall(word)]
+    found: list[tuple[tuple[int, str, str], dict]] = []
+    for meeting in sorted(meetings, key=_latest, reverse=True):
+        while found and -found[0][0][0] > 1000 * _latest(meeting):
+            yield heapq.heappop(found)[1]
+        if position is not None and 1000 * meeting["start"] > -position[0]:
+            continue        # all of it comes before the position
+        places = _places(root, meeting, words, plain, first, last)
+        if places is None:
+            without.add(meeting["id"])
+            continue
+        for place in places:
+            if position is None or _key(place) > position:
+                heapq.heappush(found, (_key(place), place))
+    while found:
+        yield heapq.heappop(found)[1]
+
+
+# One meeting
+
+def _places(root: Path | str, meeting: dict, words: list[str], plain: list[bytes], first: float,
+            last: float) -> list[dict] | None:
+    """The places of a meeting, None where it has no transcript to give: there is no file, the
+    system refuses it, it is damaged or of other sound."""
+    path, _ = transcribe.kept(root, meeting["job"], meeting["id"])
+    try:
+        if plain and _lacks(files.patiently(path.read_bytes), meeting["sound"], plain):
+            return []
+        document = transcribe.published(root, meeting)
+        if document is None:
+            return None
+        return [_place(meeting, talk) for talk in _talks(document.get("turns") or [], words, first,
+                                                         last)]
+    except (OSError, AttributeError, KeyError, TypeError):
+        # The last three are raised for a file in which somebody left something else than turns.
+        return None
+
+
+def _lacks(raw: bytes, sound: str, plain: list[bytes]) -> bool:
+    """Whether the raw text of a transcript's file shows that the transcript is whole and of this
+    sound, and that one of these parts of the words that are looked for is nowhere in it. `plain`
+    are parts of ASCII alone (`_PLAIN`).
+
+    `files.write_json` writes every visible character of ASCII as itself, and those beyond ASCII as
+    `\\uXXXX`. So where a turn has such a part, the raw text has it as well, in small letters or in
+    capitals, unless the comparison makes one of its characters of another one (`_ODD`). A file that
+    has one of those is not judged, and neither is one that was written in another way.
+    """
+    if not (raw.isascii() and raw.endswith(b"\n}\n") and f'"input": "{sound}"'.encode() in raw):
+        return False
+    text = raw.lower()
+    shown = text.replace(_SHARP_S, b"ss")
+    return any(part not in shown for part in plain) and not _ODD.search(text)
+
+
+def _talks(turns: list[dict], words: list[str], first: float,
+           last: float) -> list[list[tuple[dict, set[str]]]]:
+    """The stretches of talk in which every word was said between `first` and `last`: of each the
+    turns that have one of the words, with the words that they have."""
+    talks: list[list[tuple[dict, set[str]]]] = []
+    ended = -math.inf
+    for turn in turns:
+        if turn["end"] <= first or turn["start"] >= last:
+            continue
+        text = notes.compared(turn["text"])
+        has = {word for word in words if word in text}
+        if not has:
+            continue
+        if turn["start"] - ended > TOGETHER:
+            talks.append([])
+        talks[-1].append((turn, has))
+        # The beginning counts too: a file that somebody changed can have a turn end before it.
+        ended = max(ended, turn["start"], turn["end"])
+    return [talk for talk in talks if set().union(*(has for _, has in talk)) == set(words)]
+
+
+def _place(meeting: dict, talk: list[tuple[dict, set[str]]]) -> dict:
+    """A stretch of talk as the answer has it."""
+    bring, others, known = [], [], set()
+    for number, (_, has) in enumerate(talk):
+        (others if has <= known else bring).append(number)
+        known |= has
+    given = [talk[number][0] for number in sorted([*bring, *others][:TURNS])]
+    return {"client": meeting["client"], "meeting": meeting["id"], "from": talk[0][0]["start"],
+            "to": max(turn["end"] for turn, _ in talk), "at": given[0]["start"],
+            "turns": [{key: turn[key] for key in ("start", "end", "side", "text")}
+                      for turn in given],
+            "more_turns": len(talk) - len(given)}

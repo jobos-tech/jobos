@@ -107,11 +107,7 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     A question without a word, one with more than `WORDS` and an `after` that is no such word are
     refused with `bad_query`.
     """
-    words = [notes.compared(_kept(word)) for word in question.split()]
-    if not words:
-        raise TextError("bad_query", "a search needs a word that is looked for")
-    if len(words) > WORDS:
-        raise TextError("bad_query", f"a search takes {WORDS} words at the most")
+    words = looked_for(question)
     begun = _begun(after)
     first, last = (-math.inf if start is None else start), (math.inf if end is None else end)
     paired = [client for client in store.clients() if client.job == job]
@@ -226,6 +222,18 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
 
 
 # What was asked for
+
+def looked_for(question: str) -> list[str]:
+    """The words of a question in the form in which they are compared. One without a word and one
+    with more than `WORDS` are refused. The search in what was said takes its words from here too
+    (`said_search`)."""
+    words = [notes.compared(_kept(word)) for word in question.split()]
+    if not words:
+        raise TextError("bad_query", "a search needs a word that is looked for")
+    if len(words) > WORDS:
+        raise TextError("bad_query", f"a search takes {WORDS} words at the most")
+    return words
+
 
 def _kept(word: str) -> str:
     """A word as the records can hold it. Half of a surrogate pair is no character: SQLite takes no
