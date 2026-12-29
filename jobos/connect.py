@@ -343,7 +343,8 @@ class _VSCode(Agent):
 
 class _Gemini(_ByCommand):
     word, name, command = "gemini", "Gemini CLI", "gemini"
-    anew = "Start Gemini CLI anew. `/mcp` in it lists the tools."
+    anew = ("Start Gemini CLI anew, in a folder that you have told it to trust. In another one it "
+            "starts no program. `/mcp` lists the tools.")
     adds = ("mcp", "add", "--scope", "user", "--transport", "stdio")
     takes = ("mcp", "remove", "--scope", "user")
 

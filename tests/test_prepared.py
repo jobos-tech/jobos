@@ -74,6 +74,12 @@ class Texts(unittest.TestCase):
                 self.assertIn("Where a tool has no answer, or says in `note` what is missing from "
                               "it, go on without that and tell me at the end. ", told)
 
+    def test_words_that_name_no_day_are_asked_about(self):
+        """Claude Code takes one word for `day` and drops the rest: `last Friday` arrives as
+        `last`, and `/day the Friday before last` as `the`."""
+        self.assertIn(": the. Where that names no day, ask me which one I mean. Find it out",
+                      request("day", day="the"))
+
     def test_one_that_asks_for_statements_tells_the_unread_ones_apart(self):
         """What the answer says of them stands above them, where a model can pass it over."""
         for name in NAMES:

@@ -141,6 +141,13 @@ class Entering(Account):
                     self.assertEqual(
                         jsontext.drop(self.text(agent), "mcpServers", "jobos-acme"), before)
 
+    def test_gemini_cli_starts_nothing_in_a_folder_that_is_not_trusted(self):
+        """Not even what stands in the person's own settings, and `/mcp` says `Disabled`."""
+        self.has("gemini")
+        self.assertIn("\nStart Gemini CLI anew, in a folder that you have told it to trust. In "
+                      "another one it starts no program. `/mcp` lists the tools.\n",
+                      self.connected("gemini"))
+
     def test_an_agent_with_a_command_of_its_own_is_changed_by_that_command(self):
         self.has(*COMMANDS)
         for agent in COMMANDS:

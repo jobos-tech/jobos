@@ -66,8 +66,8 @@ REQUESTS = (
         "day", "What a day was",
         "What you worked on in the job {job} on a day, which meetings there were, and what was "
         "left open.",
-        "Tell me about one day in the job `{job}`: {day}. Find it out with the `jobos_` tools, in "
-        "this order.\n\n"
+        "Tell me about one day in the job `{job}`: {day}. Where that names no day, ask me which "
+        "one I mean. Find it out with the `jobos_` tools, in this order.\n\n"
         "1. Ask `jobos_timeline` when something was recorded on that day. Where I named the day "
         "without its date, work the date out from `today` in an answer of that tool.\n"
         "2. Ask `jobos_recall` with `kind` `day` for the note whose `day` is that date, and read "
