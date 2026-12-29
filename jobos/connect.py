@@ -654,7 +654,7 @@ def refresh(dirs: paths.Dirs, entry: Entry) -> str:
         if before is Stand.OLDER and (theirs := another(entry)):
             return (f"The entry `{entry.name}` in {entry.file} starts another JobOS, that of "
                     f"{theirs}, so the update leaves it as it is. `jobos connect {entry.job} "
-                    f"{entry.agent}` has this JobOS take it over.")
+                    f"{entry.agent}` of this JobOS takes it over.")
         if before is Stand.OLDER:
             enter(dirs, entry)
         elif before is Stand.NONE:

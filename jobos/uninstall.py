@@ -14,9 +14,9 @@ browser. What is shared stays as long as another home has an entry or a role tha
 
 Two JobOS, each with a Python of its own, can also have one home. The role whose entry starts the
 other one is that one's (`update._other`), and the home is in use by it: with such a role the plan
-names what this JobOS alone has, which are the roles of its own and the tool, and all the rest
-stays, whatever the person says (`_plan_beside`). That removal has its own few steps
-(`_remove_beside`), so none that ends a pairing or removes a file can come into it.
+names what this JobOS alone has, which are the roles of its own, its entries in AI agents and the
+tool, and all the rest stays, whatever the person says (`_plan_beside`). That removal has its own
+few steps (`_remove_beside`), so none that ends a pairing or removes a file can come into it.
 
 What goes from the three directories is what JobOS itself writes there, by the names and forms of
 names in the table of `jobos.own_files`. One list of what is there (`own_files.walk`) is what the
@@ -442,11 +442,13 @@ def _plan_beside(dirs: paths.Dirs, settings: dict | None, found: tuple[Entry, ..
                  roles: tuple[Role, ...], pids: frozenset[int], listed: list[Process] | None,
                  typed: tuple[str, ...]) -> Plan:
     """The plan for a home that is another JobOS's as well: the entry of one of its `roles` starts
-    that one (`Role.other`). The roles that are this one's go, with what starts them, and so does
-    the tool. All that the two share is named as what stays: the role of the other one, the home
-    with the pairing and the data, the plugin in the Hermes agents, and what every home shares."""
+    that one (`Role.other`). The roles that are this one's go, with what starts them, and so do its
+    entries in AI agents and the tool. All that the two share is named as what stays: the role of
+    the other one, the home with the pairing and the data, the plugin in the Hermes agents, and what
+    every home shares."""
     known, on, agents = pairing.load(dirs), reader_run.switch(dirs).on, hermes.known_agents(dirs)
     tool, own = _tool(dirs, settings), [role for role in roles if not role.other]
+    entered = _entered(dirs)
     data, there = _data(found, ring_, None), [str(one) for one in dict.fromkeys(_three(dirs))
                                               if one.exists()]
     held = [*data, *(["the pairing"] if known else [])]
@@ -466,10 +468,11 @@ def _plan_beside(dirs: paths.Dirs, settings: dict | None, found: tuple[Entry, ..
         dirs=dirs, found=found, settings=settings, ring=ring_, roles=roles, known=known,
         own_server=False, waiting=(), agents=(), pids=pids, sessions=(), reads=False,
         sharing=_sharing(dirs, pids, listed), tool=tool, shared=shared,
-        removed=(*_about_roles(own), *_about_stale_links(_roles())), kept=(), data=(),
+        removed=(*_about_roles(own), *_about_entered(entered.goes),
+                 *_about_stale_links(_roles())), kept=(), data=(),
         foreign=_foreign(settings, own, agents, tool), others=(), system=(),
-        notes=(*notes, *_about_entries(dirs, roles, False, _go_on(typed))),
-        entered=_entered(dirs), typed=typed)
+        notes=(*notes, *entered.kept, *entered.left,
+               *_about_entries(dirs, roles, False, _go_on(typed))), entered=entered, typed=typed)
 
 
 def _switch(role: str) -> list[str]:
@@ -2914,11 +2917,13 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
 
 def _remove_beside(plan: Plan, report: Report, keep_tool: bool, terminal: Terminal) -> int:
     """`_remove` for a home that is another JobOS's as well (`Plan.other`): the roles that are this
-    one's end, their entries go, and the tool does. Nothing else is touched, whatever was answered:
-    the other one goes on with the same files, and with the same pairing."""
+    one's end, what starts them goes, its entries leave the AI agents, and the tool goes. Nothing
+    else is touched, whatever was answered: the other one goes on with the same files, and with the
+    same pairing."""
     tool_goes = False
     try:
         _end_roles(plan, report, terminal)
+        _take_entries_out(plan, report, terminal)
         report.kept.append(f"This stays for {plan.other}: {'; '.join(map(str, plan.shared))}.")
         tool_goes = _may_remove_the_tool(plan, keep_tool, report)
     except KeyboardInterrupt as pressed:

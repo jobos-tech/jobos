@@ -6,12 +6,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, hermes, uninstall, update
+from jobos import autostart, connect, hermes, uninstall, update
 from jobos.client import icon, icon_windows, pairing
 from jobos.client.reader import browser
 from jobos.client.reader import run as reader_run
 from jobos.client.recorder import macos
 from tests.care_uninstall_support import RunKeys
+from tests.connect_support import SETTINGS
 from tests.test_care_uninstall_tool import NOT_WHOLLY, Ends
 
 STAYS = " What it shares with another one stays."
@@ -294,6 +295,53 @@ class Tests:
         roles = uninstall.look(self.dirs).roles
         self.assertEqual({role.name: (bool(role.entry), role.other) for role in roles},
                          {"client": (False, self.named), "server": (True, "")})
+
+
+    def test_the_entry_of_each_in_an_ai_agent_goes_or_stays_with_its_jobos(self):
+        """All in one plan. That of this JobOS would start nothing once the tool is gone, and the
+        other one goes on with its own, which it finds by the list that is in the home."""
+        self.everything("client", "server")
+        with mock.patch.object(self, "python", self.theirs):
+            theirs = self.enters("cursor")
+        mine = self.enters("vscode")
+        self.have.add(self.theirs)
+        before = self.files_there()
+        status, out, err = self.uninstall("--yes", "--delete-data")
+        self.assertEqual((status, err), (0, ""), out)
+        lines = out.splitlines()
+        self.assertEqual(lines[:2], [
+            "This JobOS will be removed from this computer:",
+            f"  the entry `jobos-acme` in the settings of VS Code, {mine}"])
+        shared = [f"  {one}" for one in self.shared("client", "server")]
+        at = lines.index(f"This stays for the other JobOS, that of {self.named}:")
+        self.assertEqual(lines[at + 1:at + 1 + len(shared)], shared)
+        stays = (f"The entry `jobos-acme` in the settings of Cursor (Grok Build), {theirs}, starts "
+                 f"another JobOS, that of {self.theirs}, and stays for that one. To take it out, "
+                 f"take `jobos-acme` under `mcpServers` out of {theirs}.")
+        self.assertIn(stays, lines)
+        self.assertEqual(self.group(lines, "Removed:"), [
+            f"The entry `jobos-acme` is out of the settings of VS Code, {mine}. VS Code has the "
+            "tools of JobOS until it is started anew."])
+        self.assertEqual(self.group(lines, "Kept:")[0], stays)
+        after, listed = self.files_there(), str(connect.entries_file(self.dirs))
+        self.assertEqual({path for path in before if after.get(path) != before[path]},
+                         {str(mine), listed})
+        self.assertEqual(mine.read_text(encoding="utf-8"), SETTINGS["vscode"])
+        self.assertEqual([one.agent for one in connect.entries(self.dirs)], ["cursor"])
+        self.assert_the_tool_goes(out)
+
+    def test_an_entry_of_its_own_that_cannot_be_taken_out_keeps_the_tool(self):
+        self.everything("client", "server")
+        file = self.enters("cursor")
+        file.write_text("{", encoding="utf-8")
+        status, out, _ = self.uninstall("--yes")
+        self.assertEqual((status, self.became), (1, []))
+        lines = out.splitlines()
+        left = self.group(lines, "Could not be removed:")
+        self.assertTrue(left[0].startswith("The entry `jobos-acme` cannot be taken out of the "
+                                           "settings of Cursor (Grok Build), "), left)
+        self.assertIn(left[0], lines)       # which is the plan, where nothing is indented
+        self.assertEqual([one.agent for one in connect.entries(self.dirs)], ["cursor"])
 
 
 class OnLinux(Tests, Another):

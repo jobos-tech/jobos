@@ -1,6 +1,7 @@
 """`jobos uninstall` and the entries that `jobos connect` made in the settings of AI agents: it takes
 them out before the tool goes, and says which stay and how a person takes those out."""
 
+import contextlib
 import json
 import os
 import re
@@ -185,6 +186,21 @@ class Stays(Entries):
         self.assertEqual(self.group(self.ends(), "Kept:"),
                          [self.of_the_person(), self.list_stays()])
         self.assertEqual(self.became, TOOL)
+
+    def test_one_that_another_jobos_takes_over_while_the_question_stands(self):
+        """The plan was to take it out. What counts is what it starts when the yes has come."""
+        self.enters("cursor")
+        plan = uninstall.look(self.dirs)
+        self.assertEqual([one.agent for one in plan.entered.goes], ["cursor"])
+        self.entered_by_another("cursor")
+        file = self.home / FILES["cursor"]
+        before, terminal = file.read_bytes(), mock.Mock()
+        with contextlib.chdir(self.here):
+            self.assertEqual(uninstall._remove(plan, False, False, terminal), 0)
+        self.assertEqual(file.read_bytes(), before)
+        self.assertEqual([one.agent for one in connect.entries(self.dirs)], ["cursor"])
+        said = "".join(call.args[0] for call in terminal.say.mock_calls)
+        self.assertIn(f"starts another JobOS, that of {THEIRS}, and stays for that one.", said)
 
     def test_the_list_goes_once_the_person_has_taken_out_the_entry_of_the_other_jobos(self):
         self.entered_by_another("cursor")

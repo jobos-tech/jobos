@@ -57,7 +57,7 @@ class Refresh(Account):
         texts, calls, noted = [self.text(agent) for agent in FILES], self.calls(), self.noted()
         self.assertEqual(self.refresh(), [
             f"The entry `jobos-acme` in {self.file(agent)} starts another JobOS, that of {theirs}, "
-            f"so the update leaves it as it is. `jobos connect acme {agent}` has this JobOS take "
+            f"so the update leaves it as it is. `jobos connect acme {agent}` of this JobOS takes "
             "it over." for agent in FILES])
         self.assertEqual(([self.text(agent) for agent in FILES], self.calls(), self.noted()),
                          (texts, calls, noted))

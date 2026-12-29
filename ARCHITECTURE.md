@@ -3552,12 +3552,13 @@ uv. The command does not look that up, and the tool stays for such a copy too.
 
 Two JobOS can also have one home, each with a Python of its own. Whose a role is follows the rule of
 `jobos update`: where the entry for a role of this home starts the other JobOS, the role is that
-one's, and the home is in use by it. The plan then holds what this one has alone, the roles that its
-own entries start and the tool. All the rest is named as what stays, with the path of the other
-Python: its role, the three directories with the pairing and the data, the plugin in the agents, and
-what every copy shares. No answer and no option deletes any of that. The removal of such a home is a
-short one of its own, which ends those roles and lets the tool go. The other steps are not part of
-it, so none of them has to ask whose something is.
+one's, and the home is in use by it. The plan then holds what this one has alone: the roles that its
+own entries start, its entries in the settings of AI agents, and the tool. All the rest is named as
+what stays, with the path of the other Python: its role, its entries in AI agents, the three
+directories with the pairing and the data, the plugin in the Hermes agents, and what every copy
+shares. No answer and no option deletes any of that. The removal of such a home is a short one of
+its own, which ends those roles, takes those entries out and lets the tool go. The other steps are
+not part of it, so none of them has to ask whose something is.
 
 A program cannot remove the environment that it runs from and then say so. On Linux and macOS the
 command prints its summary and goes on as a shell, which runs `uv tool uninstall jobos` and says at
