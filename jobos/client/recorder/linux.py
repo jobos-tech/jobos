@@ -73,7 +73,8 @@ from pathlib import Path
 
 from jobos import files, paths
 from jobos.client import pairing
-from jobos.client.recorder import front, front_x11, helper, helper_environment, shared
+from jobos.client.recorder import (calls_linux, front, front_x11, helper, helper_environment,
+                                   shared)
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
 """The variables that name a session's display, and the Hyprland instance that draws it, which
@@ -431,6 +432,7 @@ class Capture:
         self.env = {}           # the session's display variables
         self.devices = None     # the default output and input the sound writer started with
         self.check_at = 0       # monotonic time of the next look at the default devices
+        self.users = calls_linux.Users()    # who uses the sound
         self.holder = None      # the process that holds the ScreenCast session
         self._holder_python = None  # the interpreter that runs it, once it has been looked for
         self.socket = None      # where the holder gives out PipeWire connections
@@ -534,6 +536,11 @@ class Capture:
                 # which is what paces the file when neither side has a device.
                 inputs += ["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
         return inputs
+
+    def sound_users(self) -> tuple[set[str], set[str]] | None:
+        """As `shared.Capture` has it, from the sound server's lists (`calls_linux`). The recorder's
+        own ffmpeg listens to the microphone, too."""
+        return self.users.now([self.audio.proc.pid] if self.audio.proc else [])
 
     def _program(self, verb: str, *arguments: object) -> list[str]:
         python = self.holder_python() if verb == "hold" else self.cfg.get("python")

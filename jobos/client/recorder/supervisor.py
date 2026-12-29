@@ -51,7 +51,8 @@ from typing import Callable
 from jobos import about, files, paths, programs, ring
 from jobos.client import leave_out, pairing
 from jobos.client.recorder import AlreadyRunning, front, helper_environment, modules, needs, shared
-from jobos.client.recorder.listening import Listening
+from jobos.client.recorder.calls import LOOK_SECONDS, Calls
+from jobos.client.recorder.listening import CALL_OVER, Listening
 
 VERSION = "1"
 """The number of the status file's form, which the file and the log state. The JobOS that
@@ -1384,6 +1385,8 @@ class Ring:
         self.deleted = 0
         self.deleted_bytes = 0
         self.listening = Listening(cfg["segment_seconds"])
+        self.calls = Calls()
+        self.looked_at = 0.0                # when the module was last asked who uses the sound
         self.sound: str | None = None       # the last file of the sound that was begun
 
     def place(self) -> str:
@@ -1494,8 +1497,8 @@ class Ring:
         part `capture`, the capture module's own report, in which the word for the gate is the
         recorder's where it has overruled the module. Where the module has sentences for words
         of its own, they are in it for `jobos client status`, which loads no module. `ring_away`
-        is there while the recorder waits for its ring, and says why. `version` is the number of
-        the file's form.
+        is there while the recorder waits for its ring, and says why. `call` is the last call that
+        this recorder knows of (`Calls.report`). `version` is the number of the file's form.
 
         Without a capture module the part `capture` holds the word for the gate alone:
         `ring_away` while the recorder waits for its ring, `recording` while it has a signal and
@@ -1541,6 +1544,9 @@ class Ring:
             # computer is not paired (`desktop_signal`). The client reports a pause by itself.
             gate = "ring_away" if self.away() else "recording" if self.signal_text else "no_session"
             status["capture"] = {"gate": gate}
+        call = self.calls.report(now())
+        if call:
+            status["call"] = call
         report, left_out = status["capture"], self.left_out()
         if left_out is not None:
             status["capture"] = dict(report if isinstance(report, dict) else {}, front=left_out)
@@ -1671,18 +1677,34 @@ class Ring:
         return per
 
     def listen(self, listing: Listing) -> None:
-        """Read what the sound's writer has added to its file, and have it begin a new one where the
-        others in a call have fallen silent, or where silence costs too much (`listening`)."""
+        """Read what the sound's writer has added to its file, and have it begin a new one where a
+        call is over, where the others in it have fallen silent, or where silence costs too much
+        (`listening`)."""
         sound = self.writers[1]
+        self.listening.call_ended = self.calls.ended
         self.listening.hear(path for path, *_ in listing.segments(sound.prefix))
         ended, self.listening.ended = self.listening.ended, ""
         if ended and sound.alive() and sound.encoders[-1][1] <= ended:
             # The ffmpeg that wrote this file goes on without one side, whose input has ended. A
             # writer that does not last reads both sides anew with each file, so this one does now.
             sound.renew = True
-        if sound.alive() and self.listening.close_now(now()):
-            log(self.logfh, "audio: a new file, because the far side is quiet")
+        if sound.alive() and (close := self.listening.close_now(now())):
+            why = "the call is over" if close == CALL_OVER else "the far side is quiet"
+            log(self.logfh, f"audio: a new file, because {why}")
             sound.cut = True
+
+    def look(self) -> bool:
+        """Ask the capture module every `LOOK_SECONDS` which programs listen and which play, while
+        the sound is recorded, and have `calls` judge by it. Returns whether a call is over by this
+        look: its last words are in the file that is open, which the next pass closes."""
+        users, t = getattr(self.capture, "sound_users", None), now()
+        if (users is None or not self.writers[1].alive()
+                or 0 <= t - self.looked_at < LOOK_SECONDS):
+            return False
+        self.looked_at = t
+        found = users()
+        return found is not None and self.calls.look(
+            t, *found, self.listening.report(t).get("quiet_since"))
 
     def ask(self, status: dict) -> None:
         """Have the uploader look for a file of the sound that is closed. It takes one for finished
@@ -1695,13 +1717,14 @@ class Ring:
             self.sound = name
 
     def rest(self, seconds: float) -> None:
-        """Wait for the next pass, or until the process is told to end. While the sound's writer has
-        not begun its file, the next pass comes as soon as it has, so that the file before it is
+        """Wait for the next pass, or until the process is told to end, and look in the meantime who
+        uses the sound (`look`). The next pass comes as soon as a call is over. While the sound's
+        writer has not begun its file, it comes as soon as it has, so that the file before it is
         sent soon (`ask`)."""
         sound = self.writers[1]
         awaited = sound.alive() and not sound.begun()
         for _ in range(int(seconds * 4)):
-            if self.stop_flag or awaited and sound.begun():
+            if self.stop_flag or awaited and sound.begun() or self.look():
                 return
             time.sleep(0.25)
 
@@ -1733,6 +1756,8 @@ class Ring:
                 listing = self.listing()
                 if sig:
                     self.listen(listing)
+                else:
+                    self.calls.stop()
                 per = self.turns(sig, listing)
                 if sig and self.capture and self.stopped_since():
                     # What a writer has started in its turn ends in this pass as well.
@@ -1746,6 +1771,7 @@ class Ring:
         finally:
             for writer in self.writers:
                 writer.stop()
+            self.calls.stop()
             if self.capture:
                 self.capture.close()
             log(self.logfh, "recorder stopped")

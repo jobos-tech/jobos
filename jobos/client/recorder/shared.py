@@ -288,6 +288,16 @@ class Capture:
                 "-f", "s16le", "-ar", str(RATE), "-ac", "2", "-i", "-", "-filter_complex",
                 "[0:a]asplit[l][r];[l]pan=mono|c0=c0[far];[r]pan=mono|c0=c1[near]"]
 
+    def sound_users(self) -> tuple[set, set] | None:
+        """Which programs listen to a microphone at this moment and which play sound, by which the
+        recorder knows a call and its end (`calls`). None where that is not known, as here.
+
+        Asked every two seconds while the sound is recorded. A program is whatever stands for it
+        and is the same at each look, for all processes of one browser as well. JobOS's own
+        programs are left out. The recorder writes down nothing of it, and a module that has it from
+        another process puts no name into a file either."""
+        return None
+
     def signal(self, desktop_signal) -> str:
         """Decide the gate, once per pass of the supervisor. While the recorder waits for its ring,
         which can be on a volume that is not attached, the module is not asked.

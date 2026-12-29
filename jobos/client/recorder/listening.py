@@ -19,6 +19,9 @@ silence would be a meeting that does not end, and would then be taken for what s
 that no meeting is found at all. So the file is also closed for a silence that still costs, because
 the next file has a new encoder.
 
+Where the recorder knows that the call is over (`calls`), the file is closed for that, and no
+silence is waited for.
+
 Nothing here judges whether something was a meeting. That is for the server to say. A quiet that was
 no end costs one or two files more, and nobody sees them.
 """
@@ -75,6 +78,9 @@ its input."""
 
 NEW_ENCODER = "new encoder"
 """The close of a file for the sake of its encoder (`Listening._due`)."""
+
+CALL_OVER = "call over"
+"""The close of a file that has the end of a call in it."""
 
 SEGMENT, INFO, TIMESTAMP_SCALE = 0x18538067, 0x1549A966, 0x2AD7B1
 TRACKS, TRACK_ENTRY, TRACK_NUMBER, NAME = 0x1654AE6B, 0xAE, 0xD7, 0x536E
@@ -208,10 +214,11 @@ class Listening:
         self.taken: dict[int, tuple[int, int, int]] = {}
         self.end = 0                        # the newest second, which may not be over
         self.quiet_since: int | None = None
-        self.closed_at = 0                  # when a file was last closed for a quiet
+        self.closed_at = 0                  # when a file was last closed early
         self.helped = True                  # whether silence has cost little since the new encoder
         self.again = False                  # whether the second close of that quiet is to come
         self.ended = ""                     # the file before this one, where it was one-sided
+        self.call_ended: float | None = None    # when the last call ended, as the recorder says it
 
     def hear(self, paths: Iterable[str]) -> None:
         """Read what the files of the sound have got since the last call, over a change of files as
@@ -276,9 +283,13 @@ class Listening:
         return second
 
     def _due(self, at: int) -> str:
-        """Which close of the file is due at this second: the `first` one of a quiet after talk, the
-        `second` one, `NEW_ENCODER` where the quiet still costs, whatever was heard before it, or
-        none. The talk is counted from the last close on."""
+        """Which close of the file is due at this second: `CALL_OVER` where no file was closed since
+        the call ended, the `first` one of a quiet after talk, the `second` one, `NEW_ENCODER` where
+        the quiet still costs, whatever was heard before it, or none. The talk is counted from the
+        last close on."""
+        if (self.file and self.call_ended is not None
+                and max(self.file.start, self.closed_at) <= self.call_ended):
+            return CALL_OVER
         if not self._quiet(at):
             return ""
         if self.again:
@@ -301,15 +312,15 @@ class Listening:
         """Whether the file has the sound of the present moment."""
         return self.file is not None and abs(t - self.end) <= STALE_SECONDS
 
-    def close_now(self, t: float) -> bool:
-        """Whether the file is to be closed early at this moment. It is taken for closed then, so
-        the caller does it, or ends the writer altogether."""
+    def close_now(self, t: float) -> str | bool:
+        """For which close the file is to be closed early at this moment, False where for none. It is
+        taken for closed then, so the caller does it, or ends the writer altogether."""
         if (not self._current(t) or t - self.file.start < EDGE_SECONDS
                 or self.period - t % self.period <= EDGE_SECONDS):
             return False
         close = self._due(self.end)
         self._note(close, int(t))
-        return bool(close)
+        return close or False
 
     def report(self, t: float) -> dict:
         """What the status says of the far side: `quiet_since`, the second since which it has been
